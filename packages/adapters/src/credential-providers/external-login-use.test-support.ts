@@ -153,6 +153,7 @@ export async function fakeCredentialProvider(input: {
   userId: string;
   fields: Array<{ label: string; value: string; hidden: boolean }>;
   catalog?: unknown[];
+  sharing?: unknown;
   code?: string;
 }) {
   const control = {
@@ -206,7 +207,7 @@ export async function fakeCredentialProvider(input: {
       let kind: "catalog" | "fill" | "code" = "catalog";
       let itemId = "";
       let origin = "";
-      let plaintext = JSON.stringify({ items: input.catalog ?? [] });
+      let plaintext = JSON.stringify({ items: input.catalog ?? [], sharing: input.sharing });
       if (path === "/v1/fill") {
         control.fills += 1;
         const asked = JSON.parse(body) as { itemId: string; origin: string; requestId: string };

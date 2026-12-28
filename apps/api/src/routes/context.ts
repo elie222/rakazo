@@ -95,7 +95,7 @@ import { deploymentModelAccess, meDto } from "./shared.js";
  * Space. A streamed result is read after the procedure returns, so each step of
  * its iterator re-enters the same scope.
  */
-export async function asTenant<T extends { output: unknown }>(
+async function asTenant<T extends { output: unknown }>(
   actor: Actor,
   next: () => T | PromiseLike<T>,
 ): Promise<T> {
@@ -742,25 +742,10 @@ export function createRouterContext(deps: RouterDeps) {
     return user?.labs;
   };
 
-  const boardEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("board")) return next();
-    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "board"))
-      throw new ORPCError("NOT_FOUND");
-    return next();
-  });
-
   const calendarEnabled = authed.use(async ({ context, next }) => {
     if (deps.env?.deploymentLabs?.includes("calendar")) return next();
     if (!hasLab(await readUserLabs(context.actor, context.userLabs), "calendar")) {
       throw new ClientError("FORBIDDEN", "Calendar is not enabled for this account");
-    }
-    return next();
-  });
-
-  const collectionsEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("collections")) return next();
-    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "collections")) {
-      throw new ClientError("FORBIDDEN", "Collections is not enabled for this account");
     }
     return next();
   });
@@ -772,10 +757,6 @@ export function createRouterContext(deps: RouterDeps) {
     }
     return next();
   });
-  const ticketDeps = {
-    prisma: deps.prisma,
-    onTicketChange: deps.ticketChanges,
-  };
 
   return {
     deps,
@@ -804,11 +785,8 @@ export function createRouterContext(deps: RouterDeps) {
     agentSkills,
     authed,
     callsEnabled,
-    boardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     mailEnabled,
-    ticketDeps,
   };
 }
 

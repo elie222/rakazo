@@ -38,7 +38,7 @@ import type { Hono } from "hono";
 import { mountUserDeviceForwardingRoutes } from "../devices/desktop-forwarding.js";
 import { parseJson, readBoundedBody } from "../http/http-body.js";
 
-export interface UserDeviceRouteDeps {
+interface UserDeviceRouteDeps {
   prisma: PrismaClient;
   hub: UserDeviceHub;
   devices: UserDevices;

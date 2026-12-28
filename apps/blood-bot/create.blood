@@ -1,0 +1,264 @@
+namespace bloodbot
+
+priv struct NewBot {
+    templates:bool=false, options:std.json.Value=.Null, preview:std.json.Value=.Null
+    space: str = "", choosing: bool = false, saving: bool = false
+    editing: bool = false, original:str="", own:u64=0
+    color: u64 = 1, shape: u64 = 0
+}
+
+priv fn look(mut v: ui.View<Msg>, s: State, color: u64, shape: u64, size: f32) {
+    let at = color*18+shape
+    if at<s.avatars.len() { v.image("face",ui.Size {w:size,h:size},s.avatars[at]) }
+}
+
+priv fn portrait(mut v: ui.View<Msg>, s: State, bot: std.json.Value, size: f32) {
+    draw_portrait(mut v,s,bot,size,false)
+}
+
+priv fn muted_portrait(mut v:ui.View<Msg>,s:State,bot:std.json.Value,size:f32) {
+    draw_portrait(mut v,s,bot,size,true)
+}
+
+priv fn draw_portrait(mut v:ui.View<Msg>,s:State,bot:std.json.Value,size:f32,muted:bool) {
+    let n=bot_look(s,bot)
+    look(mut v,s,if muted {10} else {n.color},n.shape,size)
+}
+
+priv fn bot_look(s:State,bot:std.json.Value)-> NewBot {
+    let parts = field(bot,"color").split("::shape_")
+    let color = 1u64
+    for j in 0..s.palette.len() {
+        let item = s.palette.at(j) ?? .Null
+        if field(item,"hex").lower()==parts[0].lower() || field(item,"previousHex").lower()==parts[0].lower() { color=j; break }
+    }
+    // Bot ids are ASCII. Match avatarIdentitySeed's signed 32-bit hash.
+    let hash = 0u64
+    let id = field(bot,"id")
+    for b in std.bytes.of_str(id).view_of() { hash = (hash*31+b.to_u64())%4294967296 }
+    if hash>=2147483648 { hash=4294967296-hash }
+    let shape = hash%10
+    if shape==8 { shape=2 }
+    else if shape==9 { shape=7 }
+    else if shape==7 { shape=6 }
+    let pack=field(bot,"avatarSet")
+    if pack=="graphic" {shape=16}
+    if pack=="matte" {shape=17}
+    let own=shape
+    if parts.len()>1 { shape=8+(std.num.parse_u64(parts[1]) ?? 0)%8 }
+    NewBot {editing:true,original:field(bot,"color"),color,shape,own}
+}
+
+priv fn create_action(mut s: State, key: str, data: std.json.Value) -> bool {
+    if key=="studio" {
+        if s.index>=s.bots.len() || !s.inspector.open {return false}
+        s.creation=bot_look(s,s.bots.at(s.index) ?? .Null)
+        s.creating=true
+        s.error=""
+    } else if key=="studio-saved" {
+        s.creating=false
+        s.creation=NewBot {}
+        s.error=""
+        rpc(mut s,"list","spaces/list","")
+        rpc(mut s,"inspect-profile","bots/get",target(s))
+    } else if key=="new" {
+        s.menu=""
+        s.creating=true
+        s.name=""
+        s.creation=NewBot {space:s.space.clone(),color:1+s.bots.len()%10,shape:pack_shape(field(s.settings.me,"botAvatarSet"),s.bots.len()%8)}
+        s.error=""
+    } else if key=="created" {
+        s.title=s.name.clone()
+        s.name=""
+        s.space=s.creation.space.clone()
+        open_chat(mut s,field(data,"id"))
+        rpc(mut s,"list","spaces/list","")
+    } else if !s.creating || s.creation.saving { return false }
+    else if key=="choose-space" { s.creation.choosing = !s.creation.choosing }
+    else if key.starts_with("target:") {
+        s.creation.space=std.text.strip_prefix(key,"target:") ?? ""
+        s.creation.choosing=false
+    } else if key.starts_with("shape:") { s.creation.shape=std.num.parse_u64(std.text.strip_prefix(key,"shape:") ?? "") ?? 0 }
+    else if key.starts_with("color:") { s.creation.color=std.num.parse_u64(std.text.strip_prefix(key,"color:") ?? "") ?? 1 }
+    else if key=="studio-reset" {
+        s.creation=bot_look(s,s.bots.at(s.index) ?? .Null)
+    } else if key=="studio-done" && s.creation.editing {
+        let shape=s.creation.shape
+        let hex=field(s.palette.at(s.creation.color) ?? .Null,"hex")
+        let value=if shape<8 || shape>=16 {hex.clone()} else {"${hex}::shape_${shape-8}"}
+        if value==s.creation.original {s.creating=false;return true}
+        s.creation.saving=true
+        rpc(mut s,"studio-saved","bots/update","${target(s)},\"color\":${quote(value)},\"expectedColor\":${quote(s.creation.original)}")
+    } else if key=="create" && !s.creation.editing {
+        let name=s.name.clone().trim()
+        if name.is_empty() { return false }
+        if std.text.char_count(name)>80 { s.error="Use up to 80 characters."; return true }
+        let shape=s.creation.shape
+        let hex=field(s.palette.at(s.creation.color) ?? .Null,"hex")
+        let families=[0u64,1,2,3,4,5,7,9]
+        let appearance=if shape>=16 {"\"color\":${quote(hex)}"} else if shape<8 { "\"color\":${quote(hex)},\"avatarFamily\":${families[shape]}" } else { "\"color\":\"${hex}::shape_${shape-8}\"" }
+        s.creation.saving=true
+        s.out.push(Request {key:"${s.generation}/created",path:"/rpc/bots/create",space:s.creation.space.clone(),body:"{\"json\":{\"name\":${quote(name)},$appearance,\"notifyOnFinish\":false}}"})
+    } else { return false }
+    true
+}
+
+priv fn dialog_button(mut v: ui.View<Msg>,t: Theme,key:str,label:str,enabled:bool) {
+    let primary=key=="create"
+    let bg=if primary { if enabled {t.ink} else {gray(148)} } else {t.raised}
+    let row=v.open_row(key,ui.Box {w:.Hug,h:.Fixed(32.0),pad:ui.Insets.xy(12.0,0.0),align:.Center,style:v.style(ui.Style {radius:11.0,bg:.Some(bg),border_w:1.0,border:.Some(if primary {bg} else {t.line}),hover_bg:.Some(if primary {t.muted} else {t.active})})})
+    v.on_click(click(key,if primary {"Create bot"} else {label}))
+    text(mut v,"label",label,14.0,1,if primary {t.bg} else {t.ink})
+    v.end(move row)
+}
+
+priv fn create_dialog(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let n=s.creation
+    let shade=v.open_col("shade",ui.Box {h:.Fill,align:.Center,justify:.Center,style:v.style(ui.Style {overlay:true,frost:1.0,bg:.Some(ui.Color.srgb(0,0,0,0.75))})})
+    v.key(.Escape,ui.Mods {},click("dismiss","Cancel"))
+    v.on_click(click("dismiss","Cancel"))
+    if n.templates {template_view(mut v,s,t);v.end(move shade);return}
+    if n.editing {studio_view(mut v,s,t);v.end(move shade);return}
+    let box=v.open_col("dialog",ui.Box {w:.Fixed(448.0),max_h:v.height()-24.0,style:v.style(ui.Style {bg:.Some(t.bg),radius:16.0,shadow_blur:16.0,shadow_alpha:0.16,shadow_dy:3.0,clip_children:true})})
+    v.describe_dialog()
+    v.on_click(click("inside",""))
+    let content=v.open_scroll("content",ui.Box {h:.Fixed(std.num.min(v.height()-90.0,(if s.spaces.len()>1 {496.0f32} else {422.0f32})-(if n.shape>=16 {112.0} else {0.0}))),pad:ui.Insets.xy(24.0,24.0),gap:16.0})
+    let title=v.open_row("title",ui.Box {justify:.Center})
+    text(mut v,"new","New bot",16.0,2,t.ink)
+    v.end(move title)
+    let preview=v.open_row("preview",ui.Box {justify:.Center,h:.Fixed(112.0),align:.Center})
+    look(mut v,s,n.color,n.shape,96.0)
+    v.end(move preview)
+    if s.spaces.len()>1 {
+        let area=v.open_col("space",ui.Box {gap:8.0})
+        text(mut v,"label","Space",14.0,1,t.muted)
+        for i in 0..s.spaces.len() {
+            let space=s.spaces.at(i) ?? .Null
+            let id=field(space,"id")
+            if !n.choosing && n.space!=id {continue}
+            let row=v.open_row_ix(i,ui.Box {h:.Fixed(32.0),align:.Center,pad:ui.Insets.xy(12.0,0.0),style:v.style(ui.Style {border_w:1.0,border:.Some(t.line),radius:11.0})})
+            let name=field(space,"name")
+            v.on_click(if n.choosing {click("target:$id","Choose $name")} else {click("choose-space","Choose space")})
+            text(mut v,"name",name,14.0,0,t.ink)
+            v.space()
+            if !n.choosing || n.space==id {v.system_symbol("mark",if n.choosing {"checkmark"} else {"chevron.down"},14.0,11.0,1,.Color {color:t.muted})}
+            v.end(move row)
+        }
+        v.end(move area)
+    }
+    let hint=if s.name.is_empty() {"Name your Bot"} else {s.name.clone()}
+    let inset=std.num.max(10.0f32,(400.0-v.measure_text(hint,ui.Font.sized(14.0,0)))/2.0)
+    v.field("name","Name your Bot",s.name,ui.FieldSpec {style:v.style(ui.Style {font:ui.Font.sized(14.0,0),bg:.Some(t.bg),color:.Some(if s.name.is_empty() {t.muted} else {t.ink}),border:.Some(t.line),pressed_border:.Some(ui.Color.srgb(52,143,255,1.0)),border_w:1.0,radius:11.0,pad:ui.Insets {left:inset,right:6.0,top:7.0,bottom:7.0}})},|move x:str| {Msg {key:"name",label:move x}})
+    v.on_key(.Enter,ui.Mods {},click("create","Create bot"))
+    if !s.error.is_empty() {text(mut v,"error",s.error,13.0,0,t.muted)}
+    if n.shape<16 {
+    for row in 0..2u64 {
+        let shapes=v.open_row_at("shapes",row,ui.Box {gap:4.0,align:.Center})
+        for j in 0..8u64 {
+            let i=row*8+j
+            let cell=v.open_row_ix(i,ui.Box {h:.Fixed(40.0),justify:.Center,align:.Center,style:v.style(ui.Style {radius:15.0,border_w:if i==n.shape {2.0} else {0.0},border:.Some(t.ink),hover_bg:.Some(t.raised)})})
+            v.on_click(click("shape:$i","Shape ${i+1}"))
+            look(mut v,s,n.color,i,32.0)
+            v.end(move cell)
+        }
+        v.end(move shapes)
+    }
+    }
+    color_picker(mut v,s,t)
+    v.end(move content)
+    let footer=v.open_row("footer",ui.Box {h:.Fixed(64.0),align:.Center,justify:.End,gap:8.0,pad:ui.Insets.xy(24.0,0.0),style:fill(mut v,t.raised,0.0)})
+    dialog_button(mut v,t,"dismiss","Cancel",true)
+    dialog_button(mut v,t,"create",if n.saving {"Creating…"} else {"Create"},!n.saving && !s.name.clone().trim().is_empty())
+    v.end(move footer)
+    v.end(move box)
+    v.end(move shade)
+}
+
+
+priv fn color_picker(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let n=s.creation
+    let palette=v.open_col("palette",ui.Box {gap:0.0})
+    for row in 0..2u64 {
+        let colors=v.open_row_ix(row,ui.Box {})
+        for j in 0..6u64 {
+            let i=row*6+j
+            let cell=v.open_row_ix(j,ui.Box {h:.Fixed(32.0),align:.Center,justify:.Center})
+            if i<s.palette.len() {
+                let c=s.palette.at(i) ?? .Null
+                let color=ui.Color.srgb((get(c,"r").as_u64() ?? 0).to_u8(),(get(c,"g").as_u64() ?? 0).to_u8(),(get(c,"b").as_u64() ?? 0).to_u8(),1.0)
+                v.on_click(click("color:$i",field(c,"name")))
+                let ring=v.open_row("ring",ui.Box {w:.Fixed(32.0),h:.Fixed(32.0),align:.Center,justify:.Center,style:v.style(ui.Style {radius:16.0,border_w:if n.color==i {2.0} else {0.0},border:.Some(t.ink)})})
+                v.rect("swatch",ui.Box {w:.Fixed(24.0),h:.Fixed(24.0),style:v.style(ui.Style {radius:12.0,bg:.Some(color),border:.Some(t.line),border_w:if i==0 {1.0} else {0.0}})})
+                v.end(move ring)
+            }
+            v.end(move cell)
+        }
+        v.end(move colors)
+    }
+    v.end(move palette)
+}
+
+priv fn studio_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let n=s.creation
+    let panel=v.open_col("studio",ui.Box {w:.Fixed(380.0),h:.Fixed(std.num.min(v.height()-80.0,660.0)),style:v.style(ui.Style {radius:20.0,clip_children:true,bg:.Some(if s.dark {gray(24)} else {t.bg}),shadow_blur:18.0,shadow_alpha:0.15})})
+    v.describe_dialog()
+    v.on_click(click("inside",""))
+    let area=v.open_scroll("options",ui.Box {h:.Fill,pad:ui.Insets.all(20.0),gap:16.0})
+    let head=v.open_row("head",ui.Box {align:.Center})
+    text(mut v,"title","Avatar Studio",14.0,2,t.ink)
+    v.space()
+    icon(mut v,t,"dismiss","Close studio","xmark",false)
+    v.end(move head)
+    let example=v.open_row("preview",ui.Box {justify:.Center})
+    look(mut v,s,n.color,n.shape,96.0)
+    v.end(move example)
+    let bar=v.open_row("controls",ui.Box {h:.Fixed(32.0),align:.Center})
+    text(mut v,"original",if n.own==17 {"Matte"} else if n.own==16 {"Graphic"} else {"Original"},14.0,1,t.ink)
+    v.space()
+    dialog_button(mut v,t,"studio-reset","Reset",true)
+    v.end(move bar)
+    text(mut v,"shape","Shape",12.0,1,t.muted)
+    let grid=v.open_col("grid",ui.Box {gap:4.0})
+    for row in 0..3u64 {
+        let line=v.open_row_ix(row,ui.Box {})
+        for j in 0..3u64 {
+            let i=row*3+j
+            let shape=if i==0 {n.own} else {7+i}
+            let cell=v.open_row_ix(j,ui.Box {justify:.Center})
+            let select=v.open_row("select",ui.Box {w:.Fixed(48.0),h:.Fixed(48.0),align:.Center,justify:.Center,style:v.style(ui.Style {radius:16.0,border:.Some(t.ink),border_w:if n.shape==shape {2.0} else {0.0},hover_bg:.Some(t.raised)})})
+            v.on_click(click("shape:$shape",if i==0 {"Own shape"} else {"Studio shape $i"}))
+            look(mut v,s,n.color,shape,32.0)
+            v.end(move select)
+            v.end(move cell)
+        }
+        v.end(move line)
+    }
+    v.end(move grid)
+    text(mut v,"color","Color",12.0,1,t.muted)
+    color_picker(mut v,s,t)
+    if !s.error.is_empty() {text(mut v,"error",s.error,13.0,0,t.muted)}
+    v.end(move area)
+    let footer=v.open_row("actions",ui.Box {h:.Fixed(58.0),pad:ui.Insets.xy(24.0,0.0),align:.Center,justify:.End,style:fill(mut v,t.raised,0.0)})
+    dialog_button(mut v,t,"studio-done",if n.saving {"Saving…"} else {"Done"},true)
+    v.end(move footer)
+    v.end(move panel)
+}
+
+// Upload only the portraits visible in the roster and the current picker palette.
+priv fn load_face(mut s:State,mut sh:ui.Window,resources:str,color:u64,shape:u64) needs {std.sys.Fs,ui.WindowHost} {
+    let j=color*18+shape
+    if j>=s.avatars.len() || !s.avatars[j].is_none() {return}
+    let pixels=std.sys.Fs.read("$resources/$j.rgba") ?? {return}
+    if pixels.len()==65536 {s.avatars[j]=sh.upload_image(pixels.view_of(),128,128)}
+}
+
+priv fn load_roster(mut s:State,mut sh:ui.Window,resources:str) needs {std.sys.Fs,ui.WindowHost} {
+    for i in 0..s.spaces.len() {
+        let bots=get(s.spaces.at(i) ?? .Null,"bots")
+        for j in 0..bots.len() {
+            let n=bot_look(s,bots.at(j) ?? .Null)
+            load_face(mut s,mut sh,resources,n.color,n.shape)
+            load_face(mut s,mut sh,resources,10,n.shape)
+        }
+    }
+}

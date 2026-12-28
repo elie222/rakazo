@@ -7,3 +7,7 @@ export function fallbackSystemPrompt(graphical: boolean): string {
 export function withInitialSteering(prompt: string, messages: string[]): string {
   return messages.length ? `${prompt}\n\nAdditional user context:\n${messages.join("\n")}` : prompt;
 }
+
+export function deferredToolsSection(index: string): string | undefined {
+  return index ? `Deferred tools you can load with find_tool:\n${index}` : undefined;
+}

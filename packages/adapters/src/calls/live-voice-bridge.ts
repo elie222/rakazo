@@ -313,7 +313,6 @@ export class LiveVoiceBridge {
     const log = getLogger();
     const controller = new AbortController();
     let model: LiveVoiceModel | undefined;
-    let durationTimer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
     let hasUserSpoken = false;
     let nextTyped = -Infinity;
@@ -399,10 +398,6 @@ export class LiveVoiceBridge {
       if (played) log.info("live voice playback", { player: params.player, provider, ...played });
       delegations?.end();
       floor.end();
-      if (durationTimer) {
-        clearTimeout(durationTimer);
-        durationTimer = null;
-      }
       // A hung up call stops acting on the screen at once.
       if (!providerClosed || params.screen) controller.abort();
       this.active.delete(closeForShutdown);
@@ -783,12 +778,6 @@ export class LiveVoiceBridge {
       else if (setup?.chat && !model.session?.historySeeded)
         model.session?.appendText?.(setup.chat, false);
 
-      if (opened.maxDurationSeconds && opened.maxDurationSeconds > 0) {
-        durationTimer = setTimeout(() => {
-          void cleanup("Call duration limit reached.");
-        }, opened.maxDurationSeconds * 1000);
-      }
-
       if (params.screen) {
         takeScreenMessage = (parsed) => {
           if (closed) return;
@@ -816,8 +805,6 @@ export class LiveVoiceBridge {
             }
             selecting = true;
             const target = parsed.target;
-            // Pin the matching row, never its decision. Recheck revocation without scanning history per frame.
-            let approvalId: string | undefined;
             const authorize = async () => {
               if (!setup)
                 return !!(await liveScreenApprovalId(
@@ -829,27 +816,13 @@ export class LiveVoiceBridge {
                 ));
               const [thread, grant] = await Promise.all([
                 this.deps.resolveBotThread(actor, setup.bot.id),
-                liveScreenApprovalId(
-                  this.deps.prisma,
-                  devices,
-                  actor,
-                  setup.bot.id,
-                  target,
-                  approvalId,
-                ),
+                liveScreenApprovalId(this.deps.prisma, devices, actor, setup.bot.id, target),
                 this.deps.assertCanSend?.(actor, setup.bot.id),
               ]);
-              if (!grant || thread?.threadId !== setup.threadId) return false;
-              approvalId = grant;
-              return true;
+              return Boolean(grant && thread?.threadId === setup.threadId);
             };
             void runAsTenant(actor, async () => {
-              if (!(await authorize())) {
-                // Dispatch by the exact approved identifier. Never transfer an alias's grant.
-                if (!setup || !target.alternateApp) throw new LiveScreenDenied(!setup);
-                target.app = target.alternateApp;
-                if (!(await authorize())) throw new LiveScreenDenied();
-              }
+              if (!(await authorize())) throw new LiveScreenDenied();
               if (closed) return;
               const candidate = liveScreenSession({
                 devices,

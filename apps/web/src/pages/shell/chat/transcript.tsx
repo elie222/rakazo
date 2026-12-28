@@ -74,6 +74,7 @@ import { isHandoff, messageFrame } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { focusJumpRow, useJumpFocusCleanup } from "./use-jump-focus";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
@@ -85,6 +86,7 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 export const Transcript = memo(function Transcript({
   scrollRef,
   floatingHeader = false,
+  besideComputer = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -107,6 +109,7 @@ export const Transcript = memo(function Transcript({
   onShowLatest,
   onOpenBot,
   onAnswer,
+  onViewReplies,
   onReply,
   onMarkUnread,
   markedUnreadMessageId,
@@ -135,6 +138,8 @@ export const Transcript = memo(function Transcript({
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   floatingHeader?: boolean;
+  /** The chat is in its narrower place beside the fullscreen computer. */
+  besideComputer?: boolean;
   scrollRequest: { messageId: string; nonce: number; focus?: boolean } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -167,6 +172,7 @@ export const Transcript = memo(function Transcript({
     dismiss?: boolean,
     remember?: false,
   ) => Promise<void>;
+  onViewReplies?: (id: string) => void;
   onReply: (message: ThreadMessage) => void;
   onMarkUnread?: (message: ThreadMessage) => void;
   markedUnreadMessageId?: string;
@@ -209,6 +215,7 @@ export const Transcript = memo(function Transcript({
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
   const touchScrollTop = useRef<number | null>(null);
+  const lastWidth = useRef(0);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -559,11 +566,7 @@ export const Transcript = memo(function Transcript({
     setJumpScroll(null);
   }, []);
   useTimeout(endJumpScroll, jumpScroll === null ? null : 2_000, jumpScroll);
-  // A row a jump focused is focusable only while it holds the focus, so a click never takes it.
-  useEventListener(document, "focusout", ({ target }) => {
-    if (target instanceof HTMLElement && target.dataset.messageId)
-      target.removeAttribute("tabindex");
-  });
+  useJumpFocusCleanup();
   // A jump scroll must win over follow-the-tail: unfollow inside the commit
   // that mounts the row so a live commit cannot cancel the animation, keep
   // retrying while the pinned window is still rendering, and suppress the
@@ -587,10 +590,7 @@ export const Transcript = memo(function Transcript({
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
     row.scrollIntoView({ behavior: "auto", block: "center" });
-    if (scrollRequest.focus) {
-      row.tabIndex = -1;
-      row.focus({ preventScroll: true });
-    }
+    if (scrollRequest.focus) focusJumpRow(row);
     row.animate(
       reducedMotion
         ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
@@ -670,7 +670,7 @@ export const Transcript = memo(function Transcript({
     else if (element) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, scrollRef, snapToEnd]);
+  }, [messages, running, showTail, besideComputer, scrollRef, snapToEnd]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -761,6 +761,9 @@ export const Transcript = memo(function Transcript({
           }}
           onScroll={(event) => {
             const top = event.currentTarget.scrollTop;
+            // Text wrapping to a new width moves the scroll too; that is not the reader leaving.
+            const rewrapped = lastWidth.current !== event.currentTarget.clientWidth;
+            lastWidth.current = event.currentTarget.clientWidth;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
             if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
@@ -784,7 +787,7 @@ export const Transcript = memo(function Transcript({
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
               }
-            } else if (!autoScrolling.current) {
+            } else if (!autoScrolling.current && !rewrapped) {
               following.current = false;
             }
           }}
@@ -926,6 +929,7 @@ export const Transcript = memo(function Transcript({
                         onOpenApprovalSettings={onOpenApprovalSettings}
                         rpc={rpc}
                         showToolActivity={showToolActivity}
+                        onViewReplies={onViewReplies}
                         onReply={onReply}
                         onMarkUnread={onMarkUnread}
                         onReact={onReact}

@@ -174,11 +174,14 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     const scope = { spaceId, userId, botId, threadId: idle.threadId };
     const runId = randomUUID();
     const started = await snapshotBehindWriter(idle, async (tx) => {
-      const task = await tx.task.create({
-        data: { ...scope, prompt: "Summarize the sample notes", status: "running" },
-      });
       await tx.run.create({
-        data: { ...scope, id: runId, taskId: task.id, status: "running", trigger: "user" },
+        data: {
+          ...scope,
+          id: runId,
+          prompt: "Summarize the sample notes",
+          status: "running",
+          trigger: "user",
+        },
       });
       const event = await appendEventInTransaction(tx, {
         ...scope,
@@ -229,10 +232,8 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
   it("ranks group failures by end time across late writes, missing end times and hidden peers", async () => {
     const target = await groupTarget();
     const scope = { spaceId, userId, botId, threadId: target.threadId };
-    const task = await system.task.create({
-      data: { ...scope, prompt: "Example", status: "completed" },
-    });
-    const base = { ...scope, taskId: task.id, trigger: "user" };
+
+    const base = { ...scope, prompt: "Example", trigger: "user" };
     const time = (second: number) => new Date(Date.UTC(2100, 0, 1, 0, 0, second));
     const read = () => runAsTenant(actor, () => threadSnapshot({ prisma }, target, userId));
     const failure = await system.run.create({
@@ -295,11 +296,14 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     const scope = { spaceId, userId, botId, threadId: target.threadId };
     const runId = randomUUID();
     const { snapshot, seq } = await snapshotBehindWriter(target, async (tx) => {
-      const task = await tx.task.create({
-        data: { ...scope, prompt: "Sign in to the sample site", status: "running" },
-      });
       await tx.run.create({
-        data: { ...scope, id: runId, taskId: task.id, status: "waiting_takeover", trigger: "user" },
+        data: {
+          ...scope,
+          id: runId,
+          prompt: "Sign in to the sample site",
+          status: "waiting_takeover",
+          trigger: "user",
+        },
       });
       const event = await appendEventInTransaction(tx, {
         ...scope,
@@ -349,11 +353,8 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     await runAsTenant(actor, async () => {
       const { threadId } = await resolveThreadTarget(prisma, actor, { groupId });
       const scope = { spaceId, userId, botId, threadId };
-      const task = await prisma.task.create({
-        data: { ...scope, prompt: "Plan a sample trip", status: "running" },
-      });
       const run = await prisma.run.create({
-        data: { ...scope, taskId: task.id, status: "waiting_input", trigger: "user" },
+        data: { ...scope, prompt: "Plan a sample trip", status: "waiting_input", trigger: "user" },
       });
       const last = await prisma.message.aggregate({ where: { threadId }, _max: { seq: true } });
       const seq = (last._max.seq ?? 0) + 1;
@@ -384,20 +385,21 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
   it("sends a running helper's tool question after it leaves the loaded page", async () => {
     await runAsTenant(actor, async () => {
       const { threadId } = await resolveThreadTarget(prisma, actor, { groupId });
-      const helperThread = await resolveThreadTarget(prisma, actor, { botId });
       const last = await prisma.message.aggregate({ where: { threadId }, _max: { seq: true } });
       const seq = (last._max.seq ?? 0) + 1;
       const source = await prisma.message.create({
         data: { threadId, role: "user", seq, blocks: [{ kind: "text", text: "Check the plan" }] },
       });
-      const scope = { spaceId, userId, botId, threadId: helperThread.threadId };
-      const task = await prisma.task.create({
-        data: { ...scope, prompt: "Check the plan", status: "running" },
+      const helperThread = await prisma.thread.create({
+        data: { spaceId, userId, helperBotId: botId },
       });
       const helper = await prisma.run.create({
         data: {
-          ...scope,
-          taskId: task.id,
+          spaceId,
+          userId,
+          botId,
+          threadId: helperThread.id,
+          prompt: "Check the plan",
           status: "running",
           trigger: "helper",
           sourceMessageId: source.id,

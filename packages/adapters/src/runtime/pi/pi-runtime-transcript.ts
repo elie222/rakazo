@@ -181,6 +181,56 @@ export function captureTurnTranscript(
   return serialized;
 }
 
+/**
+ * Capture a compact, text-free prefix hint (version 2) for non-tool-replaying runs (e.g.
+ * bot_message) so consecutive runs can pin their exact visible history prefix without storing
+ * raw text, tool calls, or tool outputs.
+ */
+export function captureVisibleHistoryPrefix(
+  sent: readonly Message[] | undefined,
+  promptId: string | undefined,
+  cache: TurnCache | undefined,
+): string | undefined {
+  if (!sent || !cache) return undefined;
+  const tagged = sent as readonly Tagged[];
+  const lastHistory = lastHistoryIndex(tagged);
+  if (lastHistory < 0) return undefined;
+  const anchorId = tagged[lastHistory]?.rakazoMessageId ?? promptId;
+  if (!anchorId) return undefined;
+  const inclusive = Boolean(tagged[lastHistory]?.rakazoMessageId);
+  const count = lastHistory + 1;
+  // makeTurnCache computes latest.prefix directly from hashes.slice(0, lastHistory + 1),
+  // even when mid-turn system notices (e.g. find_tool) were inserted after lastHistory.
+  const digest = cache.count === count ? cache.digest : cache.diagnostics?.latest?.prefix;
+  if (!digest) return undefined;
+  const diagnostics = cache.diagnostics
+    ? {
+        route: cache.diagnostics.route,
+        system: cache.diagnostics.system,
+        sections: cache.diagnostics.sections,
+        tools: cache.diagnostics.tools,
+        history: cache.diagnostics.history,
+        messageDigests: cache.diagnostics.messageDigests?.slice(0, count),
+        inputTokens: cache.diagnostics.inputTokens,
+        upstream: cache.diagnostics.upstream,
+      }
+    : undefined;
+  const record = JSON.stringify({
+    version: 2,
+    promptId: anchorId,
+    cache: {
+      startedAt: cache.startedAt,
+      count,
+      digest,
+      ...(diagnostics ? { diagnostics } : {}),
+      shortened: cache.shortened.filter((i) => i < count),
+      ...(cache.stripped?.length ? { stripped: cache.stripped.filter((i) => i < count) } : {}),
+      ...(inclusive ? { inclusive: true } : {}),
+    },
+  });
+  return record.length <= MAX_TRANSCRIPT_CHARS ? record : undefined;
+}
+
 /** The parts replay and the providers read, each with the fields they use. */
 const Parts = z.array(
   z.discriminatedUnion("type", [

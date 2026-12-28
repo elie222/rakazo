@@ -212,7 +212,14 @@ async function runTurn(
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: "Look again",
+            }
+          : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -334,12 +341,7 @@ async function runTurn(
           : null,
       ),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: "Look again",
-      })),
-    },
+
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: {
@@ -1343,10 +1345,11 @@ describe("notes that can't be posted as messages", () => {
   });
 
   it("posts one heads-up at once once a fresh turn calls a browser or desktop tool", async () => {
-    const sent = async (trigger: string, step: string, graphical = true) => {
+    const sent = async (trigger: string, step: string, graphical = true, directChat = false) => {
       const { messages } = await runTurn("", false, undefined, [], "fyi", {
         trigger,
         graphical,
+        directChat,
         runtime: async function* (request) {
           await request.executeTool!(step, {}, "call-0").catch(() => undefined);
           for (const [index, message] of [
@@ -1362,7 +1365,7 @@ describe("notes that can't be posted as messages", () => {
     };
     const headsUp = ["This will take a few minutes."];
     expect(await sent("user", "computer_observe")).toEqual(headsUp);
-    expect(await sent("messaging", "browser_snapshot")).toEqual(headsUp);
+    expect(await sent("messaging", "browser_snapshot", true, true)).toEqual(headsUp);
     // Other steps, tools this computer lacks, and reactions keep the fresh-turn rule.
     expect(await sent("user", "shell")).toEqual([]);
     expect(await sent("user", "browser_snapshot", false)).toEqual([]);

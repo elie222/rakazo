@@ -83,15 +83,15 @@ it("reads a nonselectable date heading", () => {
   // A timestamp separator is tertiary text.
   expect(container.firstElementChild?.getAttribute("data-color")).toBe(lightTokens.faintForeground);
 });
-it("navigates to the authoritative reply target and hides subsequent lines", () => {
-  const onJump = vi.fn();
+it("opens the reply chain and hides subsequent lines", () => {
+  const onViewReplies = vi.fn();
   act(() =>
     root.render(
       <ReplyLine
         targetId="parent"
         preview={{ role: "bot", text: "First\nSecond" }}
         author="Helper"
-        onJump={onJump}
+        onViewReplies={onViewReplies}
       />,
     ),
   );
@@ -103,18 +103,20 @@ it("navigates to the authoritative reply target and hides subsequent lines", () 
   expect(symbol.getAttribute("data-size")).toBe("12");
   expect(container.firstElementChild?.getAttribute("role")).toBe("button");
   act(() => (container.firstElementChild as HTMLElement).click());
-  expect(onJump).toHaveBeenCalledWith("parent");
+  expect(onViewReplies).toHaveBeenCalledOnce();
 });
 it("exposes deleted targets as static text", () => {
-  const onJump = vi.fn();
+  const onViewReplies = vi.fn();
   act(() =>
-    root.render(<ReplyLine quote="Old text" preview={null} author="Helper" onJump={onJump} />),
+    root.render(
+      <ReplyLine quote="Old text" preview={null} author="Helper" onViewReplies={onViewReplies} />,
+    ),
   );
   expect(container.textContent).toBe("Original message unavailable");
   expect(container.querySelector("i")).toBeNull();
   expect(container.firstElementChild?.getAttribute("role")).toBe("text");
   act(() => (container.firstElementChild as HTMLElement).click());
-  expect(onJump).not.toHaveBeenCalled();
+  expect(onViewReplies).not.toHaveBeenCalled();
 });
 
 it("keeps the composer reply author on one line without shortening its text", () => {

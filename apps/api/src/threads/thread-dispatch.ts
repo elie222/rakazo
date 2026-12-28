@@ -77,6 +77,7 @@ import {
   sendResult,
   sendRunClientNonce,
 } from "./send-receipt.js";
+import { loadActiveRunsForDispatch } from "./thread-active-runs.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput, sendAttachmentBlocks } from "./thread-image-admission.js";
 import type { ThreadTarget } from "./thread-target.js";
@@ -409,25 +410,7 @@ export async function sendThreadMessage(
           }
         }
         routineRuns = (await startRoutines?.(tx)) ?? [];
-        const activeRuns = await tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            botId: target.botId,
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-          },
-          select: {
-            id: true,
-            taskId: true,
-            status: true,
-            trigger: true,
-            userId: true,
-            modelProvider: true,
-            modelId: true,
-            modelPinned: true,
-            thinkingLevel: true,
-            routine: { select: { inChat: true } },
-          },
-        });
+        const activeRuns = await loadActiveRunsForDispatch(tx, target.threadId, target.botId);
         if (wakeBot && input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
@@ -843,26 +826,16 @@ export async function sendThreadMessage(
           runs.push(active);
           continue;
         }
-        const task = await tx.task.create({
-          data: {
-            spaceId: actor.spaceId,
-            botId,
-            threadId: target.threadId,
-            userId: actor.userId,
-            prompt: buildSendPrompt(
-              picked ? picked.ownText : input.text,
-              artifacts,
-              connectorNames,
-            ),
-            status: "queued",
-          },
-        });
         const run = await tx.run.create({
           data: {
             spaceId: actor.spaceId,
             botId,
             threadId: target.threadId,
-            taskId: task.id,
+            prompt: buildSendPrompt(
+              picked ? picked.ownText : input.text,
+              artifacts,
+              connectorNames,
+            ),
             userId: actor.userId,
             status: "queued",
             trigger: "user",

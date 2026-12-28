@@ -1,20 +1,21 @@
 import type { ByokTier, ComputerBrowser, ComputerSize } from "@rakazo/contracts";
 import {
-  BYOK_TIERS,
   ByokTierSchema,
   ComputerBrowserSchema,
   ComputerSizeSchema,
-  CREDITS_SANDBOX_ALLOWANCE_PERCENT,
   computerSizesUpTo,
-  MEDIA_ALLOWANCE_CENTS,
-  SPEECH_ALLOWANCE_PERCENT,
-  TRIAL_SANDBOX_ALLOWANCE_CENTS,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import type { FreeByokTiers } from "./billing.js";
 import { activeFreeByokTier, FREE_BYOK_ACCOUNT_SELECT, hasBillingAccess } from "./billing.js";
+import {
+  allowanceTerms,
+  byokTierComputerSize,
+  byokTierTerms,
+  trialTerms,
+} from "./billing-configuration.js";
 
 /**
  * The own-key tier an organization's computers get: a live own-key subscription's tier, whatever
@@ -35,7 +36,7 @@ function byokTierOf(
 
 /**
  * The organization's computer allowance in cents and the moment its period began, or null when
- * it has no limit: a deployment without model-credit billing never limits computers. The period
+ * it has no limit: a deployment without model-credit billing or a billing configuration never limits computers. The period
  * is the subscription's billing period, or the calendar month in UTC without one. A cancelled
  * trial gets nothing more from its plan. Credit an admin granted, without a monthly plan, brings its
  * share once. Extra allowance an operator granted counts only in the period it was granted in, and
@@ -48,10 +49,10 @@ export async function sandboxAllowancePlan(
 ): Promise<{ limitCents: number; extraCents: number; since: Date; resetsAt: Date | null } | null> {
   const plan = await allowanceInputs(prisma, organizationId, now);
   if (!plan) return null;
-  const { billing, mode, free, live, periodStart, since } = plan;
+  const { billing, mode, free, live, periodStart, since, allowances } = plan;
   const tier = free?.tier ?? byokTierOf(mode, billing);
   const creditShare = (cents: number) =>
-    Math.floor((cents * CREDITS_SANDBOX_ALLOWANCE_PERCENT) / 100);
+    Math.floor((cents * allowances.creditPlanComputerPercent) / 100);
   if (billing?.status !== "trialing" && !tier && !billing?.creditAmountCents) {
     // Granted credit without a monthly plan: its share is one pool, spent since the first grant.
     const granted = await grantedCreditPool(prisma, organizationId);
@@ -86,9 +87,9 @@ export async function sandboxAllowancePlan(
     billing?.status === "trialing"
       ? billing.cancelAtPeriodEnd
         ? 0
-        : TRIAL_SANDBOX_ALLOWANCE_CENTS
+        : plan.trialPlan.computerAllowanceCents
       : tier
-        ? BYOK_TIERS[tier].computerAllowanceCents
+        ? (byokTierTerms(tier)?.computerAllowanceCents ?? 0)
         : creditShare(billing?.creditAmountCents ?? 0);
   const extraCents = await grantedAllowanceCents(prisma, organizationId, since);
   const limitCents = baseCents + extraCents;
@@ -158,7 +159,9 @@ async function allowanceInputs(
       },
     }),
   ]);
-  if (!settings?.modelCreditsEnabled) return null;
+  const allowances = allowanceTerms();
+  const trialPlan = trialTerms();
+  if (!settings?.modelCreditsEnabled || !allowances || !trialPlan) return null;
   const billing = organization?.billing;
   const free = activeFreeByokTier(organization?.modelCredits, billing?.status ?? null, now);
   const live = hasBillingAccess(billing?.status ?? null);
@@ -172,63 +175,16 @@ async function allowanceInputs(
       ? latestMonthlyAnniversary(periodStart, now)
       : periodStart
     : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  return { billing, mode: organization?.modelCredits?.mode, free, live, periodStart, since };
-}
-
-/**
- * What the organization may spend on deployment-funded speech this period, in micros, and when
- * the period began: a share of its plan's monthly price. Without a paid plan, named grant, or trial, credit an
- * operator granted brings its share once, spent since the first grant; otherwise it gets nothing.
- * A deployment without model-credit billing never limits speech (null).
- */
-export async function speechAllowancePlan(
-  prisma: Pick<PrismaClient, "deploymentSettings" | "organization" | "accessGrant">,
-  organizationId: string,
-  now = new Date(),
-): Promise<{ limitMicros: bigint; since: Date } | null> {
-  const plan = await allowanceInputs(prisma, organizationId, now);
-  if (!plan) return null;
-  const { billing, free, live, since } = plan;
-  // A paid tier counts only while its subscription is live; a lapsed one pays for nothing.
-  const tier = byokTierOf(null, billing);
-  const ended = billing?.currentPeriodEndsAt != null && billing.currentPeriodEndsAt <= now;
-  const planCents = free
-    ? (BYOK_TIERS[free.tier].monthlyPriceCents ?? 0)
-    : !live || ended || (billing?.status === "trialing" && billing.cancelAtPeriodEnd)
-      ? 0
-      : billing?.status === "trialing"
-        ? (BYOK_TIERS.standard.monthlyPriceCents ?? 0)
-        : tier
-          ? (BYOK_TIERS[tier].monthlyPriceCents ?? 0)
-          : (billing?.creditAmountCents ?? 0);
-  // One cent is 10,000 micros, so a percent of it is 100.
-  const share = (cents: number) => BigInt(cents) * BigInt(SPEECH_ALLOWANCE_PERCENT) * 100n;
-  if (planCents === 0 && billing?.status !== "trialing") {
-    const granted = await grantedCreditPool(prisma, organizationId);
-    if (granted) return { limitMicros: share(granted.cents), since: granted.since };
-  }
-  return { limitMicros: share(planCents), since };
-}
-
-/**
- * What the organization may spend on hosted image and video generation this period, in micros,
- * and when the period began. A live paid plan or named own-key grant includes media.
- * A deployment without model-credit billing never meters media (null).
- */
-export async function mediaAllowancePlan(
-  prisma: Pick<PrismaClient, "deploymentSettings" | "organization">,
-  organizationId: string,
-  now = new Date(),
-): Promise<{ limitMicros: number; since: Date; trial: boolean } | null> {
-  const plan = await allowanceInputs(prisma, organizationId, now);
-  if (!plan) return null;
-  const { billing, free, live, since } = plan;
-  const trial = billing?.status === "trialing";
-  const ended = billing?.currentPeriodEndsAt != null && billing.currentPeriodEndsAt <= now;
-  const paid =
-    live && !ended && !trial && Boolean(byokTierOf(null, billing) || billing?.creditAmountCents);
-  // One cent is 10,000 micros.
-  return { limitMicros: paid || free ? MEDIA_ALLOWANCE_CENTS * 10_000 : 0, since, trial };
+  return {
+    billing,
+    mode: organization?.modelCredits?.mode,
+    free,
+    live,
+    periodStart,
+    since,
+    allowances,
+    trialPlan,
+  };
 }
 
 async function grantedAllowanceCents(
@@ -297,7 +253,7 @@ export function allowedComputerSizes(
   const tier =
     activeFreeByokTier(organization?.modelCredits, organization?.billing?.status ?? null, now)
       ?.tier ?? byokTierOf(organization?.modelCredits?.mode, organization?.billing);
-  return computerSizesUpTo(tier ? BYOK_TIERS[tier].computerSize : "standard");
+  return computerSizesUpTo(tier ? byokTierComputerSize(tier) : "standard");
 }
 
 /** A stored size the plan no longer allows runs at the largest size it does allow. */

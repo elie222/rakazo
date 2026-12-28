@@ -448,4 +448,11 @@ describe("sensitive text", () => {
       "Keep the ask-first rule, and the desk-top note.",
     );
   });
+
+  it("hides credentials containing backslashes while stopping before escaped JSON quotes", () => {
+    expect(sanitizeSensitiveText("password=alpha\\omega")).toBe("password=[redacted]");
+    expect(sanitizeSensitiveText('{"body":"{\\"authHeader\\":\\"Bearer tok-1\\"}"}')).toBe(
+      '{"body":"{\\"authHeader\\":\\"Bearer [redacted]\\"}"}',
+    );
+  });
 });

@@ -180,7 +180,7 @@ test "the command menu can open Labs when the account has a Lab" on web, macos
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
-  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labsAvailable":["board"],"labs":[]}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labsAvailable":["dashboard"],"labs":[]}}
   reload
   clock +10
   clock data
@@ -191,7 +191,7 @@ test "the command menu can open Labs when the account has a Lab" on web, macos
   clock data
   clock settle
   expect text "settings-title" == "Labs"
-  expect tree has "lab-board"
+  expect tree has "lab-dashboard"
 
 test "the new and focus shortcuts open the create menu and the composer" on web, macos
   type "server" "rakazo.test"

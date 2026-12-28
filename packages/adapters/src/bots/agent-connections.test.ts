@@ -59,7 +59,6 @@ function createDeps(
   const txCalls = {
     messageCreate: [] as unknown[],
     runCreate: [] as unknown[],
-    taskCreate: [] as unknown[],
   };
   const txMock = {
     message: {
@@ -77,12 +76,6 @@ function createDeps(
         return { id: "run-wake", ...(data as object) };
       }),
       findUnique: vi.fn(async () => ({ id: "run-1", status: "running", ...overrides.runLease })),
-    },
-    task: {
-      create: vi.fn(async ({ data }: { data: unknown }) => {
-        txCalls.taskCreate.push(data);
-        return { id: "task-1", ...(data as object) };
-      }),
     },
     event: {
       create: vi.fn(async ({ data }: { data: object }) => ({ id: "evt-1", seq: 8, ...data })),
@@ -577,7 +570,6 @@ describe("agent connection status races", () => {
       expect.objectContaining({ ok: false, error: expect.stringMatching(/approved/i) }),
     );
     expect(deps.txCalls.messageCreate).toHaveLength(0);
-    expect(deps.txCalls.taskCreate).toHaveLength(0);
     expect(deps.txCalls.runCreate).toHaveLength(0);
     expect(deps.enqueue).not.toHaveBeenCalled();
   });
@@ -652,7 +644,6 @@ describe("messageConnectedAgent revocation locking", () => {
       expect.objectContaining({ ok: false, error: expect.stringMatching(/approved/i) }),
     );
     expect(deps.txCalls.messageCreate).toHaveLength(0);
-    expect(deps.txCalls.taskCreate).toHaveLength(0);
     expect(deps.txCalls.runCreate).toHaveLength(0);
     expect(deps.enqueue).not.toHaveBeenCalled();
   });

@@ -14,6 +14,17 @@ async function committedModelCredits(tx: Prisma.TransactionClient, userId: strin
   return row!.micros;
 }
 
+/** What an operator-set cap leaves the user, in micros, or null when uncapped. Runs as system. */
+export async function modelCreditCapRoomMicros(
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<bigint | null> {
+  const [user] = await tx.$queryRaw<{ modelCreditCapMicros: bigint | null }[]>`
+    SELECT "modelCreditCapMicros" FROM "user" WHERE id=${userId}`;
+  if (user?.modelCreditCapMicros == null) return null;
+  return user.modelCreditCapMicros - (await committedModelCredits(tx, userId));
+}
+
 /** Only capped reservations reach here. The user lock covers calls across billing organizations. */
 export async function enforceModelCreditCap(
   tx: Prisma.TransactionClient,

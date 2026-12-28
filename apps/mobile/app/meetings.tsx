@@ -16,7 +16,7 @@ import {
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { InPersonMeeting } from "../components/meetings/in-person-meeting";
 import { NativeActionButton } from "../components/native/native-action-button";
 import {
@@ -44,42 +44,92 @@ export default function MeetingsScreen() {
 }
 
 function AccountMeetings() {
-  const { t } = useLingui();
-  const dateLocale = useDateLocale();
-  const router = useRouter();
   const {
     botId = "",
     record,
     threadId,
   } = useLocalSearchParams<{ botId?: string; record?: string; threadId?: string }>();
   const library = record === "saved";
-  const [inPerson, setInPerson] = useState(record === "1");
-  const liveBot = useScreenQuery(rpcQuery("bots/get", { botId }), { enabled: Boolean(botId) }).data;
+  const inPerson = record === "1";
+  const botQuery = useScreenQuery(rpcQuery("bots/get", { botId }), { enabled: Boolean(botId) });
+  const liveBot = botQuery.data;
   const [savedBot, setSavedBot] = useState<MeetingBot>();
+  const [savedChecked, setSavedChecked] = useState(!botId);
   useEffect(() => {
-    if (!botId || liveBot) return;
+    if (!botId || liveBot) {
+      setSavedChecked(true);
+      return;
+    }
     let current = true;
+    setSavedChecked(false);
     void bestEffort(
       "read saved meeting bot",
-      import("../lib/inbox/saved-chats").then(async ({ loadSavedInbox }) => {
-        const saved = await loadSavedInbox();
-        const match = saved?.bots.find((item) => item.id === botId);
-        if (current && match?.spaceId && match.threadId) {
-          setSavedBot({
-            id: match.id,
-            spaceId: match.spaceId,
-            threadId: match.threadId,
-            name: match.name,
-            conversationMode: match.conversationMode,
-          });
-        }
-      }),
+      import("../lib/inbox/saved-chats")
+        .then(async ({ loadSavedInbox }) => {
+          const saved = await loadSavedInbox();
+          const match = saved?.bots.find((item) => item.id === botId);
+          if (current && match?.spaceId && match.threadId) {
+            setSavedBot({
+              id: match.id,
+              spaceId: match.spaceId,
+              threadId: match.threadId,
+              name: match.name,
+              conversationMode: match.conversationMode,
+            });
+          }
+        })
+        .finally(() => {
+          if (current) setSavedChecked(true);
+        }),
     );
     return () => {
       current = false;
     };
   }, [botId, liveBot]);
   const bot = liveBot ?? (savedBot?.id === botId ? savedBot : undefined);
+
+  if (library) {
+    return <InPersonMeeting />;
+  }
+
+  if (inPerson) {
+    if (bot) {
+      return <InPersonMeeting key={bot.id} bot={meetingDestination(bot, threadId)} />;
+    }
+    return <InPersonPending loading={Boolean(botId && (botQuery.isFetching || !savedChecked))} />;
+  }
+
+  return <OnlineMeetings botId={botId} threadId={threadId} bot={bot} />;
+}
+
+function InPersonPending({ loading }: { loading: boolean }) {
+  const { t } = useLingui();
+  const sideInsets = useSideInsets();
+  const styles = useThemedStyles(createStyles);
+  useScreenHeader({ title: t`In-person meeting`, action: null });
+  return (
+    <View style={[styles.centered, sideInsets]}>
+      {loading ? (
+        <ActivityIndicator accessibilityLabel={t`Loading meetings…`} />
+      ) : (
+        <Text style={styles.note}>{t`In-person recording is unavailable.`}</Text>
+      )}
+    </View>
+  );
+}
+
+function OnlineMeetings({
+  botId,
+  threadId,
+  bot,
+}: {
+  botId: string;
+  threadId?: string;
+  bot?: MeetingBot;
+}) {
+  const { t } = useLingui();
+  const dateLocale = useDateLocale();
+  const router = useRouter();
   const [url, setUrl] = useState("");
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
@@ -108,25 +158,7 @@ function AccountMeetings() {
   const busy = join.pending || leave.pending;
   const error = join.error ?? leave.error ?? list.error;
   const errorMessage = error ? errorText(error, t`Could not update meetings`) : "";
-  useScreenHeader({
-    title: library ? t`Meeting recordings` : inPerson ? t`In-person meeting` : t`Meetings`,
-  });
-
-  if (library || (inPerson && bot)) {
-    return (
-      <ScrollView
-        style={[styles.screen, sideInsets]}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-      >
-        <InPersonMeeting
-          key={bot?.id}
-          bot={!library && bot ? meetingDestination(bot, threadId) : undefined}
-          onClose={() => setInPerson(false)}
-        />
-      </ScrollView>
-    );
-  }
+  useScreenHeader({ title: t`Meetings` });
 
   return (
     <ScrollView
@@ -206,7 +238,12 @@ function AccountMeetings() {
         <NativeActionButton
           prominence="secondary"
           label={t`Record in-person meeting`}
-          onPress={() => setInPerson(true)}
+          onPress={() =>
+            router.push({
+              pathname: "/meetings",
+              params: threadId ? { botId, threadId, record: "1" } : { botId, record: "1" },
+            })
+          }
         />
       ) : null}
       {!list.error && list.data?.meetings.length ? (
@@ -271,6 +308,13 @@ function MeetingSetup({ reason }: { reason: Parameters<typeof meetingSetup>[0] }
 function createStyles() {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.groupedPage },
+    centered: {
+      flex: 1,
+      backgroundColor: native.groupedPage,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 24,
+    },
     content: { padding: 16, gap: 16 },
     note: { color: native.secondaryLabel },
     error: { color: mobileTokens().destructive },

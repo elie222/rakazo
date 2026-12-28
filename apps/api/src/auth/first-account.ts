@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Auth } from "@rakazo/auth";
-import { checkBreachedPassword } from "@rakazo/auth";
+import { checkBreachedPassword, unprovenAddressRecord } from "@rakazo/auth";
 import { isMessagingEmail, MAX_PASSWORD_LENGTH } from "@rakazo/core";
 import type { Db, HeldLease } from "@rakazo/db";
 import {
@@ -52,6 +52,7 @@ async function claimFirstAccount(
       },
       select: { id: true },
     });
+    await tx.verification.create({ data: { id: randomUUID(), ...unprovenAddressRecord(id) } });
     await bootstrapUserSpace(tx, user);
     await tx.deploymentSettings.update({
       where: { id: "default" },

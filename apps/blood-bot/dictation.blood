@@ -1,0 +1,198 @@
+namespace bloodbot
+
+priv struct Dictation {
+    active:bool=false, stopping:bool=false
+    generation:u64=0, session:u64=0, stopped_at:u64=0
+    text:str="", line:Vec<u8>=[]
+}
+
+priv struct SpeechChild { child:std.sys.IoChild, session:u64, stop_sent:bool=false }
+
+priv fn dictation_action(mut s:State, key:str) -> bool {
+    if key=="dictate" {
+        if !s.signed || s.bot.is_empty() || s.dictation.active {return false}
+        s.serial+=1
+        s.dictation=Dictation {active:true,generation:s.generation,session:s.serial}
+        s.error=""
+    } else if key=="dictation-stop" && s.dictation.active && !s.dictation.stopping {
+        s.dictation.stopping=true
+        s.dictation.stopped_at=s.now
+    } else if key=="dictation-cancel" && s.dictation.active {
+        s.dictation=Dictation {}
+    } else {return false}
+    true
+}
+
+priv fn speech_failed(mut s:State, code:str) -> bool {
+    s.dictation=Dictation {}
+    if s.call.stage=="turn" {
+        s.call.muted=true
+        s.call.speaker="user"
+        s.call.caption=if code=="not-allowed" {"Allow microphone and speech recognition access in System Settings."} else {"Dictation stopped. Unmute to try again."}
+        return true
+    }
+    s.error=match code {
+        "not-allowed" => "Allow microphone and speech recognition access in System Settings."
+        "language-not-supported" => "Dictation is unavailable for this language."
+        "audio-capture" => "Check your microphone and try again."
+        "no-speech" => "No speech detected. Try again."
+        _ => "Dictation stopped. Try again."
+    }
+    true
+}
+
+priv fn dictation_current(s:State) -> bool {
+    s.signed && !s.bot.is_empty() && s.dictation.active && s.generation==s.dictation.generation
+}
+
+// The helper emits the whole transcript on every result. A pipe read can split
+// a UTF-8 code point or contain several newline-delimited events.
+priv fn dictation_feed(mut s:State, bytes:[u8]) -> bool {
+    if !dictation_current(s) {return false}
+    let changed=false
+    for b in bytes {
+        if b!=10 {
+            if s.dictation.line.len()>=262144 {return speech_failed(mut s,"")}
+            s.dictation.line.push(b)
+            continue
+        }
+        let line=std.text.from_utf8(s.dictation.line) ?? {return speech_failed(mut s,"")}
+        s.dictation.line.clear()
+        let data=std.json.Value.parse(line) ?? {return speech_failed(mut s,"")}
+        let kind=field(data,"type")
+        if kind=="error" {return speech_failed(mut s,field(data,"error"))}
+        if kind=="end" {
+            let text=s.dictation.text.trim()
+            if s.call.stage=="turn" {
+                s.dictation=Dictation {}
+                if !text.is_empty() && !s.call.muted {let _=turn_send(mut s,text)}
+                return true
+            }
+            if !text.is_empty() {
+                if !s.draft.is_empty() && !s.draft.ends_with(" ") && !s.draft.ends_with("\n") {s.draft.push(" ")}
+                s.draft.push(text)
+            }
+            s.dictation=Dictation {}
+            return true
+        }
+        if kind!="result" || !get(data,"text").is_str() {return speech_failed(mut s,"")}
+        s.dictation.text=field(data,"text")
+        if s.call.stage=="turn" && !s.dictation.text.trim().is_empty() {
+            s.call.turn.heard=s.now
+            s.call.caption=s.dictation.text.clone()
+            s.call.speaker="user"
+        }
+        changed=true
+    }
+    changed
+}
+
+priv fn speech_launch(s:State) -> Option<SpeechChild> needs {std.sys.Fs,std.sys.Process} {
+    let executable=std.sys.Process.self_path() ?? {return .None}
+    if !executable.starts_with("/") || !executable.ends_with(".app/Contents/MacOS/BloodBot") {return .None}
+    let folder=std.path.parent(executable) ?? {return .None}
+    let helper="$folder/rakazo-speech"
+    let stat=std.sys.Fs.lstat(helper) ?? {return .None}
+    if !(stat.kind is .File) {return .None}
+    let cmd=std.sys.command(helper)
+    cmd.env=.Some([])
+    let locale=field(s.settings.me,"locale")
+    std.sys.arg(mut cmd,if locale.is_empty() {"en"} else {locale})
+    let options=std.sys.SpawnOptions.piped()
+    options.stderr=.Null
+    let child=std.sys.spawn_io(cmd,options) ?? {return .None}
+    .Some(SpeechChild {child:move child,session:s.dictation.session})
+}
+
+priv fn speech_read(mut s:State, mut c:SpeechChild) -> bool {
+    let changed=false
+    let buf=std.bytes.Bytes.with_capacity(4096)
+    for i in 0..16u64 {
+        buf.clear()
+        let n=try c.child.read_stdout_within(mut buf,0)
+        if n is .Err(err) {
+            if err.kind is .TimedOut {break}
+            return speech_failed(mut s,"")
+        }
+        if buf.len()==0 {return speech_failed(mut s,"")}
+        if dictation_feed(mut s,buf.view_of()) {changed=true}
+        if !s.dictation.active {return true}
+    }
+    if s.dictation.stopping {
+        // The helper has a four-second final-result timeout. EOF would cancel it.
+        if s.now>s.dictation.stopped_at+6000000000 {return speech_failed(mut s,"")}
+        if !c.stop_sent {
+            let stop=std.bytes.of_str("stop\n")
+            if (try c.child.write_all(stop.view_of())) is .Err(_) {return speech_failed(mut s,"")}
+            c.stop_sent=true
+        }
+    }
+    changed
+}
+
+priv fn speech_pump(mut s:State, mut speech:Vec<SpeechChild>) -> bool needs {std.sys.Process,std.sys.Fs} {
+    if !s.dictation.active && speech.is_empty() {return false}
+    let changed=false
+    if s.dictation.active && !dictation_current(s) {s.dictation=Dictation {};changed=true}
+    let old=std.mem.replace(mut speech,Vec.new_linear<SpeechChild>())
+    for c in move old {
+        if s.dictation.active && s.dictation.session==c.session {
+            if speech_read(mut s,mut c) {changed=true}
+        }
+        if !s.dictation.active || c.session!=s.dictation.session {c.child.abort()}
+        else {speech.push_linear(move c)}
+    }
+    if s.dictation.active && speech.is_empty() {
+        if s.dictation.stopping {s.dictation=Dictation {};return true}
+        let .Some(child)=speech_launch(s) else {return speech_failed(mut s,"")}
+        speech.push_linear(move child)
+    }
+    changed
+}
+
+test "dictation accepts fragmented UTF-8 and commits only the latest result on end" {
+    let s=State {signed:true,bot:"a",draft:"Draft"}
+    assert dictation_action(mut s,"dictate")
+    let first=std.bytes.of_str("{\"type\":\"result\",\"text\":\"café")
+    let n=first.len()
+    assert !dictation_feed(mut s,first.view_of()[0..n-1])
+    assert !dictation_feed(mut s,first.view_of()[n-1..n])
+    let tail=std.bytes.of_str("\"}\n")
+    assert dictation_feed(mut s,tail.view_of())
+    assert s.dictation.text=="café"
+    assert s.draft=="Draft"
+    s.draft="Edited "
+    assert dictation_action(mut s,"dictation-stop")
+    assert !dictation_action(mut s,"dictation-stop")
+    let last=std.bytes.of_str("{\"type\":\"result\",\"text\":\"café noir\"}\n{\"type\":\"end\"}\n")
+    assert dictation_feed(mut s,last.view_of())
+    assert !dictation_feed(mut s,last.view_of())
+    assert s.draft=="Edited café noir"
+    assert !s.dictation.active
+}
+
+test "dictation rejects cancelled and previous chat results" {
+    let s=State {signed:true,bot:"a",draft:"Keep"}
+    assert dictation_action(mut s,"dictate")
+    let session=s.dictation.session
+    let result=std.bytes.of_str("{\"type\":\"result\",\"text\":\"Other\"}\n")
+    let end=std.bytes.of_str("{\"type\":\"end\"}\n")
+    assert dictation_feed(mut s,result.view_of())
+    assert dictation_action(mut s,"dictation-cancel")
+    assert !dictation_feed(mut s,end.view_of())
+    assert dictation_action(mut s,"dictate")
+    assert s.dictation.session!=session
+    assert dictation_feed(mut s,result.view_of())
+    s.generation+=1
+    assert !dictation_feed(mut s,end.view_of())
+    assert s.draft=="Keep"
+}
+
+test "speech errors discard partial results without replacing typed text" {
+    let s=State {signed:true,bot:"a",draft:"Keep"}
+    assert dictation_action(mut s,"dictate")
+    let events=std.bytes.of_str("{\"type\":\"result\",\"text\":\"Partial\"}\n{\"type\":\"error\",\"error\":\"not-allowed\"}\n{\"type\":\"end\"}\n")
+    assert dictation_feed(mut s,events.view_of())
+    assert !s.error.is_empty() && !s.dictation.active
+    assert s.draft=="Keep"
+}

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, vi } from "vitest";
+import { TEST_BILLING_CONFIGURATION } from "./billing-configuration.js";
 import { pinLocalSecretStore } from "./pin-secret-store.js";
 
 // Files that share loaded modules must not leave fake timers behind for the next file. Vitest
@@ -81,6 +82,9 @@ delete process.env.SENTRY_BROWSER_DSN;
 if (!process.env.VERIFY_LOGGING) {
   process.env.LOG_LEVEL = "off";
 }
+
+// Every test sells the same fake plans; a test of another configuration stubs it.
+process.env.BILLING_CONFIGURATION = JSON.stringify(TEST_BILLING_CONFIGURATION);
 
 // Tests must never export product analytics to a configured collector.
 process.env.ANALYTICS_PROVIDER = "none";

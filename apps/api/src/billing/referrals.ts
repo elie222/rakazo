@@ -1,10 +1,10 @@
 import { randomInt } from "node:crypto";
 import type { BillingProvider } from "@rakazo/adapter-kit";
 import type { BillingStatus } from "@rakazo/contracts";
-import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   billingAccountForOrganization,
+  byokTierPriceCents,
   extendByokFreePeriod,
   FREE_MONTH_DAYS,
   hasBillingAccess,
@@ -29,7 +29,7 @@ export function createReferrals(deps: {
   webOrigin: string;
 }) {
   const { prisma, provider } = deps;
-  const rewardCents = BYOK_TIERS.standard.monthlyPriceCents;
+  const rewardCents = byokTierPriceCents("standard", "month");
   const enabled = rewardCents !== null && Boolean(provider.grantBalanceCredit);
 
   async function codeFor(organizationId: string): Promise<string> {

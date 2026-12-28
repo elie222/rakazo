@@ -10,8 +10,10 @@ import {
   createPendingSteeringRun,
   createThreadMessage,
   finalizeRun,
+  finishQueryTiming,
   provisionMessagingIdentity,
   runAsSystem,
+  withQueryTiming,
 } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { handoffToGroupBot } from "../../bots/group-handoff.js";
@@ -76,22 +78,24 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     clientNonce?: string;
   }) {
     const userId = data.userId ?? identity.userId;
-    const task = await system.task.create({
-      data: {
-        ...identity,
-        userId,
-        prompt: data.prompt ?? "work",
-        routinePromptPluginFree: data.routinePromptPluginFree,
-        routinePromptSnapshot: data.routinePromptSnapshot,
-        status: "queued",
-      },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      ...identity,
+      userId,
+      prompt: data.prompt ?? "work",
+      routinePromptPluginFree: data.routinePromptPluginFree,
+      routinePromptSnapshot: data.routinePromptSnapshot,
+      status: "queued",
+    };
     return system.run.create({
       data: {
         spaceId: identity.spaceId,
         botId: identity.botId,
         threadId: identity.threadId,
         taskId: task.id,
+        prompt: task.prompt,
+        routinePromptSnapshot: task.routinePromptSnapshot,
+        routinePromptPluginFree: task.routinePromptPluginFree,
         userId,
         trigger: data.trigger,
         status: data.status,
@@ -111,6 +115,26 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       data: { ...identity, name: "Digest", prompt: "Send the digest", crons: [], watch, inChat },
     });
   }
+
+  it("admits a fresh chat with only the run, source timestamp and membership reads", async () => {
+    const queued = await createRun({ trigger: "user", status: "queued" });
+    const source = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      authorUserId: identity.userId,
+      blocks: [{ kind: "text", text: "Hello" }],
+    });
+    await system.run.update({ where: { id: queued.id }, data: { sourceMessageId: source.id } });
+    await withQueryTiming(async () => {
+      const run = await findContinuableRun(deps, vi.fn(), queued.id);
+      expect(run).toMatchObject({
+        id: queued.id,
+        sourceMessage: { createdAt: source.createdAt },
+        routine: null,
+      });
+      expect(finishQueryTiming()?.["run.setup_driver_calls"]).toBeLessThanOrEqual(3);
+    });
+  });
 
   it.each(["routine", "bot_message"])(
     "starts a %s run at once in a quiet chat",
@@ -395,13 +419,11 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     });
     async function memberTurn(botId: string, messageId = sourceMessageId) {
       const member = { spaceId, userId, botId, threadId };
-      const task = await system.task.create({
-        data: { ...member, prompt: "work", status: "running" },
-      });
+
       return system.run.create({
         data: {
           ...member,
-          taskId: task.id,
+          prompt: "work",
           sourceMessageId: messageId,
           trigger: "user",
           groupReplyOptional: messageId === sourceMessageId,
@@ -491,13 +513,11 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
         blocks: [{ kind: "handoff", fromBotId: botId, toBotId: sender.id, text: "Draft", hop }],
       });
       const member = { spaceId, userId, threadId, botId: sender.id };
-      const task = await system.task.create({
-        data: { ...member, prompt: "Draft", status: "running" },
-      });
+
       const run = await system.run.create({
         data: {
           ...member,
-          taskId: task.id,
+          prompt: "Draft",
           trigger: "follow_up",
           status: "running",
           sourceMessageId: source.id,
@@ -807,10 +827,10 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
 
       const ended = await system.run.findUniqueOrThrow({
         where: { id: scheduled.id },
-        include: { task: true, sourceMessage: true },
+        include: { sourceMessage: true },
       });
       expect(ended.status).toBe("completed");
-      expect(ended.task.status).toBe("completed");
+      expect(ended.status).toBe("completed");
       expect(ended.sourceMessage).toMatchObject({ role: "user", runId: working.id });
       expect(ended.sourceMessage?.blocks).toEqual([
         { kind: "delivery" },
@@ -869,10 +889,10 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       const followUpId = finalized ? finalized.continuationRunId : null;
       const followUp = await system.run.findUniqueOrThrow({
         where: { id: followUpId! },
-        include: { task: true },
+        omit: { prompt: false },
       });
       expect(followUp.trigger).toBe("routine");
-      expect(followUp.task.prompt).toContain("Send the digest");
+      expect(followUp.prompt).toContain("Send the digest");
     },
   );
 
