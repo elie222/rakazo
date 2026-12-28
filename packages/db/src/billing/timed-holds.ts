@@ -50,7 +50,10 @@ const timedHoldCallId = (hold: Pick<TimedHold, "base" | "origin">, from: Date) =
   from.getTime() === hold.origin.getTime() ? hold.base : `${hold.base}:${from.getTime()}`;
 
 /** Where the deployment bills credits under a billing configuration, the Space's organization. */
-export async function chargedOrganization(prisma: PrismaClient, spaceId: string | null) {
+export async function chargedOrganization(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  spaceId: string | null,
+) {
   if (!spaceId || !billingConfiguration()) return null;
   const space = await prisma.space.findUnique({
     where: { id: spaceId },

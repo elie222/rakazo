@@ -291,6 +291,29 @@ suite("meeting and call holds (PostgreSQL)", () => {
     expect(await balance()).toBe(1_490_000n);
   });
 
+  it("charges time a session spent with nothing held as unfunded overage", async () => {
+    // Another action holds the whole wallet, so the meeting's hold finds nothing to reserve.
+    await reserveCredits(system, "telephony", organizationId, 1.5, {
+      callId: `${organizationId}-other`,
+      userId,
+      spaceId,
+      provider: "twilio",
+    });
+    const id = await meeting();
+    const from = after(new Date(), minutes(1));
+    expect((await holdSession(system, "meeting", id, HOUR, from))?.usedUp).toBe(true);
+    expect(await holds("meeting", id)).toEqual([]);
+
+    await closeMeeting(id, after(from, 100_000));
+    await settleSession(system, "meeting", id);
+    expect(await holds("meeting", id)).toMatchObject([
+      { id: `meeting:${id}:unheld`, amountMicros: -10_000n, pending: false, fundedMicros: 0n },
+    ]);
+    expect(await balance()).toBe(-10_000n);
+    await settleSession(system, "meeting", id);
+    expect(await balance()).toBe(-10_000n);
+  });
+
   it("moves the hold only as far as the reservation a concurrent renewal made", async () => {
     const id = await meeting();
     const from = after(new Date(), minutes(1));

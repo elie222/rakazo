@@ -180,7 +180,7 @@ export class MeetingService {
       throw new ClientError("BAD_REQUEST", "This meeting platform is unavailable.");
     }
     const { prisma, jobs } = this.deps;
-    if (!(await sessionStartFunded(prisma, "meeting", actor, this.hourMicros(), START_MIN_SECONDS)))
+    if (!(await this.startFunded(actor)))
       throw new ClientError("TOO_MANY_REQUESTS", CREDITS_REFUSAL);
     const activeKey = createHash("sha256")
       .update(JSON.stringify([actor.spaceId, bot.id, meeting.platform, meeting.key]))
@@ -254,6 +254,29 @@ export class MeetingService {
     const leave = await this.deps.prisma.$transaction((tx) => this.prepareLeave(tx, sessionId));
     await this.notify(actor.spaceId);
     await leave?.();
+  }
+
+  /** Whether the member's organization can fund a bot's first minutes. */
+  startFunded(owner: Pick<Actor, "spaceId" | "userId">) {
+    const { prisma } = this.deps;
+    return sessionStartFunded(prisma, "meeting", owner, this.hourMicros(), START_MIN_SECONDS);
+  }
+
+  /** Fails a scheduled bot that has not joined because its credits ran out. */
+  async closeForCredits(sessionId: string) {
+    const now = new Date();
+    const closed = await this.deps.prisma.meetingSession.updateManyAndReturn({
+      where: { id: sessionId, closedAt: null, status: "scheduled" },
+      data: {
+        status: "failed",
+        error: errors.credits,
+        closedAt: now,
+        receivedAt: now,
+        activeKey: null,
+      },
+      select: { spaceId: true },
+    });
+    if (closed[0]) await this.notify(closed[0].spaceId);
   }
 
   async prepareLeave(tx: Prisma.TransactionClient, sessionId: string) {

@@ -6,11 +6,14 @@ import {
   createThreadEvents,
   creditAccount,
   reconcileCreditPurchase,
+  reserveCredits,
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
+import { RecallCalendarEmulator } from "../providers/meeting/recall/calendar-emulator.js";
+import { MeetingCalendarService } from "./calendar/calendar-service.js";
 import { MeetingService } from "./meeting-service.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
@@ -131,6 +134,130 @@ describe.skipIf(!databaseUrl)("meeting bot credits in PostgreSQL", () => {
       await runAsSystem("clean meeting billing fixture", async () => {
         await prisma.organization.deleteMany({ where: { id: organizationId } });
         await prisma.user.deleteMany({ where: { id: userId } });
+        if (settings)
+          await prisma.deploymentSettings.update({
+            where: { id: "default" },
+            data: { modelCreditsEnabled: settings.modelCreditsEnabled },
+          });
+      });
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
+  it("schedules calendar bots only while their start is funded, and cancels them when it is not", async () => {
+    const db = createDb(databaseUrl!);
+    const prisma = asSystem(db.prisma);
+    const jobs = {
+      enqueue: vi.fn(async () => undefined),
+      enqueueIn: vi.fn(async () => undefined),
+      enqueueManyIn: vi.fn(async () => undefined),
+      cancelIn: vi.fn(async () => undefined),
+      cancel: vi.fn(async () => undefined),
+      close: vi.fn(async () => undefined),
+    };
+    const emulator = new RecallCalendarEmulator();
+    const meetings = new MeetingService({
+      prisma: db.prisma,
+      jobs,
+      provider: new PricedMeetingEmulator(),
+      events: createThreadEvents(db.prisma),
+    });
+    const id = `meeting-calendar-billing-${randomUUID()}`;
+    const organizationId = `${id}-org`;
+    const owner = { userId: `${id}-user`, spaceId: `${id}-space` };
+    const botId = `${id}-bot`;
+    const calendar = new MeetingCalendarService({
+      prisma: db.prisma,
+      jobs,
+      meetings,
+      provider: emulator.provider,
+      webOrigin: "https://rakazo.example.test",
+      oauthStateKey: "offline-fixture-key",
+      enabled: (spaceId) => spaceId === owner.spaceId,
+      buildJoin: (join) => join,
+      publish: async () => undefined,
+    });
+    const settings = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
+    await prisma.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", modelCreditsEnabled: true },
+      update: { modelCreditsEnabled: true },
+    });
+    try {
+      await runAsSystem("seed calendar billing fixture", async () => {
+        const now = new Date();
+        await prisma.user.create({
+          data: { id: owner.userId, email: `${id}@meeting.example.test`, name: "Fixture" },
+        });
+        await prisma.organization.create({
+          data: { id: organizationId, name: "Fixture", slug: organizationId, createdAt: now },
+        });
+        await prisma.space.create({
+          data: { id: owner.spaceId, organizationId, name: "Fixture" },
+        });
+        await prisma.member.create({
+          data: {
+            id: `${id}-member`,
+            organizationId,
+            userId: owner.userId,
+            role: "owner",
+            createdAt: now,
+          },
+        });
+        await prisma.spaceMember.create({
+          data: {
+            id: `${id}-space-member`,
+            organizationId,
+            ...owner,
+            role: "owner",
+            createdAt: now,
+          },
+        });
+        await prisma.bot.create({ data: { id: botId, ...owner, color: "ink", name: "Atlas" } });
+        await creditAccount(prisma, organizationId);
+      });
+      const buy = (cents: number) =>
+        reconcileCreditPurchase(prisma, organizationId, { id: randomUUID(), amountCents: cents });
+      const start = await runAsTenant(owner, () =>
+        calendar.authorization.begin(owner, "web", { botId }),
+      );
+      await calendar.authorization.completeFromBrowser(
+        owner.userId,
+        start.state,
+        new URL(start.authorizationUrl).searchParams.get("code")!,
+      );
+      const [event] = (await runAsTenant(owner, () => calendar.upcoming(owner, botId))).events;
+      const connection = await prisma.meetingCalendarConnection.findFirstOrThrow({
+        where: owner,
+      });
+
+      // A cent funds 100 seconds, short of the two minutes a bot needs.
+      await buy(1);
+      await runAsTenant(owner, () => calendar.setAutoJoin(owner, botId, true));
+      expect(emulator.scheduled(event!.id)).toBeUndefined();
+      expect(await prisma.meetingSession.count({ where: { spaceId: owner.spaceId } })).toBe(0);
+
+      await buy(2);
+      await calendar.sync(connection.id);
+      expect(emulator.scheduled(event!.id)).toBeTruthy();
+
+      // Something else spends the wallet before the recheck shortly before the bot joins.
+      await reserveCredits(prisma, "telephony", organizationId, 0.03, {
+        callId: `${id}-call`,
+        provider: "twilio",
+      });
+      await calendar.sync(connection.id);
+      expect(emulator.scheduled(event!.id)).toBeUndefined();
+      expect(
+        await prisma.meetingSession.findFirstOrThrow({ where: { spaceId: owner.spaceId } }),
+      ).toMatchObject({
+        status: "failed",
+        error: "The bot left when the credits for meetings ran out. Add credits in Billing.",
+      });
+    } finally {
+      await runAsSystem("clean calendar billing fixture", async () => {
+        await prisma.organization.deleteMany({ where: { id: organizationId } });
+        await prisma.user.deleteMany({ where: { id: owner.userId } });
         if (settings)
           await prisma.deploymentSettings.update({
             where: { id: "default" },

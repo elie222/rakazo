@@ -202,6 +202,50 @@ export async function sessionTimeLeft(
   });
 }
 
+/**
+ * A session that ran with nothing held, such as one whose hold found no credits in a race, gets an
+ * empty hold to settle, so its time is charged as unfunded overage rather than dropped.
+ */
+async function keepUnheldTimeCharged(
+  tx: Prisma.TransactionClient,
+  kind: SessionKind,
+  id: string,
+  row: SessionRow,
+) {
+  const base = sessionHoldBase(kind, id);
+  const held = await tx.billingEntry.count({
+    where: { OR: [{ id: base }, { id: { startsWith: `${base}:` } }], pending: true },
+  });
+  if (held) return;
+  const organizationId = await chargedOrganization(tx, row.spaceId);
+  if (!organizationId) return;
+  const account = await tx.modelCreditAccount.findUnique({
+    where: { organizationId },
+    select: { organizationId: true },
+  });
+  if (!account) return;
+  const callId = `${base}:unheld`;
+  await tx.billingEntry.createMany({
+    data: {
+      id: callId,
+      callId,
+      source: `call:${callId}`,
+      kind,
+      organizationId,
+      userId: row.userId,
+      spaceId: row.spaceId,
+      botId: row.botId,
+      provider: row.provider,
+      amountMicros: 0n,
+      pending: true,
+      allocations: [],
+      fundedMicros: 0n,
+      reconciliationState: "pending",
+    },
+    skipDuplicates: true,
+  });
+}
+
 async function settleSessionTx(tx: Prisma.TransactionClient, kind: SessionKind, id: string) {
   if (kind === "meeting")
     await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${id} FOR UPDATE`;
@@ -213,7 +257,9 @@ async function settleSessionTx(tx: Prisma.TransactionClient, kind: SessionKind, 
     return settleTimedHoldsTx(tx, base, 0);
   if (!row.endedAt) return;
   const seconds = row.chargedFrom ? (row.endedAt.getTime() - row.chargedFrom.getTime()) / 1000 : 0;
-  await settleTimedHoldsTx(tx, base, timedCostMicros(seconds, row.hourlyPriceMicros));
+  const micros = timedCostMicros(seconds, row.hourlyPriceMicros);
+  if (micros > 0) await keepUnheldTimeCharged(tx, kind, id, row);
+  await settleTimedHoldsTx(tx, base, micros);
   await updateSession(tx, kind, { id, settledAt: null }, { settledAt: new Date() });
 }
 
