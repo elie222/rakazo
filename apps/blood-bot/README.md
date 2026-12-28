@@ -4,6 +4,10 @@
 
 The macOS app uses Blood’s native UI and Metal. It talks to the same Rakazo API as the other clients. You can create bots, chat, connect apps and take control of a bot’s remote computer.
 
+Open a helper in chat to see its task, progress and report. **Stop helper** stops that background task while the chat keeps running.
+
+![A running helper in Blood](../../docs/screenshots/native/blood-helper.png)
+
 Press **⌘K** to search chats, actions, Spaces and settings. The account menu opens Lists, Artifacts and archived chats, plus Dashboard, Mail and Calendar when enabled in Labs. Hover over a chat for its menu. Click a message to reply, copy, pin or react.
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
