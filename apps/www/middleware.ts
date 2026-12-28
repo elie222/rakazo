@@ -4,6 +4,7 @@ import {
   getMarkdownAlternate,
   negotiateRepresentation,
 } from "./src/agent-content.js";
+import { marketingEdge } from "./src/marketing-edge";
 
 const VARY_HEADER = "Accept, Accept-Encoding";
 const APEX_ORIGIN = "https://rakazo.com";
@@ -78,15 +79,29 @@ export default async function middleware(request: Request): Promise<Response> {
     destination.pathname = markdownAlternate;
     return markdownTwin(request, destination);
   }
-  return next({
-    headers: {
-      Link: [
-        AGENT_DISCOVERY_LINKS,
-        ...(markdownAlternate
-          ? [`<${markdownAlternate}>; rel="alternate"; type="text/markdown"`]
-          : []),
-      ].join(", "),
-      Vary: VARY_HEADER,
-    },
-  });
+  const headers = {
+    Link: [
+      AGENT_DISCOVERY_LINKS,
+      ...(markdownAlternate
+        ? [`<${markdownAlternate}>; rel="alternate"; type="text/markdown"`]
+        : []),
+    ].join(", "),
+    Vary: VARY_HEADER,
+  };
+
+  // The marketing pages may serve another version of a page, such as an experiment's variant.
+  const route = await marketingEdge?.(request, url);
+  if (route?.kind === "redirect") {
+    return new Response(null, { status: 302, headers: { Location: route.location } });
+  }
+  const responseHeaders: [string, string][] = [
+    ...Object.entries(headers),
+    ...(route?.headers ?? []),
+  ];
+  if (route?.kind === "rewrite") {
+    const destination = new URL(url);
+    destination.pathname = route.pathname;
+    return rewrite(destination, { headers: responseHeaders });
+  }
+  return next({ headers: responseHeaders });
 }

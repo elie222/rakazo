@@ -1,6 +1,6 @@
 import type { PageImages } from "@rakazo/contracts";
 import { PAGE_IMAGE_NAME, PAGE_IMAGES_MAX } from "@rakazo/contracts";
-import { resolveActionApprovalDetail, siteAlwaysAllowed } from "@rakazo/core";
+import { resolveActionApprovalDetail } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
 import { pageImagesNamedIn } from "@rakazo/db";
@@ -15,8 +15,11 @@ import {
   PAGE_IMAGE_SOURCE_MAX_BYTES,
 } from "../../pages/page-image.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { chatResourceScope, conversationGroupId } from "../assembly/run-context.js";
-import { PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
+import {
+  chatResourceScope,
+  conversationBusinessChat,
+  conversationGroupId,
+} from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 export type PageImageSources = Record<string, string>;
@@ -37,36 +40,41 @@ export function parsePageImageSources(value: unknown): PageImageSources | string
   return sources;
 }
 
-async function addressGiven(ctx: RunContext, url: string, site: string): Promise<boolean> {
+async function addressAllowed(ctx: RunContext, site: string): Promise<boolean> {
   const rules = await ctx.trust.loadApprovalRules();
-  if (resolveActionApprovalDetail({ toolName: "web_fetch", site, rules }).decision !== "allow")
-    return false;
-  if (ctx.trust.searchResultUrls.has(url)) return true;
-  if ((await ctx.trust.loadTrustedSites()).has(site)) return true;
-  if (siteAlwaysAllowed(rules, site, "web_fetch")) return true;
-  const fetched = await ctx.deps.prisma.externalEffect.findFirst({
-    where: {
-      runId: ctx.runId,
-      kind: "web_fetch",
-      status: { in: PASSED_EFFECT_STATUSES },
-      request: { path: ["url"], equals: url },
-    },
-    select: { id: true },
-  });
-  return fetched !== null;
+  return resolveActionApprovalDetail({ toolName: "web_fetch", site, rules }).decision === "allow";
 }
 
-function reachableFiles(ctx: RunContext, ids: string[]) {
-  const { run, bot } = ctx;
-  return {
-    id: { in: ids },
-    ...chatResourceScope({
+async function reachableFiles(ctx: RunContext, ids: string[]) {
+  const { run, bot, thread } = ctx;
+  const { prisma } = ctx.deps;
+  const scope = (memberUserId: string | null) =>
+    chatResourceScope({
       spaceId: run.spaceId,
       userId: run.userId,
       botId: bot.id,
       groupId: conversationGroupId(ctx),
-      memberUserId: ctx.privateMemberUserId,
-    }),
+      memberUserId,
+    });
+  const business = await conversationBusinessChat(ctx);
+  if (!business) return { id: { in: ids }, ...scope(ctx.privateMemberUserId) };
+  // A Business chat's files are saved as its person's, whose other private files stay out of a
+  // customer's reach: only those its messages show, or this run made, are the chat's own.
+  const shown = await Promise.all(
+    ids.map((artifactId) =>
+      prisma.message.findFirst({
+        where: {
+          threadId: { in: [business.threadId, thread.id] },
+          blocks: { array_contains: [{ artifactId }] },
+        },
+        select: { id: true },
+      }),
+    ),
+  );
+  const own = { OR: [{ runId: run.id }, { id: { in: ids.filter((_, index) => shown[index]) } }] };
+  return {
+    id: { in: ids },
+    OR: [scope(null), { AND: [scope(business.memberUserId), own] }],
   };
 }
 
@@ -76,7 +84,7 @@ export async function pageImageSourceLabels(
 ): Promise<PageImageSources> {
   if (Object.keys(sources).length === 0) return sources;
   const files = await ctx.deps.prisma.artifact.findMany({
-    where: reachableFiles(ctx, Object.values(sources)),
+    where: await reachableFiles(ctx, Object.values(sources)),
     select: { id: true, name: true },
   });
   const names = new Map(files.map((file) => [file.id, file.name]));
@@ -99,7 +107,7 @@ export async function chatOrComputerFile(
 ): Promise<{ bytes: Uint8Array; mimeType: string | null } | string> {
   const { deps, bot, context } = ctx;
   const artifact = await deps.prisma.artifact.findFirst({
-    where: reachableFiles(ctx, [source]),
+    where: await reachableFiles(ctx, [source]),
     select: { storageKey: true, size: true, mimeType: true },
   });
   if (artifact) {
@@ -142,7 +150,7 @@ async function pictureBytes(
       return `the address must be at most ${MAX_FETCH_URL_LENGTH} characters`;
     if (!ctx.tools.offered.some((tool) => tool.name === "web_fetch"))
       return "this bot cannot fetch web addresses";
-    if (!(await addressGiven(ctx, url, site)))
+    if (!(await addressAllowed(ctx, site)))
       return `${site} needs approval first; open the address with web_fetch, then save again`;
     return fetchPageImage(url, { signal: ctx.context.signal });
   }

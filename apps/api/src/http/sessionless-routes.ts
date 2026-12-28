@@ -34,6 +34,7 @@ export const INBOUND_DELIVERY_ROUTES = {
  */
 export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   ...INBOUND_DELIVERY_ROUTES,
+  "GET /api/v1/billing/plans": "public: plan prices and allowances for the pricing page",
   "GET /api/auth/capabilities": "public: sign-in options and whether first-account setup is open",
   "POST /api/auth/first-account":
     "the private operator-issued link, consumed when the first account is created",

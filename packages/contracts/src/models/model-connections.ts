@@ -55,6 +55,8 @@ export const CacheCapabilitiesSchema = z.object({
   retentionMs: z.number().int().positive().max(2147483647).optional(),
   minimumTokens: z.number().int().nonnegative().max(2147483647).optional(),
   scope: z.enum(["account", "connection"]),
+  /** Send a stable, opaque session ID on compatible model requests. */
+  sessionAffinity: z.boolean().optional(),
   retentionMode: z.enum(["none", "short", "long"]).optional(),
   inputCostPerMillion: z.number().nonnegative().optional(),
   readCostPerMillion: z.number().nonnegative().optional(),
@@ -76,6 +78,16 @@ export function modelOutputLeavesInputRoom(
   return typeof maxTokens !== "number" || contextWindow === undefined || maxTokens < contextWindow;
 }
 
+/** Wire protocols for compatible model connections, in the order shown in settings. */
+export const MODEL_API_PROTOCOLS = [
+  { key: "chat-completions", title: "Chat Completions" },
+  { key: "responses", title: "Responses" },
+  { key: "anthropic-messages", title: "Anthropic Messages" },
+] as const;
+
+export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
+export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
+
 /**
  * One model's own settings on a connection. Omitted fields follow the model card. Image input
  * and thinking apply only where the catalog cannot tell, since its answer is authoritative.
@@ -83,6 +95,8 @@ export function modelOutputLeavesInputRoom(
  */
 export const ModelSettingsSchema = z
   .object({
+    /** Compatible connections only. Omit to follow the connection protocol. */
+    apiProtocol: ModelApiProtocolSchema.optional(),
     contextWindow: z.number().int().min(1).max(MAX_MODEL_CONTEXT_WINDOW).optional(),
     maxTokens: z.number().int().min(1).max(MAX_MODEL_MAX_TOKENS).optional(),
     images: z.boolean().optional(),
@@ -120,15 +134,16 @@ export const ModelSettingsSaveSchema = z.object({
 });
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
 
-/** Wire protocols for compatible model connections, in the order shown in settings. */
-export const MODEL_API_PROTOCOLS = [
-  { key: "chat-completions", title: "Chat Completions" },
-  { key: "responses", title: "Responses" },
-  { key: "anthropic-messages", title: "Anthropic Messages" },
-] as const;
-
-export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
-export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
+export const ModelTestResultSchema = z.enum([
+  "tool",
+  "reply",
+  "auth",
+  "rejected",
+  "incomplete",
+  "unreachable",
+  "timeout",
+]);
+export type ModelTestResult = z.infer<typeof ModelTestResultSchema>;
 
 export const ModelCredentialSchema = z.object({
   preserveModelOrder: z.boolean().optional(),
@@ -136,6 +151,8 @@ export const ModelCredentialSchema = z.object({
   preferenceRank: z.number().int().nonnegative().optional(),
   /** The saved routing preference when modelId shows the Space main model instead. */
   preferenceModelId: z.string().nullable().optional(),
+  /** The connection's own effort when the picker shows the Space main model's effort. */
+  preferenceThinkingLevel: ThinkingLevelSchema.nullable().optional(),
   /** Space pin shown in the picker but absent from the server's enabled list. */
   displayOnlyModelId: z.string().optional(),
   ...ModelContextLimitsSchema.shape,
@@ -155,6 +172,10 @@ export const ModelCredentialSchema = z.object({
   region: z.string().optional(),
   /** Requests only reach endpoints that keep no prompts or replies. Absent means off. */
   zeroDataRetention: z.boolean().optional(),
+  /** Send the Daybreak access program on eligible ChatGPT models. Absent means off. */
+  daybreak: z.boolean().optional(),
+  /** This ChatGPT connection's live account catalog offers optional Daybreak mode. */
+  daybreakControl: z.literal(true).optional(),
   modelId: z.string().optional(),
   reasoning: z.boolean().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable().optional(),
@@ -175,6 +196,8 @@ export const ModelCredentialSchema = z.object({
   modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
   /** Thinking levels reported by a CLI or compatible endpoint for each model. */
   modelThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
+  /** Models whose Messages efforts differ from the standard thinking budgets. */
+  messagesThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
   authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**
@@ -345,6 +368,8 @@ export const ModelConnectInputSchema = z
     region: z.string().optional(),
     /** Omitted keeps the saved choice; false turns it off. */
     zeroDataRetention: z.boolean().optional(),
+    /** Omitted keeps the saved choice; false turns it off. */
+    daybreak: z.boolean().optional(),
     headers: ModelHeadersSchema.optional(),
     baseUrl: z.string().optional(),
     apiProtocol: ModelApiProtocolSchema.optional(),

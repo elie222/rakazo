@@ -1,13 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import type { SecretStore } from "@rakazo/adapter-kit";
-import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
+import type { ExternalLoginReference, ProviderGrant } from "@rakazo/contracts";
 import {
   BotSecretAuth,
   encodeExternalLoginReference,
   itemHttpsSites,
   parseExternalLoginReference,
 } from "@rakazo/contracts";
-import { deadlineSignal, mapConcurrent, retry, withAbort } from "@rakazo/core";
+import { ClientError, deadlineSignal, mapConcurrent, retry, withAbort } from "@rakazo/core";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertLeaseHeld,
@@ -36,9 +36,10 @@ import type {
   StoredConnection,
 } from "./credential-provider-store.js";
 import {
-  connectionKey,
+  credentialProviderAuth,
   listConnections,
   loadCatalog,
+  loadConnection,
   loadMirrorMark,
   saveCatalog,
   saveCatalogFailure,
@@ -91,10 +92,17 @@ export function fetchProviderCatalog(
   deps: ProviderSyncDeps,
   scope: { userId: string; spaceId: string },
   connection: StoredConnection,
+  grant?: ProviderGrant,
 ): Promise<StoredCatalog> {
   const id = `${scope.userId}:${connection.id}`;
   const running = reading.get(id);
-  if (running) return running;
+  if (running) {
+    if (!grant) return running;
+    // A grant needs its own request after the read has released the catalog lease.
+    return bestEffort("finish the provider refresh before sharing", running).then(() =>
+      fetchProviderCatalog(deps, scope, connection, grant),
+    );
+  }
   const started = Date.now();
   const read = retry(
     () =>
@@ -102,7 +110,7 @@ export function fetchProviderCatalog(
         deps.prisma,
         `credential-provider-catalog:${id}`,
         { ttlMs: LEASE_TTL_MS },
-        (lease) => readCatalog(deps, scope, connection, started, lease),
+        (lease) => readCatalog(deps, scope, connection, started, lease, grant),
       ),
     { ...LEASE_TRIES, retryable: isLeaseHeld },
   )
@@ -116,11 +124,19 @@ export function fetchProviderCatalog(
           connectionId: connection.id,
           reason: isLeaseHeld(error) ? "busy" : "unknown",
         });
+      if (isLeaseHeld(error))
+        throw new ClientError("CONFLICT", "The provider is refreshing. Try again shortly.");
       throw error;
     })
     .finally(() => reading.delete(id));
   reading.set(id, read);
   return read;
+}
+
+function selectedGrant(sharing: StoredCatalog["sharing"]): ProviderGrant | undefined {
+  if (sharing && "selected" in sharing)
+    return { collectionId: sharing.selected.id, bots: sharing.bots };
+  return undefined;
 }
 
 async function readCatalog(
@@ -129,31 +145,86 @@ async function readCatalog(
   connection: StoredConnection,
   started: number,
   lease: HeldLease,
+  grant?: ProviderGrant,
 ): Promise<StoredCatalog> {
   // Another process read it while this one waited for the lease.
   const saved = await loadCatalog(deps, scope.userId, connection);
-  if (saved?.syncedAt && Date.parse(saved.syncedAt) >= started) return saved;
-  const key = connectionKey(connection);
-  if (!key) throw new CredentialProviderError("not_allowed");
+  if (grant) {
+    const current = await loadConnection(deps, scope.userId, connection.id);
+    if (!current || current.key !== connection.key || current.revokedAt)
+      throw new ClientError("CONFLICT", "The pairing changed. Refresh items.");
+    if (saved && isDeepStrictEqual(selectedGrant(saved.sharing), grant)) return saved;
+    const sharing = saved?.sharing;
+    if (
+      !sharing ||
+      !("choices" in sharing) ||
+      !sharing.choices.some((choice) => choice.id === grant.collectionId)
+    )
+      throw new ClientError("BAD_REQUEST", "Refresh items and choose an available collection.");
+  } else if (saved?.syncedAt && Date.parse(saved.syncedAt) >= started) return saved;
+  const auth = credentialProviderAuth(connection);
+  if (!auth) throw new CredentialProviderError("not_allowed");
   let listed: ReturnType<typeof parseProviderCatalog>;
   try {
-    const opened = await callCredentialProvider(
-      { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
-      { method: "GET", path: "/v1/catalog", payload: { kind: "catalog", itemId: "", origin: "" } },
-      { signal: lease.signal },
-    );
-    listed = parseProviderCatalog(opened);
+    if (auth.provider) {
+      const items = await auth.provider.catalog(auth.access, saved?.items ?? [], lease.signal);
+      listed = { items, saves: false };
+    } else {
+      const { key } = auth;
+      const opened = await callCredentialProvider(
+        { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
+        {
+          ...(grant
+            ? {
+                method: "POST" as const,
+                path: "/v1/collection" as const,
+                body: JSON.stringify(grant),
+              }
+            : { method: "GET" as const, path: "/v1/catalog" as const }),
+          payload: { kind: "catalog", itemId: "", origin: "" },
+        },
+        { signal: lease.signal },
+      );
+      listed = parseProviderCatalog(opened);
+      // Only an explicit grant can turn discovery into a selection. A refresh
+      // must not adopt a broader selection after a failed or unanswered POST.
+      if (
+        (saved?.sharing && !listed.sharing) ||
+        !isDeepStrictEqual(selectedGrant(listed.sharing), grant ?? selectedGrant(saved?.sharing))
+      )
+        throw new CredentialProviderError("invalid");
+    }
   } catch (error) {
     // Saved for every process, so a provider that is down is not asked again on each read.
     await bestEffort(
       "save failed provider read",
       saveCatalogFailure(deps, scope, connection, lease),
     );
+    if (error instanceof CredentialProviderError && error.reason === "too_large")
+      throw new ClientError(
+        "UNPROCESSABLE_CONTENT",
+        "The provider list is too large. Share a smaller collection.",
+      );
+    if (grant)
+      throw new ClientError(
+        "UNPROCESSABLE_CONTENT",
+        "Retry sharing with the same collection and bots.",
+      );
+    if (connection.access && !saved) await vaultChanged(deps, scope.userId);
     throw new ProviderUnreachableError(
       error instanceof CredentialProviderError ? error.reason : "invalid",
+      Boolean(connection.access),
     );
   }
-  const catalog = await saveCatalog(deps, scope, connection, listed.items, lease, listed.saves);
+  const catalog = await saveCatalog(
+    deps,
+    scope,
+    connection,
+    listed.items,
+    lease,
+    listed.saves,
+    listed.sharing,
+  );
   await vaultChanged(deps, scope.userId);
   return catalog;
 }
@@ -201,7 +272,7 @@ export async function refreshProviderLogins(
 
 /** The connections whose saved lists are mirrored: paired, and allowed for the person now. */
 const mirrored = (origins: readonly string[]) => (connection: StoredConnection) =>
-  Boolean(connectionKey(connection)) && origins.includes(connection.origin);
+  Boolean(credentialProviderAuth(connection)) && origins.includes(connection.origin);
 
 /**
  * Brings the vault `scope` reads up to date with every saved provider list. Reads only the saved
@@ -233,17 +304,20 @@ function mirrorPlan(
   connections: StoredConnection[],
   catalogs: Map<string, StoredCatalog>,
 ) {
-  const lists = new Map<string, readonly ProviderCatalogItem[]>();
+  const lists = new Map<string, StoredCatalog>();
   for (const connection of connections.filter(mirrored(origins))) {
     const catalog = catalogs.get(connection.id);
-    if (catalog?.syncedAt) lists.set(connection.id, catalog.items);
+    if (catalog?.syncedAt) lists.set(connection.id, catalog);
   }
   const mark = JSON.stringify(
     connections
-      .map((connection) => [
-        connection.id,
-        lists.has(connection.id) ? catalogs.get(connection.id)?.syncedAt : null,
-      ])
+      .map(({ id }) => {
+        const catalog = lists.get(id);
+        const syncedAt = catalog?.syncedAt ?? null;
+        // A grant can land in the same millisecond as the discovery it replaces.
+        const grant = selectedGrant(catalog?.sharing);
+        return grant ? [id, syncedAt, grant] : [id, syncedAt];
+      })
       .sort(),
   );
   return { known: new Set(connections.map((connection) => connection.id)), lists, mark };
@@ -301,7 +375,19 @@ async function mirrorVault(
   if (changed) await vaultChanged(deps, scope.userId);
 }
 
+const providerLoginFields = {
+  ...vaultRow,
+  name: true,
+  origin: true,
+  auth: true,
+  providerBotIds: true,
+} as const;
+
+const restrictedBots = (sharing: StoredCatalog["sharing"]) =>
+  sharing && "selected" in sharing ? (sharing.bots === "any" ? ["*"] : sharing.bots) : undefined;
+
 type ProviderLoginRow = {
+  providerBotIds: string[];
   id: string;
   ciphertext: string;
   name: string;
@@ -322,7 +408,7 @@ async function mirror(
   deps: ProviderSyncDeps,
   scope: BotSecretScope,
   known: ReadonlySet<string>,
-  lists: ReadonlyMap<string, readonly ProviderCatalogItem[]>,
+  lists: ReadonlyMap<string, StoredCatalog>,
   lease: ProviderLease,
 ): Promise<boolean> {
   const covered = new Set<string>();
@@ -348,31 +434,52 @@ async function mirror(
   };
   for (const login of await providerLoginsIn(deps, scope)) {
     const { connection } = login.reference;
-    const items = lists.get(connection);
-    if (!items && known.has(connection)) continue;
-    const item = items?.find((entry) => entry.id === login.reference.item);
-    const auto = login.reference.auto === true;
-    // A login the app made goes with its item or connection, or when the item no longer lists
-    // its site.
-    if (auto && (!item || !itemHttpsSites(item.urls).includes(login.origin))) {
-      if (await forgetMirroredLogin(deps.prisma, scope, login, lease))
-        await event("credential.deleted", connection, login.name);
+    const catalog = lists.get(connection);
+    if (!catalog && known.has(connection)) continue;
+    const item =
+      catalog?.sharing && scope.vault !== "account"
+        ? undefined
+        : catalog?.items.find((entry) => entry.id === login.reference.item);
+    const obsolete =
+      login.reference.auto && (!item || !itemHttpsSites(item.urls).includes(login.origin));
+    if (obsolete && (await forgetMirroredLogin(deps.prisma, scope, login, lease))) {
+      await event("credential.deleted", connection, login.name);
       continue;
     }
-    if (!item) continue;
-    covered.add(itemKey(connection, item.id));
-    const { code: _code, ...rest } = login.reference;
-    const wanted: ExternalLoginReference = {
-      ...rest,
-      fields: item.fields,
-      ...(item.code && { code: true }),
-    };
-    if (isDeepStrictEqual(wanted, login.reference)) continue;
-    // Only over the login read: one the person saved meanwhile waits for the next mirror.
-    if (await save(deps, scope, login.name, login.origin, wanted, { unchanged: login, lease }))
-      await event("credential.changed", connection, login.name);
+    // A grant also limits retained logins absent from the new collection. Restrict the
+    // stable row id independently of the value so a concurrent edit cannot defer it.
+    const providerBotIds = restrictedBots(catalog?.sharing);
+    let restricted = false;
+    if (providerBotIds && !isDeepStrictEqual(providerBotIds, login.providerBotIds)) {
+      const { count } = await deps.prisma.$transaction(async (tx) => {
+        await assertLeaseHeld(tx, lease);
+        await lockVault(tx, scope);
+        return tx.vaultCredential.updateMany({
+          where: { id: login.id, ...(await vaultFields(tx, scope)) },
+          data: { providerBotIds },
+        });
+      });
+      restricted = count > 0;
+    }
+    let updated = false;
+    if (item && !obsolete) {
+      covered.add(itemKey(connection, item.id));
+      const { code: _code, ...rest } = login.reference;
+      const wanted: ExternalLoginReference = {
+        ...rest,
+        fields: item.fields,
+        ...(item.code && { code: true }),
+      };
+      // Only overwrite fields on the exact value read, keeping any edits made meanwhile.
+      updated =
+        !isDeepStrictEqual(wanted, login.reference) &&
+        (await save(deps, scope, login.name, login.origin, wanted, { unchanged: login, lease }));
+    }
+    if (restricted || updated) await event("credential.changed", connection, login.name);
   }
-  for (const [connectionId, items] of lists)
+  for (const [connectionId, { items, sharing }] of lists) {
+    if (sharing && scope.vault !== "account") continue;
+    const providerBotIds = restrictedBots(sharing);
     for (const item of items) {
       const site = itemHttpsSites(item.urls)[0];
       if (covered.has(itemKey(connectionId, item.id)) || !site) continue;
@@ -386,9 +493,17 @@ async function mirror(
         ...(item.code && { code: true }),
         auto: true,
       };
-      if (await save(deps, scope, name, site, reference, { createOnly: true, title, lease }))
+      if (
+        await save(deps, scope, name, site, reference, {
+          createOnly: true,
+          title,
+          lease,
+          providerBotIds,
+        })
+      )
         await event("credential.created", connectionId, name);
     }
+  }
   return changed;
 }
 
@@ -423,13 +538,12 @@ export async function forgetConnectionLogins(
 ): Promise<void> {
   const rows = await deps.prisma.vaultCredential.findMany({
     where: { userId: scope.userId },
-    select: { ...vaultRow, name: true, origin: true, auth: true },
+    select: providerLoginFields,
   });
-  let removed = false;
   for (const login of await providerLogins(deps, rows, { skipUnreadable: true }))
     if (login.reference.connection === connectionId && login.reference.auto)
-      removed = (await forgetMirroredLogin(deps.prisma, scope, login)) || removed;
-  if (removed) await vaultChanged(deps, scope.userId);
+      await forgetMirroredLogin(deps.prisma, scope, login);
+  await vaultChanged(deps, scope.userId);
 }
 
 /**
@@ -444,7 +558,7 @@ async function save(
   reference: ExternalLoginReference,
   options: Pick<
     Parameters<typeof storeBotSecret>[0],
-    "createOnly" | "unchanged" | "title" | "lease"
+    "createOnly" | "unchanged" | "title" | "lease" | "providerBotIds"
   >,
 ): Promise<boolean> {
   try {
@@ -473,7 +587,7 @@ async function providerLoginsIn(
 ): Promise<ProviderLoginRow[]> {
   const rows = await deps.prisma.vaultCredential.findMany({
     where: await vaultFields(deps.prisma, scope),
-    select: { ...vaultRow, name: true, origin: true, auth: true },
+    select: providerLoginFields,
   });
   return providerLogins(deps, rows);
 }
@@ -488,6 +602,7 @@ async function providerLogins(
     name: string;
     origin: string;
     auth: unknown;
+    providerBotIds: string[];
   }>,
   { skipUnreadable = false } = {},
 ): Promise<ProviderLoginRow[]> {
@@ -507,9 +622,7 @@ async function providerLogins(
       return [];
     }
     const reference = parseExternalLoginReference(plaintext);
-    return reference
-      ? [{ id: row.id, ciphertext: row.ciphertext, name: row.name, origin: row.origin, reference }]
-      : [];
+    return reference ? [{ ...row, reference }] : [];
   });
   return read.flat();
 }

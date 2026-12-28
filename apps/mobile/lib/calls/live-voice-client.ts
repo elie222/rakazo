@@ -6,6 +6,7 @@ import type { LiveVoiceLinkMessage, LiveVoiceSocket } from "@rakazo/core";
 import { AiConsentBlocked, LiveVoiceLink, voiceTiming } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ApiRequestContext } from "../api/api";
+import { serverHeaders } from "../api/server-headers";
 import { reportMobileError } from "../platform/monitoring";
 import { liveTurnTiming } from "./live-turn-timing";
 import { AWAY_NOTES_HZ, BACK_NOTES_HZ, cueAudio } from "./live-voice-cues";
@@ -71,6 +72,8 @@ export interface MobileLiveVoiceHost {
     muted?: boolean;
     /** The connection is lost and the call is being taken back. */
     reconnecting?: boolean;
+    /** Where the call ends because its credits allow no more; undefined clears it. */
+    endsAt?: string;
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   /** Waits until the system lets the call's sound start, for a call its own screen took. */
@@ -399,6 +402,7 @@ export function startMobileLiveVoiceSession(
 
     const spaceId = host.requestContext.headers["x-rakazo-space-id"];
     const headers: Record<string, string> = {
+      ...serverHeaders(host.requestContext.apiBase),
       origin: "rakazo://",
       ...host.requestContext.headers,
     };
@@ -449,6 +453,9 @@ export function startMobileLiveVoiceSession(
         }
         case "phase":
           if (host.isActive()) host.onUpdate({ phase: msg.phase });
+          return;
+        case "time_limit":
+          if (host.isActive()) host.onUpdate({ endsAt: msg.endsAt });
           return;
         case "closed":
           if (!msg.error && playing) {

@@ -47,7 +47,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
     taskId: "task-1",
     leaseFence: 0,
     updatedAt: scheduledAt,
-    task: { prompt: "check current work" },
+    prompt: "check current work",
   };
   const tx = {
     $queryRaw: vi.fn(async () => []),
@@ -68,10 +68,6 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
       updateMany: vi.fn(async () => ({ count: 1 })),
       findUnique: vi.fn(async (): Promise<{ id: string } | null> => null),
       create: vi.fn(async () => ({ id: "new-1", taskId: "task-1" })),
-      deleteMany: vi.fn(async () => ({ count: 1 })),
-    },
-    task: {
-      create: vi.fn(async () => ({ id: "task-1" })),
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
     thread: { findUnique: vi.fn(async () => null) },
@@ -127,7 +123,6 @@ describe("recurring routine catch-up", () => {
     const { executor, tx, enqueue, append, scheduledAt } = pendingTimerFixture();
     await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "run.continue",
@@ -143,7 +138,6 @@ describe("recurring routine catch-up", () => {
     enqueue.mockRejectedValueOnce(new Error("publisher unavailable"));
     await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
     expect(tx.run.deleteMany).not.toHaveBeenCalled();
-    expect(tx.task.deleteMany).not.toHaveBeenCalled();
     expect(tx.routine.updateMany).toHaveBeenCalledTimes(1);
     expect(enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ name: "routine.wakeup" }));
   });
@@ -152,7 +146,6 @@ describe("recurring routine catch-up", () => {
     enqueue.mockRejectedValueOnce(new Error("publisher unavailable"));
     await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
     expect(tx.run.deleteMany).not.toHaveBeenCalled();
-    expect(tx.task.deleteMany).not.toHaveBeenCalled();
     expect(tx.routine.updateMany).toHaveBeenCalledTimes(1);
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({ type: "routine.fired", runId: "new-1" }),
@@ -165,7 +158,6 @@ describe("recurring routine catch-up", () => {
     await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
     expect(tx.routine.updateMany).toHaveBeenCalledTimes(1);
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(append).not.toHaveBeenCalled();
     expect(enqueue).toHaveBeenCalledOnce();
     expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ name: "routine.wakeup" }));

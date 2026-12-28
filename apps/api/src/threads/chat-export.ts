@@ -189,6 +189,8 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   delivery: omitted,
   // The first-run checklist of what an import brought over: setup, not conversation.
   import_setup: omitted,
+  // Inline billing prompt to end a free trial early: setup, not conversation.
+  trial_upgrade: omitted,
 };
 
 function blockParts<K extends MessageBlock["kind"]>(block: Block<K>): string[] {

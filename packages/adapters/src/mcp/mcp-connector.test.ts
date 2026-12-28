@@ -2251,8 +2251,17 @@ describe("MCP connector session cache", () => {
     it("warns when the server does not list its tools in time", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn(() => new Promise<Response>(() => undefined)),
+        vi.fn(
+          (_input: string | URL | Request, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              const abort = () =>
+                reject(init?.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+              if (init?.signal?.aborted) abort();
+              else init?.signal?.addEventListener("abort", abort, { once: true });
+            }),
+        ),
       );
+      const controller = new AbortController();
       const connector = new McpConnector(
         {
           spacePolicy: { findUnique: async () => null },
@@ -2265,12 +2274,18 @@ describe("MCP connector session cache", () => {
       const error = vi.spyOn(getLogger(), "error");
       const warn = vi.spyOn(getLogger(), "warn");
       try {
-        expect(await connector.discoverTools(context)).toEqual(unavailableOnly());
+        expect(
+          await connector.discoverTools({
+            ...(context as object),
+            signal: controller.signal,
+          } as never),
+        ).toEqual(unavailableOnly());
         expect(error).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledWith("mcp discovery failed for server demo", {
           reason: expect.stringContaining("did not list its tools"),
         });
       } finally {
+        controller.abort();
         vi.restoreAllMocks();
         await connector.close();
       }
@@ -4451,10 +4466,10 @@ describe("MCP connector tool list cache", () => {
     },
   );
 
-  function credentialedConnector() {
+  function credentialedConnector(endpoint = SERVER.endpoint) {
     const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
-    vi.stubGlobal("fetch", mcpFetch(state));
-    const server = { ...SERVER, secretId: "credential" };
+    vi.stubGlobal("fetch", mcpFetch(state, endpoint));
+    const server = { ...SERVER, endpoint, secretId: "credential" };
     const health: string[] = [];
     const prisma = {
       mcpServer: {
@@ -4513,6 +4528,36 @@ describe("MCP connector tool list cache", () => {
         status: "error",
         message: expect.stringContaining("HTTP 400"),
       });
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("explains a Google MCP 403 that embeds a public tools/list result instead of dumping tool JSON", async () => {
+    const { connector, server, state } = credentialedConnector(
+      "https://drivemcp.googleapis.com/mcp/v1",
+    );
+    state.sessionNotFound = 1;
+    state.sessionNotFoundResponse = {
+      status: 403,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { cacheScope: "public", tools: [{ name: "copy_file" }] },
+      }),
+    };
+    try {
+      const result = await connector.probe(server as never, context);
+      expect(result).toMatchObject({
+        status: "error",
+        message: expect.stringContaining(
+          "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+        ),
+      });
+      expect(result.message).toContain(
+        "https://console.cloud.google.com/apis/library/drivemcp.googleapis.com",
+      );
+      expect(result.message).not.toContain("copy_file");
     } finally {
       await connector.close();
     }

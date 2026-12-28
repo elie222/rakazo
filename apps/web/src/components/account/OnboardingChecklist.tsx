@@ -6,13 +6,14 @@ import type {
 import { summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button, cn } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { analyticsSurface } from "../../lib/platform/desktop";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { isOnboardingChecklistIncomplete } from "../../lib/query/space-changes";
+import { useBilling } from "../billing/SubscriptionGate";
 
 const DISMISSED_PREFIX = "rakazo:onboarding-checklist-dismissed:";
 const COLLAPSED_PREFIX = "rakazo:onboarding-checklist-collapsed:";
@@ -73,6 +74,8 @@ export function OnboardingChecklist({
   const { t } = useLingui();
   const userId = useQueryUserId();
   const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const { refresh: refreshBilling } = useBilling();
   const dismissedKey = userId ? `${DISMISSED_PREFIX}${userId}` : null;
   const collapsedKey = userId ? `${COLLAPSED_PREFIX}${userId}` : null;
   const [dismissed, setDismissed] = useState(() => (dismissedKey ? readFlag(dismissedKey) : false));
@@ -92,9 +95,19 @@ export function OnboardingChecklist({
   const visible = Boolean(!dismissed && data?.eligible && data.steps.length);
   const loadingOrVisible = !dismissed && (checklist.isPending || visible);
   const viewedUserRef = useRef<string | null>(null);
+  const lastEarnedRef = useRef(0);
   useEffect(() => {
     onVisibleChange?.(loadingOrVisible);
   }, [onVisibleChange, loadingOrVisible]);
+  useEffect(() => {
+    const earned = data?.earnedRewardCents ?? 0;
+    if (earned <= lastEarnedRef.current) return;
+    lastEarnedRef.current = earned;
+    // Newly granted milestone credits land during the checklist read; refresh billing so
+    // the account menu and Billing panel reflect the new balance immediately.
+    refreshBilling?.();
+    void queryClient.invalidateQueries({ queryKey: queries.billing.status.queryKey() });
+  }, [data?.earnedRewardCents, queryClient, queries.billing.status, refreshBilling]);
   useEffect(() => {
     if (!visible || !shown || !userId || viewedUserRef.current === userId) return;
     viewedUserRef.current = userId;

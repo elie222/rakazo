@@ -1221,7 +1221,9 @@ it("offers a saved compatible model in the main picker and uses it", async () =>
 it("names each model checkbox by its id alone", async () => {
   const view = await renderCompatibleWithProbe(["model-a", "model-b"]);
   try {
-    const names = [...view.container.querySelectorAll("[role='checkbox']")].map(accessibleName);
+    const names = [
+      ...view.container.querySelectorAll("[data-testid='compatible-model-rows'] [role='checkbox']"),
+    ].map(accessibleName);
     expect(names).toEqual(["model-a", "model-b"]);
   } finally {
     await view.unmount();
@@ -1518,7 +1520,7 @@ it("does not inherit saved header rows or placeholders at another origin", async
     const value = view.container.querySelector<HTMLInputElement>(
       'input[aria-label="Header value"]',
     )!;
-    expect(value.placeholder).toBe("");
+    expect(value.placeholder).toBe("Header value");
   } finally {
     await view.unmount();
   }

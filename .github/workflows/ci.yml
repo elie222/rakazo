@@ -39,6 +39,8 @@ jobs:
           filter: blob:none
           sparse-checkout: .github
       - id: areas
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
 
   # Pull requests run these on Depot (.depot/workflows/ci.yml calls the same file), which leaves
@@ -84,11 +86,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-26, windows-latest]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Menu bar chat state transitions
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop/native
+        run: |
+          swiftc -swift-version 6 mini-chat/{Composer,Conversation,MenuFlight,PanelSwipe,Protocol}.swift tests/mini-chat/main.swift -o "$RUNNER_TEMP/menu-chat-tests"
+          "$RUNNER_TEMP/menu-chat-tests"
       - name: Windows pnpm launcher test
         if: runner.os == 'Windows'
         run: node --test scripts/pnpm.test.mjs
@@ -121,6 +129,105 @@ jobs:
           ELECTRON_RUN_AS_NODE: "1"
           electron_config_cache: ${{ runner.temp }}/electron-cache
 
+  # The unpacked Windows app with its RunAsNode fuse off: the native smoke test, then the server
+  # entrypoints, workspace cleanup and an owned command tree on an Electron with that fuse off too
+  # (apps/desktop/scripts/utility-process-check.ts). The unsigned app is kept for testing by hand.
+  windows-desktop-package:
+    name: Desktop package (Windows)
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+        with:
+          electron: "true"
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+          electron_config_cache: ${{ runner.temp }}/electron-cache
+      - run: pnpm --filter @rakazo/web build
+        env:
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+          RAKAZO_DESKTOP_RELEASE: "1"
+      # The server bundle's entrypoints, built in place: the bundle itself packs pnpm's links, which
+      # are junctions on Windows, and the native stack that downloads it is macOS only.
+      - name: Server entrypoints
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { build } from "esbuild";
+            import { serverBuildOptions } from "./scripts/build-server.mjs";
+            const entrypoints = {
+              api: ["apps/api/src/index.ts", "apps/api/dist/index.js"],
+              worker: ["apps/worker/src/index.ts", "apps/worker/dist/index.js"],
+              web: ["apps/web/server/standalone-server.ts", "apps/web/dist-server/index.js"],
+              migrate: ["apps/api/src/cli/migrate-database.ts", "apps/api/dist/cli/migrate-database.js"],
+            };
+            for (const [source, output] of Object.values(entrypoints))
+              await build(serverBuildOptions(source, output));
+            const manifest = Object.fromEntries(Object.entries(entrypoints).map(([name, [, output]]) => [name, output]));
+            fs.writeFileSync("manifest.json", JSON.stringify({ version: "check", entrypoints: manifest }));
+          '
+      - name: Package
+        env:
+          electron_config_cache: ${{ runner.temp }}/electron-cache
+        run: |
+          pnpm --filter @rakazo/desktop build
+          pnpm --filter @rakazo/desktop exec electron-builder --win --dir --publish never
+      - name: Fuses and native smoke test
+        working-directory: apps/desktop
+        run: |
+          node scripts/verify-fuses.cjs out/win-unpacked/Rakazo.exe
+          out/win-unpacked/Rakazo.exe --native-smoke-test
+      - name: Postgres
+        run: |
+          pgbin="$(cygpath "$PGBIN")"
+          "$pgbin/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres --auth=trust -E UTF8 --locale=C > /dev/null
+          "$pgbin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -o "-p 55432 -h 127.0.0.1" -l "$RUNNER_TEMP/pg.log" -w start
+          "$pgbin/createdb" -h 127.0.0.1 -p 55432 -U postgres rakazo
+      - name: Server on Electron with RunAsNode off
+        working-directory: apps/desktop
+        env:
+          CHECK_OWNER_URL: postgres://postgres@127.0.0.1:55432/rakazo
+          CHECK_APP_URL: postgres://rakazo_app:check-password@127.0.0.1:55432/rakazo
+        run: |
+          node -e '
+            const fs = require("node:fs"), path = require("node:path");
+            const fuses = require("@electron/fuses");
+            const target = path.join(process.env.RUNNER_TEMP, "electron-check");
+            const exe = path.join(target, "electron.exe");
+            fs.cpSync(path.dirname(require("electron")), target, { recursive: true });
+            (async () => {
+              await fuses.flipFuses(exe, { version: fuses.FuseVersion.V1, [fuses.FuseV1Options.RunAsNode]: false });
+              const wire = await fuses.getCurrentFuseWire(exe);
+              if (wire[fuses.FuseV1Options.RunAsNode] !== "0".charCodeAt(0)) throw new Error("RunAsNode is still on");
+            })().catch((error) => { console.error(error); process.exit(1); });
+          '
+          mkdir -p out/utility-check
+          pnpm exec esbuild scripts/utility-process-check.ts --bundle --platform=node --format=esm \
+            --target=node24 --outfile=out/utility-check/main.mjs --external:electron --external:koffi \
+            '--banner:js=import { createRequire } from "node:module"; const require = createRequire(import.meta.url);'
+          cp dist/node-script.cjs out/utility-check/
+          echo '{"name":"utility-check","main":"main.mjs","type":"module"}' > out/utility-check/package.json
+          mkdir -p "$RUNNER_TEMP/check-work"
+          CHECK_SERVER_DIR="$GITHUB_WORKSPACE" CHECK_WORK_DIR="$RUNNER_TEMP/check-work" \
+            "$RUNNER_TEMP/electron-check/electron.exe" out/utility-check
+      - name: Upload the unsigned app
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rakazo-windows-unpacked
+          path: apps/desktop/out/win-unpacked
+          retention-days: 7
+          if-no-files-found: ignore
+
   # Main leaves Web E2E to the nightly run. Gated inside the called workflow, so its "Web E2E"
   # check always reports.
   test-e2e:
@@ -148,28 +255,88 @@ jobs:
     env:
       DOCKER_METADATA_SHORT_SHA_LENGTH: 40
     steps:
+      - id: repo
+        # Image names must be lowercase; a repository's owner or name may not be.
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/app" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - id: build
+      - id: depot-setup
+        if: vars.DEPOT_PROJECT_ID != ''
+        uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
+        continue-on-error: true
+      - name: Log in to GHCR
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          # Labels only; the tag is applied after the credential check.
+          images: ${{ steps.repo.outputs.image }}
+          tags: type=sha,prefix=sha-
+      - id: depot-build
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: depot/build-push-action@98e78adca7817480b8185f474a400b451d74e287 # v1.18.0
+        continue-on-error: true
+        with:
+          project: ${{ vars.DEPOT_PROJECT_ID }}
+          context: .
+          file: infra/compose/Dockerfile
+          platforms: linux/amd64
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.repo.outputs.image }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd
+          build-args: GIT_SHA=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+      # infra/compose/Dockerfile runs check-image.sh / as its last root step before pushing, so
+      # Depot builds do not need to pull the image back from GHCR to scan it again.
+      - name: Warn when falling back to GitHub runner
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-build.outcome != 'success'
+        run: echo "::warning::Depot could not build production app; falling back to GitHub's runner."
+      - id: fallback-build
+        if: vars.DEPOT_PROJECT_ID == '' || steps.depot-build.outcome != 'success'
         uses: ./.github/actions/build-native-image
         with:
           name: app
           arch: amd64
           context: .
           dockerfile: infra/compose/Dockerfile
+      - id: resolved
+        env:
+          DEPOT_OUTCOME: ${{ steps.depot-build.outcome }}
+          DEPOT_IMAGE: ${{ steps.repo.outputs.image }}
+          DEPOT_DIGEST: ${{ steps.depot-build.outputs.digest }}
+          FALLBACK_IMAGE: ${{ steps.fallback-build.outputs.image }}
+          FALLBACK_DIGEST: ${{ steps.fallback-build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ "$DEPOT_OUTCOME" == success ]]; then
+            image="$DEPOT_IMAGE"
+            digest="$DEPOT_DIGEST"
+          else
+            image="$FALLBACK_IMAGE"
+            digest="$FALLBACK_DIGEST"
+          fi
+          [[ "$digest" == sha256:* ]] || { echo "No image digest reported." >&2; exit 1; }
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Tag the checked production image
         env:
-          IMAGE: ${{ steps.build.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.resolved.outputs.image }}
+          DIGEST: ${{ steps.resolved.outputs.digest }}
         run: |
           tag="$IMAGE:cloud-amd64-$GITHUB_SHA"
           docker buildx imagetools create --tag "$tag" "$IMAGE@$DIGEST"
           test "$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')" = "$DIGEST"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ${{ steps.build.outputs.image }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-name: ${{ steps.resolved.outputs.image }}
+          subject-digest: ${{ steps.resolved.outputs.digest }}
           push-to-registry: true
 
   publish-mobile-update:
@@ -266,17 +433,10 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.ota.outputs.publish == 'true'
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: ./.github/actions/setup-workspace
         if: steps.ota.outputs.publish == 'true'
         with:
-          node-version: 24
-          check-latest: true
-          cache: pnpm
-      - name: Install dependencies
-        if: steps.ota.outputs.publish == 'true'
-        run: pnpm install --frozen-lockfile
+          filter: "@rakazo/mobile..."
       - name: Verify mobile project
         if: steps.ota.outputs.publish == 'true'
         run: pnpm --filter @rakazo/mobile check
@@ -289,6 +449,7 @@ jobs:
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
           SENTRY_URL: ${{ secrets.SENTRY_URL }}
+          EXPO_UPDATES_SIGNING_KEY: ${{ secrets.EXPO_UPDATES_SIGNING_KEY }}
         run: |
           set -euo pipefail
           check_current_main() {
@@ -312,6 +473,18 @@ jobs:
             echo "Sentry uploads require SENTRY_ORG and SENTRY_PROJECT." >&2
             exit 1
           fi
+          # Builds carrying the committed certificate reject unsigned updates, so never publish one.
+          signing_args=()
+          if [[ -f certs/certificate.pem ]]; then
+            if [[ -z "$EXPO_UPDATES_SIGNING_KEY" ]]; then
+              echo "apps/mobile/certs/certificate.pem is committed, so add its private key as the EXPO_UPDATES_SIGNING_KEY repository secret." >&2
+              exit 1
+            fi
+            key_dir="$(mktemp -d)"
+            trap 'rm -rf "$key_dir"' EXIT
+            (umask 077 && printf '%s\n' "$EXPO_UPDATES_SIGNING_KEY" > "$key_dir/private-key.pem")
+            signing_args=(--private-key-path "$key_dir/private-key.pem")
+          fi
           pnpm exec eas env:exec production 'pnpm exec expo export --platform ios --platform android --clear --source-maps --dump-assetmap' --non-interactive
           if [[ -n "$SENTRY_AUTH_TOKEN" ]]; then
             # The SDK uploader only warns when there are no source maps; fail instead.
@@ -322,7 +495,7 @@ jobs:
             SENTRY_URL="${SENTRY_URL:-https://sentry.io/}" pnpm exec sentry-expo-upload-sourcemaps dist
           fi
           check_current_main
-          pnpm exec eas update --platform all --channel production --environment production --skip-bundler --input-dir dist --upload-source-maps --message "$GITHUB_SHA" --non-interactive
+          pnpm exec eas update --platform all --channel production --environment production --skip-bundler --input-dir dist --upload-source-maps "${signing_args[@]}" --message "$GITHUB_SHA" --non-interactive
 
   deploy-production:
     if: >-

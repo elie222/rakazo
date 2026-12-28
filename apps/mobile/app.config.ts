@@ -1,18 +1,37 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { isLoopbackAddress, isLoopbackHost, normalizeHost } from "@rakazo/contracts/network-host";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
 const RELEASE_PROFILES = new Set(["production", "preview", "android-apk", "diagnostic"]);
+const IOS_EXTENSION_PLUGINS = new Set([
+  "./plugins/with-apple-watch",
+  "./plugins/with-app-intents",
+  "./plugins/with-share-extension",
+  "./plugins/with-agent-notifications",
+]);
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const APPLE_TEAM_ID = /^[A-Z0-9]{10}$/;
 const EXPO_PROJECT_ID = /^[A-Za-z0-9-]+$/;
+// The maintainer commits only this public certificate; CI signs updates with the matching key.
+const UPDATES_CERTIFICATE = "./certs/certificate.pem";
 
-export default ({ config }: ConfigContext): ExpoConfig => {
+export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const releaseContext = releaseApiUrlContext();
   if (releaseContext) {
     assertDeviceApiUrl(process.env.EXPO_PUBLIC_API_URL, releaseContext);
   }
 
   let result = config as ExpoConfig;
+
+  // Local dev opt-in: skip Watch, Widget, Share, and Notification extensions to speed up
+  // `expo prebuild` and `expo run:ios` when iterating on the main iOS app.
+  if (env("RAKAZO_IOS_MINIMAL") === "1") {
+    if (releaseContext) {
+      throw new Error(`RAKAZO_IOS_MINIMAL=1 cannot be used in ${releaseContext}.`);
+    }
+    result = stripIosExtensions(result);
+  }
 
   // Self-signed iOS builds use their own bundle id and team. Config plugins derive extension ids
   // from ios.bundleIdentifier, and EAS appExtensions and the share extension's app group follow.
@@ -69,6 +88,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   // Push tokens and OTA updates belong to an Expo project. Upstream's project has no APNs key for
   // a self-signed bundle id and serves upstream's JS, so either move them onto the build's own
   // project or detach them when building under a different bundle id without an Expo project.
+  const prevProjectId = asRecord(result.extra?.eas)?.projectId;
+  const movedOffUpstreamProject = Boolean(ownProjectId && ownProjectId !== prevProjectId);
   if (ownProjectId) {
     const { owner: _upstreamOwner, ...withoutOwner } = result;
     result = {
@@ -84,6 +105,23 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     if (ownOwner) {
       result = { ...result, owner: ownOwner };
     }
+  }
+
+  // A build carrying the certificate rejects any update not signed with its private key.
+  // Skip upstream's certificate when the build targets its own Expo project.
+  if (
+    !movedOffUpstreamProject &&
+    result.updates?.url &&
+    existsSync(path.join(projectRoot, UPDATES_CERTIFICATE))
+  ) {
+    result = {
+      ...result,
+      updates: {
+        ...result.updates,
+        codeSigningCertificate: UPDATES_CERTIFICATE,
+        codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
+      },
+    };
   }
 
   const rpId = passkeyRpId(process.env.EXPO_PUBLIC_API_URL);
@@ -289,5 +327,50 @@ function detachUpstreamExpoProject(config: ExpoConfig): ExpoConfig {
     ...withoutOwner,
     ...(nextExtra !== undefined ? { extra: nextExtra } : {}),
     ...(nextUpdates !== undefined ? { updates: nextUpdates } : {}),
+  };
+}
+
+/** Strips iOS app extensions and Watch targets for faster local dev builds (`RAKAZO_IOS_MINIMAL=1`). */
+function stripIosExtensions(config: ExpoConfig): ExpoConfig {
+  const plugins: ExpoConfig["plugins"] = config.plugins
+    ?.filter((plugin) => {
+      const name = Array.isArray(plugin) ? plugin[0] : plugin;
+      return typeof name !== "string" || !IOS_EXTENSION_PLUGINS.has(name);
+    })
+    .map((plugin) =>
+      Array.isArray(plugin) && plugin[0] === "expo-sharing"
+        ? ([plugin[0], { ...plugin[1], ios: { ...plugin[1]?.ios, enabled: false } }] as [
+            string,
+            Record<string, unknown>,
+          ])
+        : plugin,
+    );
+
+  const eas = asRecord(config.extra?.eas);
+  const build = asRecord(eas?.build);
+  const experimental = asRecord(build?.experimental);
+  const ios = asRecord(experimental?.ios);
+  let extra = config.extra;
+  if (eas && build && experimental && ios && "appExtensions" in ios) {
+    const { appExtensions: _removed, ...restIos } = ios;
+    extra = {
+      ...config.extra,
+      eas: {
+        ...eas,
+        build: {
+          ...build,
+          experimental: {
+            ...experimental,
+            ios: restIos,
+          },
+        },
+      },
+    };
+  }
+
+  return {
+    ...config,
+    ...(plugins ? { plugins } : {}),
+    ...(extra !== undefined ? { extra } : {}),
   };
 }

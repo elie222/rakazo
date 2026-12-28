@@ -1,4 +1,5 @@
-import type { Routine, RoutineEmailSenders } from "@rakazo/contracts";
+import type { Routine, RoutineEmailSenders, RoutineSubscription } from "@rakazo/contracts";
+import { subscriptionsFromLegacyRoutine } from "@rakazo/contracts";
 import {
   DAY_MS,
   isEndOfZonedDay,
@@ -18,7 +19,6 @@ export type RoutineDraft = {
   emailSenders: RoutineEmailSenders | null;
   active: boolean;
   sendToMessagingApp?: boolean;
-  rememberItems?: boolean;
   /** The zone its schedules run in, kept by a copy; null for a new routine, which takes its creator's. */
   timezone: string | null;
   endsOn: string;
@@ -27,6 +27,17 @@ export type RoutineDraft = {
 /** What a routine saved with a blank name or instruction is given. */
 export const ROUTINE_DEFAULT_NAME = "Routine";
 export const ROUTINE_DEFAULT_PROMPT = "Check in.";
+
+export function routineSubscriptionUpdate(routine: Routine, subscriptions: RoutineSubscription[]) {
+  return {
+    subscriptions,
+    expectedSubscriptions: routine.subscriptions ?? subscriptionsFromLegacyRoutine(routine),
+  };
+}
+
+export function defaultArmRunAtLocal(timezone: string): string {
+  return wallClock(new Date(Date.now() + 60 * 60 * 1000), timezone).slice(0, 16);
+}
 
 export function routineNeedsOneShotArm(
   routine: Pick<Routine, "nextRunAt" | "lastRunAt">,
@@ -49,12 +60,10 @@ export function emptyRoutineDraft(): RoutineDraft {
 
 export function routinePreferenceUpdate(
   draft: RoutineDraft,
-  routine: Pick<Routine, "rememberItems" | "sendToMessagingApp">,
+  routine: Pick<Routine, "sendToMessagingApp">,
 ) {
-  const rememberItems = draft.rememberItems ?? false;
   const { sendToMessagingApp } = draft;
   return {
-    ...(rememberItems === (routine.rememberItems ?? false) ? {} : { rememberItems }),
     ...(sendToMessagingApp !== undefined &&
     sendToMessagingApp !== (routine.sendToMessagingApp ?? false)
       ? { sendToMessagingApp }
@@ -77,7 +86,6 @@ export function draftFromRoutine(
     | "endsAt"
     | "timezone"
     | "sendToMessagingApp"
-    | "rememberItems"
   >,
 ): RoutineDraft {
   return {
@@ -87,7 +95,6 @@ export function draftFromRoutine(
     emailSenders: routine.emailSenders,
     active: routine.active,
     sendToMessagingApp: routine.sendToMessagingApp ?? false,
-    rememberItems: routine.rememberItems ?? false,
     timezone: routine.timezone,
     endsOn: endsOnDay(routine),
   };

@@ -19,6 +19,7 @@ import {
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
+  formatFileSize,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
@@ -57,7 +58,8 @@ import {
   mediaVideoProviderForSource,
   readMediaJobSource,
 } from "../../media/media-sources.js";
-import { hostedMediaPrice } from "../../media/media-usage.js";
+import { hostedMediaBilling } from "../../media/media-usage.js";
+import { MEDIA_REFUSALS } from "../../media/media-usage.prompt.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
 import type { RunWorkspace } from "../../tools/workspace-file-tools.js";
@@ -71,6 +73,7 @@ import { conversationGroupId } from "../assembly/run-context.js";
 import {
   persistMessageInTransaction,
   publishMessage,
+  publishOrReplaceRunBlock,
   runLeaseFor,
 } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
@@ -372,12 +375,14 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
       return { error: MEDIA_UNAVAILABLE };
     const pictureIds = named ?? (await attachedPictureIds(ctx));
     if (!pictureIds.length) return { error: "No picture is attached to this message." };
-    const admitted = await hostedMediaPrice(deps.prisma, source, run.spaceId)?.(
+    const admitted = await hostedMediaBilling(deps.prisma, source, run)?.price(
       "image",
-      undefined,
       pictureIds.length,
     );
-    if (admitted && "error" in admitted) return { error: admitted.error };
+    if (admitted && "error" in admitted) {
+      if (admitted.error === MEDIA_REFUSALS.trial) await postTrialUpgradeCard(ctx);
+      return { error: admitted.error };
+    }
     try {
       images = named
         ? await namedSourceImages(ctx, call, named)
@@ -400,13 +405,15 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
     context,
     run,
     threadGeneration: thread.historyCompactionGeneration,
-    price: hostedMediaPrice(deps.prisma, source, run.spaceId),
+    billing: hostedMediaBilling(deps.prisma, source, run),
     ...mediaDelivery({ ...deps, artifacts: deps.artifacts }, run, {
       providerId: mediaGeneration.id,
       groupId: await artifactGroupId(ctx),
       operationId: executionId,
     }),
   });
+  if (result && "error" in result && result.error === MEDIA_REFUSALS.trial)
+    await postTrialUpgradeCard(ctx);
   // The run may end before the video does, so a background poll posts it when it is ready.
   if (
     result &&
@@ -417,6 +424,19 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
   )
     await scheduleMediaPoll(deps.jobs, result.jobId);
   return result;
+}
+
+async function postTrialUpgradeCard(ctx: RunContext) {
+  if (ctx.run.trigger === "routine") return;
+  await bestEffort(
+    "post trial upgrade card",
+    publishOrReplaceRunBlock(
+      ctx.deps,
+      ctx.run,
+      { kind: "trial_upgrade", feature: "media" },
+      (existing) => existing.kind === "trial_upgrade" && existing.feature === "media",
+    ),
+  );
 }
 
 async function generateMedia(ctx: RunContext, call: ToolCall) {
@@ -718,19 +738,22 @@ export async function readWorkspaceFile(
   const { deps, bot, context } = ctx;
   if (ctx.computer.available === false) return { error: "no computer is configured for this bot" };
   if (!deps.artifacts) return { error: "artifact storage unavailable" };
+  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
   let bytes: Uint8Array;
   try {
     bytes = await deps.sandbox.readFile(
       await ctx.computer.get("tool", call.name),
       resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath),
       context,
-      { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
+      { maxBytes },
     );
   } catch (error) {
     if (isSandboxProviderOutage(error) || error instanceof SandboxProviderAccountError) {
       return { error: COMPUTER_UNREACHABLE };
     }
-    if (error instanceof SandboxFileTooLargeError) return { error: FILE_TOO_LARGE };
+    if (error instanceof SandboxFileTooLargeError) {
+      return { error: `${FILE_TOO_LARGE}; the limit is ${formatFileSize(maxBytes)}` };
+    }
     return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };

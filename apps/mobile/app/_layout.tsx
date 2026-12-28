@@ -13,6 +13,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
+  DefaultTheme,
   Stack,
   ThemeProvider,
   useGlobalSearchParams,
@@ -66,6 +67,7 @@ import {
 } from "../lib/api/api";
 import { loadApiBase, subscribeConfirmedSpaceSwitch } from "../lib/api/api-server";
 import { installClientUpdates, watchForegroundUpdates } from "../lib/api/client-update";
+import { registerAccountCacheInvalidator } from "../lib/api/server-sessions";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -89,6 +91,15 @@ import { loadComposerEnterToSendPreference } from "../lib/composer/composer-ente
 import { loadComposerModelPickerPreference } from "../lib/composer/composer-model-picker-preference";
 import { useDeviceRuntime } from "../lib/devices/device-runtime";
 import { bootstrapI18n, i18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
+import { registerInboxCacheDiskAdapter } from "../lib/inbox/inbox-cache";
+import {
+  clearAllCachedAccountInboxes,
+  forgetCachedAccountInbox,
+  forgetCachedServerInboxes,
+  hydrateParkedAccountInbox,
+  preloadStartupInbox,
+  writeCachedAccountInbox,
+} from "../lib/inbox/inbox-cache-disk";
 import { clearLastBot } from "../lib/inbox/last-bot";
 import { invalidateHomeBotsForSpace, publishHomeBots } from "../lib/inbox/publish-home-bots";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
@@ -150,6 +161,15 @@ import { InboxPane } from "./index";
 capTextScaling();
 configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
+registerAccountCacheInvalidator({
+  forgetAccount: forgetCachedAccountInbox,
+  forgetServer: forgetCachedServerInboxes,
+  clearAll: clearAllCachedAccountInboxes,
+});
+registerInboxCacheDiskAdapter({
+  writeAccount: writeCachedAccountInbox,
+  hydrateParked: hydrateParkedAccountInbox,
+});
 registerSessionDiskCache(() => publishHomeBots(null));
 registerSessionDiskCache(clearPageWidgets);
 registerSessionDiskCache(clearQueries);
@@ -457,11 +477,12 @@ function LayoutContent() {
   );
   const navigationTheme = useMemo(() => {
     const tokens = mobileTokens();
+    const base = resolved === "dark" ? DarkTheme : DefaultTheme;
     return {
-      ...DarkTheme,
+      ...base,
       dark: resolved === "dark",
       colors: {
-        ...DarkTheme.colors,
+        ...base.colors,
         background: tokens.background,
         card: tokens.background,
         text: tokens.foreground,
@@ -527,7 +548,12 @@ function LayoutContent() {
       .then(() =>
         Promise.all([
           Promise.all([
-            trackMobileStartup("server", loadApiBase()),
+            trackMobileStartup("server", loadApiBase()).then(() =>
+              bestEffort(
+                "preload local-first inbox cache",
+                trackMobileStartup("inboxCache", preloadStartupInbox()),
+              ),
+            ),
             trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
               setAppearanceReady(true),
             ),
@@ -592,6 +618,7 @@ function LayoutContent() {
                         headerTintColor: navigationTheme.colors.text,
                         headerShadowVisible: false,
                         headerBackButtonDisplayMode: "minimal",
+                        statusBarStyle: resolved === "light" ? "dark" : "light",
                         contentStyle: { backgroundColor: String(native.page) },
                       }}
                     >
@@ -623,12 +650,9 @@ function LayoutContent() {
                         name="(settings)"
                         options={{
                           headerShown: false,
-                          // One stack of settings pages in a sheet over the screen that opened it.
-                          // Android keeps pushed pages: it has no nested stack inside a formSheet.
-                          presentation: Platform.OS === "ios" ? "formSheet" : "card",
-                          sheetAllowedDetents: [0.95],
-                          sheetGrabberVisible: false,
-                          sheetExpandsWhenScrolledToEdge: false,
+                          // One stack of settings pages in a native sheet over the screen that opened it.
+                          // Android keeps pushed pages: it has no nested stack inside a sheet.
+                          presentation: Platform.OS === "ios" ? "modal" : "card",
                           contentStyle: { backgroundColor: native.groupedPage },
                         }}
                       />
@@ -800,6 +824,10 @@ function LayoutContent() {
                       <Stack.Screen
                         name="routine-runs"
                         options={glassHeaderOptions(t`Run history`)}
+                      />
+                      <Stack.Screen
+                        name="dashboard/index"
+                        options={glassHeaderOptions(t`Dashboard`)}
                       />
                       <Stack.Screen name="mail/index" options={glassHeaderOptions(t`Mail`)} />
                       <Stack.Screen

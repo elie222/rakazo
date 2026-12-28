@@ -12,6 +12,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
+  businessChatMember,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   loadRunSourceAttachmentMessages,
@@ -35,6 +36,7 @@ import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-r
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
+  HELPER_MODEL_OVERRIDE_UNAVAILABLE,
   helperPrompt,
   resultPrompt,
   SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -125,6 +127,12 @@ export async function startBackgroundHelper(
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
   }
+  if (
+    ctx.source?.nonOwnerMessagingRun &&
+    (input.modelProvider || input.modelId || input.thinkingLevel)
+  ) {
+    return { error: HELPER_MODEL_OVERRIDE_UNAVAILABLE };
+  }
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
     return { error: "model_provider and model_id must both be set" };
   }
@@ -206,22 +214,12 @@ export async function startBackgroundHelper(
       },
       select: { id: true },
     });
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: bot.id,
-        threadId: helperThread.id,
-        userId: run.userId,
-        prompt: helperPrompt(input),
-        status: "queued",
-      },
-    });
     const helperRun = await tx.run.create({
       data: {
         spaceId: run.spaceId,
         botId: bot.id,
         threadId: helperThread.id,
-        taskId: task.id,
+        prompt: helperPrompt(input),
         userId: run.userId,
         status: "queued",
         trigger: BACKGROUND_HELPER_TRIGGER,
@@ -323,6 +321,7 @@ export async function returnHelperOutcome(
           select: {
             groupId: true,
             memberUserId: true,
+            externalConversation: { select: { workspaceId: true, userId: true } },
             group: {
               select: {
                 archivedAt: true,
@@ -410,22 +409,12 @@ export async function returnHelperOutcome(
       }),
     ]);
     if (!member || !bot) return settle();
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: run.botId,
-        threadId: card.threadId,
-        userId: run.userId,
-        prompt: resultPrompt(helper.name, outcome.status, result),
-        status: "queued",
-      },
-    });
     const wake = await tx.run.create({
       data: {
         spaceId: run.spaceId,
         botId: run.botId,
         threadId: card.threadId,
-        taskId: task.id,
+        prompt: resultPrompt(helper.name, outcome.status, result),
         userId: run.userId,
         status: "queued",
         trigger: HELPER_RESULT_TRIGGER,
@@ -461,6 +450,10 @@ export async function returnHelperOutcome(
       {
         groupId: card.thread?.groupId ?? null,
         memberUserId: card.thread?.memberUserId ?? null,
+        appMemberUserId:
+          card.thread?.memberUserId ??
+          businessChatMember(card.thread?.externalConversation) ??
+          null,
       },
       output,
     );
@@ -516,10 +509,10 @@ const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
 async function shownInParentChat(
   tx: Prisma.TransactionClient,
   run: { spaceId: string; botId: string; userId: string },
-  chat: { groupId: string | null; memberUserId: string | null },
+  chat: { groupId: string | null; memberUserId: string | null; appMemberUserId: string | null },
   blocks: MessageBlock[],
 ): Promise<ShownBlock[]> {
-  const { groupId, memberUserId } = chat;
+  const { groupId, memberUserId, appMemberUserId } = chat;
   const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
   // Each page keeps only its newest version's card, where that card came.
   const latest = new Map<string, ShownBlock & { kind: "page" }>();
@@ -541,7 +534,7 @@ async function shownInParentChat(
           spaceId: run.spaceId,
           botId: run.botId,
           groupId,
-          memberUserId,
+          memberUserId: appMemberUserId,
           mimeType: MCP_APP_MIME_TYPE,
         },
         select: { id: true },

@@ -17,11 +17,12 @@ function headingLayout(heading: Locator) {
 for (const [platform, nativeWindowFrame, controls] of [
   ["win32", true, false],
   ["win32", false, true],
+  ["linux", true, false],
   ["linux", false, true],
   ["darwin", false, false],
 ] as const) {
   const title = nativeWindowFrame
-    ? "Windows native frame matches the Web header layout"
+    ? `${platform} native frame matches the Web header layout`
     : `window controls: ${platform}, native frame ${nativeWindowFrame}`;
 
   test(title, async ({ page }, testInfo) => {
@@ -37,7 +38,7 @@ for (const [platform, nativeWindowFrame, controls] of [
           await expect(spacer).toHaveCount(0);
           const layout = await headingLayout(heading);
           expect(layout.leadingGap).toBe(0);
-          await captureScreenshot(page, testInfo, "window-chrome-web");
+          if (platform === "win32") await captureScreenshot(page, testInfo, "window-chrome-web");
           return layout;
         })
       : undefined;
@@ -71,11 +72,11 @@ for (const [platform, nativeWindowFrame, controls] of [
       await expect(spacer).toHaveCount(0);
     }
     if (webLayout) {
-      await test.step("Windows native frame matches the Web heading bounds", async () => {
+      await test.step(`${platform} native frame matches the Web heading bounds`, async () => {
         expect(await page.evaluate(() => window.rakazoDesktop?.nativeWindowFrame)).toBe(true);
-        const windowsLayout = await headingLayout(heading);
-        expect(windowsLayout.leadingGap).toBe(0);
-        expect(windowsLayout.headingX).toBe(webLayout.headingX);
+        const nativeLayout = await headingLayout(heading);
+        expect(nativeLayout.leadingGap).toBe(0);
+        expect(nativeLayout.headingX).toBe(webLayout.headingX);
       });
     }
     await captureScreenshot(page, testInfo, `window-chrome-${platform}-${nativeWindowFrame}`);

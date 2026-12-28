@@ -95,6 +95,7 @@ function renderView(
       onReleaseComputer={vi.fn()}
       showToolActivity={false}
       onReply={vi.fn()}
+      onViewReplies={vi.fn()}
       onMarkUnread={vi.fn()}
       onReact={vi.fn()}
       {...props}
@@ -332,6 +333,18 @@ it("keeps my own message unnamed", () => {
   expect(container.textContent).toBe("Book the table");
 });
 
+it("hides the reply preview on bot answers and inside the focused chain", () => {
+  const reply = {
+    ...authored,
+    replyToMessageId: "parent",
+    replyPreview: { role: "user" as const, text: "Original" },
+  };
+  renderView("bot", reply.blocks, { message: { ...reply, role: "bot" } });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
+  renderView("user", reply.blocks, { message: reply, onViewReplies: undefined });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
+});
+
 it("names the person a reply quotes instead of saying You", () => {
   renderAuthored({
     ...authored,
@@ -457,10 +470,14 @@ it("stops a background helper from its saved running card, never a turn's live o
     );
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
-  renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
+  renderView("bot", [], {
+    message: helper("card-1"),
+    artifactTarget: { groupId: "group" },
+    rpc: spaceRpc as never,
+  });
   act(() => stopButton()?.click());
   expect(spaceRpc.threads.stopHelper).toHaveBeenCalledExactlyOnceWith({
-    botId: "bot-1",
+    groupId: "group",
     messageId: "card-1",
   });
 });

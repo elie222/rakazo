@@ -15,7 +15,6 @@ import type {
 } from "@rakazo/adapter-kit";
 import {
   memoryRetainTurnJob,
-  memoryRetainTurnRecoveryJobKey,
   RetryJobLaterError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -66,10 +65,13 @@ import type { ConnectorRegistry } from "../../integrations/connector-registry.js
 import { pollMediaVideo } from "../../media/media-video-poll.js";
 import {
   abandonRetainedConversation,
-  retainRunConversation,
   settleRetainedConversation,
 } from "../../memory/conversation-memory.js";
 import { retryConversationMemoryPurge } from "../../memory/conversation-memory-cleanup.js";
+import {
+  RETAIN_TURN_FIRST_CHECK_MS,
+  submitConversation,
+} from "../../memory/conversation-submission.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import { settleInboundMessage } from "../../messaging/intake/settle-inbound.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -120,7 +122,6 @@ const MEETING_EXITS = new Set(["leave", "expire", "cleanup"]);
  * How long to wait before asking again whether the memory provider stored a turn: 5 s, doubling
  * up to 10 min. 150 checks wait about 24 h in all, long enough for a backed-up provider.
  */
-const RETAIN_TURN_FIRST_CHECK_MS = 5_000;
 const RETAIN_TURN_MAX_CHECK_MS = 10 * 60_000;
 const MAX_RETAIN_TURN_CHECKS = 150;
 
@@ -226,6 +227,7 @@ export function createBackgroundJobHandlers(deps: {
     return deps.phoneCalls;
   };
 
+  type Retention = BackgroundJobPayloads["memory.retain-turn"];
   return {
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.
@@ -501,7 +503,8 @@ export function createBackgroundJobHandlers(deps: {
     "phone_call.wake": async ({ callId, threadId }) => {
       await phoneCalls().wakeAfterMedia(callId, threadId);
     },
-    "phone_call.recover": async ({ callId }) => phoneCalls().recover(callId, "recover"),
+    "phone_call.recover": async ({ callId, hold }) =>
+      hold ? phoneCalls().checkHold(callId) : phoneCalls().recover(callId, "recover"),
     "phone_call.hangup": async ({ callId }) => phoneCalls().recover(callId, "hangup"),
     "call.expire": asOwner(
       thread,
@@ -538,7 +541,8 @@ export function createBackgroundJobHandlers(deps: {
     },
     "meeting.work": async (payload) => {
       // Leaving a call still runs, so a paused Space's bot does not sit in someone's meeting.
-      if (!MEETING_EXITS.has(payload.action))
+      // So is a credit check, which may end the meeting.
+      if (!MEETING_EXITS.has(payload.action) && !payload.hold)
         await holdForSpaceOf(() =>
           deps.prisma.meetingSession.findUnique({
             where: { id: payload.sessionId },
@@ -592,48 +596,36 @@ export function createBackgroundJobHandlers(deps: {
       async (payload: BackgroundJobPayloads["memory.purge-history"]) => payload,
       async (payload) => retryConversationMemoryPurge(deps, payload),
     ),
+    "memory.submit-turn": spaceWork(run, (payload: BackgroundJobPayloads["memory.submit-turn"]) =>
+      submitConversation(deps, payload),
+    ),
     "memory.retain-turn": spaceWork(
-      async (payload: BackgroundJobPayloads["memory.retain-turn"]) =>
+      async (payload: Retention) =>
         // Source was captured from the run before submission; group deletion may remove that row.
         payload.pending ? payload.pending.source : run(payload),
-      async (payload) => {
-        const memory = {
-          prisma: deps.prisma,
-          memoryProviders: deps.memoryProviders,
-          jobs: deps.jobs,
-        };
-        let next: NonNullable<BackgroundJobPayloads["memory.retain-turn"]["pending"]>;
-        if (!payload.pending) {
-          const { pending } = await retainRunConversation(
-            memory,
-            payload.runId,
-            payload.messageIds,
+      async (payload: Retention) => {
+        if (!payload.pending) return submitConversation(deps, payload);
+        // Never rebuild the turn: a clear may have deleted its messages meanwhile.
+        const { settled } = await settleRetainedConversation(
+          deps,
+          payload.runId,
+          payload.pending,
+        ).catch((error) => {
+          // A failed status check or post-clear purge uses the same bounded backoff.
+          getLogger().error("memory.retain-turn settlement failed", error);
+          return { settled: false };
+        });
+        if (settled) return;
+        const next = { ...payload.pending, checks: payload.pending.checks + 1 };
+        if (next.checks >= MAX_RETAIN_TURN_CHECKS) {
+          getLogger().warn(
+            "memory.retain-turn gave up waiting for the provider to store the turn",
+            {
+              "run.id": payload.runId,
+            },
           );
-          if (!pending) return;
-          next = { ...pending, checks: 0 };
-        } else {
-          // Never rebuild the turn: a clear may have deleted its messages meanwhile.
-          const { settled } = await settleRetainedConversation(
-            memory,
-            payload.runId,
-            payload.pending,
-          ).catch((error) => {
-            // A failed status check or post-clear purge uses the same bounded backoff.
-            getLogger().error("memory.retain-turn settlement failed", error);
-            return { settled: false };
-          });
-          if (settled) return;
-          next = { ...payload.pending, checks: payload.pending.checks + 1 };
-          if (next.checks >= MAX_RETAIN_TURN_CHECKS) {
-            getLogger().warn(
-              "memory.retain-turn gave up waiting for the provider to store the turn",
-              {
-                "run.id": payload.runId,
-              },
-            );
-            await abandonRetainedConversation(memory, payload.runId, next);
-            return;
-          }
+          await abandonRetainedConversation(deps, payload.runId, next);
+          return;
         }
         // Not settled yet: check again later instead of holding a worker.
         await deps.jobs.enqueue(
@@ -645,13 +637,6 @@ export function createBackgroundJobHandlers(deps: {
             ),
           }),
         );
-        if (!payload.pending) {
-          // Cancel only after the confirmed handoff is durable. An already running recovery
-          // may requeue itself, but its separate key cannot erase the token and its budget ends.
-          await deps.jobs.cancel(memoryRetainTurnRecoveryJobKey(payload.runId)).catch((error) => {
-            getLogger().error("memory.retain-turn recovery cancellation failed", error);
-          });
-        }
       },
     ),
   };

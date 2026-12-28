@@ -29,6 +29,8 @@ export type CopiedTable = {
   /** Space keys: unwrapped with the source's master keys and wrapped with the destination's. */
   rewrap?: true;
   leaves?: string;
+  /** Table has a deferred drop migration and may no longer exist once dropped. */
+  optional?: true;
 };
 
 type SkippedTable = {
@@ -122,8 +124,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   // Spaces and their members
   spaces: { space: `id = ANY($1)` },
   space_members: bySpace,
-  ai_data_consents: bySpace,
-  ai_data_declines: bySpace,
+  ai_data_decisions: bySpace,
+  // compat-shim(after v0.46.0): the database projects decisions for older readers.
+  ai_data_consents: { skip: "projected from AI decisions", leaves: IN_SPACES, optional: true },
+  ai_data_declines: { skip: "projected from AI decisions", leaves: IN_SPACES, optional: true },
   action_approval_rules: bySpace,
   action_auto_review_preferences: bySpace,
   space_model_preferences: bySpace,
@@ -161,24 +165,21 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   messages: { space: `"threadId" IN (${SPACE_THREADS})` },
   pruned_message_nonces: { space: `"threadId" IN (${SPACE_THREADS})` },
   events: bySpace,
-  tasks: bySpace,
-  task_callbacks: bySpace,
+  // compat-shim(after v0.46.0): imports disable the trigger that pairs each run with a task.
+  tasks: { ...bySpace, optional: true },
   runs: bySpace,
+  task_callbacks: bySpace,
   attempts: { space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))` },
   steering_messages: {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },
   routines: bySpace,
-  routine_items: bySpace,
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,
   scratchpad_items: bySpace,
   taught_skills: bySpace,
   agent_imports: bySpace,
-  boards: bySpace,
-  tickets: bySpace,
-  ticket_comments: bySpace,
   external_conversations: bySpace,
   external_messages: {
     space: `"externalConversationId" IN (SELECT e.id FROM external_conversations e WHERE e."spaceId" = ANY($1))`,
@@ -362,7 +363,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   referrals: { skip: BILLING },
   partner_sales: { skip: BILLING },
   access_grants: { skip: BILLING },
-  computer_allowance_grants: { skip: BILLING },
+  computer_allowance_grants: { skip: BILLING, optional: true },
   media_charges: { skip: BILLING },
   model_credit_accounts: { skip: BILLING },
   free_byok_tiers: { skip: BILLING },

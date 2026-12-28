@@ -994,4 +994,29 @@ describe("DesktopUpdateController", () => {
       }
     });
   });
+
+  it("turns off autoInstallOnAppQuit when installOnQuit is false while keeping explicit install", async () => {
+    let fake: ReturnType<typeof fakeUpdater>;
+    fake = fakeUpdater({
+      checkForUpdates: vi.fn(async () => {
+        fake.emit("checking-for-update");
+        fake.emit("update-available", { version: "0.2.0" });
+      }),
+      downloadUpdate: vi.fn(async () => {
+        fake.emit("update-downloaded", { version: "0.2.0" });
+      }),
+    });
+    const controller = new DesktopUpdateController(
+      { ...packaged, installOnQuit: false },
+      async () => fake.updater,
+      clock,
+    );
+    await controller.check(false);
+    await vi.waitFor(() => expect(controller.state().phase).toBe("ready"));
+    expect(fake.updater.autoInstallOnAppQuit).toBe(false);
+    expect(controller.isInstalling()).toBe(false);
+    await controller.install();
+    expect(controller.isInstalling()).toBe(true);
+    expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
 });

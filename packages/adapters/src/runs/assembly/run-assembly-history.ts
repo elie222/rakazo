@@ -1,9 +1,10 @@
-import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, SemanticMemoryResult } from "@rakazo/adapter-kit";
 import { isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
   isApprovalAskBlock,
+  isCallClientNonce,
   sliceWellFormed,
   userTurnMessageForRun,
 } from "@rakazo/core";
@@ -14,6 +15,7 @@ import {
   readMessageBlocks,
   storedMessageBlocks,
 } from "@rakazo/db";
+import { liveMemory } from "../../memory/live-memory.js";
 import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -24,15 +26,16 @@ import {
   selectCompactedHistory,
 } from "../../runtime/context/history-compaction.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
+import { sentCardsNote } from "../../runtime/context/history-replay.prompt.js";
 import {
   historySpeaker,
   loadSpacePeople,
   loadThreadSpeakers,
   neutralizeSpeakerLabels,
+  personSpeaker,
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
-import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
@@ -56,34 +59,29 @@ function historyTurn(
   message: Awaited<RunRecords["messages"]>[number],
   content: string,
   transcript?: string,
-) {
+): { turn?: AgentRunRequest["history"][number]["turn"]; notice?: string } {
   const { runId, clientNonce } = message;
-  if (!runId) return;
-  if (transcript) return { runId, kind: "reply" } as const;
+  if (!runId) return {};
+  if (transcript) return { turn: { runId, kind: "reply" } };
   const { blocks, intact } = readMessageBlocks(message);
-  if (!intact || blocks.length !== 1) return;
+  if (!intact) return {};
+  const outbound = { runId, kind: "outbound" } as const;
+  // Keep card metadata out of the examples of what the bot wrote.
+  const notice = sentCardsNote(blocks);
+  if (notice) return { turn: outbound, notice };
+  if (blocks.length !== 1) return {};
   const block = blocks[0]!;
-  // Tools publish these alongside their result. Keep the visible description
-  // with the final reply without splitting the tool call from its result.
-  switch (block.kind) {
-    case "bot_message_sent":
-    case "page":
-    case "file":
-    case "image":
-    case "chart":
-    case "products":
-    case "app":
-      return { runId, kind: "outbound" } as const;
-  }
+  if (block.kind === "bot_message_sent") return { turn: outbound };
   // A display-only card contributes no message to the model. Steps can still
   // carry structured calls even without text.
-  if (block.kind !== "steps" && !content.trim()) return { runId, kind: "outbound" } as const;
+  if (block.kind !== "steps" && !content.trim()) return { turn: outbound };
   if (block.kind === "ask" && block.status === "answered" && block.settingsUpdate)
-    return { runId, kind: "outbound" } as const;
+    return { turn: outbound };
   if (block.kind === "text" && isUserProgressClientNonce(clientNonce))
-    return { runId, kind: "progress" } as const;
+    return { turn: { runId, kind: "progress" } };
   if (block.kind === "ask" && block.status === "answered" && isApprovalAskBlock(block))
-    return { runId, kind: "approval" } as const;
+    return { turn: { runId, kind: "approval" } };
+  return {};
 }
 
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
@@ -220,22 +218,22 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
                 kind === "result" || kind === "reply" ? neutral(value) : value,
               )
             : stored;
-        const turn =
-          m.role === "bot" && !speaker && !partial
-            ? historyTurn(m, content, transcript)
-            : undefined;
+        const { turn, notice } =
+          m.role === "bot" && !speaker && !partial ? historyTurn(m, content, transcript) : {};
+        const historyText = notice ?? content;
         return {
           ...(turn && { turn }),
           id: m.id,
           createdAt: m.createdAt?.toISOString(),
           seq: m.seq,
-          role: (m.role === "user" ? "user" : m.role === "system" ? "system" : "assistant") as
-            | "user"
-            | "assistant"
-            | "system",
+          role: (m.role === "user"
+            ? "user"
+            : m.role === "system" || notice
+              ? "system"
+              : "assistant") as "user" | "assistant" | "system",
           ...(speaker ? { speaker } : {}),
           waiting: m.steeringMessages.length > 0 || laterTurn(m),
-          content: boundedReplay ? clipRoutineReplay(content) : content,
+          content: boundedReplay ? clipRoutineReplay(historyText) : historyText,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
             : {}),
@@ -334,10 +332,10 @@ export async function loadTurnContext(
     peerMessage,
     routineInstructions,
     task,
+    teamChatAccess,
     thread,
-    ticketBoardEnabled,
   } = parts.records;
-  const savedContextHidden = nonOwnerChatRun;
+  const savedContextHidden = nonOwnerChatRun && teamChatAccess === "channel";
   // Expand only the saved instructions. A watch's event data cannot select skills.
   const routinePrompt = task.routinePromptSnapshot
     ? task.prompt
@@ -401,6 +399,31 @@ export async function loadTurnContext(
   const capabilities = semanticMemory?.describe().capabilities;
   const recallsEachRun = capabilities?.recallEachRun === true;
   const compacted = thread.historyCompactedUpToSeq != null;
+  // Start the current request's check alongside normal recall without delaying the model.
+  const observer =
+    semanticMemory?.live &&
+    threadContext.includeSemanticRecall &&
+    !parts.records.storedTurnCheckpoint &&
+    !messagingChannelRun &&
+    !parts.records.unverifiedSenderRun &&
+    !parts.records.privateMemberUserId &&
+    !isCallClientNonce(parts.records.sourceMessage?.clientNonce) &&
+    deps.runtime.describe().capabilities.liveMemory
+      ? liveMemory(
+          {
+            deps,
+            run,
+            bot,
+            thread,
+            context,
+            secrets: hold.secrets,
+            memory: { semantic: semanticMemory },
+          },
+          currentTurnMessage,
+          parts.thread.speakers ? personSpeaker(parts.thread.people, run.userId) : undefined,
+        )
+      : undefined;
+  hold.closeLiveMemory = observer?.close;
   const recallPromise =
     threadContext.includeSemanticRecall &&
     semanticMemory &&
@@ -430,7 +453,6 @@ export async function loadTurnContext(
     currentTurnImages,
     memoryResult,
     scratchpadContext,
-    ticketContext,
     recalled,
     currentRunImageMessages,
   ] = await Promise.all([
@@ -456,14 +478,6 @@ export async function loadTurnContext(
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
-          }),
-        ),
-    savedContextHidden || !ticketBoardEnabled
-      ? Promise.resolve(undefined)
-      : parts.timing.measure("tickets", () =>
-          loadAgentTicketContext(deps, {
-            spaceId: run.spaceId,
-            text: routinePrompt ?? task.prompt,
           }),
         ),
     recallPromise,
@@ -532,10 +546,10 @@ export async function loadTurnContext(
     memoryDocuments: memoryResult.documents,
     nativeMemoryEnabled: !savedContextHidden,
     scratchpadContext,
-    ticketContext,
     routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,
+    liveMemory: observer,
   };
 }
 

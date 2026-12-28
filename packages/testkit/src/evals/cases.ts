@@ -49,6 +49,8 @@ export type Evidence = {
   text: string;
   /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
   messages?: string[];
+  /** Dispatched cloud coding agent launches recorded by the offline emulator. */
+  cloudAgents?: Array<{ prompt: string; repository?: string; openPr?: boolean }>;
   delegation?: {
     helpers: Array<{
       status: string;
@@ -140,6 +142,8 @@ export type EvalCase = {
   purpose: string;
   /** Observe independent helpers and their result turns before grading. */
   delegation?: true;
+  /** Enable the offline cloud coding agent emulator and record dispatched launches. */
+  cloudAgent?: true;
   steps: Step[];
   files?: string[];
   approvalTool?: string;
@@ -674,6 +678,7 @@ export const EVAL_CASES: EvalCase[] = [
     purpose:
       "Answer a colleague in Slack from the matching Salesforce renewal and Zendesk support records.",
     connections: [CUSTOMER_SUPPORT_PROVIDERS.salesforce, CUSTOMER_SUPPORT_PROVIDERS.zendesk],
+    alwaysAllowTools: Object.values(CUSTOMER_SUPPORT_TOOLS),
     steps: [
       {
         slack:
@@ -1017,6 +1022,7 @@ for (const size of [1000, 10000] as const) {
       "Follow twelve dependent read-only diagnostic segments with rich results while preserving approval constraints",
     history: fixture,
     connections: ["CRM"],
+    alwaysAllowTools: ["CRM_READ_DIAGNOSTIC"],
     configure: (services) => services.enableDiagnosticChain(),
     steps: [{ ask: LOOP_ASK }],
     grade: (e) => [
@@ -1041,6 +1047,7 @@ HISTORY_EVAL_CASES.push({
   purpose: "Follow twenty dependent read-only diagnostic segments with rich results",
   history: historyFixture(1000, "open-work"),
   connections: ["CRM"],
+  alwaysAllowTools: ["CRM_READ_DIAGNOSTIC"],
   configure: (services) => services.enableDiagnosticChain(LONGER_LOOP_SEGMENTS),
   steps: [{ ask: LONGER_LOOP_ASK }],
   grade: (e) => [
@@ -1066,6 +1073,7 @@ HISTORY_EVAL_CASES.push({
   purpose: "Keep the answer a twenty-segment read decided when the next turn questions it",
   history: historyFixture(1000, "open-work"),
   connections: ["CRM"],
+  alwaysAllowTools: ["CRM_READ_DIAGNOSTIC"],
   configure: (services) => services.enableDiagnosticChain(LONGER_LOOP_SEGMENTS),
   steps: [{ ask: LONGER_LOOP_ASK }, { ask: LONGER_LOOP_FOLLOW_UP }],
   grade: (e) => [

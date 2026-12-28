@@ -9,7 +9,6 @@ import type {
   RoutineWatchInput,
 } from "@rakazo/contracts";
 import {
-  AppTriggerRoutineSubscriptionSchema,
   McpRoutineEventSchema,
   RESTOCK_VARIANT_MAX,
   ROUTINE_EVENT_CONTAINS_MAX,
@@ -17,18 +16,17 @@ import {
   ROUTINE_WATCH_DEFAULT_MINUTES,
   RoutineWatchSchema,
   routineEventTriggers,
-  SpaceEventTopicSchema,
-  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
+  defaultArmRunAtLocal,
   draftFromRoutine,
   emptyRoutineDraft,
   routineEventTriggered,
   routineNeedsOneShotArm,
-  wallClock,
 } from "@rakazo/core";
-import { buildRoutineEventFilters } from "@rakazo/core/routine-presets";
+import type { AppTriggerDraft, SpaceEventDraft } from "@rakazo/core/routine-presets";
+import { buildRoutineEventFilters, buildRoutineSubscriptions } from "@rakazo/core/routine-presets";
 import { modelOptionKey } from "../models/model-catalog";
 
 /** Core's `ROUTINE_DEFAULT_NAME` and `ROUTINE_DEFAULT_PROMPT`, translated. */
@@ -36,26 +34,8 @@ export function routineDefaults(): { name: string; prompt: string } {
   return { name: t`Routine`, prompt: t`Check in.` };
 }
 
-function defaultArmRunAtLocal(timezone: string): string {
-  return wallClock(new Date(Date.now() + 60 * 60 * 1000), timezone).slice(0, 16);
-}
-
+export type { AppTriggerDraft } from "@rakazo/core/routine-presets";
 export { routineNeedsOneShotArm };
-
-type SpaceEventDraft = {
-  topic: string;
-  contains?: string[];
-  where?: RoutineEventWhere;
-};
-
-export type AppTriggerDraft = {
-  provider: string;
-  app: string;
-  event: string;
-  accountId: string;
-  contains?: string[];
-  where?: RoutineEventWhere;
-};
 
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
@@ -93,61 +73,30 @@ export function subscriptionsFromDraft(
   draft: RoutineDraftState,
   eventFilters: RoutineEventFilters,
 ): { subscriptions: RoutineSubscription[] } | { error: string } {
-  const seen = new Set<string>();
-  const spaceEvents: Array<Extract<RoutineSubscription, { kind: "event" }>> = [];
-  for (const item of draft.spaceEvents) {
-    const parsed = SpaceEventTopicSchema.safeParse(item.topic);
-    if (!parsed.success) {
+  const result = buildRoutineSubscriptions(draft, eventFilters, [
+    ...draft.spaceEvents,
+    ...draft.appTriggers.map(({ config, ...item }) => ({
+      ...item,
+      config: Object.fromEntries(
+        Object.entries(config ?? {}).filter(
+          ([, value]) => value != null && (typeof value !== "string" || value.trim() !== ""),
+        ),
+      ),
+    })),
+  ]);
+  if (!("error" in result)) return result;
+  switch (result.error) {
+    case "topic":
       return {
         error: t`Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores).`,
       };
-    }
-    if (seen.has(parsed.data)) {
+    case "duplicateTopic":
       return { error: t`Each Space event topic can only be added once.` };
-    }
-    seen.add(parsed.data);
-    spaceEvents.push({
-      kind: "event",
-      topic: parsed.data,
-      ...(item.contains?.length ? { contains: item.contains } : {}),
-      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
-    });
-  }
-  const seenApps = new Set<string>();
-  const appTriggers: Array<Extract<RoutineSubscription, { kind: "app" }>> = [];
-  for (const item of draft.appTriggers) {
-    const parsed = AppTriggerRoutineSubscriptionSchema.safeParse({
-      kind: "app",
-      provider: item.provider,
-      app: item.app,
-      event: item.event,
-      accountId: item.accountId,
-      ...(item.contains?.length ? { contains: item.contains } : {}),
-      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
-    });
-    if (!parsed.success) {
+    case "app":
       return { error: t`Connect an account and choose an app event before saving.` };
-    }
-    const key = `${parsed.data.provider}:${parsed.data.app}:${parsed.data.event}:${parsed.data.accountId}`;
-    if (seenApps.has(key)) {
+    case "duplicateApp":
       return { error: t`Each app event can only be added once.` };
-    }
-    seenApps.add(key);
-    appTriggers.push(parsed.data);
   }
-  return {
-    subscriptions: [
-      ...subscriptionsFromLegacyRoutine({
-        webhookEnabled: draft.webhookEnabled,
-        githubEnabled: draft.githubEnabled,
-        messageProvider: draft.messageProvider,
-        emailSenders: draft.emailSenders,
-        eventFilters,
-      }),
-      ...spaceEvents,
-      ...appTriggers,
-    ],
-  };
 }
 
 /** Which of the draft's triggers can carry a condition; a watch needs tracked fields. */
@@ -245,17 +194,20 @@ export function emptyWatchDraft(): RoutineWatchDraft {
 
 function watchDraftFromRoutine(watch: RoutineWatch | null): RoutineWatchDraft | null {
   if (!watch) return null;
+  const event = watch.kind === "mcp" ? watch.mcpEvent : undefined;
   return {
     kind: watch.kind,
-    paths: (watch.paths ?? []).join("\n"),
-    command: watch.command ?? "",
-    url: watch.url ?? "",
+    paths: watch.kind === "files" ? watch.paths.join("\n") : "",
+    command: watch.kind === "command" ? watch.command : "",
+    url: "url" in watch ? watch.url : "",
     variant: watch.variant ?? "",
-    tool: watch.tool ?? "",
-    mcpServerId: watch.mcpEvent?.serverId ?? "",
-    mcpEventName: watch.mcpEvent?.name ?? "",
-    args: JSON.stringify(watch.mcpEvent?.arguments ?? watch.args ?? {}),
-    track: (watch.track ?? []).join(", "),
+    tool: watch.kind === "tool" ? watch.tool : "",
+    mcpServerId: event?.serverId ?? "",
+    mcpEventName: event?.name ?? "",
+    args: JSON.stringify(
+      event?.arguments ?? (watch.kind === "tool" ? watch.args : undefined) ?? {},
+    ),
+    track: watch.track?.join(", ") ?? "",
     everyMinutes: watch.everyMinutes,
     loud: watch.loud,
   };
@@ -265,7 +217,7 @@ function watchDraftFromRoutine(watch: RoutineWatch | null): RoutineWatchDraft | 
 export function watchFromDraft(
   draft: RoutineWatchDraft,
 ): { watch: RoutineWatchInput } | { error: string } {
-  const base = { kind: draft.kind, everyMinutes: draft.everyMinutes, loud: draft.loud };
+  const base = { everyMinutes: draft.everyMinutes, loud: draft.loud };
   const fields = draft.track
     .split(",")
     .map((field) => field.trim())
@@ -277,16 +229,16 @@ export function watchFromDraft(
       .map((path) => path.trim())
       .filter(Boolean);
     if (!paths.length) return { error: t`Add a file or folder to watch` };
-    return { watch: { ...base, paths } };
+    return { watch: { ...base, kind: "files", paths } };
   }
   if (draft.kind === "command") {
     if (!draft.command.trim()) return { error: t`Add a command to run` };
-    return { watch: { ...base, command: draft.command.trim(), ...track } };
+    return { watch: { ...base, kind: "command", command: draft.command.trim(), ...track } };
   }
   if (draft.kind === "http") {
     const parsed = RoutineWatchSchema.safeParse({ kind: "http", url: draft.url.trim() });
-    if (!parsed.success) return { error: t`Enter an HTTPS URL` };
-    return { watch: { ...base, url: parsed.data.url, ...track } };
+    if (!parsed.success || parsed.data.kind !== "http") return { error: t`Enter an HTTPS URL` };
+    return { watch: { ...base, kind: "http", url: parsed.data.url, ...track } };
   }
   if (draft.kind === "restock") {
     const variant = draft.variant.trim();
@@ -302,7 +254,8 @@ export function watchFromDraft(
     return {
       watch: {
         ...base,
-        url: parsed.data.url,
+        kind: "restock",
+        url: draft.url.trim(),
         ...(variant ? { variant: parsed.data.variant } : {}),
       },
     };
@@ -331,10 +284,16 @@ export function watchFromDraft(
       arguments: args,
     });
     if (!parsed.success) return { error: t`Check the MCP event arguments` };
-    return { watch: { ...base, loud: false, mcpEvent: parsed.data } };
+    return { watch: { ...base, kind: "mcp", loud: false, mcpEvent: parsed.data } };
   }
   return {
-    watch: { ...base, tool: draft.tool.trim(), args: args as Record<string, unknown>, ...track },
+    watch: {
+      ...base,
+      kind: "tool",
+      tool: draft.tool.trim(),
+      args: args as Record<string, unknown>,
+      ...track,
+    },
   };
 }
 
@@ -368,11 +327,12 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     }));
   const appTriggers: AppTriggerDraft[] = (routine.subscriptions ?? [])
     .filter((sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app")
-    .map(({ provider, app, event, accountId, contains, where }) => ({
+    .map(({ provider, app, event, accountId, config, contains, where }) => ({
       provider,
       app,
       event,
       accountId,
+      ...(config && Object.keys(config).length > 0 ? { config } : {}),
       ...(contains ? { contains } : {}),
       ...(where ? { where } : {}),
     }));

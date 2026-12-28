@@ -22,6 +22,7 @@ import {
   configuredMessaging,
   configuredPhoneCalls,
   contentKeyProviderFromEnv,
+  createAbandonedWorkerSweeper,
   createAgentHomeStore,
   createArtifactStore,
   createCloudAgentConnection,
@@ -38,7 +39,6 @@ import {
   createRunReconciler,
   createRunRuntime,
   createRunSandbox,
-  createTicketChangeNotifier,
   drainRunAttempts,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
@@ -77,11 +77,12 @@ import {
 } from "@rakazo/core/node/sandbox-command";
 import { resolveEncryptionKey, resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import {
-  createBoardEvents,
   createDb,
   databaseCapacityBackoffMs,
   databaseOutage,
+  migrateBoardsToCollections,
   parsePositiveInteger,
+  requireBillingConfiguration,
   runAsSystem,
 } from "@rakazo/db";
 import { bestEffort, SERVICE_NAMES } from "@rakazo/logging";
@@ -114,6 +115,42 @@ async function main() {
     keyProvider: contentKeyProviderFromEnv(),
   });
   const { pool } = created;
+  // Fails closed like the API, whose billing setting the worker reads: workers hold no billing keys.
+  const settings = await created.prisma.deploymentSettings.findUnique({
+    where: { id: "default" },
+    select: { modelCreditsEnabled: true },
+  });
+  requireBillingConfiguration(Boolean(settings?.modelCreditsEnabled));
+  // Migrate legacy Kanban boards into Collections once on worker boot (where content keys / KMS
+  // are available; the schema-only `migrate` container intentionally has no encryption keys).
+  // Fail startup if the copy errors so the worker retries instead of letting a later deferred
+  // drop remove uncopied tickets.
+  {
+    const client = await pool.connect();
+    let locked = false;
+    try {
+      await client.query(
+        "SELECT pg_advisory_lock(hashtext('rakazo:migrate-boards-to-collections'))",
+      );
+      locked = true;
+      const result = await runAsSystem("migrate boards to collections", () =>
+        migrateBoardsToCollections(created.prisma),
+      );
+      if (result.boardsMigrated > 0 || result.ticketsMigrated > 0) {
+        logger.info("Migrated legacy boards to collections", result);
+      }
+    } finally {
+      if (locked) {
+        await bestEffort(
+          "unlock legacy board migration advisory lock",
+          client.query(
+            "SELECT pg_advisory_unlock(hashtext('rakazo:migrate-boards-to-collections'))",
+          ),
+        );
+      }
+      client.release();
+    }
+  }
   const foundation = await startServerFoundation({
     prisma: created.prisma,
     realtime: new PostgresRealtimeFanout({
@@ -129,7 +166,6 @@ async function main() {
   const env = runRuntimeEnvFromProcess(process.env);
   // Read per request by model connections; refuse a bad value at boot like the API does.
   openAiCompatAllowPublicHosts();
-  const boardEvents = createBoardEvents(realtime);
   const runtime =
     process.env.AGENT_RUNTIME === "scripted"
       ? new ScriptedAgentRuntime()
@@ -178,12 +214,6 @@ async function main() {
     openSignup: process.env.MESSAGING_OPEN_SIGNUP === "true",
     // Never poll inbound here: the API process owns the inbound sink.
     pollInboundMessages: false,
-  });
-  const ticketChanges = createTicketChangeNotifier({
-    boardEvents,
-    jobs,
-    prisma,
-    deploymentLabs: env.deploymentLabs,
   });
   // One provider instance so emulator launches and polls share the same Map.
   const cloudAgent = createCloudAgentConnection();
@@ -259,7 +289,6 @@ async function main() {
     notifications,
     jobs,
     events,
-    onTicketChange: ticketChanges,
     email,
     lifecycleEmail,
     messaging,
@@ -322,6 +351,7 @@ async function main() {
       reconcileHomeCache: homeCacheSweeper(home, { pool, sandbox, signal: shutdown.signal }),
       reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
+      reconcileAbandonedWorkers: inMemoryJobs ? undefined : createAbandonedWorkerSweeper(pool),
       reconcileAppTriggers: appTriggers
         ? async () => {
             await appTriggers.reconcileMissingTriggers();

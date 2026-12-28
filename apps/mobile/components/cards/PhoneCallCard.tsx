@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useSecondsSince } from "@rakazo/chat-ui/hooks";
+import { useCountdown, useSecondsSince } from "@rakazo/chat-ui/hooks";
 import { PHONE_CALL_SAY_MAX_CHARS } from "@rakazo/contracts";
 import { displayPhoneNumber } from "@rakazo/core";
 import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
@@ -31,6 +31,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const live = phoneCallLive(block);
+  const countdown = useCountdown(live ? block.endsAt : null);
   const seconds = useSecondsSince(
     block.status,
     block.status === "connected" || block.status === "on_hold",
@@ -67,7 +68,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
               {displayPhoneNumber(block.to)}
             </Text>
             <Text numberOfLines={1} style={[styles.status, { color: tokens.mutedForeground }]}>
-              {phoneCallStatusLine(block, seconds)}
+              {phoneCallStatusLine(block, seconds, countdown)}
             </Text>
           </View>
         </View>

@@ -30,7 +30,7 @@ postgres("stopping a background helper (PostgreSQL)", () => {
           bot: await prisma.bot.findUniqueOrThrow({ where: { id: seeded.botId } }),
           thread: await prisma.thread.findUniqueOrThrow({ where: { id: seeded.threadId } }),
           secrets: ["s3cret-value"],
-          state: { tainted: false, outsideText: "" },
+          state: { outsideText: "" },
         }) as unknown as RunContext,
     );
   });
@@ -84,8 +84,8 @@ postgres("stopping a background helper (PostgreSQL)", () => {
       });
       expect(stopped).toHaveProperty("already_done.length", 2);
       expect(JSON.stringify(stopped)).not.toContain("s3cret-value");
-      // Its requests may repeat what it read, so later actions of this turn are checked.
-      expect(ctx.state.tainted).toBe(true);
+      // Its requests may repeat what it read, so outsideText captures them for Auto Review.
+      expect(ctx.state.outsideText).toContain("ania@example.com");
       expect(await runningHelpers(db.prisma, chat)).toEqual([
         { id: flights.id, name: "Flights", task: "Flights task" },
       ]);

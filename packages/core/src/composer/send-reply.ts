@@ -20,6 +20,7 @@ export function prepareSendReply(input: {
   text: string;
   reroutedToGroup: boolean;
   pageCardId?: string;
+  chainReplyId?: string;
   target?: Pick<ThreadMessage, "id" | "blocks"> | null;
   quotes: readonly { message: { id: string }; text: string; comment?: string }[];
 }) {
@@ -42,7 +43,7 @@ export function prepareSendReply(input: {
     pendingText,
     fits: messageTextFits(pendingText),
     reply: {
-      replyToMessageId: direct ? (pageCardId ?? target?.id) : undefined,
+      replyToMessageId: direct ? (pageCardId ?? target?.id ?? input.chainReplyId) : undefined,
       helperReply:
         direct && !pageCardId && isRunningHelperCard(target) ? (true as const) : undefined,
       fromPage: direct && pageCardId ? (true as const) : undefined,

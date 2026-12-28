@@ -17,9 +17,27 @@ import {
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
+import {
+  holdSession,
+  LeaseHeldError,
+  minuteKindHourMicros,
+  runAsSystem,
+  runAsSystemInTransaction,
+  sessionFundedSeconds,
+  sessionStartFunded,
+  sessionTimeLeft,
+  settleSession,
+  timedHoldEndsAt,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { parseMeetingUrl } from "./meeting-link.js";
+import {
+  countSpaceMeetingsForDay,
+  countSpaceMeetingsInPastDay,
+  keepDeletedBotMeetingsCounted,
+  MEETING_DAILY_LIMIT,
+} from "./meeting-quota.js";
 import {
   meetingTranscriptArtifact,
   readMeetingAttendance,
@@ -27,14 +45,17 @@ import {
 } from "./meeting-transcript.js";
 
 const MINUTE = 60_000;
-const DAY_MS = 24 * 60 * MINUTE;
 const WORK_TIMEOUT = 25_000;
 const BACKUP_AFTER = WORK_TIMEOUT + 5_000;
 /** Well inside WORK_TIMEOUT, so waiting on attendance never costs the transcript. */
 export const ATTENDANCE_DEADLINE = 8_000;
 export const MEETING_SESSION_DURATION = 2 * 60 * MINUTE + 5 * MINUTE;
-export const MEETING_DAILY_LIMIT = 20;
 const TRANSCRIPT_DEADLINE = 15 * MINUTE;
+/** A bot is sent only when this much of its time can be funded. */
+const START_MIN_SECONDS = 2 * 60;
+/** Statuses in which a bot is in, or on its way into, a call and its time is held. */
+const HELD_STATUSES = new Set(["joining", "waiting", "joined", "leaving"]);
+const CREDITS_REFUSAL = "Not enough credits for a meeting bot. Add credits in Billing.";
 
 type Work = BackgroundJobPayloads["meeting.work"];
 type JobAction = Work["action"];
@@ -45,6 +66,7 @@ const errors = {
   capture: "The bot didn’t receive permission to capture the meeting.",
   transcript: "The meeting transcript couldn’t be created.",
   join: "The bot couldn’t join the meeting.",
+  credits: "Out of credits for meetings. Add credits in Billing.",
 };
 
 function workJob(sessionId: string, action: JobAction, availableAt = new Date()): Job {
@@ -59,6 +81,14 @@ function workJob(sessionId: string, action: JobAction, availableAt = new Date())
 
 function workKey(sessionId: string, action: JobAction) {
   return `meeting:${sessionId}:${action}`;
+}
+
+/** Renews the session's credit hold at `availableAt`, or leaves when it cannot. */
+function holdJob(sessionId: string, availableAt: Date): Job {
+  const job = workJob(sessionId, "reconcile", availableAt);
+  job.payload.hold = true;
+  job.replaceKey = `meeting:${sessionId}:hold`;
+  return job;
 }
 
 export class MeetingService {
@@ -96,6 +126,14 @@ export class MeetingService {
     );
   }
 
+  /** What an hour of a bot costs on the credit ledger; zero where it is not charged. */
+  private hourMicros() {
+    return minuteKindHourMicros(
+      "meeting",
+      this.deps.provider?.describe().capabilities.minuteCostUsd,
+    );
+  }
+
   private provider(): MeetingProvider {
     if (!this.deps.provider) {
       throw new ClientError("SERVICE_UNAVAILABLE", "The meeting provider is unavailable.");
@@ -118,8 +156,13 @@ export class MeetingService {
       take: 50,
     });
     const enabled = this.enabled(actor.spaceId);
+    const funded = enabled
+      ? await sessionFundedSeconds(this.deps.prisma, "meeting", actor, this.hourMicros())
+      : null;
     return {
       enabled,
+      ...(funded !== null &&
+        funded < MEETING_SESSION_DURATION / 1000 && { availableSeconds: funded }),
       setupRequired: enabled
         ? undefined
         : this.deps.provider
@@ -132,6 +175,11 @@ export class MeetingService {
         createdAt: row.createdAt.getTime(),
         transcriptAvailable: row.status === "ready",
         error: row.error ?? undefined,
+        ...(row.heldUntil &&
+          !row.closedAt &&
+          HELD_STATUSES.has(row.status) && {
+            endsAt: timedHoldEndsAt(row.heldUntil).toISOString(),
+          }),
       })),
     };
   }
@@ -144,6 +192,8 @@ export class MeetingService {
       throw new ClientError("BAD_REQUEST", "This meeting platform is unavailable.");
     }
     const { prisma, jobs } = this.deps;
+    if (!(await this.startFunded(actor)))
+      throw new ClientError("TOO_MANY_REQUESTS", CREDITS_REFUSAL);
     const activeKey = createHash("sha256")
       .update(JSON.stringify([actor.spaceId, bot.id, meeting.platform, meeting.key]))
       .digest("hex");
@@ -216,6 +266,29 @@ export class MeetingService {
     const leave = await this.deps.prisma.$transaction((tx) => this.prepareLeave(tx, sessionId));
     await this.notify(actor.spaceId);
     await leave?.();
+  }
+
+  /** Whether the member's organization can fund a bot's first minutes. */
+  startFunded(owner: Pick<Actor, "spaceId" | "userId">) {
+    const { prisma } = this.deps;
+    return sessionStartFunded(prisma, "meeting", owner, this.hourMicros(), START_MIN_SECONDS);
+  }
+
+  /** Fails a scheduled bot that has not joined because its credits ran out. */
+  async closeForCredits(sessionId: string) {
+    const now = new Date();
+    const closed = await this.deps.prisma.meetingSession.updateManyAndReturn({
+      where: { id: sessionId, closedAt: null, status: "scheduled" },
+      data: {
+        status: "failed",
+        error: errors.credits,
+        closedAt: now,
+        receivedAt: now,
+        activeKey: null,
+      },
+      select: { spaceId: true },
+    });
+    if (closed[0]) await this.notify(closed[0].spaceId);
   }
 
   async prepareLeave(tx: Prisma.TransactionClient, sessionId: string) {
@@ -435,6 +508,7 @@ export class MeetingService {
             where: { id: payload.sessionId, provider: this.providerId },
             omit: { meetingUrl: false },
           });
+          if (row && payload.hold) return this.checkHold(row.id, signal);
           if (!row) {
             const retired = payload.detached;
             if (retired?.provider === this.providerId && retired) {
@@ -518,6 +592,15 @@ export class MeetingService {
       botName: meetingBotName(bot.name),
       expiresAt: row.expiresAt,
     };
+    const time = await holdSession(prisma, "meeting", row.id, this.hourMicros());
+    if (time?.usedUp) {
+      await this.finish(row, "failed", CREDITS_REFUSAL);
+      return;
+    }
+    if (time) {
+      await jobs.enqueue(holdJob(row.id, time.checkAt));
+      await this.notify(row.spaceId);
+    }
     const { count } = await prisma.meetingSession.updateMany({
       // The per-session lease owns dispatch. Save when the create was sent so recovery knows
       // a missing response could already have created a participant.
@@ -738,7 +821,49 @@ export class MeetingService {
     );
     if (!actions) return [];
     await this.notify(actions.spaceId);
+    await this.checkHold(id);
     return actions.actions;
+  }
+
+  /**
+   * Charges a closed session its exact time, and renews an open one's credit hold near its end. A
+   * bot the organization can no longer fund leaves the meeting, and the session says why. One in
+   * a call that nothing holds yet, a calendar bot or one the previous release sent, is held from
+   * now. `signal` is the meeting's work lease, when the caller holds it.
+   */
+  private async checkHold(id: string, signal?: AbortSignal) {
+    const { prisma } = this.deps;
+    await runAsSystem("check a meeting's credit hold", async () => {
+      const row = await prisma.meetingSession.findUnique({ where: { id } });
+      if (!row) return;
+      if (row.closedAt) {
+        await settleSession(prisma, "meeting", id);
+        return;
+      }
+      if (!HELD_STATUSES.has(row.status)) return;
+      const time = await sessionTimeLeft(prisma, "meeting", id, this.hourMicros());
+      if (!time) return;
+      if (!time.usedUp) {
+        await this.deps.jobs.enqueue(holdJob(id, time.checkAt));
+        // Clients re-read the bot's time limit, which a renewal moves.
+        await this.notify(row.spaceId);
+        return;
+      }
+      // A bot already leaving is charged until it is out; leaving again would not end it sooner.
+      if (row.status === "leaving") return;
+      const leave = await prisma.$transaction(async (tx) => {
+        await tx.meetingSession.updateMany({
+          where: { id, closedAt: null },
+          data: { error: errors.credits },
+        });
+        return this.prepareLeave(tx, id);
+      });
+      await this.notify(row.spaceId);
+      if (!leave) return;
+      if (!signal) await leave();
+      else
+        await this.remove(await prisma.meetingSession.findUniqueOrThrow({ where: { id } }), signal);
+    });
   }
 
   private async finish(row: Session, status: "ended" | "failed", error?: string) {
@@ -746,6 +871,7 @@ export class MeetingService {
       where: { id: row.id, status: row.status, closedAt: row.closedAt },
       data: { status, error, closedAt: new Date(), activeKey: null, meetingUrl: null },
     });
+    await settleSession(this.deps.prisma, "meeting", row.id);
     await this.notify(row.spaceId);
   }
 
@@ -855,91 +981,6 @@ function nextObservation(
     },
     actions,
   };
-}
-
-type MeetingQuotaReader = Pick<Prisma.TransactionClient, "meetingSession" | "meetingAllowanceUse">;
-
-export function meetingUtcDayStart(timestamp: number) {
-  return Math.floor(timestamp / DAY_MS) * DAY_MS;
-}
-
-/** Count paid usage and outstanding reservations together on the same UTC day. */
-export function countSpaceMeetingsForDay(prisma: MeetingQuotaReader, spaceId: string, date: Date) {
-  const start = meetingUtcDayStart(date.getTime());
-  return countSpaceMeetings(prisma, spaceId, {
-    gte: new Date(start),
-    lt: new Date(start + DAY_MS),
-  });
-}
-
-/** Manual admission also limits recent usage across UTC midnight. */
-export function countSpaceMeetingsInPastDay(
-  prisma: MeetingQuotaReader,
-  spaceId: string,
-  now: Date,
-) {
-  return countSpaceMeetings(prisma, spaceId, {
-    gt: new Date(now.getTime() - DAY_MS),
-    lte: now,
-  });
-}
-
-type MeetingTime = { gte: Date; lt: Date } | { gt: Date; lte: Date } | { gte: Date; lte: Date };
-
-function countedMeetings(time: MeetingTime) {
-  return [
-    { scheduledFor: null, createdAt: time },
-    {
-      scheduledFor: time,
-      OR: [{ status: { not: "ended" } }, { receivedAt: { not: null } }],
-    },
-  ] satisfies Prisma.MeetingSessionWhereInput[];
-}
-
-async function countSpaceMeetings(prisma: MeetingQuotaReader, spaceId: string, time: MeetingTime) {
-  const sessions = await prisma.meetingSession.count({
-    where: { spaceId, OR: countedMeetings(time) },
-  });
-  const deletedBotUses = await prisma.meetingAllowanceUse.count({
-    where: { spaceId, countedAt: time },
-  });
-  return sessions + deletedBotUses;
-}
-
-/**
- * Deleting a bot deletes its meetings, so the ones the allowance still counts are kept as uses.
- * Its upcoming reservations are not, unless the meeting already started early.
- */
-export async function keepDeletedBotMeetingsCounted(
-  tx: Prisma.TransactionClient,
-  bot: { spaceId: string; id: string },
-  now = new Date(),
-) {
-  // Both counters look back at most to the start of the previous UTC day.
-  const since = new Date(meetingUtcDayStart(now.getTime()) - DAY_MS);
-  await runAsSystemInTransaction(tx, "keep deleted bot meetings counted", async () => {
-    const used = await tx.meetingSession.findMany({
-      where: {
-        botId: bot.id,
-        spaceId: bot.spaceId,
-        OR: [
-          ...countedMeetings({ gte: since, lte: now }),
-          { scheduledFor: { gt: now }, receivedAt: { not: null } },
-        ],
-      },
-      select: { createdAt: true, scheduledFor: true },
-    });
-    await tx.meetingAllowanceUse.deleteMany({
-      where: { spaceId: bot.spaceId, countedAt: { lt: since } },
-    });
-    if (used.length === 0) return;
-    await tx.meetingAllowanceUse.createMany({
-      data: used.map((row) => ({
-        spaceId: bot.spaceId,
-        countedAt: row.scheduledFor ?? row.createdAt,
-      })),
-    });
-  });
 }
 
 /** The name the bot shows in a call, so its own seat can be told apart from the people in it. */

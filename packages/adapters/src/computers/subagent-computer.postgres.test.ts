@@ -44,23 +44,13 @@ describePostgres("subagent computer coordination", () => {
             create: { spaceId: identity.spaceId, userId: identity.userId, botId },
             update: {},
           });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: identity.spaceId,
-        userId: identity.userId,
-        botId,
-        threadId: thread.id,
-        prompt: "Complete the delegated task",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId: identity.spaceId,
         userId: identity.userId,
         botId,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Complete the delegated task",
         trigger,
         status: "running",
         leaseOwner: "worker",

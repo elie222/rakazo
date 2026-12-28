@@ -119,7 +119,6 @@ callbacks.
 
 | Variable                      | Default          | Effect                                                                                                                                                                               |
 | ----------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `TICKET_BOARD_ENABLED`        | `false`          | Turns Tasks on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                            |
 | `USER_DEVICES_ENABLED`        | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                        |
 | `PI_SESSION_RECORDING`        | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                              |
 | `PRIVACY_POLICY_URL`          | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                        |
@@ -237,8 +236,10 @@ Each API and worker container runs on about one CPU core. On a host with more co
 `RAKAZO_API_REPLICAS` and `RAKAZO_WORKER_REPLICAS` (default `1` each) run several; they share work
 through Postgres and Caddy spreads requests across the API containers. The deploy script applies a
 new count on its next run, starting that many new containers before it stops the old ones, so
-leave memory for twice the count during a deploy. With more than one API container, give Telegram
-bots and iMessage projects a webhook secret: without one each API polls for the same messages.
+leave memory for twice the count during a deploy. With more than one API container, register a
+webhook for every [Telegram bot](./self-host-integrations.md#telegram) and receive
+[iMessage through Photon](./self-host-integrations.md#imessage-through-photon) by webhook. Otherwise
+each API reads the same messages itself, and Telegram allows only one reader per bot.
 
 A deploy also briefly needs twice the database connections. Each API and worker container holds up
 to `DB_POOL_MAX` connections plus a few for live updates, and Postgres allows 100 in all by default;

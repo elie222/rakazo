@@ -29,6 +29,7 @@ export {
 export { createAppTriggerService } from "../triggers/trigger-webhook.js";
 export {
   formatGithubEventPrompt,
+  GITHUB_WEBHOOK_MAX_BODY_BYTES,
   hasValidGithubSignature,
 } from "./github-webhook.js";
 export {
@@ -97,7 +98,7 @@ export function mountWebhookHttpRoutes(
     }
     const raw = new TextDecoder().decode(bytes);
 
-    const candidates = await findInboundRoutines(deps.prisma, target, { webhookEnabled: true });
+    const candidates = await findInboundRoutines(deps.prisma, target, { kind: "webhook" });
     if (candidates.length === 0) {
       return c.json({ ok: true, ignored: true });
     }

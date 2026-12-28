@@ -134,7 +134,7 @@ function ComputerPreview({
       <div
         data-testid="computer-preview"
         data-state="idle"
-        className="flex aspect-[16/10] flex-col items-center justify-center gap-3 rounded-xl bg-muted/50 px-6"
+        className="relative flex aspect-[16/10] flex-col items-center justify-center gap-3 rounded-xl bg-muted/50 px-6"
       >
         <span aria-hidden className="relative">
           <BotAvatar
@@ -154,6 +154,18 @@ function ComputerPreview({
         <Button variant="secondary" size="sm" data-testid="computer-preview-open" onClick={onOpen}>
           <Trans>Wake</Trans>
         </Button>
+        {onComputerRestarted && computer?.canErase ? (
+          <div className="absolute end-2 top-2 z-10">
+            <ComputerRestartButton
+              botId={bot.id}
+              computer={computer}
+              onChanged={onComputerRestarted}
+              variant="menu"
+              allowRestart={false}
+              className="bg-background/90 text-muted-foreground shadow-md ring-1 ring-foreground/10 hover:bg-background"
+            />
+          </div>
+        ) : null}
       </div>
     );
   }

@@ -368,23 +368,13 @@ describeRunsList("runs.list activity tracker", () => {
       botIds: [botA.id, botB.id],
     });
     const groupThread = await prisma.thread.findUniqueOrThrow({ where: { groupId: group.id } });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: groupThread.spaceId,
-        userId: groupThread.userId,
-        botId: botA.id,
-        threadId: groupThread.id,
-        prompt: "group task in flight",
-        status: "running",
-      },
-    });
     await prisma.run.create({
       data: {
         spaceId: groupThread.spaceId,
         userId: groupThread.userId,
         botId: botA.id,
         threadId: groupThread.id,
-        taskId: task.id,
+        prompt: "group task in flight",
         status: "running",
         trigger: "user",
       },
@@ -412,23 +402,13 @@ async function seedRun(
   const thread = await prisma.thread.findUniqueOrThrow({
     where: threadId ? { id: threadId } : { botId },
   });
-  const task = await prisma.task.create({
-    data: {
-      spaceId: thread.spaceId,
-      userId: thread.userId,
-      botId,
-      threadId: thread.id,
-      prompt,
-      status,
-    },
-  });
   return prisma.run.create({
     data: {
       spaceId: thread.spaceId,
       userId: thread.userId,
       botId,
       threadId: thread.id,
-      taskId: task.id,
+      prompt,
       status,
       trigger: "user",
       completedAt:
