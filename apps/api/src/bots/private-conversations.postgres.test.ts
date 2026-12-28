@@ -782,11 +782,14 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await texts(alice)).toContain("shared kickoff");
   });
 
-  it("refuses a send, call turn, card answer or upload from a private chat the bot has since left for shared", async () => {
+  it("refuses a read receipt, send, call turn, card answer or upload from a private chat the bot has since left for shared", async () => {
     await setMode(alice, "private");
     const privateChat = (await chatOf(bob))!;
     await setMode(alice, "shared");
     const moved = { code: "CHAT_MOVED", message: "This chat changed. Open it again to send." };
+    await expect(
+      as(bob).threads.markRead({ botId, displayedSeq: 10, expectedThreadId: privateChat }),
+    ).rejects.toMatchObject({ code: "CHAT_MOVED" });
     await expect(
       as(bob).threads.send({ botId, text: "meant privately", expectedThreadId: privateChat }),
     ).rejects.toMatchObject(moved);

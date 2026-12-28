@@ -84,6 +84,7 @@ const status = {
   balanceUsd: 0,
   monthlyAmountCents: null,
   computerHoursLeft: 2,
+  kindUsage: [{ kind: "computer", usedUsd: 1 }],
   cancelAtPeriodEnd: false,
   trialAvailable: false,
 };

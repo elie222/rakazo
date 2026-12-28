@@ -120,7 +120,9 @@ export type LiveVoiceCallMessage =
   /** A finished spoken utterance from either side. */
   | { type: "transcript"; speaker: "user" | "bot"; text: string }
   /** Live state transition (e.g., while delegating a tool call to the bot). */
-  | { type: "phase"; phase: "listening" | "thinking" | "speaking" };
+  | { type: "phase"; phase: "listening" | "thinking" | "speaking" }
+  /** Where the call ends because its credits allow no more; none clears an earlier one. */
+  | { type: "time_limit"; endsAt?: string };
 
 export type LiveVoiceServerMessage =
   /** Asks a call about the screen for its target, before it is ready. */

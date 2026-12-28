@@ -53,6 +53,8 @@ interface LiveVoiceSessionHost {
     microphoneReady?: boolean;
     /** The connection is lost and the call is being taken back. */
     reconnecting?: boolean;
+    /** Where the call ends because its credits allow no more; undefined clears it. */
+    endsAt?: string;
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   /** Live voice did not start; `reason` is the server's explanation, when it gave one. */
@@ -101,6 +103,9 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     onReconnecting: (reconnecting) => {
       if (host.isActive()) host.onUpdate({ reconnecting });
     },
+    onTimeLimit: (endsAt) => {
+      if (host.isActive()) host.onUpdate({ endsAt });
+    },
     onMicError: (microphoneError) => {
       if (host.isActive()) host.onUpdate({ microphoneError, muted: true });
     },
@@ -146,6 +151,7 @@ interface LiveVoiceClientOptions {
   onCaption?: (speaker: "user" | "bot", text: string) => void;
   onTranscript: (speaker: "user" | "bot", text: string) => void;
   onReconnecting: (reconnecting: boolean) => void;
+  onTimeLimit?: (endsAt: string | undefined) => void;
   onClosed: (reason?: CloseReason & { beforeReady: boolean }) => void;
   onMicReady: () => void;
   onMicError: (message: string) => void;
@@ -574,6 +580,9 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         return;
       case "phase":
         options.onPhase(msg.phase);
+        return;
+      case "time_limit":
+        options.onTimeLimit?.(msg.endsAt);
         return;
       case "closed":
         // Let queued farewell audio finish playing before tearing down the AudioContext.

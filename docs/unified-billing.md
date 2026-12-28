@@ -1,6 +1,6 @@
 # Unified billing (design)
 
-Status: decided; being built in the order [Migration](#migration) lists.
+Status: built. Code kept only so the previous release runs alongside (settling media charges and speech rows written without a hold) goes once the release after v0.47.0 ships, as its `compat-shim` notes say.
 
 ## The rule
 

@@ -11,6 +11,7 @@ import {
   holdNeedsNoRenewal,
   settleTimedHoldsTx,
   timedCostMicros,
+  timedHoldEndsAt,
 } from "./timed-holds.js";
 
 /** A computer starts only when this much of its time can be funded. */
@@ -55,19 +56,37 @@ export async function computerStartFunded(
   scope: { spaceId: string; userId: string },
   hourMicros: number,
 ): Promise<boolean> {
-  if (hourMicros <= 0) return true;
-  return runAsSystem("check an organization can fund computer time", async () => {
+  const seconds = await computerFundedSeconds(prisma, scope, hourMicros);
+  return seconds === null || seconds >= START_MIN_SECONDS;
+}
+
+/** How many seconds of computer time the organization can fund now; null where none is charged. */
+export async function computerFundedSeconds(
+  prisma: PrismaClient,
+  scope: { spaceId: string; userId: string },
+  hourMicros: number,
+): Promise<number | null> {
+  if (hourMicros <= 0) return null;
+  return runAsSystem("check what computer time an organization can fund", async () => {
     const organizationId = await chargedOrganization(prisma, scope.spaceId);
-    if (!organizationId) return true;
-    const seconds = await fundedSeconds(
-      prisma,
-      "computer",
-      organizationId,
-      scope.userId,
-      hourMicros,
-    );
-    return seconds >= START_MIN_SECONDS;
+    if (!organizationId) return null;
+    return fundedSeconds(prisma, "computer", organizationId, scope.userId, hourMicros);
   });
+}
+
+/** Where a computer's running stretch stops unless its hold renews; null for one not held. */
+export async function computerRunEndsAt(
+  prisma: PrismaClient,
+  computerId: string,
+): Promise<Date | null> {
+  const run = await runAsSystem("read a computer's credit hold", () =>
+    prisma.computerRun.findFirst({
+      where: { computerId, endedAt: null, heldUntil: { not: null } },
+      orderBy: { startedAt: "desc" },
+      select: { heldUntil: true },
+    }),
+  );
+  return run?.heldUntil ? timedHoldEndsAt(run.heldUntil) : null;
 }
 
 /** Holds the run's next stretch; returns how far its holds reach. */

@@ -62,6 +62,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { resolveComputerWork, toComputerStatus } from "./computer-status.js";
+import { computerTimeLimit } from "./computer-time-limit.js";
 
 /** What changing who controls a screen needs. */
 type ControlDeps = Pick<RouterDeps, "prisma" | "events" | "jobs" | "sandbox">;
@@ -243,6 +244,8 @@ export async function computerStatus(
     const until = bot.computer.awakeUntil;
     status.awakeUntil = until && until.getTime() > Date.now() ? until.toISOString() : null;
   }
+  if (bot.computer && !status.controlledByOther)
+    Object.assign(status, await computerTimeLimit(deps, actor, bot.computer));
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
   const revokePending =
     bot.computer?.controlLeaseId &&

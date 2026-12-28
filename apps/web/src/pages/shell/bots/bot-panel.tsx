@@ -33,6 +33,7 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField, BotEmailRecipients } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
+import { ComputerTimeLimit } from "../../../components/computers/ComputerTimeLimit";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
@@ -750,7 +751,10 @@ export function BotSettings({
         </div>
         <div className="space-y-6">
           {computer ? (
-            <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
+            <PanelSection label={<Trans>Computer</Trans>}>
+              {computer}
+              <ComputerTimeLimit botId={bot.id} />
+            </PanelSection>
           ) : null}
           {routines ? (
             <PanelSection

@@ -32,7 +32,7 @@ import {
   minuteKindHourMicros,
   runAsSystem,
   runAsTenant,
-  sessionStartFunded,
+  sessionFundedSeconds,
   sessionTimeLeft,
   settleSession,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -48,6 +48,7 @@ import {
   appendPhoneCallLines,
   changePhoneCallCard,
   phoneCallCardNonce,
+  showPhoneCallTimeLimit,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { callIdFor, hashToken } from "./phone-call-identity.js";
@@ -199,14 +200,13 @@ export class PhoneCallService {
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
     if (refused) return refused;
-    const funded = await sessionStartFunded(
+    const funded = await sessionFundedSeconds(
       this.deps.prisma,
       "telephony",
       run,
       this.hourMicros(),
-      START_MIN_SECONDS,
     );
-    if (!funded) return { error: CREDITS_REFUSAL };
+    if (funded !== null && funded < START_MIN_SECONDS) return { error: CREDITS_REFUSAL };
     const voiceRefused = await phoneVoiceRefusal(this.deps.checkVoice, run, signal);
     if (voiceRefused) return voiceRefused;
     const lease = runLeaseFor(executor, run.id);
@@ -222,6 +222,7 @@ export class PhoneCallService {
       goal: input.goal,
       status: "dialing",
       lines: 0,
+      ...(funded !== null && funded < maxSeconds && { availableSeconds: funded }),
     };
     const created = await runAsSystem("record a placed call", () =>
       this.deps.prisma.$transaction(
@@ -306,7 +307,10 @@ export class PhoneCallService {
       await this.finish(callId, { reason: "failed", wake: false });
       return { error: CREDITS_REFUSAL };
     }
-    if (time) await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+    if (time) {
+      await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+      await bestEffort("show a call's time limit", showPhoneCallTimeLimit(this.deps, callId));
+    }
     let placed: { externalId: string };
     try {
       if (!(await activeRun(this.deps.prisma, run, lease)) || signal.aborted) {
@@ -878,6 +882,7 @@ export class PhoneCallService {
     if (!time) return;
     if (!time.usedUp) {
       await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+      await bestEffort("show a call's time limit", showPhoneCallTimeLimit(this.deps, callId));
       return;
     }
     // Recorded first, so a status callback racing the hangup keeps the reason.

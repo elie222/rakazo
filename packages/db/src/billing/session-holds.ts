@@ -131,13 +131,22 @@ export async function sessionStartFunded(
   hourMicros: number,
   minSeconds: number,
 ): Promise<boolean> {
-  if (hourMicros <= 0) return true;
-  return runAsSystem(`check an organization can fund a ${kind} session`, async () => {
+  const seconds = await sessionFundedSeconds(prisma, kind, scope, hourMicros);
+  return seconds === null || seconds >= minSeconds;
+}
+
+/** How many seconds of a session the organization can fund now; null when none is charged. */
+export async function sessionFundedSeconds(
+  prisma: PrismaClient,
+  kind: SessionKind,
+  scope: { spaceId: string; userId: string },
+  hourMicros: number,
+): Promise<number | null> {
+  if (hourMicros <= 0) return null;
+  return runAsSystem(`check what an organization can fund of a ${kind} session`, async () => {
     const organizationId = await chargedOrganization(prisma, scope.spaceId);
-    if (!organizationId) return true;
-    return (
-      (await fundedSeconds(prisma, kind, organizationId, scope.userId, hourMicros)) >= minSeconds
-    );
+    if (!organizationId) return null;
+    return fundedSeconds(prisma, kind, organizationId, scope.userId, hourMicros);
   });
 }
 

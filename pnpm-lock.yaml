@@ -393,6 +393,12 @@ importers:
       '@electron/fuses':
         specifier: 1.8.0
         version: 1.8.0
+      '@orpc/client':
+        specifier: 1.17.4
+        version: 1.17.4(@opentelemetry/api@1.10.0)
+      '@orpc/contract':
+        specifier: 1.17.4
+        version: 1.17.4(@opentelemetry/api@1.10.0)
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -429,6 +435,9 @@ importers:
       yaml:
         specifier: 2.9.1
         version: 2.9.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   apps/exact:
     dependencies:

@@ -125,7 +125,12 @@ export type RealtimeVoiceEvent =
    * The session ended; `error` says why when it was not closed on purpose, and `renewable` that a
    * new session, told what was said so far in `delegation.context`, can go on with the call.
    */
-  | { type: "closed"; error?: string; renewable?: boolean };
+  | { type: "closed"; error?: string; renewable?: boolean }
+  /**
+   * Where a credit-charged call ends because its credits allow no more; none clears an earlier
+   * one, as when a top-up lets the call go on. Sent by the application, not a provider.
+   */
+  | { type: "time_limit"; endsAt?: string };
 
 export interface RealtimeVoiceSessionRequest {
   apiKey: string;

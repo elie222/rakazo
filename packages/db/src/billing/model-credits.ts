@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentUsage, BillingCreditPurchase } from "@rakazo/adapter-kit";
 import type { BillingKind } from "@rakazo/contracts";
+import { BillingKindSchema } from "@rakazo/contracts";
 import {
   BillingKindLimitError,
   MODEL_CREDITS_EXHAUSTED_ERROR,
@@ -389,6 +390,59 @@ function periodStart(state: BillingSnapshot | null, now: Date): Date {
       )?.start) ||
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
   );
+}
+
+/**
+ * What each kind was charged this period and, for a kind the plan limits, its limit on included
+ * credits and what is left, in micros. Chat comes first, then the most spent; kinds with neither
+ * spend nor a limit are left out. Time still held counts once it settles.
+ */
+export async function kindUsageThisPeriod(
+  prisma: PrismaClient,
+  organizationId: string,
+  now = new Date(),
+): Promise<
+  Array<{
+    kind: BillingKind;
+    usedMicros: bigint;
+    limit?: { limitMicros: bigint; leftMicros: bigint };
+  }>
+> {
+  const state = billingSnapshot(
+    await prisma.billingAccount.findUnique({ where: { organizationId } }),
+  );
+  const [rows, limits] = await Promise.all([
+    prisma.$queryRaw<Array<{ kind: BillingKind; micros: bigint }>>`
+      SELECT kind, SUM(-"amountMicros")::bigint AS micros FROM model_credit_entries
+      WHERE "organizationId"=${organizationId} AND source LIKE 'call:%' AND NOT pending
+        AND "createdAt" >= ${periodStart(state, now)}
+      GROUP BY kind`,
+    includedKindLimits(prisma, organizationId, BillingKindSchema.options, now),
+  ]);
+  const used = new Map(rows.map((row) => [row.kind, BigInt(row.micros)]));
+  const kinds = new Set([...used.keys(), ...limits.map((limit) => limit.kind)]);
+  return [...kinds]
+    .map((kind) => {
+      const limit = limits.find((entry) => entry.kind === kind);
+      const usedMicros = used.get(kind) ?? 0n;
+      return {
+        kind,
+        usedMicros: usedMicros > 0n ? usedMicros : 0n,
+        ...(limit && { limit: { limitMicros: limit.limitMicros, leftMicros: limit.leftMicros } }),
+      };
+    })
+    .filter((entry) => entry.usedMicros > 0n || entry.limit)
+    .sort((a, b) =>
+      a.kind === "model"
+        ? -1
+        : b.kind === "model"
+          ? 1
+          : a.usedMicros === b.usedMicros
+            ? 0
+            : a.usedMicros > b.usedMicros
+              ? -1
+              : 1,
+    );
 }
 
 /**
