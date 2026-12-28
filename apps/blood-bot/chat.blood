@@ -146,6 +146,7 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                 let file = v.open_row("file", ui.Box { justify: if user { .End } else { .Start } })
                 let holder = v.open_col("holder", ui.Box { w: .Fixed(240.0) })
                 button(mut v, t, "file:${field(block,"artifactId")}", field(block, "name"), false)
+                if user && kind=="image" {image_control(mut v,s,t,row,block)}
                 v.end(move holder)
                 v.end(move file)
             } else if kind == "steps" {

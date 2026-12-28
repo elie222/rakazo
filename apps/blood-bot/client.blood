@@ -46,6 +46,7 @@ priv fn clear_history(mut s: State) {
     s.last_spoken=""
     s.rows.clear()
     s.summary=ReactionSummary {}
+    s.skips=ImageSkips {}
     s.older = ""
     s.replies.clear()
     s.failed = ""
@@ -299,6 +300,13 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action.starts_with("takeover-") {return takeover_action(mut s,action,data,e.status)}
     if action.starts_with("record-read:") {return record_response(mut s,action,data,e.status)}
     if action.starts_with("mail-boxes:") || action.starts_with("mail-sent:") {return mail_result(mut s,action,data,e.status)}
+    if action.starts_with("image-skip:") && !a.starts_with(prefix) {
+        return skip_image(mut s,std.text.strip_prefix(action,"image-skip:") ?? "")
+    }
+    if action.starts_with("image-saved:") && a.starts_with(prefix) {
+        let ok=e.status==200 && (get(data,"ok").as_bool() ?? false)
+        return image_saved(mut s,std.text.strip_prefix(action,"image-saved:") ?? "",ok)
+    }
     if action == "bye" { return false }
     if action == "reconnect" {
         if !s.connected { refresh(mut s) }
@@ -608,6 +616,11 @@ priv fn update(mut s: State, e: Event) -> bool {
         if s.call.stage=="turn" && kind=="thread.call.ended" && field(get(data,"payload"),"callId")==s.call.turn.id {
             s.call.turn.sent=false
             return call_finish(mut s,"")
+        }
+        if kind=="thread.message.updated" && field(get(data,"payload"),"role")=="user" {
+            track_skips(mut s,get(data,"payload"))
+            refresh(mut s)
+            return true
         }
         if kind == "thread.progress" { progress(mut s, data) }
         else if kind == "run.started" { s.busy = true }

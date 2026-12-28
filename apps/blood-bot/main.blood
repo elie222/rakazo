@@ -13,6 +13,7 @@ priv struct State {
     schedules:std.json.Value=.Null
     host:Hosting=Hosting {}
     mail_drafts:Map<str,MailDraft>=Map.new()
+    skips:ImageSkips=ImageSkips {}
     reading:Reading=Reading {}, last_spoken:str="", focused:bool=false
     quick:MenuChat=MenuChat {}
     calls:Calls=Calls {}
