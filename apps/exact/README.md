@@ -88,6 +88,10 @@ every Space that are not snoozed. A `rakazo-exact://` link in the web's shape (`
 `/app/g/<group>`, `/app?settings=<section>`, each with an optional `space`) opens that chat or
 settings pane.
 
+Choose **App event** to use a connected account or **Space event** to subscribe to a topic. The editor preserves saved conditions and nested settings when you change other triggers.
+
+![App and Space event triggers](../../docs/screenshots/native/exact-events-light.png)
+
 ![Exact showing the product availability trigger in a routine](../../docs/screenshots/native/exact-routine.png)
 
 ## Layout

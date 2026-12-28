@@ -23,7 +23,7 @@ export function canReleaseScreenLease(
   existing: string | undefined,
   incoming: string | undefined,
 ): boolean {
-  if (!incoming || !existing || existing === incoming) return true;
+  if (!incoming || !existing) return true;
   const current = parseScreenLeaseId(existing);
   const next = parseScreenLeaseId(incoming);
   return next.ownerId === current.ownerId && next.fence >= current.fence;

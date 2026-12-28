@@ -71,12 +71,18 @@ priv fn call_exchange(mut s:State,mut c:CallPipe)->bool {
 priv fn call_tick(mut s:State)->bool {
     if s.call.session==0 {return false}
     if !call_current(s) {return call_finish(mut s,"")}
+    if !s.call.pickup.id.is_empty() && !s.call.pickup.requested && s.wall>=s.call.pickup.expires {return call_finish(mut s,"This call is no longer ringing.")}
     if s.call.deadline!=0 && s.now>=s.call.deadline {
         if s.call.stage=="ending" {return call_finish(mut s,"")}
         return call_error(mut s)
     }
     if s.call.stage=="turn" {return turn_tick(mut s)}
     false
+}
+
+priv fn bridge_start(call:LiveCall,origin:str,token:str,locale:str)->str {
+    let pickup=if call.pickup.answered {",\"callId\":${quote(call.pickup.id)}"} else {""}
+    "{\"type\":\"start\"$pickup,\"origin\":${quote(origin)},\"botId\":${quote(call.bot)},\"spaceId\":${quote(call.space)},\"token\":${quote(token)},\"language\":${quote(if locale.is_empty() {"en"} else {locale})}}"
 }
 
 priv fn call_pump(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str)->bool needs {std.sys.Process,std.sys.Fs} {
@@ -107,7 +113,7 @@ priv fn call_pump(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str)->bool 
         let .Some(c)=call_launch(s.call.session,audio,"live-call.cjs") else {if s.call.turn.available {return turn_offer(mut s)};return call_finish(mut s,"Live calls are unavailable in this build.")}
         // The bearer is written once to a private pipe, never stored in the view or command line.
         let locale=field(s.settings.me,"locale")
-        let start=if audio {"start"} else {"{\"type\":\"start\",\"origin\":${quote(origin)},\"botId\":${quote(s.bot)},\"spaceId\":${quote(s.space)},\"token\":${quote(token)},\"language\":${quote(if locale.is_empty() {"en"} else {locale})}}"}
+        let start=if audio {"start"} else {bridge_start(s.call,origin,token,locale)}
         if !call_write(mut c,start) {c.child.abort();return call_error(mut s)}
         pipes.push_linear(move c)
     }

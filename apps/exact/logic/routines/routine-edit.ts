@@ -19,6 +19,7 @@ import {
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { rpc } from "../api/client.ts";
 import { eventFilterLabel, routineConditionDraft } from "./routine-event-filters.ts";
+import { subscriptionDraft } from "./routine-subscriptions.ts";
 
 type Edit = Result<"routineEdit">;
 type Draft = Edit["draft"];
@@ -43,6 +44,10 @@ function summary(routine: Routine): string {
   if (routine.emailSenders) parts.push(event("Email", "email"));
   if (routine.webhookEnabled) parts.push(event("When a webhook fires", "webhook"));
   if (routine.githubEnabled) parts.push(event("Git event", "git"));
+  for (const sub of routine.subscriptions ?? []) {
+    if (sub.kind === "event") parts.push(`Space event · ${sub.topic}`);
+    if (sub.kind === "app") parts.push("App event");
+  }
   return parts.length ? parts.join(", ") : "No trigger";
 }
 
@@ -122,11 +127,14 @@ export function blankDraft(): Draft {
     useComputer: false,
     watch: watchDraft(null),
     conditions: [],
+    original: "[]",
+    external: [],
     timezone: "",
   };
 }
 
 function draftOf(routine: Routine): Draft {
+  const { legacy, external, original } = subscriptionDraft(routine);
   const base = draftFromRoutine(routine);
   return {
     name: base.name,
@@ -151,10 +159,10 @@ function draftOf(routine: Routine): Draft {
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
       ? defaultArmRunAtLocal(routine.timezone)
       : "",
-    webhook: routine.webhookEnabled,
-    github: routine.githubEnabled,
-    message: routine.messageProvider ?? "",
-    email: routine.emailSenders ?? "",
+    webhook: legacy.webhookEnabled,
+    github: legacy.githubEnabled,
+    message: legacy.messageProvider ?? "",
+    email: legacy.emailSenders ?? "",
     modelKey:
       routine.modelProvider && routine.modelId
         ? modelOptionKey(routine.modelProvider, routine.modelId)
@@ -163,7 +171,9 @@ function draftOf(routine: Routine): Draft {
     inChat: routine.inChat,
     useComputer: routine.useComputer ?? false,
     watch: watchDraft(routine),
-    conditions: routineConditionDraft(routine.eventFilters ?? {}),
+    original,
+    external,
+    conditions: routineConditionDraft(legacy.eventFilters),
     timezone: routine.timezone,
   };
 }

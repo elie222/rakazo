@@ -98,12 +98,21 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
         text(mut v, "time", s.date, 12.0, 0, t.muted)
         v.end(move date)
     }
+    let calls=if s.call.session==0 {call_cards(s.rows,s.wall)} else {CallCards {}}
     for i in 0..s.rows.len() {
         let row = s.rows[i]
         if s.summary.hidden.contains(field(row,"id")) {continue}
         let blocks = get(row, "blocks")
         let user = field(row, "role") == "user"
         let item = v.open_col_ix(i, ui.Box { gap: 7.0 })
+        if calls.at.lookup(i) is .Some(k) {
+            let card=calls.cards[k]
+            if card.first==i {call_card(mut v,s,t,card,max)}
+            if !card.transcript || s.calls.expanded!="transcript:${field(s.rows[card.first],"id")}" {
+                v.end(move item)
+                continue
+            }
+        }
         if !user && s.members.len()>0 {
             let sender = field(row, "botId")
             for k in 0..s.members.len() {
@@ -124,6 +133,13 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
         for j in 0..blocks.len() {
             let block = blocks.at(j) ?? .Null
             let kind = field(block, "kind")
+            if kind=="call_request" || kind=="voice_call" {
+                if s.call.session==0 {
+                    let value=if kind=="voice_call" {field(block,"farewell")} else if field(block,"status")=="answered" {field(block,"opening")} else {""}
+                    bubble(mut v,t,"spoken",value,false,max,"")
+                }
+                continue
+            }
             if kind=="steps" && !s.settings.activity {continue}
             let part = v.open_col_ix(j, ui.Box { gap: 7.0 })
             if kind == "file" || kind == "image" {
