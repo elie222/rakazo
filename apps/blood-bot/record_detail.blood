@@ -36,7 +36,7 @@ priv fn read_record(mut s:State,target:RecordTarget) {
     let list="\"collectionId\":${quote(target.list)}"
     let args="$list,\"recordId\":${quote(target.id)}"
     rpc(mut s,"$tag:schema","collections/get",list)
-    rpc(mut s,"$tag:rows","collections/records/list","$list,\"limit\":500")
+    rpc(mut s,"$tag:rows","collections/records/list","$args,\"limit\":500")
     rpc(mut s,"$tag:links","collections/records/relations",args)
     rpc(mut s,"$tag:entries","collections/records/activities",args)
 }
@@ -58,7 +58,7 @@ priv fn record_response(mut s:State,key:str,data:std.json.Value,status:u64)->boo
                 s.browser.detail.row=r.clone()
                 return true
             }
-            // The list endpoint has no ID filter. Try a title search at the page boundary.
+            // Older servers ignore recordId. Search by title if their first page was full.
             if part=="rows" && data.len()==500 && !d.target.title.is_empty() {
                 let end=d.target.title.floor_char_boundary(std.num.min(200u64,d.target.title.len()))
                 rpc(mut s,"record-read:${d.serial}:search","collections/records/list","\"collectionId\":${quote(d.target.list)},\"limit\":500,\"query\":${quote(d.target.title[0..end])}")

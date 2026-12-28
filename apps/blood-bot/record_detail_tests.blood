@@ -22,6 +22,7 @@ test "linked records use the current Space and late responses cannot replace a l
     assert detail_ready(s.browser.detail)
     assert app_browser_action(mut s,follow,.Null)
     assert s.browser.detail.target.id=="river" && s.browser.trail.len()==1
+    assert s.out[5].body==r#"{"json":{"collectionId":"parks","recordId":"river","limit":500}}"#
     assert s.out[6].body==r#"{"json":{"collectionId":"parks","recordId":"river"}}"#
     assert !update(mut s,Event {action:s.out[0].key.clone(),status:403,value:""})
     assert !update(mut s,Event {action:s.out[3].key.clone(),status:200,value:r#"{"json":[]}"#})
