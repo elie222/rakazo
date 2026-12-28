@@ -4,7 +4,7 @@ import { once } from "node:events";
 import type { Server } from "node:http";
 import { createServer } from "node:net";
 import { serve } from "@hono/node-server";
-import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
+import { ComposioConnector, EmailEmulator, FakeComposioClient } from "@rakazo/adapters";
 import { BOT_COLOR_LIST } from "@rakazo/contracts";
 import { callRequestClientNonce } from "@rakazo/core";
 import { createThreadMessage, runAsSystem } from "@rakazo/db";
@@ -67,6 +67,10 @@ Object.assign(process.env, {
   CI: "1",
 });
 const { createApp } = await import("@rakazo/api/app");
+const recovery =
+  process.argv.includes("--verify") && process.argv.includes("--recovery")
+    ? new EmailEmulator()
+    : undefined;
 const handles = await createApp({
   apiHost: "127.0.0.1",
   apiUrl,
@@ -78,6 +82,7 @@ const handles = await createApp({
   signupsEnabled: "true",
   inboundEmail: { domain: "bots.example.test", secret: "local-fixture-only" },
   // Never inherit a delivery transport when exercising Mail against the local API.
+  ...(recovery ? { email: recovery, signupAllowlist: "@example.test" } : {}),
   emailProvider: "none",
   botEmailSmtpUrl: "",
   emailEmulator: true,
@@ -100,8 +105,12 @@ const steps: ModelEmulatorStep[] = [];
 const model = await startModelEmulator({ apiKey: "local", steps });
 const mailbox = live ? await inbox() : undefined;
 try {
-  const { headers } = await ensureUser(apiUrl, "demo@example.test", "demo-password-1234", "Demo");
-  if (mailbox) {
+  const headers: Record<string, string> = recovery
+    ? {}
+    : (await ensureUser(apiUrl, "demo@example.test", "demo-password-1234", "Demo")).headers;
+  if (recovery) {
+    await verify(apiUrl, headers, steps, "", () => {}, handles.prisma, undefined, recovery);
+  } else if (mailbox) {
     await rpc(apiUrl, headers, "models/connect", {
       provider: "openrouter",
       apiKey: process.env.OPENROUTER_API_KEY,

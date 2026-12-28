@@ -104,7 +104,7 @@ priv fn host_reply(mut s:State,answer:std.json.Value)->bool {
         if status!="registered" && status!="verify-email" {return false}
         s.access.creating=false
         s.access.name=""
-        s.host.notice=if status=="registered" {"Account created. Sign in to continue."} else {"Verify your email before signing in."}
+        if status=="verify-email" {verification_prompt(mut s)} else {s.host.notice="Account created. Sign in to continue."}
         return true
     }
     false
