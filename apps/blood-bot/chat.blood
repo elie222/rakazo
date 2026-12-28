@@ -169,6 +169,8 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                 v.end(move file)
             } else if !user && (kind=="routine_event" || kind=="child_bot") {
                 chat_event(mut v,s,t,block)
+            } else if kind=="chart" && field(row,"role")=="bot" {
+                chart_button(mut v,t,block,field(row,"id"),j)
             } else if peer_receipt(block) {
                 exchange_chip(mut v,s,t,row,block,max)
             } else if !user && kind=="handoff" {

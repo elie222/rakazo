@@ -45,7 +45,7 @@ priv fn peer_view(mut v:ui.View<Msg>,s:State,t:Theme,width:f32,pad:f32) {
             if kind=="file" || kind=="image" {card_button(mut v,t,"file:${field(b,"artifactId")}",field(b,"name"),false)}
             else if kind=="page" && !s.inspector.saving && s.inspector.detail.title.is_empty() {card_button(mut v,t,"peer-page:${field(b,"pageId")}",field(b,"title"),false)}
             else if kind=="page" {card_text(mut v,"page",field(b,"title"),t.ink,true)}
-            else if kind=="chart" {card_text(mut v,"chart",field(b,"name"),t.ink,true)}
+            else if kind=="chart" {chart_button(mut v,t,b,field(m,"messageId"),j)}
             else if kind=="products" {
                 let items=get(b,"items")
                 for k in 0..items.len() {card_text(mut v,"product:$k",field(items.at(k) ?? .Null,"title"),t.ink,true)}

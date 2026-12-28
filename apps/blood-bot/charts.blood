@@ -1,0 +1,77 @@
+namespace bloodbot
+
+priv struct ChartView {
+    session:u64=0, generation:u64=0, peer:str="", payload:str=""
+}
+
+priv fn chart_button(mut v:ui.View<Msg>,t:Theme,block:std.json.Value,id:str,index:u64) {
+    let name=field(block,"name")
+    let label=if name.trim().is_empty() {"Open chart"} else {"Open chart · $name"}
+    card_button(mut v,t,"chart:$id:$index",label,false)
+}
+
+priv fn chart_open(mut s:State,key:str)->bool {
+    if !s.signed || s.previewing || s.bot.is_empty() {return false}
+    let history=s.peer.messages
+    let peer= !s.peer.id.is_empty()
+    let count=if peer {history.len()} else {s.rows.len()}
+    for i in 0..count {
+        let row=if peer {history.at(i) ?? .Null} else {s.rows[i].clone()}
+        if !peer && field(row,"role")!="bot" {continue}
+        let id=if peer {field(row,"messageId")} else {field(row,"id")}
+        if id.is_empty() || !key.starts_with("chart:$id:") {continue}
+        let blocks=get(row,"blocks")
+        for j in 0..blocks.len() {
+            if key!="chart:$id:$j" {continue}
+            let block=blocks.at(j) ?? .Null
+            if field(block,"kind")!="chart" {continue}
+            let payload="{\"chart\":${block.encode()},\"dark\":${s.dark}}"
+            if payload.len()>16777216 {s.error="This chart is too large to open.";return true}
+            s.serial+=1
+            s.chart=ChartView {session:s.serial,generation:s.generation,peer:s.peer.id.clone(),payload:move payload}
+            return true
+        }
+    }
+    false
+}
+
+// A chart has no page session or list bridge. Only the child closing is accepted.
+priv fn chart_windows(mut s:State,mut windows:Vec<PageWindow>)->bool needs {std.sys.Process,std.sys.Fs} {
+    if s.chart.session==0 && windows.is_empty() {return false}
+    if !s.signed || s.chart.generation!=s.generation || s.chart.peer!=s.peer.id {s.chart=ChartView {}}
+    let old=std.mem.replace(mut windows,Vec.new_linear<PageWindow>())
+    for c in move old {
+        if c.session==s.chart.session {
+            let buf=std.bytes.Bytes.with_capacity(64)
+            let n=try c.child.read_stdout_within(mut buf,0)
+            if n is .Err(e) && e.kind is .TimedOut {windows.push_linear(move c);continue}
+            s.chart=ChartView {}
+            if buf.len()==0 {s.error="Couldn’t open this chart."}
+        }
+        c.child.abort()
+    }
+    if !s.chart.payload.is_empty() {
+        let p=PagePreview {session:s.chart.session,payload:std.mem.take(mut s.chart.payload)}
+        let .Some(c)=page_launch(p) else {s.chart=ChartView {};s.error="Couldn’t open this chart.";return true}
+        windows.push_linear(move c)
+        return true
+    }
+    s.chart.session==0
+}
+
+test "a chart opens from its own transcript or peer reply and only passes the chart" {
+    let s=State {signed:true,bot:"planner",dark:true}
+    s.rows.push(std.json.Value.parse(r#"{"id":"m","role":"bot","blocks":[{"kind":"text","text":"private"},{"kind":"chart","name":"Visits","spec":{},"data":[]}]}"#)?)
+    assert !chart_open(mut s,"chart:m:0")
+    assert chart_open(mut s,"chart:m:1")
+    assert !s.chart.payload.contains("private")
+    let input=std.json.Value.parse(s.chart.payload)?
+    assert (get(input,"dark").as_bool() ?? false) && field(get(input,"chart"),"name")=="Visits"
+    s.peer.id="scout"
+    s.peer.messages=std.json.Value.parse(r#"[{"messageId":"p","blocks":[{"kind":"chart","name":"Elevation","spec":{},"data":[]}]}]"#)?
+    assert !chart_open(mut s,"chart:m:1")
+    assert chart_open(mut s,"chart:p:0")
+    assert s.chart.peer=="scout" && s.chart.payload.contains("Elevation")
+    clear_history(mut s)
+    assert s.chart.session==0
+}
