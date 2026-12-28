@@ -85,7 +85,7 @@ priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, bl
 }
 
 priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
-    let list = v.open_scroll("history", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets {left:pad+4.0,right:pad+4.0,top:104.0,bottom:if s.members.len()>0 || !s.reply.is_empty() || !s.attachment.is_empty() {132.0} else {94.0}} })
+    let list = v.open_scroll("history", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets {left:pad+4.0,right:pad+4.0,top:104.0,bottom:(if s.point.id.is_empty() {0.0} else {136.0})+if s.members.len()>0 || !s.reply.is_empty() || !s.attachment.is_empty() {132.0} else {94.0}} })
     if !s.older.is_empty() { button(mut v, t, "older", "Earlier messages", false) }
     if s.rows.is_empty() && !s.busy && s.guide.steps.len()==0 {
         let blank = v.open_col("empty", ui.Box { h: .Fixed(v.height()-192.0), align: .Center, justify: .Center, gap: 14.0 })
@@ -258,6 +258,7 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
         button(mut v,t,"stop-reading","Cancel",false)
     }
     if !s.error.is_empty() { text(mut v, "error", s.error, 13.0, 0, ui.Color.srgb(212, 70, 68, 1.0)) }
+    if !s.point.id.is_empty() {region_preview(mut v,s,t,width-2.0*pad)}
     if !s.attachment.is_empty() {
         let info = v.open_row("attachment", ui.Box { align: .Center, gap: 8.0 })
         icon(mut v, t, "remove", "Remove file", "xmark", false)
@@ -305,15 +306,19 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
     v.on_click(click("attach","Attach file"))
     glyph(mut v,s,t,"plus")
     v.end(move add)
-    let placeholder=if s.side.id.is_empty() {"Message ${s.title}"} else {"Ask in side chat"}
+    if region_allowed(s) && s.connected && s.point.id.is_empty() && s.sending is .None && !s.dictation.active && s.call.session==0 && s.work.panel.is_empty() {
+        icon(mut v,t,"region-pick","Select screen region","viewfinder",false)
+    }
+    let placeholder=if !s.point.id.is_empty() {"Ask about the selection"} else if s.side.id.is_empty() {"Message ${s.title}"} else {"Ask in side chat"}
     v.field("message",placeholder,s.draft,ui.FieldSpec {style:v.style(ui.Style {font:ui.Font.sized(15.0,0),bg:.Some(ui.Color.srgb(0,0,0,0.0)),color:.Some(if s.draft.is_empty() {t.muted} else {t.ink}),pad:ui.Insets.xy(8.0,6.0)})},|move x:str| {Msg {key:"draft",label:move x}})
     v.on_key(.Enter,ui.Mods {cmd:!s.settings.send_enter},click("send","Send"))
     if s.members.len()>0 && s.mention.is_empty() {icon(mut v,t,"mentions","Mention a bot","at",false)}
     if !s.dictation.active {icon(mut v,t,"dictate","Dictate","mic",false)}
     if s.call.session==0 && s.dictation.active {
         if !s.dictation.stopping {icon(mut v,t,"dictation-stop","Finish dictation","stop.fill",true)}
-    } else if s.busy { icon(mut v, t, "stop", "Stop", "stop.fill", true) }
-    else { icon(mut v, t, "send", "Send", "arrow.up", !s.draft.is_empty() || !s.attachment.is_empty()) }
+    } else if !s.point.pending.is_empty() {text(mut v,"attaching","Attaching…",13.0,0,t.muted)}
+    else if s.busy { icon(mut v, t, "stop", "Stop", "stop.fill", true) }
+    else { icon(mut v, t, "send", "Send", "arrow.up", !s.draft.is_empty() || !s.attachment.is_empty() || !s.point.path.is_empty()) }
     v.end(move composer)
     v.end(move bottom)
     v.end(move body)

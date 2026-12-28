@@ -162,6 +162,9 @@ try {
           title: "",
           description: "",
           instructions: "Complete the task.",
+          ...(name === "Design" && process.argv.includes("--region")
+            ? { conversationMode: "private" }
+            : {}),
           notifyOnFinish: false,
         });
         if (!space) personal[name] = bot.id;

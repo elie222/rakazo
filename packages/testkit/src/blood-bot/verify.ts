@@ -17,9 +17,11 @@ import { verifyRegistration, verifyServer } from "./access.js";
 import { measureReopens, sampleClient } from "./benchmark.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
 import { verifyDictation } from "./dictation.js";
+import { verifyRegion } from "./region.js";
 import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
 import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
+import { verifyTables } from "./tables.js";
 import { verifyIncomingCall, verifyLiveCall, verifyVoice } from "./voice.js";
 import { verifyWorkspace } from "./workspace.js";
 
@@ -60,12 +62,14 @@ export async function verify(
   let drop = false;
   let cut: (() => void) | undefined;
   let drops = 0;
+  let selections = 0;
   const proxy = await startDelayProxy({
     target: apiUrl,
     port: 0,
     delayMs: 0,
     hold: () => (pauseHistory ? historyGate.promise : Promise.resolve()),
     onResponse(path, status, disconnect) {
+      if (path.startsWith("/api/artifacts?") && path.includes("pointSource=1")) selections++;
       if (path === "/rpc/threads/subscribe") cut = disconnect;
       if (drop && path === "/rpc/threads/send" && status === 200) {
         drop = false;
@@ -153,18 +157,32 @@ export async function verify(
   try {
     console.log("Evidence", dir);
     const access = { click, has, shown, shot, send, wait };
-    const voice = process.argv.includes("--voice");
-    const call = process.argv.includes("--live-call") || process.argv.includes("--turn-call");
-    const incoming = process.argv.includes("--incoming-call");
-    if (chooseServer || voice || call || incoming || process.argv.includes("--side-chat")) {
-      if (incoming || call) {
+    const mode = (flag: string) => process.argv.includes(flag);
+    const call = mode("--live-call") || mode("--turn-call");
+    if (
+      chooseServer ||
+      mode("--voice") ||
+      call ||
+      mode("--incoming-call") ||
+      mode("--region") ||
+      mode("--side-chat")
+    ) {
+      if (mode("--region")) {
         pointer = true;
-        if (incoming) await verifyIncomingCall(access);
+        await verifyRegion(
+          { ...access, type, inChat, frame: () => frame },
+          steps,
+          () => selections,
+        );
+        assertComplete();
+      } else if (mode("--incoming-call") || call) {
+        pointer = true;
+        if (mode("--incoming-call")) await verifyIncomingCall(access);
         else await verifyLiveCall(access, () => frame, type);
       } else if (chooseServer) {
         const writerReady = () => frame.connected && inChat("three headlines");
         await verifyServer(access, proxy.url, headers, writerReady);
-      } else if (voice) {
+      } else if (mode("--voice")) {
         await verifyVoice(access, apiUrl, headers);
       } else {
         const writer = bots.find((bot) => bot.name === "Writer");
@@ -257,47 +275,7 @@ export async function verify(
     await click("Sign in with demo account", () => has("Scout") && frame.connected);
     await click("Scout", () => shown("Message Scout") && frame.connected);
     if (process.argv.includes("--tables")) {
-      const table = [
-        "## Workshop signups",
-        "Here’s the latest count from Mail.",
-        "",
-        "| Workshop | Room | Capacity | Confirmed |",
-        "| :--- | :---: | ---: | ---: |",
-        "| **Paper marbling** | Cedar | 24 | 21 |",
-        "| Printmaking | Oak | 18 | 15 |",
-        "| Ink & watercolour | Birch | 12 | 12 |",
-        "",
-        "Three seats are still available for paper marbling.",
-      ].join("\n");
-      steps.push({ expect() {}, response: { type: "text", text: table } });
-      await type("Show me the workshop signups in a table.");
-      await click("Send", () => inChat("Three seats") && has("Send"));
-      assert(frame.transcript.includes("Paper marbling"));
-      assert(frame.transcript.includes("Confirmed"));
-      assert(!inChat("---:"));
-      await shot("table-light");
-      await click("Account menu", () => has("Switch appearance"));
-      await click("Switch appearance", () => has("Create"));
-      await shot("table-dark");
-      send({ width: 820, height: 680 });
-      await wait("narrow table", () => true);
-      await shot("table-narrow");
-      const schedule = [
-        "Workshop | Day | Start | End | Room | Seats",
-        "--- | --- | --- | --- | --- | ---:",
-        "Printmaking | Saturday | 10 AM | Noon | Oak | 3",
-        "",
-        "```",
-        "A | B",
-        "--- | ---",
-        "```",
-      ].join("\n");
-      steps.push({ expect() {}, response: { type: "text", text: schedule } });
-      await type("When is printmaking? Show the table syntax too.");
-      await click("Send", () => inChat("Saturday") && has("Send"));
-      assert(frame.transcript.includes("Saturday"));
-      assert(frame.transcript.includes("--- | ---"));
-      await shot("table-stacked");
+      await verifyTables({ ...access, type, inChat }, steps, () => frame.transcript);
       assertComplete();
       send({ quit: true });
       assert.equal((await exit)[0], 0);
