@@ -24,6 +24,11 @@ priv fn host_bundle(bundle:str)->str needs {std.sys.Fs,std.sys.Process} {
         let info=std.sys.Fs.lstat(file) ?? {return ""}
         if !(info.kind is .File) {return ""}
     }
+    verified_native_bundle(bundle)
+}
+
+priv fn verified_native_bundle(bundle:str)->str needs {std.sys.Process} {
+    if bundle.is_empty() {return ""}
     let uname=std.sys.command("/usr/bin/uname")
     uname.env=.Some([])
     std.sys.arg(mut uname,"-rm")

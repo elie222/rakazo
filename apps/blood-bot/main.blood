@@ -14,6 +14,7 @@ priv struct State {
     host:Hosting=Hosting {}
     mail_drafts:Map<str,MailDraft>=Map.new()
     reading:Reading=Reading {}, last_spoken:str="", focused:bool=false
+    quick:MenuChat=MenuChat {}
     calls:Calls=Calls {}
     call:LiveCall=LiveCall {}, chat_id:str=""
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
@@ -226,6 +227,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let pickers=Vec.new_linear<RegionPicker>()
     let region_texture=ui.ImageId.none()
     let times=Vec.new_linear<TimeJob>()
+    let menus=Vec.new_linear<CallPipe>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
     let web=Vec.new_linear<CloudCall>()
@@ -245,7 +247,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if !sh.poll_inputs_with(wait, mut into, mut w, mut s, ui.OutlineText {}, draw, on) { break }
         s.now = std.sys.Clock.now()
         let focus = sh.panel_has_key_focus()
-        if focus && !s.focused { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
+        let gained_focus=focus && !s.focused
+        if gained_focus { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
         if focus { renew_control(mut s) }
         s.focused=focus
         let i = s.timers.len()
@@ -297,6 +300,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if region_pump(mut s,mut pickers,mut sh,mut region_texture) {changed=true}
         if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
+        if menu_chat_pump(mut s,mut menus,base,token,gained_focus) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
         if page_windows(mut s,mut windows) {changed=true}
@@ -375,6 +379,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
     for job in move times {job.child.abort()}
+    for c in move menus {c.child.close_stdin();c.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
     for c in move windows {c.child.abort()}

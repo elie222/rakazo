@@ -181,3 +181,9 @@ To include [Exact](../exact/), follow its setup instructions, leave port 3100 fr
 export EXACT_MAC_BIN="$(find "$PWD/apps/exact/target/clients" -path '*/MacOS/Rakazo Exact' -type f -print -quit)"
 pnpm blood-bot:benchmark --exact
 ```
+
+## Menu bar chat
+
+On Apple silicon with macOS 26 or later, turn on **Menu bar chat for this Space** in **Settings → General**. Click the menu bar icon to read and reply to a bot. Message previews are optional and start off. Signing out or switching Spaces turns both settings off.
+
+![Menu bar chat with a sample conversation](../../docs/screenshots/native/menu-chat.png)

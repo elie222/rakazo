@@ -53,6 +53,7 @@ type Profile = Pick<
   | "phoneCallsEnabled"
 >;
 type Me = {
+  userId?: string;
   botAvatarSet?: string | null;
   name: string;
   email: string;
@@ -82,6 +83,7 @@ function signedOut(store: Store): Session {
 
 const keptProfileSchema = z
   .object({
+    userId: z.string(),
     name: z.string(),
     email: z.string(),
     modelPicker: z.boolean(),
@@ -95,7 +97,7 @@ const keptProfileSchema = z
   })
   .partial();
 
-export function keptProfile(store: Store): Profile & { botAvatarSet?: string } {
+export function keptProfile(store: Store): Profile & { userId?: string; botAvatarSet?: string } {
   try {
     const kept = keptProfileSchema.safeParse(JSON.parse(store.get(KEPT.profile) ?? "{}"));
     return kept.success ? { ...NO_PROFILE, ...kept.data } : NO_PROFILE;
@@ -108,8 +110,9 @@ export function keptProfile(store: Store): Profile & { botAvatarSet?: string } {
 /** Who is signed in, and whether they show the model picker in chat, as kept for the next launch. */
 export function profileOf(
   me: Me,
-): Profile & { maxUploadSizeBytes?: number; botAvatarSet?: string } {
+): Profile & { userId?: string; maxUploadSizeBytes?: number; botAvatarSet?: string } {
   return {
+    userId: me.userId,
     name: me.name,
     email: me.email,
     botAvatarSet: me.botAvatarSet ?? undefined,
@@ -513,7 +516,7 @@ export const sessionSources: Pick<
   session: (_args, store, _storage, native) => {
     if (native?.available) native.watch("local-host");
     if (!store.get(KEPT.token)) return signedOut(store);
-    const { botAvatarSet: _avatarSet, ...profile } = keptProfile(store);
+    const { botAvatarSet: _avatarSet, userId: _userId, ...profile } = keptProfile(store);
     return { signedIn: true, server: serverBase(store), ...profile };
   },
 
@@ -530,6 +533,7 @@ export const sessionSources: Pick<
       store.set(KEPT.profile, JSON.stringify(now));
       return {
         changed:
+          now.userId !== kept.userId ||
           now.name !== kept.name ||
           now.email !== kept.email ||
           now.modelPicker !== kept.modelPicker ||
