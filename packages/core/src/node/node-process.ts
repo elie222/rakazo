@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
+import { fstatSync } from "node:fs";
+import { Socket } from "node:net";
 import type { Readable } from "node:stream";
 
 /**
@@ -72,3 +74,9 @@ const spawnNode: ForkNode = (script) => {
     },
   });
 };
+
+/** Accept only inherited pipes or local sockets, never a terminal, file or network stream. */
+export function privatePipe(fd: number, stream: NodeJS.ReadableStream | NodeJS.WritableStream) {
+  const info = fstatSync(fd);
+  return info.isFIFO() || (info.isSocket() && stream instanceof Socket && !stream.remoteFamily);
+}

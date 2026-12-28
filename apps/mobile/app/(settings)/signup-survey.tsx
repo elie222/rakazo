@@ -1,16 +1,19 @@
 import { useLingui } from "@lingui/react/macro";
 import type {
   SignupSurvey as SignupSurveyAnswers,
+  SignupSurveySource,
   SignupSurveyTeamSize,
   SignupWalkthroughStep,
 } from "@rakazo/contracts";
 import {
+  SIGNUP_SURVEY_SOURCE_MAX,
   SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
   signupSurveyAnswers,
   signupSurveyAsksTeamSize,
+  signupSurveySourceValue,
   signupWalkthrough,
 } from "@rakazo/contracts";
-import { signupUseChoices } from "@rakazo/i18n/signup-survey";
+import { signupSourceChoices, signupUseChoices } from "@rakazo/i18n/signup-survey";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useState } from "react";
@@ -66,12 +69,14 @@ function ClassicSignupSurvey() {
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
   const { t } = useLingui();
+  const tokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
   const stacked = useStackedSettings();
   const [reason, setReason] = useState("");
   const [use, setUse] = useState<Use>();
   const [teamSize, setTeamSize] = useState<SignupSurveyTeamSize>();
-  const [source, setSource] = useState("");
+  const [sourceChoice, setSourceChoice] = useState<SignupSurveySource>();
+  const [otherSource, setOtherSource] = useState("");
   const answers = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (survey: SignupSurveyAnswers, send) => {
@@ -116,13 +121,31 @@ function ClassicSignupSurvey() {
           ) : null}
         </SettingsGroup>
         <SettingsGroup label={t`How did you hear about us?`}>
-          <TextInput
-            accessibilityLabel={t`How did you hear about us?`}
-            maxLength={500}
-            onChangeText={setSource}
-            style={styles.classicInput}
-            value={source}
-          />
+          <View style={styles.classicChipsWrap}>
+            <SourceChips
+              choice={sourceChoice}
+              onChange={setSourceChoice}
+              styles={styles}
+              tokens={tokens}
+              compact
+            />
+          </View>
+          {sourceChoice === "other" ? (
+            <TextInput
+              accessibilityLabel={t`Where did you hear about us?`}
+              autoFocus
+              maxLength={SIGNUP_SURVEY_SOURCE_MAX}
+              onChangeText={setOtherSource}
+              placeholder={t`Where did you hear about us?`}
+              placeholderTextColor={native.tertiaryLabel}
+              style={[
+                styles.classicInput,
+                styles.classicOtherInput,
+                { borderTopColor: tokens.border },
+              ]}
+              value={otherSource}
+            />
+          ) : null}
         </SettingsGroup>
         <SettingsGroup label={t`What do you most want Rakazo to help with?`}>
           <TextInput
@@ -139,7 +162,16 @@ function ClassicSignupSurvey() {
         </SettingsGroup>
         <NativeActionButton
           label={t`Continue`}
-          onPress={() => answers.run(signupSurveyAnswers({ reason, use, teamSize, source }))}
+          onPress={() =>
+            answers.run(
+              signupSurveyAnswers({
+                reason,
+                use,
+                teamSize,
+                source: signupSurveySourceValue(sourceChoice, otherSource),
+              }),
+            )
+          }
         />
       </ScrollView>
     </KeyboardAvoidingView>
@@ -199,7 +231,8 @@ function WalkthroughSignupSurvey() {
   const styles = useThemedStyles(createStyles);
   const [use, setUse] = useState<Use>();
   const [teamSize, setTeamSize] = useState<SignupSurveyTeamSize>();
-  const [source, setSource] = useState("");
+  const [sourceChoice, setSourceChoice] = useState<SignupSurveySource>();
+  const [otherSource, setOtherSource] = useState("");
   const [reason, setReason] = useState("");
 
   const answers = useSave({
@@ -226,7 +259,7 @@ function WalkthroughSignupSurvey() {
         reason,
         use: override?.use ?? use,
         teamSize: override?.teamSize ?? teamSize,
-        source,
+        source: signupSurveySourceValue(sourceChoice, otherSource),
       }),
     );
   }
@@ -409,21 +442,29 @@ function WalkthroughSignupSurvey() {
           {currentStep === "source" ? (
             <View style={styles.questionBlock}>
               <Text style={styles.questionTitle}>{t`How did you hear about us?`}</Text>
-              <TextInput
-                accessibilityLabel={t`How did you hear about us?`}
-                autoFocus
-                maxLength={500}
-                onChangeText={setSource}
-                onSubmitEditing={next}
-                placeholder={t`Friend, X, search…`}
-                placeholderTextColor={native.tertiaryLabel}
-                returnKeyType="next"
-                style={[
-                  styles.input,
-                  { backgroundColor: tokens.secondary, borderColor: tokens.border },
-                ]}
-                value={source}
+              <SourceChips
+                choice={sourceChoice}
+                onChange={setSourceChoice}
+                styles={styles}
+                tokens={tokens}
               />
+              {sourceChoice === "other" ? (
+                <TextInput
+                  accessibilityLabel={t`Where did you hear about us?`}
+                  autoFocus
+                  maxLength={SIGNUP_SURVEY_SOURCE_MAX}
+                  onChangeText={setOtherSource}
+                  onSubmitEditing={next}
+                  placeholder={t`Where did you hear about us?`}
+                  placeholderTextColor={native.tertiaryLabel}
+                  returnKeyType="next"
+                  style={[
+                    styles.input,
+                    { backgroundColor: tokens.secondary, borderColor: tokens.border },
+                  ]}
+                  value={otherSource}
+                />
+              ) : null}
             </View>
           ) : null}
 
@@ -558,11 +599,93 @@ function OptionCard({
   );
 }
 
+function SourceChips({
+  choice,
+  onChange,
+  styles,
+  tokens,
+  compact = false,
+}: {
+  choice: SignupSurveySource | undefined;
+  onChange: (next: SignupSurveySource | undefined) => void;
+  styles: ReturnType<typeof createStyles>;
+  tokens: ReturnType<typeof useMobileTokens>;
+  compact?: boolean;
+}) {
+  const choices = signupSourceChoices();
+  return (
+    <View style={styles.chipsWrap}>
+      {choices.map((option) => {
+        const selected = choice === option.key;
+        return (
+          <Pressable
+            key={option.key}
+            accessibilityLabel={option.label}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => {
+              hapticSelection();
+              onChange(selected ? undefined : option.key);
+            }}
+            style={({ pressed }) => [
+              styles.chip,
+              compact && styles.chipCompact,
+              {
+                backgroundColor: selected ? tokens.primary : tokens.secondary,
+                borderColor: selected ? tokens.primary : tokens.border,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.chipLabel,
+                compact && styles.chipLabelCompact,
+                { color: selected ? tokens.primaryForeground : tokens.foreground },
+              ]}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function createStyles() {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.groupedPage },
     classicContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 28 },
     compactContent: { paddingHorizontal: 8 },
+    classicChipsWrap: {
+      padding: 12,
+    },
+    classicOtherInput: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    chipsWrap: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    chip: {
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+      borderRadius: 999,
+      borderWidth: 1,
+    },
+    chipCompact: {
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    chipLabel: {
+      fontSize: 16,
+      fontWeight: "500",
+    },
+    chipLabelCompact: {
+      fontSize: 15,
+    },
     classicInput: {
       minHeight: 48,
       paddingHorizontal: 16,

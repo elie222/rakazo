@@ -1,0 +1,68 @@
+namespace bloodbot
+
+// Keep acknowledged edits for older pages, which a latest-page refresh can leave intact.
+priv struct ImageSkips { pending:Set<str>=Set.new(), saved:Set<str>=Set.new() }
+
+priv fn skip_key(message:str,artifact:str)->str {
+    "${message.len()}:$message:$artifact"
+}
+
+priv fn skip_eligible(s:State,row:std.json.Value,block:std.json.Value)->bool {
+    let owner=field(get(row,"author"),"id")
+    let id=field(row,"id")
+    let artifact=field(block,"artifactId")
+    if s.previewing || s.bot.is_empty() || owner.is_empty() || owner!=field(s.settings.me,"userId") {return false}
+    if field(row,"role")!="user" || field(block,"kind")!="image" || id.is_empty() || artifact.is_empty() {return false}
+    let key=skip_key(id,artifact)
+    !(get(block,"skipModel").as_bool() ?? false) && !s.skips.saved.contains(key) && !s.skips.pending.contains(key)
+}
+
+priv fn skip_image(mut s:State,key:str)->bool {
+    for row in s.rows {
+        let id=field(row,"id")
+        let blocks=get(row,"blocks")
+        for j in 0..blocks.len() {
+            let block=blocks.at(j) ?? .Null
+            let artifact=field(block,"artifactId")
+            if key!=skip_key(id,artifact) || !skip_eligible(s,row,block) {continue}
+            let args="${thread_target(s)},\"messageId\":${quote(id)},\"artifactId\":${quote(artifact)}"
+            s.skips.pending.insert(key.clone())
+            s.error=""
+            rpc(mut s,"image-saved:$key","threads/skipImage",args)
+            return true
+        }
+    }
+    false
+}
+
+priv fn image_saved(mut s:State,key:str,ok:bool)->bool {
+    if !s.skips.pending.contains(key) {return false}
+    let _=s.skips.pending.remove(key)
+    if ok {s.skips.saved.insert(key.clone())}
+    else {s.error="Could not skip image"}
+    true
+}
+
+priv fn track_skips(mut s:State,payload:std.json.Value) {
+    let id=field(payload,"messageId")
+    if field(payload,"role")!="user" || id.is_empty() {return}
+    let blocks=get(payload,"blocks")
+    for j in 0..blocks.len() {
+        let block=blocks.at(j) ?? .Null
+        if field(block,"kind")=="image" && (get(block,"skipModel").as_bool() ?? false) {
+            s.skips.saved.insert(skip_key(id,field(block,"artifactId")))
+        }
+    }
+}
+
+priv fn image_control(mut v:ui.View<Msg>,s:State,t:Theme,row:std.json.Value,block:std.json.Value) {
+    let key=skip_key(field(row,"id"),field(block,"artifactId"))
+    if (get(block,"skipModel").as_bool() ?? false) || s.skips.saved.contains(key) {
+        text(mut v,"skipped","Skipped in future turns",13.0,0,t.muted)
+    } else if skip_eligible(s,row,block) {
+        let action=v.open_row("skip",ui.Box {align:.Center,justify:.End,gap:5.0,pad:ui.Insets.xy(4.0,6.0)})
+        v.on_click(click("image-skip:$key","Skip ${field(block,"name")} for the model"))
+        text(mut v,"label","Skip for the model",13.0,1,t.ink)
+        v.end(move action)
+    }
+}

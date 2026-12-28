@@ -29,6 +29,13 @@ export {
 export { askOptionLetter, isQuestionAskBlock, isSecretAskBlock } from "../asks/ask-kind.js";
 export { separateAskAnswers } from "../asks/ask-replies.js";
 export {
+  SecretInputError,
+  secretAnswer,
+  secretDestination,
+  secretFields,
+  secretSubmitLabel,
+} from "../asks/protected-input.js";
+export {
   buildComposerMentionOptions,
   composerMentionQuery,
   filterComposerMentionTargets,
