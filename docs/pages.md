@@ -51,7 +51,7 @@ signed-in session, and mobile also pauses it while the app is in the background.
 ## Apps built on your lists
 
 Ask a bot for something you will keep using and it can build a small app: an expense tracker, a CRM
-or a trip planner. Turn on **Lists** in **Settings → Labs** first.
+or a trip planner.
 
 - "Make me an app to log what I spend each day."
 - "Build a board for our deals, with contacts linked to each one."
