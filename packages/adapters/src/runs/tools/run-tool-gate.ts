@@ -248,7 +248,7 @@ export async function gateToolCall(
     name === "browser_run" && typeof args.code === "string"
       ? browserRunRequiresApproval(args.code)
       : false;
-  const writeFilePath = name === "write_file" ? String(args.path ?? "notes/result.txt") : undefined;
+  const writeFilePath = name === "write_file" && args.path != null ? String(args.path) : undefined;
   if (writeFilePath !== undefined && args.path !== writeFilePath) {
     args = { ...args, path: writeFilePath };
     effectRequest = args;
