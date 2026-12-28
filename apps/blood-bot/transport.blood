@@ -8,8 +8,11 @@ priv struct Flight {
 priv struct Reader { ticket: http.ReactorTicket, body: http.BodyHandle }
 
 priv fn auth_get(path:str)->bool {
-    path=="/api/auth/capabilities" || path=="/api/auth/phone-pairing/list"
+    path=="/api/auth/capabilities" || path=="/api/auth/phone-pairing/list" || path.starts_with("/api/auth/verify-email?token=")
 }
+
+priv fn streaming_path(path:str)->bool {path.ends_with("/subscribe") || path=="/rpc/pages/followCollections"}
+priv fn streaming_key(key:str)->bool {key.ends_with("/live") || key.ends_with("/notices") || (key.contains("/page-list:") && key.ends_with(":watch"))}
 
 priv fn prepare(r: Request, move png:Vec<u8>, base: str, token: str, cfg: http.ClientReactorConfig) -> http.PreparedOpen fails { http.InvalidHeader, http.ClientError } {
     let req = if !r.point.is_empty() {
@@ -20,7 +23,7 @@ priv fn prepare(r: Request, move png:Vec<u8>, base: str, token: str, cfg: http.C
     if r.path=="/api/auth/sign-up/email" {req=req.with_header("x-rakazo-signup-surface","desktop")?}
     if !token.is_empty() { req = req.with_bearer(token)? }
     if !r.space.is_empty() { req = req.with_header("x-rakazo-space-id", r.space)? }
-    if r.path.ends_with("/subscribe") { req = req.with_header("Accept", "text/event-stream")?.with_timeout(http.ClientTimeout.streaming()) }
+    if streaming_path(r.path) { req = req.with_header("Accept", "text/event-stream")?.with_timeout(http.ClientTimeout.streaming()) }
     cfg.prepare_request(move req, .None, ["127.0.0.1"])?
 }
 
@@ -32,7 +35,7 @@ priv fn locate(active: Vec<Flight>, slot: u32, gen: u32) -> Option<u64> {
 }
 
 priv fn receive(mut f: Flight, chunk: http.ClientBodyChunk, mut inbox: Vec<Event>) -> bool {
-    if f.status == 200 && (f.key.ends_with("/live") || f.key.ends_with("/notices")) {
+    if f.status == 200 && streaming_key(f.key) {
         // Even if the parser rejects the final bytes, the subscription has ended.
         if chunk.done { f.status = 0 }
         let at: u64 = 0
@@ -48,6 +51,8 @@ priv fn receive(mut f: Flight, chunk: http.ClientBodyChunk, mut inbox: Vec<Event
 }
 
 priv fn response_value(f:Flight)->str {
+    // A server error could echo the submitted value. Only expose the status.
+    if f.key.contains("/protected-saved:") {return ""}
     if f.key.contains("/speak:") && f.key.ends_with(":audio") && f.status==200 {return std.enc.base64_str(f.bytes.view_of(),.Standard)}
     std.text.from_utf8(f.bytes) ?? ""
 }
@@ -69,7 +74,7 @@ priv fn read_next(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, mo
 // Active-flight cancellation cannot see two requests queued during the same frame.
 priv fn take_batch(mut s: State) -> Vec<Request> {
     let batch = std.mem.take(mut s.out)
-    batch.retain {r => (!r.key.contains("/speak:") && !r.key.contains("/region:")) || !stale_request(s,r.key)}
+    batch.retain {r => (!r.key.contains("/speak:") && !r.key.contains("/region:") && !r.key.contains("/page-list:")) || !stale_request(s,r.key)}
     if batch.len() > 1 {
         let seen: Set<str> = Set.new()
         batch.retain { r =>
@@ -83,6 +88,7 @@ priv fn take_batch(mut s: State) -> Vec<Request> {
 
 // Account requests survive chat switches, but never cross a sign-out.
 priv fn stale_request(s: State, key: str) -> bool {
+    if key.contains("/page-list:") {return !page_lists_active(s) || !key.starts_with("${s.generation}/page-list:${s.inspector.detail.review.preview.session}:")}
     if key.contains("/region:") {return !region_current(s) || key!="${s.generation}/${s.point.pending}"}
     if key.contains("/speak:") {return s.reading.id.is_empty() || key!=s.reading.request}
     if account_action(key) {return !s.signed || !key.starts_with("${s.account}/")}

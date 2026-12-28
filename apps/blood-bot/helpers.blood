@@ -1,0 +1,87 @@
+namespace bloodbot
+
+priv struct Helpers { expanded:str="", pending:Set<str>=Set.new() }
+
+priv fn helper_status(labels:std.json.Value,block:std.json.Value)->str {
+    match field(block,"status") {
+        "running"=>"running"
+        "failed"=>if field(block,"result")==field(labels,"marker") {"stopped"} else {"failed"}
+        _=>"done"
+    }
+}
+
+priv fn can_stop_helper(s:State,row:std.json.Value,block:std.json.Value)->bool {
+    let id=field(row,"id")
+    let bot=field(row,"botId")
+    if s.previewing || id.is_empty() || id.starts_with(field(s.helper_labels,"prefix")) || s.helpers.pending.contains(id) {return false}
+    if field(row,"role")!="bot" || field(block,"kind")!="subagent" || field(block,"status")!="running" || bot.is_empty() {return false}
+    if s.members.len()==0 {return bot==s.bot}
+    for i in 0..s.members.len() {
+        if field(s.members.at(i) ?? .Null,"botId")==bot {return true}
+    }
+    false
+}
+
+priv fn helper_action(mut s:State,key:str,status:u64,data:std.json.Value)->bool {
+    if key.starts_with("helper-stopped:") {
+        let id=std.text.strip_prefix(key,"helper-stopped:") ?? {return false}
+        if !s.helpers.pending.contains(id) {return false}
+        let _=s.helpers.pending.remove(id)
+        if status<200 || status>=300 || !(get(data,"ok").as_bool() ?? false) {s.error="Couldn’t stop this helper."}
+        refresh(mut s)
+        return true
+    }
+    if key.starts_with("helper-toggle:") {
+        let agent=std.text.strip_prefix(key,"helper-toggle:") ?? {return false}
+        s.helpers.expanded=if agent==s.helpers.expanded {""} else {agent.clone()}
+        return true
+    }
+    let id=std.text.strip_prefix(key,"helper-stop:") ?? {return false}
+    for row in s.rows {
+        if field(row,"id")!=id {continue}
+        let blocks=get(row,"blocks")
+        for i in 0..blocks.len() {
+            if !can_stop_helper(s,row,blocks.at(i) ?? .Null) {continue}
+            s.helpers.pending.insert(id.clone())
+            s.error=""
+            rpc(mut s,"helper-stopped:$id","threads/stopHelper","${thread_target(s)},\"messageId\":${quote(id)}")
+            return true
+        }
+    }
+    false
+}
+
+priv fn helper_card(mut v:ui.View<Msg>,s:State,t:Theme,row:std.json.Value,block:std.json.Value,max:f32) {
+    let id=field(row,"id")
+    let agent=field(block,"agentId")
+    let open=s.helpers.expanded==agent
+    let state=helper_status(s.helper_labels,block)
+    let width=std.num.min(430.0,max)
+    let card=v.open_col("helper",ui.Box {w:.Fixed(width),gap:10.0,pad:ui.Insets.xy(16.0,12.0),style:fill(mut v,t.raised,16.0)})
+    let line=v.open_row("summary",ui.Box {align:.Center,gap:6.0})
+    let head=v.open_row("toggle",ui.Box {w:.Fill,align:.Center,gap:8.0})
+    v.on_click(click("helper-toggle:$agent",if open {"Hide helper details"} else {"Show helper details"}))
+    v.system_symbol("caret",if open {"chevron.down"} else {"chevron.right"},13.0,11.0,1,.Color {color:t.muted})
+    text(mut v,"name",elide(mut v,field(block,"name"),width-188.0,14.0),14.0,1,t.ink)
+    v.space()
+    text(mut v,"status",field(s.helper_labels,state),13.0,0,t.muted)
+    v.end(move head)
+    if can_stop_helper(s,row,block) {icon(mut v,t,"helper-stop:$id","Stop helper","stop.fill",false)}
+    v.end(move line)
+    if open {
+        card_text(mut v,"task",field(block,"task"),t.muted,false)
+        let steps=get(block,"activity")
+        if s.settings.activity {
+            for i in 0..steps.len() {
+                let step=steps.at(i) ?? .Null
+                let count=get(step,"count").as_u64() ?? 1
+                let suffix=if count>1 {" ×$count"} else {""}
+                card_text(mut v,"step:$i","${field(step,"label")}$suffix",t.muted,false)
+            }
+        }
+        let body=field(block,"result")
+        if body.is_empty() {body=field(block,"progress")}
+        if state!="stopped" && !body.is_empty() {formatted(mut v,t,body,width-32.0)}
+    }
+    v.end(move card)
+}

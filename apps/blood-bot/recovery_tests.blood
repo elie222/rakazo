@@ -1,0 +1,35 @@
+namespace bloodbot
+
+test "email links use the selected origin and never forward callbacks or a second token" {
+    let host="https://auth.example.test"
+    assert recovery_token(host,"$host/api/auth/reset-password/a_B-9?callbackURL=https%3A%2F%2Fsite.test",false)=="a_B-9"
+    assert recovery_token(host,"$host/reset-password?token=abc",false)=="abc"
+    for bad in ["$host.evil.test","$host@evil.test","http://auth.example.test","$host:8000"] {
+        assert recovery_token(host,"$bad/api/auth/verify-email?token=a.b.c",true).is_empty()
+    }
+    for bad in ["abc&token=def","abc#xyz","a%0ab","a\nb","abc/def"] {
+        assert recovery_token(host,"$host/api/auth/verify-email?token=$bad",true).is_empty()
+    }
+    let s=State {cloud:true,origin:host.clone(),access:Access {password:true,otp:true}}
+    assert update(mut s,Event {action:"0/session",status:403,value:r#"{"code":"EMAIL_NOT_VERIFIED"}"#})
+    s.recovery.link="$host/api/auth/verify-email?token=a.b.c&callbackURL=https%3A%2F%2Fsite.test"
+    assert update(mut s,Event {action:"use-link",status:0,value:""})
+    assert s.out.len()==1 && s.out[0].path=="/api/auth/verify-email?token=a.b.c" && auth_get(s.out[0].path)
+    assert update(mut s,Event {action:"0/verified",status:200,value:r#"{"status":true}"#})
+    assert s.recovery.step=="verified" && !s.signed && s.recovery.link.is_empty()
+}
+
+test "cancelling recovery discards both passwords and the link and never authenticates" {
+    let s=State {cloud:true,origin:"https://auth.example.test",access:Access {password:true,reset:"https://auth.example.test/reset-password"}}
+    for key in ["forgot-form","reset-link"] {assert update(mut s,Event {action:key.clone(),status:0,value:""})}
+    s.recovery.link="https://auth.example.test/reset-password?token=abc"
+    assert update(mut s,Event {action:"use-link",status:0,value:""})
+    s.password="fixture"
+    s.recovery.confirm="other"
+    assert update(mut s,Event {action:"set-password",status:0,value:""})
+    assert s.out.is_empty() && s.recovery.step=="password"
+    assert update(mut s,Event {action:"change-server",status:0,value:""})
+    assert s.recovery.step.is_empty() && s.recovery.link.is_empty() && s.password.is_empty() && s.recovery.confirm.is_empty()
+    assert !update(mut s,Event {action:"0/updated",status:200,value:r#"{"status":true}"#})
+    assert !s.signed && s.out.is_empty()
+}

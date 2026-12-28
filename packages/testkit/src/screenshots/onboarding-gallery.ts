@@ -330,7 +330,9 @@ async function captureWebWalkthroughVariant(input: {
         await snap(page, "07-survey-team-size");
         await page.getByRole("button", { name: "2–10", exact: true }).click();
 
-        await page.getByLabel("How did you hear about us?").waitFor({ timeout: 10_000 });
+        await page
+          .getByRole("heading", { name: "How did you hear about us?" })
+          .waitFor({ timeout: 10_000 });
         await snap(page, "08-survey-source");
         await page.getByRole("button", { name: "Continue", exact: true }).click();
 

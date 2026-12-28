@@ -1,0 +1,75 @@
+namespace bloodbot
+
+// Alternating inclusive starts and exclusive ends of letter/number ranges.
+priv fn receipt_word(edges:std.json.Value,code:u64)->bool {
+    let lo=0u64
+    let hi=edges.len()
+    while lo<hi {
+        let mid=lo+(hi-lo)/2
+        let edge=(edges.at(mid) ?? .Null).as_u64() ?? {return false}
+        if edge<=code {lo=mid+1} else {hi=mid}
+    }
+    lo%2==1
+}
+
+// A merchant line must not look like a total supplied by the card.
+priv fn receipt_item(name:str,labels:std.json.Value)->bool {
+    let start=0u64
+    while start<name.len() {
+        let ch=std.text.decode_char(name,start)
+        // Match JavaScript trimStart, including BOM but excluding NEXT LINE.
+        if ch.c!=65279 && (!std.text.is_whitespace(ch.c) || ch.c==133) {break}
+        start+=ch.len
+    }
+    let value=name[start..name.len()].lower()
+    if value.is_empty() {return false}
+    for label in [field(labels,"total"),field(labels,"buttonAmount")] {
+        let prefix=label.lower()
+        if prefix.is_empty() || !value.starts_with(prefix) {continue}
+        if value.len()==prefix.len() {return false}
+        let next=std.text.decode_char(value,prefix.len()).c
+        if !receipt_word(get(labels,"wordEdges"),next.to_u64()) {return false}
+    }
+    true
+}
+
+priv fn receipt_line(mut v:ui.View<Msg>,t:Theme,key:str,name:str,amount:str,width:f32,strong:bool) {
+    let row=v.open_row(key,ui.Box {gap:10.0,align:.Center})
+    card_text(mut v,"name",name,t.ink,strong)
+    let size=std.num.min(width*0.45,4.0+v.measure_text(amount,ui.Font.sized(15.0,1)))
+    let value=v.open_col("value",ui.Box {w:.Fixed(size)})
+    card_text(mut v,"amount",amount,t.ink,strong)
+    v.end(move value)
+    v.end(move row)
+}
+
+priv fn payment_receipt(mut v:ui.View<Msg>,t:Theme,labels:std.json.Value,receipt:std.json.Value,width:f32) {
+    let items=get(receipt,"items")
+    for i in 0..items.len() {
+        let item=items.at(i) ?? .Null
+        let name=field(item,"name")
+        if receipt_item(name,labels) {receipt_line(mut v,t,"item:$i",name,field(item,"amount"),width,false)}
+    }
+    let more=get(receipt,"more")
+    if get(more,"count").as_u64() is .Some(count) {
+        let suffix=if get(more,"atLeast").as_bool() ?? false {"+"} else {""}
+        card_text(mut v,"more","$count$suffix more",t.muted,false)
+    }
+    let total=field(receipt,"total")
+    if !total.is_empty() {receipt_line(mut v,t,"total",field(labels,"total"),total,width,false)}
+    let amount=field(receipt,"amount")
+    if !amount.is_empty() {
+        v.rect("rule",ui.Box {w:.Fill,h:.Fixed(1.0),style:fill(mut v,t.line,0.0)})
+        let label=field(labels,if field(receipt,"amountSource")=="button" {"buttonAmount"} else {"total"})
+        receipt_line(mut v,t,"amount",label,amount,width,true)
+    }
+    let button=field(receipt,"button")
+    let source=field(labels,"source")
+    card_text(mut v,"source",if button.is_empty() {source} else {"Button “$button” · $source"},t.muted,false)
+}
+
+test "merchant items cannot stand in for generated receipt labels" {
+    let labels=std.json.Value.parse(r#"{"total":"Total","buttonAmount":"On the button","wordEdges":[48,58,97,123,233,234,19968,40960]}"#)?
+    for name in ["TOTAL"," total due","On the button: pay","Total—order","　Total due","Totalः"] {assert !receipt_item(name,labels)}
+    for name in ["Totally Oats","Total2","Totalé","Total茶","Gift"] {assert receipt_item(name,labels)}
+}

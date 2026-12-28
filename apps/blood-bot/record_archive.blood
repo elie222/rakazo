@@ -1,0 +1,91 @@
+namespace bloodbot
+
+priv fn filter_records(mut s:State,query:str,deleted:bool)->bool {
+    let b=s.browser
+    if field(b.app,"id")!="collections" || b.selected.is_null() || b.form.active || b.detail.serial!=0 || !b.editor.page.is_empty() {return false}
+    if s.space.is_empty() || field(b.selected,"spaceId")!=s.space {return false}
+    let changed=query.trim()!=b.record_query.trim() || deleted!=b.include_deleted
+    s.browser.record_query=query.clone()
+    s.browser.include_deleted=deleted
+    if changed {
+        s.error=""
+        s.browser.rows=.Null
+        read_workspace(mut s)
+    }
+    true
+}
+
+priv fn record_filters(mut v:ui.View<Msg>,b:AppBrowser,t:Theme) {
+    let bar=v.open_row("filters",ui.Box {align:.Center,gap:8.0})
+    v.field("query","Search records",b.record_query,spec(mut v,t),|move x:str| {Msg {key:"record-query",label:move x}})
+    if !b.record_query.is_empty() {icon(mut v,t,"record-clear","Clear search","xmark.circle.fill",false)}
+    if board_field(b.selected) is .Some(_) {dialog_button(mut v,t,"record-board",if b.board {"List"} else {"Board"},true)}
+    dialog_button(mut v,t,"record-deleted",if b.include_deleted {"Hide deleted"} else {"Show deleted"},true)
+    v.end(move bar)
+}
+
+priv fn record_archive_action(mut s:State,key:str)->bool {
+    let d=s.browser.detail
+    if !detail_ready(d) || !list_writable(d.schema) || !d.saving.is_empty() {return false}
+    if key=="record-keep" || key=="workspace-back" || key=="dismiss" {
+        if !d.confirming {return false}
+        s.browser.detail.confirming=false
+        s.browser.detail.error=""
+        return true
+    }
+    if key=="record-delete:${d.serial}" && !d.target.deleted && !d.confirming {
+        s.browser.detail.confirming=true
+        s.browser.detail.error=""
+        return true
+    }
+    let archive= !d.target.deleted
+    if archive {
+        if !d.confirming || key!="record-confirm:${d.serial}" {return false}
+    } else if key!="record-restore:${d.serial}" {return false}
+    let args="\"collectionId\":${quote(d.target.list)},\"recordId\":${quote(d.target.id)},\"archived\":$archive"
+    s.serial+=1
+    s.browser.detail.saving="record-archived:${s.serial}"
+    s.browser.detail.error=""
+    rpc(mut s,s.browser.detail.saving,"collections/records/archive",args)
+    true
+}
+
+priv fn record_archive_result(mut s:State,key:str,data:std.json.Value,status:u64)->bool {
+    let d=s.browser.detail
+    if key.is_empty() || key!=d.saving || d.space!=s.space || field(s.browser.app,"id")!="collections" {return false}
+    if status==403 || status==404 {
+        s.browser.detail=RecordDetail {target:d.target.clone(),space:d.space.clone(),serial:d.serial,failed:true}
+        return true
+    }
+    let archive= !d.target.deleted
+    let matches=field(data,"id")==d.target.id && field(data,"collectionId")==d.target.list && field(data,"spaceId")==s.space
+    let changed=if (try data.get("archivedAt")) is .Ok(stamp) {if archive {stamp.is_str()} else {stamp.is_null()}} else {false}
+    s.browser.detail.saving=""
+    s.browser.detail.confirming=false
+    if status<200 || status>=300 || !matches || !changed {
+        s.browser.detail.error=if archive {"Couldn’t delete the record."} else {"Couldn’t restore the record."}
+        return true
+    }
+    s.browser.detail.target.deleted=archive
+    read_workspace(mut s)
+    true
+}
+
+priv fn record_archive_controls(mut v:ui.View<Msg>,d:RecordDetail,t:Theme) {
+    if !d.saving.is_empty() {text(mut v,"saving",if d.target.deleted {"Restoring…"} else {"Deleting…"},14.0,0,t.muted);return}
+    if d.confirming {return}
+    if d.target.deleted {dialog_button(mut v,t,"record-restore:${d.serial}","Restore record",true)}
+    else {icon(mut v,t,"record-delete:${d.serial}","Delete record","trash",false)}
+}
+
+priv fn record_confirmation(mut v:ui.View<Msg>,d:RecordDetail,t:Theme) {
+    if !d.saving.is_empty() {return}
+    let panel=v.open_col("confirmation",ui.Box {pad:ui.Insets.all(14.0),gap:10.0,style:fill(mut v,t.raised,12.0)})
+    let title=elide(mut v,record_summary(d.schema,d.row).title,350.0,15.0)
+    text(mut v,"question","Delete “$title” from this list?",15.0,1,t.ink)
+    let actions=v.open_row("actions",ui.Box {gap:8.0})
+    dialog_button(mut v,t,"record-keep","Keep record",true)
+    dialog_button(mut v,t,"record-confirm:${d.serial}","Confirm deletion",true)
+    v.end(move actions)
+    v.end(move panel)
+}

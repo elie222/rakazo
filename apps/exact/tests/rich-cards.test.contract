@@ -50,6 +50,28 @@ test "a payment approval shows the page total and the amount on the button separ
   expect text "payment-receipt-source-m2#0" == "Button “Place order” · Unverified page text"
   expect text "option-m2#0-deny" == "Deny"
 
+test "copy recipients count toward the sender limit and recurring permission is explicit"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Send this email?", "detail": "Sam asked yesterday.", "status": "pending", "actions": [{"id": "allow", "label": "Send"}, {"id": "always", "label": "Allow recipients for this bot"}, {"id": "deny", "label": "Discard"}], "outgoingDraft": {"source": "Mail", "values": {"kind": "email", "to": "sam@example.com", "subject": "Lunch", "body": "Noon at the usual place?", "cc": "team@example.test"}, "keys": {"to": "to", "subject": "subject", "body": "body", "cc": "cc", "bcc": "bcc"}, "limits": {"maxRecipients": 2}}, "approvalEffectId": "review"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "draft-title-m2#0" == "Mail draft"
+  expect text "draft-detail-m2#0" == "Sam asked yesterday."
+  type "draft-bcc-m2#0" "archive@example.test"
+  tap "draft-send-m2#0"
+  clock data
+  expect text "answer-error" == "Check the sender’s recipient and message limits."
+  type "draft-cc-m2#0" ""
+  answer fetch "https://rakazo.test/rpc/threads/answer" with 200 {"json": {"ok": true}}
+  tap "draft-always-m2#0"
+  clock data
+  expect fetch "https://rakazo.test/rpc/threads/answer" body.json.approvalEffectId == "review"
+  expect fetch "https://rakazo.test/rpc/threads/answer" body.json.answer == "{\"outgoingDraft\":{\"kind\":\"email\",\"to\":\"sam@example.com\",\"cc\":\"\",\"bcc\":\"archive@example.test\",\"subject\":\"Lunch\",\"body\":\"Noon at the usual place?\"},\"always\":true}"
+
 test "a draft is edited and sent, then shows what went out"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Send this email?", "detail": "Sam asked yesterday.", "status": "pending", "actions": [{"id": "allow", "label": "Send"}, {"id": "deny", "label": "Discard"}], "outgoingDraft": {"source": "Mail", "values": {"kind": "email", "to": "sam@example.com", "subject": "Lunch", "body": "Noon at the usual place?"}, "keys": {"to": "to", "subject": "subject", "body": "body"}}}]}]}}
   type "server" "rakazo.test"
@@ -61,6 +83,8 @@ test "a draft is edited and sent, then shows what went out"
   clock data
   expect text "draft-title-m2#0" == "Mail draft"
   expect text "draft-detail-m2#0" == "Sam asked yesterday."
+  expect tree missing "draft-always-m2#0"
+  expect tree missing "draft-cc-m2#0"
   type "draft-to-m2#0" "not an address"
   tap "draft-send-m2#0"
   clock data
@@ -93,6 +117,7 @@ test "a public reply shows what it answers and posts without a recipient"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Post this reply?", "status": "answered", "answer": "{\"outgoingDraft\": {\"kind\": \"post\", \"body\": \"Thanks for trying the beta — updated.\"}}", "actions": [{"id": "allow", "label": "Post"}, {"id": "deny", "label": "Discard"}], "outgoingDraft": {"source": "X", "values": {"kind": "post", "replyTo": "1900000000000000000", "body": "Thanks for trying the beta — updated."}, "keys": {"body": "text", "replyTo": "reply_in_reply_to_tweet_id"}, "replyLink": "https://x.com/i/web/status/1900000000000000000"}}]}]}}
   tap "draft-send-m2#0"
   clock data
+  expect fetch "https://rakazo.test/rpc/threads/answer" body.json.answer == "{\"outgoingDraft\":{\"kind\":\"post\",\"replyTo\":\"1900000000000000000\",\"body\":\"Thanks for trying the beta — updated.\"}}"
   expect text "draft-note-m2#0" == "Approved"
   expect tree missing "draft-send-m2#0"
   expect tree missing "answer-error"
@@ -141,6 +166,26 @@ test "a running helper stops from its card"
   tap "helper-stop-m2#0"
   clock data
   expect text "helper-status-m2#0" == "Stopped"
+  expect tree missing "helper-stop-m2#0"
+
+test "a group helper stops in its own conversation"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "members": [{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"}], "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t9", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "subagent", "agentId": "a1", "name": "Researcher", "task": "Find three flights to Seoul", "status": "running", "progress": "Looking"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/chat/group/g1"
+  clock data
+  expect text "helper-status-m2#0" == "Running"
+  expect text "helper-task-m2#0" == "Find three flights to Seoul"
+  answer fetch "https://rakazo.test/rpc/threads/stopHelper" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "members": [{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"}], "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t9", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "subagent", "agentId": "a1", "name": "Researcher", "task": "Find three flights to Seoul", "status": "failed", "result": "stopped"}]}]}}
+  tap "helper-stop-m2#0"
+  clock data
+  expect text "helper-status-m2#0" == "Stopped"
+  expect fetch "https://rakazo.test/rpc/threads/stopHelper" body.json.groupId == "g1"
+  expect fetch "https://rakazo.test/rpc/threads/stopHelper" body.json.messageId == "m2"
   expect tree missing "helper-stop-m2#0"
 
 test "a finished helper opens to its report"

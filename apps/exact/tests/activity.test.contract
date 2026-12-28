@@ -588,6 +588,7 @@ test "Record details follow links in the current Space and return to the origina
   tap "record-link-outgoing:owner:alex"
   clock data
   expect fetch "https://rakazo.test/rpc/collections/records/relations" body.json.collectionId == "people"
+  expect fetch "https://rakazo.test/rpc/collections/records/list" body.json.recordId == "alex"
   expect tree has "record-edit-alex"
   expect tree missing "record-activity-review"
   answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"name":"Projects","fields":[{"id":"title","name":"Project","type":"text"},{"id":"status","name":"Stage","type":"select","options":[{"id":"active","label":"In progress"}]}]}}
@@ -595,3 +596,64 @@ test "Record details follow links in the current Space and return to the origina
   tap "record-back"
   clock data
   expect tree has "record-details-launch"
+
+test "Board groups by the saved field, moves only that value and keeps search scoped to the list"
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true}]},{"id":"people","name":"People","fields":[{"id":"title","name":"Title","type":"text","primary":true}]}]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true},{"id":"team","name":"Team","type":"select","options":[{"id":"design","label":"Design"},{"id":"eng","label":"Engineering"}]},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress"},{"id":"done","label":"Complete"}]}],"views":[{"type":"board","groupByFieldId":"stage"}]}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","stage":"active","team":"design"}},{"id":"mobile","values":{"title":"Mobile review","stage":"retired","team":"eng"}},{"id":"logo","values":{"title":"App icon","stage":"done","team":"design"}}]}
+  answer fetch "https://rakazo.test/rpc/collections/records/save" with 200 {"json":{"id":"launch","values":{"title":"Spring launch","stage":"done","team":"design"}}}
+  answer fetch "https://rakazo.test/rpc/collections/records/relations" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/collections/records/activities" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "workspace-row-projects"
+  clock data
+  tap "record-view"
+  clock settle
+  expect text "board-count-active" == "1"
+  expect text "board-count-done" == "1"
+  expect text "board-label-" == "Unassigned"
+  expect tree has "board-card-mobile"
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","stage":"done","team":"design"}},{"id":"mobile","values":{"title":"Mobile review","stage":"retired","team":"eng"}},{"id":"logo","values":{"title":"App icon","stage":"done","team":"design"}}]}
+  type "board-move-launch" "done"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/records/save" body.json == {"collectionId":"projects","recordId":"launch","values":{"stage":"done"}}
+  expect text "board-count-done" == "2"
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","stage":"done","team":"design"}}]}
+  type "record-search" "  launch  "
+  tap "record-find"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/records/list" body.json == {"collectionId":"projects","query":"launch"}
+  expect tree missing "board-card-logo"
+  expect tree missing "board-count-active"
+  tap "board-card-launch"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/records/list" body.json == {"collectionId":"projects","recordId":"launch","limit":500}
+  tap "record-edit-launch"
+  expect text "field-title" == "Spring launch"
+  tap "record-cancel"
+  tap "record-back"
+  clock data
+  expect tree has "board-card-launch"
+  expect text "record-search" == "  launch  "
+  expect fetch "https://rakazo.test/rpc/collections/records/list" body.json == {"collectionId":"projects","query":"launch"}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[]}
+  type "record-search" "unknown"
+  tap "record-find"
+  clock data
+  expect text "record-empty" == "No matching records."
+  tap "workspace-close"
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"people","name":"People","fields":[{"id":"title","name":"Title","type":"text","primary":true}]}}
+  tap "workspace-row-people"
+  clock data
+  expect tree missing "record-view"
+  expect text "record-search" == ""
+  expect fetch "https://rakazo.test/rpc/collections/records/list" body.json == {"collectionId":"people"}

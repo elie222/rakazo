@@ -1,0 +1,98 @@
+namespace bloodbot
+
+// Only the current published page may use the two list calls. Neither the page ID
+// nor the transport path comes from the reader process.
+priv fn page_lists_active(s:State)->bool {
+    let p=s.inspector.detail.review.preview
+    s.signed && s.inspector.open && p.lists && p.session!=0 && p.request.is_empty() &&
+        p.generation==s.generation && p.space==s.space && !p.page_id.is_empty() && p.page_id==field(s.inspector.detail.item,"id")
+}
+
+priv fn page_follow(mut s:State) {
+    let page=quote(s.inspector.detail.review.preview.page_id)
+    let session=s.inspector.detail.review.preview.session
+    s.inspector.detail.review.preview.following=true
+    rpc(mut s,"page-list:$session:watch","pages/followCollections","\"pageId\":$page")
+}
+
+priv fn page_list_call(mut s:State,message:std.json.Value)->bool {
+    if !page_lists_active(s) {return false}
+    let id=get(message,"id").as_u64() ?? {return false}
+    if id<=s.inspector.detail.review.preview.sequence {return false}
+    let input=get(message,"input")
+    let source=field(input,"sourceId")
+    if source.is_empty() || !get(input,"pageId").is_null() {return false}
+    let session=s.inspector.detail.review.preview.session
+    let args="\"pageId\":${quote(s.inspector.detail.review.preview.page_id)},\"sourceId\":${quote(source)}"
+    let change=get(input,"change")
+    let key="page-list:$session:$id"
+    if !change.is_null() {
+        // The signed adapter checks a successful read before requesting native confirmation.
+        let kind=field(change,"kind")
+        if kind!="create" && kind!="update" && kind!="delete" && kind!="restore" {return false}
+        rpc(mut s,key,"pages/writeCollection","$args,\"change\":${change.encode()}")
+    } else {
+        if !get(input,"cursor").is_null() {args.push(",\"cursor\":${quote(field(input,"cursor"))}")}
+        rpc(mut s,key,"pages/readCollection",args)
+        if !s.inspector.detail.review.preview.following {page_follow(mut s)}
+    }
+    s.inspector.detail.review.preview.sequence=id
+    true
+}
+
+priv fn page_list_result(mut s:State,key:str,status:u64,data:std.json.Value)->bool {
+    let session=s.inspector.detail.review.preview.session
+    if !page_lists_active(s) || !key.starts_with("page-list:$session:") {return false}
+    if key.ends_with(":resume") {page_follow(mut s);return false}
+    if key.ends_with(":watch") {
+        if status==200 {
+            if field(data,"type")=="tick" {s.inspector.detail.review.preview.changed=true}
+        } else if status==0 || status>=500 {
+            s.timers.push(Timer {key:"page-list:$session:resume",at:s.now+2000000000})
+        } else {return page_closed(mut s,session,false)}
+        return false
+    }
+    let id=std.num.parse_u64(std.text.strip_prefix(key,"page-list:$session:") ?? "") ?? {return false}
+    let result=if status==200 {data.encode()} else {"null"}
+    s.inspector.detail.review.preview.answers.push("{\"id\":$id,\"result\":$result}\n")
+    false
+}
+
+priv fn page_feed(mut s:State,mut line:Vec<u8>,bytes:[u8])->bool {
+    for byte in bytes {
+        if byte!=10 {
+            if line.len()>=131072 {return false}
+            line.push(byte)
+            continue
+        }
+        let text=std.text.from_utf8(line) ?? {return false}
+        line.clear()
+        let message=std.json.Value.parse(text) ?? {return false}
+        if get(message,"closed").as_bool() ?? false {
+            let _=page_closed(mut s,s.inspector.detail.review.preview.session,true)
+            return false
+        }
+        if !page_list_call(mut s,message) {return false}
+    }
+    true
+}
+
+priv fn page_exchange(mut s:State,mut c:PageWindow)->bool {
+    let outgoing=std.mem.take(mut s.inspector.detail.review.preview.answers)
+    if s.inspector.detail.review.preview.changed {
+        s.inspector.detail.review.preview.changed=false
+        outgoing.push("{\"changed\":true}\n")
+    }
+    for line in outgoing {
+        let bytes=std.bytes.of_str(line)
+        if (try c.child.write_all(bytes.view_of())) is .Err(_) {return false}
+    }
+    let buf=std.bytes.Bytes.with_capacity(8192)
+    for i in 0..16u64 {
+        buf.clear()
+        let n=try c.child.read_stdout_within(mut buf,0)
+        if n is .Err(e) {return e.kind is .TimedOut}
+        if buf.len()==0 || !page_feed(mut s,mut c.line,buf.view_of()) {return false}
+    }
+    true
+}

@@ -27,7 +27,11 @@ chat. A link under the original message reopens the conversation, including an u
 
 In **Lists**, choose **New list** to start with a title and notes or include a status field.
 Use **Fields** to add a field, rename a choice or require a value. Existing field types stay fixed
-so saved records keep their values. Choose **Details** to see the ten most recent activities, follow linked records across lists and return to the original list.
+so saved records keep their values. Search records by pressing Return or choosing **Search**.
+When a list has a single-choice field, choose **Board** to group records by the saved board field
+or the first single-choice field. Use a card’s picker to move it, or open the card to edit details.
+Choose **Details** in list view to see the ten most recent activities, follow linked records across
+lists and return to the original search.
 
 <img src="../../docs/screenshots/native/exact-fields.png" alt="Editing a choice field in Exact for Mac" width="360">
 
@@ -257,6 +261,10 @@ Choose **Host on this Mac** on the sign-in screen and confirm **Start server**.
 Sign out and choose **Stop server**, or quit Exact. An ordinary build without the companion
 still connects to existing servers. For a fixture-only check, run
 `bash tools/test-local-host.sh` and `bun exact.mjs test macos tests/local-host.test.contract`.
+
+The same bundle includes desktop menu bar chat for the active Space. In **Settings
+→ General → Menu bar chat**, hide the button or enable message previews. Previews
+start off. Switching accounts or Spaces closes the previous panel and its connection.
 
 ### Point and Ask on Mac
 

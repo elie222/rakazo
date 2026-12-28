@@ -1,25 +1,28 @@
 import AppKit
 import WebKit
 
-// The child receives only the displayed version, never credentials or a server URL.
+// The child receives page content and scoped list results, never credentials or a server URL.
 private struct Page: Decodable {
     let title: String
     let code: String
     let images: [String: String]
     let dark: Bool
     let draft: Bool
+    let lists: Bool
 }
 
 private struct Template: Decodable {
     let prefix: String
     let suffix: String
     let boot: [String: String]
+    let lists: String
 }
 
 private final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 720),
                           styleMask: [.titled, .closable, .resizable, .miniaturizable],
                           backing: .buffered, defer: false)
+    private let lists = PageLists()
     private var loaded = false
 
     func open() throws {
@@ -38,13 +41,16 @@ private final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate, NSWind
         }
         let argument = String(decoding: try JSONSerialization.data(withJSONObject: boot), as: UTF8.self)
             .replacingOccurrences(of: "<", with: "\\u003c")
-        let document = (template.prefix + argument + template.suffix)
+        let live = page.lists && !page.draft
+        let prefix = live ? template.prefix : template.prefix.replacingOccurrences(of: "<html data-lists>", with: "<html>")
+        let document = (prefix + argument + template.suffix)
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "<", with: "&lt;")
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        if live { lists.install(template.lists, in: config) }
         let view = WKWebView(frame: window.contentView!.bounds, configuration: config)
         view.unregisterDraggedTypes()
         view.navigationDelegate = self
@@ -53,7 +59,8 @@ private final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate, NSWind
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.title = (page.draft ? "Draft — " : "") + page.title
-        window.subtitle = "Preview · Changes in this window aren’t saved"
+        if live { lists.listen(view) }
+        window.subtitle = live ? "Only confirmed list changes are saved" : "Preview · Changes in this window aren’t saved"
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -84,13 +91,18 @@ private final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate, NSWind
                  withError error: Error) { exit(1) }
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) { exit(1) }
     func windowWillClose(_ notification: Notification) {
-        if loaded { FileHandle.standardOutput.write(Data([1])) }
+        if loaded { FileHandle.standardOutput.write(Data("{\"closed\":true}\n".utf8)) }
         exit(0)
     }
 }
 
-let app = NSApplication.shared
-app.setActivationPolicy(.regular)
-private let reader = Reader()
-do { try reader.open() } catch { exit(1) }
-app.run()
+@main
+private struct PageReaderApp {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let reader = Reader()
+        do { try reader.open() } catch { exit(1) }
+        withExtendedLifetime(reader) { app.run() }
+    }
+}

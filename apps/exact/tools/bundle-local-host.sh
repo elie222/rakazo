@@ -17,6 +17,8 @@ contents="$app/Contents"
 host="$contents/Resources/native-host"
 [[ ! -e "$host" && ! -L "$host" && ! -e "$contents/MacOS/rakazo-node" && ! -L "$contents/MacOS/rakazo-node" ]]
 bash apps/blood-bot/bundle-node.sh "$contents"
+bash apps/desktop/scripts/bundle-menu-chat.sh "$contents"
+codesign --force --sign "$identity" --options runtime "$contents/MacOS/rakazo-menu-chat"
 mkdir -p "$host/stack"
 cp apps/desktop/build/native-host/{host.cjs,server-bundle.json} "$host/"
 cp apps/desktop/build/native-host/stack/.env.images.example "$host/stack/"

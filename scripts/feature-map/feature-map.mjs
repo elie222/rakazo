@@ -570,7 +570,7 @@ export const areas = [
           "src/inbox/list-fields.contract",
         ],
         status: "partial",
-        gap: "Workspace supports list fields, records, linked records and recent activity. Board view and record search still require the web app.",
+        gap: "Lists support search and board columns. Calendar view and editing links between records still require the web app.",
       },
       {
         id: "dashboard",

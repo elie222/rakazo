@@ -7,6 +7,7 @@ use SettingsPage, SettingsSection, SettingsRow, SettingsError, SwitchRow, Action
 use Switch from "../ui/switch.contract"
 use Segments from "../ui/segments.contract"
 use AvatarPackPicker from "../ui/avatar.contract"
+use MenuChatSettings from "./menu-chat.contract"
 use AppIconLink from "./app-icon.contract"
 
 fn schemes(): LabeledChoice[] = [LabeledChoice(key="system", label="System"), LabeledChoice(key="light", label="Light"), LabeledChoice(key="dark", label="Dark")]
@@ -134,6 +135,8 @@ component GeneralPane
             native=(page.platform == "ios"), toggle=flip("streamReplies"), testId="chat-stream-replies")
         SwitchRow(label="Show tool activity", first=false, checked=showToolActivity, enabled=true,
           native=(page.platform == "ios"), toggle=setShowToolActivity, testId="show-tool-activity")
+      if page.platform == "macos"
+        MenuChatSettings()
       if prefs.soundsOffered
         SettingsSection(title="Notifications")
           SwitchRow(label="Sound for alerts that need attention", first=true,

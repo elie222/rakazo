@@ -1,0 +1,30 @@
+namespace bloodbot
+
+test "agent links prefer a safe pull request and reject credentials or ambiguous authorities" {
+    let block=std.json.Value.parse(r#"{"url":"https://agent.example/run","prUrl":"https://code.example/pr/4"}"#)?
+    assert agent_link(block)=="https://code.example/pr/4"
+    let fallback=std.json.Value.parse(r#"{"url":"https://agent.example/run","prUrl":"https://user@other.example/"}"#)?
+    assert agent_link(fallback)=="https://agent.example/run"
+    for url in ["","https://","https:///path","http://example.test","file:///path","https://a.test\\@b.test","https://a.test\nb.test","https://a.test:99999","https://%65xample.test"] {
+        assert external_origin(url).is_empty()
+    }
+}
+
+test "external confirmation is bound to the reviewed block and destination" {
+    let s=State {signed:true}
+    s.rows.push(std.json.Value.parse(r#"{"role":"bot","id":"a","blocks":[{"kind":"cloud_agent","url":"https://example.test/1"}]}"#)?)
+    assert !external_action(mut s,"external-open")
+    assert external_action(mut s,"external-review:a:0")
+    assert !s.external.confirmed
+    s.rows[0]=std.json.Value.parse(r#"{"role":"bot","id":"a","blocks":[{"kind":"cloud_agent","url":"https://example.test/1","prUrl":"https://code.example/pr/2"}]}"#)?
+    assert !external_action(mut s,"external-open")
+    assert s.external.href.is_empty()
+    assert external_action(mut s,"external-review:a:0")
+    assert external_action(mut s,"external-cancel")
+    assert !external_action(mut s,"external-open")
+    assert external_action(mut s,"external-review:a:0")
+    assert external_action(mut s,"external-open")
+    assert s.external.confirmed && s.external.href=="https://code.example/pr/2"
+    clear_history(mut s)
+    assert s.external.href.is_empty()
+}

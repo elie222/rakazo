@@ -41,7 +41,7 @@ final class LocalHost {
         ["phase": available ? phase : "", "server": origin, "register": registration]
     }
 
-    private static func valid(_ bundle: URL) -> Bool {
+    static func valid(_ bundle: URL) -> Bool {
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(bundle as CFURL, [], &code) == errSecSuccess, let code else { return false }
         let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode)

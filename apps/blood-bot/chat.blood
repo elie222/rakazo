@@ -22,6 +22,13 @@ priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, bl
     if !live || actions.len()==0 || field(block,"input")=="secret" {
         bubble(mut v,t,"request",field(block,"text"),false,max,field(row,"id"))
         if !live {
+            if field(block,"input")=="secret" {
+                if field(block,"status")=="answered" {
+                    let receipt=if get(block,"dismissed").as_bool() ?? false {"Dismissed"} else if !get(block,"oneTimeCode").is_null() || !(get(block,"remembered").as_bool() ?? true) {"Sent"} else {"Saved"}
+                    text(mut v,"decision",receipt,13.0,1,t.muted)
+                }
+                return
+            }
             let answer=field(block,"answer")
             for i in 0..actions.len() {
                 let choice=actions.at(i) ?? .Null
@@ -40,16 +47,27 @@ priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, bl
         }
     }
     if field(block, "input") == "secret" {
-        if s.cloud {button(mut v,t,"open-chat-web","Provide securely in browser",false)}
-        else {text(mut v, "private", "Open Rakazo to provide a secret.", 13.0, 0, t.muted)}
+        let id=field(row,"id")
+        if !protected_owned(s,row,block) {text(mut v,"waiting","Waiting for a response",13.0,0,t.muted)}
+        else if s.questions.form.id==id {
+            text(mut v,"progress",if s.questions.form.saving {"Sending…"} else {"Waiting for secure input…"},13.0,0,t.muted)
+        } else if s.questions.form.id.is_empty() {
+            card_button(mut v,t,"protected:$id","Provide securely",true)
+            if s.cloud && s.questions.form.unavailable {card_button(mut v,t,"open-chat-web","Provide securely in browser",false)}
+        }
         return
     }
     if actions.len()==0 {return}
     let width=std.num.min(460.0f32,max)
     let panel = v.open_col("options", ui.Box { w: .Fixed(width), gap: 10.0, pad: ui.Insets.xy(16.0, 14.0), style: fill(mut v, t.raised, 18.0) })
     card_text(mut v,"question",field(block,"text"),t.ink,true)
-    let detail = approval_detail(field(block, "detail"))
-    if !detail.is_empty() { v.text_box("detail", detail, .Fill, .Hug, v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(13.0, 0) })) }
+    let receipt=get(block,"receipt")
+    if !receipt.is_null() {
+        payment_receipt(mut v,t,get(s.approval_modes,"receipt"),receipt,width-32.0)
+    } else {
+        let detail = approval_detail(field(block,"detail"))
+        if !detail.is_empty() {card_text(mut v,"detail",detail,t.muted,false)}
+    }
     let effect = field(block, "approvalEffectId")
     let extra = if effect.is_empty() { "" } else { ",\"approvalEffectId\":${quote(effect)}" }
     let id = field(row, "id")
@@ -146,8 +164,13 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                 let file = v.open_row("file", ui.Box { justify: if user { .End } else { .Start } })
                 let holder = v.open_col("holder", ui.Box { w: .Fixed(240.0) })
                 button(mut v, t, "file:${field(block,"artifactId")}", field(block, "name"), false)
+                if user && kind=="image" {image_control(mut v,s,t,row,block)}
                 v.end(move holder)
                 v.end(move file)
+            } else if !user && (kind=="routine_event" || kind=="child_bot") {
+                chat_event(mut v,s,t,block)
+            } else if !user && kind=="handoff" {
+                handoff_row(mut v,s,t,block,"handoff:${field(row,"id")}:$j",max)
             } else if kind == "steps" {
 
                 let steps = get(block, "steps")
@@ -158,12 +181,18 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                     text(mut v, "title", field(step, "label"), 13.0, 1, t.muted)
                     v.end(move line)
                 }
+            } else if !user && kind=="subagent" {
+                helper_card(mut v,s,t,row,block,max)
+            } else if !user && kind=="cloud_agent" {
+                cloud_agent_card(mut v,s,t,row,block,j,max)
             } else if !user && kind=="computer" {
                 computer_card(mut v,s,t,row,block,max)
             } else if !user && kind=="tool_question" {
                 question_card(mut v,s,t,row,block,max)
+            } else if !user && kind=="ask" && !get(block,"outgoingDraft").is_null() {
+                outgoing_card(mut v,s,t,row,block,j,max)
             } else if kind=="ask" {
-                choices(mut v,t,s,row,block,max)
+                if !undo_card(mut v,s,t,row,block,j,max) {choices(mut v,t,s,row,block,max)}
             } else if !user && (kind=="mcp_approval" || kind=="app_connect") {
                 connection_card(mut v,s,t,row,block,std.num.max(max,190.0f32))
             } else {

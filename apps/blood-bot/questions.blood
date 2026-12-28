@@ -1,6 +1,8 @@
 namespace bloodbot
 
 priv struct Questions {
+    draft:Outgoing=Outgoing {}
+    form:ProtectedForm=ProtectedForm {}
     owners: Map<str,str> = Map.new()
     values: Map<str,str> = Map.new()
     saving: Set<str> = Set.new()
@@ -8,7 +10,7 @@ priv struct Questions {
 
 priv fn own_question(s:State,row:std.json.Value,block:std.json.Value) -> bool {
     let owner=s.questions.owners.lookup(field(row,"runId")) ?? ""
-    !owner.is_empty() && owner==field(s.settings.me,"userId") && field(block,"status")=="pending"
+    !s.waiting.contains(field(row,"runId")) && !owner.is_empty() && owner==field(s.settings.me,"userId") && field(block,"status")=="pending"
 }
 
 priv fn question_value(q:Questions,key:str,f:std.json.Value) -> str {

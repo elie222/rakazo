@@ -44,6 +44,14 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   private let panel = ChatPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
     backing: .buffered, defer: false)
+  #if NATIVE_MENU_CHAT
+  private var statusItem: ChatStatusItem?
+  private var covered = false {
+    didSet { statusItem?.cover(covered) }
+  }
+  #else
+  private var covered = false
+  #endif
   private let menuBar = MenuBarAppearance()
   private var chat: Conversation?
   private var anchor = NSRect.zero
@@ -51,7 +59,6 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   private var hideTask: Task<Void, Never>?
   private var paintLink: CADisplayLink?
   private var firstTick = false
-  private var covered = false
   private var pendingRestore: String?
   private var wheelEnd: Task<Void, Never>?
   private var consumeMomentum = false
@@ -94,7 +101,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   // An attachment overfills the pipe many times. Never hold up a frame for the reader.
   private static let output = DispatchQueue(label: "output", qos: .userInitiated)
 
-  private static func emit(_ action: Action) {
+  private static func emit(_ action: some Encodable & Sendable) {
     output.async {
       guard var data = try? JSONEncoder().encode(action) else { return }
       data.append(0x0a)
@@ -118,6 +125,9 @@ final class MiniChat: NSObject, NSApplicationDelegate {
         (self?.panel.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
       }
       self.chat = chat
+      #if NATIVE_MENU_CHAT
+      statusItem = ChatStatusItem(session: update.session, emit: Self.emit)
+      #endif
       // Building the panel takes several frames. Do it before the first click.
       place(under: Anchor(x: 0, y: 0, width: 0, height: 0), chat: chat)
       return

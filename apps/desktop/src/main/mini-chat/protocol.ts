@@ -10,7 +10,7 @@ const id = z.string().min(1).max(256);
 const seq = z.number().int().nonnegative();
 const target = { session: id, botId: id };
 const thread = { ...target, threadId: id };
-const anchor = z.object({
+export const anchor = z.object({
   x: z.number(),
   y: z.number(),
   width: z.number().positive(),

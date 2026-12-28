@@ -1,0 +1,52 @@
+namespace bloodbot
+
+priv fn board_fixture()->State {
+    let s=record_fixture()
+    s.browser.selected=std.json.Value.parse(r#"{"id":"tasks","spaceId":"team","views":[{"type":"board","groupByFieldId":"stage"}],"fields":[{"id":"priority","type":"select"},{"id":"stage","name":"Stage","type":"select","options":[{"id":"todo","label":"To do"},{"id":"done","label":"Done"}]}]}"#) ?? .Null
+    s.browser.rows=std.json.Value.parse(r#"[{"id":"walk","collectionId":"tasks","spaceId":"team","values":{"stage":"done","priority":"high"}},{"values":{"stage":"old"}},{"values":{}}]"#) ?? .Null
+    s.browser.snapshot=3
+    move s
+}
+
+test "a saved board groups retired choices with missing ones and hides empty search columns" {
+    let s=board_fixture()
+    let group=board_field(s.browser.selected) ?? 0
+    assert group==1
+    let col=get(s.browser.selected,"fields").at(group) ?? .Null
+    let lanes=board_lanes(s.browser,col)
+    assert lanes.len()==3 && lanes[0].cards.is_empty() && lanes[1].cards[0]==0
+    assert lanes[2].cards.len()==2 && lanes[2].cards[0]==1 && lanes[2].cards[1]==2
+    s.browser.record_query="walk"
+    assert board_lanes(s.browser,col).len()==2
+}
+
+test "moving a card only patches the saved grouping field and ignores stale cards" {
+    let s=board_fixture()
+    assert app_browser_action(mut s,"record-board",.Null)
+    assert !app_browser_action(mut s,"record-move:2:0",.Null)
+    assert app_browser_action(mut s,"record-move:3:0",.Null)
+    assert app_browser_action(mut s,"record-back",.Null)
+    assert s.out.is_empty() && !s.browser.form.active
+    assert app_browser_action(mut s,"record-move:3:0",.Null)
+    assert app_browser_action(mut s,"record-pick:0",.Null)
+    assert !app_browser_action(mut s,"record-pick:0",.Null)
+    assert s.out.len()==1 && s.out[0].path=="/rpc/collections/records/save"
+    assert s.out[0].body==r#"{"json":{"collectionId":"tasks","recordId":"walk","values":{"stage":"todo"}}}"#
+}
+
+test "clearing a card choice keeps the list search intact" {
+    let s=board_fixture()
+    s.browser.record_query="Walk"
+    assert app_browser_action(mut s,"record-board",.Null)
+    assert app_browser_action(mut s,"record-move:3:0",.Null)
+    assert app_browser_action(mut s,"record-clear",.Null)
+    assert s.browser.record_query=="Walk"
+    assert s.out[0].body==r#"{"json":{"collectionId":"tasks","recordId":"walk","values":{"stage":null}}}"#
+}
+
+test "record titles fall back to a named field before other text and never expose retired choice ids" {
+    let schema=std.json.Value.parse(r#"{"fields":[{"id":"note","type":"text","name":"Note"},{"id":"stage","type":"select","primary":true,"options":[{"id":"open","label":"Open"}]},{"id":"name","type":"text","name":"Name"}]}"#) ?? .Null
+    let row=std.json.Value.parse(r#"{"values":{"note":"Call first","stage":"retired","name":"  Trail walk  "}}"#) ?? .Null
+    let info=record_summary(schema,row)
+    assert info.title=="Trail walk" && info.details=="Note: Call first"
+}

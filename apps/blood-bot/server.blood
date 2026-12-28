@@ -50,6 +50,7 @@ priv fn server_action(mut s:State,key:str)->bool {
     if !s.host.phase.is_empty() {return false}
     if key=="change-server" {
         s.generation+=1
+        s.recovery=Recovery {}
         s.access=Access {}
         s.checking=false
         s.code=false

@@ -136,11 +136,16 @@ import SwiftUI
 }
 
 struct MenuMark: View {
-  private static let mark: NSImage? = {
+  static let mark: NSImage? = {
     let resources = URL(filePath: CommandLine.arguments[0])
       .deletingLastPathComponent().deletingLastPathComponent()
     // Unlike a bundle lookup, contentsOf: does not load the @2x sibling.
-    for directory in ["app-icons", "../assets/app-icons"] {
+    #if NATIVE_MENU_CHAT
+    let directories = ["Resources/app-icons"]
+    #else
+    let directories = ["app-icons", "../assets/app-icons"]
+    #endif
+    for directory in directories {
       let folder = resources.appending(path: directory)
       guard let mark = NSImage(contentsOf: folder.appending(path: "QuickAskTemplate.png"))
       else { continue }

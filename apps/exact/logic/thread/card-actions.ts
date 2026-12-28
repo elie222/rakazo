@@ -5,6 +5,8 @@ import {
   appConnectRequest,
   appOAuthRequest,
   isPendingTakeoverComputer,
+  isRunningHelperCard,
+  isValidOutgoingDraftValues,
   MCP_PRESET_CONNECTOR_ID,
   OutgoingDraftValues,
   outgoingDraftAnswer,
@@ -14,11 +16,13 @@ import type { Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, rethrowBake, rpc } from "../api/client.ts";
 import { mcpSignInRequest, mcpSignInUrl } from "../apps/mcp-sign-in.ts";
 import {
+  ALWAYS,
   APPROVE,
   CLOSE_CHOICE,
   CONNECT,
   computerCardBot,
   DISCARD,
+  draftRow,
   NOT_NOW,
   SEND,
   STOP,
@@ -38,17 +42,19 @@ type Card = {
   threadId: string;
 };
 
-/** The draft as the card's fields hold it: to (not a post's), then subject (an email's), then the message. */
+/** Use the same field order for editing and submission, including optional copy recipients. */
 function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: readonly string[]) {
-  const kind = block.outgoingDraft?.values.kind;
-  const [to = "", ...rest] = values.map((value) => value.trim());
-  const parsed = OutgoingDraftValues.safeParse(
-    kind === "email"
-      ? { kind, to, subject: rest[0] ?? "", body: values[2] ?? "" }
-      : kind === "post"
-        ? { kind, body: values[0] ?? "" }
-        : { kind: "message", to, body: values[1] ?? "" },
-  );
+  const draft = block.outgoingDraft;
+  const fields = draftRow(block, true)?.fields;
+  if (!draft || !fields || fields.length !== values.length)
+    throw new Refusal("Reopen the draft to review the latest fields.");
+  const { kind } = draft.values;
+  const parsed = OutgoingDraftValues.safeParse({
+    ...draft.values,
+    ...Object.fromEntries(
+      fields.map(({ key }, i) => [key, key === "body" ? values[i] : values[i]?.trim()]),
+    ),
+  });
   if (!parsed.success)
     throw new Refusal(
       kind === "email"
@@ -57,6 +63,8 @@ function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: read
           ? "Add a message."
           : "Add a recipient and a message.",
     );
+  if (!isValidOutgoingDraftValues(draft, parsed.data))
+    throw new Refusal("Check the sender’s recipient and message limits.");
   return parsed.data;
 }
 
@@ -66,7 +74,15 @@ export function draftAnswer(
   optionId: string,
   values: readonly string[],
 ): string {
-  return optionId === DISCARD ? DISCARD : outgoingDraftAnswer(editedDraft(block, values));
+  if (
+    block.expired ||
+    block.status === "answered" ||
+    (optionId === ALWAYS && !block.actions?.some(({ id }) => id === ALWAYS))
+  )
+    throw new Refusal("This option is no longer available.");
+  return optionId === DISCARD
+    ? DISCARD
+    : outgoingDraftAnswer(editedDraft(block, values), { always: optionId === ALWAYS });
 }
 
 /**
@@ -89,11 +105,16 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
     thread.settled.set(rowId, takeoverComputerSettledState(optionId));
     return true;
   }
-  if (block.kind === "ask" && block.outgoingDraft && (optionId === SEND || optionId === DISCARD)) {
+  if (
+    block.kind === "ask" &&
+    block.outgoingDraft &&
+    (optionId === SEND || optionId === ALWAYS || optionId === DISCARD)
+  ) {
     await rpc(store, "threads/answer", {
       ...target,
       runId: message.runId ?? "",
       messageId: message.id,
+      approvalEffectId: block.approvalEffectId,
       answer: draftAnswer(block, optionId, values),
     });
     return true;
@@ -117,8 +138,13 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
     thread.settled.set(rowId, UNDO);
     return true;
   }
-  if (block.kind === "subagent" && optionId === STOP && kind === "bot") {
-    await rpc(store, "threads/stopHelper", { botId: id, messageId: message.id });
+  if (block.kind === "subagent" && optionId === STOP && isRunningHelperCard(message)) {
+    await rpc(
+      store,
+      "threads/stopHelper",
+      { ...target, messageId: message.id },
+      { space: thread.snapshot?.spaceId },
+    );
     return true;
   }
   if (block.kind === "mcp_approval" && (optionId === APPROVE || optionId === NOT_NOW)) {

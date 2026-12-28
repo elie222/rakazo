@@ -10,17 +10,24 @@ priv struct Draft {
     reply: str = "", quote_text: str = ""
 }
 priv struct State {
+    external:ExternalLink=ExternalLink {}
+    helper_labels:std.json.Value=.Null, helpers:Helpers=Helpers {}
     schedules:std.json.Value=.Null
     host:Hosting=Hosting {}
     mail_drafts:Map<str,MailDraft>=Map.new()
+    skips:ImageSkips=ImageSkips {}
     reading:Reading=Reading {}, last_spoken:str="", focused:bool=false
+    quick:MenuChat=MenuChat {}
     calls:Calls=Calls {}
     call:LiveCall=LiveCall {}, chat_id:str=""
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
+    undo:ChatUndo=ChatUndo {}
     approval_modes:std.json.Value = .Null
+    event_labels:std.json.Value=.Null, handoff:str=""
     meeting_labels:std.json.Value=.Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
+    recovery:Recovery=Recovery {}
     access:Access=Access {}, origin:str="", server_input:str=""
     cloud:bool=false, code:bool=false, signing:bool=false, checking:bool=false
     rail_offset:f32=0.0, rail_max:f32=0.0, rail_until:u64=0, rail_from:f32=0.0, rail_delta:f32=0.0
@@ -84,6 +91,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         else if m.key.starts_with("call-") || m.key=="dismiss" {s.pending.push(Event {action:m.key.clone(),value:"",status:0})}
         return move c
     }
+    if m.key.starts_with("outgoing-line:") || m.key.starts_with("outgoing-field:") {outgoing_input(mut s.questions.draft,m.key,m.label);return move c}
     if m.key.starts_with("tool-edit:") {
         s.questions.values.insert(std.text.strip_prefix(m.key,"tool-edit:") ?? "",m.label.clone())
         return move c
@@ -92,6 +100,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if m.key.starts_with("calendar-field-") {calendar_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("mail-line:") || m.key.starts_with("mail-edit-") {mail_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("list-line:") {list_input(mut s.browser,m.key,m.label);return move c}
+    if m.key=="record-query" {let _=filter_records(mut s,m.label,s.browser.include_deleted);return move c}
     if m.key.starts_with("record-line:") {record_input(mut s.browser,m.key,m.label);return move c}
     if m.key.starts_with("settings-line:") {settings_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("organize-edit-") {organize_input(mut s,m.key,m.label);return move c}
@@ -129,6 +138,12 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         "server-input" => s.server_input=m.label.clone()
         "signup-name" => s.access.name=m.label.clone()
         "email" => s.email = m.label.clone()
+        "email-link" => {
+            if !s.signing && (s.recovery.step=="verify" || s.recovery.step=="reset") {
+                s.recovery.link=if m.label.len()>12288 {""} else {edit_password(s.recovery.link,m.label)}
+            }
+        }
+        "confirm" => {if !s.signing && s.recovery.step=="password" {s.recovery.confirm=edit_password(s.recovery.confirm,m.label)}}
         "password" => s.password = edit_password(s.password, m.label)
         "name" => s.name = m.label.clone()
         "query" => s.query = m.label.clone()
@@ -177,10 +192,12 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     defer sh.close()
     let _ = sh.set_min_size(760.0, 540.0)
     let cfg = http.ClientReactorConfig.default().with_allow_http(!cloud).with_allow_private_ips(!cloud)
-    let s = State {cloud}
+    let s = State {cloud,origin:if cloud {""} else {base.clone()}}
     if cloud {s.host.bundle=host_bundle(bundle)}
     if !cloud {read_access(mut s)}
     let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? "$bundle/Contents/Resources"
+    let labels=std.sys.Fs.read("$resources/helpers.json") ?? {return 5}
+    s.helper_labels=std.json.Value.parse(std.bytes.to_str(labels.view_of()) ?? "") ?? {return 5}
     let schedules=std.sys.Fs.read("$resources/schedules.json") ?? {return 5}
     s.schedules=std.json.Value.parse(std.bytes.to_str(schedules.view_of()) ?? "") ?? {return 5}
     let reactions=std.sys.Fs.read("$resources/reactions.json") ?? {return 5}
@@ -191,6 +208,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     s.approval_modes=std.json.Value.parse(std.bytes.to_str(modes.view_of()) ?? "") ?? {return 5}
     let voice=std.sys.Fs.read("$resources/voice.json") ?? {return 5}
     s.voice_policy=std.json.Value.parse(std.bytes.to_str(voice.view_of()) ?? "") ?? {return 5}
+    let events=std.sys.Fs.read("$resources/chat-events.json") ?? {return 5}
+    s.event_labels=std.json.Value.parse(std.bytes.to_str(events.view_of()) ?? "") ?? {return 5}
     let meetings=std.sys.Fs.read("$resources/meetings.json") ?? {return 5}
     s.meeting_labels=std.json.Value.parse(std.bytes.to_str(meetings.view_of()) ?? "") ?? {return 5}
     let tools=std.sys.Fs.read("$resources/tools.json") ?? {return 5}
@@ -225,7 +244,10 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let speakers=Vec.new_linear<Speaker>()
     let pickers=Vec.new_linear<RegionPicker>()
     let region_texture=ui.ImageId.none()
-    let times=Vec.new_linear<TimeJob>()
+    let times=Vec.new_linear<LocalJob>()
+    let drafts=Vec.new_linear<LocalJob>()
+    let forms=Vec.new_linear<CallPipe>()
+    let menus=Vec.new_linear<CallPipe>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
     let web=Vec.new_linear<CloudCall>()
@@ -245,7 +267,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if !sh.poll_inputs_with(wait, mut into, mut w, mut s, ui.OutlineText {}, draw, on) { break }
         s.now = std.sys.Clock.now()
         let focus = sh.panel_has_key_focus()
-        if focus && !s.focused { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
+        let gained_focus=focus && !s.focused
+        if gained_focus { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
         if focus { renew_control(mut s) }
         s.focused=focus
         let i = s.timers.len()
@@ -295,11 +318,21 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         }
         if s.dictation.active && !s.reading.id.is_empty() {s.reading=Reading {};changed=true}
         if region_pump(mut s,mut pickers,mut sh,mut region_texture) {changed=true}
+        if outgoing_pump(mut s,mut drafts) {changed=true}
         if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
+        if menu_chat_pump(mut s,mut menus,base,token,gained_focus) {changed=true}
+        if protected_pump(mut s,mut forms) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
         if page_windows(mut s,mut windows) {changed=true}
+        if s.external.confirmed {
+            let href=std.mem.take(mut s.external.href)
+            s.external=ExternalLink {}
+            if s.signed && !external_origin(href).is_empty() {
+                if (try ui.desktop.open_url(href)) is .Err(_) {s.error="Couldn’t open the browser."}
+            }
+        }
         if !s.open_path.is_empty() {
             let path=std.mem.take(mut s.open_path)
             if cloud && s.signed && (path.starts_with("/app/") || path.starts_with("/app?")) {
@@ -374,7 +407,10 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     for c in move pickers {region_close(move c)}
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
+    for job in move drafts {job.child.abort()}
     for job in move times {job.child.abort()}
+    for c in move forms {c.child.close_stdin();c.child.abort()}
+    for c in move menus {c.child.close_stdin();c.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
     for c in move windows {c.child.abort()}

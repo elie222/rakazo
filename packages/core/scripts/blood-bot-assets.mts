@@ -5,6 +5,7 @@ import {
   ApprovalModeSchema,
   BOT_COLOR_LIST,
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BotSettingsValuesSchema,
   BUILTIN_TOOL_NAMES,
   CollectionFieldSchema,
   CreateCollectionInput,
@@ -38,6 +39,8 @@ import { illustratedAvatar } from "../src/avatars/illustrated-avatar.ts";
 import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
 import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
 import { humanizeToolName } from "../src/integrations/app-catalog.ts";
+import { CLOUD_STATUS } from "../src/integrations/cloud-agent.ts";
+import { CHAT_EVENTS } from "../src/messages/chat-events.ts";
 import {
   CRON_FREQ_LABELS,
   CRON_FREQS,
@@ -48,10 +51,23 @@ import {
 } from "../src/routines/schedule.ts";
 import {
   awayModeChoices,
+  continuesReceiptName,
   effectiveAwayMode,
+  NATIVE_RECEIPT_LABELS,
   nextAwayModeForModeChange,
   toolAllowsStandingApproval,
 } from "../src/runs/action-approval.ts";
+import { HELPER_LABELS, LIVE_HELPER_PREFIX, STOPPED_HELPER_RESULT } from "../src/runs/run-state.ts";
+
+await writeFile(
+  `${process.argv[2]}/helpers.json`,
+  JSON.stringify({
+    ...HELPER_LABELS,
+    cloud: CLOUD_STATUS,
+    prefix: LIVE_HELPER_PREFIX,
+    marker: STOPPED_HELPER_RESULT,
+  }),
+);
 
 const initial = defaultCronPreset();
 const schedules = CRON_FREQS.map((freq) => {
@@ -75,6 +91,7 @@ const schedules = CRON_FREQS.map((freq) => {
 });
 await writeFile(`${process.argv[2]}/schedules.json`, JSON.stringify(schedules));
 
+await writeFile(`${process.argv[2]}/chat-events.json`, JSON.stringify(CHAT_EVENTS));
 await writeFile(`${process.argv[2]}/reactions.json`, JSON.stringify(MESSAGE_REACTIONS));
 
 // Blood can reuse an existing connection without asking for a secret. Evaluate
@@ -217,6 +234,14 @@ await writeFile(`${process.argv[2]}/tools.json`, JSON.stringify(tools));
 // Keep the native picker and its background-run defaults on the same policy as the web.
 const modes = ApprovalModeSchema.options;
 const approvals = new Map<string, object>();
+// Blood's Alphabetic property includes combining marks. Generate the same
+// letter/number boundaries used by receiptItems, once per build.
+const wordEdges: number[] = [];
+for (let code = 0; code <= 0x10ffff; code++) {
+  const inWord = continuesReceiptName(String.fromCodePoint(code));
+  if (inWord !== (wordEdges.length % 2 === 1)) wordEdges.push(code);
+}
+approvals.set("receipt", { ...NATIVE_RECEIPT_LABELS, wordEdges });
 for (const mode of modes) {
   for (const stored of [...modes, undefined]) {
     for (const available of [false, true]) {
@@ -234,7 +259,13 @@ for (const mode of modes) {
     }
   }
 }
-await writeFile(`${process.argv[2]}/approvals.json`, JSON.stringify(Object.fromEntries(approvals)));
+await writeFile(
+  `${process.argv[2]}/approvals.json`,
+  JSON.stringify({
+    ...Object.fromEntries(approvals),
+    undoFields: BotSettingsValuesSchema.keyof().options,
+  }),
+);
 
 const sharp = createRequire(new URL("../../ui-tokens/package.json", import.meta.url))("sharp");
 const palette = BOT_COLOR_LIST.map(({ hex, name, previousHex }) => ({
