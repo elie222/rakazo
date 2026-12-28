@@ -181,6 +181,14 @@ export async function verify(
       return;
     }
     await wait("sign in", () => has("Sign in with demo account"));
+    if (process.argv.includes("--meetings")) {
+      const { verifyMeetings } = await import("./meetings.js");
+      await verifyMeetings(access, apiUrl, headers, botId, prisma);
+      send({ quit: true });
+      assert.equal((await exit)[0], 0);
+      await writeGallery(dir, screenshots);
+      return;
+    }
     if (mailbox) {
       await solo(apiUrl, headers, mailbox, {
         dir,
@@ -959,25 +967,12 @@ export async function verify(
     ).find((bot) => bot.name === "Piper");
     assert.equal(changed?.color.toLowerCase(), "#00c972::shape_2");
     await click("Close panel", () => !has("Close panel"));
-    const createItem = async (label: string, field: string, value: string, submit: string) => {
-      await click("Create", () => has(label));
-      await click(label, () => has(submit));
-      send({ field, text: value });
-      await wait("item name", () => frame.name === value);
-    };
-    await createItem("New group chat", "group", "Briefing", "Create group");
-    await click("Add Scout to the group", () => has("Remove Scout from the group"));
-    await click("Add Writer to the group", () => has("Remove Writer from the group"));
-    await shot("19-create-group");
-    await click("Create group", () => has("Briefing") && has("Mention a bot") && frame.connected);
-    await shot("20-group-created");
-    await createItem("New section", "organization", "Ideas", "Create section");
-    await shot("21-create-section");
-    await click("Create section", () => has("Ideas") && !has("Create section"));
-    await createItem("New private space", "organization", "Playground", "Create space");
-    await shot("22-create-space");
-    await click("Create space", () => has("Playground") && shown("Create your first bot"));
-    await shot("23-space-created");
+    const { verifyOrganization } = await import("./organization.js");
+    await verifyOrganization(
+      access,
+      () => frame.name,
+      () => frame.connected,
+    );
     await click("Account menu", () => has("Sign out"));
     await click("Sign out", () => has("Sign in with demo account"));
     assert(!frame.streams.some((key) => key.endsWith("/live") || key.endsWith("/notices")));

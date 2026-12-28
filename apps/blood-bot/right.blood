@@ -89,6 +89,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
             review_list(mut s,"")
         }
     }
+    if meeting_action(mut s,key,data) {return true}
     if !key.starts_with("inspect-") { return false }
     if inspector_detail_action(mut s,key,data) {return true}
     if key == "inspect-profile" || key == "inspect-saved" {
@@ -521,6 +522,7 @@ priv fn inspector_view(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
         }
         v.end(move portrait)
         inspector_computer(mut v,s,t,content)
+        if get(s.inspector.profile,"meetingsEnabled").as_bool() ?? false {inspector_row(mut v,t,"inspect-meetings","Meetings")}
         inspector_routines(mut v,s,t,content)
         inspector_pages(mut v,s,t,content)
         inspector_settings(mut v,s,t,content)
@@ -538,6 +540,13 @@ priv fn inspector_view(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
 // load must not release the save lock on a different request that is still pending.
 priv fn inspector_failed(mut s: State, key: str) -> bool {
     if !s.inspector.open { return true }
+    if key.starts_with("inspect-meeting-result:") {
+        if key!=s.inspector.detail.meetings.pending {return true}
+        s.inspector.detail.meetings.pending=""
+        s.inspector.detail.meetings.failed=true
+        s.inspector.saving=false
+        return false
+    }
     if key.starts_with("inspect-review:") {
         if key!=s.inspector.detail.review.pending {return true}
         s.inspector.detail.review.pending=""

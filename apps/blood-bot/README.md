@@ -57,6 +57,12 @@ In a one-on-one chat, choose **Start side chat** in the header to ask a separate
 
 ![Reopening a side conversation from its original message](../../docs/screenshots/native/blood-side-chat.png)
 
+## Meetings
+
+Open **Chat details → Meetings** for a bot with meeting access or saved transcripts. Paste a meeting link to send the bot. **Share transcript with Space** starts off. A saved transcript can be shared or deleted after confirmation.
+
+![A meeting transcript with speaker times](../../docs/screenshots/native/blood-meeting-transcript.png)
+
 ## Account access
 
 Open **Blood Bot.app** or run `pnpm blood-bot:cloud` to choose Rakazo Cloud or enter your own server’s HTTPS origin. For an existing server on this Mac, you can use a loopback address such as `http://127.0.0.1:3100`. Check the displayed address before signing in. Sign out and choose **Change server** to switch.
