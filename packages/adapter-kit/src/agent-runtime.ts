@@ -177,6 +177,27 @@ export interface AgentRunModel {
 export type AgentContextStrategy = "current" | "retrieval" | "snapshots" | "cache-aware";
 export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 
+const AGENT_CONTEXT_STRATEGIES: ReadonlySet<AgentContextStrategy> = new Set([
+  "current",
+  "retrieval",
+  "snapshots",
+  "cache-aware",
+]);
+
+/** Read `RAKAZO_CONTEXT_STRATEGY` when set, falling back to `DEFAULT_CONTEXT_STRATEGY`. */
+export function resolveContextStrategy(
+  source: Record<string, string | undefined> = process.env,
+): AgentContextStrategy {
+  const configured = source.RAKAZO_CONTEXT_STRATEGY?.trim();
+  if (!configured) return DEFAULT_CONTEXT_STRATEGY;
+  if (AGENT_CONTEXT_STRATEGIES.has(configured as AgentContextStrategy)) {
+    return configured as AgentContextStrategy;
+  }
+  throw new Error(
+    `Invalid RAKAZO_CONTEXT_STRATEGY "${configured}"; expected one of ${[...AGENT_CONTEXT_STRATEGIES].join(", ")}.`,
+  );
+}
+
 export interface AgentRunRequest {
   onResponseStage?: (
     stage:

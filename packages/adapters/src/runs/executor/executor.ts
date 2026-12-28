@@ -1,4 +1,4 @@
-import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
+import { resolveContextStrategy } from "@rakazo/adapter-kit";
 import type { ThreadEvents } from "@rakazo/db";
 import { retryWhileDatabaseUnavailable, withQueryTiming } from "@rakazo/db";
 import { bestEffort, enrichLogContext, runWithLogContext } from "@rakazo/logging";
@@ -28,7 +28,7 @@ import { runModelTurn } from "../turn/run-model-turn.js";
 import type { ExecutorDeps } from "./executor-deps.js";
 
 export function createRunExecutor(executorDeps: ExecutorDeps) {
-  const contextStrategy = executorDeps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY;
+  const contextStrategy = executorDeps.contextStrategy ?? resolveContextStrategy();
   const web = executorDeps.web ?? createWebProvider();
   const mediaGeneration = executorDeps.mediaGeneration ?? createMediaGenerationProvider();
   const paidServices = executorDeps.paidServices ?? createPaidServiceProvider();
