@@ -103,6 +103,14 @@ describe("copyableMessageText", () => {
     ).toBe("Hello\nSender (SMS): Reply");
   });
 
+  it("copies a marked phone number as its words and keeps other links", () => {
+    const text =
+      "Call [+1 415](phone:+1415) or see [docs](https://example.test) in [Plan](page:p1)";
+    expect(copyableMessageText(message([{ kind: "text", text }]))).toBe(
+      "Call +1 415 or see [docs](https://example.test) in [Plan](page:p1)",
+    );
+  });
+
   it("keeps leading whitespace for selection while copying trims it", () => {
     const indented = message([{ kind: "text", text: "    indented\nnext  " }]);
     expect(selectableMessageText(indented)).toBe("    indented\nnext  ");

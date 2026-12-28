@@ -266,6 +266,7 @@ import type { LinkFavicons, MentionLink, MermaidDiagramProps } from "./markdown.
 import {
   ChatMarkdown,
   CodeCopyButtonContext,
+  ContactLinkContext,
   LinkFaviconsContext,
   LinkifiedText,
   MarkdownLinkPromptProvider,
@@ -1068,6 +1069,92 @@ describe("native markdown page links", () => {
     expect(openPage).toHaveBeenCalledTimes(1);
     expect(alert).not.toHaveBeenCalled();
     expect(linking.openURL).not.toHaveBeenCalled();
+    await view.cleanup();
+  });
+});
+
+describe("native contact links", () => {
+  const contacts = () => ({
+    menu: vi.fn((url: string) => ({
+      title: `About ${url}`,
+      actions: (url === "mailto:" ? ["Send"] : ["Call", "Copy"]).map((text) => ({
+        text,
+        onPress: vi.fn(),
+      })),
+    })),
+    open: vi.fn(),
+  });
+
+  it("opens the same menu from a tap and a long press, and leaves marks plain without one", async () => {
+    alert.mockClear();
+    linking.openURL.mockClear();
+    const menus = contacts();
+    const urls = [
+      "phone:+14155550100",
+      "address:12+Harbour+Lane,+Bristol",
+      "event:2026-12-18",
+      "event:2026-12-18T15:00#Dentist%20visit",
+      "tel:+15551212",
+      "mailto:user@example.test",
+    ];
+    const plain = ["phone:call-me", "event:friday", "event:2026-12-18?title=x"];
+    const longPress = (url: string) => nativeProps().onLinkLongPress?.({ url });
+    const view = await mount(
+      <ContactLinkContext.Provider value={menus}>
+        <ChatMarkdown>{"Links"}</ChatMarkdown>
+      </ContactLinkContext.Provider>,
+    );
+    for (const url of urls) {
+      await pressLink(url);
+      longPress(url);
+    }
+    longPress("https://example.test");
+    expect(menus.open.mock.calls).toEqual(urls.flatMap((url) => [[url], [url]]));
+    // No variant is the default link style, which is underlined.
+    for (const url of urls) expect(variantFor(url)).toBeUndefined();
+    expect(nativeProps().markdownStyle?.link).toMatchObject({ underline: true });
+    for (const url of plain) {
+      expect(variantFor(url)).toMatchObject({ underline: false });
+      await pressLink(url);
+    }
+    expect(menus.open).toHaveBeenCalledTimes(urls.length * 2);
+
+    await view.render(<ChatMarkdown>{"Links"}</ChatMarkdown>);
+    for (const url of urls.slice(0, 4)) {
+      expect(variantFor(url)).toMatchObject({ underline: false });
+      await pressLink(url);
+      longPress(url);
+    }
+    expect(alert).not.toHaveBeenCalled();
+    expect(linking.openURL).not.toHaveBeenCalled();
+    await view.cleanup();
+  });
+
+  it("hands iOS each link's own menu, but none where one action opens at once", async () => {
+    const view = await mount(
+      <ContactLinkContext.Provider value={contacts()}>
+        <ChatMarkdown>{"Links"}</ChatMarkdown>
+      </ContactLinkContext.Provider>,
+    );
+    await reportLinks([link("phone:+1415"), link("mailto:"), link("https://example.test")]);
+    const menus = nativeProps().linkContextMenuItems!;
+    expect(Object.keys(menus)).toEqual(["^phone:\\+1415$"]);
+    expect(Object.values(menus)[0]).toMatchObject({
+      title: "About phone:+1415",
+      items: [{ text: "Call" }, { text: "Copy" }],
+    });
+    await view.cleanup();
+  });
+
+  it("draws a mark whose value has spaces or whose name has quotes", async () => {
+    const view = await mount(
+      <ChatMarkdown>
+        {'[Fri](event:2026-12-18 "A "big" day") [us](address:1 High St)'}
+      </ChatMarkdown>,
+    );
+    expect(nativeProps().markdown).toBe(
+      "[Fri](event:2026-12-18#A%20%22big%22%20day) [us](address:1+High+St)",
+    );
     await view.cleanup();
   });
 });

@@ -13,16 +13,12 @@ import {
 } from "react";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
-import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import type { PluggableList } from "unified";
-import { unified } from "unified";
 import type { HastNode } from "./table-utils";
 import type { LinkifiedTextProps, UserPart } from "./user-markdown";
 import "./markdown.web.css";
 import "./markdown-table.css";
 import { droppedTableHtmlText, linkLabel } from "@rakazo/contracts";
+import { marksAsWords } from "@rakazo/core/page-links";
 import { cssVariableName, pageIconBars } from "@rakazo/ui-tokens";
 import {
   AlertDialog,
@@ -39,7 +35,7 @@ import {
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
 import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
-  closeUnterminatedFence,
+  closeUnterminated,
   inlineMarkdownImageSrc,
   isProseFence,
   LinkFaviconsPausedContext,
@@ -59,10 +55,12 @@ import {
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
+import type { SplitSource } from "./markdown-blocks.web";
+import { blockParser, remarkPlugins, splitSource } from "./markdown-blocks.web";
 import { useMarkdownCopy } from "./markdown-copy";
 import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
-import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
+import { rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
@@ -816,9 +814,6 @@ export function LinkifiedText({ parts, renderText, children, onOpenPage }: Linki
   );
 }
 
-const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
-const blockParser = unified().use(remarkParse).use(remarkPlugins);
-
 export function withBlockMentions(
   blocks: Parameters<typeof rewriteBlockMentions>[0],
   mentions: Parameters<typeof rewriteBlockMentions>[1],
@@ -879,7 +874,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   source: string;
   streaming: boolean;
 }) {
-  const parsed = streaming ? closeUnterminatedFence(source) : source;
+  const parsed = streaming ? closeUnterminated(source) : source;
   return (
     <StreamingSourceContext.Provider value={streaming ? source : undefined}>
       <MarkdownTableSourceContext.Provider value={parsed}>
@@ -889,61 +884,14 @@ const MarkdownBlock = memo(function MarkdownBlock({
   );
 });
 
-// A block is keyed by its kind and how many of that kind precede it, as react-markdown keys
-// elements, so a table keeps its sort, page and dialog when text before it changes.
-type SourceBlock = { start: number; source: string; type: string; key: string };
-type SplitSource = { text: string; blocks: SourceBlock[] };
-
-// Link and footnote definitions apply to the whole document, so such text is never split.
-const definition = /\]:/;
-
-/**
- * Top-level blocks of streamed text. Appended text can still change the last block, or join the
- * one before it (a list continued after a blank line), so only those two are parsed again.
- */
-function splitSource(text: string, previous: SplitSource | undefined): SplitSource {
-  const whole = { text, blocks: [{ start: 0, source: text, type: "root", key: "root-0" }] };
-  if (definition.test(text)) return whole;
-  const kept = previous && text.startsWith(previous.text) ? previous.blocks.slice(0, -2) : [];
-  const from = previous?.blocks[kept.length]?.start ?? 0;
-  const tail = text.slice(from);
-  let parsed: { start: number; type: string }[];
-  try {
-    parsed = blockParser.parse(tail).children.map((child, index) => ({
-      start: index === 0 ? 0 : tail.lastIndexOf("\n", (child.position?.start.offset ?? 1) - 1) + 1,
-      type: child.type,
-    }));
-  } catch {
-    return whole;
-  }
-  if (parsed.length === 0) parsed = [{ start: 0, type: "root" }];
-  const counts = new Map<string, number>();
-  for (const block of kept) counts.set(block.type, (counts.get(block.type) ?? 0) + 1);
-  return {
-    text,
-    blocks: [
-      ...kept,
-      ...parsed.map(({ start, type }, index) => {
-        const count = counts.get(type) ?? 0;
-        counts.set(type, count + 1);
-        return {
-          start: from + start,
-          source: tail.slice(start, parsed[index + 1]?.start ?? tail.length),
-          type,
-          key: `${type}-${count}`,
-        };
-      }),
-    ],
-  };
-}
-
 export const ChatMarkdown = memo(function ChatMarkdown({
-  children,
+  children: written,
   streaming = false,
   renderMention,
   onOpenPage,
 }: ChatMarkdownProps) {
   const { request, dialog } = useExternalLinkConfirm();
+  const children = useMemo(() => marksAsWords(written, { markdown: true }), [written]);
   // A streamed reply stays split once it finishes, so its blocks are not drawn again.
   const [split, setSplit] = useState(streaming);
   if (streaming && !split) setSplit(true);

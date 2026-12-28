@@ -82,6 +82,13 @@ describe("chatAppTakeoverText", () => {
     );
   });
 
+  it("gives a marked date as its words", () => {
+    const text = 'Book [Friday](event:2026-12-18 "Dinner").';
+    expect(
+      chatAppTakeoverText({ kind: "computer", state: TAKEOVER_COMPUTER_PENDING_STATE, text }),
+    ).toBe(`Book Friday.\n${CHAT_APP_TAKEOVER_NOTE}`);
+  });
+
   it("adds nothing once the request is no longer pending", () => {
     expect(chatAppTakeoverText({ kind: "computer", state: "Done", text: "x" })).toBeUndefined();
   });

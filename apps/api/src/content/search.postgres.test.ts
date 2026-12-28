@@ -208,6 +208,69 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       expect(await messageIds(on.prisma, "归档期")).toEqual([target.id]);
     }));
 
+  it("finds a real word behind many marks, and a phrase that runs into one", () =>
+    system(async () => {
+      const marked =
+        'Dentist on [Friday, 3 pm](event:2026-12-18T15:00 "Tooth check :)") is booked, ring [+1 415 555 0177](phone:+14155550177) now or [*611](phone:*611) later, at [the \\[new\\] shop](address:1+High+Street+(rear),+Leeds) or home.';
+      for (const [db, word, firstSeq] of [
+        [off, "phone", 30_000],
+        [on, "event", 40_000],
+      ] as const) {
+        const target = await say(db.prisma, `Your new ${word} arrives today.`);
+        await db.prisma.message.createMany({
+          data: Array.from({ length: 501 }, (_, index) => ({
+            threadId,
+            seq: firstSeq + index,
+            role: "bot",
+            botId,
+            blocks: [{ kind: "text", text: marked }],
+            createdAt: new Date(target.createdAt.getTime() + index + 1),
+          })),
+        });
+        for (const reader of [off, on])
+          expect(await messageIds(reader.prisma, word), word).toEqual([target.id]);
+        for (const phrase of [
+          "Dentist on Friday",
+          "3 pm is booked",
+          "Ring +1 415 555 0177 now",
+          "or *611 later",
+          "the [new] shop or home",
+        ])
+          expect(await messageIds(db.prisma, phrase), phrase).not.toEqual([]);
+        await db.prisma.message.deleteMany({ where: { threadId, seq: { gte: firstSeq } } });
+      }
+    }));
+
+  it("finds a word and Chinese text that a mark runs through", () =>
+    system(async () => {
+      const text =
+        'By the [18](event:2026-12-18 "Dentist")th, 请在[周五下午](event:2026-12-18T15:00 "牙医")前往[海港路12号](address:海港路12号)。';
+      const message = await say(off.prisma, text);
+      for (const query of ["18th", "the 18th, 请", "周五下午前往", "请在周五", "往海港路12号。"])
+        expect(await messageIds(off.prisma, query), query).toEqual([message.id]);
+      for (const query of ["2026-12-18", "牙医", "18 th"])
+        expect(await messageIds(off.prisma, query), query).toEqual([]);
+    }));
+
+  it("finds a word inside code shaped like a mark", () =>
+    system(async () => {
+      const text = "Use `[kind](event: MouseEvent)` or `[call](phone:dialNumber)` here.";
+      const message = await say(off.prisma, text);
+      for (const word of ["MouseEvent", "dialNumber"])
+        expect(await messageIds(off.prisma, word), word).toEqual([message.id]);
+    }));
+
+  it("finds what a mark written as code points at", () =>
+    system(async () => {
+      const mark = '[day](event:2026-12-18 "Ceramics")';
+      const code = [`Write \`${mark}\`.`, `\`\`\`\n${mark}\n\`\`\``, `~~~\n${mark}\n~~~`];
+      const messages = [];
+      for (const text of code) messages.push((await say(off.prisma, text)).id);
+      await say(off.prisma, `See you ${mark}, not \`later\`.`);
+      for (const query of ["ceramics", '[day](event:2026-12-18 "Ceramics")'])
+        expect((await messageIds(off.prisma, query)).sort(), query).toEqual(messages.sort());
+    }));
+
   it("keeps the stored index small for an 84,000-character mixed run and finds its tail", () =>
     system(async () => {
       const dense = Array.from({ length: 12_000 }, (_, index) => `中${100_000 + index}`).join("");

@@ -1,4 +1,4 @@
-import { plainTextFromMarkdown } from "@rakazo/core";
+import { marksAsWords, plainTextFromMarkdown } from "@rakazo/core";
 
 /** A line longer than this is shown as written rather than converted. */
 const LINE_LIMIT = 100_000;
@@ -66,7 +66,7 @@ function convert(line: string): string {
  * code is kept verbatim, and nothing is truncated.
  */
 export function selectableTextFromMarkdown(markdown: string): string {
-  const source = markdown.split(/\r\n?|\n/);
+  const source = marksAsWords(markdown, { markdown: true }).split(/\r\n?|\n/);
   const lines: Line[] = [];
   let fence: { char: string; length: number } | null = null;
   let inList = false;

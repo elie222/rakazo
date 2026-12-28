@@ -1,4 +1,5 @@
 import type { MessageBlock, PublicTask, TaskStatus } from "@rakazo/contracts";
+import { marksAsWords } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { safeIsSpaceOwner, storedMessageBlocks } from "@rakazo/db";
 
@@ -59,7 +60,7 @@ export function publicTaskView(task: TaskRow, replies: ReplyRow[]): PublicTask {
     for (const block of storedMessageBlocks(reply)) {
       // Older rows may hold a text block without its text.
       if (block.kind === "text" && typeof block.text === "string" && block.text.trim())
-        texts.push(block.text.trim());
+        texts.push(marksAsWords(block.text).trim());
       question = questionOf(block) ?? question;
     }
   }

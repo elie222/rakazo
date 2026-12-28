@@ -414,11 +414,24 @@ index 2fecee700b7e2b87df22aac519316dd4000244dc..0bed4b9b7faec6bbcd8f79e6f54b34f9
                                                              config:config
                                                    allowFontScaling:allowFontScaling
                                               maxFontSizeMultiplier:config.maxFontSizeMultiplier
+diff --git a/ios/segments/ENRMTableIOSGridView.h b/ios/segments/ENRMTableIOSGridView.h
+index bda3a64d5385666bcd57b1fd22b9dc6d18ff51b5..8fd3f4b967422ed8386f83db48fce50f8fe529c5 100644
+--- a/ios/segments/ENRMTableIOSGridView.h
++++ b/ios/segments/ENRMTableIOSGridView.h
+@@ -40,6 +40,8 @@ typedef NS_ENUM(NSInteger, ENRMTableIOSItemKind) {
+ /// Asked when a touch lands on a link: a link with a menu is left to the context-menu
+ /// interaction, so the long-press recognizer must not take that touch.
+ @property (nonatomic, copy, nullable) BOOL (^hasLinkContextMenu)(NSString *url);
++/// Opens the menu of a tapped link, NO when it has none to open.
++@property (nonatomic, copy, nullable) BOOL (^openLinkMenu)(ENRMTableIOSItemHit *link);
+ - (nullable ENRMTableIOSItemHit *)linkAtPoint:(CGPoint)point;
+ 
+ - (void)updateWithRows:(NSArray<ENRMTableIOSRowData *> *)rows
 diff --git a/ios/segments/ENRMTableIOSGridView.m b/ios/segments/ENRMTableIOSGridView.m
-index 7a49023fe493438ee84dd42c10535d1506f6ca4e..807cdf4eab444ca8ebf01ef60c6091b39f94ab53 100644
+index 7a49023fe493438ee84dd42c10535d1506f6ca4e..52a2f8d4d085c7205e870bd69fd81b05eec89ee4 100644
 --- a/ios/segments/ENRMTableIOSGridView.m
 +++ b/ios/segments/ENRMTableIOSGridView.m
-@@ -98,10 +98,16 @@ - (void)drawRect:(CGRect)dirtyRect
+@@ -98,10 +98,16 @@
        [rowData.backgroundColor setFill];
        UIRectFill(cellRect);
  
@@ -439,6 +452,15 @@ index 7a49023fe493438ee84dd42c10535d1506f6ca4e..807cdf4eab444ca8ebf01ef60c6091b3
  
        NSAttributedString *text = rowData.cellTexts[c];
        if (text.length > 0) {
+@@ -249,6 +255,8 @@ static ENRMTableIOSItemHit *itemInAttributedString(NSAttributedString *text, CGR
+   if (!hit)
+     return;
+   if (hit.kind == ENRMTableIOSItemKindLink) {
++    if (self.openLinkMenu && self.openLinkMenu(hit))
++      return;
+     if (self.onLinkTap)
+       self.onLinkTap(hit.url);
+   } else if (self.onImageTap) {
 diff --git a/ios/segments/TableContainerView.h b/ios/segments/TableContainerView.h
 index 0da3e9b75dfca52a7855f263ee41d344e9f31406..3e14e516de77fce282cfe30b24a864f3c39fecbe 100644
 --- a/ios/segments/TableContainerView.h
@@ -456,10 +478,10 @@ index 0da3e9b75dfca52a7855f263ee41d344e9f31406..3e14e516de77fce282cfe30b24a864f3
                      allowFontScaling:(BOOL)allowFontScaling
                 maxFontSizeMultiplier:(CGFloat)maxFontSizeMultiplier
 diff --git a/ios/segments/TableContainerView.m b/ios/segments/TableContainerView.m
-index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932815c5401 100644
+index 1499704f398705c842e7cc8397048857738d0a29..b1548199a58c041a83c28411ddb6e50da7ac1b13 100644
 --- a/ios/segments/TableContainerView.m
 +++ b/ios/segments/TableContainerView.m
-@@ -183,13 +183,15 @@ static void ENRMTableWireImageRedraw(NSArray<NSArray<TableCellData *> *> *rows,
+@@ -183,13 +183,15 @@ static NSArray<NSArray<TableCellData *> *> *ENRMTableBuildRows(MarkdownASTNode *
  }
  
  static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NSUInteger colCount, StyleConfig *config,
@@ -504,7 +526,7 @@ index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932
    NSMutableArray<NSNumber *> *rowHeights = [NSMutableArray arrayWithCapacity:rows.count];
    for (NSArray<TableCellData *> *row in rows) {
      CGFloat maxHeight = 0;
-@@ -250,6 +271,7 @@ @implementation TableContainerView {
+@@ -250,6 +271,7 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
  
    NSMutableArray<NSNumber *> *_colWidths;
    NSMutableArray<NSNumber *> *_rowHeights;
@@ -512,7 +534,21 @@ index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932
    CGFloat _totalTableWidth;
    CGFloat _totalTableHeight;
  
-@@ -369,8 +391,10 @@ - (void)applyTableNode:(MarkdownASTNode *)tableNode
+@@ -327,6 +349,13 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
+   };
+   iosGridView.hasLinkContextMenu =
+       ^BOOL(NSString *url) { return [weakSelf.dynamicProps.linkContextMenus hasMenuForURL:url]; };
++  iosGridView.openLinkMenu = ^BOOL(ENRMTableIOSItemHit *link) {
++    TableContainerView *strongSelf = weakSelf;
++    return [strongSelf.dynamicProps.linkContextMenus openMenuForURL:link.url
++                                                              title:link.title
++                                                          fromFrame:link.frame
++                                                             inView:strongSelf->_gridContainer];
++  };
+   iosGridView.onLinkLongTap = ^(NSString *url) {
+     TableContainerView *strongSelf = weakSelf;
+     if (strongSelf && strongSelf.onLinkLongPress)
+@@ -369,8 +398,10 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
    _colCount = colCount;
    _cachedMarkdown = [self buildMarkdownFromRows];
    _cachedAccessibilityElements = nil;
@@ -525,7 +561,7 @@ index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932
  }
  
  - (void)computeLayout
-@@ -379,7 +403,7 @@ - (void)computeLayout
+@@ -379,7 +410,7 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
    NSMutableArray<NSNumber *> *rowHeights = nil;
    CGFloat totalWidth = 0;
    CGFloat totalHeight = 0;
@@ -534,7 +570,7 @@ index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932
                           &totalWidth, &totalHeight);
    _colWidths = colWidths;
    _rowHeights = rowHeights;
-@@ -388,6 +412,7 @@ - (void)computeLayout
+@@ -388,6 +419,7 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
  }
  
  + (CGFloat)measureHeightForTableNode:(MarkdownASTNode *)tableNode
@@ -542,7 +578,7 @@ index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932
                                config:(StyleConfig *)config
                      allowFontScaling:(BOOL)allowFontScaling
                 maxFontSizeMultiplier:(CGFloat)maxFontSizeMultiplier
-@@ -402,7 +427,7 @@ + (CGFloat)measureHeightForTableNode:(MarkdownASTNode *)tableNode
+@@ -402,7 +434,7 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
      return 0;
  
    CGFloat totalHeight = 0;
@@ -551,7 +587,7 @@ index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932
    return totalHeight;
  }
  
-@@ -770,8 +795,13 @@ - (CGFloat)measureHeight:(CGFloat)maxWidth
+@@ -770,8 +802,13 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
  {
    if (_rows.count == 0)
      return 0;
@@ -564,5 +600,502 @@ index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932
 +    [self renderGrid];
 +  }
    return _totalTableHeight;
+ }
+ 
+diff --git a/ios/utils/ENRMLinkContextMenus.h b/ios/utils/ENRMLinkContextMenus.h
+index 939cb7f7b6861cbe4a9095d8eeb7ecfa70fa69c2..b919cb503fe472225fa2101edc4cf880a7da4842 100644
+--- a/ios/utils/ENRMLinkContextMenus.h
++++ b/ios/utils/ENRMLinkContextMenus.h
+@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
+ /// The menu items for links whose URL matches `pattern`.
+ @interface ENRMLinkContextMenuEntry : NSObject
+ @property (nonatomic, copy) NSString *pattern;
++/// Empty to title the menu with what the user sees the link as.
++@property (nonatomic, copy) NSString *title;
+ @property (nonatomic, copy) NSArray<ENRMLinkContextMenuItem *> *items;
+ @end
+ 
+@@ -32,6 +34,12 @@ typedef void (^ENRMLinkContextMenuPressHandler)(NSString *url, NSString *pattern
+ #if !TARGET_OS_OSX
+ /// `title` is what the user sees the link as: its text, or its pill label.
+ - (nullable UIMenu *)menuForURL:(nullable NSString *)url title:(nullable NSString *)title;
++/// Opens the menu of a tapped link next to its `frame` in `view`. NO when it has none, or below
++/// iOS 17.4, where UIKit cannot open a menu from code.
++- (BOOL)openMenuForURL:(nullable NSString *)url
++                 title:(nullable NSString *)title
++             fromFrame:(CGRect)frame
++                inView:(UIView *)view;
+ #endif
+ @end
+ 
+diff --git a/ios/utils/ENRMLinkContextMenus.m b/ios/utils/ENRMLinkContextMenus.m
+index cd9ce734a001eaf68faa2ccbc2c1421c451bf03c..0b869e46ec8ef3ab3b9c783f24ea2dc2570e940b 100644
+--- a/ios/utils/ENRMLinkContextMenus.m
++++ b/ios/utils/ENRMLinkContextMenus.m
+@@ -7,6 +7,29 @@
+ @implementation ENRMLinkContextMenuEntry
+ @end
+ 
++#if !TARGET_OS_OSX
++/// Stands over a tapped link for as long as its menu is open: UIKit opens a menu from code only
++/// for a button, and places it above or below that button by the room there is.
++@interface ENRMLinkMenuButton : UIButton
++@end
++
++@implementation ENRMLinkMenuButton
++
++- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
++       willEndForConfiguration:(UIContextMenuConfiguration *)configuration
++                      animator:(id<UIContextMenuInteractionAnimating>)animator
++{
++  [super contextMenuInteraction:interaction willEndForConfiguration:configuration animator:animator];
++  void (^end)(void) = ^{ [self removeFromSuperview]; };
++  if (animator)
++    [animator addCompletion:end];
++  else
++    end();
++}
++
++@end
++#endif
++
+ @implementation ENRMLinkContextMenus {
+   NSArray<NSRegularExpression *> *_regexes;
+   // A long press asks about the same URL several times (gesture gating, then the menu).
+@@ -93,7 +116,24 @@
+       action.attributes |= UIMenuElementAttributesDestructive;
+     [actions addObject:action];
+   }
+-  return [UIMenu menuWithTitle:title ?: @"" children:actions];
++  return [UIMenu menuWithTitle:entry.title.length > 0 ? entry.title : (title ?: @"") children:actions];
++}
++
++- (BOOL)openMenuForURL:(NSString *)url title:(NSString *)title fromFrame:(CGRect)frame inView:(UIView *)view
++{
++  if (@available(iOS 17.4, *)) {
++    UIMenu *menu = [self menuForURL:url title:title];
++    if (!menu)
++      return NO;
++    ENRMLinkMenuButton *button = [ENRMLinkMenuButton buttonWithType:UIButtonTypeCustom];
++    button.frame = frame;
++    button.menu = menu;
++    button.showsMenuAsPrimaryAction = YES;
++    [view addSubview:button];
++    [button performPrimaryAction];
++    return YES;
++  }
++  return NO;
+ }
+ #endif
+ @end
+diff --git a/ios/utils/ENRMTextInteractionUtils.h b/ios/utils/ENRMTextInteractionUtils.h
+index 65dc27274f770ef987dbacd356a6b098c70127ef..fc07569408e5e28dbb08a738b0310aa655876a45 100644
+--- a/ios/utils/ENRMTextInteractionUtils.h
++++ b/ios/utils/ENRMTextInteractionUtils.h
+@@ -8,7 +8,7 @@ extern "C" {
+ #endif
+ 
+ /// Resolves the link URL at the tap location.
+-/// If a link is found, calls onLinkPress and returns YES.
++/// If a link is found, opens its menu or calls onLinkPress, and returns YES.
+ /// If no link is found, calls ENRMClearSelection and returns NO.
+ BOOL ENRMHandleTapOnTextView(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer,
+                              void (^onLinkPress)(NSString *url));
+diff --git a/ios/utils/ENRMTextInteractionUtils.m b/ios/utils/ENRMTextInteractionUtils.m
+index 88d69da957148209e38f97c64ad624bb3d1602cf..73e499ff27992df69a828e3ccd2faecd33f3d083 100644
+--- a/ios/utils/ENRMTextInteractionUtils.m
++++ b/ios/utils/ENRMTextInteractionUtils.m
+@@ -1,4 +1,6 @@
+ #import "ENRMTextInteractionUtils.h"
++#import "ENRMMarkdownTextView.h"
++#import "ENRMTextHitTest.h"
+ #import "LinkTapUtils.h"
+ 
+ BOOL ENRMHandleTapOnTextView(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer,
+@@ -9,6 +11,11 @@ BOOL ENRMHandleTapOnTextView(ENRMPlatformTextView *textView, ENRMTapRecognizer *
+     ENRMClearSelection(textView);
+     return NO;
+   }
++#if !TARGET_OS_OSX
++  if ([textView isKindOfClass:ENRMMarkdownTextView.class] &&
++      [(ENRMMarkdownTextView *)textView openLinkMenuAtIndex:ENRMCharacterIndexForTap(textView, recognizer)])
++    return YES;
++#endif
+   if (onLinkPress)
+     onLinkPress(url);
+   return YES;
+diff --git a/ios/utils/LinkContextMenuUtils.h b/ios/utils/LinkContextMenuUtils.h
+index 4744dce575517e128305d6444b42dc8277a09d8b..d71b09364efd1bb2dfb71c8c3c930ad43ff6873c 100644
+--- a/ios/utils/LinkContextMenuUtils.h
++++ b/ios/utils/LinkContextMenuUtils.h
+@@ -17,7 +17,8 @@ static bool ENRMLinkContextMenuItemsChanged(const std::vector<T> &oldMenus, cons
+   for (size_t i = 0; i < newMenus.size(); i++) {
+     const auto &oldItems = oldMenus[i].items;
+     const auto &newItems = newMenus[i].items;
+-    if (newMenus[i].pattern != oldMenus[i].pattern || newItems.size() != oldItems.size()) {
++    if (newMenus[i].pattern != oldMenus[i].pattern || newMenus[i].title != oldMenus[i].title ||
++        newItems.size() != oldItems.size()) {
+       return true;
+     }
+     for (size_t j = 0; j < newItems.size(); j++) {
+@@ -46,6 +47,7 @@ static NSArray<ENRMLinkContextMenuEntry *> *_Nonnull ENRMLinkContextMenuEntriesF
+     }
+     ENRMLinkContextMenuEntry *entry = [[ENRMLinkContextMenuEntry alloc] init];
+     entry.pattern = @(menu.pattern.c_str());
++    entry.title = @(menu.title.c_str());
+     entry.items = items;
+     [entries addObject:entry];
+   }
+diff --git a/ios/views/ENRMMarkdownTextView.h b/ios/views/ENRMMarkdownTextView.h
+index 264ebb4b6dca319faeeae0ea23cb3bba8dda3f66..eb6e22ae26d325528c0814d535c2579d8df5c492 100644
+--- a/ios/views/ENRMMarkdownTextView.h
++++ b/ios/views/ENRMMarkdownTextView.h
+@@ -13,12 +13,15 @@ NS_ASSUME_NONNULL_BEGIN
+  *
+  * It also presents the menu of a pill that has one, taken from a delegate that is an
+  * `ENRMLinkContextMenuSource`: UIKit lifts a pressed text item on a tinted box of its own,
+- * which hides the pill's look.
++ * which hides the pill's look. Text that is not selectable has no text items at all, so there
++ * it presents the menus of all links.
+  */
+ @interface ENRMMarkdownTextView : UITextView <ENRMLinkMenuPresenting>
+ /// Copies a selection the way the menu Copy does. Set by the hosting view, which knows the
+ /// source Markdown and style; without it the Copy key command writes plain text and RTF only.
+ @property (nonatomic, copy, nullable) void (^copySelectionHandler)(NSRange selectedRange);
++/// Opens the menu of the tapped link at `index`, NO when it has none to open.
++- (BOOL)openLinkMenuAtIndex:(NSUInteger)index;
+ @end
+ 
+ NS_ASSUME_NONNULL_END
+diff --git a/ios/views/ENRMMarkdownTextView.m b/ios/views/ENRMMarkdownTextView.m
+index c790eb1896c04ee40456649a8b375558ad7a09f3..f7dbdf30c4df6d1146ad01d251a6bf4db4efce12 100644
+--- a/ios/views/ENRMMarkdownTextView.m
++++ b/ios/views/ENRMMarkdownTextView.m
+@@ -10,19 +10,20 @@
+ @end
+ 
+ @implementation ENRMMarkdownTextView {
+-  ENRMLinkMenuLift *_pillLift;
++  ENRMLinkMenuLift *_menuLift;
+   // The pill whose menu is being presented. It draws nothing for as long as its lifted image
+   // stands in for it: it would show through that image.
+   ENRMLinkPillAttachment *_liftedPill;
+-  NSUInteger _pillMenuIndex;
++  // The character of the link whose menu is being presented.
++  NSUInteger _menuIndex;
+ }
+ 
+ - (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)textContainer
+ {
+   if (self = [super initWithFrame:frame textContainer:textContainer]) {
+-    _pillLift = [[ENRMLinkMenuLift alloc] init];
++    _menuLift = [[ENRMLinkMenuLift alloc] init];
+     __weak ENRMMarkdownTextView *weakSelf = self;
+-    _pillLift.onEnd = ^{ [weakSelf restoreLiftedPill]; };
++    _menuLift.onEnd = ^{ [weakSelf restoreLiftedPill]; };
+     [self addInteraction:[[UIContextMenuInteraction alloc] initWithDelegate:self]];
+   }
+   return self;
+@@ -31,7 +32,7 @@
+ /// New text moves or replaces the pill under its lifted image.
+ - (void)setAttributedText:(NSAttributedString *)attributedText
+ {
+-  [_pillLift end];
++  [_menuLift end];
+   [super setAttributedText:attributedText];
+ }
+ 
+@@ -78,7 +79,7 @@
+   copyAttributedStringToPasteboard(expanded, nil, nil);
+ }
+ 
+-#pragma mark - Pill menus
++#pragma mark - Link menus
+ 
+ - (nullable ENRMLinkContextMenus *)linkContextMenus
+ {
+@@ -104,26 +105,59 @@
+                     size.width, size.height);
+ }
+ 
+-/// Whether the character at `index` is a pill whose link has a menu.
++- (BOOL)isPillAtIndex:(NSUInteger)index
++{
++  return [[self.textStorage attribute:NSAttachmentAttributeName atIndex:index effectiveRange:NULL]
++      isKindOfClass:ENRMLinkPillAttachment.class];
++}
++
++/// Where the link at `index` is drawn: its pill, or its words on that line.
++- (CGRect)linkFrameAtIndex:(NSUInteger)index
++{
++  if ([self isPillAtIndex:index])
++    return [self pillFrameAtIndex:index];
++  NSLayoutManager *layoutManager = self.layoutManager;
++  NSRange link, line;
++  [self.textStorage attribute:@"linkURL"
++                      atIndex:index
++        longestEffectiveRange:&link
++                      inRange:NSMakeRange(0, self.textStorage.length)];
++  [layoutManager lineFragmentRectForGlyphAtIndex:[layoutManager glyphIndexForCharacterAtIndex:index]
++                                  effectiveRange:&line];
++  NSRange words = NSIntersectionRange([layoutManager glyphRangeForCharacterRange:link actualCharacterRange:NULL], line);
++  CGRect frame = [layoutManager boundingRectForGlyphRange:words inTextContainer:self.textContainer];
++  return CGRectOffset(frame, self.textContainerInset.left, self.textContainerInset.top);
++}
++
++- (BOOL)openLinkMenuAtIndex:(NSUInteger)index
++{
++  if (index >= self.textStorage.length)
++    return NO;
++  return [[self linkContextMenus] openMenuForURL:linkURLAtRange(self, NSMakeRange(index, 1))
++                                           title:linkTitleAtIndex(self.textStorage, index)
++                                       fromFrame:[self linkFrameAtIndex:index]
++                                          inView:self];
++}
++
++/// Whether this view presents the menu of the link at `index`.
+ - (BOOL)presentsLinkMenuAtIndex:(NSUInteger)index
+ {
+   ENRMLinkContextMenus *menus = [self linkContextMenus];
+   NSTextStorage *storage = self.textStorage;
+   if (menus.entries.count == 0 || index >= storage.length)
+     return NO;
+-  id attachment = [storage attribute:NSAttachmentAttributeName atIndex:index effectiveRange:NULL];
+-  return [attachment isKindOfClass:ENRMLinkPillAttachment.class] &&
++  return (!self.selectable || [self isPillAtIndex:index]) &&
+          [menus hasMenuForURL:linkURLAtRange(self, NSMakeRange(index, 1))];
+ }
+ 
+-/// The character index of the pill under `point` when its link has a menu, else NSNotFound.
+-- (NSUInteger)menuPillIndexAtPoint:(CGPoint)point
++/// The character index of the link under `point` when this view presents its menu, else NSNotFound.
++- (NSUInteger)menuLinkIndexAtPoint:(CGPoint)point
+ {
+   if ([self linkContextMenus].entries.count == 0)
+     return NSNotFound;
+   NSUInteger index = ENRMCharacterIndexAtPoint(self, point);
+   if (index == NSNotFound || ![self presentsLinkMenuAtIndex:index] ||
+-      !CGRectContainsPoint([self pillFrameAtIndex:index], point))
++      !CGRectContainsPoint([self linkFrameAtIndex:index], point))
+     return NSNotFound;
+   return index;
+ }
+@@ -153,12 +187,12 @@
+ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+                         configurationForMenuAtLocation:(CGPoint)location
+ {
+-  [_pillLift end];
+-  _pillMenuIndex = [self menuPillIndexAtPoint:location];
+-  if (_pillMenuIndex == NSNotFound)
++  [_menuLift end];
++  _menuIndex = [self menuLinkIndexAtPoint:location];
++  if (_menuIndex == NSNotFound)
+     return nil;
+-  UIMenu *menu = [[self linkContextMenus] menuForURL:linkURLAtRange(self, NSMakeRange(_pillMenuIndex, 1))
+-                                               title:linkTitleAtIndex(self.textStorage, _pillMenuIndex)];
++  UIMenu *menu = [[self linkContextMenus] menuForURL:linkURLAtRange(self, NSMakeRange(_menuIndex, 1))
++                                               title:linkTitleAtIndex(self.textStorage, _menuIndex)];
+   if (!menu)
+     return nil;
+   return [UIContextMenuConfiguration
+@@ -167,44 +201,63 @@
+                    actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) { return menu; }];
+ }
+ 
+-/// The pill is lifted as an image of itself, see `ENRMLinkMenuLift`.
+-- (UITargetedPreview *)pillMenuPreview
++- (UIImage *)imageOfWordsInFrame:(CGRect)frame
++{
++  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:frame.size];
++  return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
++    CGPoint origin = CGPointMake(self.textContainerInset.left - frame.origin.x,
++                                 self.textContainerInset.top - frame.origin.y);
++    [self.layoutManager drawGlyphsForGlyphRange:[self.layoutManager glyphRangeForTextContainer:self.textContainer]
++                                        atPoint:origin];
++  }];
++}
++
++/// The link is lifted as an image of itself, see `ENRMLinkMenuLift`.
++- (UITargetedPreview *)linkMenuPreview
+ {
+-  if (![_pillLift isOverView:self]) {
++  if (![_menuLift isOverView:self]) {
+     NSTextStorage *storage = self.textStorage;
+-    if (self.window == nil || _pillMenuIndex >= storage.length)
++    if (self.window == nil || _menuIndex >= storage.length)
+       return nil;
+-    id attachment = [storage attribute:NSAttachmentAttributeName atIndex:_pillMenuIndex effectiveRange:NULL];
+-    CGRect frame = [self pillFrameAtIndex:_pillMenuIndex];
+-    if (![attachment isKindOfClass:ENRMLinkPillAttachment.class] || CGRectIsNull(frame))
++    CGRect frame = [self linkFrameAtIndex:_menuIndex];
++    if (CGRectIsNull(frame))
+       return nil;
+-    UIImage *image = [(ENRMLinkPillAttachment *)attachment imageForBounds:(CGRect){CGPointZero, frame.size}
+-                                                            textContainer:self.textContainer
+-                                                           characterIndex:_pillMenuIndex];
+-    [_pillLift layImage:image atFrame:frame overView:self];
+-    _liftedPill = attachment;
+-    [self setPill:_liftedPill lifted:YES];
++    ENRMLinkPillAttachment *pill =
++        [self isPillAtIndex:_menuIndex]
++            ? [storage attribute:NSAttachmentAttributeName atIndex:_menuIndex effectiveRange:NULL]
++            : nil;
++    UIImage *image = pill ? [pill imageForBounds:(CGRect){CGPointZero, frame.size}
++                                   textContainer:self.textContainer
++                                  characterIndex:_menuIndex]
++                          : [self imageOfWordsInFrame:frame];
++    [_menuLift layImage:image atFrame:frame overView:self];
++    if (pill) {
++      _liftedPill = pill;
++      [self setPill:pill lifted:YES];
++    }
+   }
+-  return [_pillLift previewWithCornerRadius:_liftedPill.cornerRadius backgroundColor:UIColor.clearColor];
++  if (!_liftedPill)
++    return [_menuLift previewWithCornerRadius:4 backgroundColor:nil];
++  return [_menuLift previewWithCornerRadius:_liftedPill.cornerRadius backgroundColor:UIColor.clearColor];
+ }
+ 
+ - (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+     previewForHighlightingMenuWithConfiguration:(UIContextMenuConfiguration *)configuration
+ {
+-  return [self pillMenuPreview];
++  return [self linkMenuPreview];
+ }
+ 
+ - (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+     previewForDismissingMenuWithConfiguration:(UIContextMenuConfiguration *)configuration
+ {
+-  return [self pillMenuPreview];
++  return [self linkMenuPreview];
+ }
+ 
+ - (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+        willEndForConfiguration:(UIContextMenuConfiguration *)configuration
+                       animator:(id<UIContextMenuInteractionAnimating>)animator
+ {
+-  [_pillLift endWithAnimator:animator];
++  [_menuLift endWithAnimator:animator];
+ }
+ 
+ @end
+diff --git a/lib/module/EnrichedMarkdownNativeComponent.ts b/lib/module/EnrichedMarkdownNativeComponent.ts
+index a23d1170c3c9b554c0601cde96427ec658b6b06a..8ddb1ef954b06ceee7d8896dbd3f9bc688755df9 100644
+--- a/lib/module/EnrichedMarkdownNativeComponent.ts
++++ b/lib/module/EnrichedMarkdownNativeComponent.ts
+@@ -469,6 +469,7 @@ interface LinkContextMenuItemConfig {
+ 
+ interface LinkContextMenuItemsConfig {
+   pattern: string;
++  title: string;
+   items: ReadonlyArray<Readonly<LinkContextMenuItemConfig>>;
+ }
+ 
+diff --git a/lib/module/EnrichedMarkdownTextNativeComponent.ts b/lib/module/EnrichedMarkdownTextNativeComponent.ts
+index ccbd82a53a0256315b188642ade2687f6be4d8fb..3ba0b6e1376f19b3dde06eb06b15d27f44080ade 100644
+--- a/lib/module/EnrichedMarkdownTextNativeComponent.ts
++++ b/lib/module/EnrichedMarkdownTextNativeComponent.ts
+@@ -464,6 +464,7 @@ interface LinkContextMenuItemConfig {
+ 
+ interface LinkContextMenuItemsConfig {
+   pattern: string;
++  title: string;
+   items: ReadonlyArray<Readonly<LinkContextMenuItemConfig>>;
+ }
+ 
+diff --git a/lib/module/linkContextMenuUtils.js b/lib/module/linkContextMenuUtils.js
+index 019b1b1ddafa45719099cf092f63a501fe7b311d..5a54e81f6e5e9dd777e0329054bbf190aa5ee742 100644
+--- a/lib/module/linkContextMenuUtils.js
++++ b/lib/module/linkContextMenuUtils.js
+@@ -1,13 +1,14 @@
+ "use strict";
+ 
+ import { normalizeLinkPatternEntries } from "./linkVariantUtils.js";
++const menuItems = menu => Array.isArray(menu) ? menu : menu.items;
+ /**
+  * Flattens `linkContextMenuItems` for native: patterns in matching order, hidden
+  * items and patterns left without items dropped, callbacks kept on the JS side.
+  */
+ export function normalizeLinkContextMenuItems(menus) {
+-  return normalizeLinkPatternEntries(menus, '[EnrichedMarkdownText] linkContextMenuItems').flatMap(([pattern, items]) => {
+-    const visible = items.filter(item => item.visible !== false).map(item => ({
++  return normalizeLinkPatternEntries(menus, '[EnrichedMarkdownText] linkContextMenuItems').flatMap(([pattern, menu]) => {
++    const visible = menuItems(menu).filter(item => item.visible !== false).map(item => ({
+       text: item.text,
+       icon: item.icon ?? '',
+       disabled: item.disabled ?? false,
+@@ -15,6 +16,7 @@ export function normalizeLinkContextMenuItems(menus) {
+     }));
+     return visible.length > 0 ? [{
+       pattern,
++      title: Array.isArray(menu) ? '' : menu.title,
+       items: visible
+     }] : [];
+   });
+@@ -25,7 +27,7 @@ export function isLinkContextMenuItemsEqual(a, b) {
+   if (a.length !== b.length) return false;
+   return a.every((entry, index) => {
+     const other = b[index];
+-    return entry.pattern === other.pattern && entry.items.length === other.items.length && entry.items.every((item, itemIndex) => {
++    return entry.pattern === other.pattern && entry.title === other.title && entry.items.length === other.items.length && entry.items.every((item, itemIndex) => {
+       const otherItem = other.items[itemIndex];
+       return item.text === otherItem.text && item.icon === otherItem.icon && item.disabled === otherItem.disabled && item.destructive === otherItem.destructive;
+     });
+@@ -39,7 +41,7 @@ export function isLinkContextMenuItemsEqual(a, b) {
+  */
+ export function dispatchLinkContextMenuItem(menus, pattern, itemText, url) {
+   if (!menus || !Object.prototype.hasOwnProperty.call(menus, pattern)) return;
+-  const item = menus[pattern]?.find(candidate => candidate.text === itemText);
++  const item = menuItems(menus[pattern]).find(candidate => candidate.text === itemText);
+   if (item && item.visible !== false && !item.disabled) item.onPress({
+     url
+   });
+diff --git a/lib/typescript/src/types/MarkdownTextProps.d.ts b/lib/typescript/src/types/MarkdownTextProps.d.ts
+index 38db71b85383f673f4f956152d11eac16c038d89..e66e80de5d05a2c2a8ae05d7468b4fd1091bfec6 100644
+--- a/lib/typescript/src/types/MarkdownTextProps.d.ts
++++ b/lib/typescript/src/types/MarkdownTextProps.d.ts
+@@ -20,6 +20,11 @@ export interface LinkContextMenuItem {
+     destructive?: boolean;
+     onPress: (event: LinkPressEvent) => void;
+ }
++/** Items under a title of their own; a plain array is titled with the link's text. */
++export interface LinkContextMenu {
++    title: string;
++    items: LinkContextMenuItem[];
++}
+ /**
+  * Public context menu item. Each item includes a JS-side `onPress` callback
+  * that is called when the user taps the item in the selection context menu.
+@@ -411,7 +416,7 @@ export interface EnrichedMarkdownTextProps extends Omit<ViewProps, 'style'> {
+      * }}
+      * @platform ios 17+
+      */
+-    linkContextMenuItems?: Record<string, LinkContextMenuItem[]>;
++    linkContextMenuItems?: Record<string, LinkContextMenuItem[] | LinkContextMenu>;
+     /**
+      * HTTP headers to attach to remote image requests, e.g. a `Referer`
+      * required by CDN hotlink protection or an `Authorization` token.
+diff --git a/src/EnrichedMarkdownNativeComponent.ts b/src/EnrichedMarkdownNativeComponent.ts
+index a23d1170c3c9b554c0601cde96427ec658b6b06a..8ddb1ef954b06ceee7d8896dbd3f9bc688755df9 100644
+--- a/src/EnrichedMarkdownNativeComponent.ts
++++ b/src/EnrichedMarkdownNativeComponent.ts
+@@ -469,6 +469,7 @@ interface LinkContextMenuItemConfig {
+ 
+ interface LinkContextMenuItemsConfig {
+   pattern: string;
++  title: string;
+   items: ReadonlyArray<Readonly<LinkContextMenuItemConfig>>;
+ }
+ 
+diff --git a/src/EnrichedMarkdownTextNativeComponent.ts b/src/EnrichedMarkdownTextNativeComponent.ts
+index ccbd82a53a0256315b188642ade2687f6be4d8fb..3ba0b6e1376f19b3dde06eb06b15d27f44080ade 100644
+--- a/src/EnrichedMarkdownTextNativeComponent.ts
++++ b/src/EnrichedMarkdownTextNativeComponent.ts
+@@ -464,6 +464,7 @@ interface LinkContextMenuItemConfig {
+ 
+ interface LinkContextMenuItemsConfig {
+   pattern: string;
++  title: string;
+   items: ReadonlyArray<Readonly<LinkContextMenuItemConfig>>;
  }
  

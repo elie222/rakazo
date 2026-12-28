@@ -17,6 +17,7 @@ import {
   replyAttachment,
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
+import { marksAsWords } from "./page-links.js";
 
 export { MAX_QUOTABLE_SOURCE_LENGTH } from "./message-replies.js";
 
@@ -157,12 +158,12 @@ export function messageReplyExcerpt(blocks: MessageBlock[], role: string): strin
         block.kind !== "text" && block.kind !== "channel_message" && !isQuestionAskBlock(block),
     ),
   ]) {
-    const source = replyBlockText(visibleTranscriptBlock(block)).slice(
+    const markdown = block.kind === "text" && role !== "user";
+    const source = marksAsWords(replyBlockText(visibleTranscriptBlock(block)), { markdown }).slice(
       0,
       MAX_QUOTABLE_SOURCE_LENGTH,
     );
-    const visible =
-      block.kind === "text" && role !== "user" ? visibleTextFromMarkdown(source) : source;
+    const visible = markdown ? visibleTextFromMarkdown(source) : source;
     const excerpt = compactReplyExcerpt(visible);
     if (excerpt) return excerpt;
   }

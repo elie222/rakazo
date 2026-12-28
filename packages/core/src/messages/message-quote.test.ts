@@ -231,6 +231,16 @@ describe("deriveMessageQuote", () => {
 });
 
 describe("messageReplyExcerpt", () => {
+  it("keeps the day of a marked date that opens a reply or list item", () => {
+    const date = '[18. Dezember](event:2026-12-18 "Zahnarzt (neu)")';
+    for (const [text, excerpt] of [
+      [`${date} passt.`, "18. Dezember passt."],
+      [`- ${date}`, "18. Dezember"],
+    ] as const) {
+      expect(messageReplyExcerpt([{ kind: "text", text }], "bot")).toBe(excerpt);
+    }
+  });
+
   it("uses the first visible line and strips bot Markdown", () => {
     expect(messageReplyExcerpt(textBlock("\n## **First** line\n\nSecond line"), "bot")).toBe(
       "First line",
@@ -349,6 +359,12 @@ const visibleBlocks: Array<[MessageBlock, string]> = [
 
 it.each(visibleBlocks)("previews a visible $kind block", (block, expected) => {
   expect(messageReplyExcerpt([block], "bot")).toBe(expected);
+});
+it("previews a marked date in a handoff as its words", () => {
+  const text = '@Ana book [Friday](event:2026-12-18 "Dentist visit")';
+  expect(
+    messageReplyExcerpt([{ kind: "handoff", fromBotId: "one", toBotId: "two", text }], "bot"),
+  ).toBe("@Ana book Friday");
 });
 it("prefers narration over attachments and bounds every block's preview", () => {
   expect(

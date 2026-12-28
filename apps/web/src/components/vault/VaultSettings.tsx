@@ -49,7 +49,7 @@ import { VaultItemDetail } from "./VaultItemDetail";
 import type { VaultEditorInitial, VaultEditorResult } from "./VaultItemEditor";
 import { VaultItemEditorPage } from "./VaultItemEditor";
 
-export { REVEAL_MS } from "./VaultItemDetail";
+export { REVEAL_MS } from "./reveal";
 
 /** Filters and search appear only once a vault holds enough to need them. */
 const SEARCH_FROM = 8;

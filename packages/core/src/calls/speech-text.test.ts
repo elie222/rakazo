@@ -21,6 +21,16 @@ describe("speakable", () => {
     expect(out).toContain("That's it.");
   });
 
+  it("reads a marked date as its words, whatever brackets its event name holds", () => {
+    for (const name of ["Lunch (with Ana)", "Party :)"])
+      expect(speakable(`On [Friday](event:2026-12-18 "${name}") ok.`)).toBe("On Friday ok.");
+  });
+
+  it("keeps the day of a marked date that opens a line or list item", () => {
+    const date = '[18. Dezember](event:2026-12-18 "Zahnarzt (neu)")';
+    expect(speakable(`${date} passt.\n- ${date}`)).toBe("18. Dezember passt. 18. Dezember");
+  });
+
   it("closes an unterminated fence rather than swallowing the rest", () => {
     const out = speakable("Working on it:\n\n```sh\nnpm test");
     expect(out).toContain("Working on it");

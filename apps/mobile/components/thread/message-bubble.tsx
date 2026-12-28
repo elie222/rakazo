@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
+import {
+  ChatMarkdown,
+  ContactLinkContext,
+  MarkdownLongPressContext,
+  withBlockMentions,
+} from "@rakazo/chat-ui/native";
 import type { CardAnswer, LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
@@ -25,6 +30,7 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
+import { useContactLinkMenu } from "../../lib/messages/contact-link-menu";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
 import { UserMentionsContext } from "../../lib/messages/message-mentions";
 import {
@@ -95,9 +101,12 @@ export const MessageBubble = memo(function MessageBubble({
         : undefined,
     [members, bots, onOpenBot, props.message],
   );
+  const contacts = useContactLinkMenu(!props.groupId);
   const body = (
     <MarkdownLongPressContext.Provider value={props.actionProps.onLongPress}>
-      <MessageBubbleWithMentions mentions={mentions} {...props} />
+      <ContactLinkContext.Provider value={contacts}>
+        <MessageBubbleWithMentions mentions={mentions} {...props} />
+      </ContactLinkContext.Provider>
     </MarkdownLongPressContext.Provider>
   );
   return userMentions?.targets.length ? (

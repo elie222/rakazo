@@ -58,6 +58,10 @@ import {
 } from "../evals/suites/apps.js";
 import { BOT_FILES_EVAL_CASES, BOT_FILES_FIXTURE_VERSION } from "../evals/suites/bot-files.js";
 import {
+  CONTACT_LINKS_EVAL_CASES,
+  CONTACT_LINKS_FIXTURE_VERSION,
+} from "../evals/suites/contact-links.js";
+import {
   DELIBERATION_EVAL_CASES,
   DELIBERATION_FIXTURE_VERSION,
   DELIBERATION_JUDGE_CALIBRATION,
@@ -307,6 +311,10 @@ async function main() {
       judge: { version: REPLY_STYLE_JUDGE_VERSION, calibration: REPLY_STYLE_JUDGE_CALIBRATION },
     },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
+    "contact-links": {
+      cases: CONTACT_LINKS_EVAL_CASES,
+      fixtureVersion: CONTACT_LINKS_FIXTURE_VERSION,
+    },
     "repo-guidance": {
       cases: REPO_GUIDANCE_EVAL_CASES,
       fixtureVersion: REPO_GUIDANCE_FIXTURE_VERSION,

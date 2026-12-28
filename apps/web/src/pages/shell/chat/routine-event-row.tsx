@@ -7,7 +7,7 @@ import { KeyRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useIdentityConfirmation } from "../../../components/account/ConfirmIdentityDialog";
-import { REVEAL_MS } from "../../../components/vault/VaultItemDetail";
+import { REVEAL_MS } from "../../../components/vault/reveal";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorCode, errorText } from "../../../lib/query/user-error";
 import { appBotInboundUrl, useInboundOrigin } from "../../../lib/routines/inbound-url";

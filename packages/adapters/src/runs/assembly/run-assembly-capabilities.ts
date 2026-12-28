@@ -106,7 +106,7 @@ import {
   workspaceSaveTarget,
 } from "./run-computer.js";
 import type { loadDeviceAccess } from "./run-device-access.js";
-import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
+import { BOT_DIRECTORY_LIMIT, CONTACT_LINK_INSTRUCTION } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
 
@@ -564,6 +564,13 @@ export async function resolveRunCapabilities(
     !nonOwnerChatRun
       ? [...new Set(deps.messaging?.chatApps?.() ?? [])]
       : [];
+  const { sourceMessage } = parts.records;
+  // Calls carry no schema flag: the sending client encodes them in the clientNonce.
+  const sourceClientNonce = isAppConnectionFollowUp(run)
+    ? null
+    : (sourceMessage?.clientNonce ?? null);
+  const voiceCall = isCallClientNonce(sourceClientNonce);
+  const readInApp = conversationRun.trigger !== "messaging" && !nonOwnerChatRun && !voiceCall;
   const messagingContext =
     [
       hasMessagingIdentity ? messagingDmSurfaceNote() : null,
@@ -575,6 +582,7 @@ export async function resolveRunCapabilities(
         : nonOwnerChatRun
           ? nonOwnerChatPrivacyBlock(teamChatAccess)
           : null,
+      readInApp ? CONTACT_LINK_INSTRUCTION : null,
     ]
       .filter(Boolean)
       .join("\n\n") || undefined;
@@ -621,11 +629,6 @@ export async function resolveRunCapabilities(
           { userId: run.userId, spaceId: run.spaceId },
           mainRunModel,
         ));
-  const { sourceMessage } = parts.records;
-  // Calls carry no schema flag: the sending client encodes them in the clientNonce.
-  const sourceClientNonce = isAppConnectionFollowUp(run)
-    ? null
-    : (sourceMessage?.clientNonce ?? null);
   // A follow-up can be queued by a bot (group handoffs); only the user's own counts.
   const ownerStartedRun = isOwnerStartedRun(
     conversationRun.trigger,
@@ -641,7 +644,6 @@ export async function resolveRunCapabilities(
       nonOwnerChatRun,
     );
   const callClientNonceForRun = sourceClientNonce;
-  const voiceCall = isCallClientNonce(sourceClientNonce);
   const acceptsImages =
     deps.runtime.describe().capabilities.scripted ||
     modelSeesImages ||

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { isRecord } from "@rakazo/core";
+import { isRecord, marksAsWords } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { createRowId } from "../database/row-id.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
@@ -551,7 +551,8 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
       if (value === null) next[field] = null;
       else if (plainKeys) {
         words.push(historySearchText(value as Prisma.JsonValue));
-        strings.push(...stringsIn(value));
+        // Chat search matches the words people see, so a mark's link stays out of its tokens.
+        strings.push(...stringsIn(value).map((text) => marksAsWords(text)));
         next[field] = sealJson(value, plainKeys, encrypt);
       } else if (typeof value === "string") {
         if (indexed) {

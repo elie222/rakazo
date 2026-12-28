@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
+  closeUnterminated,
   closeUnterminatedFence,
   inlineMarkdownImageSrc,
   linkFaviconOrigin,
@@ -323,6 +324,37 @@ describe("inlineMarkdownImageSrc", () => {
     expect(
       inlineMarkdownImageSrc(`data:image/png;base64,${"A".repeat(1024 * 1024)}`),
     ).toBeUndefined();
+  });
+});
+
+describe("closeUnterminated", () => {
+  it.each([
+    '[Friday](event:2026-12-18T15:00 "Party :) (with Ana)")',
+    "[Friday](event:2026-12-18 'Lunch (with Ana)')",
+    "[+1 415 555 0100](phone:+14155550100)",
+    '[docs](https://example.test/a "Our docs")',
+  ])("hides the link of %s at every step until it is written", (mark) => {
+    const text = `See ${mark}`;
+    const target = text.indexOf("](") + 2;
+    const drawn = `${text.slice(0, target)})`;
+    for (let end = target; end < text.length; end++)
+      expect(closeUnterminated(text.slice(0, end))).toBe(drawn);
+    for (const rest of ["", " is it. It's (really) 'on'", ' "yes']) {
+      expect(closeUnterminated(text + rest)).toBe(text + rest);
+    }
+  });
+
+  it("keeps the rest of a line that writes about the link form", () => {
+    for (const target of ["phone:", "event:2026"]) {
+      const text = `Write \`[words](${target}\` and then the value.`;
+      const written = text.indexOf(target) + target.length;
+      for (let end = written + 1; end <= text.length; end++)
+        expect(closeUnterminated(text.slice(0, end))).toBe(text.slice(0, end));
+    }
+  });
+
+  it("leaves a link in unfinished code as written", () => {
+    expect(closeUnterminated("```\n[a](phone:+1")).toBe("```\n[a](phone:+1\n```");
   });
 });
 

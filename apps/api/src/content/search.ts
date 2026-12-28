@@ -5,6 +5,7 @@ import {
   escapeJsonSearchWildcards,
   escapeSearchWildcards,
   extractLinksFromText,
+  marksAsWords,
   matchesSearchQuery,
   snippetAroundMatch,
 } from "@rakazo/core";
@@ -35,6 +36,37 @@ const UNINDEXED_SCAN_LIMIT = 200;
  */
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
 
+/**
+ * A phone, address or date mark after its words, as JSONB text holds it (quotes escaped). The
+ * lookahead keeps the first character out of the main pattern, which is five times slower with it.
+ */
+const MARK_TARGET = String.raw`\]\((?=phone:[^A-Za-z\s()"\\]|address:[^\s()"\\]|event:[0-9])(?:\\"(?:\\[^"]|[^"\\])*\\"|\([^()"\\]*\)| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
+/** A mark that touches a letter, digit or other script, so the text around it may be one word. */
+const MARK_IN_WORD = String.raw`[^\x01-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]\[|\)[^\x01-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]`;
+const WORDS = /[\dA-Za-z\P{ASCII}]+/gu;
+
+/**
+ * Matches a stored message on the words people see, so marks neither fill the row limit nor split
+ * a phrase. Messages without marks take a plain comparison. Taking marks out is slow, so it is
+ * left for messages that hold the query's longest word, or a mark inside a word. Dropping every
+ * "[" and backslash with them is cheaper than pairing brackets. Marks written as code stay text, so
+ * a message that may hold code passes as stored. `matchesSearchQuery` decides.
+ */
+function plaintextMatch(query: string): Prisma.Sql {
+  const holds = (text: string) => Prisma.sql`ILIKE ${`%${escapeJsonSearchWildcards(text)}%`}`;
+  const stored = Prisma.sql`m.blocks::text`;
+  const word = (query.match(WORDS) ?? []).reduce((a, b) => (b.length > a.length ? b : a), "");
+  const marked = Prisma.sql`${stored} LIKE '%](%'
+    AND ${stored} LIKE ANY (ARRAY['%](phone:%', '%](event:%', '%](address:%'])`;
+  const shown = Prisma.sql`replace(replace(regexp_replace(${stored}, ${MARK_TARGET}, '', 'g'), '[', ''), ${"\\\\"}, '')
+    ${holds(query.replace(/[[\\]/g, ""))}`;
+  const code = Prisma.sql`${stored} LIKE ANY (ARRAY['%\`%', '%~~~%'])`;
+  return Prisma.sql`(CASE
+    WHEN ${stored} ${holds(query)} THEN NOT (${marked}) OR ${shown} OR ${code}
+    WHEN ${marked} THEN (${stored} ${holds(word)} OR ${stored} ~ ${MARK_IN_WORD}) AND ${shown}
+    ELSE false END)`;
+}
+
 interface MessageMatch {
   sql: Prisma.Sql;
   pairs?: Prisma.Sql;
@@ -47,7 +79,7 @@ async function messageMatch(
   spaceId: string,
   query: string,
 ): Promise<MessageMatch> {
-  const plaintext = Prisma.sql`m.blocks::text ILIKE ${`%${escapeJsonSearchWildcards(query)}%`}`;
+  const plaintext = plaintextMatch(query);
   const encryption = contentEncryptionOf(prisma);
   if (!encryption) return { sql: plaintext, limit: SEARCH_LIMIT, pages: 1 };
   const [prefixTokens, pairTokens] = await Promise.all([
@@ -430,7 +462,10 @@ export async function querySpaceSearch(
   for (const scope of scopes) {
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
-        pushMessageHits(storedMessageBlocks(row), {
+        const blocks = storedMessageBlocks(row).map((block) =>
+          block.kind === "text" ? { ...block, text: marksAsWords(block.text) } : block,
+        );
+        pushMessageHits(blocks, {
           botId: row.botId,
           botName: row.botName,
           groupId: row.groupId,

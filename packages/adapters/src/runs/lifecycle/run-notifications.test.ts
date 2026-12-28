@@ -172,6 +172,15 @@ describe("notifyRun chat alerts", () => {
     await expect(send.mock.calls[0]?.[0].alertPublishedAt).resolves.toBeInstanceOf(Date);
   });
 
+  it("asks for the screen with the words of a marked date", async () => {
+    const { value, publish, send } = deps();
+    const body = 'Book [Friday](event:2026-12-18 "Dinner").';
+    await notifyRun(value, run, { ...message, kind: "takeover", body });
+    const plain = expect.objectContaining({ body: "Book Friday." });
+    expect(publish).toHaveBeenCalledWith("user-1", plain);
+    expect(send).toHaveBeenCalledWith(plain, expect.anything());
+  });
+
   it("names the group a bot's alert came from", async () => {
     const { value, publish } = deps({ notifyOnFinish: false, groupId: "group-1" });
     await notifyRun(value, run, message);

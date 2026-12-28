@@ -20,6 +20,7 @@ import {
 } from "../../messaging/bot-messages.js";
 import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
+import { CONTACT_LINK_INSTRUCTION } from "../assembly/run-instructions.prompt.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
@@ -1423,6 +1424,26 @@ describe("interim messages in a chat app", () => {
   });
 });
 
+it("asks for contact links only where the app shows the reply, after the cached prefix", async () => {
+  const request = async (options: { trigger: string; directChat?: boolean }) =>
+    (await runTurn("Done.", false, undefined, [], "fyi", options)).runtimeRun.mock.calls[0]![0];
+  const [user, routine, phoneCall, direct, channel] = await Promise.all([
+    request({ trigger: "user" }),
+    request({ trigger: "routine" }),
+    request({ trigger: "phone_call" }),
+    request({ trigger: "messaging", directChat: true }),
+    request({ trigger: "messaging" }),
+  ]);
+  expect(user.instructions).toContain(CONTACT_LINK_INSTRUCTION);
+  expect(user.instructions.indexOf(CONTACT_LINK_INSTRUCTION)).toBeGreaterThan(
+    user.staticInstructionsLength!,
+  );
+  expect(routine.instructions).toContain(CONTACT_LINK_INSTRUCTION);
+  expect(phoneCall.instructions).toContain(CONTACT_LINK_INSTRUCTION);
+  expect(direct.instructions).not.toContain(CONTACT_LINK_INSTRUCTION);
+  expect(channel.instructions).not.toContain(CONTACT_LINK_INSTRUCTION);
+});
+
 describe("messages mode", () => {
   const messagesMode = { replyMode: "messages" as const };
   const finalText = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
@@ -1739,6 +1760,30 @@ describe("text written before a question", () => {
     expect(ask.detail).toBe(detail);
     expect(ask.detailFormat).toBe("text");
     expect(ask.detailMarkdown).toBe(true);
+  });
+
+  it("asks with the words of a marked date, on the card and in what the answer resumes", async () => {
+    const mark = '[Friday](event:2026-12-18 "Dentist visit")';
+    const { pauseRunForInput } = await runTurn("", false, "", [], "fyi", {
+      runtimeEvents: [
+        { type: "tool", name: "ask_user", args: {}, executionId: "ask-1" },
+        {
+          type: "ask",
+          text: `Is ${mark} good?`,
+          detail: `Free on ${mark}.`,
+          actions: [{ id: "choice-1", label: mark }],
+        },
+      ],
+    });
+    const actions = [{ id: "choice-1", label: "Friday" }];
+    expect(pauseRunForInput).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({ text: "Is Friday good?", detail: "Free on Friday.", actions }),
+        ],
+        offeredActions: actions,
+      }),
+    );
   });
 
   it("keeps a detail-less ask block exactly as it was", async () => {

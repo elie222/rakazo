@@ -92,6 +92,12 @@ The patch wraps measured text at the width rounded down to the pixel grid.
 Drop on an upgrade whose shadow node takes the size the view laid out (1.3.0
 does): check a long mixed CJK reply at several text sizes keeps its last line.
 
+On iOS, `linkContextMenuItems` opens a link's menu only on a long press, only in
+selectable text, and titles it with the link's words. Chat text is not selectable,
+and a phone number's menu must show the number itself. The patch presents the menu
+in text that is not selectable, opens it on a tap too (iOS 17.4 and later), and lets
+an entry carry its own title. Drop when an upstream release does all three.
+
 ## `@expo__ui@58.1.1.patch`
 
 SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.

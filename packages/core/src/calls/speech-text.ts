@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { feedbackReceiptText } from "../messages/message-text.js";
+import { marksAsWords } from "../messages/page-links.js";
 import { productTextLines } from "../messages/product-text.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
 
@@ -133,7 +134,7 @@ function stripSingleEmphasis(text: string): string {
  */
 export function speakable(input: string): string {
   if (!input) return "";
-  let text = input;
+  let text = marksAsWords(input, { markdown: true });
 
   text = text.replace(/```([^\n]*)\n[\s\S]*?(?:```|$)/g, (_m, fence: string) =>
     describeCodeBlock(fence),
@@ -169,6 +170,7 @@ export function speakable(input: string): string {
   text = text.replace(/^\s*(?:[-*_]\s*){3,}$/gm, "");
   text = text.replace(/^\s*[-*+]\s+/gm, "");
   text = text.replace(/^\s*\d+[.)]\s+/gm, "");
+  text = text.replace(/(\d)\\(?=[.)]\s)/g, "$1");
   text = text.replace(/^\s*>\s?/gm, "");
 
   text = text.replace(/(\*\*|__)(?=\S)(.*?\S)\1/g, "$2");

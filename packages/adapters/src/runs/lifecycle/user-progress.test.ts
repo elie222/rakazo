@@ -45,6 +45,15 @@ describe("clampUserProgressMessage", () => {
     expect(clamped).toBe(`${"x".repeat(10)}…`);
     expect(() => encodeURIComponent(clamped)).not.toThrow();
   });
+
+  it("cuts before a marked date rather than inside it", () => {
+    const mark = '[Friday, 7 pm](event:2027-01-08T19:00 "Dinner")';
+    const text = `Free on ${mark}, shall I book?`;
+    const end = text.indexOf(mark) + mark.length;
+    for (const cap of [12, 30, end])
+      expect(clampUserProgressMessage(text, cap), String(cap)).toBe("Free on…");
+    expect(clampUserProgressMessage(text, end + 1)).toBe(`Free on ${mark}…`);
+  });
 });
 
 describe("messageUserMaxLength", () => {
@@ -201,6 +210,12 @@ describe("assistantTurnSeparator", () => {
 });
 
 describe("narrationStatusLine", () => {
+  it("shows a marked number as its words, before the cut", () => {
+    expect(
+      narrationStatusLine("Calling [+1 415 555 0100](phone:+14155550100) to ask about a table."),
+    ).toBe("Calling +1 415 555 0100 to ask about a table.");
+  });
+
   it("makes one short line of a note", () => {
     expect(narrationStatusLine("  Checking\nthe   totals.  ")).toBe("Checking the totals.");
     const line = narrationStatusLine("x".repeat(NARRATION_STATUS_MAX_LENGTH + 5));

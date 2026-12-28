@@ -528,6 +528,15 @@ export function closeUnterminatedFence(markdown: string): string {
   return openFence ? `${markdown}\n${openFence.marker.repeat(openFence.length)}` : markdown;
 }
 
+const UNFINISHED_LINK =
+  /\]\([^\s()<>`]*(?:\s+(?:"(?:\\.|[^"\\\n])*(?:"\s*|\\)?|'(?:\\.|[^'\\\n])*(?:'\s*|\\)?)?)?$/;
+
+/** Closes what a reply has not finished writing: a code fence, or a link's address. */
+export function closeUnterminated(markdown: string): string {
+  const closed = closeUnterminatedFence(markdown);
+  return closed === markdown ? markdown.replace(UNFINISHED_LINK, "]()") : closed;
+}
+
 /** Plain-text drafts wrap, but diagrams need fixed-width columns and horizontal scrolling. */
 export function isProseFence(language: string, code: string): boolean {
   if (!["text", "txt", "plaintext"].includes(language.toLowerCase())) return false;

@@ -579,6 +579,17 @@ describe("previewSnippet", () => {
     );
   });
 
+  it("keeps the day of a marked date that opens a line or list item", () => {
+    const date = '[18. Dezember](event:2026-12-18 "Zahnarzt (neu)")';
+    expect(previewSnippet(`${date} passt.\n- ${date}\n1. ${date}`)).toBe(
+      "18. Dezember passt. 18. Dezember 18. Dezember",
+    );
+  });
+
+  it("drops an event's name with its mark, even with an unmatched bracket", () => {
+    expect(previewSnippet('On [Friday](event:2026-12-18 "Party :)") ok.')).toBe("On Friday ok.");
+  });
+
   it("turns links, lists, and headings into readable words", () => {
     expect(previewSnippet("# Status\n- see [the report](https://example.com)")).toBe(
       "Status see the report",

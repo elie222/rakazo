@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { isToolActivityBlock, sliceWellFormed } from "@rakazo/core";
+import { isToolActivityBlock, outsideLink, pageLinksAsTitles, sliceWellFormed } from "@rakazo/core";
 
 /**
  * Keep mid-turn progress beats short; prefer a few high-signal updates. Mid-turn
@@ -15,7 +15,7 @@ export const NARRATION_STATUS_MAX_LENGTH = 60;
 
 /** One short line for the working indicator: whitespace collapsed, cut with "…". */
 export function narrationStatusLine(text: string): string {
-  const line = text.replace(/\s+/g, " ").trim();
+  const line = pageLinksAsTitles(text).replace(/\s+/g, " ").trim();
   return line.length <= NARRATION_STATUS_MAX_LENGTH
     ? line
     : `${sliceWellFormed(line, NARRATION_STATUS_MAX_LENGTH).trimEnd()}…`;
@@ -57,7 +57,7 @@ export function clampUserProgressMessage(
   const trimmed = text.trim();
   if (!trimmed) return "";
   if (trimmed.length <= maxLength) return trimmed;
-  return `${sliceWellFormed(trimmed, maxLength - 1).trimEnd()}…`;
+  return `${sliceWellFormed(trimmed, outsideLink(trimmed, maxLength - 1)).trimEnd()}…`;
 }
 
 /**

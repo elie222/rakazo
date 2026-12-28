@@ -1,5 +1,10 @@
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
-import { displayName, redactSecrets, TAKEOVER_COMPUTER_PENDING_STATE } from "@rakazo/core";
+import {
+  displayName,
+  marksAsWords,
+  redactSecrets,
+  TAKEOVER_COMPUTER_PENDING_STATE,
+} from "@rakazo/core";
 import { storedMessageBlocks } from "@rakazo/db";
 import { MAX_APPROVAL_DETAIL_LENGTH, truncate } from "../../approvals/approval-ask.js";
 import { scheduleComputerSleep } from "../../computers/computer-idle.js";
@@ -31,12 +36,14 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
   const { deps, run, runId, bot, thread, workerId, fence } = ctx;
   if (!(await renewRunLease(deps, runId, workerId, fence))) return;
   await publishNarrationBeforeAsk(ctx);
-  const safeText = redactSecrets(event.text, ctx.secrets);
+  // A question is plain text on its card, in chat apps and in the API.
+  const actions = event.actions?.map(({ id, label }) => ({ id, label: marksAsWords(label) }));
+  const safeText = redactSecrets(marksAsWords(event.text), ctx.secrets);
   // The bot's own words under its question, capped like an approval card's detail.
   const safeDetail = event.detail
-    ? truncate(redactSecrets(event.detail, ctx.secrets), MAX_APPROVAL_DETAIL_LENGTH)
+    ? truncate(redactSecrets(marksAsWords(event.detail), ctx.secrets), MAX_APPROVAL_DETAIL_LENGTH)
     : event.detail;
-  const safeActions = event.actions?.map((action) => ({
+  const safeActions = actions?.map((action) => ({
     id: action.id,
     label: redactSecrets(action.label, ctx.secrets),
   }));
@@ -67,7 +74,7 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
           : safeActions,
       },
     ],
-    offeredActions: resumeActions(event.actions, ctx.state.locationSecrets),
+    offeredActions: resumeActions(actions, ctx.state.locationSecrets),
   });
   if (!paused) return;
   await enqueueSteeringContinuation(deps, paused.continuationRunId);

@@ -1,4 +1,5 @@
 import { decodeHtmlEntities } from "@rakazo/contracts";
+import { closerAt, marksAsWords } from "./page-links.js";
 
 const PAYLOAD_MARK = "\uE000";
 /**
@@ -38,7 +39,7 @@ export function plainTextFromMarkdown(
   };
 
   const source = boundedPreviewSource(markdown, maxSource);
-  let text = source.text.replaceAll(PAYLOAD_MARK, markToken);
+  let text = marksAsWords(source.text, { markdown: true }).replaceAll(PAYLOAD_MARK, markToken);
   text = takeFencedCode(text, stash, source.truncated);
   // Recognize the closing marker before inline formatting changes the line.
   text = text.replace(
@@ -461,21 +462,4 @@ function takeLinksRange(
     i += 1;
   }
   return out;
-}
-
-function closerAt(text: string, open: string, close: string): Array<number | undefined> {
-  const closeAt: Array<number | undefined> = Array.from({ length: text.length });
-  const stack: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "\\") {
-      i += 1;
-      continue;
-    }
-    if (text[i] === open) stack.push(i);
-    else if (text[i] === close) {
-      const start = stack.pop();
-      if (start !== undefined) closeAt[start] = i;
-    }
-  }
-  return closeAt;
 }

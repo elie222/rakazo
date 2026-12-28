@@ -20,6 +20,17 @@ describe("publicTaskView", () => {
     });
   });
 
+  it("gives marked phone numbers and dates as their words and keeps other links", () => {
+    const text =
+      'Call [+1 415](phone:+1415) by [Friday](event:2026-12-18 "Dentist visit"), see [docs](https://example.test).';
+    const view = publicTaskView(
+      task,
+      [{ status: "completed", updatedAt: at }],
+      [{ id: "m1", blocks: [{ kind: "text", text }] }],
+    );
+    expect(view.output).toBe("Call +1 415 by Friday, see [docs](https://example.test).");
+  });
+
   it("shows what a waiting task asks", () => {
     const view = publicTaskView({ ...task, status: "waiting_input", updatedAt: at }, [
       { id: "m1", blocks: [{ kind: "ask", text: "Post this reply?", status: "pending" }] },

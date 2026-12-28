@@ -46,8 +46,10 @@ vi.mock("../../lib/native/native", () => ({
   useResolvedAppearance: () => appearanceState.scheme,
 }));
 
+vi.mock("expo-clipboard", () => ({}));
 vi.mock("@rakazo/chat-ui/native", () => ({
   MarkdownLongPressContext: createContext(undefined),
+  ContactLinkContext: createContext(undefined),
   ChatMarkdown: () => null,
   withBlockMentions: <T,>(blocks: T) => blocks,
 }));

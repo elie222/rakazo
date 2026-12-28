@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { pageLinksAsTitles } from "../messages/page-links.js";
 import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updates.js";
 import { isQuestionAskBlock } from "./ask-replies.js";
 
@@ -38,7 +39,9 @@ export function chatAppTakeoverText(block: {
 }): string | undefined {
   if (block.kind !== "computer" || block.state !== TAKEOVER_COMPUTER_PENDING_STATE)
     return undefined;
-  return [block.text?.trim(), CHAT_APP_TAKEOVER_NOTE].filter(Boolean).join("\n");
+  return [pageLinksAsTitles(block.text ?? "").trim(), CHAT_APP_TAKEOVER_NOTE]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**

@@ -3,6 +3,18 @@ import { describe, expect, it } from "vitest";
 import { selectableTextFromMarkdown } from "./selectable-text";
 
 describe("selectableTextFromMarkdown", () => {
+  it("shows a mark that wraps over a line as its words", () => {
+    const mark = '[Friday,\n3 pm](event:2026-12-18T15:00 "Dentist\nvisit")';
+    expect(selectableTextFromMarkdown(`On ${mark}.`)).toBe("On Friday,\n3 pm.");
+  });
+
+  it("keeps the day of a marked date that opens a line or list item", () => {
+    const date = '[2026. december 18.](event:2026-12-18 "Fogorvos (új)")';
+    expect(selectableTextFromMarkdown(`${date}\n- ${date}`)).toBe(
+      "2026. december 18.\n• 2026. december 18.",
+    );
+  });
+
   it("strips markup but keeps paragraphs, list items and numbering", () => {
     const source =
       "## Title\n\nSome **bold** and `code` with [a link](https://example.test).\n\n- one\n- two\n\n1. first\n2. second";

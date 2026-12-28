@@ -87,6 +87,17 @@ describe("chat export", () => {
       .join("\n\n")
       .trim();
 
+  it("writes a marked date as its words and keeps other links", () => {
+    expect(
+      blocksMarkdown([
+        {
+          kind: "text",
+          text: 'On [Friday](event:2026-12-18 "Dentist visit"), see [docs](https://example.test).',
+        },
+      ]),
+    ).toBe("On Friday, see [docs](https://example.test).");
+  });
+
   it("writes a question with the option the person chose, and one still open", () => {
     const actions = [
       { id: "basic", label: "Basic" },
