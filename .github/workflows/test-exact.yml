@@ -1,0 +1,67 @@
+name: test-exact
+
+# The Exact alpha's contract tests need its pinned toolchain and a macOS host, so they do not
+# run in the shared unit shards. This job runs them on pull requests without signing, notary,
+# or any secret; the release workflow stays the only one that builds installers.
+on:
+  pull_request:
+    paths:
+      - "apps/exact/**"
+      - ".github/workflows/test-exact.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/exact/**"
+      - ".github/workflows/test-exact.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-exact-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract-tests:
+    # Exact's Swift host needs Swift 6.4 and the iOS 27.1 SDK (Xcode 27), as in release-exact.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Use the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name "Xcode_*.app" | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcrun swift --version
+      - uses: ./.github/actions/setup-workspace
+        with:
+          filter: "@rakazo/exact..."
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Set up the pinned Exact toolchain
+        working-directory: apps/exact
+        run: |
+          set -euo pipefail
+          # README.md pins the same revision the release build uses.
+          revision="$(sed -nE 's/^git checkout ([a-f0-9]{40})$/\1/p' README.md)"
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          git init "$RUNNER_TEMP/exact"
+          git -C "$RUNNER_TEMP/exact" fetch --depth=1 https://github.com/expo/exact.git "$revision"
+          git -C "$RUNNER_TEMP/exact" checkout --detach FETCH_HEAD
+          export EXACT="$RUNNER_TEMP/exact"
+          bun "$EXACT/scripts/exact.mjs" setup
+          bun exact.mjs --help > /dev/null
+          bun run shared
+      - name: Run the auth contract tests
+        working-directory: apps/exact
+        env:
+          EXACT: ${{ runner.temp }}/exact
+        run: |
+          set -euo pipefail
+          bun exact.mjs test macos tests/auth.test.contract
+          bun exact.mjs test macos tests/sign-in-and-invites.test.contract

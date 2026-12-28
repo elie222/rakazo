@@ -183,6 +183,27 @@ test "a code redeems once the account's email is confirmed with an emailed code"
   clock data
   expect text "invite-title" == "$20 in credits added"
 
+test "a redeemed code stays on the email step when the server starts no readable session"
+  answer fetch "https://rakazo.test/rpc/billing/redeemCreditCode" with 403 {"json": {"code": "CREDIT_CODE_EMAIL_UNVERIFIED", "message": "Verify your email to redeem a code"}}
+  answer fetch "https://rakazo.test/api/auth/email-otp/send-verification-otp" with 200 {"success": true}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/redeem/WELCOME20"
+  clock settle
+  expect text "invite-title" == "Redeem a code"
+  tap "redeem-submit"
+  clock data
+  expect text "invite-title" == "Check your email"
+  answer fetch "https://rakazo.test/api/auth/sign-in/email-otp" with 200 header "set-auth-token" "%ZZ" {}
+  type "redeem-otp" "123456"
+  tap "redeem-submit"
+  clock data
+  expect text "invite-title" == "Check your email"
+  expect text "invite-error" == "The server did not start a session."
+
 test "a new account answers the signup survey before its chats"
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "needsSignupSurvey": true, "needsModel": false}}
   answer fetch "https://rakazo.test/rpc/onboarding/signupSurvey" with 200 {"json": {"ok": true}}

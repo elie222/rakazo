@@ -7,6 +7,7 @@ import {
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts/openai-compatible-ui";
 import { popularModelProvidersFirst } from "@rakazo/core/model-providers";
+import { decodedValue } from "../api/client.ts";
 
 /** A provider a connection can be made to: a catalog provider, or a hosted compatible service. */
 export type Connectable = { key: string; provider: string; name: string; baseUrl?: string };
@@ -83,9 +84,5 @@ export function modelRef(modelId: string): string {
 }
 
 export function modelFromRef(ref: string): string {
-  try {
-    return decodeURIComponent(ref.replace(/~/g, "%"));
-  } catch {
-    return "";
-  }
+  return decodedValue(ref.replace(/~/g, "%"));
 }

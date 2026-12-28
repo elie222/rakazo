@@ -130,7 +130,10 @@ export const inviteSources: Pick<
           body: { email, otp },
         });
         const token = issuedToken(answer);
-        if (token) store.set(KEPT.token, token);
+        // Without a readable replacement session the redemption would run on the old
+        // token, and the form would leave the email step even if billing then refuses.
+        if (!token) return { ...none, error: "The server did not start a session." };
+        store.set(KEPT.token, token);
         none.verified = true;
       }
       const { creditCents } = await rpc(store, "billing/redeemCreditCode", { code: code.trim() });

@@ -40,6 +40,16 @@ test "a LAN server needs an HTTPS address"
   clock data
   expect text "sign-in-error" == "Use HTTPS for a server outside this device."
 
+test "a malformed OAuth state cookie refuses cleanly instead of crashing" on ios, macos
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null, "providers": [{"id": "oidc", "name": "Work SSO"}]}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" with 200 header "set-cookie" "better-auth.oauth_state=%ZZ; Path=/" {"url": "https://identity.example.test/authorize?state=test-state"}
+  type "server" "rakazo.test"
+  clock data
+  tap "provider-oidc"
+  clock data
+  expect text "sign-in-error" == "Could not continue."
+  expect tree has "sign-in"
+
 test "signing in opens the chats of the current Space"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
