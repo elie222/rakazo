@@ -143,6 +143,26 @@ test "a running helper stops from its card"
   expect text "helper-status-m2#0" == "Stopped"
   expect tree missing "helper-stop-m2#0"
 
+test "a group helper stops in its own conversation"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "members": [{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"}], "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t9", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "subagent", "agentId": "a1", "name": "Researcher", "task": "Find three flights to Seoul", "status": "running", "progress": "Looking"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/chat/group/g1"
+  clock data
+  expect text "helper-status-m2#0" == "Running"
+  expect text "helper-task-m2#0" == "Find three flights to Seoul"
+  answer fetch "https://rakazo.test/rpc/threads/stopHelper" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "members": [{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"}], "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t9", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "subagent", "agentId": "a1", "name": "Researcher", "task": "Find three flights to Seoul", "status": "failed", "result": "stopped"}]}]}}
+  tap "helper-stop-m2#0"
+  clock data
+  expect text "helper-status-m2#0" == "Stopped"
+  expect fetch "https://rakazo.test/rpc/threads/stopHelper" body.json.groupId == "g1"
+  expect fetch "https://rakazo.test/rpc/threads/stopHelper" body.json.messageId == "m2"
+  expect tree missing "helper-stop-m2#0"
+
 test "a finished helper opens to its report"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "subagent", "agentId": "a1", "name": "Researcher", "task": "Find three flights to Seoul", "status": "completed", "result": "Found three flights."}]}]}}
   type "server" "rakazo.test"

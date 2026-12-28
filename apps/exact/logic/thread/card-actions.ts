@@ -5,6 +5,7 @@ import {
   appConnectRequest,
   appOAuthRequest,
   isPendingTakeoverComputer,
+  isRunningHelperCard,
   MCP_PRESET_CONNECTOR_ID,
   OutgoingDraftValues,
   outgoingDraftAnswer,
@@ -117,8 +118,13 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
     thread.settled.set(rowId, UNDO);
     return true;
   }
-  if (block.kind === "subagent" && optionId === STOP && kind === "bot") {
-    await rpc(store, "threads/stopHelper", { botId: id, messageId: message.id });
+  if (block.kind === "subagent" && optionId === STOP && isRunningHelperCard(message)) {
+    await rpc(
+      store,
+      "threads/stopHelper",
+      { ...target, messageId: message.id },
+      { space: thread.snapshot?.spaceId },
+    );
     return true;
   }
   if (block.kind === "mcp_approval" && (optionId === APPROVE || optionId === NOT_NOW)) {
