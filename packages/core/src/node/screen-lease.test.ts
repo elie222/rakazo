@@ -18,7 +18,13 @@ describe("screenLeaseId", () => {
 });
 
 describe("canTakeScreenLease", () => {
+  it("does not let a missing owner or fractional fence displace an active lease", () => {
+    expect(canTakeScreenLease("run:1", ":2")).toBe(false);
+    expect(canTakeScreenLease("run:1", "other:1.5")).toBe(false);
+  });
+
   it("lets a newer fence reclaim the same bot screen", () => {
+    expect(canTakeScreenLease("boot:abc", "run-2:1")).toBe(true);
     expect(canTakeScreenLease("run-1:1", "run-2:2")).toBe(true);
     expect(canTakeScreenLease("run-1:1", "run-1:8")).toBe(true);
   });
@@ -35,6 +41,11 @@ describe("canReleaseScreenLease", () => {
   it("lets the same run release after a takeover fence bump", () => {
     expect(canReleaseScreenLease("run-1:1", "run-1:8")).toBe(true);
     expect(canReleaseScreenLease("run-1:1", "run-1:1")).toBe(true);
+  });
+
+  it("keeps a negative suffix in the owner and accepts a zero fence for the same owner", () => {
+    expect(canReleaseScreenLease("run:-1", "run:1")).toBe(false);
+    expect(canReleaseScreenLease("run", "run:0")).toBe(true);
   });
 
   it("rejects a stale finalizer after a newer run reclaimed the screen", () => {

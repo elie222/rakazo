@@ -6,26 +6,28 @@ import {
   dispatchBackgroundJob,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
-  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
-  MESSAGING_SEND_MAX_ATTEMPTS,
   machineCleanupJob,
   machineCleanupJobKey,
   memoryPurgeHistoryJob,
   memoryRetainTurnJob,
-  messagingInboundSettleJob,
-  messagingInboundSettleJobKey,
-  messagingSendJob,
   parseBackgroundJob,
   RetryJobLaterError,
   routineRetryJob,
-  teamChatAmbientJob,
-  teamChatEngageJob,
 } from "./background-jobs.js";
 import {
   HISTORY_COMPACT_MAX_ATTEMPTS,
   historyCompactJob,
   historyCompactJobKey,
 } from "./jobs/history-compaction.js";
+import {
+  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
+  MESSAGING_SEND_MAX_ATTEMPTS,
+  messagingInboundSettleJob,
+  messagingInboundSettleJobKey,
+  messagingSendJob,
+  teamChatAmbientJob,
+  teamChatEngageJob,
+} from "./jobs/messaging.js";
 
 it("keeps single-profile cleanup distinct from account deletion", () => {
   const name = "cli.profile.cleanup";

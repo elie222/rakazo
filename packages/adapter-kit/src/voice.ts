@@ -2,6 +2,8 @@ import type { VoiceAccountErrorCode } from "@rakazo/contracts";
 
 export interface VoiceListOptions {
   language?: string;
+  /** Keep only provider-standard voices when the provider distinguishes them from community uploads. */
+  standardOnly?: boolean;
   model?: string;
   realtimeModel?: string;
   confirmedOnly?: boolean;
@@ -12,6 +14,10 @@ export interface VoiceInfo {
   id: string;
   label: string;
   description?: string;
+  /** Display name of the voice author or maintainer, when reported by the provider. */
+  author?: string;
+  /** True for provider-standard voices and false for community uploads, when known. */
+  standard?: boolean;
 }
 
 export interface VoiceModelInfo {
@@ -58,6 +64,8 @@ export interface VoiceCapabilities {
   transcribe: boolean;
   /** The provider can filter its listed voices by language. */
   languages?: boolean;
+  /** The provider distinguishes provider-standard voices from community uploads and can filter to standard ones. */
+  standardVoices?: boolean;
   /** The provider can hold a live speech-to-speech session; see `openRealtimeSession`. */
   realtime?: boolean;
 }

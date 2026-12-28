@@ -83,7 +83,7 @@ export * from "./computers/sandbox/agent-environment.js";
 export { formatAgentEnvironmentInstruction } from "./computers/sandbox/agent-environment.prompt.js";
 export * from "./computers/sandbox/configured-sandbox.js";
 export * from "./computers/sandbox/host-aware-sandbox.js";
-export * from "./computers/sandbox/sandbox-allowance.js";
+export * from "./computers/sandbox/sandbox-billing.js";
 export * from "./computers/sandbox/sandbox-errors.js";
 export * from "./computers/sandbox/sandbox-factory.js";
 export * from "./computers/sandbox/sandbox-kind-capabilities.js";

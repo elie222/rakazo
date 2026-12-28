@@ -298,7 +298,7 @@ describe("gateToolCall: paid_request", () => {
 });
 
 describe("gateToolCall: write_file to git's config or hooks", () => {
-  function gateWrite(path: string, options: { rule?: "always_allow"; neverAsk?: boolean } = {}) {
+  function gateWrite(path: unknown, options: { rule?: "always_allow"; neverAsk?: boolean } = {}) {
     plans.length = 0;
     const args = { path, content: "x" };
     const executionId = JSON.stringify(["pi-tool", "main", "call-write"]);
@@ -376,6 +376,11 @@ describe("gateToolCall: write_file to git's config or hooks", () => {
     }
     expect(await gateWrite(".git/config", { rule: "always_allow" })).toEqual(["allow"]);
     expect(await gateWrite(".git/config", { neverAsk: true })).toEqual(["allow"]);
+  });
+
+  it("asks when args.path is a non-string value that coerces to a command-control file", async () => {
+    expect(await gateWrite([".bashrc"])).toEqual(["ask"]);
+    expect(await gateWrite([".git/config"])).toEqual(["ask"]);
   });
 });
 

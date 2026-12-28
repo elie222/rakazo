@@ -64,6 +64,9 @@ creates a bank per bot and, for the Shared scope, one per Space. Bank names use 
 `rakazo-` prefix and fixed-length hashes of the identifiers so legacy identifiers cannot collide.
 Set extraction missions in Hindsight if you want them. To use **Sessions**, enable document text
 storage on Hindsight 1.4 or newer. Leave **Use Sessions** off for banks that only store facts.
+On a server with [Session thoughts](https://hindsight.ai/oss/developer/sessions), enabling
+**Use Sessions** also enables **Live thoughts** by default. You can turn suggestions off separately.
+[Review what the session stores](./memory.md) before enabling tool excerpts.
 Bots can still save individual facts when **Learn from conversations** is off.
 Banks under **Recall from banks** are only read. A bank under **Recall from banks**
 must be on the same Hindsight server or Cloud account; an app that runs Hindsight embedded on its
