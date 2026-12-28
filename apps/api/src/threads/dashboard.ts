@@ -60,18 +60,20 @@ function classifyDashboardBlock(
     runStatus: string | null;
     runUserId: string | null;
     viewerUserId: string;
+    nowMs: number;
   },
 ): ClassifiedBlock | null {
   switch (block.kind) {
     case "ask": {
+      const awaitingInput = Boolean(context.runId) && context.runStatus === "waiting_input";
       const resolved =
-        block.status === "answered" || Boolean(block.expired) || Boolean(block.dismissed);
+        block.status === "answered" ||
+        Boolean(block.expired) ||
+        Boolean(block.dismissed) ||
+        !awaitingInput;
       const status: DashboardCardStatus = resolved ? "resolved" : "pending";
       const canAnswer =
-        status === "pending" &&
-        Boolean(context.runId) &&
-        context.runStatus === "waiting_input" &&
-        (!context.runUserId || context.runUserId === context.viewerUserId);
+        status === "pending" && (!context.runUserId || context.runUserId === context.viewerUserId);
       return { kind: "ask", status, title: block.text, canAnswer };
     }
     case "choice": {
@@ -103,11 +105,15 @@ function classifyDashboardBlock(
       };
     }
     case "tool_question": {
-      const status: DashboardCardStatus = block.status === "pending" ? "pending" : "resolved";
-      const canAnswer =
-        status === "pending" &&
+      const expiresAtMs = Date.parse(block.expiresAt);
+      const expiredByTime = Number.isFinite(expiresAtMs) && expiresAtMs <= context.nowMs;
+      const runActive =
         Boolean(context.runId) &&
-        (!context.runUserId || context.runUserId === context.viewerUserId);
+        (context.runStatus === "running" || context.runStatus === "waiting_input");
+      const resolved = block.status !== "pending" || expiredByTime || !runActive;
+      const status: DashboardCardStatus = resolved ? "resolved" : "pending";
+      const canAnswer =
+        status === "pending" && (!context.runUserId || context.runUserId === context.viewerUserId);
       return {
         kind: "tool_question",
         status,
@@ -123,6 +129,7 @@ function classifyDashboardBlock(
 export function extractDashboardCardsFromMessage(
   message: DashboardMessageSource,
   viewerUserId: string,
+  nowMs = Date.now(),
 ): DashboardCardItem[] {
   const bot = message.run?.bot ?? message.thread.bot ?? message.thread.memberBot ?? null;
   if (!bot || !canReadThreadBlocks(message.blocks, viewerUserId)) return [];
@@ -136,6 +143,7 @@ export function extractDashboardCardsFromMessage(
       runStatus: message.run?.status ?? null,
       runUserId: message.run?.userId ?? null,
       viewerUserId,
+      nowMs,
     });
     if (!classified) continue;
     items.push({
@@ -246,11 +254,13 @@ export async function listDashboardCards(
   const threadIds = openableThreads.map((row) => row.id);
   const kinds = [...DASHBOARD_CARD_KINDS];
 
-  // Query pending candidates directly by unencrypted JSONB kind/status so older pending cards
-  // are never crowded out by newer answered cards, then load through Prisma for decryption/RLS.
+  // Query pending candidates directly by unencrypted JSONB kind/status (and active run status
+  // for run-bound cards) so older pending cards are never crowded out by answered or timed-out
+  // ones, then load through Prisma for decryption/RLS.
   const pendingRows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT m.id
     FROM messages m
+    LEFT JOIN runs r ON r.id = m."runId"
     WHERE m."threadId" = ANY(${threadIds}::text[])
       AND m.role = 'bot'
       AND jsonb_typeof(m.blocks::jsonb) = 'array'
@@ -262,6 +272,8 @@ export async function listDashboardCards(
           AND blk->>'answerId' IS NULL
           AND COALESCE(blk->>'expired', 'false') <> 'true'
           AND COALESCE(blk->>'dismissed', 'false') <> 'true'
+          AND (blk->>'kind' <> 'ask' OR r.status = 'waiting_input')
+          AND (blk->>'kind' <> 'tool_question' OR r.status IN ('running', 'waiting_input'))
       )
     ORDER BY m."createdAt" DESC, m.seq DESC
     LIMIT ${PENDING_MESSAGE_SCAN}
