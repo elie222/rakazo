@@ -5,6 +5,7 @@ import {
   ApprovalModeSchema,
   BOT_COLOR_LIST,
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BotSettingsValuesSchema,
   BUILTIN_TOOL_NAMES,
   CollectionFieldSchema,
   CreateCollectionInput,
@@ -39,6 +40,7 @@ import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
 import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
 import { humanizeToolName } from "../src/integrations/app-catalog.ts";
 import { CLOUD_STATUS } from "../src/integrations/cloud-agent.ts";
+import { CHAT_EVENTS } from "../src/messages/chat-events.ts";
 import {
   CRON_FREQ_LABELS,
   CRON_FREQS,
@@ -87,6 +89,7 @@ const schedules = CRON_FREQS.map((freq) => {
 });
 await writeFile(`${process.argv[2]}/schedules.json`, JSON.stringify(schedules));
 
+await writeFile(`${process.argv[2]}/chat-events.json`, JSON.stringify(CHAT_EVENTS));
 await writeFile(`${process.argv[2]}/reactions.json`, JSON.stringify(MESSAGE_REACTIONS));
 
 // Blood can reuse an existing connection without asking for a secret. Evaluate
@@ -246,7 +249,13 @@ for (const mode of modes) {
     }
   }
 }
-await writeFile(`${process.argv[2]}/approvals.json`, JSON.stringify(Object.fromEntries(approvals)));
+await writeFile(
+  `${process.argv[2]}/approvals.json`,
+  JSON.stringify({
+    ...Object.fromEntries(approvals),
+    undoFields: BotSettingsValuesSchema.keyof().options,
+  }),
+);
 
 const sharp = createRequire(new URL("../../ui-tokens/package.json", import.meta.url))("sharp");
 const palette = BOT_COLOR_LIST.map(({ hex, name, previousHex }) => ({

@@ -162,6 +162,10 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                 if user && kind=="image" {image_control(mut v,s,t,row,block)}
                 v.end(move holder)
                 v.end(move file)
+            } else if !user && (kind=="routine_event" || kind=="child_bot") {
+                chat_event(mut v,s,t,block)
+            } else if !user && kind=="handoff" {
+                handoff_row(mut v,s,t,block,"handoff:${field(row,"id")}:$j",max)
             } else if kind == "steps" {
 
                 let steps = get(block, "steps")
@@ -181,7 +185,7 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
             } else if !user && kind=="tool_question" {
                 question_card(mut v,s,t,row,block,max)
             } else if kind=="ask" {
-                choices(mut v,t,s,row,block,max)
+                if !undo_card(mut v,s,t,row,block,j,max) {choices(mut v,t,s,row,block,max)}
             } else if !user && (kind=="mcp_approval" || kind=="app_connect") {
                 connection_card(mut v,s,t,row,block,std.num.max(max,190.0f32))
             } else {
