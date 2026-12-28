@@ -14,8 +14,20 @@ shape ListRecord
   body: string
   values: ListValue[]
 
+shape BoardCard
+  id: string
+  title: string
+  summary: string
+
+shape BoardColumn
+  cards: BoardCard[]
+  id: string
+  label: string
+
 shape RecordList
   title: string
+  group: string
+  columns: BoardColumn[]
   writable: bool
   version: string
   canAdd: bool
@@ -51,22 +63,39 @@ component ListRecords
   state scope = ""
   state target = ""
   state selected = ""
-  derive focused = scope == `${spaceId}:${rootId}` and selected != ""
+  derive root = [spaceId, rootId].join("\n")
+  derive focused = scope == root and selected != ""
   derive listId = focused ? target : rootId
   derive focusId = focused ? selected : ""
+  derive listKey = [root, listId].join("\n")
   resource details = recordContext(spaceId, listId, focusId) with revision as shape RecordContext else empty()
   action inspect(collection: string, id: string)
-    scope = `${spaceId}:${rootId}`
+    scope = root
     target = collection
     selected = id
   action back
     selected = ""
   action retryDetails
     refresh details
-  resource records = listRecords(spaceId, listId, focusId) with revision as shape RecordList else empty()
+  state searchScope = ""
+  state term = ""
+  state typed = ""
+  state boardScope = ""
+  derive query = searchScope == root ? typed : ""
+  derive filter = searchScope == root and not focused ? term : ""
+  action editSearch(value: string)
+    if searchScope != root or value.trim() == ""
+      term = ""
+    searchScope = root
+    typed = value
+  action search
+    term = query.trim()
+  action toggleBoard
+    boardScope = boardScope == root ? "" : root
+  resource records = listRecords(spaceId, listId, focusId, filter) with revision as shape RecordList else empty()
   state configuring = ""
   action configure
-    configuring = `${spaceId}:${listId}`
+    configuring = listKey
   action done
     configuring = ""
   action schemaChanged
@@ -76,9 +105,18 @@ component ListRecords
   state record = ""
   state draft: ListValue[] = []
   state submitted = false
-  derive editing = owner == `${spaceId}:${listId}`
+  derive editing = owner == listKey
   mutation saved as shape Reply refreshes records then afterSave
-  derive busy = pending(saved)
+  derive board = boardScope == root and not focused and records.group != ""
+  derive groups = records.fields.filter(f => f.id == records.group)
+  mutation moved as shape Reply refreshes records
+  state moveScope = ""
+  derive moveError = moveScope == root and not pending(moved) ? match moved { case some(r) => r.error, case none => "" } : ""
+  derive busy = pending(saved) or pending(moved)
+  action moveCard(id: string, value: string)
+    if board and current(records) and records.writable and not busy
+      moveScope = root
+      send moved = saveListRecord(spaceId, listId, id, records.fields, [ListValue(id=records.group, text=value, selected=[], changed=true)])
   derive found = records.items.map(r => r.id).includes(focusId)
   derive available = current(records) and records.writable and (record == "" or records.items.map(r => r.id).includes(record))
   derive canSave = available and not busy and editing and (record == "" or draft.filter(d => d.changed).length > 0)
@@ -87,7 +125,7 @@ component ListRecords
     refresh records
   action begin(id: string, values: ListValue[])
     if current(records) and records.writable and not busy
-      owner = `${spaceId}:${listId}`
+      owner = listKey
       record = id
       draft = values
       submitted = false
@@ -122,12 +160,21 @@ component ListRecords
     column gap=12
       if focused and not editing
         SettingsButton(label="Back to list", kind="secondary", enabled=true, press=back, testId="record-back")
+      if not focused and not editing and configuring != listKey
+        row align-items="center" gap=8
+          input type="search" value=query input=editSearch submit=search maxlength=200 aria-label="Search records" placeholder="Search records" testId="record-search" flex=1 min-width=0 disabled=busy
+          if query.trim() != filter
+            SettingsButton(label="Search", kind="secondary", enabled=(not busy), press=search, testId="record-find")
+          else if filter != ""
+            SettingsButton(label="Clear", kind="secondary", enabled=(not busy), press=editSearch(""), testId="record-clear")
+          if current(records) and records.group != ""
+            SettingsButton(label=(board ? "List" : "Board"), kind="secondary", enabled=(not busy), press=toggleBoard, testId="record-view")
       if failed(records)
         SettingsError(message="Could not load records.", testId="details-error")
         SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="details-retry")
       else if not current(records)
         progress aria-label="Loading records"
-      else if configuring == `${spaceId}:${listId}` and records.writable
+      else if configuring == listKey and records.writable
         ListFields(spaceId=spaceId, listId=listId, fields=records.fields, version=records.version, canAdd=records.canAdd, changed=schemaChanged, done=done)
       else if editing
         row align-items="center" gap=8
@@ -175,21 +222,45 @@ component ListRecords
             SettingsButton(label="Fields", kind="secondary", enabled=(not busy), press=configure, testId="list-fields")
           if not focused and records.writable and records.fields.length > 0
             SettingsButton(label="New record", kind="primary", enabled=(not busy), press=begin("", records.blank), testId="record-new")
+        if board and moveError != ""
+          SettingsError(message=moveError, testId="board-error")
         if focused and not found
           text "This record is unavailable." role="status" color="muted-foreground"
         else if records.items.length == 0
-          text "No records yet." role="status" color="muted-foreground"
-        for item in records.items key=item.id
-          SettingsSection(title="")
-            column gap=6 padding="10px 16px"
-              row align-items="center" gap=8
-                text item.title font-weight=500 flex=1
-                if not focused
-                  SettingsButton(label="Details", kind="secondary", enabled=(not busy), press=inspect(listId, item.id), testId=`record-details-${item.id}`)
-                if records.writable and records.fields.length > 0
-                  SettingsButton(label="Edit", kind="secondary", enabled=(not busy), press=begin(item.id, item.values), testId=`record-edit-${item.id}`)
-              if item.body != ""
-                text item.body white-space="pre-wrap" overflow-wrap="break-word" testId=`workspace-detail-${item.id}`
+          text (filter != "" ? "No matching records." : "No records yet.") role="status" color="muted-foreground" testId="record-empty"
+        else if board
+          row gap=10 overflow-x="auto" align-items="stretch" scroll-snap-type="x mandatory" role="region" aria-label="Board" tabindex=0 testId="record-board"
+            for lane in records.columns key=lane.id
+              column width="14rem" flex-shrink=0 scroll-snap-align="start" background-color="muted" border-radius="radius.card" padding=10 gap=8
+                row align-items="center" gap=6
+                  text lane.label font-weight=600 flex=1 testId=`board-label-${lane.id}`
+                  text `${lane.cards.length}` color="muted-foreground" testId=`board-count-${lane.id}`
+                for item in lane.cards key=item.id
+                  column gap=8 padding=10 border-radius="radius.card" background-color="card" border="1px solid border"
+                    button press=inspect(listId, item.id) appearance="none" text-align="start" padding=0 background-color="transparent" disabled=busy testId=`board-card-${item.id}`
+                      column gap=4
+                        text item.title font-weight=500 overflow-wrap="break-word"
+                        if item.summary != ""
+                          text item.summary font="-exact-subheadline" color="muted-foreground" overflow-wrap="break-word"
+                    if records.writable
+                      for field in groups key=field.id
+                        select value=lane.id change=moveCard(item.id) aria-label=`${field.label} for ${item.title}` disabled=busy min-width=0 testId=`board-move-${item.id}`
+                          if not field.required or lane.id == ""
+                            option "Unassigned" value=""
+                          for opt in field.options key=opt.key
+                            option opt.label value=opt.key
+        else
+          for item in records.items key=item.id
+            SettingsSection(title="")
+              column gap=6 padding="10px 16px"
+                row align-items="center" gap=8
+                  text item.title font-weight=500 flex=1
+                  if not focused
+                    SettingsButton(label="Details", kind="secondary", enabled=(not busy), press=inspect(listId, item.id), testId=`record-details-${item.id}`)
+                  if records.writable and records.fields.length > 0
+                    SettingsButton(label="Edit", kind="secondary", enabled=(not busy), press=begin(item.id, item.values), testId=`record-edit-${item.id}`)
+                if item.body != ""
+                  text item.body white-space="pre-wrap" overflow-wrap="break-word" testId=`workspace-detail-${item.id}`
         if focused and found
           if failed(details)
             SettingsError(message="Could not load record details.", testId="record-context-error")

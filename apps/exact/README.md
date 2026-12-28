@@ -27,7 +27,11 @@ chat. A link under the original message reopens the conversation, including an u
 
 In **Lists**, choose **New list** to start with a title and notes or include a status field.
 Use **Fields** to add a field, rename a choice or require a value. Existing field types stay fixed
-so saved records keep their values. Choose **Details** to see the ten most recent activities, follow linked records across lists and return to the original list.
+so saved records keep their values. Search records by pressing Return or choosing **Search**.
+When a list has a single-choice field, choose **Board** to group records by the saved board field
+or the first single-choice field. Use a card’s picker to move it, or open the card to edit details.
+Choose **Details** in list view to see the ten most recent activities, follow linked records across
+lists and return to the original search.
 
 <img src="../../docs/screenshots/native/exact-fields.png" alt="Editing a choice field in Exact for Mac" width="360">
 
