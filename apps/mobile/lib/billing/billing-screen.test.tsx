@@ -8,11 +8,13 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BillingScreen from "../../app/(settings)/billing";
+import { defaultApiBase } from "../api/endpoint";
 import { formRead, queryClient, rpcQuery } from "../query/query";
 import { openFromSettingsSheet } from "../settings/settings-sheet";
 import { AccessGate, AppAccess, useAppAccess } from "./access-gate";
 
 const mocks = vi.hoisted(() => ({
+  apiBase: "https://app.example.test",
   selectedSpace: "space-1",
   focused: true,
   session: { generation: 1, ready: 1 },
@@ -62,7 +64,7 @@ vi.mock("expo-router", () => ({
 vi.mock("../api/api", () => ({
   rpc: mocks.rpc,
   subscribeSpaceSelection: () => () => {},
-  currentApiBase: () => "https://app.example.test",
+  currentApiBase: () => mocks.apiBase,
   selectedSpaceId: () => mocks.selectedSpace,
   captureApiRequestContext: async (spaceId: string | null = mocks.selectedSpace) => ({
     apiBase: "https://app.example.test",
@@ -142,6 +144,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queryClient.clear();
+  mocks.apiBase = "https://app.example.test";
   mocks.selectedSpace = "space-1";
   mocks.focused = true;
   mocks.session = { generation: 1, ready: 1 };
@@ -321,6 +324,13 @@ vi.mock("../../components/ui/load-failure", () => ({
     </button>
   ),
 }));
+vi.mock("../../components/native/native-action-button", () => ({
+  NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 
 function ProtectedRoute({ route = "thread" }: { route?: string }) {
   const access = useAppAccess();
@@ -400,6 +410,25 @@ it("keeps verified chat visible during a failed session refresh but honors a rej
   mocks.rpc.mockImplementation(verified);
   await act(async () => button("retry").click());
   expect(container.textContent).toBe("chat");
+});
+
+it("offers to change an unreachable custom server but not the default one", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
+    await act(async () => root.render(<ProtectedRoute />));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    await act(async () => button("Change server").click());
+    expect(mocks.push).toHaveBeenCalledWith("/server");
+
+    mocks.apiBase = defaultApiBase();
+    await act(async () => root.render(<ProtectedRoute />));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(button("retry")).toBeTruthy();
+    expect(container.textContent).not.toContain("Change server");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("opens self-hosted chats without requesting billing", async () => {

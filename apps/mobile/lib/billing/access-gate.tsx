@@ -5,9 +5,11 @@ import { useFocusEffect, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from "react";
 import { View } from "react-native";
+import { NativeActionButton } from "../../components/native/native-action-button";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
-import { selectedSpaceId, subscribeSpaceSelection } from "../api/api";
+import { currentApiBase, selectedSpaceId, subscribeSpaceSelection } from "../api/api";
+import { usesCustomApiBase } from "../api/endpoint";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -148,6 +150,14 @@ export function AccessGate({ children, route }: { children: ReactNode; route: st
       ) : (
         <LoadingIndicator accessibilityLabel={t`Loading…`} />
       )}
+      {access.state === "error" && usesCustomApiBase(currentApiBase()) ? (
+        <NativeActionButton
+          label={t`Change server`}
+          onPress={() => router.push("/server")}
+          prominence="plain"
+          style={{ marginTop: 8, alignSelf: "center" }}
+        />
+      ) : null}
     </View>
   );
 }
