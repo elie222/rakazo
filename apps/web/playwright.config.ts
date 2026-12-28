@@ -14,7 +14,7 @@ const skipNightly = Boolean(process.env.E2E_SKIP_NIGHTLY);
 // Nightly pulls these long specs into their own jobs so they do not share a shard and set the floor.
 const skipHeavy = process.env.E2E_SKIP_HEAVY === "1";
 const heavySpecs = ["page-browser", "pages"];
-const prSmokeSpecs = [
+export const PR_SMOKE_SPECS = [
   "golden.spec.ts",
   "account/desktop-checkout.spec.ts",
   "account/first-account-setup.spec.ts",
@@ -55,17 +55,17 @@ const reporters = [
 const ignoredSpecs = skipHeavy ? heavySpecs.map((name) => `**/${name}.spec.ts`) : [];
 
 if (skipNightly) {
-  const missing = prSmokeSpecs.filter(
+  const missing = PR_SMOKE_SPECS.filter(
     (spec) => !existsSync(path.join(import.meta.dirname, "e2e", spec)),
   );
   if (missing.length) {
-    throw new Error(`Missing prSmokeSpecs entries in apps/web/e2e: ${missing.join(", ")}`);
+    throw new Error(`Missing PR_SMOKE_SPECS entries in apps/web/e2e: ${missing.join(", ")}`);
   }
 }
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: skipNightly ? prSmokeSpecs : undefined,
+  testMatch: skipNightly ? PR_SMOKE_SPECS : undefined,
   testIgnore: ignoredSpecs.length ? ignoredSpecs : undefined,
   grepInvert: skipNightly ? /@nightly/ : undefined,
   forbidOnly: Boolean(process.env.CI),
@@ -93,7 +93,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "pnpm dev",
+    command: process.env.E2E_PREVIEW === "1" ? "pnpm preview --strictPort" : "pnpm dev",
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

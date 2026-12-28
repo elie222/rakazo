@@ -96,10 +96,24 @@ export function toPlaywrightSpecFilter(file: string): string {
   return `(?:^|[/\\\\])e2e[/\\\\]${escaped}$`;
 }
 
+export function readPrSmokeSpecs(webDir: string): string[] | null {
+  const configPath = path.join(webDir, "playwright.config.ts");
+  let source: string;
+  try {
+    source = readFileSync(configPath, "utf8");
+  } catch {
+    return null;
+  }
+  const match = /\bexport\s+const\s+PR_SMOKE_SPECS\b[^=]*=\s*\[([\s\S]*?)\]/.exec(source);
+  if (!match) return null;
+  const specs = [...match[1]!.matchAll(/["']([^"']+)["']/g)].map(([, spec]) => spec!);
+  return specs.length > 0 ? specs : null;
+}
+
 /**
- * Uses `playwright test --list --reporter=json` so playwright.config.ts remains the single
- * source of truth for `testIgnore` (nightly/heavy specs) and `grepInvert`, then balances
- * those active spec files across `shard`.
+ * Balances active E2E spec files across `shard`. On PR smoke runs (`E2E_SKIP_NIGHTLY`), reads
+ * `PR_SMOKE_SPECS` directly from `playwright.config.ts` to skip the `playwright test --list`
+ * subprocess; nightly runs still query Playwright so `testIgnore` and `grepInvert` stay in sync.
  */
 export async function selectBalancedE2eShard(
   shard: string,
@@ -109,15 +123,21 @@ export async function selectBalancedE2eShard(
   const parsed = parseShard(shard);
   if (!parsed) return null;
 
-  const raw = await capturePnpm(
-    ["--filter", "@rakazo/web", "exec", "playwright", "test", "--list", "--reporter=json"],
-    env,
-  );
-  const jsonStart = raw.indexOf("{");
-  if (jsonStart < 0) return null;
-  const report = JSON.parse(raw.slice(jsonStart)) as PlaywrightListSuite;
-  const files = new Set<string>();
-  collectListedFiles(report, files);
+  let files: Set<string>;
+  const prSmokeSpecs = env.E2E_SKIP_NIGHTLY ? readPrSmokeSpecs(webDir) : null;
+  if (prSmokeSpecs) {
+    files = new Set(prSmokeSpecs);
+  } else {
+    const raw = await capturePnpm(
+      ["--filter", "@rakazo/web", "exec", "playwright", "test", "--list", "--reporter=json"],
+      env,
+    );
+    const jsonStart = raw.indexOf("{");
+    if (jsonStart < 0) return null;
+    const report = JSON.parse(raw.slice(jsonStart)) as PlaywrightListSuite;
+    files = new Set<string>();
+    collectListedFiles(report, files);
+  }
   // Fall back to Playwright's native test-level sharding when there are fewer spec files
   // than shards, so every shard runs and emits a blob report for CI merge.
   if (files.size < parsed.total) return null;

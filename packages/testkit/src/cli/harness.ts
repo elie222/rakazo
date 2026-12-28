@@ -134,7 +134,12 @@ async function main() {
     }
     process.env.CI = "1";
 
-    await runProcess("pnpm", ["--filter", "@rakazo/db", "generate"], process.env);
+    const skipPrismaGenerate =
+      process.env.CI_PRISMA_GENERATED === "1" &&
+      existsSync(path.resolve("packages/db/src/generated/prisma/client.ts"));
+    if (!skipPrismaGenerate) {
+      await runProcess("pnpm", ["--filter", "@rakazo/db", "generate"], process.env);
+    }
 
     const playwrightEnv = !integration
       ? {
