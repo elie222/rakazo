@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ListCollectionRecordsInput } from "@rakazo/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import type { PrismaClient } from "../database/client.js";
@@ -244,6 +245,44 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
         listCollectionRecordRelations(prisma, ownerActor, people.id, person.id),
       ),
     ).toEqual([]);
+  });
+
+  it("scopes a record lookup to its visible list, search and archive filters", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const other = { spaceId: outsider.spaceId, userId: outsider.userId };
+    const createList = (name: string) =>
+      runAsTenant(actor, () =>
+        createCollection(prisma, actor, {
+          name,
+          fields: [{ id: "title", name: "Title", type: "text", primary: true }],
+        }),
+      );
+    const { id: collectionId } = await createList("Tasks");
+    const wrongList = await createList("Projects");
+    const save = (title: string) =>
+      runAsTenant(actor, () =>
+        saveCollectionRecord(prisma, actor, { collectionId, values: { title } }),
+      );
+    const { id: recordId } = await save("Draft");
+    await save("Publish");
+    const input = ListCollectionRecordsInput.parse({ collectionId, recordId });
+    const read = (filters: ListCollectionRecordsInput) =>
+      runAsTenant(actor, () => listCollectionRecords(prisma, actor, filters));
+
+    expect(await read(input)).toMatchObject([{ id: recordId }]);
+    expect(await read({ ...input, query: "Publish" })).toEqual([]);
+    expect(await read({ ...input, collectionId: wrongList.id })).toEqual([]);
+    await expect(
+      runAsTenant(other, () => listCollectionRecords(prisma, other, input)),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    await runAsTenant(actor, () =>
+      archiveCollectionRecord(prisma, actor, collectionId, recordId, true),
+    );
+    expect(await read(input)).toEqual([]);
+    expect(await read({ ...input, includeArchived: true })).toMatchObject([
+      { id: recordId, archivedAt: expect.any(String) },
+    ]);
   });
 
   it("totals a whole list by group and period, past what one read holds", async () => {

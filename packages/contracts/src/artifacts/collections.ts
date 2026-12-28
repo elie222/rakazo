@@ -147,6 +147,7 @@ export type UpdateCollectionInput = z.infer<typeof UpdateCollectionInput>;
 
 export const ListCollectionRecordsInput = z.object({
   collectionId: Id,
+  recordId: Id.optional(),
   query: z.string().trim().max(200).optional(),
   includeArchived: z.boolean().optional(),
   limit: z.number().int().min(1).max(500).optional(),

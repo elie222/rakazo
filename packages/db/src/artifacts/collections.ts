@@ -505,6 +505,7 @@ export async function listCollectionRecords(
   const baseWhere: Prisma.CollectionRecordWhereInput = {
     spaceId: actor.spaceId,
     collectionId: input.collectionId,
+    ...(input.recordId === undefined ? {} : { id: input.recordId }),
     ...(input.includeArchived ? {} : { archivedAt: null }),
   };
 
