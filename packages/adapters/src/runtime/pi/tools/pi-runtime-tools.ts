@@ -90,6 +90,7 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
 function supportsResultRecovery(tool: ConnectorTool) {
   return (
     !!tool.route ||
+    tool.name === "save_page" ||
     tool.name === "read_note" ||
     tool.name === "read_mac_mail" ||
     tool.name === "read_mac_messages"
