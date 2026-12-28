@@ -6,11 +6,11 @@ import { billingConfiguration } from "./billing-configuration.js";
 import { storedCreditAllocations } from "./model-credit-lots.js";
 import {
   creditAccount,
-  kindUsageThisPeriod,
   reconcileCreditPurchase,
   reserveCredits,
   settleCredits,
   settleCreditsTx,
+  usedUpKindLimits,
 } from "./model-credits.js";
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
@@ -128,21 +128,16 @@ dbTests("kind limits", () => {
     expect(entry.fundedMicros).toBe(250_000n);
   });
 
-  it("reports settled spend by kind, chat first, and what each limited kind has left", async () => {
-    const spend = async (kind: "model" | "image" | "video", usd: number) =>
-      settleCredits(prisma, await reserveCredits(prisma, kind, organizationId, usd), usd);
-    await spend("image", 0.3);
-    await spend("model", 0.1);
-    await spend("video", 0.2);
-    // A hold still running counts against the limit but is not spend yet.
-    await reserveCredits(prisma, "video", organizationId, 0.1);
-    expect(await kindUsageThisPeriod(prisma, organizationId)).toEqual([
-      { kind: "model", usedMicros: 100_000n },
-      { kind: "image", usedMicros: 300_000n },
+  it("reports a kind once its limit is used up, with when it resets", async () => {
+    const now = new Date();
+    await reserveCredits(prisma, "video", organizationId, 0.3);
+    expect(await usedUpKindLimits(prisma, organizationId, now)).toEqual([]);
+    // A hold still running counts against the limit.
+    await reserveCredits(prisma, "video", organizationId, 0.2);
+    expect(await usedUpKindLimits(prisma, organizationId, now)).toEqual([
       {
         kind: "video",
-        usedMicros: 200_000n,
-        limit: { limitMicros: 500_000n, leftMicros: 200_000n },
+        resetsAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
       },
     ]);
   });
