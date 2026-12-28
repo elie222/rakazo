@@ -9,7 +9,7 @@ priv struct AppBrowser {
     editor:ListEditor=ListEditor {}
     detail:RecordDetail=RecordDetail {}
     trail:Vec<RecordTarget>=[]
-    snapshot:u64=0
+    snapshot:u64=0, record_query:str="", include_deleted:bool=false
     form:RecordForm=RecordForm {}
     calendar:CalendarForm=CalendarForm {}
     folder:str="inbox", saving:str=""
@@ -33,7 +33,14 @@ priv fn read_workspace(mut s:State) {
         } else {path="artifacts/listVersions";args="\"familyId\":$id"}
     } else if key=="collections" {
         if selected.is_null() {path="collections/list"}
-        else {path="collections/records/list";args="\"collectionId\":$id"}
+        else {
+            path="collections/records/list"
+            args="\"collectionId\":$id"
+            let query=s.browser.record_query.trim()
+            if std.text.char_count(query)>200 {s.browser.pending="";s.browser.failed=false;return}
+            if !query.is_empty() {args.push(",\"query\":${quote(query)}")}
+            if s.browser.include_deleted {args.push(",\"includeArchived\":true")}
+        }
     } else if key=="dashboard" {
         path="dashboard/list"
         let status=if s.browser.resolved {"resolved"} else {"pending"}
@@ -73,6 +80,8 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
     if s.browser.app.is_null() {return false}
     let id=field(s.browser.app,"id")
     if id=="collections" && key!="notices" && (s.browser.detail.serial!=0 || key.starts_with("record-open:")) {return detail_action(mut s,key)}
+    if id=="collections" && key=="record-clear" {return filter_records(mut s,"",s.browser.include_deleted)}
+    if id=="collections" && key=="record-deleted" {return filter_records(mut s,s.browser.record_query.clone(),!s.browser.include_deleted)}
     if id=="collections" && key.starts_with("list-") {return list_action(mut s,key,data)}
     if !s.browser.editor.page.is_empty() && key!="notices" && key!=s.browser.pending {return false}
     if id=="collections" && (key.starts_with("record-") || s.browser.form.active && key=="workspace-back") {return record_action(mut s,key)}
@@ -167,7 +176,7 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
         s.open_path=move path
         return true
     }
-    if key=="workspace-back" {s.browser.selected=.Null}
+    if key=="workspace-back" {s.browser.selected=.Null;s.browser.record_query="";s.browser.include_deleted=false}
     else if key=="artifact-filter" {s.browser.bots_only= !s.browser.bots_only;s.browser.cursor=""}
     else if key=="artifact-next" {s.browser.cursor=s.browser.next.clone()}
     else if key=="artifact-first" {s.browser.cursor=""}
@@ -250,9 +259,10 @@ priv fn workspace_row(mut v:ui.View<Msg>,t:Theme,b:AppBrowser,i:u64) {
     if key=="collections" && !link {
         v.on_click(click("record-open:${b.snapshot}:$i","View $title"))
         let heading=v.open_row("heading",ui.Box {align:.Center,gap:8.0})
-        text(mut v,"title",elide(mut v,title,480.0,15.0),15.0,1,t.ink)
+        text(mut v,"title",elide(mut v,title,450.0,15.0),15.0,1,t.ink)
         v.space()
-        if editable_list(b.selected) {icon(mut v,t,"record-edit:$i","Edit $title","pencil",false)}
+        if !get(item,"archivedAt").is_null() {text(mut v,"deleted","Deleted",14.0,1,t.muted)}
+        else if editable_list(b.selected) {icon(mut v,t,"record-edit:$i","Edit $title","pencil",false)}
         v.system_symbol("next","chevron.right",16.0,14.0,0,.Color {color:t.muted})
         v.end(move heading)
     } else if !title.is_empty() {v.text_box("title",title,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(15.0,1),color:.Some(t.ink)}))}
@@ -323,12 +333,15 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
         } else {text(mut v,"saving","Saving…",14.0,0,t.muted)}
         v.end(move bar)
     }
+    if id=="collections" && !b.selected.is_null() && !b.form.active {record_filters(mut v,b,t)}
     let list=v.open_scroll("items",ui.Box {h:.Fill,gap:8.0})
     if !s.error.is_empty() {detail_text(mut v,t,"error",s.error)}
     if b.calendar.active {calendar_form(mut v,s,t)}
     else if b.form.active {record_form(mut v,b,t)}
+    else if std.text.char_count(b.record_query.trim())>200 {detail_text(mut v,t,"length","Search with up to 200 characters.")}
     else if b.failed {button(mut v,t,"workspace-retry","Try again",false)}
     else if b.rows.is_null() {detail_text(mut v,t,"loading","Loading…")}
+    else if b.rows.len()==0 && !b.record_query.trim().is_empty() {detail_text(mut v,t,"empty","No matching records")}
     else if b.rows.len()==0 {detail_text(mut v,t,"empty",match id {"artifacts"=>"No files","mail"=>"No messages","dashboard"=>"No requests","calendar"=>"No events in this period",_=>if b.selected.is_null() {"No lists"} else {"No records"}})}
     else {for i in 0..b.rows.len() {workspace_row(mut v,t,b,i)}}
     if id=="artifacts" && b.selected.is_null() && s.browser.pending.is_empty() {
