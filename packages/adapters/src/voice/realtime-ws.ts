@@ -220,6 +220,7 @@ interface OpenAiStyleRealtimeConfig {
   providerName: string;
   url: URL;
   lookup?: LookupFunction;
+  headers?: Record<string, string>;
   apiKey: string;
   meter?: {
     record(type: string | undefined, usage: unknown, eventTargetId?: string): void;
@@ -285,7 +286,10 @@ export function openOpenAiStyleRealtimeSession(
       providerName: config.providerName,
       url: config.url,
       lookup: config.lookup,
-      headers: config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {},
+      headers: {
+        ...config.headers,
+        ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
+      },
       signal: config.signal,
       onOpen: (handle) => {
         handle.send({ type: "session.update", session: config.sessionUpdate });

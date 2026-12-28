@@ -473,16 +473,21 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
         const secret = parseOpenAiCompatibleVoiceSecret(request.apiKey);
         const base = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, policy);
         const url = assertAllowedOpenAiCompatibleRequestUrl(loopbackOnHost(base).href, policy);
-        assertHttpsForKeyedOpenAiCompatibleUrl(url, secret.apiKey);
+        assertHttpsForKeyedOpenAiCompatibleUrl(url, secret.apiKey, Boolean(secret.headers));
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.pathname += "/realtime";
         return openRealtimeAudioSession({ ...request, apiKey: secret.apiKey ?? "" }, context, {
           providerName: PROVIDER_NAME,
           url,
           lookup: createOpenAiCompatibleLookup(url, undefined, policy),
+          headers: secret.headers,
           model,
           voice: request.voiceId,
-          transcriptionModel: secret.sttModel,
+          transcriptionModel:
+            options.defaultLiveCaptions &&
+            (secret.sttBaseUrl || secret.sttModel === DEFAULT_COMPATIBLE_STT_MODEL)
+              ? undefined
+              : secret.sttModel,
           turnDetection: "server_vad",
         });
       };
@@ -738,6 +743,7 @@ export const openAiCompatibleVoice: VoiceProviderDefinition = {
     modelConnection: true,
     transcribe: true,
     optionalTranscription: true,
+    optionalRealtime: true,
     transcriptionVocabulary: true,
     freeformVoice: true,
   },

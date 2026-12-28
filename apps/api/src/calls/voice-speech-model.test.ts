@@ -3,6 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import * as db from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceDeps } from "./voice.js";
+import { toVoiceStatus } from "./voice.js";
 import { updateVoiceRealtimeModel, updateVoiceSpeechModel } from "./voice-models.js";
 
 const actor = { userId: "user-1", spaceId: "space-1" } as Actor;
@@ -27,11 +28,17 @@ describe("updateVoiceSpeechModel", () => {
       updateMany: vi.fn(),
       upsert: vi
         .fn()
-        .mockImplementation(async ({ update }: { update: { speechModel: string | null } }) => ({
-          voiceId: preference?.voiceId ?? "",
-          isDefault: preference?.isDefault ?? false,
-          speechModel: update.speechModel,
-        })),
+        .mockImplementation(
+          async ({
+            update,
+          }: {
+            update: { speechModel?: string | null; realtimeModel?: string | null };
+          }) => ({
+            voiceId: preference?.voiceId ?? "",
+            isDefault: preference?.isDefault ?? false,
+            ...update,
+          }),
+        ),
     });
     const prisma = {
       userVoiceCredential: { findFirst: vi.fn().mockResolvedValue(credential) },
@@ -78,6 +85,43 @@ describe("updateVoiceSpeechModel", () => {
     });
     expect(account.updateMany).not.toHaveBeenCalled();
     expect(space.upsert).not.toHaveBeenCalled();
+  });
+
+  it("binds live audio to the saved speech server and lets the user turn it off", async () => {
+    const provider = "openai-compatible";
+    const { deps, account } = speechDeps({ voiceId: "marin", isDefault: true }, { provider });
+    const callServer = { endpoint: "https://voice.example.test/v1" };
+    vi.mocked(deps.secrets.load).mockResolvedValue(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl: callServer.endpoint,
+      }),
+    );
+    const input = { provider, callServer, realtimeModel: "local/live" };
+    await expect(
+      updateVoiceRealtimeModel(deps, actor, {
+        ...input,
+        callServer: { ...callServer, modelCredentialId: "old" },
+      }),
+    ).rejects.toThrow("speech server changed");
+    expect(account.upsert).not.toHaveBeenCalled();
+    const saved = await updateVoiceRealtimeModel(deps, actor, input);
+    expect(saved.realtimeModel).toBe("local/live");
+    const speech = {
+      provider,
+      voiceId: "marin",
+      transcriptionEnabled: false,
+      ...account.upsert.mock.calls[0]![0].update,
+    };
+    expect(toVoiceStatus({ ...speech, secretId: "secret-1" })).toMatchObject({
+      realtime: true,
+      transcribe: false,
+    });
+    expect(toVoiceStatus({ ...speech, secretId: "reconnected" }).realtime).toBe(false);
+    await updateVoiceRealtimeModel(deps, actor, { ...input, realtimeModel: "" });
+    expect(account.upsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ update: { realtimeModel: null } }),
+    );
   });
 
   it("stores an ElevenLabs speech model", async () => {

@@ -27,12 +27,15 @@ pick a **Provider** and add its **API key**:
   account; Rakazo does not track that spend.
 - **Cartesia** speaks only.
 - **Self-hosted** uses your own OpenAI-compatible speech server, such as Kokoro or Whisper.
-  If you saved it in **Models**, choose it under **Speech server** for speech only. Voice uses the
+  If you saved it in **Models**, choose it under **Speech server**. Voice uses the
   current key and headers. Reconnect in Voice if the server address changes.
   To set up the server manually, fill in **Server URL**. Choose **Enter a URL** first if you see
   a saved connection. Turn off **Transcribe audio** if the server only speaks.
   If another server transcribes, enter its **Transcription server URL** and
   **Transcription API key** if it needs one.
+  For live calls, save a **Call model** that supports the Realtime API. This sends audio, bot
+  instructions and recent messages to the speech server. Live captions use that server even
+  when file transcription is off or uses another server. Reconnecting turns live calls off.
 - **macOS** uses the voices installed on the Mac running your server, with no key. It appears only
   when the server runs on a Mac.
 

@@ -645,7 +645,7 @@ it("keeps an unavailable speech link explicit until the user chooses another ser
   await render();
   selected("Unavailable connection");
   expect(button("Reconnect").disabled).toBe(true);
-  await click("Home (speech only)");
+  await click("Home");
   expect(button("Reconnect").disabled).toBe(false);
   expect(keyField()).toBeNull();
   await click("Enter a URL");

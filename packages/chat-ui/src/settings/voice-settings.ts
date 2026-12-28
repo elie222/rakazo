@@ -188,20 +188,23 @@ export function useVoiceCallModel(
       setDraft(isCustom ? (value ?? "") : "");
       return;
     }
-    setCustomOpen(false);
-    setDraft("");
-    onSave(next);
+    if (next || !value) {
+      setCustomOpen(false);
+      setDraft("");
+    }
+    if (next || value) onSave(next);
   }
 
+  const next = draft.trim();
+  const changed = Boolean(next && next !== value);
   function commitCustom() {
-    const next = draft.trim();
-    if (!next || next === (value ?? "")) return;
-    onSave(next);
+    if (changed) onSave(next);
   }
 
   return {
     selected: customOpen ? CUSTOM_CALL_MODEL : (value ?? models[0]?.id ?? CUSTOM_CALL_MODEL),
     customOpen,
+    changed,
     draft,
     setDraft,
     select,

@@ -2,13 +2,17 @@ import { ORPCError } from "@orpc/server";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import {
   isSpeechModelId,
+  resolveSpeechConnection,
   voiceCatalogEntry,
   voiceConnectionName,
   voiceProviderHasModelScopedVoices,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential } from "@rakazo/contracts";
+import { ConnectionSetupError } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   findModelCredential,
+  findNewestUserVoiceCredential,
   findVoicePreference,
   lockSpaceSettings,
   newestVoiceCredentialOrder,
@@ -27,7 +31,11 @@ import {
   voiceProviderFor,
   withVoiceConnection,
 } from "./voice.js";
-import { voiceCredentialDetails } from "./voice-model-connection.js";
+import {
+  callModelPrefix,
+  voiceCredentialDetails,
+  voiceCredentialServer,
+} from "./voice-model-connection.js";
 
 export async function updateVoiceSpeechModel(
   deps: VoiceDeps,
@@ -51,15 +59,55 @@ export async function updateVoiceSpeechModel(
 export async function updateVoiceRealtimeModel(
   deps: VoiceDeps,
   actor: Actor,
-  input: VoiceModelInput & { realtimeModel: string },
+  input: VoiceModelInput & {
+    realtimeModel: string;
+    callServer?: Pick<VoiceCredential, "endpoint" | "modelCredentialId">;
+  },
 ): Promise<VoiceCredential> {
   const entry = voiceCatalogEntry(input.provider);
-  if (!entry?.realtime) {
+  if (!entry?.realtime && !entry?.optionalRealtime) {
     throw new ORPCError("BAD_REQUEST", { message: "This voice provider has no call model." });
   }
   const trimmed = input.realtimeModel.trim();
-  if (!trimmed || !isSpeechModelId(trimmed)) {
+  if (trimmed ? !isSpeechModelId(trimmed) : !entry.optionalRealtime) {
     throw new ORPCError("BAD_REQUEST", { message: "That call model id is not valid." });
+  }
+  if (entry.optionalRealtime) {
+    // Bind the choice to the saved server shown when the member enabled live audio.
+    const cred = await findNewestUserVoiceCredential(deps.prisma, actor.userId, input.provider);
+    const server = cred && (await voiceCredentialServer(deps, actor, cred));
+    if (
+      !server ||
+      server.endpoint !== input.callServer?.endpoint ||
+      server.modelCredentialId !== input.callServer.modelCredentialId
+    ) {
+      throw new ClientError("BAD_REQUEST", "The speech server changed. Reopen Voice settings.");
+    }
+    if (trimmed && server.modelCredentialId) {
+      try {
+        await resolveSpeechConnection(
+          {
+            prisma: deps.prisma,
+            secretStore: deps.secrets,
+            mcpAllowPrivateEndpoint: deps.env?.mcpAllowPrivateEndpoint,
+          },
+          actor,
+          { credentialId: server.modelCredentialId, endpoint: server.endpoint },
+        );
+      } catch (error) {
+        if (error instanceof ConnectionSetupError)
+          throw new ClientError("BAD_REQUEST", error.message);
+        throw error;
+      }
+    }
+    return saveVoiceModel(
+      deps,
+      actor,
+      input,
+      { realtimeModel: trimmed ? callModelPrefix(cred.secretId) + trimmed : null },
+      false,
+      cred.secretId,
+    );
   }
   const models = entry.realtimeModels ?? [];
   const index = models.findIndex((model) => model.id === trimmed);
@@ -85,6 +133,7 @@ async function saveVoiceModel(
   input: VoiceModelInput,
   choice: { speechModel: string | null } | { realtimeModel: string | null },
   listsVoices: boolean,
+  expectedSecretId?: string,
 ): Promise<VoiceCredential> {
   // A model has its own voices, so one the new model lacks is replaced in the same save.
   // The voices only pick a replacement, so a listing that fails does not block saving the model.
@@ -94,7 +143,7 @@ async function saveVoiceModel(
         voicesOfModel(deps, actor, input, choice),
       )
     : undefined;
-  const { secretId, ...saved } = await withTransactionRetry(() =>
+  const saved = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       async (tx) => {
         const found = await tx.userVoiceCredential.findFirst({
@@ -103,6 +152,9 @@ async function saveVoiceModel(
         });
         if (!found) {
           throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
+        }
+        if (expectedSecretId && found.secretId !== expectedSecretId) {
+          throw new ClientError("BAD_REQUEST", "The speech server changed. Reopen Voice settings.");
         }
         await lockSpaceSettings(tx, actor);
         const target = await voicePreferenceTarget(tx, actor, input.scope);
@@ -132,9 +184,7 @@ async function saveVoiceModel(
     ),
   );
   // Clients replace the connection with this answer, so it says what the list says.
-  const [details] = await voiceCredentialDetails(deps, actor, [
-    { provider: saved.provider, secretId },
-  ]);
+  const [details] = await voiceCredentialDetails(deps, actor, [saved]);
   return toVoiceCredential({ ...saved, ...details });
 }
 

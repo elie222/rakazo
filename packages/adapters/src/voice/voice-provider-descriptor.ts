@@ -4,8 +4,10 @@ import type { VoiceCatalogEntry } from "@rakazo/contracts";
 export interface VoiceProviderOptions {
   /** The caller's decision that this connection may reach a private address. */
   allowPrivateEndpoint?: boolean;
-  /** Only supplied for an operator's explicitly configured live connection. */
+  /** Only supplied for an explicitly configured live connection. */
   realtimeModel?: string;
+  /** A personal call uses live captions independently of the server chosen for file transcription. */
+  defaultLiveCaptions?: boolean;
 }
 
 /** Shared connection fields accepted by deployment speech and provider validation. */

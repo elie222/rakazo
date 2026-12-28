@@ -322,7 +322,13 @@ export const modelsRpc = {
       .input(
         settingsScopeInput.extend({
           provider: z.string().min(1),
-          realtimeModel: z.string().min(1).max(64),
+          realtimeModel: z.string().max(64),
+          callServer: z
+            .object({
+              endpoint: z.string().min(1).max(2048),
+              modelCredentialId: z.string().min(1).max(64).optional(),
+            })
+            .optional(),
         }),
       )
       .output(VoiceCredentialSchema),

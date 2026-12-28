@@ -9,7 +9,6 @@ import { openAiLiveMeter } from "./realtime-usage.js";
 
 export const OPENAI_REALTIME_MODEL = "gpt-realtime-2.1";
 const REALTIME_URL = "wss://api.openai.com/v1/realtime";
-const TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
 
 /** Opens an OpenAI Realtime session (G.711 μ-law 8 kHz for phone lines, or PCM16 24 kHz in-app). */
 export function openOpenAIRealtimeSession(
@@ -32,7 +31,7 @@ export function openOpenAIRealtimeSession(
     voice: openAIVoice(request.voiceId, OPENAI_REALTIME_VOICES),
     // Stream partial words for guidance. Mini favors faster final transcripts.
     transcriptionModel:
-      screen && model === OPENAI_REALTIME_MODEL ? "gpt-realtime-whisper" : TRANSCRIPTION_MODEL,
+      screen && model === OPENAI_REALTIME_MODEL ? "gpt-realtime-whisper" : undefined,
     turnDetection: "semantic_vad",
     minimalReasoning: model === OPENAI_REALTIME_MODEL || model === "gpt-realtime-2.1-mini",
   });
