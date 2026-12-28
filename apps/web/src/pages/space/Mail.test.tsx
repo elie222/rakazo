@@ -226,10 +226,9 @@ const labelsSent = () => api.mail.labels.setOnThread.mock.calls.map(([input]) =>
 
 it("shows mail dates and times in the app's language", async () => {
   i18n.loadAndActivate({ locale: "es", messages: {} });
-  const today = new Date();
-  today.setHours(15, 5);
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 15, 16) });
   const older = { ...first, lastMessageAt: new Date(2024, 1, 3, 12).toISOString() };
-  const recent = { ...second, lastMessageAt: today.toISOString() };
+  const recent = { ...second, lastMessageAt: new Date(2026, 5, 15, 15, 5).toISOString() };
   api.mail.threads.mockResolvedValue({ threads: [older, recent] });
   api.mail.thread.mockResolvedValue(opened(older, []));
   await renderMail();
