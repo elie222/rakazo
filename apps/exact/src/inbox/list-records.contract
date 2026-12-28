@@ -1,12 +1,6 @@
-use LabeledChoice, Reply, Page from "../shapes.contract"
+use ListFields, ListField from "./list-fields.contract"
+use Reply, Page from "../shapes.contract"
 use SettingsSection, SettingsButton, SettingsError, SettingsRow, SwitchRow from "../ui/settings.contract"
-
-shape ListField
-  id: string
-  label: string
-  kind: string
-  required: bool
-  options: LabeledChoice[]
 
 shape ListValue
   id: string
@@ -23,6 +17,8 @@ shape ListRecord
 shape RecordList
   title: string
   writable: bool
+  version: string
+  canAdd: bool
   fields: ListField[]
   blank: ListValue[]
   items: ListRecord[]
@@ -34,8 +30,17 @@ component ListRecords
     spaceId: string
     listId: string
     revision: number
+    changed: action
   resource page = exactPage() as shape Page
   resource records = listRecords(spaceId, listId) with revision as shape RecordList else empty()
+  state configuring = ""
+  action configure
+    configuring = `${spaceId}:${listId}`
+  action done
+    configuring = ""
+  action schemaChanged
+    refresh records
+    changed()
   state owner = ""
   state record = ""
   state draft: ListValue[] = []
@@ -88,6 +93,8 @@ component ListRecords
         SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="details-retry")
       else if not current(records)
         progress aria-label="Loading records"
+      else if configuring == `${spaceId}:${listId}` and records.writable
+        ListFields(spaceId=spaceId, listId=listId, fields=records.fields, version=records.version, canAdd=records.canAdd, changed=schemaChanged, done=done)
       else if editing
         row align-items="center" gap=8
           text (record == "" ? "New record" : "Edit record") font="-exact-headline" flex=1
@@ -130,6 +137,8 @@ component ListRecords
       else
         row align-items="center" gap=8
           text records.title font="-exact-headline" flex=1
+          if records.writable
+            SettingsButton(label="Fields", kind="secondary", enabled=(not busy), press=configure, testId="list-fields")
           if records.writable and records.fields.length > 0
             SettingsButton(label="New record", kind="primary", enabled=(not busy), press=begin("", records.blank), testId="record-new")
         if records.items.length == 0

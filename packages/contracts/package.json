@@ -37,6 +37,11 @@
       "development": "./src/bots/bot.ts",
       "default": "./src/bots/bot.ts"
     },
+    "./collections": {
+      "types": "./src/artifacts/collections.ts",
+      "development": "./src/artifacts/collections.ts",
+      "default": "./src/artifacts/collections.ts"
+    },
     "./bot-email": {
       "types": "./src/bots/bot-email.ts",
       "development": "./src/bots/bot-email.ts",

@@ -25,6 +25,12 @@ chat. A link under the original message reopens the conversation, including an u
 
 <img src="../../docs/screenshots/native/exact-side-chat.png" alt="A side conversation in Exact for Mac" width="640">
 
+In **Lists**, choose **New list** to start with a title and notes or include a status field.
+Use **Fields** to add a field, rename a choice or require a value. Existing field types stay fixed
+so saved records keep their values.
+
+<img src="../../docs/screenshots/native/exact-fields.png" alt="Editing a choice field in Exact for Mac" width="360">
+
 This is a first version. It covers the core: sign in to a server (with email and a password or an emailed code, or a
 sign-in provider the server lists, or create an account there, or ask for a password reset email),
 a new account's welcome (the signup survey, a first model, then its first bot), opening invite,
@@ -70,11 +76,11 @@ turned into a revision the bot drafts, previewed and published. Account settings
 shared with you. Artifacts, from Account settings or a bot's settings, lists the Space's files,
 searched and filtered by bot, by who made them and by date; a file shows as a picture, a video, a
 PDF, Markdown, text or HTML in a sandboxed frame, switches between its versions, and is copied,
-saved (shared on a phone) or deleted. Activity also opens Lists to create, edit or archive records. With the corresponding
+saved (shared on a phone) or deleted. Activity also opens Lists to create lists, configure fields and manage records. With the corresponding
 Labs enabled, its picker opens Dashboard to review pending and resolved requests in their chats,
 Mail to search, archive, compose and reply, and Calendar to browse 30-day windows, create or edit events,
-change status and confirm deletion. Use the browser for the month grid, source links, list creation,
-field setup, relations, record history, mail labels and opening attachments. Mail drafts last for the current signed-in
+change status and confirm deletion. Use the browser for the month grid, source links,
+relations, record history, mail labels and opening attachments. Mail drafts last for the current signed-in
 window session. Review the sender, recipients and message before sending. A bot’s settings can submit a template for admin review or
 stop sharing it. A run's alert shows as the system's notification unless its
 chat is open in front, and opens that chat when tapped. The app's icon counts the unread chats of
