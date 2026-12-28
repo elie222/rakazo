@@ -11,6 +11,7 @@ import { ParallelWebProvider } from "../providers/web/parallel/parallel-web.js";
 import { parallelMcpFixture } from "../providers/web/parallel/parallel-web.test-support.js";
 
 import { webWithJsonSearch } from "./json-web-search.js";
+import { webWithProviderFallbacks } from "./web-fetch-fallback.js";
 import { createWebProvider } from "./web-provider-factory.js";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -161,6 +162,19 @@ describe("web provider conformance", () => {
       },
     },
     {
+      provider: "searchapi",
+      url: "https://www.searchapi.io/api/v1/search?engine=google&q=q",
+      keyHeader: "Authorization",
+      keyValue: "Bearer synthetic-key",
+      body: undefined,
+      response: {
+        organic_results: [
+          { title: source.title, link: source.url, snippet, date: "Jul 28, 2026" },
+          { title: undated.title, link: undated.url, snippet, date: "3 days ago" },
+        ],
+      },
+    },
+    {
       provider: "searxng",
       url: "http://searxng.test/search?q=q&format=json",
       keyHeader: undefined,
@@ -180,6 +194,7 @@ describe("web provider conformance", () => {
       if (request.url === source.url) {
         expect(request.headers.has("x-subscription-token")).toBe(false);
         expect(request.headers.has("x-api-key")).toBe(false);
+        expect(request.headers.has("authorization")).toBe(false);
         return new Response("<html><title>Page</title><body>Useful page text</body></html>", {
           headers: { "Content-Type": "text/html" },
         });
@@ -187,7 +202,9 @@ describe("web provider conformance", () => {
       expect(request.url).toBe(fixture.url);
       expect(request.redirect).toBe("error");
       if (fixture.keyHeader) {
-        expect(request.headers.get(fixture.keyHeader)).toBe("synthetic-key");
+        expect(request.headers.get(fixture.keyHeader)).toBe(fixture.keyValue ?? "synthetic-key");
+      }
+      if (fixture.body) {
         expect(await request.json()).toEqual(fixture.body);
       } else {
         expect(request.method).toBe("GET");
@@ -204,6 +221,71 @@ describe("web provider conformance", () => {
       { ...source, snippet, published },
       { ...undated, snippet },
     ]);
+  });
+
+  const searchapiHits = (body: unknown) => {
+    vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
+    return createWebProvider("searchapi", {
+      fetch: async () => Response.json(body),
+      resolveHostname: publicResolver,
+    }).search({ query: "q", maxResults: 3 }, ctx);
+  };
+
+  const succeeded = { search_metadata: { status: "Success" } };
+  it.each([
+    { answer: "its no-hits message", body: { error: "Google didn't return any results." } },
+    { answer: "an empty result list", body: { organic_results: [] } },
+    {
+      answer: "a successful page without organic results",
+      body: { ...succeeded, ai_overview: { page_token: "t" } },
+    },
+  ])("returns no hits when SearchApi answers 200 with $answer", async ({ body }) => {
+    expect(await searchapiHits(body)).toEqual([]);
+  });
+
+  it("drops SearchApi's opaque Google redirect links", async () => {
+    const hits = await searchapiHits({
+      organic_results: [
+        { title: "Redirect", link: "https://www.google.com/goto?url=CAES1" },
+        { title: "Page", link: "https://example.com/page" },
+      ],
+    });
+    expect(hits.map((hit) => hit.url)).toEqual(["https://example.com/page"]);
+  });
+
+  it("hands the query to the next provider when SearchApi returns only redirect links", async () => {
+    vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
+    const searchapi = createWebProvider("searchapi", {
+      fetch: async () =>
+        Response.json({
+          organic_results: [{ title: "Redirect", link: "https://www.google.com/goto?url=CAES1" }],
+        }),
+      resolveHostname: publicResolver,
+    });
+    await expect(searchapi.search({ query: "q", maxResults: 3 }, ctx)).rejects.toMatchObject({
+      code: "WEB_PROVIDER_BUSY",
+      retryAfterMs: 0,
+    });
+
+    const backup = new FakeWebProvider();
+    backup.searchHits = [{ title: "Backup", url: "https://example.com/backup", snippet: "" }];
+    const searchSpy = vi.spyOn(searchapi, "search");
+    const web = webWithProviderFallbacks([searchapi, backup], [backup], backup);
+    for (const query of ["q1", "q2"]) {
+      const hits = await web.search({ query, maxResults: 3 }, ctx);
+      expect(hits.map((hit) => hit.url)).toEqual(["https://example.com/backup"]);
+    }
+    // No cooldown: the next query still goes to SearchApi first.
+    expect(searchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { answer: "another error", body: { ...succeeded, error: "Search failed." } },
+    { answer: "an empty object", body: {} },
+    { answer: "a result without a link", body: { ...succeeded, organic_results: [{}] } },
+    { answer: "results next to an error", body: { organic_results: [], error: "Search failed." } },
+  ])("fails when SearchApi answers 200 with $answer", async ({ body }) => {
+    await expect(searchapiHits(body)).rejects.toThrow("Invalid SearchApi search response");
   });
 
   it("holds for fake (offline)", async () => {
