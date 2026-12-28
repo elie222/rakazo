@@ -278,14 +278,18 @@ describe("dispatchTool audit outcomes", () => {
     });
     vi.mocked(gateToolCall).mockClear();
 
+    const onConnectorToolResolved = vi.fn();
     await applyTool(
       ctx as never,
       "installed_execute_tool",
       { id: "read_email", arguments: { id: "mail-1" } },
       "call-1",
+      undefined,
+      { onConnectorToolResolved },
     );
 
     const name = "installed__install-1__read_email";
+    expect(onConnectorToolResolved).toHaveBeenCalledWith(name);
     expect(vi.mocked(gateToolCall).mock.calls[0]?.[1]).toMatchObject({
       name,
       connectorCall: { tool: "read_email", route: tool.route },

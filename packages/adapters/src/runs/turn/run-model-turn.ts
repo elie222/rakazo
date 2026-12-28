@@ -203,6 +203,7 @@ function modelTurnRequest(
     currentRunRequiresImageInput,
     currentTurnImages,
     currentTurnMessage,
+    liveMemory,
     emptyResponseText,
     groupReplyOptional,
     memoryDocuments,
@@ -498,6 +499,14 @@ function modelTurnRequest(
           },
         }
       : {}),
+    liveMemory: liveMemory && {
+      ...liveMemory,
+      take() {
+        const note = liveMemory.take();
+        if (note) recordOutsideText(ctx, note);
+        return note;
+      },
+    },
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;
