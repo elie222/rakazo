@@ -3,8 +3,9 @@ import { emailText, greeting, unsubscribeHeaders } from "./email.js";
 import { emailCopy } from "./email-copy/deployment-copy.js";
 
 /**
- * Offers setup help from people a few days after sign-up. Plain text with no HTML part, so it
- * reads like a note one person typed to another. The only link is unsubscribe: the ask is to reply.
+ * Checks in a few days after sign-up, points to a few guides and offers help from people. Plain
+ * text with no HTML part, so it reads like a note one person typed to another. The guide links are
+ * part of the copy.
  */
 export async function servicesEmail(
   user: { email: string; name: string },
@@ -19,8 +20,8 @@ export async function servicesEmail(
     text: [
       greeting(say, user.name),
       copy("intro"),
-      copy("offer"),
-      copy("closing"),
+      copy("guides"),
+      copy("help"),
       copy("signature"),
       `${say("Unsubscribe")}: ${links.unsubscribeUrl}`,
     ].join("\n\n"),

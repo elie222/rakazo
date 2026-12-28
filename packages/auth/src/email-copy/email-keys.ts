@@ -38,8 +38,8 @@ export const EMAIL_COPY_KEYS = {
   services: {
     subject: [],
     intro: [],
-    offer: [],
-    closing: [],
+    guides: [],
+    help: [],
     signature: [],
   },
   "plugin-approved": {

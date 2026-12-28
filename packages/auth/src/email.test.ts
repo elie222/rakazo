@@ -118,7 +118,7 @@ it("shares the layout across account, product and marketplace emails", async () 
   }
 });
 
-it("writes the services offer as plain text that can be unsubscribed from", async () => {
+it("writes the services check-in as plain text that can be unsubscribed from", async () => {
   const unsubscribeUrl = "https://app.example.com/unsubscribe";
   const message = await servicesEmail(
     { name: "Alex", email: "alex@example.com" },

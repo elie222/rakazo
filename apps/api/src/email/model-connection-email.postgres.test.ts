@@ -454,7 +454,8 @@ dbTests("model connection email", () => {
       kind: "services",
       organizationId: id,
       userId: id,
-      message: { subject: "Test subject", text: "Test", html: "<p>Test</p>" },
+      // Text only: the template has no HTML part.
+      message: { subject: "Test subject", text: "Test" },
     });
     const { id } = await createOwner("services");
     await send(job(id));
