@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./composer-slash": {
+      "types": "./src/composer/composer-slash.ts",
+      "development": "./src/composer/composer-slash.ts",
+      "default": "./src/composer/composer-slash.ts"
+    },
     "./illustrated-avatar": {
       "types": "./src/avatars/illustrated-avatar.ts",
       "development": "./src/avatars/illustrated-avatar.ts",
@@ -225,6 +230,11 @@
       "development": "./src/threads/chat-snooze.ts",
       "default": "./src/threads/chat-snooze.ts"
     },
+    "./record-format": {
+      "types": "./src/collections/record-format.ts",
+      "development": "./src/collections/record-format.ts",
+      "default": "./src/collections/record-format.ts"
+    },
     "./routine-presets": {
       "types": "./src/routines/routine-presets.ts",
       "development": "./src/routines/routine-presets.ts",
@@ -310,6 +320,7 @@
       "development": "./src/composer/send.test-support.ts",
       "default": "./src/composer/send.test-support.ts"
     },
+    "./node/test-model": "./src/node/model.test-support.ts",
     "./test-async": {
       "types": "./src/primitives/async.test-support.ts",
       "development": "./src/primitives/async.test-support.ts",
@@ -444,6 +455,11 @@
       "types": "./src/node/sandbox-command.ts",
       "development": "./src/node/sandbox-command.ts",
       "default": "./src/node/sandbox-command.ts"
+    },
+    "./node/desktop-stack-lock": {
+      "types": "./src/node/desktop-stack-lock.ts",
+      "development": "./src/node/desktop-stack-lock.ts",
+      "default": "./src/node/desktop-stack-lock.ts"
     },
     "./node/desktop-stack-identity": {
       "types": "./src/node/desktop-stack-identity.ts",

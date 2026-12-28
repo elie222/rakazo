@@ -1,0 +1,79 @@
+namespace bloodbot
+
+priv fn hosting_test()->State {
+    let s=State {cloud:true,host:Hosting {bundle:"/Fixture.app"}}
+    let _=hosting_action(mut s,"host-confirm")
+    let _=hosting_action(mut s,"host-start")
+    s
+}
+
+test "local hosting requires bundled resources and confirmation, never an address from the server field" {
+    let s=State {cloud:true,server_input:"https://example.test"}
+    assert !hosting_action(mut s,"host-confirm")
+    s.host.bundle="/Fixture.app"
+    assert !hosting_action(mut s,"host-start")
+    assert hosting_action(mut s,"host-confirm")
+    assert !server_action(mut s,"use-cloud")
+    assert hosting_action(mut s,"host-back")
+    assert s.host.command.is_empty()
+    assert hosting_action(mut s,"host-confirm")
+    assert hosting_action(mut s,"host-start")
+    assert s.host.command=="{\"id\":1,\"command\":\"start\"}\n"
+    assert !server_action(mut s,"use-server")
+    assert !hosting_action(mut s,"host-start")
+}
+
+test "a managed listener must return the current id and an exact numeric loopback origin" {
+    let s=hosting_test()
+    for origin in ["http://127.0.0.1:80","http://127.0.0.1:045173","http://localhost:45173","https://example.test","http://127.0.0.1:45173/path","http://127.0.0.1:65536"] {
+        let answer=std.json.Value.parse(r#"{"id":1,"status":"ready","registrationOpen":true,"origin":"ORIGIN"}"#.replace("ORIGIN",origin))?
+        assert !host_reply(mut s,answer)
+        assert s.origin.is_empty()
+    }
+    assert !host_reply(mut s,std.json.Value.parse(r#"{"id":3,"status":"ready","origin":"http://127.0.0.1:45173","registrationOpen":true}"#)?)
+    assert hosting_action(mut s,"host-stop")
+    assert host_reply(mut s,std.json.Value.parse(r#"{"id":1,"status":"ready","origin":"http://127.0.0.1:45173","registrationOpen":true}"#)?)
+    assert s.origin.is_empty()
+    assert host_reply(mut s,std.json.Value.parse(r#"{"id":2,"status":"stopped"}"#)?)
+    host_finished(mut s,true)
+    assert s.error.is_empty() && s.host.phase.is_empty()
+}
+
+test "managed registration only uses the private pipe and signs in separately" {
+    let s=hosting_test()
+    let first=std.bytes.of_str(r#"{"id":1,"status":"ready","origin":"http://127.0.0.1:"#)
+    let last=std.bytes.of_str("45173\",\"registrationOpen\":true}\n")
+    assert host_feed(mut s,first.view_of())
+    assert s.origin.is_empty()
+    assert host_feed(mut s,last.view_of())
+    assert s.out.len()==1
+    let request=s.out.remove(0)?
+    assert update(mut s,Event {action:request.key.clone(),value:r#"{"passwordAuth":true,"registrationOpen":false}"#,status:200})
+    assert s.access.register
+    assert update(mut s,Event {action:"signup",value:"",status:0})
+    s.access.name="Reader"
+    s.email="reader@example.test"
+    s.password="example-only"
+    assert update(mut s,Event {action:"signin",value:"",status:0})
+    assert s.out.is_empty() && s.password.is_empty()
+    let command=std.json.Value.parse(std.mem.take(mut s.host.command))?
+    assert field(command,"command")=="signup" && field(command,"password")=="example-only"
+    assert host_reply(mut s,std.json.Value.parse(r#"{"id":2,"status":"registered"}"#)?)
+    assert !s.signed && !s.signing && !s.access.creating && s.password.is_empty()
+    assert !server_action(mut s,"change-server")
+}
+
+test "losing the companion invalidates the account, queued writes and stale login results" {
+    let s=hosting_test()
+    s.host.phase="running"
+    s.signed=true
+    s.origin="http://127.0.0.1:45173"
+    s.bot="writer"
+    rpc(mut s,"sent","threads/send","")
+    assert !hosting_action(mut s,"host-stop")
+    assert hosting_action(mut s,"host-quit")
+    host_finished(mut s,false)
+    assert s.bot.is_empty() && s.origin.is_empty() && s.out.is_empty() && !s.signed
+    assert !update(mut s,Event {action:"0/session",value:"",status:200})
+    assert !s.signed && !s.error.is_empty()
+}

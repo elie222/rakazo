@@ -27,19 +27,24 @@ priv fn organize_ready(o:Organize)->bool {
     o.mode!="group" || (o.members.len()>=2 && o.members.len()<=10)
 }
 
+priv fn open_new_group(mut s:State,data:std.json.Value) {
+    let id=field(data,"id")
+    // The initial snapshot must already use groupId, even before the roster refresh.
+    let items=std.buf.new<std.json.Value>()
+    items.push(data.clone())
+    for i in 0..s.groups.len() {
+        let other=s.groups.at(i) ?? .Null
+        if field(other,"id")!=id {items.push(other.clone())}
+    }
+    s.groups=.List {items:move items}
+    open_chat(mut s,id)
+}
+
 priv fn organized(mut s:State,data:std.json.Value) {
     let done=std.mem.replace(mut s.organize,Organize {})
     let id=field(data,"id")
     if done.mode=="group" {
-        // The initial snapshot must already use groupId, even before the roster refresh.
-        let items=std.buf.new<std.json.Value>()
-        items.push(data.clone())
-        for i in 0..s.groups.len() {
-            let other=s.groups.at(i) ?? .Null
-            if field(other,"id")!=id {items.push(other.clone())}
-        }
-        s.groups=.List {items:move items}
-        open_chat(mut s,id)
+        open_new_group(mut s,data)
     } else if done.mode=="space" || done.space!=s.space {
         s.space=if done.mode=="space" {id.clone()} else {done.space.clone()}
         s.bots=.Null

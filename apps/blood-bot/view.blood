@@ -49,31 +49,6 @@ priv fn spec(mut v: ui.View<Msg>, t: Theme) -> ui.FieldSpec {
     ui.FieldSpec { style: v.style(ui.Style { font: ui.Font.sized(15.0, 0), color: .Some(t.ink), bg: .Some(t.raised), radius: 10.0, pad: ui.Insets.xy(10.0, 6.0) }) }
 }
 
-priv fn login(mut v: ui.View<Msg>, s: State, t: Theme) {
-
-    let root = v.open_col("login", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 16.0 })
-    avatar(mut v, s, 1, 66.0)
-    text(mut v, "title", "Blood Bot", 28.0, 2, t.ink)
-    text(mut v, "sub", if s.cloud {"Sign in to Rakazo Cloud · app.rakazo.com"} else {"Sign in to your local Rakazo server"}, 14.0, 0, t.muted)
-    let form = v.open_col("form", ui.Box { w: .Fixed(320.0), gap: 12.0 })
-    if s.code || s.signing {text(mut v,"account",elide(mut v,s.email,310.0,14.0),14.0,0,t.ink)}
-    else {v.field("email", "Email", s.email, spec(mut v, t), |move x: str| { Msg { key: "email", label: move x } })}
-    let mask = ""
-    for i in 0..std.text.char_count(s.password) { mask.push("•") }
-    if s.checking || s.signing {text(mut v,"wait","Connecting…",14.0,0,t.muted)} else {
-    v.field("password", if s.code {"Six-digit email code"} else {"Password"}, mask, spec(mut v, t), |move x: str| { Msg { key: "password", label: move x } })
-    v.on_key(.Enter, ui.Mods {}, click("signin", "Sign in"))
-    button(mut v, t, "signin", "Sign in", true)
-    if !s.cloud {button(mut v, t, "demo", "Sign in with demo account", false)}
-    else if s.code {button(mut v,t,"change-email","Back to sign in",false)}
-    else {button(mut v,t,"email-code","Send a sign-in code",false)}
-    }
-    if !s.error.is_empty() { text(mut v, "error", s.error, 13.0, 0, t.muted) }
-    v.end(move form)
-    icon(mut v, t, "theme", "Switch appearance", if s.dark { "sun.max" } else { "moon" }, false)
-    v.end(move root)
-}
-
 priv fn elide(mut v: ui.View<Msg>, value: str, limit: f32, pt: f32) -> str {
     let font = ui.Font.sized(pt, 0)
     let end = std.num.min(120u64, value.len())
@@ -134,10 +109,16 @@ priv fn rail(mut v: ui.View<Msg>, s: State, t: Theme) {
         let bots=get(row,"bots")
         let groups=get(row,"groups")
         let sections=get(row,"botSections")
-        for k in 0..sections.len()+1 {
-            let target=if k==0 {""} else {field(sections.at(k-1) ?? .Null,"id")}
-            if k>0 && s.query.is_empty() {
-                let label=field(sections.at(k-1) ?? .Null,"name")
+        let sleep_section=sections.len()+2
+        let has_sleep=false
+        for k in 0..sections.len()+3 {
+            if k==sleep_section {
+                if !has_sleep {continue}
+                text(mut v,"sleep:$id","Snoozed",13.0,1,t.muted)
+            }
+            let target=if k<2 || k==sleep_section {""} else {field(sections.at(k-2) ?? .Null,"id")}
+            if k>1 && k!=sleep_section && s.query.is_empty() {
+                let label=field(sections.at(k-2) ?? .Null,"name")
                 let group=v.open_row("section:$target",ui.Box {h:.Fixed(32.0),gap:8.0,align:.Center})
                 v.on_click(click("fold:$target",label))
                 v.system_symbol("folder","folder",16.0,14.0,0,.Color {color:t.muted})
@@ -147,24 +128,31 @@ priv fn rail(mut v: ui.View<Msg>, s: State, t: Theme) {
             }
         for j in 0..bots.len()+groups.len() {
             let bot=if id==s.space {chat_at(s,j)} else if j<bots.len() {bots.at(j) ?? .Null} else {groups.at(j-bots.len()) ?? .Null}
-            if field(bot,"sectionId")!=target {continue}
+            let pinned=get(bot,"pinned").as_bool() ?? false
+            if k!=sleep_section && (pinned!=(k==0) || (!pinned && field(bot,"sectionId")!=target)) {continue}
             let bid=field(bot,"id")
             let title=field(bot,"name")
             let preview=field(bot,"preview").replace("\n"," ")
             if !s.query.is_empty() && !title.lower().contains(s.query.lower()) && !preview.lower().contains(s.query.lower()) {continue}
+            let sleeping=asleep(bot,s.wall)
+            if sleeping {has_sleep=true}
+            if sleeping!=(k==sleep_section) {continue}
             let sel=bid==s.bot
             let compact=s.settings.compact
             let card=v.open_row("bot:$bid",ui.Box {align:.Center,h:.Fixed(if compact {38.0} else {58.0}),gap:10.0,pad:ui.Insets.xy(10.0,0.0),style:v.style(ui.Style {radius:16.0,bg:if sel {.Some(t.active)} else {.None},hover_bg:.Some(t.line)})})
             v.on_click(click("bot:$bid",title))
+            let show_actions=id==s.space && v.hover_within(v.scope_id())
             let size=if compact {26.0f32} else {40.0f32}
             if id==s.space {chat_face(mut v,s,j,size)}
             else if j<bots.len() {portrait(mut v,s,bot,size)}
             else {group_face(mut v,s,bots,get(bot,"members"),size)}
             let words=v.open_col("summary",ui.Box {gap:4.0})
             let titlebar=v.open_row("titlebar",ui.Box {align:.Center})
-            text(mut v,"name",elide(mut v,title,width-160.0,13.0),13.0,1,t.ink)
+            if pinned {v.system_symbol("pin","pin.fill",14.0,10.0,0,.Color {color:t.muted})}
+            text(mut v,"name",elide(mut v,title,width-(if pinned {174.0} else {160.0}),13.0),13.0,if get(bot,"unread").as_bool() ?? false {2} else {1},t.ink)
             v.space()
-            text(mut v,"time",s.stamps.lookup(bid) ?? "",12.0,0,t.muted)
+            if show_actions {menu_chat_button(mut v,t,bid,title)}
+            else {text(mut v,"time",s.stamps.lookup(bid) ?? "",12.0,0,t.muted)}
             v.end(move titlebar)
             if !compact && !preview.is_empty() {text(mut v,"preview",elide(mut v,preview,width-109.0,12.0),12.0,0,t.muted)}
             v.end(move words)
@@ -234,20 +222,27 @@ priv fn menu_entry(mut v:ui.View<Msg>,t:Theme,key:str,label:str,symbol:str) {
 
 priv fn popup(mut v:ui.View<Msg>,s:State,t:Theme) {
     let plus=s.menu=="plus"
-    let shade=v.open_col("popup",ui.Box {h:.Fill,justify:if plus {.Start} else {.End},pad:ui.Insets {left:if plus {rail_width(v.width())-50.0} else {10.0},top:48.0,right:0.0,bottom:56.0},style:v.style(ui.Style {overlay:true})})
+    let pins=s.menu=="pins"
+    let chat=s.menu=="chat" || s.menu=="move" || s.menu=="snooze"
+    let top=if chat {std.num.max(48.0f32,std.num.min(s.chat_menu.top,v.height()-370.0))} else {48.0f32}
+    let shade=v.open_col("popup",ui.Box {h:.Fill,justify:if plus || pins || chat {.Start} else {.End},align:if pins {.End} else {.Start},pad:ui.Insets {left:if plus || chat {rail_width(v.width())-50.0} else {10.0},top:top,right:if pins {20.0} else {0.0},bottom:56.0},style:v.style(ui.Style {overlay:true})})
     v.on_click(click("dismiss","Dismiss menu"))
     v.key(.Escape,ui.Mods {},click("dismiss","Dismiss menu"))
     let menu=v.open_col("menu",ui.Box {w:.Fixed(if plus {320.0} else {296.0}),pad:ui.Insets.all(6.0),gap:4.0,style:v.style(ui.Style {shadow_blur:10.0,shadow_alpha:0.16,shadow_dy:3.0,radius:13.0,bg:.Some(t.bg),border_w:1.0,border:.Some(t.line)})})
     v.on_click(click("inside",""))
-    if plus {
+    if s.menu=="host-quit" {
+        menu_entry(mut v,t,"host-stop","Stop server and sign out","stop.circle")
+        menu_entry(mut v,t,"dismiss","Cancel","xmark")
+    } else if pins {pinned_messages(mut v,s,t)}
+    else if chat || s.menu=="archived" {chat_menu_view(mut v,s,t)}
+    else if plus {
         v.field("query","Search",s.menu_query,spec(mut v,t),|move x:str| {Msg {key:"menu-query",label:move x}})
-        if "new bot".contains(s.menu_query.lower()) {menu_entry(mut v,t,"new","New bot","plus")}
-        if "new group chat".contains(s.menu_query.lower()) {menu_entry(mut v,t,"organize-group","New group chat","person.2")}
-        if "new section".contains(s.menu_query.lower()) {menu_entry(mut v,t,"organize-section","New section","folder.badge.plus")}
-        if "new private space".contains(s.menu_query.lower()) {menu_entry(mut v,t,"organize-space","New private space","lock")}
+        for item in creation_commands() {
+            if item.label.lower().contains(s.menu_query.lower()) {menu_entry(mut v,t,item.key,item.label,command_symbol(item.key))}
+        }
         if s.bots.len()>0 {
             v.rect("line",ui.Box {h:.Fixed(1.0),style:fill(mut v,t.line,0.0)})
-            let items=v.open_scroll("items",ui.Box {h:.Fixed(std.num.min(242.0f32,s.bots.len().to_f32()*34.0))})
+            let items=v.open_scroll("items",ui.Box {h:.Fixed(std.num.min(std.num.min(242.0f32,v.height()-370.0),s.bots.len().to_f32()*34.0))})
             for j in 0..s.bots.len() {
                 let bot=s.bots.at(j) ?? .Null
                 let name=field(bot,"name")
@@ -261,6 +256,7 @@ priv fn popup(mut v:ui.View<Msg>,s:State,t:Theme) {
             v.end(move items)
         }
     } else {
+        let account=v.open_scroll("account",ui.Box {max_h:v.height()-124.0,gap:4.0})
         let email=field(s.settings.me,"email")
         if !email.is_empty() {menu_entry(mut v,t,"profile",email,"person.crop.circle")}
         for i in 0..s.spaces.len() {
@@ -268,10 +264,21 @@ priv fn popup(mut v:ui.View<Msg>,s:State,t:Theme) {
             menu_entry(mut v,t,"space:${field(row,"id")}",field(row,"name"),"building.2")
         }
         v.rect("account-line",ui.Box {h:.Fixed(1.0),style:fill(mut v,t.line,0.0)})
+        for i in 0..s.workspace_apps.len() {
+            let app=s.workspace_apps.at(i) ?? .Null
+            let key=field(app,"id")
+            if workspace_enabled(s,key) {
+                let symbol=match key {"artifacts"=>"doc.on.doc","dashboard"=>"rectangle.grid.2x2","mail"=>"envelope","calendar"=>"calendar",_=>"list.bullet"}
+                menu_entry(mut v,t,"workspace:$i",field(app,"name"),symbol)
+            }
+        }
+        menu_entry(mut v,t,"archived","Archived chats","archivebox")
         menu_entry(mut v,t,"settings","Settings","gearshape")
         menu_entry(mut v,t,"theme","Switch appearance",if s.dark {"sun.max"} else {"moon"})
         v.rect("line",ui.Box {h:.Fixed(1.0),style:fill(mut v,t.line,0.0)})
+        if s.host.phase=="running" {menu_entry(mut v,t,"host-quit","Stop local server…","stop.circle")}
         menu_entry(mut v,t,"logout","Sign out","rectangle.portrait.and.arrow.right")
+        v.end(move account)
     }
     v.end(move menu)
     v.end(move shade)
@@ -281,7 +288,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     let window=v.open_stack("window",ui.Box {h:.Fill})
     let root = v.open_row("root", ui.Box { h: .Fill, style: fill(mut v, t.bg, 0.0) })
     v.key(.Escape, ui.Mods {}, click("dismiss", "Dismiss"))
-    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, click("search", "Find a chat"))
+    if s.call.session==0 {window_shortcuts(mut v,s)}
     if !s.signed { login(mut v, s, t) }
     else {
         if rail_visible(s,v.width()) { rail(mut v, s, t) }
@@ -302,10 +309,13 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     }
     v.end(move root)
     if s.work.panel=="apps" {integrations_view(mut v,s,t)}
-    if !s.menu.is_empty() {popup(mut v,s,t)}
+    if !s.browser.app.is_null() {app_browser_view(mut v,s,t)}
+    if s.menu=="commands" {command_view(mut v,s,t)}
+    else if !s.menu.is_empty() {popup(mut v,s,t)}
     if s.organize.mode=="space" || s.organize.mode=="section" {organize_view(mut v,s,t)}
     if s.creating {create_dialog(mut v,s,t)}
     if !s.settings.section.is_empty() {settings_view(mut v,s,t)}
+    if s.call.session!=0 {call_view(mut v,s,t)}
     v.end(move window)
 }
 
@@ -351,8 +361,41 @@ priv fn stamp(iso: str, today: std.time.Date, long: bool) -> str needs { std.sys
 priv fn update_dates(mut s: State) needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let today = (std.time.local(now) ?? std.time.utc(now)).date
+    if s.browser.form.active {
+        let fields=get(s.browser.selected,"fields")
+        for i in 0..s.browser.form.cells.len() {
+            let cell=s.browser.form.cells[i]
+            if cell.dirty || cell.text.len()<=10 || field(fields.at(i) ?? .Null,"type")!="date" {continue}
+            let ts=std.time.parse_rfc3339(cell.text) ?? {continue}
+            s.browser.form.cells[i].text=std.time.format_date((std.time.local(ts) ?? std.time.utc(ts)).date)
+        }
+    }
+    if field(s.browser.app,"id")=="calendar" {
+        let start=std.time.Timestamp {ns:s.browser.start}
+        let end=std.time.Timestamp {ns:s.browser.start+CALENDAR_SPAN}
+        let first=std.time.format_civil(std.time.local(start) ?? std.time.utc(start),"%b %e")
+        let last=std.time.format_civil(std.time.local(end) ?? std.time.utc(end),"%b %e, %Y")
+        s.browser.period="$first – $last"
+        let dates:Map<str,str>=Map.new()
+        for i in 0..s.browser.rows.len() {
+            let item=s.browser.rows.at(i) ?? .Null
+            let ts=std.time.parse_rfc3339(field(item,"startsAt")) ?? {continue}
+            let local=std.time.local(ts) ?? std.time.utc(ts)
+            let pattern=if get(item,"allDay").as_bool() ?? false {"%b %e, %Y"} else {"%b %e, %Y · %H:%M"}
+            dates.insert(field(item,"id"),std.time.format_civil(local,pattern))
+        }
+        s.browser.dates=move dates
+    }
+    s.next_wake=0
     for k in 0..s.spaces.len() {
         let space=s.spaces.at(k) ?? .Null
+        for kind in ["bots","groups"] {
+            let rows=get(space,kind)
+            for i in 0..rows.len() {
+                let wake=std.time.parse_rfc3339(field(rows.at(i) ?? .Null,"snoozedUntil")) ?? {continue}
+                if wake.ns>s.wall && (s.next_wake==0 || wake.ns<s.next_wake) {s.next_wake=wake.ns}
+            }
+        }
         if field(space,"id")==s.space {continue}
         let bots=get(space,"bots")
         for j in 0..bots.len() {

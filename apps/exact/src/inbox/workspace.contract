@@ -1,0 +1,99 @@
+use Page from "../shapes.contract"
+use Created from "../bots/shapes.contract"
+use ListRecords from "./list-records.contract"
+use SettingsPage, SettingsSection, SettingsButton, SettingsError, NavRow, SettingsRow, SwitchRow from "../ui/settings.contract"
+
+shape WorkspaceApp
+  id: string
+  label: string
+  url: string
+
+shape WorkspaceRow
+  id: string
+  title: string
+  detail: string
+
+component WorkspaceView
+  props
+    spaceId: string
+    selected: string
+    apps: WorkspaceApp[]
+    revision: number
+  resource page = exactPage() as shape Page
+  state picked = ""
+  state scope = ""
+  derive key = `${spaceId}:${selected}`
+  derive id = scope == key ? picked : ""
+  resource rows = workspaceRows(spaceId, selected) with revision as shape WorkspaceRow[] else empty()
+  state creating = ""
+  state name = ""
+  state withStatus = true
+  state submitted = false
+  mutation created as shape Created refreshes rows then afterCreate
+  derive busy = pending(created)
+  derive open = creating == key
+  derive error = match created { case some(r) => r.error, case none => "" }
+  action begin
+    creating = key
+    name = ""
+    withStatus = true
+    submitted = false
+  action cancel
+    creating = ""
+  action setName(value: string)
+    name = value
+  action setStatus(on: bool)
+    withStatus = on
+  action create
+    if open and not busy and name.trim() != ""
+      submitted = true
+      send created = createList(spaceId, name.trim(), withStatus)
+  action afterCreate
+    let newId = match created { case some(r) => r.id, case none => "" }
+    if open and newId != ""
+      cancel()
+      show(newId)
+  action show(rowId: string)
+    scope = key
+    picked = rowId
+  action closeDetail
+    picked = ""
+  action retry
+    refresh rows
+  action openWeb(url: string)
+    openURL(url)
+  view
+    SettingsPage(inset=16, testId="workspace-view")
+      row align-items="center" gap=8
+        if id != ""
+          SettingsButton(label="All lists", kind="secondary", enabled=true, press=closeDetail, testId="workspace-close")
+        else if selected == "collections" and current(rows) and not open
+          SettingsButton(label="New list", kind="primary", enabled=(not busy), press=begin, testId="list-new")
+        box flex=1
+        for app in apps key=app.id
+          SettingsButton(label="Open in browser", kind="secondary", enabled=true, press=openWeb(app.url), testId="workspace-browser")
+      if id != "" and selected == "collections"
+        ListRecords(spaceId=spaceId, listId=id, revision=revision, changed=retry)
+      else if open
+        SettingsSection(title="New list")
+          SettingsRow(label="Name", first=true)
+            input value=name input=setName aria-label="List name" placeholder="Contacts, deals, projects" disabled=busy testId="list-name"
+              flex=1 min-width=0 background-color="transparent" color="foreground" border="none"
+          SwitchRow(label="Include status field", first=false, checked=withStatus, enabled=(not busy), native=(page.platform == "ios"),
+            toggle=setStatus, testId="list-status")
+        if submitted and error != "" and not busy
+          SettingsError(message=error, testId="list-error")
+        row justify-content="end" gap=8
+          SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId="list-cancel")
+          SettingsButton(label="Create", kind="primary", enabled=(not busy and name.trim() != ""), press=create, testId="list-create")
+      else if pending(rows) and not current(rows)
+        progress aria-label="Loading"
+      else if failed(rows)
+        SettingsError(message="Could not load items.", testId="workspace-error")
+        SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="workspace-retry")
+      else if rows.length == 0
+        text "No lists yet." color="muted-foreground" role="status"
+      else
+        SettingsSection(title="")
+          for item, i in rows key=item.id
+            NavRow(title=item.title, detail=item.detail, first=(i == 0), press=show(item.id), testId=`workspace-row-${item.id}`)

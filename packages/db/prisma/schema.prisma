@@ -2586,6 +2586,10 @@ model Computer {
   homeDiskMountTokenId    String?
   kind                    String
   providerRef             String?
+  /// Random nonce for an allocation whose provider reply may have been lost.
+  pendingCreateKey        String?
+  /// Pin the original template even if its availability changes before the retry.
+  pendingCreateTemplate   String?
   state                   String                   @default("stopped")
   controlHolder           String                   @default("none")
   controlLeaseId          String?
@@ -3699,7 +3703,7 @@ model ModelCreditAccount {
   /// The sum of the account's billing audit events created before auditedBefore.
   auditedMicros         BigInt             @default(0)
   auditedBefore         DateTime?
-  entries               ModelCreditEntry[]
+  entries               BillingEntry[]
   lots                  ModelCreditLot[]
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
@@ -3719,7 +3723,8 @@ model FreeByokTier {
 }
 
 /// Current purchase, reservation, or expiry projection. Database triggers journal every change.
-model ModelCreditEntry {
+/// The billing ledger: every grant, purchase, expiry and charge, whatever it paid for.
+model BillingEntry {
   id                     String             @id @default(cuid())
   organizationId         String
   account                ModelCreditAccount @relation(fields: [organizationId], references: [organizationId], onDelete: Cascade)
@@ -3730,8 +3735,14 @@ model ModelCreditEntry {
   purchaseRead           BigInt             @default(0)
   pending                Boolean            @default(false)
   callId                 String?            @unique
+  /// What a charge paid for (`BillingKindSchema`); grants and purchases keep the default.
+  kind                   String             @default("model")
+  /// The multiple on provider cost the hold was reserved at; recovery charges the same.
+  priceMultiple          Float?
   userId                 String?
   spaceId                String?
+  /// Not a relation: billing history outlives the bot.
+  botId                  String?
   runId                  String?
   provider               String?
   model                  String?
@@ -3748,6 +3759,7 @@ model ModelCreditEntry {
 
   @@index([reconciliationState, nextReconcileAt])
   @@index([organizationId, createdAt])
+  @@index([organizationId, kind, createdAt])
   @@map("model_credit_entries")
 }
 

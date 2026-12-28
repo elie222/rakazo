@@ -123,6 +123,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "DesktopPushDevice",
   "WorkActivityStartToken",
   "EmailSend",
+  "ExternalEffect",
   "Thread",
   "ThreadRead",
   "Message",

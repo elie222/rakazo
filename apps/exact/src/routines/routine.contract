@@ -37,7 +37,7 @@ fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): R
 
 fn presetCronOf(options: RoutineScheduleOptions, s: RoutineScheduleDraft): string = match first(options.presetCrons.filter(p => p.freq == s.freq and (p.time == "" or p.time == s.time) && (p.unit == "" or (p.unit == s.unit and p.amount == s.amount)))) { case some(p) => p.cron, case none => "" }
 
-fn emptyWatch(every: string): RoutineWatchDraft = RoutineWatchDraft(on=false, kind="files", paths="", command="", url="", tool="", args="{}", track="", every=every, loud=false, serverId="", eventName="", filterEdits=[])
+fn emptyWatch(every: string): RoutineWatchDraft = RoutineWatchDraft(on=false, kind="files", paths="", command="", url="", variant="", tool="", args="{}", track="", every=every, loud=false, serverId="", eventName="", filterEdits=[])
 
 fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", runAtLocal="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), conditions=[], timezone="")
 
@@ -59,6 +59,7 @@ component RoutineForm
     openMessage: action
     back: action
   inject
+    dialogScope: string
     routineWebhookSpace: string
     accountSessionRevision: number
   // The draft as edited here; until the first edit the form shows the routine as loaded.
@@ -262,7 +263,7 @@ component RoutineForm
   action leave
     if not busy
       if dirty
-        showModal(`discard-routine-${place}`)
+        showModal(`discard-routine-${place}-${dialogScope}`)
       else
         back()
   action save
@@ -278,7 +279,7 @@ component RoutineForm
   action afterRun
     runs = runs + 1
   action askDelete
-    showModal(`delete-routine-${place}-form`)
+    showModal(`delete-routine-${place}-form-${dialogScope}`)
   action confirmDelete
     send removed = removeRoutine(savedId)
   action afterRemove
@@ -452,18 +453,18 @@ component RoutineForm
             if savedId != ""
               RoutineRunHistory(routineId=savedId, revision=(revision + runs), chatIds=(dirty or pending(saved) or pending(removed) ? [] : chatIds),
                 openMessage=openMessage)
-      dialog id=`discard-routine-${place}` role="alertdialog" aria-label="Discard unsaved changes?"
+      dialog id=`discard-routine-${place}-${dialogScope}` role="alertdialog" aria-label="Discard unsaved changes?"
         text "Your changes to this routine will be lost."
-        button commandfor=`discard-routine-${place}` command="close" testId="routine-keep-editing"
+        button commandfor=`discard-routine-${place}-${dialogScope}` command="close" testId="routine-keep-editing"
           text "Keep editing"
-        button press=back destructive=true commandfor=`discard-routine-${place}` command="close" testId="routine-discard"
+        button press=back destructive=true commandfor=`discard-routine-${place}-${dialogScope}` command="close" testId="routine-discard"
           text "Discard"
-      dialog id=`delete-routine-${place}-form` role="alertdialog" aria-label=`Delete ${d.name}?`
+      dialog id=`delete-routine-${place}-form-${dialogScope}` role="alertdialog" aria-label=`Delete ${d.name}?`
         text "This cannot be undone."
-        button press=confirmDelete destructive=true commandfor=`delete-routine-${place}-form` command="close"
+        button press=confirmDelete destructive=true commandfor=`delete-routine-${place}-form-${dialogScope}` command="close"
           testId="routine-delete-confirm"
           text "Delete"
-        button commandfor=`delete-routine-${place}-form` command="close"
+        button commandfor=`delete-routine-${place}-form-${dialogScope}` command="close"
           text "Cancel"
 
 members App

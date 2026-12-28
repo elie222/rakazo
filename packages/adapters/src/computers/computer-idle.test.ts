@@ -19,8 +19,10 @@ import {
   WorkspaceSaveFailedError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
+import { SANDBOX_HOURLY_COST_MICROS } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { billingConfiguration } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -54,6 +56,11 @@ import { EXECUTION_LEASE_MS } from "./computer-lifecycle.js";
 import { stopRunningComputers } from "./computer-shutdown.js";
 import { SandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
+
+/** Hours Standard's computer allowance lasts at the default rate. */
+const ALLOWANCE_HOURS =
+  (billingConfiguration()!.plans.standard.computerAllowanceCents * 10_000) /
+  SANDBOX_HOURLY_COST_MICROS;
 
 describe("sandbox idle", () => {
   beforeEach(() => {
@@ -1263,7 +1270,7 @@ describe("sandbox idle", () => {
     const harness = idleHarness({
       billsWhileRunning: true,
       runningSince: new Date(Date.now() - 60_000),
-      computerHours: 37.5,
+      computerHours: ALLOWANCE_HOURS,
     });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id, "shutdown");
@@ -2117,7 +2124,7 @@ describe("monthly computer allowance", () => {
     const harness = idleHarness({
       billsWhileRunning: true,
       runningSince: new Date(now),
-      computerHours: 37.5,
+      computerHours: ALLOWANCE_HOURS,
     });
     await touchRunningComputer(harness.deps, harness.computer);
     expect(harness.sandbox.keepAlive).not.toHaveBeenCalled();
@@ -2132,7 +2139,7 @@ describe("monthly computer allowance", () => {
       billsWhileRunning: true,
       runningSince: new Date(now - 60_000),
       backgroundWorkProbeCode: 0,
-      computerHours: 37.5,
+      computerHours: ALLOWANCE_HOURS,
     });
     Object.assign(harness.computer, { awakeUntil: new Date(now + 3600000) });
     harness.prisma.run.findFirst.mockResolvedValue({ id: "executing" });
@@ -2168,7 +2175,7 @@ describe("monthly computer allowance", () => {
       billsWhileRunning: true,
       runningSince: new Date(now - 60_000),
       backgroundWorkProbeCode: 0,
-      computerHours: 37,
+      computerHours: ALLOWANCE_HOURS - 0.5,
     });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
@@ -2181,7 +2188,7 @@ describe("monthly computer allowance", () => {
     const harness = idleHarness({
       billsWhileRunning: true,
       runningSince: new Date(now - 60_000),
-      computerHours: 37.5,
+      computerHours: ALLOWANCE_HOURS,
     });
     Object.assign(harness.computer, {
       controlHolder: "user",
@@ -2205,7 +2212,7 @@ describe("monthly computer allowance", () => {
       billsWhileRunning: true,
       runningSince: new Date(now - 60_000),
       codingAgent: "codex",
-      computerHours: 37.5,
+      computerHours: ALLOWANCE_HOURS,
     });
 
     await sleepComputerIfIdle(harness.deps, harness.computer.id);

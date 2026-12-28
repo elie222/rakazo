@@ -10,12 +10,10 @@ monthly model credits in USD: $10, $20, $50, $100, $200, or $500. One-time top-u
 amounts. Monthly credits expire at the end of their service period; one-time top-ups do not expire.
 The hosted computer is included in both paths, and monthly credits include the own-key plan.
 
-`BYOK_TIERS` in `@rakazo/contracts` sets the own-key plan's tiers: Standard, Pro, Max and Ultra, each with
-a monthly and yearly price, a monthly computer allowance and a maximum computer size. New organizations
-start on Standard; existing subscribers keep the price they signed up at. A `null` Standard monthly
-price makes the plan free, hides the other tiers, and ends paid own-key subscriptions at their
-period end; a `null` yearly price offers that tier monthly only, and a `null` monthly price on another
-tier hides it. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
+The [billing configuration](#billing-configuration) sets the own-key plan's tiers: Standard, Pro,
+Max and Ultra, each with a monthly and yearly price, monthly included AI credits, a monthly computer
+allowance and a maximum computer size. New organizations start on Standard; existing subscribers
+keep the price they signed up at. A `null` yearly price offers that tier monthly only. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
 `rakazo_byok_<tier>_<monthly|yearly>_<cents>` (Standard's keys name no tier), so keep those keys
 on any price you create by hand. Computers default to Standard and apply the organization's
 selection on the next start. Before selling a tier, make sure the sandbox account can run its
@@ -31,6 +29,101 @@ on every sync, so a switch made in the Stripe billing portal also shows correctl
 switching skips those checks and allows both directions, including yearly back to monthly with its
 own proration, so enable it only if that is acceptable; the yearly price exists after the first yearly checkout or switch. Runs check
 access on the server, so a lapsed organization's bots and routines stop until it subscribes.
+
+## Billing configuration
+
+`BILLING_CONFIGURATION` is deployment-owned JSON that sets prices and plans. Billing requires it:
+with Stripe, an app store or the billing emulator configured but no configuration, the API refuses
+to start, and so do workers once the API has recorded that billing is on. A deployment with billing
+off ignores the plans and meters nothing beyond the credits an organization holds. An invalid or
+empty value stops the API and workers at start. Set the same value on both, never
+send it from a client, and keep it out of the repository: the example below uses made-up numbers.
+
+```json
+{
+  "kinds": {
+    "model": { "multiple": 1 },
+    "paid_service": { "multiple": 1.5 },
+    "speech": { "multiple": 1, "longestHoldMinutes": 10 },
+    "image": { "multiple": 1 },
+    "video": { "multiple": 1 },
+    "computer": {
+      "unitPricesUsd": { "standard-hour": 0.1, "large-hour": 0.2, "xlarge-hour": 0.4 }
+    },
+    "meeting": { "unitPricesUsd": { "minute": 0.01 } },
+    "telephony": { "multiple": 1 },
+    "web_search": { "multiple": 1 }
+  },
+  "plans": {
+    "trial": {
+      "includedCreditCents": 150,
+      "computerAllowanceCents": 60,
+      "limits": { "image": 0, "video": 0, "speech": 30 }
+    },
+    "standard": {
+      "name": "Standard",
+      "monthlyPriceCents": 1800,
+      "annualPriceCents": 18000,
+      "legacyPriceCents": { "month": 1200, "year": 12000 },
+      "includedCreditCents": 300,
+      "computerSize": "standard",
+      "computerAllowanceCents": 600,
+      "limits": { "image": 70, "video": 70 }
+    },
+    "pro": {
+      "name": "Pro",
+      "monthlyPriceCents": 5500,
+      "annualPriceCents": 55000,
+      "legacyPriceCents": null,
+      "includedCreditCents": 900,
+      "computerSize": "large",
+      "computerAllowanceCents": 1500,
+      "limits": {}
+    },
+    "max": {
+      "name": "Max",
+      "monthlyPriceCents": 11000,
+      "annualPriceCents": null,
+      "legacyPriceCents": null,
+      "includedCreditCents": 2100,
+      "computerSize": "xlarge",
+      "computerAllowanceCents": 3000,
+      "limits": {}
+    },
+    "ultra": {
+      "name": "Ultra",
+      "monthlyPriceCents": 22000,
+      "annualPriceCents": 220000,
+      "legacyPriceCents": { "month": 15000, "year": 150000 },
+      "includedCreditCents": 6000,
+      "computerSize": "xlarge",
+      "computerAllowanceCents": 9000,
+      "limits": {}
+    }
+  },
+  "allowances": { "creditPlanComputerPercent": 10 }
+}
+```
+
+- **`kinds`** prices every kind of spend: the customer pays the provider's cost times `multiple`.
+  A model offering with its own token prices in [`MODEL_CREDIT_OFFERINGS`](./deployment/model-credit-offerings.md)
+  charges those instead. `computer` (per hour by size), `meeting` and `telephony` (per minute) may
+  give `unitPricesUsd` instead, for use without a provider-reported cost. `longestHoldMinutes`
+  bounds one hold for an action of unknown length, such as a live call, which reserves again
+  before it runs out. Today models, paid services, speech, images and video are charged to the
+  credit balance; the other kinds keep their separate allowances.
+- **`plans`** sets each own-key tier and the trial. `includedCreditCents` is granted each monthly
+  window on a paid tier, and once when an own-key plan starts on the trial. The "3× AI usage" label
+  each tier shows is its included credits over Standard's. `legacyPriceCents` marks older
+  own-key-only subscriptions: one at or below that price gets no included credits. It is
+  required on every paid tier; `null` says the tier has no older subscriptions. Changing
+  a plan's sale price never changes which subscribers get included credits.
+- **`limits`** caps, in cents per monthly window, how much of a plan's included credits one kind
+  may spend. Beyond the limit that kind is paid from bought credits, or refused when there are none.
+  Bought credits are never limited by kind. Only a limited kind adds a check to its reservations.
+  A limit of 0 keeps a kind off a plan's included credits, as the example does for media on the trial.
+- **`allowances`** are the separate balances kept until their kinds are charged to the credit
+  balance: computers on a monthly credit plan as a percent of its amount.
 
 ## Existing seat subscriptions
 
@@ -175,12 +268,11 @@ Clear the field and choose **Remove budget** to restore unlimited access. Owners
 budgets. Admins can edit anyone except themselves and the owner. The limit belongs to the
 membership and is removed if the membership is deleted.
 
-The server checks each attributed hosted model or paid service reservation against settled
+The server checks each attributed hosted model, paid service, speech, image or video reservation against settled
 charges and holds from the same UTC month, including activity before the limit was set.
 Settlement replaces the hold in the original reservation month. A final cost above the hold
 can put a member over budget. Lowering a limit leaves existing work in place. Personal keys,
-subscriptions, computer time, separate media charges and purchases outside the credit wallet
-are outside this limit. Reopen Members to refresh usage.
+subscriptions, computer time and purchases outside the credit wallet are outside this limit. Reopen Members to refresh usage.
 
 ## Android subscriptions
 

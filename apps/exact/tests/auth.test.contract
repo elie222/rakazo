@@ -148,3 +148,39 @@ test "a kept session the server refuses returns to the sign-in form"
   clock settle
   clock data
   expect tree has "sign-in"
+
+test "pairing checks the grant before showing the server and cancellation discards the link" on ios
+  tap "open-pairing"
+  type "pair-link" "rakazo://pair?server=http%3A%2F%2F192.168.1.40%3A3140&code=1234567890abcdef1234567890abcdef"
+  tap "pair-review"
+  clock data
+  expect text "pair-error" == "Use HTTPS for a server outside this device."
+  expect tree missing "pair-confirm"
+  type "pair-link" "rakazo://pair?server=https%3A%2F%2Frakazo.test&code=1234567890abcdef1234567890abcdef"
+  tap "pair-review"
+  clock data
+  expect text "pair-server" == "https://rakazo.test"
+  expect tree missing "pair-link"
+  tap "pair-cancel"
+  tap "open-pairing"
+  expect tree missing "pair-confirm"
+  expect text "pair-link" == ""
+
+test "pairing signs in only after confirmation and never displays a refused code" on ios
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/exchange" method POST with 400 {"message":"1234567890abcdef1234567890abcdef"}
+  tap "open-pairing"
+  type "pair-link" "rakazo://pair?server=https%3A%2F%2Frakazo.test&code=1234567890abcdef1234567890abcdef"
+  tap "pair-review"
+  clock data
+  expect text "pair-server" == "https://rakazo.test"
+  tap "pair-confirm"
+  clock data
+  expect text "pair-error" == "Couldn't pair. Create a new link on your computer."
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/exchange" method POST with 200 header "set-auth-token" "fixture-token.signature" {}
+  type "pair-link" "rakazo://pair?server=https%3A%2F%2Frakazo.test&code=abcdef1234567890abcdef1234567890"
+  tap "pair-review"
+  clock data
+  expect tree missing "chat-b1"
+  tap "pair-confirm"
+  clock data
+  expect tree has "chat-b1"

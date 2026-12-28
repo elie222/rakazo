@@ -1,0 +1,158 @@
+namespace bloodbot
+
+priv struct ChatMenu {
+    top:f32=48.0, id:str="", archived_bots:std.json.Value=.Null, archived_groups:std.json.Value=.Null
+}
+
+priv fn asleep(chat:std.json.Value,wall:i64)->bool {
+    let time=std.time.parse_rfc3339(field(chat,"snoozedUntil")) ?? {return false}
+    time.ns>wall
+}
+
+priv fn menu_chat(s:State)->std.json.Value {
+    for i in 0..chats(s) {
+        let chat=chat_at(s,i)
+        if field(chat,"id")==s.chat_menu.id {return chat}
+    }
+    .Null
+}
+
+priv fn current_sections(s:State)->std.json.Value {
+    for i in 0..s.spaces.len() {
+        let space=s.spaces.at(i) ?? .Null
+        if field(space,"id")==s.space {return get(space,"botSections")}
+    }
+    .Null
+}
+
+priv fn chat_menu_action(mut s:State,key:str,data:std.json.Value)->bool {
+    if key.starts_with("actions:") {
+        s.chat_menu=ChatMenu {id:std.text.strip_prefix(key,"actions:") ?? ""}
+        if menu_chat(s).is_null() {return false}
+        s.menu="chat"
+    } else if key=="archived" {
+        s.menu="archived"
+        s.chat_menu=ChatMenu {}
+        rpc(mut s,"archived-bots","bots/listArchived","")
+        rpc(mut s,"archived-groups","groups/listArchived","")
+    } else if key=="chat-updated" || key=="chat-duplicated" {
+        if key=="chat-duplicated" {
+            s.title=field(data,"name")
+            if !get(data,"members").is_null() {open_new_group(mut s,data)}
+            else {open_chat(mut s,field(data,"id"))}
+        }
+        rpc(mut s,"list","spaces/list","")
+    } else if s.menu=="archived" {
+        if key=="archived-bots" {s.chat_menu.archived_bots=data.clone()}
+        else if key=="archived-groups" {s.chat_menu.archived_groups=data.clone()}
+        else if key.starts_with("restore:") {
+            let id=std.text.strip_prefix(key,"restore:") ?? ""
+            for group in [false,true] {
+                let list=if group {s.chat_menu.archived_groups} else {s.chat_menu.archived_bots}
+                for i in 0..list.len() {
+                    if field(list.at(i) ?? .Null,"id")!=id {continue}
+                    let kind=if group {"groups"} else {"bots"}
+                    let param=if group {"groupId"} else {"botId"}
+                    rpc(mut s,"chat-updated","$kind/restore","\"$param\":${quote(id)}")
+                    s.menu=""
+                    return true
+                }
+            }
+            return false
+        } else {return false}
+    } else if s.menu=="chat" || s.menu=="move" || s.menu=="snooze" {
+        let chat=menu_chat(s)
+        if chat.is_null() {s.menu="";return true}
+        let group=!get(chat,"members").is_null()
+        let kind=if group {"groups"} else {"bots"}
+        let param=if group {"groupId"} else {"botId"}
+        let args="\"$param\":${quote(s.chat_menu.id)}"
+        let path="$kind/update"
+        let result="chat-updated"
+        if key=="chat-pin" {
+            let pinned=!(get(chat,"pinned").as_bool() ?? false)
+            args.push(",\"pinned\":$pinned")
+        } else if key=="chat-mark" {
+            path=if get(chat,"unread").as_bool() ?? false {"threads/markRead"} else {"threads/markUnread"}
+        } else if key=="chat-mute" {
+            let muted=!(get(chat,"muted").as_bool() ?? false)
+            path="threads/mute"
+            args.push(",\"muted\":$muted")
+        } else if key=="chat-snooze" {s.menu="snooze";return true}
+        else if key=="wake" || key=="snooze-hour" || key=="snooze-three" {
+            let duration=if key=="snooze-hour" {3600000000000i64} else {10800000000000i64}
+            let until=if key=="wake" {"null"} else {quote(std.time.format_rfc3339(std.time.Timestamp {ns:s.wall+duration}))}
+            path="threads/snooze"
+            args.push(",\"until\":$until")
+        } else if key=="chat-move" {s.menu="move";return true}
+        else if key.starts_with("move-to:") {
+            let id=std.text.strip_prefix(key,"move-to:") ?? ""
+            let value=if id.is_empty() {"null"} else {quote(id)}
+            args.push(",\"sectionId\":$value")
+        } else if key=="chat-archive" {path="$kind/archive"}
+        else if key=="chat-duplicate" {path="$kind/duplicate";result="chat-duplicated"}
+        else {return false}
+        s.menu=""
+        rpc(mut s,result,path,args)
+    } else {return false}
+    true
+}
+
+priv fn chat_menu_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    if s.menu=="archived" {
+        text(mut v,"title","Archived chats",15.0,1,t.ink)
+        let list=v.open_scroll("archive",ui.Box {h:.Fixed(260.0)})
+        let loading=s.chat_menu.archived_bots.is_null() || s.chat_menu.archived_groups.is_null()
+        if loading {text(mut v,"loading","Loading…",14.0,0,t.muted)}
+        else if s.chat_menu.archived_bots.len()+s.chat_menu.archived_groups.len()==0 {text(mut v,"empty","No archived chats",14.0,0,t.muted)}
+        for entries in [s.chat_menu.archived_bots.clone(),s.chat_menu.archived_groups.clone()] {
+            for i in 0..entries.len() {
+                let item=entries.at(i) ?? .Null
+                let name=field(item,"name")
+                let row=v.open_row(field(item,"id"),ui.Box {align:.Center})
+                text(mut v,"name",elide(mut v,name,220.0,14.0),14.0,0,t.ink)
+                v.space()
+                icon(mut v,t,"restore:${field(item,"id")}","Restore $name","arrow.uturn.backward",false)
+                v.end(move row)
+            }
+        }
+        v.end(move list)
+        return
+    }
+    let chat=menu_chat(s)
+    text(mut v,"title",elide(mut v,field(chat,"name"),250.0,15.0),15.0,1,t.ink)
+    let sections=current_sections(s)
+    if s.menu=="snooze" {
+        menu_entry(mut v,t,"snooze-hour","For an hour","clock")
+        menu_entry(mut v,t,"snooze-three","For three hours","clock")
+        return
+    }
+    if s.menu=="move" {
+        let list=v.open_scroll("sections",ui.Box {h:.Fixed(std.num.min(280.0f32,(sections.len()+1).to_f32()*36.0))})
+        menu_entry(mut v,t,"move-to:","No section","tray")
+        for i in 0..sections.len() {
+            let item=sections.at(i) ?? .Null
+            menu_entry(mut v,t,"move-to:${field(item,"id")}",field(item,"name"),"folder")
+        }
+        v.end(move list)
+        return
+    }
+    let pinned=get(chat,"pinned").as_bool() ?? false
+    let unread=get(chat,"unread").as_bool() ?? false
+    menu_entry(mut v,t,"chat-pin",if pinned {"Unpin"} else {"Pin"},if pinned {"pin.slash"} else {"pin"})
+    menu_entry(mut v,t,"chat-mark",if unread {"Mark as read"} else {"Mark as unread"},if unread {"envelope.open"} else {"envelope"})
+    let muted=get(chat,"muted").as_bool() ?? false
+    menu_entry(mut v,t,"chat-mute",if muted {"Unmute"} else {"Mute"},if muted {"bell"} else {"bell.slash"})
+    if asleep(chat,s.wall) {menu_entry(mut v,t,"wake","Unsnooze","bell")}
+    else {menu_entry(mut v,t,"chat-snooze","Snooze","moon")}
+    if sections.len()>0 {menu_entry(mut v,t,"chat-move","Move to section","folder")}
+    menu_entry(mut v,t,"chat-duplicate","Duplicate","doc.on.doc")
+    menu_entry(mut v,t,"chat-archive","Archive","archivebox")
+}
+
+priv fn menu_chat_button(mut v:ui.View<Msg>,t:Theme,id:str,name:str) {
+    let action=v.open_row("actions",ui.Box {w:.Fixed(36.0),h:.Fixed(16.0),justify:.Center,align:.Center,style:v.style(ui.Style {radius:8.0,hover_bg:.Some(t.active)})})
+    v.on_click(click("actions:$id","Actions for $name"))
+    v.system_symbol("dots","ellipsis",16.0,12.0,1,.Color {color:t.ink})
+    v.end(move action)
+}

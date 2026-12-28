@@ -33,11 +33,11 @@ import {
   findDefaultVoiceCredential,
   findVoiceCredential,
   findVoicePreference,
+  fundableSpeechMicros,
   isDatabaseUnavailable,
   lockSpaceSettings,
   newestVoiceCredentialOrder,
   Prisma,
-  remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
   selectVoicePreference,
@@ -51,7 +51,7 @@ import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
-import { deploymentVoiceStatus } from "../voice/deployment-config.js";
+import { deploymentVoiceStatus, MIN_DEPLOYMENT_LIVE_SECONDS } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import {
   decodeAudioBase64,
@@ -283,7 +283,7 @@ export function speechModelValue(speechModel: string): string | null {
   return trimmed;
 }
 
-/** A configured service is available while the organization's plan has speech allowance left. */
+/** A configured service is available while the organization's credits can pay for it. */
 export async function includedVoice(
   deps: VoiceDeps,
   actor: Pick<Actor, "userId" | "spaceId">,
@@ -293,11 +293,15 @@ export async function includedVoice(
   if (!deployment) return undefined;
   const target = await voicePreferenceTarget(deps.prisma, actor, scope);
   if (target.scope !== "account") return undefined;
-  const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
-  const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
+  const fundable = await fundableSpeechMicros(deps.prisma, actor);
+  const affords = (micros: number) => fundable === null || fundable >= micros;
+  const live = deployment.pricing.live;
   return {
     deployment,
-    live: Boolean(deployment.pricing.live && affords(deployment.pricing.live.maxRequestMicros)),
+    live: Boolean(
+      live &&
+        affords(Math.min(live.maxRequestMicros, live.microsPerUnit * MIN_DEPLOYMENT_LIVE_SECONDS)),
+    ),
     synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
     transcribe:
       Boolean(voiceCatalogEntry(deployment.provider)?.transcribe) &&

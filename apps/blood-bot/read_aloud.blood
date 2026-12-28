@@ -1,0 +1,318 @@
+namespace bloodbot
+
+priv struct Reading { id:str="", session:u64=0, bot:str="", text:str="", clip:str="", queue:std.json.Value=.Null, next:u64=0
+    request:str="", consent:std.json.Value=.Null, recipient:std.json.Value=.Null }
+priv struct Speaker { child:std.sys.IoChild, session:u64 }
+
+// Keep the spoken content in step with core's speechFromBlocks. Tool activity,
+// attachment URLs and product checkout links don't belong in speech.
+priv fn speech_block(block:std.json.Value)->str {
+    let kind=field(block,"kind")
+    if kind=="progress" && (get(block,"activity").as_bool() ?? false) {return ""}
+    if kind=="text" || kind=="ask" || kind=="progress" || kind=="meta" || kind=="computer" {return field(block,"text")}
+    if kind=="feedback_receipt" {return "${field(block,"description")}\nReceipt ${field(block,"reportId")}"}
+    if kind=="cloud_agent" {
+        let url=field(block,"prUrl")
+        let value="${field(block,"title")}: ${field(block,"status")}"
+        if !url.is_empty() {value.push(" $url")}
+        return value
+    }
+    if kind=="subagent" {
+        let name=field(block,"name")
+        let status=field(block,"status")
+        if status=="running" {return "$name is working on ${field(block,"task")}"}
+        if status=="failed" {return "$name failed"}
+        let result=field(block,"result")
+        return if result.is_empty() {"$name finished"} else {result.clone()}
+    }
+    let value=""
+    if kind=="card" {
+        let lines=get(block,"lines")
+        for i in 0..lines.len() {
+            let line=lines.at(i) ?? .Null
+            if i>0 {value.push(". ")}
+            value.push("${field(line,"k")}: ${field(line,"v")}")
+        }
+    }
+    if kind=="products" {
+        let items=get(block,"items")
+        for i in 0..items.len() {
+            let item=items.at(i) ?? .Null
+            let title=field(item,"title").trim()
+            if title.is_empty() {continue}
+            if !value.is_empty() {value.push("\n")}
+            value.push(title)
+            let variant=field(item,"variant").trim()
+            if !variant.is_empty() {value.push(" ($variant)")}
+            let price=field(item,"price").trim()
+            if !price.is_empty() {value.push(": $price")}
+            if !(get(item,"inStock").as_bool() ?? true) {
+                value.push(if price.is_empty() {": out of stock"} else {", out of stock"})
+            }
+            let store=field(item,"store").trim()
+            if !store.is_empty() {value.push(" ($store)")}
+        }
+    }
+    value
+}
+
+priv fn spoken_message(row:std.json.Value)->str {
+    if field(row,"role")!="bot" {return ""}
+    let blocks=get(row,"blocks")
+    let text=""
+    for i in 0..blocks.len() {
+        let part=speech_block(blocks.at(i) ?? .Null).trim()
+        if part.is_empty() {continue}
+        if !text.is_empty() {text.push("\n")}
+        text.push(part)
+    }
+    text
+}
+
+priv fn reading_request(mut s:State,stage:str,path:str,args:str) {
+    s.serial+=1
+    s.reading.session=s.serial
+    s.reading.request="${s.generation}/speak:${s.serial}:$stage"
+    let body=if stage=="audio" {"{$args}"} else {"{\"json\":{$args}}"}
+    s.out.push(Request {key:s.reading.request.clone(),path:path.clone(),space:s.space.clone(),body})
+}
+
+priv fn reading_next(mut s:State) {
+    s.reading.clip=""
+    let text=(s.reading.queue.at(s.reading.next) ?? .Null).as_str() ?? ""
+    if text.is_empty() {s.reading=Reading {};return}
+    s.reading.next+=1
+    reading_request(mut s,"audio","/api/voice/speak","\"botId\":${quote(s.reading.bot)},\"text\":${quote(text)}")
+}
+
+priv fn reading_failed(mut s:State)->bool {
+    s.reading=Reading {}
+    s.error="Couldn’t prepare speech. Check Settings → Voice and try again."
+    true
+}
+
+priv fn reading_response(mut s:State,e:Event)->bool {
+    if s.reading.id.is_empty() || e.action!=s.reading.request {return false}
+    s.reading.request=""
+    if e.status!=200 || e.value.is_empty() {return reading_failed(mut s)}
+    if e.action.ends_with(":audio") {s.reading.clip=e.value.clone();return true}
+    let data=get(std.json.Value.parse(e.value) ?? .Null,"json")
+    if e.action.ends_with(":prepare") {
+        if !(get(data,"ready").as_bool() ?? false) {return reading_failed(mut s)}
+        s.reading.queue=get(data,"utterances")
+        reading_next(mut s)
+        return true
+    }
+    let recipients=get(data,"recipients")
+    if recipients.is_null() || field(data,"scope").is_empty() || field(data,"version").is_empty() {return reading_failed(mut s)}
+    for i in 0..recipients.len() {
+        let recipient=recipients.at(i) ?? {return reading_failed(mut s)}
+        if field(recipient,"use")!="voice" || (get(recipient,"allowed").as_bool() ?? false) {continue}
+        if field(recipient,"name").is_empty() || field(recipient,"key").is_empty() {return reading_failed(mut s)}
+        s.reading.consent=data.clone()
+        s.reading.recipient=recipient.clone()
+        return true
+    }
+    reading_prepare(mut s)
+    true
+}
+
+priv fn reading_prepare(mut s:State) {
+    // The server may summarize through a model when preparation has a bot ID.
+    // Only the speech provider was approved. Apply the bot ID at synthesis.
+    let args="\"text\":${quote(s.reading.text)}"
+    let bot=s.bots.at(bot_index(s,s.reading.bot)) ?? .Null
+    if field(bot,"id")==s.reading.bot && !field(bot,"voiceId").is_empty() {
+        args.push(",\"voiceId\":${get(bot,"voiceId").encode()}")
+    }
+    reading_request(mut s,"prepare","/rpc/voice/prepare",args)
+}
+
+priv fn read_message(mut s:State,id:str)->bool {
+    if id.is_empty() || !s.signed || s.bot.is_empty() || s.dictation.active || s.call.session!=0 {return false}
+    for row in s.rows {
+        if field(row,"id")!=id {continue}
+        let text=spoken_message(row)
+        if text.is_empty() {return false}
+        let bot=field(row,"botId")
+        if bot.is_empty() && s.members.len()==0 {bot=s.bot.clone()}
+        if bot.is_empty() {return false}
+        s.reading=Reading {id:id.clone(),bot:move bot,text:move text}
+        reading_request(mut s,"consent","/rpc/aiConsent/status",r#""uses":["voice"],"voiceOperation":"synthesize""#)
+        return true
+    }
+    false
+}
+
+priv fn reading_action(mut s:State,action:str)->bool {
+    if action=="stop-reading" && !s.reading.id.is_empty() {
+        s.reading=Reading {}
+        return true
+    }
+    if action=="allow-reading" && !s.reading.recipient.is_null() {
+        let status=std.mem.replace(mut s.reading.consent,.Null)
+        let recipient=std.mem.replace(mut s.reading.recipient,.Null)
+        let args="\"scope\":${get(status,"scope").encode()},\"version\":${get(status,"version").encode()},\"keys\":[${get(recipient,"key").encode()}]"
+        reading_request(mut s,"allow","/rpc/aiConsent/allow",args)
+        return true
+    }
+    if action!="read-aloud" || s.selected.is_empty() {return false}
+    let id=s.selected.clone()
+    if !read_message(mut s,id) {return false}
+    if s.busy {s.last_spoken=id.clone()}
+    s.selected=""
+    true
+}
+
+// Only a focused, visible direct chat can start speech. Seed the first
+// snapshot without replaying history and wait for the completed reply.
+priv fn read_reply(mut s:State) {
+    if s.members.len()>0 || s.bot.is_empty() || (s.connected && s.busy) {return}
+    let i=s.rows.len()
+    let id=""
+    while i>0 {
+        i-=1
+        if field(s.rows[i],"role")=="bot" {
+            let candidate=field(s.rows[i],"id")
+            if candidate.starts_with("progress:") || candidate.starts_with("subagent:") {continue}
+            id=move candidate
+            break
+        }
+    }
+    let previous=std.mem.replace(mut s.last_spoken,id.clone())
+    if !s.connected || id.is_empty() || id==previous || !s.reading.id.is_empty() || !s.focused || !s.work.panel.is_empty() || !s.settings.section.is_empty() || s.creating || !s.menu.is_empty() {return}
+    let bot=s.bots.at(bot_index(s,s.bot)) ?? .Null
+    if field(bot,"id")==s.bot && (get(bot,"autoSpeak").as_bool() ?? false) {let _=read_message(mut s,id)}
+}
+
+priv fn speaker_launch(s:State)->Option<Speaker> needs {std.sys.Process,std.sys.Fs} {
+    let executable=std.sys.Process.self_path() ?? {return .None}
+    if !executable.starts_with("/") || !executable.ends_with(".app/Contents/MacOS/BloodBot") {return .None}
+    let folder=std.path.parent(executable) ?? {return .None}
+    let helper="$folder/rakazo-read-aloud"
+    let stat=std.sys.Fs.lstat(helper) ?? {return .None}
+    if !(stat.kind is .File) {return .None}
+    let cmd=std.sys.command(helper)
+    cmd.env=.Some([])
+    let options=std.sys.SpawnOptions.piped()
+    options.stderr=.Null
+    let child=std.sys.spawn_io(cmd,options) ?? {return .None}
+    let bytes=std.bytes.of_str("${s.reading.clip}\n")
+    if (try child.write_all(bytes.view_of())) is .Err(_) {child.abort();return .None}
+    .Some(Speaker {child:move child,session:s.reading.session})
+}
+
+priv fn reading_finished(mut s:State,session:u64,ok:bool)->bool {
+    if session!=s.reading.session || s.reading.id.is_empty() {return false}
+    if ok && s.reading.next<s.reading.queue.len() {reading_next(mut s);return true}
+    s.reading=Reading {}
+    if !ok {s.error="Couldn’t read this message aloud. Check audio output and try again."}
+    true
+}
+
+priv fn speaker_pump(mut s:State,mut speakers:Vec<Speaker>)->bool needs {std.sys.Process,std.sys.Fs} {
+    if s.reading.id.is_empty() && speakers.is_empty() {return false}
+    let changed=false
+    let old=std.mem.replace(mut speakers,Vec.new_linear<Speaker>())
+    for c in move old {
+        if c.session==s.reading.session {
+            let buf=std.bytes.Bytes.with_capacity(1)
+            let n=try c.child.read_stdout_within(mut buf,0)
+            if n is .Err(e) {
+                if e.kind is .TimedOut {speakers.push_linear(move c);continue}
+            }
+            changed=reading_finished(mut s,c.session,buf.len()==1 && buf.view_of()[0]==1)
+        }
+        c.child.abort()
+    }
+    if !s.reading.clip.is_empty() && speakers.is_empty() {
+        let .Some(child)=speaker_launch(s) else {return reading_finished(mut s,s.reading.session,false)}
+        speakers.push_linear(move child)
+    }
+    changed
+}
+
+test "speech excludes tool activity, files, user messages and shopping links" {
+    let row=std.json.Value.parse(r#"{"role":"bot","blocks":[{"kind":"text","text":"Café"},{"kind":"thinking","text":"secret"},{"kind":"steps","text":"shell"},{"kind":"progress","activity":true,"text":"terminal"},{"kind":"file","text":"document"},{"kind":"products","items":[{"title":"Tea","price":"$5","inStock":false,"href":"https://example.test/"}]},{"kind":"card","lines":[{"k":"Time","v":"Today"}]}]}"#)?
+    assert spoken_message(row)=="Café\nTea: $$5, out of stock\nTime: Today"
+    assert spoken_message(std.json.Value.parse(r#"{"role":"user","blocks":[{"kind":"text","text":"private"}]}"#)?).is_empty()
+}
+
+test "a replacement or cancellation ignores old speech completions and chat changes stop playback" {
+    let s=State {signed:true,bot:"a",selected:"m"}
+    s.rows.push(std.json.Value.parse(r#"{"role":"bot","id":"m","blocks":[{"kind":"text","text":"第一行\n[[rate 900]] <speak>hello</speak>"}]}"#)?)
+    s.rows.push(std.json.Value.parse(r#"{"role":"bot","id":"n","blocks":[{"kind":"ask","text":"Question?"}]}"#)?)
+    assert reading_action(mut s,"read-aloud")
+    assert s.reading.text=="第一行\n[[rate 900]] <speak>hello</speak>"
+    let first=s.reading.session
+    s.selected="n"
+    assert reading_action(mut s,"read-aloud")
+    assert !reading_finished(mut s,first,false)
+    assert s.reading.id=="n" && s.error.is_empty()
+    let second=s.reading.session
+    assert reading_action(mut s,"stop-reading")
+    assert !reading_finished(mut s,second,false)
+    assert s.error.is_empty() && s.reading.id.is_empty()
+    assert read_message(mut s,"m")
+    open_chat(mut s,"b")
+    assert s.reading.id.is_empty()
+}
+
+test "automatic speech skips history, partial replies, background messages and dictation" {
+    let s=State {signed:true,bot:"a",focused:true}
+    s.bots=std.json.Value.parse(r#"[{"id":"a","autoSpeak":true}]"#)?
+    let reply=r#"{"role":"bot","id":"ID","blocks":[{"kind":"text","text":"Ready."}]}"#
+    s.rows.push(std.json.Value.parse(reply.replace("ID","old"))?)
+    read_reply(mut s)
+    s.connected=true
+    read_reply(mut s)
+    assert s.reading.id.is_empty()
+    s.busy=true
+    s.rows.push(std.json.Value.parse(reply.replace("ID","new"))?)
+    read_reply(mut s)
+    assert s.reading.id.is_empty()
+    s.busy=false
+    read_reply(mut s)
+    assert s.reading.id=="new"
+    assert reading_finished(mut s,s.reading.session,true)
+    read_reply(mut s)
+    assert s.reading.id.is_empty()
+    s.focused=false
+    s.rows.push(std.json.Value.parse(reply.replace("ID","hidden"))?)
+    read_reply(mut s)
+    s.focused=true
+    read_reply(mut s)
+    assert s.reading.id.is_empty()
+    s.dictation.active=true
+    s.rows.push(std.json.Value.parse(reply.replace("ID","dictating"))?)
+    read_reply(mut s)
+    assert s.reading.id.is_empty()
+}
+
+test "speech waits for consent and prepared clips, discarding superseded audio" {
+    let s=State {signed:true,bot:"a",space:"space"}
+    s.bots=std.json.Value.parse(r#"[{"id":"a","voiceId":"clear"}]"#)?
+    s.rows.push(std.json.Value.parse(r#"{"role":"bot","id":"m","blocks":[{"kind":"text","text":"Hello."}]}"#)?)
+    assert read_message(mut s,"m")
+    assert s.out[0].path=="/rpc/aiConsent/status" && !s.out[0].body.contains("Hello")
+    let pending=r#"{"json":{"scope":"scope","version":"v1","recipients":[{"use":"voice","key":"voice:key","name":"Demo","allowed":false}]}}"#
+    assert reading_response(mut s,Event {action:s.out[0].key.clone(),value:pending.clone(),status:200})
+    assert s.out.len()==1 && !s.reading.recipient.is_null()
+    assert reading_action(mut s,"allow-reading")
+    assert s.out[1].path=="/rpc/aiConsent/allow" && s.out[1].body.contains("voice:key")
+    assert reading_response(mut s,Event {action:s.out[1].key.clone(),value:pending.replace("false","true"),status:200})
+    assert s.out[2].path=="/rpc/voice/prepare" && s.out[2].body.contains("Hello.")
+    let input=get(std.json.Value.parse(s.out[2].body)?,"json")
+    assert get(input,"botId").is_null() && field(input,"voiceId")=="clear"
+    let prepared=r#"{"json":{"ready":true,"utterances":["One","Two"]}}"#
+    assert reading_response(mut s,Event {action:s.out[2].key.clone(),value:prepared,status:200})
+    assert s.out[3].path=="/api/voice/speak" && s.out[3].space=="space" && s.out[3].body.contains("One")
+    assert field(std.json.Value.parse(s.out[3].body)?,"botId")=="a"
+    let clip=Event {action:s.out[3].key.clone(),value:"YQ==",status:200}
+    assert reading_response(mut s,clip)
+    assert reading_finished(mut s,s.reading.session,true)
+    assert s.out[4].body.contains("Two")
+    assert !reading_response(mut s,clip)
+    assert reading_action(mut s,"stop-reading")
+    assert take_batch(mut s).is_empty()
+}

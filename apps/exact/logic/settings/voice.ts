@@ -22,6 +22,7 @@ export const voiceSources: Pick<
   | "useIncludedVoice"
   | "saveVoice"
   | "saveVoiceSpeechModel"
+  | "saveVoiceCallModel"
 > = {
   voiceSettings: async ([spaceId], store) => {
     const input = { scope: voiceScope(spaceId) };
@@ -93,6 +94,11 @@ export const voiceSources: Pick<
             : 0,
           transcriptionVocabulary: credential?.transcriptionVocabulary ?? "",
           voiceId: credential?.voiceId ?? "",
+          realtime: entry.realtime === true,
+          realtimeOnly: entry.realtimeOnly === true,
+          modelConnectionOnly: entry.modelConnectionOnly === true,
+          callModel: credential?.realtimeModel ?? entry.realtimeModels?.[0]?.id ?? "",
+          callModels: (entry.realtimeModels ?? []).map(({ id, label }) => ({ key: id, label })),
           speechModel: credential?.speechModel ?? "",
           canSetSpeechModel: entry.speechModel === true,
           listsSpeechModels: entry.speechModels === true,
@@ -190,6 +196,15 @@ export const voiceSources: Pick<
         store,
         "voice/setVoice",
         { provider, voiceId, scope: voiceScope(spaceId) },
+        { space: spaceId || undefined },
+      );
+    }),
+  saveVoiceCallModel: ([spaceId, provider, realtimeModel], store) =>
+    reply(async () => {
+      await rpc(
+        store,
+        "voice/setRealtimeModel",
+        { provider, realtimeModel, scope: voiceScope(spaceId) },
         { space: spaceId || undefined },
       );
     }),

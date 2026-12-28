@@ -1,13 +1,13 @@
 import type { BillingByokPlan, BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
 import type { AnalyticsEvent, ByokInterval, ByokTier } from "@rakazo/contracts";
-import {
-  BYOK_TIERS,
-  ByokTierSchema,
-  byokTierPriceCents,
-  sandboxAllowanceHours,
-} from "@rakazo/contracts";
+import { ByokTierSchema, sandboxAllowanceHours } from "@rakazo/contracts";
 import type { BillingAccount } from "@rakazo/db";
-import { hasBillingAccess, needsBillingPortal } from "@rakazo/db";
+import {
+  byokTierPriceCents,
+  byokTierTerms,
+  hasBillingAccess,
+  needsBillingPortal,
+} from "@rakazo/db";
 
 /**
  * Only the own-key plan has a trial: credits are resold at cost. An organization that has
@@ -60,15 +60,15 @@ export function subscribedByokPrice(account: BillingAccount | null) {
 /** The tiers on offer, in order; empty when the own-key plan is free. */
 export function byokTierOffers(sizeChoice: boolean, hourMicros?: number) {
   return ByokTierSchema.options.flatMap((tier) => {
-    const monthlyPriceCents = byokTierPriceCents(tier, "month");
-    if (monthlyPriceCents === null) return [];
-    const terms = BYOK_TIERS[tier];
+    const terms = byokTierTerms(tier);
+    if (!terms) return [];
+    const monthlyPriceCents = terms.monthlyPriceCents;
     return [
       {
         tier,
         name: terms.name,
         monthlyPriceCents,
-        annualPriceCents: byokTierPriceCents(tier, "year"),
+        annualPriceCents: terms.annualPriceCents,
         computerSize: terms.computerSize,
         computerHours: sandboxAllowanceHours(terms.computerAllowanceCents, hourMicros),
         ...(sizeChoice ? { computerSizeChoice: true as const } : {}),

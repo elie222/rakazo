@@ -36,6 +36,7 @@ import {
   assertLeaseHeld,
   createThreadMessageInTransaction,
   runAsSystem,
+  runAsTenant,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -68,6 +69,16 @@ import {
 import { createCallWake } from "./phone-call-wakes.js";
 
 const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
+const CALL_WAKE_SELECT = {
+  id: true,
+  spaceId: true,
+  botId: true,
+  threadId: true,
+  userId: true,
+  runId: true,
+  toLabel: true,
+  endReason: true,
+} as const;
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
@@ -602,16 +613,9 @@ export class PhoneCallService {
         const call = await tx.phoneCall.findUnique({
           where: { id: callId },
           select: {
-            id: true,
-            spaceId: true,
-            userId: true,
-            botId: true,
-            threadId: true,
-            runId: true,
-            toLabel: true,
+            ...CALL_WAKE_SELECT,
             externalId: true,
             status: true,
-            endReason: true,
             userHangupPending: true,
             outcome: true,
             connectedAt: true,
@@ -691,27 +695,18 @@ export class PhoneCallService {
       await abortableDelay(PHONE_MEDIA_TAIL_MS);
       await this.wakeAfterMedia(callId, call.threadId);
     }
-    if (result.wakeId) await wakeRun(this.deps.jobs, result.wakeId);
+    if (result.wakeId) await this.wakeCallRun(call, result.wakeId);
   }
 
   /** The media holder calls this after flushing and releasing its lease. Recovery covers a crash. */
   async wakeAfterMedia(callId: string, threadId: string): Promise<void> {
-    const wakeId = await runAsSystem("wake after the call transcript is complete", () =>
+    const wake = await runAsSystem("wake after the call transcript is complete", () =>
       this.deps.prisma.$transaction(async (tx) => {
         // Serialize with a callback that saw the lease but has not committed yet.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
         const call = await tx.phoneCall.findUnique({
           where: { id: callId, threadId, wakePending: true },
-          select: {
-            id: true,
-            spaceId: true,
-            botId: true,
-            threadId: true,
-            userId: true,
-            runId: true,
-            toLabel: true,
-            endReason: true,
-          },
+          select: CALL_WAKE_SELECT,
         });
         if (!call?.endReason) return;
         if (await mediaPending(tx, callId)) {
@@ -728,10 +723,17 @@ export class PhoneCallService {
         });
         if (!claimed.count) return;
         await this.deps.jobs.cancelIn(tx, phoneCallWakeJobKey(callId));
-        return createCallWake(tx, call, call.endReason);
+        const wakeId = await createCallWake(tx, call, call.endReason);
+        return wakeId ? { wakeId, spaceId: call.spaceId, userId: call.userId } : undefined;
       }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
-    if (wakeId) await wakeRun(this.deps.jobs, wakeId);
+    if (wake) await this.wakeCallRun(wake, wake.wakeId);
+  }
+
+  private wakeCallRun(tenant: { spaceId: string; userId: string }, runId: string) {
+    return runAsTenant({ spaceId: tenant.spaceId, userId: tenant.userId }, () =>
+      wakeRun(this.deps.jobs, runId),
+    );
   }
 
   /** Tells the process holding the call to re-read it. */

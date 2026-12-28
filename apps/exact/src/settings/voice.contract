@@ -24,6 +24,11 @@ shape VoiceProvider
   transcriptionVocabularyLimit: number
   transcriptionVocabulary: string
   voiceId: string
+  realtime: bool
+  realtimeOnly: bool
+  modelConnectionOnly: bool
+  callModel: string
+  callModels: LabeledChoice[]
   speechModel: string
   canSetSpeechModel: bool
   listsSpeechModels: bool
@@ -53,10 +58,11 @@ shape TranscriptionEdit
 
 fn noTranscriptionEdit(): TranscriptionEdit = TranscriptionEdit(baseUrl="", apiKey="", editVocabulary=false, vocabulary="")
 
-fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", sttBaseUrl="", ttsModel="", sttModel="", transcriptionVocabularyLimit=0, transcriptionVocabulary="", voiceId="", speechModel="", canSetSpeechModel=false, listsSpeechModels=false, modelSignIn="", modelSignInKey="", connections=[])
+fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", sttBaseUrl="", ttsModel="", sttModel="", transcriptionVocabularyLimit=0, transcriptionVocabulary="", voiceId="", realtime=false, realtimeOnly=false, modelConnectionOnly=false, callModel="", callModels=[], speechModel="", canSetSpeechModel=false, listsSpeechModels=false, modelSignIn="", modelSignInKey="", connections=[])
 
 component VoicePane
   inject
+    dialogScope: string
     readAloud: ReadAloudState
     callsAvailable: bool
     readSample: action
@@ -89,6 +95,11 @@ component VoicePane
   state vocabularyEdited = false
   state customVoice = ""
   state enteringVoiceId = false
+  state editingCallModel = false
+  state callModelDraft = ""
+  derive savedCustomModel = not provider.callModels.map(m => m.key).includes(provider.callModel)
+  derive customCallModel = editingCallModel or savedCustomModel
+  derive enteredCallModel = editingCallModel ? callModelDraft : provider.callModel
   state speechModelDraft = ""
   state editingSpeechModel = false
   state disconnectId = ""
@@ -127,6 +138,8 @@ component VoicePane
       cancelConnection()
       customVoice = ""
       enteringVoiceId = false
+      editingCallModel = false
+      callModelDraft = ""
       editingSpeechModel = false
       speechModelDraft = ""
   action editConnection
@@ -177,6 +190,22 @@ component VoicePane
     customVoice = value
   action enterVoiceId
     enteringVoiceId = true
+  action editCallModel(value: string)
+    editingCallModel = true
+    callModelDraft = value.slice(0, 64)
+  action chooseCallModel(value: string)
+    if not busy and provider.connected and provider.available and provider.realtime
+      if value == ""
+        editCallModel(savedCustomModel ? provider.callModel : "")
+      else if value == provider.callModel
+        editingCallModel = false
+      else
+        stopSample()
+        changing = true
+        send saved = saveVoiceCallModel(spaceId, provider.id, value)
+  action saveCallModel
+    if enteredCallModel.trim() != ""
+      chooseCallModel(enteredCallModel.trim())
   action editProviderSpeechModel(value: string)
     speechModelDraft = value
     editingSpeechModel = true
@@ -226,11 +255,11 @@ component VoicePane
     if provider.connected and not busy
       disconnectId = provider.id
       disconnectName = provider.name
-      showModal("voice-disconnect-dialog")
+      showModal(`voice-disconnect-dialog-${dialogScope}`)
   action cancelDisconnect
     disconnectId = ""
     disconnectName = ""
-    close("voice-disconnect-dialog")
+    close(`voice-disconnect-dialog-${dialogScope}`)
   action disconnect
     if not busy and settings.providers.filter(p => p.id == disconnectId and p.connected).length > 0
       stopSample()
@@ -242,6 +271,8 @@ component VoicePane
       cancelConnection()
       customVoice = ""
       enteringVoiceId = false
+      editingCallModel = false
+      callModelDraft = ""
       editingSpeechModel = false
       speechModelDraft = ""
   view
@@ -286,6 +317,19 @@ component VoicePane
                     SettingsButton(label="Save", kind="secondary", enabled=(not busy), press=saveSpeechModelDraft, testId="voice-speech-model-save")
                   else if failed(speechModels)
                     SettingsButton(label="Retry", kind="secondary", enabled=(not busy), press=retrySpeechModels, testId="voice-speech-model-retry")
+            if provider.realtime and not editing
+              if provider.callModels.length > 0
+                SettingsRow(label="Call model", first=false)
+                  select value=(customCallModel ? "" : provider.callModel) change=chooseCallModel disabled=busy aria-label="Call model" min-width=0 testId="voice-call-model"
+                    for m in provider.callModels key=m.key
+                      option m.label value=m.key
+                    option "Custom…" value=""
+              if customCallModel
+                SettingsRow(label="Call model ID", first=false)
+                  FormInput(value=enteredCallModel, label="Call model ID", kind="text", placeholder="Model ID", disabled=busy,
+                    edit=editCallModel, submit=saveCallModel, testId="voice-call-model-input")
+                  if enteredCallModel.trim() != "" and enteredCallModel.trim() != provider.callModel
+                    SettingsButton(label="Save", kind="secondary", enabled=(not busy), press=saveCallModel, testId="voice-call-model-save")
             SettingsRow(label=voiceLabel, first=false)
               if failed(choices)
                 SettingsButton(label="Retry", kind="secondary", enabled=(not busy), press=retryVoices, testId="voice-choices-retry")
@@ -301,7 +345,7 @@ component VoicePane
                     option c.label value=c.key
               else
                 text "No voices listed" color="muted-foreground"
-              if settings.ready and not busy and not changesDefault
+              if settings.ready and not busy and not changesDefault and not provider.realtimeOnly
                 SampleButton(sampling=sampling, play=hearSample)
               if provider.id != settings.defaultProvider and provider.voiceId != ""
                 SettingsButton(label="Make default", kind="secondary", enabled=(not busy),
@@ -333,13 +377,14 @@ component VoicePane
                 SettingsRow(label=c.label, first=(i == 0))
                   SettingsButton(label="Use connection", kind="secondary", enabled=(not busy),
                     press=useConnection(c.key), testId=`voice-use-connection-${c.key}`)
-              SettingsRow(label="Connection", first=(provider.connections.length == 0 and provider.modelSignIn == ""))
-                if provider.connected
-                  SettingsButton(label="Disconnect", kind="destructive", enabled=(not busy),
-                    press=askDisconnect, testId="voice-disconnect")
-                if not provider.connected or not provider.keyless or provider.serverEndpoint
-                  SettingsButton(label=(provider.connected ? "Edit" : "Connect"), kind=(provider.connected ? "secondary" : "primary"),
-                    enabled=(not busy), press=editConnection, testId="voice-edit-connection")
+              if provider.connected or not provider.modelConnectionOnly
+                SettingsRow(label="Connection", first=(provider.connections.length == 0 and provider.modelSignIn == ""))
+                  if provider.connected
+                    SettingsButton(label="Disconnect", kind="destructive", enabled=(not busy),
+                      press=askDisconnect, testId="voice-disconnect")
+                  if not provider.modelConnectionOnly and (not provider.connected or not provider.keyless or provider.serverEndpoint)
+                    SettingsButton(label=(provider.connected ? "Edit" : "Connect"), kind=(provider.connected ? "secondary" : "primary"),
+                      enabled=(not busy), press=editConnection, testId="voice-edit-connection")
             else
               if provider.serverEndpoint
                 SettingsRow(label="Server URL", first=true)
@@ -408,7 +453,7 @@ component VoicePane
               DeviceDictationLanguage()
       if spaceId == "" and callsAvailable
         CallPreferences(native=(page.platform == "ios"))
-    dialog id="voice-disconnect-dialog" aria-label="Disconnect voice provider" padding=0 border="1px solid border"
+    dialog id=`voice-disconnect-dialog-${dialogScope}` aria-label="Disconnect voice provider" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)" testId="voice-disconnect-dialog"
       column gap=16 padding=16
         text `Disconnect ${disconnectName}?` role="heading" font-weight=600

@@ -1,0 +1,265 @@
+namespace bloodbot
+
+priv struct RecordCell {text:str="", items:Vec<str>=[], dirty:bool=false}
+priv struct RecordForm {
+    active:bool=false, id:str="", cells:Vec<RecordCell>=[], saving:str="", picker:Option<u64>=.None
+}
+
+// Relations and calendar columns live outside the values patch.
+priv fn record_editable(col:std.json.Value)->bool {
+    let id=field(col,"id")
+    if id=="startsAt" || id=="endsAt" || id=="allDay" {return false}
+    let kind=field(col,"type")
+    for supported in ["text","boolean","number","date","select","multi_select","email","url","phone"] {
+        if kind==supported {return true}
+    }
+    false
+}
+
+priv fn editable_list(list:std.json.Value)->bool {
+    let columns=get(list,"fields")
+    for i in 0..columns.len() {
+        if record_editable(columns.at(i) ?? .Null) {return true}
+    }
+    false
+}
+
+priv fn record_choices(col:std.json.Value)->bool {
+    let kind=field(col,"type")
+    (kind=="select" || kind=="multi_select") && get(col,"options").len()>0
+}
+
+priv fn record_cell(col:std.json.Value,value:std.json.Value)->RecordCell {
+    let kind=field(col,"type")
+    let cell=RecordCell {}
+    if kind=="boolean" {cell.text=if value.as_bool() ?? false {"true"} else {"false"}}
+    else if kind=="number" && value.is_number() {cell.text=value.encode()}
+    else if kind=="multi_select" {
+        if value.is_str() {cell.items.push(value.as_str() ?? "")}
+        else {
+            for i in 0..value.len() {
+                if (value.at(i) ?? .Null).as_str() is .Some(item) {cell.items.push(item.clone())}
+            }
+        }
+        if cell.items.is_empty() && !record_choices(col) {cell.items.push("")}
+    } else {cell.text=value.as_str() ?? ""}
+    move cell
+}
+
+priv fn record_labels(col:std.json.Value,cell:RecordCell)->str {
+    let options=get(col,"options")
+    if options.len()==0 {return if field(col,"type")=="multi_select" {std.text.join(cell.items,", ")} else {cell.text.clone()}}
+    let names:Vec<str>=[]
+    for i in 0..options.len() {
+        let option=options.at(i) ?? .Null
+        let id=field(option,"id")
+        if cell.text==id || cell.items.contains(id) {names.push(field(option,"label"))}
+    }
+    std.text.join(names,", ")
+}
+
+priv fn record_input(mut b:AppBrowser,key:str,value:str) {
+    if !b.form.active || !b.form.saving.is_empty() {return}
+    let parts=key.split(":")
+    if parts.len()!=3 {return}
+    let i=std.num.parse_u64(parts[1]) ?? {return}
+    let j=std.num.parse_u64(parts[2]) ?? {return}
+    let col=get(b.selected,"fields").at(i) ?? {return}
+    if i>=b.form.cells.len() || !record_editable(col) || record_choices(col) || field(col,"type")=="boolean" {return}
+    if field(col,"type")=="multi_select" {
+        if j>=b.form.cells[i].items.len() {return}
+        b.form.cells[i].items[j]=value.clone()
+    } else {b.form.cells[i].text=value.clone()}
+    b.form.cells[i].dirty=true
+}
+
+priv fn record_pick(mut b:AppBrowser,key:str,i:u64)->bool {
+    let col=get(b.selected,"fields").at(i) ?? {return false}
+    if key=="record-back" || key=="record-apply" {b.form.picker=.None;return true}
+    if key=="record-clear" && !(get(col,"required").as_bool() ?? false) {
+        b.form.cells[i].text=""
+        b.form.cells[i].items.clear()
+        b.form.picker=.None
+    } else {
+        let j=std.num.parse_u64(std.text.strip_prefix(key,"record-pick:") ?? "") ?? {return false}
+        let option=get(col,"options").at(j) ?? {return false}
+        let id=field(option,"id")
+        if id.is_empty() {return false}
+        if field(col,"type")=="select" {
+            b.form.cells[i].text=id.clone()
+            b.form.picker=.None
+        } else if b.form.cells[i].items.contains(id) {
+            b.form.cells[i].items.retain {item=>item!=id}
+        } else {b.form.cells[i].items.push(id.clone())}
+    }
+    b.form.cells[i].dirty=true
+    true
+}
+
+priv fn record_action(mut s:State,key:str)->bool {
+    if !s.browser.form.saving.is_empty() {
+        if key!=s.browser.form.saving {return false}
+        s.browser.form=RecordForm {}
+        s.browser.rows=.Null
+        read_workspace(mut s)
+        return true
+    }
+    let columns=get(s.browser.selected,"fields")
+    if !s.browser.form.active {
+        if key!="record-new" && !key.starts_with("record-edit:") {return false}
+        if !editable_list(s.browser.selected) {return false}
+        let row=std.json.Value.Null
+        if key!="record-new" {
+            let i=std.num.parse_u64(std.text.strip_prefix(key,"record-edit:") ?? "") ?? {return false}
+            row=(s.browser.rows.at(i) ?? {return false}).clone()
+            if field(row,"id").is_empty() {return false}
+        }
+        let cells:Vec<RecordCell>=[]
+        for i in 0..columns.len() {
+            let col=columns.at(i) ?? .Null
+            cells.push(record_cell(col,get(get(row,"values"),field(col,"id"))))
+        }
+        s.browser.form=RecordForm {active:true,id:field(row,"id"),cells:move cells}
+        s.error=""
+        return true
+    }
+    if key=="record-cancel" {s.browser.form=RecordForm {};s.error="";return true}
+    if s.browser.form.picker is .Some(i) {return record_pick(mut s.browser,key,i)}
+    if key=="record-save" {return record_save(mut s)}
+    let parts=key.split(":")
+    if parts.len()<2 {return false}
+    let i=std.num.parse_u64(parts[1]) ?? {return false}
+    let col=columns.at(i) ?? {return false}
+    if !record_editable(col) {return false}
+    if parts[0]=="record-options" && record_choices(col) {
+        s.browser.form.picker=.Some(i)
+        return true
+    }
+    if parts[0]=="record-check" && field(col,"type")=="boolean" {
+        s.browser.form.cells[i].text=if s.browser.form.cells[i].text=="true" {"false"} else {"true"}
+    } else if field(col,"type")=="multi_select" && !record_choices(col) {
+        if parts[0]=="record-add" {
+            if s.browser.form.cells[i].items.len()>=100 {return false}
+            s.browser.form.cells[i].items.push("")
+            return true
+        }
+        if parts[0]!="record-remove" || parts.len()!=3 {return false}
+        let j=std.num.parse_u64(parts[2]) ?? {return false}
+        let _=s.browser.form.cells[i].items.remove(j) ?? {return false}
+    } else {return false}
+    s.browser.form.cells[i].dirty=true
+    true
+}
+
+priv fn record_save(mut s:State)->bool {
+    let columns=get(s.browser.selected,"fields")
+    let args="\"collectionId\":${quote(field(s.browser.selected,"id"))},"
+    let editing= !s.browser.form.id.is_empty()
+    if editing {args.push("\"recordId\":${quote(s.browser.form.id)},")}
+    args.push("\"values\":{")
+    let first=true
+    for i in 0..columns.len() {
+        let col=columns.at(i) ?? .Null
+        let cell=s.browser.form.cells[i]
+        // A PATCH must not re-submit stale values or retired choices in other fields.
+        if !record_editable(col) || (editing && !cell.dirty) {continue}
+        let name=field(col,"name")
+        let kind=field(col,"type")
+        let value=cell.text.trim()
+        let encoded="null"
+        if kind=="multi_select" {
+            let items:Vec<str>=[]
+            for item in cell.items {
+                let next=item.trim()
+                if !next.is_empty() && !items.contains(next) {items.push(next.clone())}
+            }
+            if !items.is_empty() {encoded=std.json.encode(items)}
+        } else if !value.is_empty() {
+            if kind=="number" {
+                let number=std.num.parse_f64(value) ?? {s.error="Enter a number for $name.";return true}
+                if !std.f64.is_finite(number) {s.error="Enter a number for $name.";return true}
+                encoded=std.json.Value.from_f64(number).encode()
+            } else if kind=="date" {
+                if value.len()!=10 || (try std.time.parse_date(value)) is .Err(_) {s.error="Use YYYY-MM-DD for $name.";return true}
+                encoded=quote(value)
+            } else if kind=="boolean" {encoded=value.clone()}
+            else {encoded=quote(cell.text)}
+        }
+        if encoded=="null" {
+            if get(col,"required").as_bool() ?? false {s.error="Enter $name.";return true}
+            if !editing {continue}
+        }
+        if !first {args.push(",")}
+        first=false
+        args.push("${quote(field(col,"id"))}:$encoded")
+    }
+    if first && editing {s.browser.form=RecordForm {};s.error="";return true}
+    args.push("}")
+    s.serial+=1
+    s.error=""
+    s.browser.form.saving="record-saved:${s.serial}"
+    rpc(mut s,s.browser.form.saving,"collections/records/save",args)
+    true
+}
+
+priv fn record_picker(mut v:ui.View<Msg>,t:Theme,col:std.json.Value,cell:RecordCell) {
+    let options=get(col,"options")
+    let many=field(col,"type")=="multi_select"
+    let header=v.open_row("header",ui.Box {gap:8.0,align:.Center})
+    icon(mut v,t,"record-back","Back to record","chevron.left",false)
+    text(mut v,"name",field(col,"name"),16.0,1,t.ink)
+    v.space()
+    if !(get(col,"required").as_bool() ?? false) {dialog_button(mut v,t,"record-clear","Clear selection",true)}
+    if many {dialog_button(mut v,t,"record-apply","Apply choices",true)}
+    v.end(move header)
+    let group=settings_group(mut v,t,"")
+    for j in 0..options.len() {
+        let item=options.at(j) ?? .Null
+        let id=field(item,"id")
+        let row=v.open_col_ix(j,ui.Box {})
+        if j>0 {settings_line(mut v,t,"line")}
+        model_row(mut v,t,"record-pick:$j",field(item,"label"),if many {cell.items.contains(id)} else {cell.text==id})
+        v.end(move row)
+    }
+    v.end(move group)
+}
+
+priv fn record_form(mut v:ui.View<Msg>,b:AppBrowser,t:Theme) {
+    let columns=get(b.selected,"fields")
+    if b.form.picker is .Some(i) {record_picker(mut v,t,columns.at(i) ?? .Null,b.form.cells[i]);return}
+    for i in 0..columns.len() {
+        let col=columns.at(i) ?? .Null
+        if !record_editable(col) {continue}
+        let label=field(col,"name")
+        let cell=b.form.cells[i]
+        let kind=field(col,"type")
+        let box=v.open_col_ix(i,ui.Box {gap:6.0})
+        text(mut v,"label",label,14.0,1,t.ink)
+        if kind=="boolean" {
+            dialog_button(mut v,t,"record-check:$i",if cell.text=="true" {"Yes"} else {"No"},true)
+        } else if record_choices(col) {
+            let selected=record_labels(col,cell)
+            let row=v.open_row("choices",ui.Box {align:.Center,h:.Fixed(36.0),pad:ui.Insets.xy(10.0,0.0),style:fill(mut v,t.raised,10.0)})
+            v.on_click(click("record-options:$i","Choose $label"))
+            text(mut v,"selection",if selected.is_empty() {"Select"} else {elide(mut v,selected,510.0,14.0)},14.0,0,t.ink)
+            v.space()
+            v.system_symbol("icon","chevron.down",16.0,14.0,0,.Color {color:t.muted})
+            v.end(move row)
+        } else if kind=="multi_select" {
+            for j in 0..cell.items.len() {
+                let row=v.open_row_ix(j,ui.Box {gap:6.0,align:.Center})
+                v.field("value",label,cell.items[j],spec(mut v,t),|move x:str| {Msg {key:"record-line:$i:$j",label:move x}})
+                if cell.items.len()>1 {icon(mut v,t,"record-remove:$i:$j","Remove item","minus",false)}
+                v.end(move row)
+            }
+            if cell.items.len()<100 {dialog_button(mut v,t,"record-add:$i","Add item",true)}
+        } else {
+            v.field("value",if kind=="date" {"YYYY-MM-DD"} else {label.clone()},cell.text,spec(mut v,t),|move x:str| {Msg {key:"record-line:$i:0",label:move x}})
+        }
+        v.end(move box)
+    }
+    let actions=v.open_row("actions",ui.Box {gap:8.0})
+    button(mut v,t,"record-cancel","Cancel",false)
+    button(mut v,t,"record-save",if b.form.saving.is_empty() {"Save record"} else {"Saving…"},true)
+    v.end(move actions)
+}

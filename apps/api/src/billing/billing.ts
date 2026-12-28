@@ -13,8 +13,6 @@ import type {
 import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
 import type { Experiments } from "@rakazo/adapters";
 import {
-  mediaBalance,
-  mediaWithinAllowance,
   sandboxAllowance,
   sandboxDisplayedHourMicros,
   sandboxHoursLeft,
@@ -28,10 +26,7 @@ import type {
   ByokTier,
 } from "@rakazo/contracts";
 import {
-  BYOK_TIERS,
-  byokTierPriceCents,
   INVITED_TRIAL_WEEKS,
-  isUnifiedPlanPrice,
   SANDBOX_SIZE_HOURLY_COST_MICROS,
   TRIAL_DAYS,
   usdToCredits,
@@ -42,6 +37,8 @@ import {
   activeFreeByokTier,
   billingAccountForOrganization,
   byokFreeUntil,
+  byokPlanFree,
+  byokTierPriceCents,
   createBillingAccount,
   creditAccount,
   ensureUnifiedPlanAllowance,
@@ -51,6 +48,8 @@ import {
   hasBillingAccess,
   hasModelAccess,
   holdsUnspentCreditGrant,
+  includedKindLimits,
+  isUnifiedPlanPrice,
   MICROS_PER_DOLLAR,
   monthlyCreditUsage,
   needsBillingPortal,
@@ -248,10 +247,7 @@ export function createBillingService(deps: {
     if (
       provider.endByokPlans &&
       hasBillingAccess(live.status) &&
-      (live.creditAmountCents ||
-        (BYOK_TIERS.standard.monthlyPriceCents === null &&
-          live.byokPlan &&
-          !live.cancelAtPeriodEnd))
+      (live.creditAmountCents || (byokPlanFree() && live.byokPlan && !live.cancelAtPeriodEnd))
     )
       await provider.endByokPlans(customerId);
   }
@@ -689,28 +685,27 @@ export function createBillingService(deps: {
           );
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
-        const fits = media && mediaWithinAllowance(media);
         if (deps.managedModelsAvailable !== false) {
           await ensureUnifiedPlanAllowance(prisma, organizationId);
         }
-        const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage, amounts] =
+        const [credits, account, computerAllowance, mediaLimits, days, hadTrial, usage, amounts] =
           await Promise.all([
             unexpiredCreditAccount(prisma, organizationId),
             billingAccountForOrganization(prisma, organizationId),
             deps.sandbox
               ? sandboxAllowance({ prisma, sandbox: deps.sandbox }, organizationId)
               : null,
-            media &&
-            ((fits?.images && media.prices.imageMicros > 0) ||
-              (fits?.video && media.prices.videoMicros > 0))
-              ? mediaBalance(prisma, organizationId)
-              : null,
+            media && (media.prices.imageMicros > 0 || media.prices.videoMicros > 0)
+              ? includedKindLimits(prisma, organizationId, ["image", "video"])
+              : [],
             trialDays(organizationId),
             organizationOwnerHadTrial(prisma, organizationId, "byok"),
             monthlyCreditUsage(prisma, organizationId),
             creditAmountsFor(prisma, organizationId),
           ]);
         const now = new Date();
+        const mediaLimit = mediaLimits.reduce((sum, limit) => sum + limit.limitMicros, 0n);
+        const mediaLeft = mediaLimits.reduce((sum, limit) => sum + limit.leftMicros, 0n);
         const subscriptionStatus = account?.status ?? null;
         const canChange = isOwner && !account?.storePurchaseToken;
         const buyableStores =
@@ -723,7 +718,7 @@ export function createBillingService(deps: {
         const freeAccessUntil = byokFreeUntil(credits, now);
         const freeUntil =
           credits.mode === "byok" &&
-          BYOK_TIERS.standard.monthlyPriceCents !== null &&
+          !byokPlanFree() &&
           !hasBillingAccess(subscriptionStatus) &&
           !needsBillingPortal(subscriptionStatus)
             ? freeAccessUntil
@@ -780,11 +775,11 @@ export function createBillingService(deps: {
             provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
           creditAmounts: amounts,
-          byokPriceCents:
-            BYOK_TIERS.standard.monthlyPriceCents &&
-            (free
-              ? byokTierPriceCents(free.tier, "month")
-              : (subscribed?.cents ?? BYOK_TIERS.standard.monthlyPriceCents)),
+          byokPriceCents: free
+            ? byokTierPriceCents(free.tier, "month")
+            : byokPlanFree()
+              ? null
+              : (subscribed?.cents ?? byokTierPriceCents("standard", "month")),
           byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
@@ -797,9 +792,7 @@ export function createBillingService(deps: {
           byokFreeUntil: freeUntil?.toISOString() ?? null,
           canManage: isOwner,
           ...(canChange && provider.endTrial && { canEndTrial: true as const }),
-          trialAvailable:
-            BYOK_TIERS.standard.monthlyPriceCents !== null &&
-            byokTrialAvailable(account, credits, hadTrial),
+          trialAvailable: !byokPlanFree() && byokTrialAvailable(account, credits, hadTrial),
           trialDays: days,
           state: (account?.status ?? "none") as BillingStatus["state"],
           price: account?.creditAmountCents
@@ -823,14 +816,11 @@ export function createBillingService(deps: {
             ),
           ...(sized && { standardComputerHours: true as const }),
           computerHoursResetAt: computerAllowance?.resetsAt?.toISOString() ?? null,
-          ...(mediaLeft?.limitMicros && {
+          ...(mediaLimit > 0n && {
             media: {
               // A cent is 10,000 micros; a part-spent cent shows as spent.
-              leftCents: Math.max(
-                0,
-                Math.floor((mediaLeft.limitMicros - mediaLeft.usedMicros) / 10_000),
-              ),
-              limitCents: mediaLeft.limitMicros / 10_000,
+              leftCents: Number(mediaLeft / 10_000n),
+              limitCents: Number(mediaLimit / 10_000n),
             },
           }),
           referral: await referrals.status(organizationId, isOwner),

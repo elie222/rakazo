@@ -19,7 +19,7 @@ set -euo pipefail
 
 # A release pull request (branch release/vX.Y.Z) runs every suite.
 if [[ "${HEAD_REF:-}" == release/v* ]]; then
-  for area in web e2e www native compose computer_lifecycle all_packages; do echo "$area=true"; done
+  for area in web e2e www native compose computer_lifecycle database_models all_packages; do echo "$area=true"; done
   echo "unit_shards=[1,2,3,4]"
   exit 0
 fi
@@ -34,10 +34,18 @@ www=false
 native=false
 compose=false
 computer_lifecycle=false
+database_models=false
 all_packages=false
 unit_packages=false
 unit_site=false
 while IFS= read -r file; do
+  case "$file" in
+    apps/api/src/account/ai-decisions*.ts | packages/adapters/src/runs/lifecycle/run-lifecycle.ts | \
+      packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts | packages/db/src/threads/events.ts | \
+      packages/core/src/runs/run-state.ts | packages/core/src/node/model.test-support.ts | \
+      scripts/formal-models/ai-consent.* | scripts/formal-models/run-lease.*)
+      database_models=true ;;
+  esac
   # Include the database suite itself before the unit-test shortcut below.
   case "$file" in
     apps/api/src/app.ts | apps/api/src/index.ts | apps/api/src/http/run-drain.postgres.test.ts | apps/worker/src/index.ts | \
@@ -105,6 +113,7 @@ while IFS= read -r file; do
       native=true
       compose=true
       computer_lifecycle=true
+      database_models=true
       www=true
       all_packages=true
       ;;
@@ -180,5 +189,6 @@ echo "www=$www"
 echo "native=$native"
 echo "compose=$compose"
 echo "computer_lifecycle=$computer_lifecycle"
+echo "database_models=$database_models"
 echo "all_packages=$all_packages"
 echo "unit_shards=$unit_shards"

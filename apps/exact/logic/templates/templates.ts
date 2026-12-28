@@ -19,7 +19,31 @@ async function refusedAs<T>(read: Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-export const templateSources: Pick<Sources, "botTemplates" | "createFromTemplate"> = {
+export const templateSources: Pick<
+  Sources,
+  "botTemplates" | "createFromTemplate" | "templateSharing" | "shareTemplate" | "unshareTemplate"
+> = {
+  templateSharing: async ([botId], store) => {
+    const { fingerprint, latest, listed } = await rpc(store, "bots/templateSharing", { botId });
+    return {
+      fingerprint,
+      summary: latest?.template.summary ?? "",
+      status: latest?.status ?? "",
+      reason: latest?.reason ?? "",
+      listed,
+    };
+  },
+
+  shareTemplate: ([botId, fingerprint, summary], store) =>
+    reply(async () => {
+      await rpc(store, "bots/shareTemplate", { botId, fingerprint, summary });
+    }),
+
+  unshareTemplate: ([botId], store) =>
+    reply(async () => {
+      await rpc(store, "bots/unshareTemplate", { botId });
+    }),
+
   botTemplates: async ([signedIn], store) => {
     if (!signedIn) return [];
     const templates = await rpc(store, "bots/templates", undefined);

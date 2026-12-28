@@ -95,6 +95,42 @@ describe("native error collector privacy boundary", () => {
     ).toEqual({ surface: "desktop" });
   });
 
+  it("keeps which desktop update step or page call failed", () => {
+    for (const tags of [
+      { "update.failure": "signature" },
+      { "update.failure": "other" },
+      { "update.failure": "install-on-quit" },
+      { "ipc.channel": "macApps" },
+      { "ipc.channel": "desktop.pageApps.install" },
+      { "ipc.channel": "desktop.setup.stack.start" },
+    ]) {
+      expect(sanitizeNativeEvent({ tags: { ...tags, note: "private" } }, "desktop").tags).toEqual({
+        surface: "desktop",
+        ...tags,
+      });
+      for (const surface of ["mobile", "web"] as const)
+        expect(sanitizeNativeEvent({ tags }, surface).tags).toEqual({ surface });
+    }
+    for (const value of ["/Users/someone/app", "private text", "desktop.bot.a1b2c3", 7])
+      expect(
+        sanitizeNativeEvent({ tags: { "update.failure": value, "ipc.channel": value } }, "desktop")
+          .tags,
+      ).toEqual({ surface: "desktop" });
+  });
+
+  it("keeps which mobile microphone path failed", () => {
+    for (const source of ["call-audio", "live-capture", "dictation"]) {
+      const tags = { source };
+      expect(sanitizeNativeEvent({ tags }, "mobile").tags).toEqual({ surface: "mobile", source });
+      for (const surface of ["desktop", "web"] as const)
+        expect(sanitizeNativeEvent({ tags }, surface).tags).toEqual({ surface });
+    }
+    for (const source of ["private text", "https://private.example.com", 7])
+      expect(sanitizeNativeEvent({ tags: { source } }, "mobile").tags).toEqual({
+        surface: "mobile",
+      });
+  });
+
   it("keeps a sanitized mobile breadcrumb trail, including native ones", () => {
     const breadcrumbs = [
       { category: "app.lifecycle", type: "navigation", data: { state: "background" } },

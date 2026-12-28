@@ -6,6 +6,31 @@ TypeScript.
 One source builds a native iOS app, a native macOS app and a web app. It talks to the same API as
 the other clients.
 
+On macOS, **Settings → Computers** lists paired phones and lets you disconnect them.
+If the server allows pairing and has an HTTPS address your phone can reach, choose
+**Copy pairing link**. Only paste the link on your own phone. It signs you in once and expires
+in five minutes. **Disconnect all and cancel links** also invalidates unused links.
+
+<img src="../../docs/screenshots/native/exact-phones.png" alt="Managing paired phones in Exact for Mac" width="360">
+
+On iOS, choose **Pair with computer** on the sign-in screen, paste the pairing link from
+the desktop app and check the server before signing in. Use an HTTPS server address.
+Exact's network permissions block plain HTTP connections to another device.
+
+<img src="../../docs/screenshots/native/exact-pairing.png" alt="Confirming a pairing server on iPhone" width="240">
+
+In a bot chat, choose **Start side chat** next to the composer or from a message menu.
+You can also send `/btw` followed by your question. Use the back arrow to return to the main
+chat. A link under the original message reopens the conversation, including an unsent draft.
+
+<img src="../../docs/screenshots/native/exact-side-chat.png" alt="A side conversation in Exact for Mac" width="640">
+
+In **Lists**, choose **New list** to start with a title and notes or include a status field.
+Use **Fields** to add a field, rename a choice or require a value. Existing field types stay fixed
+so saved records keep their values.
+
+<img src="../../docs/screenshots/native/exact-fields.png" alt="Editing a choice field in Exact for Mac" width="360">
+
 This is a first version. It covers the core: sign in to a server (with email and a password or an emailed code, or a
 sign-in provider the server lists, or create an account there, or ask for a password reset email),
 a new account's welcome (the signup survey, a first model, then its first bot), opening invite,
@@ -51,21 +76,26 @@ turned into a revision the bot drafts, previewed and published. Account settings
 shared with you. Artifacts, from Account settings or a bot's settings, lists the Space's files,
 searched and filtered by bot, by who made them and by date; a file shows as a picture, a video, a
 PDF, Markdown, text or HTML in a sandboxed frame, switches between its versions, and is copied,
-saved (shared on a phone) or deleted. With the board on in Labs, Account settings open the Board:
-kanban columns side by side on a window and sections on a phone, or a table. A ticket's menu moves it
-to another column; a ticket opens with its title, description, owner, status, priority and comments,
-and a new one is created from the board. A run's alert shows as the system's notification unless its
+saved (shared on a phone) or deleted. Activity also opens Lists to create lists, configure fields and manage records. With the corresponding
+Labs enabled, its picker opens Dashboard to review pending and resolved requests in their chats,
+Mail to search, archive, compose and reply, and Calendar to browse 30-day windows, create or edit events,
+change status and confirm deletion. Use the browser for the month grid, source links,
+relations, record history, mail labels and opening attachments. Mail drafts last for the current signed-in
+window session. Review the sender, recipients and message before sending. A bot’s settings can submit a template for admin review or
+stop sharing it. A run's alert shows as the system's notification unless its
 chat is open in front, and opens that chat when tapped. The app's icon counts the unread chats of
 every Space that are not snoozed. A `rakazo-exact://` link in the web's shape (`/app/<bot>`,
 `/app/g/<group>`, `/app?settings=<section>`, each with an optional `space`) opens that chat or
 settings pane.
+
+![Exact showing the product availability trigger in a routine](../../docs/screenshots/native/exact-routine.png)
 
 ## Layout
 
 | Path               | What lives there                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app.contract`     | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                                                    |
-| `src/<feature>/`   | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `commands`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `files` (artifacts), `board` (tickets), `templates`, `models`, `settings`.                                                              |
+| `src/<feature>/`   | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `commands`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `files` (artifacts), `templates`, `models`, `settings`.                                                                                 |
 | `src/ui/`          | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size), `table` (a Markdown table) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
 | `app.ts`           | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                                                       |
 | `logic/<feature>/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                                                     |
@@ -147,16 +177,16 @@ notarization credentials. The iOS and web alpha still use their own build and di
 ## Run the macOS alpha
 
 Use an Apple silicon Mac with Xcode, Rust and Bun 1.4.2. See the
-[Exact prerequisites](https://github.com/expo/exact/blob/dd58f7527a7c7357dba3a450870738cd4c41bb30/README.md#quick-start)
+[Exact prerequisites](https://github.com/expo/exact/blob/544f6e7719f2f892fa7c906f96f77b5b19501863/README.md#quick-start)
 for the SDKs and toolchain. The local demo API also needs Docker and Rakazo's Node and pnpm
 toolchain.
 
 Set up Exact once. Use the tested revision below, since Exact is still changing quickly.
 
 ```sh
-git clone https://github.com/expo/exact.git
+git clone --branch exact2-release https://github.com/expo/exact.git
 cd exact
-git checkout dd58f7527a7c7357dba3a450870738cd4c41bb30
+git checkout 544f6e7719f2f892fa7c906f96f77b5b19501863
 bun scripts/exact.mjs setup
 ```
 

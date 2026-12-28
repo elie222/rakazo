@@ -1,0 +1,229 @@
+namespace bloodbot
+
+priv struct LiveCall {
+    turn:CallTurn=CallTurn {}
+    session:u64=0, generation:u64=0, account:u64=0, bot:str="", space:str=""
+    stage:str="", deadline:u64=0, request:str="", recipient:std.json.Value=.Null, grant:str=""
+    muted:bool=false, away:bool=false, playing:bool=false, phase:str="", text:str="", caption:str="", speaker:str=""
+    device:Vec<str>=[], bridge:Vec<str>=[]
+}
+
+priv fn call_target(s:State)->bool {
+    s.signed && !s.space.is_empty() && !s.bot.is_empty() && s.members.len()==0 && s.side.id.is_empty()
+        && s.menu.is_empty() && s.settings.section.is_empty() && s.work.panel.is_empty() && !s.creating
+        && s.organize.mode.is_empty() && s.browser.app.is_null()
+}
+
+priv fn call_current(s:State)->bool {
+    s.call.session!=0 && s.call.generation==s.generation && s.call.account==s.account
+        && s.call.bot==s.bot && s.call.space==s.space && call_target(s)
+}
+
+priv fn call_finish(mut s:State,reason:str)->bool {
+    if s.call.stage=="turn" {turn_close(mut s)}
+    s.call=LiveCall {}
+    s.error=reason.clone()
+    true
+}
+
+priv fn call_error(mut s:State)->bool {
+    if s.call.stage=="connecting" && s.call.turn.available {return turn_offer(mut s)}
+    call_finish(mut s,"Call interrupted. Try again.")
+}
+
+priv fn call_request(mut s:State,stage:str,path:str,args:str) {
+    s.serial+=1
+    s.call.stage=stage.clone()
+    s.call.request="call:$stage:${s.serial}"
+    s.call.deadline=s.now+30000000000
+    driver_call_rpc(mut s,path,args)
+}
+
+priv fn call_response(mut s:State,key:str,data:std.json.Value,status:u64)->bool {
+    if !call_current(s) || key!=s.call.request {return false}
+    s.call.request=""
+    if s.call.turn.writing {
+        s.call.turn.writing=false
+        if s.call.turn.hanging {return call_finish(mut s,"")}
+        if status!=200 {return call_finish(mut s,"Couldn’t send that. Check the chat before trying again.")}
+        if !field(data,"runId").is_empty() {s.call.turn.run=field(data,"runId")}
+        s.call.deadline=s.now+180000000000
+        refresh(mut s)
+        return true
+    }
+    if status!=200 {return call_error(mut s)}
+    if s.call.stage=="status" || s.call.stage=="grant" {
+        if s.call.stage=="status" {
+            let ready=get(data,"ready").as_bool() ?? false
+            s.call.turn.available=ready && (get(data,"synthesize").as_bool() ?? true) && !(get(data,"realtimeOnly").as_bool() ?? false)
+            if s.call.turn.available && !(get(data,"realtime").as_bool() ?? false) {return turn_offer(mut s)}
+        }
+        if s.call.stage=="status" && (!(get(data,"ready").as_bool() ?? false) || !(get(data,"realtime").as_bool() ?? false)) {
+            s.call.stage="setup"
+            s.call.deadline=0
+            return true
+        }
+        // Grant responses can reflect the default speech service, not live fallbacks.
+        call_consent(mut s)
+        return true
+    }
+    let recipients=get(data,"recipients")
+    if !recipients.is_array() || field(data,"version").is_empty() || field(data,"scope").is_empty() {return call_error(mut s)}
+    for i in 0..recipients.len() {
+        let r=recipients.at(i) ?? {return call_error(mut s)}
+        let allowed=get(r,"allowed").as_bool() ?? {return call_error(mut s)}
+        let use=field(r,"use")
+        if use!="voice" && (!s.call.turn.selected || (use!="memory" && use!="model")) {return call_error(mut s)}
+        if allowed || ((get(r,"optional").as_bool() ?? false) && (get(r,"declined").as_bool() ?? false)) {continue}
+        if field(r,"name").is_empty() || field(r,"key").is_empty() || field(r,"detail").is_empty() {return call_error(mut s)}
+        s.call.recipient=r.clone()
+        s.call.grant="\"scope\":${get(data,"scope").encode()},\"version\":${get(data,"version").encode()},\"keys\":[${get(r,"key").encode()}]"
+        s.call.stage="prompt"
+        s.call.deadline=0
+        return true
+    }
+    if s.call.turn.selected {
+        if !s.connected || s.chat_id.is_empty() || s.chat_id!=s.call.turn.thread {return call_error(mut s)}
+        s.call.stage="turn"
+        s.call.phase="opening"
+        s.call.deadline=s.now+30000000000
+        s.call.turn.id="blood-${s.now}-${s.call.session}"
+        s.call.turn.started=s.now
+        refresh(mut s)
+        return true
+    }
+    s.call.stage="device"
+    s.call.deadline=s.now+90000000000
+    true
+}
+
+priv fn call_consent(mut s:State) {
+    let args=if s.call.turn.selected {"\"botId\":${quote(s.bot)},\"uses\":[\"voice\",\"model\",\"memory\"],\"voiceOperation\":\"synthesize\""} else {r#""uses":["voice"],"liveVoice":true"#}
+    call_request(mut s,"consent","aiConsent/status",args)
+}
+
+priv fn call_action(mut s:State,key:str)->bool {
+    if key=="call-start" && s.call.session==0 && call_target(s) {
+        s.serial+=1
+        s.dictation=Dictation {}
+        s.reading=Reading {}
+        s.error=""
+        s.call=LiveCall {session:s.serial,generation:s.generation,account:s.account,space:s.space.clone(),bot:s.bot.clone()}
+        call_request(mut s,"status","voice/status","")
+        return true
+    }
+    if !call_current(s) {return false}
+    if key=="call-end" || key=="dismiss" {
+        if s.call.turn.writing {s.call.turn.hanging=true;return true}
+        return call_finish(mut s,"")
+    }
+    if key=="call-turn" && s.call.stage=="offer" {
+        s.call.turn.selected=true
+        s.call.turn.thread=s.chat_id.clone()
+        call_consent(mut s)
+        return true
+    }
+    if s.call.stage=="turn" {return turn_action(mut s,key)}
+    if key=="call-setup" && s.call.stage=="setup" {
+        let _=call_finish(mut s,"")
+        let _=settings_action(mut s,"settings",.Null)
+        return settings_action(mut s,"tab:Voice",.Null)
+    }
+    if s.call.stage=="prompt" && (key=="call-allow" || key=="call-skip") {
+        if key=="call-skip" && !(get(s.call.recipient,"optional").as_bool() ?? false) {return false}
+        let args=std.mem.take(mut s.call.grant)
+        s.call.recipient=.Null
+        call_request(mut s,"grant",if key=="call-allow" {"aiConsent/allow"} else {"aiConsent/decline"},args)
+        return true
+    }
+    if s.call.stage!="live" {return false}
+    if key=="call-mute" {
+        s.call.muted=!s.call.muted
+        s.call.device.push(if s.call.muted {"mute"} else {"unmute"})
+        return true
+    }
+    if key=="call-send" && !s.call.away && !s.call.text.trim().is_empty() && s.call.text.len()<=4000 {
+        s.call.bridge.push("{\"type\":\"text\",\"text\":${quote(s.call.text.trim())}}")
+        s.call.text=""
+        return true
+    }
+    false
+}
+
+priv fn call_pcm(payload:str,max:u64)->bool {
+    if payload.is_empty() || payload.len()>16000 {return false}
+    let bytes=std.enc.base64_decode_vec(std.bytes.of_str(payload).view_of(),.Standard) ?? {return false}
+    !bytes.is_empty() && bytes.len()<=max && bytes.len()%2==0 && std.enc.base64_str(bytes,.Standard)==payload
+}
+
+priv fn call_device(mut s:State,line:str)->bool {
+    if line=="error not-allowed" {return call_finish(mut s,"Allow microphone access in System Settings to make calls.")}
+    if line=="ready" && s.call.stage=="device" {
+        s.call.stage="connecting"
+        s.call.deadline=s.now+30000000000
+        return true
+    }
+    if line=="started" {return false}
+    if line=="drained" {
+        s.call.playing=false
+        if s.call.stage=="ending" {return call_finish(mut s,"")}
+        return false
+    }
+    if line.starts_with("audio ") {
+        let payload=line[6..line.len()]
+        if s.call.stage!="live" || s.call.muted || s.call.away {return false}
+        if !call_pcm(payload,1920) {return call_error(mut s)}
+        s.call.bridge.push("{\"type\":\"audio\",\"payload\":${quote(payload)}}")
+        return false
+    }
+    call_finish(mut s,"Check your microphone and speakers and try again.")
+}
+
+priv fn call_event(mut s:State,line:str)->bool {
+    let data=std.json.Value.parse(line) ?? {return call_error(mut s)}
+    let kind=field(data,"type")
+    if kind=="ready" && s.call.stage=="connecting" && !(get(data,"screen").as_bool() ?? false) {
+        s.call.stage="live"
+        s.call.deadline=0
+        s.call.phase="listening"
+        s.call.bridge.push(r#"{"type":"playback_ready"}"#)
+        return true
+    }
+    if kind=="closed" {
+        if !field(data,"error").is_empty() {return call_error(mut s)}
+        if !s.call.playing {return call_finish(mut s,"")}
+        s.call.stage="ending"
+        s.call.device.push("mute")
+        s.call.deadline=s.now+12000000000
+        return true
+    }
+    if s.call.stage!="live" {return call_error(mut s)}
+    if kind=="audio" {
+        let payload=field(data,"payload")
+        let pause=get(data,"pauseMs").as_u64() ?? 0
+        if !call_pcm(payload,12000) || pause>1000 {return call_error(mut s)}
+        s.call.device.push("play $payload $pause")
+        s.call.playing=true
+        return false
+    }
+    if kind=="speech_started" {
+        s.call.device.clear()
+        s.call.device.push("flush")
+        s.call.device.push(if s.call.muted {"mute"} else {"unmute"})
+        s.call.playing=false
+        s.call.phase="listening"
+        s.call.caption=""
+        return true
+    }
+    if kind=="away" || kind=="back" {
+        s.call.away=kind=="away"
+        return true
+    }
+    if kind=="caption" || kind=="transcript" || kind=="text_accepted" {
+        s.call.caption=field(data,"text")
+        s.call.speaker=if kind=="text_accepted" {"user"} else {field(data,"speaker")}
+        return true
+    }
+    if kind=="phase" {s.call.phase=field(data,"phase");return true}
+    call_error(mut s)
+}

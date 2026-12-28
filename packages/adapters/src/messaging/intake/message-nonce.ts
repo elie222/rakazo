@@ -12,7 +12,10 @@ export function messagingMessageClientNonce(
   return `${senderUnverified ? UNVERIFIED_SENDER_NONCE_PREFIX : "messaging-verified:"}${provider}:${handle}`;
 }
 
-/** Older releases used the same key for verified chat and unverified SMS/RCS. */
+/**
+ * compat-shim(after v0.46.0): verified chat and unverified SMS/RCS shared the old key,
+ * so retries for either transport must still find it across a deploy.
+ */
 export function messagingMessageReplayNonces(provider: string, handle: string): string[] {
   return [`${LEGACY_SENDER_NONCE_PREFIX}${provider}:${handle}`];
 }

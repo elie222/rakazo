@@ -1,0 +1,89 @@
+namespace bloodbot
+
+priv const CLOUD_ORIGIN:str="https://app.rakazo.com"
+
+// Both curl and the browser must interpret the user's choice as the same origin.
+// Accept ordinary DNS labels, canonical IPv4 and the IPv6 loopback literal.
+priv fn server_origin(input:str)->str {
+    let raw=input.trim().lower()
+    let secure=raw.starts_with("https://")
+    let scheme=if secure {"https://"} else {"http://"}
+    let address=std.text.strip_prefix(raw,scheme) ?? {return ""}
+    address=std.text.strip_suffix(address,"/") ?? address.clone()
+    if address.is_empty() || address.len()>259 {return ""}
+    let v6=address=="[::1]" || address.starts_with("[::1]:")
+    let parts=if v6 {address.replace("[::1]","localhost").split(":")} else {address.split(":")}
+    if parts.len()>2 {return ""}
+    let host=parts[0]
+    if host.is_empty() || host.len()>253 {return ""}
+    if !secure && host!="127.0.0.1" && host!="localhost" {return ""}
+    let labels=host.split(".")
+    let numeric=false
+    for label in labels {
+        if label.is_empty() || label.len()>63 || label.starts_with("-") || label.ends_with("-") {return ""}
+        numeric=true
+        let bytes:[u8]=label
+        for i in 0..label.len() {
+            let b=bytes[i]
+            if b>=48 && b<=57 {continue}
+            if (b<97 || b>122) && b!=45 {return ""}
+            numeric=false
+        }
+        if label.starts_with("0x") {return ""}
+    }
+    if numeric {
+        if labels.len()!=4 {return ""}
+        for part in labels {
+            let value=std.num.parse_u64(part) ?? {return ""}
+            if value>255 || "$value"!=part {return ""}
+        }
+    }
+    if parts.len()==2 {
+        let port=std.num.parse_u64(parts[1]) ?? {return ""}
+        if port==0 || port>65535 || "$port"!=parts[1] {return ""}
+    }
+    "$scheme$address"
+}
+
+priv fn server_action(mut s:State,key:str)->bool {
+    if !s.cloud || s.signed || s.signing {return false}
+    if !s.host.phase.is_empty() {return false}
+    if key=="change-server" {
+        s.generation+=1
+        s.access=Access {}
+        s.checking=false
+        s.code=false
+        s.email=""
+        s.password=""
+        s.error=""
+        s.server_input=if s.origin==CLOUD_ORIGIN {""} else {s.origin.clone()}
+        s.origin=""
+        s.out.clear()
+        return true
+    }
+    if !s.origin.is_empty() || (key!="use-cloud" && key!="use-server") {return false}
+    let origin=if key=="use-cloud" {CLOUD_ORIGIN} else {server_origin(s.server_input)}
+    if origin.is_empty() {s.error="Use an HTTPS address or HTTP on this Mac.";return true}
+    s.origin=move origin
+    s.server_input=""
+    read_access(mut s)
+    true
+}
+
+priv fn server_picker(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let root=v.open_col("servers",ui.Box {h:.Fill,align:.Center,justify:.Center,gap:16.0})
+    avatar(mut v,s,1,66.0)
+    if !s.host.phase.is_empty() {hosting_view(mut v,s,t);v.end(move root);return}
+    text(mut v,"title","Choose a server",26.0,2,t.ink)
+    let box=v.open_col("form",ui.Box {w:.Fixed(340.0),gap:12.0})
+    button(mut v,t,"use-cloud","Rakazo Cloud",true)
+    if !s.host.bundle.is_empty() {button(mut v,t,"host-confirm","Host on this Mac",false)}
+    text(mut v,"label","Your server address",14.0,1,t.ink)
+    v.field("origin","https://server.example",s.server_input,spec(mut v,t),|move x:str| {Msg {key:"server-input",label:move x}})
+    v.on_key(.Enter,ui.Mods {},click("use-server","Connect"))
+    button(mut v,t,"use-server","Connect",false)
+    if !s.error.is_empty() {detail_text(mut v,t,"error",s.error)}
+    v.end(move box)
+    if !s.host.bundle.is_empty() {icon(mut v,t,"theme","Switch appearance",if s.dark {"sun.max"} else {"moon"},false)}
+    v.end(move root)
+}

@@ -1,0 +1,268 @@
+use WorkspaceApp from "./workspace.contract"
+use MailDraft from "./mail-drafts.contract"
+use Reply from "../shapes.contract"
+use SettingsPage, SettingsSection, SettingsButton, SettingsError, SettingsRow, NavRow from "../ui/settings.contract"
+
+shape MailAccount
+  id: string
+  address: string
+
+shape MailRow
+  id: string
+  title: string
+  sender: string
+  last: string
+  unread: bool
+
+shape MailMessage
+  id: string
+  from: string
+  to: string
+  body: string
+  files: string
+
+shape MailDetail
+  title: string
+  last: string
+  target: string
+  replyId: string
+  unread: bool
+  archived: bool
+  messages: MailMessage[]
+
+shape MailRecipients
+  to: string
+  cc: string
+  error: string
+
+component MailView
+  inject
+    accountSpaceScope: string
+    dialogScope: string
+    mailDrafts: MailDraft[]
+    keepMail: action
+    discardMail: action
+    deliverMail: action
+    mailPending: bool
+    mailError: string
+    mailDelivery: string
+    mailRevisionSent: number
+  props
+    spaceId: string
+    apps: WorkspaceApp[]
+    revision: number
+  state selected = ""
+  state folder = "inbox"
+  state query = ""
+  state searchTerm = ""
+  state selectedThread = ""
+  state threadOwner = ""
+  state writing = ""
+  state reviewing = false
+  state changedKey = ""
+  derive version = revision + mailRevisionSent
+  resource accounts = mailAccounts(spaceId) with version as shape MailAccount[] else empty()
+  derive account = match first(accounts.filter(a => a.id == selected).concat(accounts)) { case some(a) => a, case none => MailAccount(id="", address="") }
+  derive mailbox = current(accounts) ? account.id : ""
+  derive scope = [accountSpaceScope, mailbox].join("\n")
+  derive threadId = threadOwner == scope ? selectedThread : ""
+  derive key = [scope, threadId].join("\n")
+  resource rows = mailRows(spaceId, mailbox, folder, searchTerm) with version as shape MailRow[] else empty()
+  resource detail = mailDetail(spaceId, mailbox, threadId) with version as shape MailDetail else empty()
+  mutation changed as shape Reply queue refreshes rows, detail
+  derive failure = changedKey == key and not pending(changed) ? match changed { case some(r) => r.error, case none => "" } : ""
+  derive kept = mailDrafts.filter(d => d.key == key)
+  derive draft = match first(kept) { case some(d) => d, case none => MailDraft(key=key, mailbox=mailbox, sender=account.address, replyId=(threadId == "" ? "" : detail.replyId), to=(threadId == "" ? "" : detail.target), cc="", subject=(threadId == "" ? "" : detail.title), body="") }
+  derive composing = writing == key and kept.length > 0
+  derive reply = draft.replyId != ""
+  derive editable = composing and not mailPending and draft.sender == account.address and mailbox != "" and draft.mailbox == mailbox
+  derive complete = editable and draft.to.trim() != "" and draft.body.trim() != "" and (reply or draft.subject.trim() != "")
+  resource checked = reviewMail(composing and reviewing, draft.to, draft.cc) as shape MailRecipients else empty()
+  derive sendable = complete and reviewing and current(checked) and checked.error == "" and checked.to != ""
+  action pickMailbox(value: string)
+    selected = value
+    resetList()
+  action pickFolder(value: string)
+    folder = value
+    resetList()
+  action resetList
+    query = ""
+    searchTerm = ""
+    back()
+  action editSearch(value: string)
+    query = value
+    if value == ""
+      searchTerm = ""
+  action search
+    searchTerm = query.trim()
+  action back
+    selectedThread = ""
+    changedKey = ""
+    writing = ""
+    reviewing = false
+  action open(row: MailRow)
+    threadOwner = scope
+    selectedThread = row.id
+    changedKey = ""
+    writing = ""
+    reviewing = false
+    if row.unread and row.last != ""
+      send changed = changeMailState(spaceId, mailbox, row.id, row.last, "read", true)
+  action update(field: string, enabled: bool)
+    if current(detail) and detail.last != "" and not pending(changed)
+      changedKey = key
+      send changed = changeMailState(spaceId, mailbox, threadId, detail.last, field, enabled)
+  action compose
+    if not mailPending and mailbox != "" and (threadId == "" or current(detail))
+      keepMail(draft)
+      writing = key
+      reviewing = false
+  action editTo(value: string)
+    keepMail(MailDraft(draft, to=value))
+  action editCc(value: string)
+    keepMail(MailDraft(draft, cc=value))
+  action editSubject(value: string)
+    keepMail(MailDraft(draft, subject=value))
+  action editBody(value: string)
+    keepMail(MailDraft(draft, body=value))
+  action later
+    writing = ""
+    reviewing = false
+  action review
+    if complete
+      reviewing = true
+  action revise
+    reviewing = false
+  action confirmSend
+    if sendable
+      deliverMail(draft, accountSpaceScope)
+      reviewing = false
+  action askDiscard
+    showModal(`discard-mail-${dialogScope}`)
+  action cancelDiscard
+    close(`discard-mail-${dialogScope}`)
+  action discard
+    if composing and not mailPending
+      discardMail(key)
+      later()
+    cancelDiscard()
+  action retry
+    refresh accounts
+    refresh rows
+    refresh detail
+  action openWeb(url: string)
+    openURL(url)
+  view
+    SettingsPage(inset=16, testId="workspace-view")
+      if failed(accounts)
+        SettingsError(message="Could not load mailboxes.", testId="mail-account-error")
+        SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="mail-retry")
+      else if not current(accounts)
+        progress aria-label="Loading mailboxes"
+      else if accounts.length == 0
+        text "No mailboxes yet." role="status" color="muted-foreground"
+      else if composing
+        row gap=8 align-items="center"
+          text (reviewing ? "Review email" : reply ? "Reply" : "New email") flex=1 font="-exact-headline"
+          if reviewing
+            SettingsButton(label="Edit", kind="secondary", enabled=(not mailPending), press=revise, testId="mail-revise")
+            SettingsButton(label="Send", kind="primary", enabled=sendable, press=confirmSend, testId="mail-send")
+          else
+            SettingsButton(label="Keep draft", kind="secondary", enabled=(not mailPending), press=later, testId="mail-later")
+            SettingsButton(label="Review", kind="primary", enabled=complete, press=review, testId="mail-review")
+        SettingsSection(title="")
+          SettingsRow(label="From", first=true)
+            text draft.sender overflow-wrap="anywhere"
+          SettingsRow(label="To", first=false)
+            if reviewing or reply
+              text (reviewing ? checked.to : draft.to) overflow-wrap="anywhere" testId="mail-target"
+            else
+              input value=draft.to input=editTo disabled=(not editable) aria-label="To" autocapitalize="none" autocorrect="off" testId="mail-to" flex=1 min-width=0
+          if not reply and (not reviewing or draft.cc.trim() != "")
+            SettingsRow(label="Cc", first=false)
+              if reviewing
+                text checked.cc overflow-wrap="anywhere" testId="mail-copy"
+              else
+                input value=draft.cc input=editCc disabled=(not editable) aria-label="Cc" autocapitalize="none" autocorrect="off" testId="mail-cc" flex=1 min-width=0
+          SettingsRow(label="Subject", first=false)
+            if reviewing or reply
+              text draft.subject.trim() overflow-wrap="anywhere"
+            else
+              input value=draft.subject input=editSubject disabled=(not editable) aria-label="Subject" maxlength=500 testId="mail-subject" flex=1 min-width=0
+        SettingsSection(title="Message")
+          if reviewing
+            text draft.body.trim() white-space="pre-wrap" overflow-wrap="anywhere" padding="12px 16px" testId="mail-preview"
+          else
+            textarea value=draft.body input=editBody disabled=(not editable) maxlength=20000 rows=7 aria-label="Message" testId="mail-body"
+              padding="12px 16px" border="none" background-color="transparent" color="foreground"
+        if draft.sender != account.address
+          SettingsError(message="This mailbox address changed. Start a new draft.", testId="mail-from-error")
+        else if reviewing and current(checked) and checked.error != ""
+          SettingsError(message=checked.error, testId="mail-address-error")
+        else if not reviewing and not mailPending and mailDelivery == key and mailError != ""
+          SettingsError(message=mailError, testId="mail-send-error")
+        if not reviewing
+          SettingsButton(label="Discard draft", kind="destructive", enabled=(not mailPending), press=askDiscard, testId="mail-discard")
+      else if threadId != ""
+        row align-items="center" gap=8
+          SettingsButton(label="Back", kind="secondary", enabled=true, press=back, testId="workspace-close")
+          box flex=1
+          if current(detail) and detail.last != ""
+            SettingsButton(label=(detail.unread ? "Mark read" : "Mark unread"), kind="secondary", enabled=(not pending(changed)), press=update("read", detail.unread), testId="mail-read")
+            SettingsButton(label=(detail.archived ? "Unarchive" : "Archive"), kind="secondary", enabled=(not pending(changed)), press=update("archived", not detail.archived), testId="mail-archive")
+        if failure != ""
+          SettingsError(message=failure, testId="mail-state-error")
+        if failed(detail)
+          SettingsError(message="Could not load email.", testId="details-error")
+          SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="details-retry")
+        else if not current(detail)
+          progress aria-label="Loading email"
+        else
+          text detail.title font="-exact-headline" overflow-wrap="anywhere"
+          for message in detail.messages key=message.id
+            SettingsSection(title=message.from)
+              column gap=8 padding="12px 16px"
+                text `To: ${message.to}` font="-exact-footnote" color="muted-foreground" overflow-wrap="anywhere"
+                text message.body white-space="pre-wrap" overflow-wrap="anywhere" testId=`workspace-detail-${message.id}`
+                if message.files != ""
+                  text `Attachments: ${message.files}` color="muted-foreground" overflow-wrap="anywhere"
+          if detail.target != "" or kept.length > 0
+            SettingsButton(label=(kept.length > 0 ? "Resume reply" : "Reply"), kind="primary", enabled=(not mailPending), press=compose, testId="mail-reply")
+      else
+        SettingsSection(title="")
+          SettingsRow(label="Mailbox", first=true)
+            select value=mailbox change=pickMailbox aria-label="Mailbox" min-width=0 testId="mail-account"
+              for box in accounts key=box.id
+                option box.address value=box.id
+          SettingsRow(label="Folder", first=false)
+            select value=folder change=pickFolder aria-label="Folder" testId="mail-folder"
+              option "Inbox" value="inbox"
+              option "Unread" value="unread"
+              option "Sent" value="sent"
+              option "Archived" value="archived"
+        row align-items="center" gap=8
+          input type="search" value=query input=editSearch submit=search maxlength=200 aria-label="Search mail" placeholder="Search mail" testId="mail-search" flex=1 min-width=0
+          if query.trim() != searchTerm
+            SettingsButton(label="Search", kind="secondary", enabled=true, press=search, testId="mail-find")
+          SettingsButton(label=(kept.length > 0 ? "Resume draft" : "Compose"), kind="primary", enabled=(not mailPending), press=compose, testId="mail-compose")
+        if failed(rows)
+          SettingsError(message="Could not load email.", testId="workspace-error")
+          SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="workspace-retry")
+        else if not current(rows)
+          progress aria-label="Loading email"
+        else if rows.length == 0
+          text "No conversations." role="status" color="muted-foreground"
+        else
+          SettingsSection(title="")
+            for item, i in rows key=item.id
+              NavRow(title=(item.unread ? `● ${item.title}` : item.title), detail=item.sender, first=(i == 0), press=open(item), testId=`workspace-row-${item.id}`)
+      if not composing and threadId == ""
+        for app in apps key=app.id
+          SettingsButton(label="Open in browser", kind="secondary", enabled=true, press=openWeb(app.url), testId="workspace-browser")
+    dialog id=`discard-mail-${dialogScope}` aria-label="Discard draft" padding=0 border="1px solid border"
+      border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)"
+      column gap=16 padding=16
+        text "Discard this draft?" role="heading" font-weight=600
+        row gap=8 justify-content="end"
+          SettingsButton(label="Cancel", kind="secondary", enabled=true, press=cancelDiscard, testId="mail-discard-cancel")
+          SettingsButton(label="Discard", kind="destructive", enabled=(not mailPending), press=discard, testId="mail-discard-confirm")
