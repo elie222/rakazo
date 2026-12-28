@@ -2,7 +2,7 @@ namespace bloodbot
 
 @derive(std.Json)
 priv struct Event { action: str, value: str, status: u64 }
-priv struct Request { key: str, path: str, body: str, space: str }
+priv struct Request { key: str, path: str, body: str, space: str, point:str="" }
 priv struct Timer { key: str, at: u64 }
 priv struct Draft {
     text: str = "", nonce: str = "", request: str = ""
@@ -14,12 +14,15 @@ priv struct State {
     host:Hosting=Hosting {}
     mail_drafts:Map<str,MailDraft>=Map.new()
     reading:Reading=Reading {}, last_spoken:str="", focused:bool=false
+    quick:MenuChat=MenuChat {}
+    calls:Calls=Calls {}
     call:LiveCall=LiveCall {}, chat_id:str=""
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
     approval_modes:std.json.Value = .Null
     meeting_labels:std.json.Value=.Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
+    recovery:Recovery=Recovery {}
     access:Access=Access {}, origin:str="", server_input:str=""
     cloud:bool=false, code:bool=false, signing:bool=false, checking:bool=false
     rail_offset:f32=0.0, rail_max:f32=0.0, rail_until:u64=0, rail_from:f32=0.0, rail_delta:f32=0.0
@@ -42,6 +45,7 @@ priv struct State {
     avatars: Vec<ui.ImageId> = []
     out: Vec<Request> = [], timers: Vec<Timer> = [], now: u64 = 0
     email: str = "", password: str = "", name: str = "", draft: str = "", query: str = ""
+    point:Region=Region {}
     picking: bool = false, saving: std.json.Value = .Null, sidebar: bool = true
     search: bool = false, selected: str = "", copy: str = "", reply: str = "", quote_text: str = "", serial: u64 = 0
     picks: Map<str, bool> = Map.new()
@@ -73,6 +77,10 @@ priv struct Msg { key: str, label: str = "", delta:f32=0.0 }
 
 priv fn click(key: str, label: str) -> Msg { Msg { key: key.clone(), label: label.clone() } }
 priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if ringing(s) is .Some(_) && m.key!="quit" {
+        if m.key.starts_with("incoming-") {s.pending.push(Event {action:m.key.clone(),value:"",status:0})}
+        return move c
+    }
     if s.call.session!=0 && m.key!="quit" {
         if m.key=="call-text" {s.call.text=m.label.clone()}
         else if m.key.starts_with("call-") || m.key=="dismiss" {s.pending.push(Event {action:m.key.clone(),value:"",status:0})}
@@ -124,6 +132,12 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         "server-input" => s.server_input=m.label.clone()
         "signup-name" => s.access.name=m.label.clone()
         "email" => s.email = m.label.clone()
+        "email-link" => {
+            if !s.signing && (s.recovery.step=="verify" || s.recovery.step=="reset") {
+                s.recovery.link=if m.label.len()>12288 {""} else {edit_password(s.recovery.link,m.label)}
+            }
+        }
+        "confirm" => {if !s.signing && s.recovery.step=="password" {s.recovery.confirm=edit_password(s.recovery.confirm,m.label)}}
         "password" => s.password = edit_password(s.password, m.label)
         "name" => s.name = m.label.clone()
         "query" => s.query = m.label.clone()
@@ -172,7 +186,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     defer sh.close()
     let _ = sh.set_min_size(760.0, 540.0)
     let cfg = http.ClientReactorConfig.default().with_allow_http(!cloud).with_allow_private_ips(!cloud)
-    let s = State {cloud}
+    let s = State {cloud,origin:if cloud {""} else {base.clone()}}
     if cloud {s.host.bundle=host_bundle(bundle)}
     if !cloud {read_access(mut s)}
     let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? "$bundle/Contents/Resources"
@@ -216,8 +230,12 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     }
     let core = http.ClientReactorCore.open(cfg) ?? { return 4 }
     let hosts=Vec.new_linear<std.sys.IoChild>()
+    let windows=Vec.new_linear<PageWindow>()
     let speakers=Vec.new_linear<Speaker>()
+    let pickers=Vec.new_linear<RegionPicker>()
+    let region_texture=ui.ImageId.none()
     let times=Vec.new_linear<TimeJob>()
+    let menus=Vec.new_linear<CallPipe>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
     let web=Vec.new_linear<CloudCall>()
@@ -237,7 +255,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if !sh.poll_inputs_with(wait, mut into, mut w, mut s, ui.OutlineText {}, draw, on) { break }
         s.now = std.sys.Clock.now()
         let focus = sh.panel_has_key_focus()
-        if focus && !s.focused { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
+        let gained_focus=focus && !s.focused
+        if gained_focus { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
         if focus { renew_control(mut s) }
         s.focused=focus
         let i = s.timers.len()
@@ -258,6 +277,19 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         let picking_before=s.creating
         let old_color=s.creation.color
         for event in events {
+            if event.action=="region-pick" {
+                let id=std.Uuid.v4() ?? {s.error="Couldn’t select the screen.";changed=true;continue}
+                if region_begin(mut s,id.text()) {changed=true}
+                continue
+            }
+            if event.action.starts_with("incoming-") {
+                let id=if event.action.starts_with("incoming-answer:") {
+                    let uuid=std.Uuid.v4() ?? {s.calls.error="Couldn’t answer. Try again.";changed=true;continue}
+                    uuid.text()
+                } else {""}
+                if incoming_action(mut s,event.action,id) {changed=true}
+                continue
+            }
             if event.action.ends_with("/list") {roster=true}
             if (event.action.starts_with("calendar-") && calendar_action(mut s,event.action)) || update(mut s, event) { changed = true }
             if event.action.starts_with("actions:") && s.menu=="chat" {
@@ -273,10 +305,13 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
             changed=true
         }
         if s.dictation.active && !s.reading.id.is_empty() {s.reading=Reading {};changed=true}
+        if region_pump(mut s,mut pickers,mut sh,mut region_texture) {changed=true}
         if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
+        if menu_chat_pump(mut s,mut menus,base,token,gained_focus) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
+        if page_windows(mut s,mut windows) {changed=true}
         if !s.open_path.is_empty() {
             let path=std.mem.take(mut s.open_path)
             if cloud && s.signed && (path.starts_with("/app/") || path.starts_with("/app?")) {
@@ -348,11 +383,14 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         wait = if !s.out.is_empty() || !s.pending.is_empty() || core.has_events() { 0 } else if !active.is_empty() && (!s.connected || active.len()>2) { 1 } else if !pipes.is_empty() || w.wants_frame() || s.busy { 6 } else { 32 }
     }
     for reader in move readers { let _ = core.submit_close(move reader.body, true, std.sys.Clock.now()) }
+    for c in move pickers {region_close(move c)}
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
     for job in move times {job.child.abort()}
+    for c in move menus {c.child.close_stdin();c.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
+    for c in move windows {c.child.abort()}
     for call in move web {call.child.abort()}
     core.shutdown()
     0

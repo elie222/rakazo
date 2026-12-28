@@ -1,6 +1,6 @@
 use ListFields, ListField from "./list-fields.contract"
 use Reply, Page from "../shapes.contract"
-use SettingsSection, SettingsButton, SettingsError, SettingsRow, SwitchRow from "../ui/settings.contract"
+use SettingsSection, SettingsButton, SettingsError, SettingsRow, SwitchRow, NavRow from "../ui/settings.contract"
 
 shape ListValue
   id: string
@@ -23,16 +23,47 @@ shape RecordList
   blank: ListValue[]
   items: ListRecord[]
 
+shape RecordLink
+  key: string
+  collection: string
+  record: string
+  title: string
+  list: string
+
+shape RecordActivity
+  id: string
+  kind: string
+  date: string
+
+shape RecordContext
+  links: RecordLink[]
+  activities: RecordActivity[]
+
 component ListRecords
   inject
     dialogScope: string
   props
     spaceId: string
-    listId: string
+    rootId: string
     revision: number
     changed: action
   resource page = exactPage() as shape Page
-  resource records = listRecords(spaceId, listId) with revision as shape RecordList else empty()
+  state scope = ""
+  state target = ""
+  state selected = ""
+  derive focused = scope == `${spaceId}:${rootId}` and selected != ""
+  derive listId = focused ? target : rootId
+  derive focusId = focused ? selected : ""
+  resource details = recordContext(spaceId, listId, focusId) with revision as shape RecordContext else empty()
+  action inspect(collection: string, id: string)
+    scope = `${spaceId}:${rootId}`
+    target = collection
+    selected = id
+  action back
+    selected = ""
+  action retryDetails
+    refresh details
+  resource records = listRecords(spaceId, listId, focusId) with revision as shape RecordList else empty()
   state configuring = ""
   action configure
     configuring = `${spaceId}:${listId}`
@@ -48,6 +79,7 @@ component ListRecords
   derive editing = owner == `${spaceId}:${listId}`
   mutation saved as shape Reply refreshes records then afterSave
   derive busy = pending(saved)
+  derive found = records.items.map(r => r.id).includes(focusId)
   derive available = current(records) and records.writable and (record == "" or records.items.map(r => r.id).includes(record))
   derive canSave = available and not busy and editing and (record == "" or draft.filter(d => d.changed).length > 0)
   derive error = match saved { case some(r) => r.error, case none => "" }
@@ -88,6 +120,8 @@ component ListRecords
       cancel()
   view
     column gap=12
+      if focused and not editing
+        SettingsButton(label="Back to list", kind="secondary", enabled=true, press=back, testId="record-back")
       if failed(records)
         SettingsError(message="Could not load records.", testId="details-error")
         SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="details-retry")
@@ -137,21 +171,41 @@ component ListRecords
       else
         row align-items="center" gap=8
           text records.title font="-exact-headline" flex=1
-          if records.writable
+          if not focused and records.writable
             SettingsButton(label="Fields", kind="secondary", enabled=(not busy), press=configure, testId="list-fields")
-          if records.writable and records.fields.length > 0
+          if not focused and records.writable and records.fields.length > 0
             SettingsButton(label="New record", kind="primary", enabled=(not busy), press=begin("", records.blank), testId="record-new")
-        if records.items.length == 0
+        if focused and not found
+          text "This record is unavailable." role="status" color="muted-foreground"
+        else if records.items.length == 0
           text "No records yet." role="status" color="muted-foreground"
         for item in records.items key=item.id
           SettingsSection(title="")
             column gap=6 padding="10px 16px"
               row align-items="center" gap=8
                 text item.title font-weight=500 flex=1
+                if not focused
+                  SettingsButton(label="Details", kind="secondary", enabled=(not busy), press=inspect(listId, item.id), testId=`record-details-${item.id}`)
                 if records.writable and records.fields.length > 0
                   SettingsButton(label="Edit", kind="secondary", enabled=(not busy), press=begin(item.id, item.values), testId=`record-edit-${item.id}`)
               if item.body != ""
                 text item.body white-space="pre-wrap" overflow-wrap="break-word" testId=`workspace-detail-${item.id}`
+        if focused and found
+          if failed(details)
+            SettingsError(message="Could not load record details.", testId="record-context-error")
+            SettingsButton(label="Retry", kind="secondary", enabled=true, press=retryDetails, testId="record-context-retry")
+          else if not current(details)
+            progress aria-label="Loading record details"
+          else
+            if details.links.length > 0
+              SettingsSection(title="Linked records")
+                for link, i in details.links key=link.key
+                  NavRow(title=link.title, detail=link.list, first=(i == 0), press=inspect(link.collection, link.record), testId=`record-link-${link.key}`)
+            if details.activities.length > 0
+              SettingsSection(title="Activity")
+                for entry, i in details.activities key=entry.id
+                  SettingsRow(label=entry.kind, first=(i == 0))
+                    text entry.date color="muted-foreground" testId=`record-activity-${entry.id}`
     dialog id=`delete-record-${dialogScope}` aria-label="Delete record" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)"
       column gap=16 padding=16

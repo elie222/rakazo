@@ -112,7 +112,7 @@ priv fn turn_reply(mut s:State,data:std.json.Value) {
             return
         }
     }
-    if s.call.phase=="opening" {s.call.phase="listening";s.call.deadline=0;return}
+    if s.call.phase=="opening" {s.call.phase="listening";s.call.deadline=0;pickup_opening(mut s);return}
     if s.call.phase!="thinking" || s.call.turn.writing || s.busy {return}
     if !s.failed.is_empty() && s.failed==s.call.turn.run {let _=call_error(mut s);return}
     let i=s.rows.len()

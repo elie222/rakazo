@@ -822,6 +822,7 @@ export async function provisionComputer(
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(rollbackError),
       retainForRetry,
+      error,
     });
     // A failed import gets one more start. Activation or explicit replacement clears the mark.
     const restoreRetryAt = restoreFailed && !restoreExhausted ? new Date() : undefined;

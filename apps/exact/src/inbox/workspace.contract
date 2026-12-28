@@ -73,7 +73,7 @@ component WorkspaceView
         for app in apps key=app.id
           SettingsButton(label="Open in browser", kind="secondary", enabled=true, press=openWeb(app.url), testId="workspace-browser")
       if id != "" and selected == "collections"
-        ListRecords(spaceId=spaceId, listId=id, revision=revision, changed=retry)
+        ListRecords(spaceId=spaceId, rootId=id, revision=revision, changed=retry)
       else if open
         SettingsSection(title="New list")
           SettingsRow(label="Name", first=true)

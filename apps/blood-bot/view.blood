@@ -316,6 +316,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     if s.creating {create_dialog(mut v,s,t)}
     if !s.settings.section.is_empty() {settings_view(mut v,s,t)}
     if s.call.session!=0 {call_view(mut v,s,t)}
+    else if ringing(s) is .Some(caller) {incoming_view(mut v,s,t,caller)}
     v.end(move window)
 }
 
@@ -361,6 +362,16 @@ priv fn stamp(iso: str, today: std.time.Date, long: bool) -> str needs { std.sys
 priv fn update_dates(mut s: State) needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let today = (std.time.local(now) ?? std.time.utc(now)).date
+    if s.inspector.detail.title=="Upcoming meetings" {
+        let rows=get(s.inspector.detail.meetings.upcoming,"events")
+        let dates:Map<str,str>=Map.new()
+        for i in 0..rows.len() {
+            let event=rows.at(i) ?? .Null
+            let time=std.time.Timestamp {ns:(get(event,"startsAt").as_i64() ?? 0)*1000000}
+            dates.insert(field(event,"id"),stamp(std.time.format_rfc3339(time),today,true))
+        }
+        s.inspector.detail.meetings.dates=move dates
+    }
     if s.browser.form.active {
         let fields=get(s.browser.selected,"fields")
         for i in 0..s.browser.form.cells.len() {
@@ -393,6 +404,8 @@ priv fn update_dates(mut s: State) needs { std.sys.Clock } {
         s.browser.dates=move dates
     }
     s.next_wake=0
+    if ringing(s) is .Some(caller) {s.next_wake=ring_expiry(get(s.bots.at(caller) ?? .Null,"incomingCall"))}
+    if s.call.pickup.expires>s.wall && !s.call.pickup.requested {s.next_wake=s.call.pickup.expires}
     for k in 0..s.spaces.len() {
         let space=s.spaces.at(k) ?? .Null
         for kind in ["bots","groups"] {

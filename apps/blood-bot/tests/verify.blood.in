@@ -172,7 +172,7 @@ priv fn driver_reading(mut s:State,mut speakers:Vec<Speaker>)->bool needs {std.s
 
 // Keep the disposable UI runner silent, even if a developer has a configured microphone.
 priv fn driver_call_rpc(mut s:State,path:str,args:str) {
-    if s.call.turn.selected {
+    if s.call.turn.selected || !s.call.pickup.id.is_empty() {
         let key=s.call.request.clone()
         rpc(mut s,key,path,args)
         return

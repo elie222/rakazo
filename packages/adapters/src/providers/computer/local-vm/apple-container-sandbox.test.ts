@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
-import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { SandboxMemoryFullError, SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExecComputer } from "../../../computers/sandbox/exec-computer.js";
@@ -506,6 +506,170 @@ describe("AppleContainerSandboxProvider", () => {
       ).rejects.toSatisfy(isSandboxGoneError);
       expect(state(fake)).toBe(before);
       expect(steps(fake)).not.toContain("run");
+    });
+  });
+
+  describe("host memory check", () => {
+    const GiB = 1024 ** 3;
+    const firewallVM = {
+      botId: "bot-a",
+      state: "stopped",
+      command: new AppleContainerSandboxProvider().runArgs("rakazo-old", "bot-a"),
+      memoryInBytes: 2 * GiB,
+    };
+    const lifecycleCalls = (calls: { argv: string[] }[]) =>
+      calls.filter(({ argv }) => ["run", "start", "rm", "network"].includes(argv[0]!));
+
+    it("refuses a new VM when other bot computers leave no room, and removes nothing", async () => {
+      const fake = fakeCli(
+        {
+          "rakazo-other": { botId: "bot-b", memoryInBytes: 2 * GiB },
+          "rakazo-old-release": { botId: "bot-a", state: "stopped" },
+          "rakazo-orphan": { botId: "bot-a" },
+        },
+        false,
+        {},
+        { hostMemoryBytes: 4 * GiB },
+      );
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            providerKind: "local-vm",
+            providerRef: "rakazo-old-release",
+          },
+          context,
+        ),
+      ).rejects.toBeInstanceOf(SandboxMemoryFullError);
+      expect(lifecycleCalls(fake.calls())).toEqual([]);
+    });
+
+    it("refuses to start a stopped VM when other bot computers leave no room", async () => {
+      const fake = fakeCli(
+        {
+          "rakazo-old": firewallVM,
+          "rakazo-other": { botId: "bot-b", memoryInBytes: 2 * GiB },
+        },
+        false,
+        {},
+        { hostMemoryBytes: 4 * GiB },
+      );
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            providerKind: "local-vm",
+            providerRef: "rakazo-old",
+          },
+          context,
+        ),
+      ).rejects.toBeInstanceOf(SandboxMemoryFullError);
+      expect(lifecycleCalls(fake.calls())).toEqual([]);
+      expect((fake.vms()["rakazo-old"] as { status: { state: string } }).status.state).toBe(
+        "stopped",
+      );
+    });
+
+    it("allows a VM when the others leave room", async () => {
+      const fake = fakeCli(
+        { "rakazo-other": { botId: "bot-b", memoryInBytes: 2 * GiB } },
+        false,
+        {},
+        { hostMemoryBytes: 8 * GiB },
+      );
+      await expect(
+        fake.provider.provision({ botId: "bot-a", homePath: "/unused" }, context),
+      ).resolves.toMatchObject({ botId: "bot-a", fresh: true });
+    });
+
+    it("allows a VM as large as the host when no other bot computer is running", async () => {
+      const fake = fakeCli(
+        { "rakazo-unlabelled": { memoryInBytes: 2 * GiB } },
+        false,
+        {},
+        { hostMemoryBytes: 2 * GiB },
+      );
+      await expect(
+        fake.provider.provision({ botId: "bot-a", homePath: "/unused" }, context),
+      ).resolves.toMatchObject({ botId: "bot-a", fresh: true });
+    });
+
+    it("refuses a second concurrent start when only one fits", async () => {
+      const gateDir = mkdtempSync(path.join(tmpdir(), "rakazo-run-gate-"));
+      const gate = path.join(gateDir, "go");
+      const fake = fakeCli({}, false, {}, { hostMemoryBytes: 4 * GiB, runGate: gate });
+      const first = fake.provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+      try {
+        await vi.waitFor(
+          () => expect(fake.calls().some(({ argv }) => argv[0] === "run")).toBe(true),
+          10_000,
+        );
+        await expect(
+          fake.provider.provision({ botId: "bot-b", homePath: "/unused" }, context),
+        ).rejects.toBeInstanceOf(SandboxMemoryFullError);
+        writeFileSync(gate, "");
+        await expect(first).resolves.toMatchObject({ botId: "bot-a", fresh: true });
+      } finally {
+        writeFileSync(gate, "");
+        await first.catch(() => {});
+        rmSync(gateDir, { recursive: true, force: true });
+      }
+    });
+
+    it("reconnects a running VM regardless of memory", async () => {
+      const fake = fakeCli(
+        {
+          "rakazo-old": { ...firewallVM, state: "running" },
+          "rakazo-other": { botId: "bot-b", memoryInBytes: 2 * GiB },
+        },
+        false,
+        {},
+        { hostMemoryBytes: 2 * GiB },
+      );
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            providerKind: "local-vm",
+            providerRef: "rakazo-old",
+          },
+          context,
+        ),
+      ).resolves.toMatchObject({ providerRef: "rakazo-old", fresh: false });
+      expect(fake.calls().some(({ argv }) => argv[0] === "ls")).toBe(false);
+    });
+
+    it("allows a start when the VM listing fails", async () => {
+      const fake = fakeCli({}, false, {}, { lsError: "Error: XPC timeout" });
+      await expect(
+        fake.provider.provision({ botId: "bot-a", homePath: "/unused" }, context),
+      ).resolves.toMatchObject({ botId: "bot-a", fresh: true });
+    });
+
+    it("releases the reservation after a failed start", async () => {
+      const fake = fakeCli(
+        { "rakazo-old": firewallVM },
+        false,
+        {},
+        { hostMemoryBytes: 4 * GiB, startError: "Error: XPC timeout" },
+      );
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            providerKind: "local-vm",
+            providerRef: "rakazo-old",
+          },
+          context,
+        ),
+      ).rejects.toThrow("Error: XPC timeout");
+      await expect(
+        fake.provider.provision({ botId: "bot-b", homePath: "/unused" }, context),
+      ).resolves.toMatchObject({ botId: "bot-b", fresh: true });
     });
   });
 

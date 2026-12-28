@@ -3,13 +3,16 @@ set -euo pipefail
 cd "$(dirname "$0")"
 root=$(cd ../.. && pwd)
 reader="$PWD/ReadAloud.swift"
+picker="$PWD/RegionPicker.swift"
 assets=$root/packages/core/scripts/blood-bot-assets.mts
 audio="$PWD/live-audio"
+page="$PWD/PageReader.swift"
 mobile="$root/apps/mobile/modules/rakazo-live-audio/ios"
 audio_sources=("$mobile/LiveSpeechPlayer.swift" "$mobile/PCM16.swift" "$audio/LiveAudio.swift")
 bundle="$PWD/build/Blood Bot.app/Contents"
 if [[ ${1:-} == --verify || ${1:-} == --verify-host ]]; then
   blood test
+  picker="$PWD/tests/RegionFixture.swift"
   blood check
   blood lint
   bundle="$PWD/build/Verify.app/Contents"
@@ -27,6 +30,8 @@ mkdir -p "$bundle/MacOS" "$bundle/Resources"
 cp Info.plist "$bundle/"
 (cd "$root" && pnpm exec tsx packages/i18n/scripts/blood-meetings.mts "$bundle/Resources")
 speech="$root/apps/desktop/native/speech"
+xcrun swiftc -O -swift-version 5 "$root/apps/blood-bot/Region.swift" "$picker" -o "$bundle/MacOS/rakazo-region"
+codesign --force --sign - "$bundle/MacOS/rakazo-region"
 helper="$bundle/MacOS/rakazo-speech"
 xcrun swiftc -O -swift-version 5 "$speech"/*.swift \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$speech/Info.plist" \
@@ -34,11 +39,15 @@ xcrun swiftc -O -swift-version 5 "$speech"/*.swift \
 codesign --force --sign - "$helper"
 xcrun swiftc -O -swift-version 5 "$reader" -o "$bundle/MacOS/rakazo-read-aloud"
 codesign --force --sign - "$bundle/MacOS/rakazo-read-aloud"
+(cd "$root" && pnpm exec tsx packages/page-kit/scripts/blood-page.mts "$bundle/Resources/page.json")
+xcrun swiftc -O -swift-version 5 "$page" -o "$bundle/MacOS/rakazo-page"
+codesign --force --sign - "$bundle/MacOS/rakazo-page"
 xcrun swiftc -O -swift-version 5 "${audio_sources[@]}" "$audio/main.swift" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$audio/Info.plist" \
   -o "$bundle/MacOS/rakazo-live-audio"
 codesign --force --sign - "$bundle/MacOS/rakazo-live-audio"
 bash "$root/apps/blood-bot/bundle-node.sh" "$bundle"
+bash "$root/apps/desktop/scripts/bundle-menu-chat.sh" "$bundle"
 (cd "$root" && pnpm exec esbuild packages/core/scripts/blood-bot-routine-time.mts --bundle --platform=node --target=node24 --outfile="$bundle/Resources/routine-time.cjs")
 node "$root/apps/desktop/scripts/build-native-call.mjs" "$bundle/Resources/live-call.cjs"
 # An ordinary client can build without a release descriptor. Never keep an old

@@ -1,7 +1,7 @@
 namespace bloodbot
 
 priv struct LiveCall {
-    turn:CallTurn=CallTurn {}
+    turn:CallTurn=CallTurn {}, pickup:Pickup=Pickup {}
     session:u64=0, generation:u64=0, account:u64=0, bot:str="", space:str=""
     stage:str="", deadline:u64=0, request:str="", recipient:std.json.Value=.Null, grant:str=""
     muted:bool=false, away:bool=false, playing:bool=false, phase:str="", text:str="", caption:str="", speaker:str=""
@@ -20,6 +20,10 @@ priv fn call_current(s:State)->bool {
 }
 
 priv fn call_finish(mut s:State,reason:str)->bool {
+    if s.call.pickup.requested && !s.call.pickup.confirmed && call_current(s) {
+        let args=pickup_args(s)
+        rpc(mut s,"call:release:${s.call.session}","threads/releaseCallAnswer",args)
+    }
     if s.call.stage=="turn" {turn_close(mut s)}
     s.call=LiveCall {}
     s.error=reason.clone()
@@ -40,8 +44,10 @@ priv fn call_request(mut s:State,stage:str,path:str,args:str) {
 }
 
 priv fn call_response(mut s:State,key:str,data:std.json.Value,status:u64)->bool {
+    if call_current(s) && key=="call:confirm:${s.call.session}" && status!=200 {return call_error(mut s)}
     if !call_current(s) || key!=s.call.request {return false}
     s.call.request=""
+    if s.call.stage=="answering" {return pickup_result(mut s,data,status)}
     if s.call.turn.writing {
         s.call.turn.writing=false
         if s.call.turn.hanging {return call_finish(mut s,"")}
@@ -82,12 +88,22 @@ priv fn call_response(mut s:State,key:str,data:std.json.Value,status:u64)->bool 
         s.call.deadline=0
         return true
     }
+    if !s.call.pickup.id.is_empty() && !s.call.pickup.answered {
+        if s.call.turn.selected {return pickup_request(mut s)}
+        s.call.stage="join-mic"
+        s.call.deadline=0
+        return true
+    }
+    call_begin(mut s)
+}
+
+priv fn call_begin(mut s:State)->bool {
     if s.call.turn.selected {
         if !s.connected || s.chat_id.is_empty() || s.chat_id!=s.call.turn.thread {return call_error(mut s)}
         s.call.stage="turn"
         s.call.phase="opening"
         s.call.deadline=s.now+30000000000
-        s.call.turn.id="blood-${s.now}-${s.call.session}"
+        s.call.turn.id=if s.call.pickup.answered {s.call.pickup.id.clone()} else {"blood-${s.now}-${s.call.session}"}
         s.call.turn.started=s.now
         refresh(mut s)
         return true
@@ -117,6 +133,7 @@ priv fn call_action(mut s:State,key:str)->bool {
         if s.call.turn.writing {s.call.turn.hanging=true;return true}
         return call_finish(mut s,"")
     }
+    if key=="call-join" && s.call.stage=="join-mic" {return pickup_request(mut s)}
     if key=="call-turn" && s.call.stage=="offer" {
         s.call.turn.selected=true
         s.call.turn.thread=s.chat_id.clone()
@@ -183,6 +200,10 @@ priv fn call_event(mut s:State,line:str)->bool {
     let data=std.json.Value.parse(line) ?? {return call_error(mut s)}
     let kind=field(data,"type")
     if kind=="ready" && s.call.stage=="connecting" && !(get(data,"screen").as_bool() ?? false) {
+        if s.call.pickup.answered && field(data,"callId")!=s.call.pickup.id {
+            return call_finish(mut s,"This call is no longer available.")
+        }
+        pickup_confirm(mut s)
         s.call.stage="live"
         s.call.deadline=0
         s.call.phase="listening"

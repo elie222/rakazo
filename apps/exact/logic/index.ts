@@ -56,6 +56,7 @@ import { pagePreviewSources } from "./pages/page-previews.ts";
 import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
+import { routineAppSources } from "./routines/routine-app-events.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
 import { routineMcpSources } from "./routines/routine-mcp-events.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
@@ -83,6 +84,7 @@ import { draftSources } from "./thread/drafts.ts";
 import { incomingShareSources } from "./thread/incoming-share.ts";
 import { mcpAppFrameSources } from "./thread/mcp-app-frames.ts";
 import { mentionSources } from "./thread/mentions.ts";
+import { menuSources } from "./thread/menu-chat.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { pointSources } from "./thread/point-ask.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
@@ -149,6 +151,7 @@ const sources: Sources = {
   appIconChoices,
   ...sessionSources,
   ...localHostSources,
+  ...menuSources,
   ...pointSources,
   ...billingSources,
   ...walletSources,
@@ -183,6 +186,7 @@ const sources: Sources = {
   ...computerProviderSources,
   ...routineSources,
   ...routineMcpSources,
+  ...routineAppSources,
   ...routineInboundSources,
   ...routineRunSources,
   ...appsSources,

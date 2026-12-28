@@ -23,7 +23,7 @@ test "linked records use the current Space and late responses cannot replace a l
     assert app_browser_action(mut s,follow,.Null)
     assert s.browser.detail.target.id=="river" && s.browser.trail.len()==1
     assert s.out[5].body==r#"{"json":{"collectionId":"parks","recordId":"river","limit":500}}"#
-    assert s.out[6].body==r#"{"json":{"collectionId":"parks","recordId":"river"}}"#
+    assert s.out[6].body==r#"{"json":{"collectionId":"parks","recordId":"river","page":{"limit":21,"offset":0}}}"#
     assert !update(mut s,Event {action:s.out[0].key.clone(),status:403,value:""})
     assert !update(mut s,Event {action:s.out[3].key.clone(),status:200,value:r#"{"json":[]}"#})
     assert s.browser.detail.entries.is_null() && !s.browser.detail.failed
@@ -83,4 +83,24 @@ test "a full page falls back to a title search once and requires the exact recor
     assert field(get(std.json.Value.parse(s.out[4].body)?,"json"),"query")=="Walk"
     assert record_response(mut s,"record-read:${s.browser.detail.serial}:search",page,200)
     assert s.browser.detail.failed && s.out.len()==5
+}
+
+test "relation paging limits visible links and rejects late pages" {
+    let s=record_fixture()
+    read_record(mut s,RecordTarget {list:"tasks",id:"walk",title:"Walk"})
+    s.browser.detail.schema=s.browser.selected.clone()
+    s.browser.detail.row=(s.browser.rows.at(0) ?? .Null).clone()
+    s.browser.detail.entries=std.json.Value.parse("[]") ?? .Null
+    let links:Vec<str>=[]
+    for i in 0..21 {links.push("{\"recordId\":\"item-$i\",\"collectionId\":\"tasks\"}")}
+    let response="{\"json\":[${std.text.join(links,",")}]}"
+    assert update(mut s,Event {action:s.out[2].key.clone(),status:200,value:response.clone()})
+    assert !app_browser_action(mut s,"record-follow:1:20",.Null)
+    assert app_browser_action(mut s,"record-next:1",.Null)
+    assert s.out[4].body.contains("\"offset\":20")
+    assert !update(mut s,Event {action:s.out[2].key.clone(),status:200,value:response.clone()})
+    assert update(mut s,Event {action:s.out[4].key.clone(),status:200,value:"{\"json\":[]}"})
+    assert !app_browser_action(mut s,"record-next:2",.Null)
+    assert app_browser_action(mut s,"record-prev:2",.Null)
+    assert s.out[5].body.contains("\"offset\":0")
 }

@@ -557,3 +557,42 @@ test "A concurrent list change blocks a stale field write and archived lists sta
   clock data
   expect tree missing "list-fields"
   expect tree missing "record-new"
+
+test "Record details follow links in the current Space and return to the original list"
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Project","type":"text"}]}]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"name":"Projects","fields":[{"id":"title","name":"Project","type":"text"},{"id":"status","name":"Stage","type":"select","options":[{"id":"active","label":"In progress"}]}]}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","status":"active"}}]}
+  answer fetch "https://rakazo.test/rpc/collections/records/relations" with 200 {"json":[{"direction":"outgoing","fieldId":"owner","collectionId":"people","recordId":"alex","title":"Alex","collectionName":"People"}]}
+  answer fetch "https://rakazo.test/rpc/collections/records/activities" with 200 {"json":[{"id":"review","kind":"Reviewed brief","occurredAt":"2026-04-19T10:00:00Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "workspace-row-projects"
+  clock data
+  expect text "workspace-detail-launch" == "Stage: In progress"
+  tap "record-details-launch"
+  clock data
+  expect tree has "record-activity-review"
+  expect fetch "https://rakazo.test/rpc/collections/records/activities" body.json.recordId == "launch"
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"name":"People","fields":[{"id":"name","name":"Name","type":"text"}]}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"alex","values":{"name":"Alex"}}]}
+  answer fetch "https://rakazo.test/rpc/collections/records/relations" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/collections/records/activities" with 200 {"json":[]}
+  tap "record-link-outgoing:owner:alex"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/records/relations" body.json.collectionId == "people"
+  expect fetch "https://rakazo.test/rpc/collections/records/list" body.json.recordId == "alex"
+  expect tree has "record-edit-alex"
+  expect tree missing "record-activity-review"
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"name":"Projects","fields":[{"id":"title","name":"Project","type":"text"},{"id":"status","name":"Stage","type":"select","options":[{"id":"active","label":"In progress"}]}]}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","status":"active"}}]}
+  tap "record-back"
+  clock data
+  expect tree has "record-details-launch"

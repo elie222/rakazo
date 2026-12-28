@@ -20,8 +20,8 @@ import {
   formatBillingAmount,
   formatBillingDate,
   formatMonthlyPrice,
-  kindUsageRows,
   planUsageLabel,
+  usedUpKindNotices,
 } from "@rakazo/i18n/billing";
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import { useIsFocused, useRouter } from "expo-router";
@@ -125,7 +125,6 @@ export default function BillingScreen() {
   const pending = change.pending;
   const action = (work: BillingChange, failure?: string) => change.run({ work, failure });
   if (!status) return null;
-  const kindUsage = status.kindUsage ?? [];
   const usageDetails =
     status.canManage && showComputerUsage ? computerUsageDetails(computerUsage, locale) : null;
   const usd = (cents: number) => formatBillingAmount(cents, "usd", locale);
@@ -312,9 +311,9 @@ export default function BillingScreen() {
           />
         ) : null}
       </SettingsGroup>
-      {kindUsage.length || status.computerHoursLeft != null ? (
+      {status.computerHoursLeft != null && (status.canManage || cancelledTrial) ? (
         <SettingsGroup
-          label={t`Usage this period`}
+          label={t`Computers`}
           footer={
             endTrial
               ? t`Trials get fewer hours to prevent abuse.`
@@ -323,15 +322,7 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          {kindUsageRows(kindUsage, locale).map((row) => (
-            <SettingsRow
-              key={row.kind}
-              title={row.label}
-              value={row.used}
-              detail={row.limit?.text}
-            />
-          ))}
-          {status.canManage && kindUsage.some((entry) => entry.kind === "computer") ? (
+          {status.canManage ? (
             <SettingsRow
               title={
                 status.standardComputerHours ? t`Standard hours by computer` : t`Hours by computer`
@@ -457,6 +448,13 @@ export default function BillingScreen() {
               }).format(status.balanceUsd ?? 0)}
             />
           )}
+          {usedUpKindNotices(
+            status.usedUpKinds ?? [],
+            locale,
+            status.creditPurchasesEnabled === true,
+          ).map((notice) => (
+            <SettingsRow key={notice.kind} title={notice.label} detail={notice.text} />
+          ))}
           {canBuy && recurring ? (
             <>
               <MenuView

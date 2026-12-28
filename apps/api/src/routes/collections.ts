@@ -90,6 +90,7 @@ export function collectionsRoutes(ctx: RouterContext) {
             context.actor,
             input.collectionId,
             input.recordId,
+            input.page,
           );
         }),
         activities: authed.collections.records.activities.handler(async ({ context, input }) => {

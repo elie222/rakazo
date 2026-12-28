@@ -67,12 +67,12 @@ export async function verifyVoice(
 export async function verifyLiveCall(
   { wait, has, shot, click, shown, send }: AccessDriver,
   frame: () => { draft: string; connected: boolean; labels: string[]; transcript: string[] },
-  enterDraft: () => Promise<void>,
+  type: (text: string) => Promise<void>,
 ) {
   await wait("sign in", () => has("Sign in with demo account"));
   await click("Sign in with demo account", () => has("Scout") && frame().connected);
   await click("Scout", () => shown("Message Scout") && frame().connected);
-  await enterDraft();
+  await type("Unsent draft");
   const turns = process.argv.includes("--turn-call");
   await click("Start call", () => has("Allow voice sharing"));
   await shot("call-permission");
@@ -116,4 +116,31 @@ export async function verifyLiveCall(
     await click("End call", () => !has("End call"));
     assert.equal(frame().draft, "Unsent draft");
   }
+}
+
+export async function verifyIncomingCall({ wait, has, click, shown, shot, send }: AccessDriver) {
+  await wait("sign in", () => has("Sign in with demo account"));
+  await click("Sign in with demo account", () => has("Answer") && has("Decline"));
+  await shot("incoming-call");
+  await click(
+    "Decline",
+    () => has("Answer") && shown("The weekend walking guide") && shown("Declined call"),
+  );
+  await click("Answer", () => has("Start turn-based call"));
+  await shot("incoming-join");
+  await click("Start turn-based call", () => shown("Microphone muted") && shown("quieter path"));
+  await shot("incoming-muted");
+  send({ field: "call", text: "Yes, please send the directions." });
+  await wait("typed turn", () => has("Send to call"));
+  await click("Send to call", () => shown("Microphone muted") && shown("on it."));
+  await click("End call", () => has("Show transcript") && !has("End call"));
+  await shot("incoming-card");
+  await click("Show transcript", () => shown("quieter path") && shown("Yes, please send"));
+  await shot("incoming-transcript");
+  await click("Hide transcript", () => !shown("quieter path"));
+  await click("Account menu", () => has("Switch appearance"));
+  await click("Switch appearance", () => !has("Sign out"));
+  await shot("incoming-card-dark");
+  await click("Show transcript", () => shown("quieter path"));
+  await shot("incoming-transcript-dark");
 }

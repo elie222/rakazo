@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Server } from "node:http";
 import { createServer } from "node:net";
 import { serve } from "@hono/node-server";
-import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
+import { ComposioConnector, EmailEmulator, FakeComposioClient } from "@rakazo/adapters";
 import { BOT_COLOR_LIST } from "@rakazo/contracts";
+import { callRequestClientNonce } from "@rakazo/core";
 import { createThreadMessage, runAsSystem } from "@rakazo/db";
 import type { ModelEmulatorStep } from "../model-emulator.js";
 import { startModelEmulator } from "../model-emulator.js";
@@ -28,7 +30,8 @@ const sandbox = boat ? "boat" : "fake";
 const verifyMode =
   showcase || live || process.argv.includes("--verify") || process.argv.includes("--perf");
 const demo = process.argv.includes("--demo");
-const voice = process.argv.includes("--voice") || process.argv.includes("--turn-call");
+const incoming = process.argv.includes("--incoming-call");
+const voice = incoming || process.argv.includes("--voice") || process.argv.includes("--turn-call");
 const runtime = !voice && (verifyMode || demo) ? "pi" : "scripted";
 const listener = createServer().listen(exact ? 3100 : 0, "127.0.0.1");
 await once(listener, "listening");
@@ -50,6 +53,13 @@ Object.assign(process.env, {
   WAKEUP_DRIVER: "memory",
   CLOUD_AGENT_PROVIDER: "emulator",
   RAKAZO_LIVE_MODEL_CATALOG: "off",
+  ...(process.argv.includes("--meetings")
+    ? {
+        MEETING_PROVIDER: "emulator",
+        MEETING_SIGNING_KEY: "test-meeting-signing-key-test-32chars",
+        MEETING_PUBLIC_ORIGIN: "",
+      }
+    : {}),
   PAYMENT_WALLET_PROVIDER: "emulator",
   LOG_LEVEL: "warn",
   SIGNUPS_ENABLED: "true",
@@ -57,6 +67,10 @@ Object.assign(process.env, {
   CI: "1",
 });
 const { createApp } = await import("@rakazo/api/app");
+const recovery =
+  process.argv.includes("--verify") && process.argv.includes("--recovery")
+    ? new EmailEmulator()
+    : undefined;
 const handles = await createApp({
   apiHost: "127.0.0.1",
   apiUrl,
@@ -68,6 +82,7 @@ const handles = await createApp({
   signupsEnabled: "true",
   inboundEmail: { domain: "bots.example.test", secret: "local-fixture-only" },
   // Never inherit a delivery transport when exercising Mail against the local API.
+  ...(recovery ? { email: recovery, signupAllowlist: "@example.test" } : {}),
   emailProvider: "none",
   botEmailSmtpUrl: "",
   emailEmulator: true,
@@ -90,8 +105,12 @@ const steps: ModelEmulatorStep[] = [];
 const model = await startModelEmulator({ apiKey: "local", steps });
 const mailbox = live ? await inbox() : undefined;
 try {
-  const { headers } = await ensureUser(apiUrl, "demo@example.test", "demo-password-1234", "Demo");
-  if (mailbox) {
+  const headers: Record<string, string> = recovery
+    ? {}
+    : (await ensureUser(apiUrl, "demo@example.test", "demo-password-1234", "Demo")).headers;
+  if (recovery) {
+    await verify(apiUrl, headers, steps, "", () => {}, handles.prisma, undefined, recovery);
+  } else if (mailbox) {
     await rpc(apiUrl, headers, "models/connect", {
       provider: "openrouter",
       apiKey: process.env.OPENROUTER_API_KEY,
@@ -159,6 +178,9 @@ try {
           title: "",
           description: "",
           instructions: "Complete the task.",
+          ...(name === "Design" && process.argv.includes("--region")
+            ? { conversationMode: "private" }
+            : {}),
           notifyOnFinish: false,
         });
         if (!space) personal[name] = bot.id;
@@ -243,6 +265,31 @@ try {
               blocks: [{ kind: "text", text }],
               markUnread: false,
             });
+        }
+        if (incoming) {
+          for (const name of ["Scout", "Writer"]) {
+            const botId = personal[name];
+            const thread = await handles.prisma.thread.findFirstOrThrow({ where: { botId } });
+            const callId = randomUUID();
+            await createThreadMessage(handles.prisma, {
+              threadId: thread.id,
+              role: "bot",
+              botId,
+              clientNonce: callRequestClientNonce(callId),
+              blocks: [
+                {
+                  kind: "call_request",
+                  status: "ringing",
+                  reason:
+                    name === "Scout" ? "A new route along the river" : "The weekend walking guide",
+                  opening: "I found a quieter path along the river. Would you like the directions?",
+                  expiresAt: new Date(Date.now() + 90_000).toISOString(),
+                  callId,
+                },
+              ],
+              markUnread: false,
+            });
+          }
         }
       });
     }

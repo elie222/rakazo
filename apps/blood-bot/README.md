@@ -8,9 +8,18 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
 
+## Point and Ask
+
+In a private bot chat, choose **Select screen region** beside the message field. Drag over one area or press Escape to cancel. Review the preview and choose **Send** to upload it with your question. Removing the preview or switching chats discards the local selection.
+
+![Reviewing a region in Blood](../../docs/screenshots/native/blood-region.png)
+![The sent region in a private conversation](../../docs/screenshots/native/blood-region-sent.png)
+
 ## Voice and dictation
 
 In a direct bot chat, choose **Start call**. Review any voice sharing requests before allowing microphone access. You can mute, type during the call or end it without changing your chat draft. If realtime voice is unavailable and speech synthesis is configured, choose **Start turn-based call**. Mac dictation may send audio to Apple. Pausing sends your words to the chat. Wait for playback to finish before speaking again. Approval and secret requests return you to chat. Screen sharing is unavailable.
+
+When a bot calls in the current Space, **Answer** opens the call setup. **Decline** dismisses it. Incoming turn-based calls start muted. Choose **Show transcript** on a call in chat to read the conversation.
 
 ![Blood Bot live call with scripted audio](../../docs/screenshots/native/blood-call.png)
 
@@ -87,6 +96,10 @@ In a one-on-one chat, choose **Start side chat** in the header to ask a separate
 
 Open **Chat details → Meetings** for a bot with meeting access or saved transcripts. Paste a meeting link to send the bot. **Share transcript with Space** starts off. A saved transcript can be shared or deleted after confirmation.
 
+Connect a calendar in Rakazo on the web, then open **Upcoming meetings** in Blood. Choose one meeting or a recurring series, skip individual dates, or stop joining a series. Calendar joins share transcripts with the Space. Automatic joining and disconnecting the calendar require confirmation.
+
+![Choosing a date or series](../../docs/screenshots/native/blood-meeting-options.png)
+![A skipped date](../../docs/screenshots/native/blood-meeting-skipped-dark.png)
 ![A meeting transcript with speaker times](../../docs/screenshots/native/blood-meeting-transcript.png)
 
 ## Account access
@@ -95,9 +108,21 @@ Open **Blood Bot.app** or run `pnpm blood-bot:cloud` to choose Rakazo Cloud or e
 
 ![Choosing a server in Blood Bot](../../docs/screenshots/native/blood-servers.png)
 
-Blood reads the selected server’s sign-in options. Where available, choose **Create account**, **Send a sign-in code** or **Send password reset link**. Complete email verification and password resets in your browser. The local demo discards new accounts when it closes.
+Blood reads the selected server’s sign-in options. Where available, choose **Create account**, **Send a sign-in code** or **Forgot password?**. To verify your email or reset your password in Blood, copy the original link from your email and paste it into the form for the same server. You can also open the link in your browser. The local demo discards new accounts when it closes.
+
+![Email verification](../../docs/screenshots/native/blood-verify-email.png)
+![Password reset](../../docs/screenshots/native/blood-reset-password.png)
 
 ![Creating an account on the local server](../../docs/screenshots/native/blood-register.png)
+
+## Pages
+
+Open a page from **Chat details** and choose **Read page**. The Mac reader shows the saved page, including its images. Changes inside this preview stay in the window. Open the browser for live lists and page actions.
+
+Use **Ask for revision** on a comment to request a draft. The owner can choose **Preview draft** and close the preview to reveal **Publish draft**. Publishing requires confirmation.
+
+![Native draft preview](../../docs/screenshots/native/blood-page-draft.png)
+![Confirmation before publishing](../../docs/screenshots/native/blood-page-confirm.png)
 
 ## Shared behavior
 
@@ -107,7 +132,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
+Blood still has gaps. Cloud mode opens the web app for live page interactions, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
@@ -131,10 +156,13 @@ Choose **Sign in with demo account**. The launcher starts a temporary database a
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client. The verification build simulates speech and never opens the microphone.
 - `pnpm blood-bot:verify --live-call` exercises consent, captions, mute and text in light and dark modes with simulated audio and call events.
+- `pnpm blood-bot:verify --incoming-call` exercises decline, answer, a muted reply and both appearances of the call transcript.
 - `pnpm blood-bot:verify --turn-call` checks two consecutive calls, dictated turns, playback and draft recovery with scripted audio.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
+- `pnpm blood-bot:verify --region` checks preview, cancellation and explicit send with a synthetic image in place of the macOS picker.
 - `pnpm blood-bot:verify --routine-edit` checks one-time scheduling and changing or clearing a recurring end date with disposable routines.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
+- `bash apps/blood-bot/local.sh --verify --recovery` uses the verification app and an in-memory mailbox to test registration, email verification, password reset and sign-in.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.
 - `pnpm blood-bot:cloud` connects to a real Rakazo account. Actions can change data and incur charges. It starts signed out and uses macOS curl. HTTP is restricted to loopback.
@@ -165,3 +193,9 @@ To include [Exact](../exact/), follow its setup instructions, leave port 3100 fr
 export EXACT_MAC_BIN="$(find "$PWD/apps/exact/target/clients" -path '*/MacOS/Rakazo Exact' -type f -print -quit)"
 pnpm blood-bot:benchmark --exact
 ```
+
+## Menu bar chat
+
+On Apple silicon with macOS 26 or later, turn on **Menu bar chat for this Space** in **Settings → General**. Click the menu bar icon to read and reply to a bot. Message previews are optional and start off. Signing out or switching Spaces turns both settings off.
+
+![Menu bar chat with a sample conversation](../../docs/screenshots/native/menu-chat.png)
