@@ -37,6 +37,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SocialSignInButtons } from "../components/settings/social-sign-in-buttons";
+import { AppMark } from "../components/ui/app-mark";
 import { currentApiBase } from "../lib/api/api";
 import { switchAccount } from "../lib/api/api-server";
 import { displayApiHost, usesCustomApiBase } from "../lib/api/endpoint";
@@ -377,6 +378,9 @@ export default function SignIn() {
                     </Text>
                   </Pressable>
                 ) : null}
+                <View style={{ alignItems: "center", marginBottom: 16 }}>
+                  <AppMark />
+                </View>
                 <Text
                   accessibilityRole="header"
                   style={{
@@ -392,13 +396,11 @@ export default function SignIn() {
                       ? t`Welcome to Rakazo`
                       : presented && mode === "in"
                         ? t`Welcome back`
-                        : presented && mode === "up"
+                        : mode === "up"
                           ? t`Create your account`
                           : mode === "in"
                             ? t`Sign in to Rakazo`
-                            : mode === "up"
-                              ? t`Sign up for Rakazo`
-                              : t`Reset your password`}
+                            : t`Reset your password`}
                 </Text>
                 {chooser ? (
                   <Text
@@ -703,7 +705,7 @@ export default function SignIn() {
                                 : mode === "in"
                                   ? t`Sign in`
                                   : mode === "up"
-                                    ? t`Sign up`
+                                    ? t`Create account`
                                     : t`Send reset link`
                           }
                           onPress={() => void submit()}

@@ -14,10 +14,12 @@ export function ApprovalModeRow({
   approvals,
   disabled = false,
   leading,
+  awayLeading,
 }: {
   approvals: ApprovalSettings;
   disabled?: boolean;
   leading?: ReactNode;
+  awayLeading?: ReactNode;
 }) {
   const { t } = useLingui();
   const { settings, pending, loadError } = approvals;
@@ -129,6 +131,7 @@ export function ApprovalModeRow({
               accessibilityValue={currentAway ? { text: currentAway } : undefined}
               detail={awayDetail}
               dimmed={pending}
+              leading={awayLeading}
               title={t`When you’re away`}
               trailing={
                 <NativeSymbol

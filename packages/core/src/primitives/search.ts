@@ -70,13 +70,19 @@ export function extractLinksFromText(text: string): string[] {
   return [...new Set(findLinks(text))];
 }
 
+/** The form both sides of a search compare in: any casing, and accents stored either way. */
+function searchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
 export function matchesSearchQuery(
   query: string,
   ...fields: Array<string | undefined | null>
 ): boolean {
-  const q = query.trim().toLowerCase();
+  const q = searchKey(query.trim());
   if (!q) return false;
-  return fields.some((field) => field?.toLowerCase().includes(q));
+  return fields.some((field) => field && searchKey(field).includes(q));
 }
 
 /**
@@ -119,18 +125,33 @@ export function originalLowercaseOffset(text: string, lower: string, index: numb
   return originalOffset;
 }
 
+/** Where `key` (from `searchKey`) first matches in composed `text`, at a letter with its marks. */
+function searchKeyOffset(text: string, key: string): number {
+  const index = searchKey(text).indexOf(key);
+  if (index < 0) return index;
+  let keyOffset = 0;
+  let offset = 0;
+  for (const [character] of text.matchAll(/.\p{M}*/gsu)) {
+    keyOffset += searchKey(character).length;
+    if (keyOffset > index) break;
+    offset += character.length;
+  }
+  return offset;
+}
+
 /** 按 UTF-16 长度生成搜索摘要，保持原有匹配逻辑并避免在边界切断代理对。 */
 export function snippetAroundMatch(text: string, query: string, maxLen = 120): string {
-  const q = query.trim().toLowerCase();
+  const q = searchKey(query.trim());
   if (!q) return truncatePlainText(text, maxLen);
-  const lower = text.toLowerCase();
-  const originalIndex = originalLowercaseOffset(text, lower, lower.indexOf(q));
-  if (originalIndex < 0) return truncatePlainText(text, maxLen);
-  const start = wordStart(text, textBoundary(text, Math.max(0, originalIndex - 40)), originalIndex);
-  const end = textBoundary(text, Math.min(text.length, start + maxLen));
+  // Composed first, so a cut cannot fall between a letter and an accent it composes with.
+  const composed = text.normalize("NFC");
+  const match = searchKeyOffset(composed, q);
+  if (match < 0) return truncatePlainText(text, maxLen);
+  const start = wordStart(composed, textBoundary(composed, Math.max(0, match - 40)), match);
+  const end = textBoundary(composed, Math.min(composed.length, start + maxLen));
   const prefix = start > 0 ? "…" : "";
-  const suffix = end < text.length ? "…" : "";
-  return `${prefix}${text.slice(start, end)}${suffix}`;
+  const suffix = end < composed.length ? "…" : "";
+  return `${prefix}${composed.slice(start, end)}${suffix}`;
 }
 
 export type SearchThreadTarget =
