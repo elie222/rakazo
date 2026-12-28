@@ -166,7 +166,7 @@ HTTPS ยังตรวจ certificate ของ hostname เหมือน en
 
 ตั้ง `RAKAZO_MODEL_PROVIDER_ALLOWLIST=provider1,provider2` ในสภาพแวดล้อมของ deployment ทั้ง API และ worker แล้วสร้างคอนเทนเนอร์เหล่านั้นใหม่ เพื่อจำกัดผู้ให้บริการโมเดลที่ผู้ใช้เชื่อมได้ แต่ละรายการคือ provider id ใน model registry (เช่น `openrouter`, `anthropic` และ `openai-compatible` สำหรับ endpoint แบบ OpenAI-compatible) รายการนี้ใช้กับ model catalog: ผู้ให้บริการที่ไม่อยู่ในรายการจะไม่ถูกเสนอ key ของผู้ให้บริการนั้นถูกปฏิเสธตอนบันทึกและตอน import เปลี่ยน bot ไปใช้ไม่ได้ และ run จะล้มเหลวพร้อม error ที่ชัดเจน รายการที่ไม่ตั้งหรือว่างหมายถึงทุกผู้ให้บริการ เหมือนไม่มีค่านี้ทุกประการ
 
-preset แบบ OpenAI-compatible ที่เป็น hosted ได้แก่ Ollama Cloud (`ollama-cloud`), Concentrate AI (`concentrate`) และ DeepInfra (`deepinfra`) เลือกใน **ตั้งค่า (Settings) → Models** ใส่ API key แล้วเลือกโมเดล Rakazo โหลดรายการให้อัตโนมัติ HTTPS host ของ preset เหล่านี้ยังใช้ได้เมื่อ `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`
+preset แบบ OpenAI-compatible ที่เป็น hosted ได้แก่ Ollama Cloud (`ollama-cloud`), Concentrate AI (`concentrate`), DeepInfra (`deepinfra`) และ AnyRouter (`anyrouter`) เลือกใน **ตั้งค่า (Settings) → Models** ใส่ API key แล้วเลือกโมเดล Rakazo โหลดรายการให้อัตโนมัติ HTTPS host ของ preset เหล่านี้ยังใช้ได้เมื่อ `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`
 ถ้าตั้ง allowlist ของผู้ให้บริการ ให้ใส่ `openai-compatible` และ id ของ preset ที่ต้องการเก็บไว้ preset ที่ไม่ได้ใส่ id จะถูกซ่อนและเสียข้อยกเว้นของ host
 
 ## Thinking
