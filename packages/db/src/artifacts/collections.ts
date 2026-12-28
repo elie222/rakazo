@@ -20,7 +20,7 @@ import {
   CollectionViewSchema,
   PageIconColorSchema,
 } from "@rakazo/contracts";
-import { ClientError, parseRecordValues } from "@rakazo/core";
+import { ClientError, matchesSearchQuery, parseRecordValues } from "@rakazo/core";
 import * as z from "zod";
 import { readJsonColumn } from "../database/json-column.js";
 import { isRecordNotFound, isUniqueViolation } from "../database/prisma-errors.js";
@@ -488,17 +488,11 @@ export async function ensureSystemCollection(
   }
 }
 
-function recordMatchesQuery(record: CollectionRecord, queryLower: string): boolean {
-  for (const val of Object.values(record.values)) {
-    if (typeof val === "string" && val.toLowerCase().includes(queryLower)) return true;
-    if (
-      Array.isArray(val) &&
-      val.some((item) => typeof item === "string" && item.toLowerCase().includes(queryLower))
-    ) {
-      return true;
-    }
-  }
-  return record.keys.some((k) => k.value.toLowerCase().includes(queryLower));
+function recordMatchesQuery(record: CollectionRecord, query: string): boolean {
+  const values = Object.values(record.values)
+    .flat()
+    .filter((value) => typeof value === "string");
+  return matchesSearchQuery(query, ...values, ...record.keys.map((key) => key.value));
 }
 
 const MAX_RECORD_SEARCH_SCAN = 2000;
@@ -550,7 +544,6 @@ export async function listCollectionRecords(
         }
       : baseWhere;
 
-  const queryLower = rawQuery.toLowerCase();
   const matched: CollectionRecord[] = [];
   let cursorId: string | undefined;
   let scanned = 0;
@@ -575,7 +568,7 @@ export async function listCollectionRecords(
 
     for (const row of rows) {
       const record = toCollectionRecordDto(row);
-      if (recordMatchesQuery(record, queryLower)) {
+      if (recordMatchesQuery(record, rawQuery)) {
         matched.push(record);
         if (matched.length >= limit) break;
       }
