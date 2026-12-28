@@ -1,4 +1,63 @@
 import AppKit
+import Security
+
+private func executable(_ pid: pid_t) -> URL? {
+  var path = [CChar](repeating: 0, count: 4096)
+  guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+  return URL(fileURLWithPath: String(cString: path))
+}
+
+private func parent(_ pid: pid_t) -> pid_t? {
+  var info = proc_bsdinfo()
+  let size = Int32(MemoryLayout.size(ofValue: info))
+  guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+  return pid_t(info.pbi_ppid)
+}
+
+private func sameSigner(_ app: SecStaticCode) -> Bool {
+  var dialog: SecCode?
+  var ownCode: SecStaticCode?
+  var ownInfo: CFDictionary?
+  var appInfo: CFDictionary?
+  let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+  guard SecCodeCopySelf([], &dialog) == errSecSuccess, let dialog,
+    SecCodeCopyStaticCode(dialog, [], &ownCode) == errSecSuccess, let ownCode,
+    SecCodeCopySigningInformation(ownCode, flags, &ownInfo) == errSecSuccess,
+    SecCodeCopySigningInformation(app, flags, &appInfo) == errSecSuccess,
+    let own = ownInfo as? [String: Any], let host = appInfo as? [String: Any],
+    host[kSecCodeInfoIdentifier as String] as? String == "dev.rakazo.bloodbot"
+  else { return false }
+  // Local builds are ad hoc. A distributed helper must have the app's team.
+  let key = kSecCodeInfoTeamIdentifier as String
+  return (own[key] as? String) == (host[key] as? String)
+}
+
+private func validProcess(_ pid: pid_t, at url: URL) -> Bool {
+  let attributes = [kSecGuestAttributePid as String: pid] as CFDictionary
+  var code: SecCode?
+  guard executable(pid) == url,
+    SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess,
+    let code, SecCodeCheckValidity(code, [], nil) == errSecSuccess else { return false }
+  return true
+}
+
+// Blood starts the bundled Node bridge, which alone launches this dialog.
+// Checking Node alone would also admit arbitrary scripts run with that binary.
+private func trustedCaller() -> Bool {
+  let bridge = getppid()
+  guard let helper = executable(getpid()), let app = parent(bridge) else { return false }
+  let folder = helper.deletingLastPathComponent()
+  let bundle = folder.deletingLastPathComponent().deletingLastPathComponent()
+  var code: SecStaticCode?
+  let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode)
+  guard bundle.pathExtension == "app",
+    validProcess(bridge, at: folder.appendingPathComponent("rakazo-node")),
+    validProcess(app, at: folder.appendingPathComponent("BloodBot")),
+    SecStaticCodeCreateWithPath(bundle as CFURL, [], &code) == errSecSuccess,
+    let code, SecStaticCodeCheckValidity(code, flags, nil) == errSecSuccess, sameSigner(code)
+  else { return false }
+  return getppid() == bridge && parent(bridge) == app
+}
 
 private let limit = 64 * 1024
 
@@ -201,7 +260,7 @@ private final class Form: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   }
 }
 
-guard CommandLine.arguments.count == 1, privatePipe(STDIN_FILENO), privatePipe(STDOUT_FILENO),
+guard CommandLine.arguments.count == 1, trustedCaller(), privatePipe(STDIN_FILENO), privatePipe(STDOUT_FILENO),
   let request = Request.read() else { exit(1) }
 // The parent owns the dialog. A second request or EOF invalidates this one.
 DispatchQueue.global().async {

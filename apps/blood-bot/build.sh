@@ -60,3 +60,6 @@ fi
 blood build -o "$bundle/MacOS/BloodBot"
 codesign --force --sign - "${bundle%/Contents}"
 codesign --verify --strict --deep "${bundle%/Contents}"
+if [[ ${1:-} == --verify || ${1:-} == --verify-host ]]; then
+  "$bundle/MacOS/rakazo-node" "$root/apps/blood-bot/tests/protected-caller.cjs" "$bundle/MacOS/rakazo-protected-input"
+fi
