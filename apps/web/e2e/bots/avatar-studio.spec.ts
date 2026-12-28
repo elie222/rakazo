@@ -38,7 +38,7 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(3);
   await expect(studio.locator(".rakazo-mascot-avatar-eyes").first()).toBeVisible();
 
-  await studio.getByRole("button", { name: "Color #FFAF38" }).click();
+  await studio.getByRole("button", { name: "Amber Gold" }).click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
   await expect(wedge).toHaveAttribute("aria-pressed", "false");
 

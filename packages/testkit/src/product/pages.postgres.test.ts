@@ -977,6 +977,51 @@ describePages("pages", () => {
     ).toBe(400);
   });
 
+  it("shows the owner's bot the comments still open on the current version", async () => {
+    const reviewerEmail = `commenter-${stamp}@example.test`;
+    const owner = await signup(app, `commented-${stamp}@example.test`, "Author");
+    const reviewer = await signup(app, reviewerEmail, "Reviewer");
+    const bot = await createBot(app, owner, "Launch bot");
+    const savePage = async (args: Record<string, unknown>) => {
+      await sendAndWait(app, owner, bot.id, {
+        text: `call save_page with ${JSON.stringify(args)}`,
+      });
+      return (await lastResult(bot.id)) as { pageId: string };
+    };
+    const { pageId } = await savePage({ title: "Launch", source: page("Launch") });
+    await rpc(app, owner, "pages/setVisibility", { pageId, visibility: "people" });
+    await db().user.update({
+      where: { id: (await me(app, reviewer)).id },
+      data: { emailVerified: true },
+    });
+    await rpc(app, owner, "pageReviews/grant", { pageId, email: reviewerEmail });
+    const comment = (as: string, body: string) =>
+      rpc<{ id: string }>(app, as, "pageReviews/comment", {
+        pageId,
+        submissionId: randomUUID(),
+        version: 1,
+        section: "Launch",
+        sectionOccurrence: 0,
+        body,
+      });
+    const done = await comment(reviewer, "Fix the typo");
+    await comment(reviewer, "Add the date");
+    await comment(owner, "Shorten this");
+    await rpc(app, owner, "pageReviews/resolve", { pageId, commentId: done.id, resolved: true });
+
+    const open = { section: "Launch", sectionOccurrence: 1 };
+    expect(await savePage({ pageId })).toMatchObject({
+      openComments: [
+        { ...open, text: "Add the date", byOwner: false },
+        { ...open, text: "Shorten this", byOwner: true },
+      ],
+    });
+    // Saving a shared page would wait for approval.
+    await rpc(app, owner, "pages/setVisibility", { pageId, visibility: "private" });
+    await savePage({ pageId, source: page("Launch on Monday") });
+    expect(await savePage({ pageId })).not.toHaveProperty("openComments");
+  });
+
   it("rolls back a page save when the requested sidebar pin would exceed capacity", async () => {
     const cookie = await signup(app, `page-capacity-${stamp}@rakazo.test`, "Page Owner");
     const bot = await createBot(app, cookie, "Builder");

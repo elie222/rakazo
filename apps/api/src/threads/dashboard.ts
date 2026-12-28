@@ -8,6 +8,7 @@ import type {
   MessageBlock,
 } from "@rakazo/contracts";
 import { DASHBOARD_CARD_KINDS, GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { resolveInteractiveCardState } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   businessVisibleWhere,
@@ -60,61 +61,56 @@ function classifyDashboardBlock(
     runStatus: string | null;
     runUserId: string | null;
     viewerUserId: string;
+    nowMs: number;
   },
 ): ClassifiedBlock | null {
+  const state = resolveInteractiveCardState(block, {
+    runId: context.runId,
+    runStatus: context.runStatus,
+    nowMs: context.nowMs,
+  });
+  if (!state) return null;
+  if (block.kind === "choice" && state === "dismissed") return null;
+
+  const status: DashboardCardStatus = state === "pending" ? "pending" : "resolved";
+  const ownsRun = !context.runUserId || context.runUserId === context.viewerUserId;
+
   switch (block.kind) {
-    case "ask": {
-      const resolved =
-        block.status === "answered" || Boolean(block.expired) || Boolean(block.dismissed);
-      const status: DashboardCardStatus = resolved ? "resolved" : "pending";
-      const canAnswer =
-        status === "pending" &&
-        Boolean(context.runId) &&
-        context.runStatus === "waiting_input" &&
-        (!context.runUserId || context.runUserId === context.viewerUserId);
-      return { kind: "ask", status, title: block.text, canAnswer };
-    }
-    case "choice": {
-      if (block.answerId === "_dismissed") return null;
-      const status: DashboardCardStatus = block.answerId ? "resolved" : "pending";
+    case "ask":
+      return {
+        kind: "ask",
+        status,
+        title: block.text,
+        canAnswer: status === "pending" && ownsRun,
+      };
+    case "choice":
       return {
         kind: "choice",
         status,
         title: block.question,
         canAnswer: status === "pending",
       };
-    }
-    case "mcp_approval": {
-      const status: DashboardCardStatus = block.status === "pending" ? "pending" : "resolved";
+    case "mcp_approval":
       return {
         kind: "mcp_approval",
         status,
         title: block.name,
         canAnswer: status === "pending",
       };
-    }
-    case "app_connect": {
-      const status: DashboardCardStatus = block.status === "pending" ? "pending" : "resolved";
+    case "app_connect":
       return {
         kind: "app_connect",
         status,
         title: block.name,
         canAnswer: status === "pending",
       };
-    }
-    case "tool_question": {
-      const status: DashboardCardStatus = block.status === "pending" ? "pending" : "resolved";
-      const canAnswer =
-        status === "pending" &&
-        Boolean(context.runId) &&
-        (!context.runUserId || context.runUserId === context.viewerUserId);
+    case "tool_question":
       return {
         kind: "tool_question",
         status,
         title: block.question.message,
-        canAnswer,
+        canAnswer: status === "pending" && ownsRun,
       };
-    }
     default:
       return null;
   }
@@ -123,6 +119,7 @@ function classifyDashboardBlock(
 export function extractDashboardCardsFromMessage(
   message: DashboardMessageSource,
   viewerUserId: string,
+  nowMs = Date.now(),
 ): DashboardCardItem[] {
   const bot = message.run?.bot ?? message.thread.bot ?? message.thread.memberBot ?? null;
   if (!bot || !canReadThreadBlocks(message.blocks, viewerUserId)) return [];
@@ -136,6 +133,7 @@ export function extractDashboardCardsFromMessage(
       runStatus: message.run?.status ?? null,
       runUserId: message.run?.userId ?? null,
       viewerUserId,
+      nowMs,
     });
     if (!classified) continue;
     items.push({
@@ -246,11 +244,13 @@ export async function listDashboardCards(
   const threadIds = openableThreads.map((row) => row.id);
   const kinds = [...DASHBOARD_CARD_KINDS];
 
-  // Query pending candidates directly by unencrypted JSONB kind/status so older pending cards
-  // are never crowded out by newer answered cards, then load through Prisma for decryption/RLS.
+  // Query pending candidates directly by unencrypted JSONB kind/status (and active run status
+  // for run-bound cards) so older pending cards are never crowded out by answered or timed-out
+  // ones, then load through Prisma for decryption/RLS.
   const pendingRows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT m.id
     FROM messages m
+    LEFT JOIN runs r ON r.id = m."runId"
     WHERE m."threadId" = ANY(${threadIds}::text[])
       AND m.role = 'bot'
       AND jsonb_typeof(m.blocks::jsonb) = 'array'
@@ -262,6 +262,8 @@ export async function listDashboardCards(
           AND blk->>'answerId' IS NULL
           AND COALESCE(blk->>'expired', 'false') <> 'true'
           AND COALESCE(blk->>'dismissed', 'false') <> 'true'
+          AND (blk->>'kind' <> 'ask' OR r.status = 'waiting_input')
+          AND (blk->>'kind' <> 'tool_question' OR r.status IN ('running', 'waiting_input'))
       )
     ORDER BY m."createdAt" DESC, m.seq DESC
     LIMIT ${PENDING_MESSAGE_SCAN}

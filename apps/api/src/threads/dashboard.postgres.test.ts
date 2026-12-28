@@ -3,13 +3,16 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  cancelRunsInTransaction,
   createDb,
   createGroupRepos,
   createRepos,
   createThreadMessage,
+  expireStuckRun,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
+  storedMessageBlocks,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { listDashboardCards } from "./dashboard.js";
@@ -144,8 +147,8 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
       });
 
       const pending = await listDashboardCards(prisma, actor, { status: "pending", limit: 50 });
-      expect(pending.pendingCount).toBe(4);
-      expect(pending.items).toHaveLength(4);
+      expect(pending.pendingCount).toBe(3);
+      expect(pending.items).toHaveLength(3);
       expect(pending.bots.map((bot) => bot.id).sort()).toEqual([identity.botId, speaker.id].sort());
 
       const ownerCard = pending.items.find((item) => item.messageId === ownerAsk.id);
@@ -169,13 +172,6 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
         canAnswer: false,
       });
 
-      const busyCard = pending.items.find((item) => item.messageId === busyAsk.id);
-      expect(busyCard).toMatchObject({
-        runId: busyRun.id,
-        runStatus: "running",
-        canAnswer: false,
-      });
-
       const choiceCard = pending.items.find((item) => item.messageId === choice.id);
       expect(choiceCard).toMatchObject({
         kind: "choice",
@@ -187,8 +183,150 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
       });
 
       const resolved = await listDashboardCards(prisma, actor, { status: "resolved", limit: 50 });
-      expect(resolved.pendingCount).toBe(4);
-      expect(resolved.items).toEqual([]);
+      expect(resolved.pendingCount).toBe(3);
+      expect(resolved.items.map((item) => item.messageId)).toEqual([busyAsk.id]);
+      expect(resolved.items[0]).toMatchObject({
+        runId: busyRun.id,
+        runStatus: "running",
+        status: "resolved",
+        canAnswer: false,
+      });
+    });
+  });
+
+  it("drops timed-out, cancelled, and ended run cards from pending and settles stored ask blocks", async () => {
+    const actor: Actor = {
+      ...identity,
+      email: "fixture@example.test",
+      isDeploymentOwner: false,
+    };
+
+    await runAsTenant(actor, async () => {
+      const expiringRun = await prisma.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: identity.botId,
+          threadId: identity.threadId,
+          prompt: "Wait and expire",
+          status: "waiting_input",
+          trigger: "routine",
+        },
+      });
+      const cancellingRun = await prisma.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: identity.botId,
+          threadId: identity.threadId,
+          prompt: "Wait and cancel",
+          status: "waiting_input",
+          trigger: "user",
+        },
+      });
+      const completedRun = await prisma.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: identity.botId,
+          threadId: identity.threadId,
+          prompt: "Already completed",
+          status: "completed",
+          trigger: "user",
+        },
+      });
+      const runningForToolQ = await prisma.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: identity.botId,
+          threadId: identity.threadId,
+          prompt: "Expired tool question",
+          status: "running",
+          trigger: "user",
+        },
+      });
+
+      const expiringMsg = await createThreadMessage(prisma, {
+        threadId: identity.threadId,
+        role: "bot",
+        botId: identity.botId,
+        runId: expiringRun.id,
+        blocks: [{ kind: "ask", text: "Expire me?", status: "pending" }],
+      });
+      const cancellingMsg = await createThreadMessage(prisma, {
+        threadId: identity.threadId,
+        role: "bot",
+        botId: identity.botId,
+        runId: cancellingRun.id,
+        blocks: [{ kind: "ask", text: "Cancel me?", status: "pending" }],
+      });
+      await createThreadMessage(prisma, {
+        threadId: identity.threadId,
+        role: "bot",
+        botId: identity.botId,
+        runId: completedRun.id,
+        blocks: [{ kind: "ask", text: "Already done?", status: "pending" }],
+      });
+      await createThreadMessage(prisma, {
+        threadId: identity.threadId,
+        role: "bot",
+        botId: identity.botId,
+        runId: runningForToolQ.id,
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { source: "mcp", message: "Expired prompt", fields: [] },
+            status: "pending",
+            expiresAt: new Date(Date.now() - 60_000).toISOString(),
+            publicKey: "pk",
+          },
+        ],
+      });
+
+      const before = await listDashboardCards(prisma, actor, { status: "pending", limit: 50 });
+      expect(before.pendingCount).toBe(2);
+      expect(before.items.map((item) => item.messageId).sort()).toEqual(
+        [expiringMsg.id, cancellingMsg.id].sort(),
+      );
+
+      await prisma.$transaction((tx) =>
+        expireStuckRun(tx, {
+          runId: expiringRun.id,
+          threadId: identity.threadId,
+          status: "waiting_input",
+          updatedAt: expiringRun.updatedAt,
+          now: new Date(),
+        }),
+      );
+      await prisma.$transaction((tx) =>
+        cancelRunsInTransaction(tx, [{ id: cancellingRun.id }], new Date()),
+      );
+
+      const after = await listDashboardCards(prisma, actor, { status: "pending", limit: 50 });
+      expect(after.pendingCount).toBe(0);
+      expect(after.items).toEqual([]);
+
+      const [storedExpiring, storedCancelling] = await Promise.all([
+        prisma.message.findUniqueOrThrow({
+          where: { id: expiringMsg.id },
+          select: { id: true, blocks: true },
+        }),
+        prisma.message.findUniqueOrThrow({
+          where: { id: cancellingMsg.id },
+          select: { id: true, blocks: true },
+        }),
+      ]);
+      expect(storedMessageBlocks(storedExpiring)[0]).toMatchObject({
+        kind: "ask",
+        status: "answered",
+        expired: true,
+      });
+      expect(storedMessageBlocks(storedCancelling)[0]).toMatchObject({
+        kind: "ask",
+        status: "answered",
+        expired: true,
+      });
     });
   });
 });

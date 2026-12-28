@@ -935,6 +935,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
               model={composerModel}
+              userBubble={userBubble}
             />
           </ThreadComposerDock>
         </View>

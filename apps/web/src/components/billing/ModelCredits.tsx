@@ -116,9 +116,12 @@ function RenewTrial({
 
 export function ModelCreditsSettings({
   status,
+  hasOwnModel,
   refresh,
 }: {
   status: BillingStatus;
+  /** False when no own-key model credential is connected yet (e.g. running on starter credits). */
+  hasOwnModel?: boolean;
   refresh: () => Promise<void>;
 }) {
   const { t, i18n } = useLingui();
@@ -151,6 +154,8 @@ export function ModelCreditsSettings({
   const action = change.run;
   const pending = change.pending;
   const balance = formatCredits(usdToCredits(status.balanceUsd ?? 0), i18n.locale);
+  const usingStarterCredits =
+    status.funding === "byok" && hasOwnModel === false && (status.balanceUsd ?? 0) > 0;
   const freeUntil = status.byokFreeUntil
     ? formatBillingDate(status.byokFreeUntil, i18n.locale || "en")
     : null;
@@ -287,7 +292,11 @@ export function ModelCreditsSettings({
         ))}
         {status.planUsage ? null : (
           <p className="mt-2 text-body text-muted-foreground">
-            {status.funding === "byok" && freeUntil ? (
+            {usingStarterCredits && freeUntil ? (
+              <Trans>Using Rakazo credits. Free plan ends {freeUntil}.</Trans>
+            ) : usingStarterCredits ? (
+              <Trans>Using Rakazo credits</Trans>
+            ) : status.funding === "byok" && freeUntil ? (
               <Trans>Using your API key. Free plan ends {freeUntil}.</Trans>
             ) : status.funding === "byok" ? (
               <Trans>Using your API key</Trans>
@@ -563,7 +572,10 @@ export function ModelCreditsSettings({
           <Trans>Manage billing</Trans>
         </Button>
       ) : null}
-      {status.canManage && status.funding === "byok" && (status.balanceUsd ?? 0) > 0 ? (
+      {status.canManage &&
+      status.funding === "byok" &&
+      !usingStarterCredits &&
+      (status.balanceUsd ?? 0) > 0 ? (
         <Button
           variant="ghost"
           disabled={pending || !status.creditPurchasesEnabled}

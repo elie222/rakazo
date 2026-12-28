@@ -1503,7 +1503,7 @@ it("shows subscription allowances and credits only for members who have them", a
   expect(titles).toContain("Session");
   expect(titles).toContain("Allowance unavailable right now.");
   expect(view.button("Session")!.dataset.value).toBe("62% left");
-  expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
+  expect(view.button("Credits")!.dataset.value).toBe("1,250 credits left");
 });
 
 it("marks a cost some calls did not report as a lower bound", async () => {

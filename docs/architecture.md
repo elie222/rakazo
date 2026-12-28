@@ -64,7 +64,6 @@ There is no cache, broker or vector database to run.
 | `apps/mobile`                                                 | Expo app for iPhone, iPad and Android.                                                                                       |
 | `apps/cli`                                                    | Command-line client for the bot API.                                                                                         |
 | `apps/chrome`                                                 | Browser extension that syncs chosen site sign-ins to a Space.                                                                |
-| `apps/exact`                                                  | Alpha client built on Expo's Exact framework.                                                                                |
 | `apps/www`                                                    | Marketing and documentation site. It renders this `docs/` folder.                                                            |
 | `packages/contracts`                                          | Zod schemas and the oRPC contract every client and the API share.                                                            |
 | `packages/core`                                               | Product logic that runs in both clients and server: catalogs, reducers, formatting, shared primitives.                       |
@@ -137,3 +136,7 @@ To follow any other procedure, search for its name in `packages/contracts/src`, 
 - [Prompts](./prompts.md)
 - [Content encryption](./content-encryption.md)
 - [Self-hosting](./self-host.md)
+
+## Experimental clients
+
+[BloodBot](https://github.com/rakazobot/bloodbot) and [ExactBot](https://github.com/rakazobot/exactbot) maintain their own builds, tests and benchmarks. Each pins a Rakazo commit and regenerates shared inputs in a disposable checkout. Run `pnpm run setup` in the client repository. Use `RAKAZO_SOURCE` to fetch from a local Rakazo clone.

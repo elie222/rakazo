@@ -87,7 +87,6 @@ class ChangedAreasTests(unittest.TestCase):
             ("docs/getting-started.md", expect("www", unit="[1]")),
             ("apps/www/src/page.astro", expect("www", unit="[1]")),
             ("apps/www/package.json", expect(*EVERY_BROWSER_AREA, "all_packages")),
-            ("apps/exact/app.forma", expect("web")),
             ("apps/worker/src/index.ts", expect("web", "computer_lifecycle")),
             ("apps/api/src/account/ai-decisions.ts", expect(*PRODUCT, "database_models")),
             ("packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts", expect("database_models")),

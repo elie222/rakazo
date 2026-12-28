@@ -11,6 +11,7 @@ import {
   stopsRunHelpers,
   subagentBlockFromPayload,
 } from "../messages/events.js";
+import { isToolQuestionOpen } from "../messages/interactive-card-state.js";
 import type { ThreadHistory } from "../messages/message-pages.js";
 import {
   mergeThreadHistory,
@@ -454,13 +455,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const pendingHelperToolQuestion =
       Boolean(requestRunId) &&
       payload.trigger === BACKGROUND_HELPER_TRIGGER &&
-      blocks.some((block) => block.kind === "tool_question" && block.status === "pending") &&
+      blocks.some((block) => isToolQuestionOpen(block)) &&
       !activeThreadRuns(prev).some((run) => run.id === requestRunId);
     const settledHelper =
       ((blocks.some((block) => block.kind === "ask") &&
         blocks.every((block) => block.kind !== "ask" || block.status === "answered")) ||
         (blocks.some((block) => block.kind === "tool_question") &&
-          blocks.every((block) => block.kind !== "tool_question" || block.status !== "pending"))) &&
+          blocks.every((block) => !isToolQuestionOpen(block)))) &&
       activeThreadRuns(prev).some(
         (run) => run.id === requestRunId && run.trigger === BACKGROUND_HELPER_TRIGGER,
       );
