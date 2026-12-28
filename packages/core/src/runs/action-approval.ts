@@ -852,6 +852,12 @@ export function isApprovalAskBlock(block: {
   );
 }
 
+export const NATIVE_RECEIPT_LABELS = {
+  total: "Total",
+  buttonAmount: "On the button",
+  source: "Unverified page text",
+} as const;
+
 /**
  * A payment receipt's page lines, leaving out any the page named like one of the card's own rows
  * (`labels`, as the app words them), so merchant text never reads as the card's.

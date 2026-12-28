@@ -49,6 +49,7 @@ import {
 import {
   awayModeChoices,
   effectiveAwayMode,
+  NATIVE_RECEIPT_LABELS,
   nextAwayModeForModeChange,
   toolAllowsStandingApproval,
 } from "../src/runs/action-approval.ts";
@@ -224,6 +225,7 @@ await writeFile(`${process.argv[2]}/tools.json`, JSON.stringify(tools));
 // Keep the native picker and its background-run defaults on the same policy as the web.
 const modes = ApprovalModeSchema.options;
 const approvals = new Map<string, object>();
+approvals.set("receipt", NATIVE_RECEIPT_LABELS);
 for (const mode of modes) {
   for (const stored of [...modes, undefined]) {
     for (const available of [false, true]) {
