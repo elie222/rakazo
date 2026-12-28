@@ -2,6 +2,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { internalAgentToolResult } from "../../../approvals/approval-effect.js";
+import { toolResultFingerprint } from "../../../runs/turn/tool-loop.js";
 import { selectContext, shortenToolResultText } from "../../context/context-selection.js";
 import { READ_TOOL_RESULT } from "../../context/tool-result-recovery.tool-definition.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../pi-runtime-limits.js";
@@ -86,6 +87,21 @@ describe("recovering shortened connector results", () => {
       expect(execute).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("counts an unchanged long result as the same answer, and an omitted change as a new one", async () => {
+    const comment = (middle: string) =>
+      `${"Before. ".repeat(1_000)}${middle}${" After.".repeat(1_000)}`;
+    const answers = [comment("Not sent."), comment("Not sent."), comment("Sent.")];
+    const host = hostFor(async () => ({ text: answers.shift() }));
+    const tool = toAgentTools([connector], host).find(({ name }) => name === connector.name)!;
+    const first = await tool.execute("first", {});
+    const unchanged = await tool.execute("second", {});
+    const changed = await tool.execute("third", {});
+    expect(firstText(first.content)).toContain(READ_TOOL_RESULT);
+    expect(firstText(changed.content)).not.toContain("Sent.");
+    expect(toolResultFingerprint(unchanged)).toBe(toolResultFingerprint(first));
+    expect(toolResultFingerprint(changed)).not.toBe(toolResultFingerprint(first));
+  });
 
   it("retains formatted connector text removed by the aggregate display limit", async () => {
     const first = "Start of the comment. ".repeat(700);
