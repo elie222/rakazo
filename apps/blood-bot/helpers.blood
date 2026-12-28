@@ -13,7 +13,7 @@ priv fn helper_status(labels:std.json.Value,block:std.json.Value)->str {
 priv fn can_stop_helper(s:State,row:std.json.Value,block:std.json.Value)->bool {
     let id=field(row,"id")
     let bot=field(row,"botId")
-    if id.is_empty() || id.starts_with(field(s.helper_labels,"prefix")) || s.helpers.pending.contains(id) {return false}
+    if s.previewing || id.is_empty() || id.starts_with(field(s.helper_labels,"prefix")) || s.helpers.pending.contains(id) {return false}
     if field(row,"role")!="bot" || field(block,"kind")!="subagent" || field(block,"status")!="running" || bot.is_empty() {return false}
     if s.members.len()==0 {return bot==s.bot}
     for i in 0..s.members.len() {
@@ -42,10 +42,9 @@ priv fn helper_action(mut s:State,key:str,status:u64,data:std.json.Value)->bool 
         let blocks=get(row,"blocks")
         for i in 0..blocks.len() {
             if !can_stop_helper(s,row,blocks.at(i) ?? .Null) {continue}
-            let bot=field(row,"botId")
             s.helpers.pending.insert(id.clone())
             s.error=""
-            rpc(mut s,"helper-stopped:$id","threads/stopHelper","\"botId\":${quote(bot)},\"messageId\":${quote(id)}")
+            rpc(mut s,"helper-stopped:$id","threads/stopHelper","${thread_target(s)},\"messageId\":${quote(id)}")
             return true
         }
     }
