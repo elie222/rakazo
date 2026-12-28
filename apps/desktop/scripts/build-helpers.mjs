@@ -5,20 +5,21 @@ import { fileURLToPath } from "node:url";
 
 // The macOS helpers ship as extra resources, outside asar, so they can run. Each is one universal
 // binary: the universal app build keeps a file that is already universal as is. Other platforms
-// have no helpers; a Mac without Swift builds the app, dictation falls back and Mac apps stay off.
+// have no helpers. Local builds can still run without a recent Swift toolchain.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// Electron 45's own minimum.
-const MACOS_TARGET = "12";
 const HELPERS = [
-  { folder: "point", binary: "rakazo-point" },
-  { folder: "speech", binary: "rakazo-speech" },
-  { folder: "mac-apps", binary: "rakazo-mac-apps" },
+  { folder: "point" },
+  { folder: "speech", embedInfo: true },
+  { folder: "mac-apps", embedInfo: true },
+  // Only the SwiftUI panel needs Liquid Glass. Other helpers keep Electron's macOS minimum.
+  { folder: "mini-chat", macOS: "26.0", swift: "6" },
 ];
 
 if (process.platform !== "darwin") process.exit(0);
 
-for (const { folder, binary } of HELPERS) {
+for (const { folder, embedInfo, macOS = "12", swift = "5" } of HELPERS) {
+  const binary = `rakazo-${folder}`;
   const source = path.join(root, "native", folder);
   const out = path.join(root, "build", folder);
   const helper = path.join(out, binary);
@@ -39,15 +40,15 @@ for (const { folder, binary } of HELPERS) {
         "swiftc",
         "-O",
         "-swift-version",
-        "5",
+        swift,
         "-target",
-        `${arch}-apple-macos${MACOS_TARGET}`,
+        `${arch}-apple-macos${macOS}`,
         ...files,
-        ...(folder === "point"
-          ? []
-          : ["-sectcreate", "__TEXT", "__info_plist", path.join(source, "Info.plist")].flatMap(
+        ...(embedInfo
+          ? ["-sectcreate", "__TEXT", "__info_plist", path.join(source, "Info.plist")].flatMap(
               (arg) => ["-Xlinker", arg],
-            )),
+            )
+          : []),
         "-o",
         slice,
       ],

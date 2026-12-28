@@ -1,0 +1,106 @@
+namespace bloodbot
+
+priv fn record_fixture()->State {
+    let s=list_fixture()
+    s.browser.selected=std.json.Value.parse(r#"{"id":"tasks","spaceId":"team","name":"Tasks","fields":[{"id":"name","type":"text","primary":true}]}"#) ?? .Null
+    s.browser.rows=std.json.Value.parse(r#"[{"id":"walk","collectionId":"tasks","spaceId":"team","values":{"name":"Walk"}}]"#) ?? .Null
+    move s
+}
+
+test "linked records use the current Space and late responses cannot replace a later record" {
+    let s=record_fixture()
+    assert app_browser_action(mut s,"record-open:0:0",.Null)
+    let serial=s.browser.detail.serial
+    let follow="record-follow:$serial:0"
+    assert s.out.len()==4
+    for i in 0..4 {assert s.out[i].space=="team"}
+    assert update(mut s,Event {action:s.out[2].key.clone(),status:200,value:r#"{"json":[{"recordId":"river","collectionId":"parks","direction":"incoming","title":"River walk"}]}"#})
+    assert !app_browser_action(mut s,follow,.Null)
+    assert update(mut s,Event {action:s.out[0].key.clone(),status:200,value:"{\"json\":${s.browser.selected.encode()}}"})
+    assert update(mut s,Event {action:s.out[1].key.clone(),status:200,value:"{\"json\":${s.browser.rows.encode()}}"})
+    assert update(mut s,Event {action:s.out[3].key.clone(),status:200,value:r#"{"json":[{"recordId":"walk","id":"a","kind":"Created"}]}"#})
+    assert detail_ready(s.browser.detail)
+    assert app_browser_action(mut s,follow,.Null)
+    assert s.browser.detail.target.id=="river" && s.browser.trail.len()==1
+    assert s.out[5].body==r#"{"json":{"collectionId":"parks","recordId":"river","limit":500}}"#
+    assert s.out[6].body==r#"{"json":{"collectionId":"parks","recordId":"river","page":{"limit":21,"offset":0}}}"#
+    assert !update(mut s,Event {action:s.out[0].key.clone(),status:403,value:""})
+    assert !update(mut s,Event {action:s.out[3].key.clone(),status:200,value:r#"{"json":[]}"#})
+    assert s.browser.detail.entries.is_null() && !s.browser.detail.failed
+    assert app_browser_action(mut s,"workspace-back",.Null)
+    assert s.browser.detail.target.id=="walk" && s.browser.trail.is_empty()
+    assert !update(mut s,Event {action:s.out[6].key.clone(),status:403,value:""})
+    assert app_browser_action(mut s,"workspace-back",.Null)
+    assert s.browser.detail.serial==0 && s.browser.rows.is_null()
+    assert !update(mut s,Event {action:s.out[8].key.clone(),status:403,value:""})
+    assert s.error.is_empty()
+}
+
+test "record detail discards stale, inaccessible, archived and mismatched results" {
+    let s=record_fixture()
+    let rows=s.browser.rows.clone()
+    read_workspace(mut s)
+    assert !app_browser_action(mut s,"record-open:0:0",.Null)
+    assert app_browser_action(mut s,s.browser.pending.clone(),rows)
+    assert !app_browser_action(mut s,"record-open:0:0",.Null)
+    assert app_browser_action(mut s,"record-open:${s.browser.snapshot}:0",.Null)
+    let note=std.json.Value.parse(r#"{"type":"collections"}"#)?
+    let _=app_browser_action(mut s,"notices",note)
+    assert !update(mut s,Event {action:s.out[1].key.clone(),status:403,value:""})
+    assert record_response(mut s,"record-read:${s.browser.detail.serial}:schema",std.json.Value.parse(r#"{"id":"tasks","spaceId":"private"}"#)?,200)
+    assert s.browser.detail.failed && s.browser.detail.schema.is_null()
+    assert !record_response(mut s,"record-read:${s.browser.detail.serial}:links",rows,200)
+    assert app_browser_action(mut s,"record-retry",.Null)
+    let archived=std.json.Value.parse(r#"[{"id":"walk","collectionId":"tasks","spaceId":"team","archivedAt":"2026-06-30T00:00:00Z"}]"#)?
+    assert record_response(mut s,"record-read:${s.browser.detail.serial}:rows",archived,200)
+    assert s.browser.detail.failed && s.browser.detail.row.is_null()
+    assert app_browser_action(mut s,"record-retry",.Null)
+    assert record_response(mut s,"record-read:${s.browser.detail.serial}:entries",std.json.Value.parse(r#"[{"recordId":"other"}]"#)?,200)
+    assert s.browser.detail.failed && s.browser.detail.entries.is_null()
+    assert app_browser_action(mut s,"record-retry",.Null)
+    assert record_response(mut s,"record-read:${s.browser.detail.serial}:links",.Null,403)
+    assert s.browser.detail.failed
+    assert app_browser_action(mut s,"record-retry",.Null)
+    s.space="other"
+    assert !record_response(mut s,"record-read:${s.browser.detail.serial}:schema",s.browser.selected.clone(),200)
+    assert s.browser.detail.schema.is_null()
+    read_workspace(mut s)
+    assert s.browser.app.is_null()
+}
+
+test "a full page falls back to a title search once and requires the exact record" {
+    let s=record_fixture()
+    assert app_browser_action(mut s,"record-open:0:0",.Null)
+    let batch="["
+    for i in 0..500 {
+        if i>0 {batch.push(",")}
+        batch.push(r#"{"id":"different","values":{"name":"Walk"}}"#)
+    }
+    batch.push("]")
+    let page=std.json.Value.parse(batch)?
+    assert record_response(mut s,"record-read:${s.browser.detail.serial}:rows",page,200)
+    assert !s.browser.detail.failed && s.browser.detail.row.is_null()
+    assert field(get(std.json.Value.parse(s.out[4].body)?,"json"),"query")=="Walk"
+    assert record_response(mut s,"record-read:${s.browser.detail.serial}:search",page,200)
+    assert s.browser.detail.failed && s.out.len()==5
+}
+
+test "relation paging limits visible links and rejects late pages" {
+    let s=record_fixture()
+    read_record(mut s,RecordTarget {list:"tasks",id:"walk",title:"Walk"})
+    s.browser.detail.schema=s.browser.selected.clone()
+    s.browser.detail.row=(s.browser.rows.at(0) ?? .Null).clone()
+    s.browser.detail.entries=std.json.Value.parse("[]") ?? .Null
+    let links:Vec<str>=[]
+    for i in 0..21 {links.push("{\"recordId\":\"item-$i\",\"collectionId\":\"tasks\"}")}
+    let response="{\"json\":[${std.text.join(links,",")}]}"
+    assert update(mut s,Event {action:s.out[2].key.clone(),status:200,value:response.clone()})
+    assert !app_browser_action(mut s,"record-follow:1:20",.Null)
+    assert app_browser_action(mut s,"record-next:1",.Null)
+    assert s.out[4].body.contains("\"offset\":20")
+    assert !update(mut s,Event {action:s.out[2].key.clone(),status:200,value:response.clone()})
+    assert update(mut s,Event {action:s.out[4].key.clone(),status:200,value:"{\"json\":[]}"})
+    assert !app_browser_action(mut s,"record-next:2",.Null)
+    assert app_browser_action(mut s,"record-prev:2",.Null)
+    assert s.out[5].body.contains("\"offset\":0")
+}

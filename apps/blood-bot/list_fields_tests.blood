@@ -1,0 +1,86 @@
+namespace bloodbot
+
+priv fn list_fixture()->State {
+    let s=State {signed:true,space:"team"}
+    s.browser.app=std.json.Value.parse(r#"{"id":"collections","lists":{"basic":[{"id":"title","name":"Title","type":"text"}],"withStatus":[{"id":"title","type":"text"},{"id":"status","type":"select"}],"types":[{"id":"text","name":"Text"},{"id":"select","name":"Single choice"},{"id":"multi_select","name":"Multiple choices"}],"maxName":120,"maxField":80,"maxChoice":80,"maxFields":60,"maxOptions":50}}"#) ?? .Null
+    s.browser.selected=std.json.Value.parse(r#"{"id":"tasks","updatedAt":"2026-05-22T00:00:00.000Z","fields":[{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"members"},{"id":"stage","name":"Stage","type":"select","primary":true,"options":[{"id":"open","label":"Open","color":"blue"}]}]}"#) ?? .Null
+    move s
+}
+
+test "new list honors status selection and keeps the name after a refusal" {
+    let s=list_fixture()
+    s.browser.selected=.Null
+    assert app_browser_action(mut s,"list-new",.Null)
+    list_input(mut s.browser,"list-line:name","  Projects  ")
+    assert app_browser_action(mut s,"list-save",.Null)
+    assert s.out[0].path=="/rpc/collections/create"
+    assert get(get(std.json.Value.parse(s.out[0].body)?,"json"),"fields").len()==2
+    assert !app_browser_action(mut s,"list-save",.Null)
+    assert !update(mut s,Event {action:"dismiss",status:0,value:""})
+    assert update(mut s,Event {action:s.out[0].key.clone(),status:403,value:""})
+    assert s.browser.editor.name=="  Projects  " && !s.error.is_empty()
+    assert app_browser_action(mut s,"list-status",.Null)
+    assert app_browser_action(mut s,"list-save",.Null)
+    assert s.out[1].body==r#"{"json":{"name":"Projects","fields":[{"id":"title","name":"Title","type":"text"}]}}"#
+    let created=std.json.Value.parse(r#"{"id":"new","name":"Projects","fields":[{"id":"title","type":"text"}]}"#)?
+    assert app_browser_action(mut s,s.browser.editor.pending.clone(),created)
+    assert field(s.browser.selected,"id")=="new" && s.browser.editor.page.is_empty()
+    assert s.out[2].path=="/rpc/collections/records/list"
+}
+
+test "field rename preserves IDs, metadata and relations and guards the checked version" {
+    let s=list_fixture()
+    assert app_browser_action(mut s,"list-fields",.Null)
+    assert !app_browser_action(mut s,"list-edit:0",.Null)
+    assert app_browser_action(mut s,"list-edit:1",.Null)
+    assert !app_browser_action(mut s,"list-types",.Null)
+    assert app_browser_action(mut s,"list-required",.Null)
+    list_input(mut s.browser,"list-line:name","Project stage")
+    list_input(mut s.browser,"list-line:0","In review")
+    list_input(mut s.browser,"list-line:more","Done")
+    assert app_browser_action(mut s,"list-save",.Null)
+    assert s.out[0].path=="/rpc/collections/get"
+    assert app_browser_action(mut s,s.browser.editor.pending.clone(),s.browser.selected.clone())
+    assert s.out[1].path=="/rpc/collections/update"
+    let patch=get(std.json.Value.parse(s.out[1].body)?,"json")
+    assert field(patch,"expectedUpdatedAt")==field(s.browser.selected,"updatedAt")
+    let fields=get(patch,"fields")
+    assert fields.at(0)?==get(s.browser.selected,"fields").at(0)?
+    let stage=fields.at(1)?
+    assert field(stage,"id")=="stage" && field(stage,"name")=="Project stage"
+    assert (get(stage,"primary").as_bool() ?? false) && (get(stage,"required").as_bool() ?? false)
+    let options=get(stage,"options")
+    assert field(options.at(0)?,"id")=="open" && field(options.at(0)?,"color")=="blue"
+    assert field(options.at(0)?,"label")=="In review" && field(options.at(1)?,"label")=="Done"
+    assert !field(options.at(1)?,"id").is_empty()
+    let updated=list_set(s.browser.selected,"fields",fields)
+    assert app_browser_action(mut s,s.browser.editor.pending.clone(),updated)
+    assert s.browser.editor.page=="fields"
+    assert field(get(s.browser.selected,"fields").at(1)?,"name")=="Project stage"
+}
+
+test "new typed choices reject duplicates and stale edits never overwrite other fields" {
+    let s=list_fixture()
+    assert app_browser_action(mut s,"list-fields",.Null)
+    assert app_browser_action(mut s,"list-add",.Null)
+    list_input(mut s.browser,"list-line:name","Teams")
+    assert app_browser_action(mut s,"list-types",.Null)
+    assert app_browser_action(mut s,"list-type:2",.Null)
+    list_input(mut s.browser,"list-line:more","Design, design")
+    assert list_patch(mut s).is_null()
+    list_input(mut s.browser,"list-line:more","Design, Sales")
+    let added=list_patch(mut s).at(2)?
+    assert field(added,"type")=="multi_select"
+    let choices=get(added,"options")
+    assert field(choices.at(0)?,"id")!=field(choices.at(1)?,"id")
+    assert app_browser_action(mut s,"list-save",.Null)
+    let late=s.browser.editor.pending.clone()
+    let next=list_set(s.browser.selected,"updatedAt",.Str {value:"2026-05-22T01:00:00.000Z"})
+    assert app_browser_action(mut s,late,next)
+    assert s.out.len()==1 && !s.error.is_empty()
+    assert !app_browser_action(mut s,late,next)
+    assert app_browser_action(mut s,"list-cancel",.Null)
+    s.browser.selected=list_set(next,"archivedAt",.Str {value:"2026-05-23T00:00:00.000Z"})
+    assert !app_browser_action(mut s,"list-fields",.Null)
+    assert !app_browser_action(mut s,"record-new",.Null)
+}

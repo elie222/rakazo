@@ -29,3 +29,8 @@ shape SignInReply
 // name or email moved, so the app reads the session again.
 shape SessionCheck
   changed: bool
+
+shape LocalHost
+  phase: string
+  server: string
+  register: bool

@@ -1,6 +1,7 @@
 import * as z from "zod";
 import type { ComputerSize, DevSandboxSize } from "../computers/computer.js";
-import { ComputerSizeSchema } from "../computers/computer.js";
+import { COMPUTER_SIZE_SPECS, ComputerSizeSchema } from "../computers/computer.js";
+import { BillingKindSchema } from "./billing-configuration.js";
 
 export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
 /** Amounts no longer offered that existing purchases and subscriptions may still carry. */
@@ -22,24 +23,9 @@ export function planUsageMultiple(amountCents: number): number {
   return amountCents / MODEL_CREDIT_AMOUNTS[0];
 }
 
-/**
- * The allowance rate for historical runs and providers that cannot confirm their machine size.
- */
-export const SANDBOX_HOURLY_COST_MICROS = 200_000;
-export const SANDBOX_SIZE_HOURLY_COST_MICROS = {
-  standard: 50_000,
-  large: 100_000,
-  xlarge: SANDBOX_HOURLY_COST_MICROS,
-} satisfies Record<ComputerSize, number>;
-
-export const DEV_SANDBOX_SIZE_HOURLY_COST_MICROS = {
-  small: 25_000,
-  ...SANDBOX_SIZE_HOURLY_COST_MICROS,
-} satisfies Record<DevSandboxSize, number>;
-
-/** How quickly a size uses the computer allowance relative to Standard. */
+/** How many Standard hours an hour at this size uses, by its processors; prices follow suit. */
 export function computerSizeUsageRate(size: ComputerSize): number {
-  return SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
+  return COMPUTER_SIZE_SPECS[size].vcpus / COMPUTER_SIZE_SPECS.standard.vcpus;
 }
 
 export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
@@ -49,12 +35,10 @@ export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
 export function devSandboxSizesUpTo(max: ComputerSize): DevSandboxSize[] {
   return ["small", ...computerSizesUpTo(max)];
 }
-/** Computer hours an allowance in cents buys. */
-export function sandboxAllowanceHours(
-  allowanceCents: number,
-  hourMicros = SANDBOX_HOURLY_COST_MICROS,
-): number {
-  return (allowanceCents * 10_000) / hourMicros;
+
+/** Computer hours an amount in cents buys at `hourMicros` an hour. */
+export function sandboxAllowanceHours(cents: number, hourMicros: number): number {
+  return hourMicros > 0 ? (cents * 10_000) / hourMicros : 0;
 }
 
 export const ByokTierSchema = z.enum(["standard", "pro", "max", "ultra"]);
@@ -136,8 +120,6 @@ export const BillingStatusSchema = z.object({
     .optional(),
   /** True when the organization is on a unified AI-included plan (usage/credits UI instead of raw dollars). */
   unifiedPlan: z.literal(true).optional(),
-  /** Paywall layout experiment variant for new subscribers. */
-  paywallLayout: z.enum(["picker", "cards"]).optional(),
   /** The server accepts a quoted amount and checks it before changing a monthly plan. */
   canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),
@@ -226,6 +208,11 @@ export const BillingStatusSchema = z.object({
   media: z
     .object({ leftCents: z.number().int().nonnegative(), limitCents: z.number().int().positive() })
     .optional(),
+  /**
+   * Kinds whose limit on the plan's included credits is used up this period, with when that limit
+   * resets. Bought credits are not limited by kind and still pay for them.
+   */
+  usedUpKinds: z.array(z.object({ kind: BillingKindSchema, resetsAt: z.string() })).optional(),
   /** Present once the organization has subscribed: its invite link and free months earned. */
   referral: z
     .object({ url: z.string().url(), rewards: z.number().int().nonnegative() })

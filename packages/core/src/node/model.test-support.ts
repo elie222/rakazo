@@ -40,7 +40,11 @@ export async function modelGraph(name: string, bounds: Record<string, string> = 
     livenessCheck: "off",
     stateGraph: {
       addInitialState(initial) {
-        starts.push({ target: initial.fingerprint, action: "Init", state: initial.getRecord() });
+        starts.push({
+          target: initial.fingerprint,
+          action: "Init",
+          state: initial.getAlias() ?? initial.getRecord(),
+        });
       },
       addStep(from, to, action) {
         assert(action);
@@ -52,7 +56,11 @@ export async function modelGraph(name: string, bounds: Record<string, string> = 
           )
         )
           return;
-        outgoing.push({ target: to.fingerprint, action: action.signature, state: to.getRecord() });
+        outgoing.push({
+          target: to.fingerprint,
+          action: action.signature,
+          state: to.getAlias() ?? to.getRecord(),
+        });
         edges.set(from.fingerprint, outgoing);
       },
     },

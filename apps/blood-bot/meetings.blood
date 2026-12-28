@@ -1,0 +1,162 @@
+namespace bloodbot
+
+priv struct Meetings {
+    pending:str="", failed:bool=false, share:bool=false
+    upcoming:std.json.Value=.Null, selected:str="", dates:Map<str,str>=Map.new()
+    list:std.json.Value=.Null, transcript:std.json.Value=.Null
+}
+
+priv fn meeting_request(mut s:State,op:str,args:str,write:bool) {
+    s.serial+=1
+    let key="inspect-meeting-result:$op:${s.serial}"
+    s.inspector.detail.meetings.pending=key.clone()
+    s.inspector.detail.meetings.failed=false
+    s.inspector.detail.confirm=""
+    s.inspector.saving=write
+    s.error=""
+    let route=if s.inspector.detail.title=="Upcoming meetings" {"meetingCalendar"} else {"meetings"}
+    rpc(mut s,key,"$route/$op",args)
+}
+
+priv fn meeting_action(mut s:State,key:str,data:std.json.Value)->bool {
+    let d=s.inspector.detail
+    if key=="inspect-meetings" && d.title.is_empty() && !s.inspector.saving && s.members.len()==0 && (get(s.inspector.profile,"meetingsEnabled").as_bool() ?? false) {
+        s.inspector.detail=PanelDetail {title:"Meetings"}
+        meeting_request(mut s,"list",target(s),false)
+        return true
+    }
+    if d.title!="Meetings" && d.title!="Transcript" && d.title!="Upcoming meetings" {return false}
+    let m=d.meetings
+    if key.starts_with("inspect-meeting-result:") {
+        if key!=m.pending {return false}
+        s.inspector.detail.meetings.pending=""
+        s.inspector.saving=false
+        if s.inspector.detail.title=="Upcoming meetings" {
+            if key.starts_with("inspect-meeting-result:upcoming:") {s.inspector.detail.meetings.upcoming=data.clone()}
+            else {meeting_upcoming(mut s)}
+        }
+        else if key.starts_with("inspect-meeting-result:list:") {s.inspector.detail.meetings.list=data.clone()}
+        else if key.starts_with("inspect-meeting-result:transcript:") {s.inspector.detail.meetings.transcript=data.clone()}
+        else {
+            if key.starts_with("inspect-meeting-result:join:") {s.inspector.detail.name="";s.inspector.detail.meetings.share=false}
+            s.inspector.detail.title="Meetings"
+            s.inspector.detail.item=.Null
+            s.inspector.detail.meetings.transcript=.Null
+            meeting_request(mut s,"list",target(s),false)
+        }
+        return true
+    }
+    if s.inspector.saving {return false}
+    if d.title=="Upcoming meetings" {return meeting_calendar_action(mut s,key,data)}
+    if key=="inspect-meeting-calendar" && d.title=="Meetings" && m.pending.is_empty() && !m.failed {
+        s.inspector.detail.title="Upcoming meetings"
+        meeting_upcoming(mut s)
+        return true
+    }
+    if d.title=="Transcript" {
+        let args="\"id\":${quote(field(d.item,"id"))}"
+        if key=="inspect-back" {
+            s.inspector.detail.title="Meetings"
+            s.inspector.detail.item=.Null
+            s.inspector.detail.meetings.transcript=.Null
+            meeting_request(mut s,"list",target(s),false)
+        } else if key=="inspect-meeting-retry" || (key=="notices" && field(data,"type")=="meetings") {
+            s.inspector.detail.meetings.transcript=.Null
+            meeting_request(mut s,"transcript",args,false)
+        }
+        else if m.transcript.is_null() || !m.pending.is_empty() {return false}
+        else if key=="inspect-meeting-share" && !(get(m.transcript,"artifactAvailable").as_bool() ?? true) {
+            if d.confirm==key {meeting_request(mut s,"shareTranscript",args,true)} else {s.inspector.detail.confirm=key.clone()}
+        } else if key=="inspect-meeting-delete" {
+            if d.confirm==key {meeting_request(mut s,"deleteTranscript",args,true)} else {s.inspector.detail.confirm=key.clone()}
+        } else {return false}
+        return true
+    }
+    if key=="inspect-meeting-retry" || (key=="notices" && field(data,"type")=="meetings") {
+        meeting_request(mut s,"list",target(s),false)
+        return true
+    }
+    if !m.pending.is_empty() || m.failed {return false}
+    if key=="inspect-meeting-auto" {s.inspector.detail.meetings.share=!m.share;return true}
+    if key=="inspect-meeting-join" && !d.name.trim().is_empty() && (get(m.list,"enabled").as_bool() ?? false) {
+        meeting_request(mut s,"join","${target(s)},\"url\":${quote(d.name.trim())},\"shareTranscript\":${m.share}",true)
+        return true
+    }
+    if !key.starts_with("inspect-meeting-open:") && !key.starts_with("inspect-meeting-leave:") {return false}
+    let row=get(m.list,"meetings").at(panel_index(key)) ?? {return false}
+    let args="\"id\":${quote(field(row,"id"))}"
+    if key.starts_with("inspect-meeting-open:") && (get(row,"transcriptAvailable").as_bool() ?? false) {
+        s.inspector.detail.title="Transcript"
+        s.inspector.detail.item=row.clone()
+        meeting_request(mut s,"transcript",args,false)
+    } else if key.starts_with("inspect-meeting-leave:") && (get(get(get(s.meeting_labels,"status"),field(row,"status")),"leave").as_bool() ?? false) {
+        if d.confirm==key {meeting_request(mut s,"leave",args,true)} else {s.inspector.detail.confirm=key.clone()}
+    } else {return false}
+    true
+}
+
+priv fn meeting_digits(n:u64)->str {if n<10 {"0$n"} else {"$n"}}
+
+priv fn meeting_offset(ms:u64)->str {
+    let seconds=ms/1000
+    let minutes=seconds/60
+    let suffix=meeting_digits(seconds%60)
+    if minutes<60 {"$minutes:$suffix"} else {"${minutes/60}:${meeting_digits(minutes%60)}:$suffix"}
+}
+
+priv fn meeting_confirm(mut v:ui.View<Msg>,t:Theme,key:str,label:str,confirm:str) {
+    if key==confirm {
+        button(mut v,t,"inspect-abort","Cancel",false)
+        button(mut v,t,key,"Confirm: $label",true)
+    } else {button(mut v,t,key,label,false)}
+}
+
+priv fn meetings_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let d=s.inspector.detail
+    let m=d.meetings
+    if !m.pending.is_empty() {inspector_text(mut v,t,"loading",if s.inspector.saving {"Saving…"} else {"Loading…"});return}
+    if m.failed {button(mut v,t,"inspect-meeting-retry","Reload",false);return}
+    if d.title=="Upcoming meetings" {meeting_calendar_view(mut v,s,t);return}
+    if d.title=="Transcript" {
+        let people=get(m.transcript,"attendees")
+        if people.len()>0 {
+            let names:Vec<str>=[]
+            for i in 0..people.len() {names.push(field(people.at(i) ?? .Null,"name"))}
+            let label=if get(m.transcript,"attendeesComplete").as_bool() ?? false {"Attendees"} else {"Known attendees"}
+            inspector_text(mut v,t,"people","$label: ${std.text.join(names,", ")}")
+        }
+        let turns=get(m.transcript,"turns")
+        if turns.len()==0 {inspector_text(mut v,t,"empty","No speech recorded.")}
+        for i in 0..turns.len() {
+            let turn=turns.at(i) ?? .Null
+            let offset=meeting_offset(get(turn,"startMs").as_u64() ?? 0)
+            inspector_text(mut v,t,"turn:$i","${field(turn,"speaker")} · $offset\n${field(turn,"text")}")
+        }
+        if (get(m.transcript,"artifactAvailable").as_bool() ?? true)==false {
+            meeting_confirm(mut v,t,"inspect-meeting-share","Share transcript with Space",d.confirm)
+        }
+        meeting_confirm(mut v,t,"inspect-meeting-delete","Delete transcript",d.confirm)
+        return
+    }
+    if get(m.list,"enabled").as_bool() ?? false {
+        v.field("url","Meeting link",d.name,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-title",label:move x}})
+        inspector_switch(mut v,t,"inspect-meeting-auto","Share transcript with Space",m.share,true)
+        if !d.name.trim().is_empty() {button(mut v,t,"inspect-meeting-join","Send bot to meeting",true)}
+    } else {inspector_text(mut v,t,"disabled","Meeting recording is unavailable.")}
+    inspector_row(mut v,t,"inspect-meeting-calendar","Upcoming meetings")
+    let rows=get(m.list,"meetings")
+    if rows.len()==0 {inspector_text(mut v,t,"empty","No recent meetings.")}
+    for i in 0..rows.len() {
+        let row=rows.at(i) ?? .Null
+        let status=get(get(s.meeting_labels,"status"),field(row,"status"))
+        let platform=field(get(s.meeting_labels,"platform"),field(row,"platform"))
+        let date=inspector_date(std.time.format_rfc3339(std.time.Timestamp {ns:(get(row,"createdAt").as_i64() ?? 0)*1000000}))
+        let group=v.open_col("meeting:$i",ui.Box {gap:6.0})
+        inspector_text(mut v,t,"date","$platform · $date")
+        inspector_text(mut v,t,"status",field(status,"label"))
+        if !field(row,"error").is_empty() {inspector_text(mut v,t,"error",field(row,"error"))}
+        if get(row,"transcriptAvailable").as_bool() ?? false {inspector_row(mut v,t,"inspect-meeting-open:$i","View transcript")}
+        if get(status,"leave").as_bool() ?? false {meeting_confirm(mut v,t,"inspect-meeting-leave:$i","Leave meeting",d.confirm)}
+        v.end(move group)
+    }
+}

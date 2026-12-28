@@ -6,6 +6,10 @@ priv struct AppBrowser {
     dates:Map<str,str>=Map.new()
     cursor:str="", next:str="", bots_only:bool=false
     start:i64=0, period:str=""
+    editor:ListEditor=ListEditor {}
+    detail:RecordDetail=RecordDetail {}
+    trail:Vec<RecordTarget>=[]
+    snapshot:u64=0
     form:RecordForm=RecordForm {}
     calendar:CalendarForm=CalendarForm {}
     folder:str="inbox", saving:str=""
@@ -16,6 +20,7 @@ priv const CALENDAR_SPAN:i64=2592000000000000
 
 priv fn read_workspace(mut s:State) {
     let key=field(s.browser.app,"id")
+    if key=="collections" && s.browser.detail.serial!=0 {read_record(mut s,s.browser.detail.target.clone());return}
     let selected=s.browser.selected
     let id=quote(field(selected,"id"))
     let path=""
@@ -67,6 +72,9 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
     }
     if s.browser.app.is_null() {return false}
     let id=field(s.browser.app,"id")
+    if id=="collections" && key!="notices" && (s.browser.detail.serial!=0 || key.starts_with("record-open:")) {return detail_action(mut s,key)}
+    if id=="collections" && key.starts_with("list-") {return list_action(mut s,key,data)}
+    if !s.browser.editor.page.is_empty() && key!="notices" && key!=s.browser.pending {return false}
     if id=="collections" && (key.starts_with("record-") || s.browser.form.active && key=="workspace-back") {return record_action(mut s,key)}
     if id=="calendar" {
         if !s.browser.saving.is_empty() {
@@ -139,6 +147,7 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
     }
     if key==s.browser.pending && !key.is_empty() {
         s.browser.pending=""
+        if id=="collections" {s.browser.snapshot=s.serial}
         if id=="artifacts" && s.browser.selected.is_null() {
             s.browser.rows=get(data,"items")
             s.browser.next=field(data,"nextCursor")
@@ -199,7 +208,7 @@ priv fn workspace_row(mut v:ui.View<Msg>,t:Theme,b:AppBrowser,i:u64) {
     let key=field(b.app,"id")
     if key=="collections" && b.selected.is_null() && field(item,"kind")=="calendar" {return}
     let link=key=="artifacts" || b.selected.is_null() && key!="calendar"
-    let card=v.open_col_ix(i,ui.Box {gap:6.0,pad:ui.Insets.all(14.0),style:v.style(ui.Style {radius:12.0,bg:.Some(t.raised),hover_bg:if link {.Some(t.active)} else {.None}})})
+    let card=v.open_col_ix(i,ui.Box {gap:6.0,pad:ui.Insets.all(14.0),style:v.style(ui.Style {radius:12.0,bg:.Some(t.raised),hover_bg:if link || key=="collections" {.Some(t.active)} else {.None}})})
     let title=field(item,"title")
     let detail=""
     if key=="artifacts" {
@@ -212,22 +221,17 @@ priv fn workspace_row(mut v:ui.View<Msg>,t:Theme,b:AppBrowser,i:u64) {
         }
     } else if key=="collections" {
         title=field(item,"name")
-        let fields=get(if link {item} else {b.selected},"fields")
-        for j in 0..fields.len() {
-            let column=fields.at(j) ?? .Null
-            let name=field(column,"name")
-            if link {
+        if link {
+            let fields=get(item,"fields")
+            for j in 0..fields.len() {
                 if !detail.is_empty() {detail.push(" · ")}
-                detail.push(name)
-            } else {
-                let value=record_value(column,get(get(item,"values"),field(column,"id")))
-                if value.is_empty() {continue}
-                if get(column,"primary").as_bool() ?? false {title=value.clone();continue}
-                if !detail.is_empty() {detail.push("\n")}
-                detail.push("$name: $value")
+                detail.push(field(fields.at(j) ?? .Null,"name"))
             }
+        } else {
+            let info=record_summary(b.selected,item)
+            title=info.title.clone()
+            detail=info.details.clone()
         }
-        if title.is_empty() && detail.is_empty() {title="Untitled"}
     } else if key=="mail" {
         let sender=field(item,"fromName")
         if sender.is_empty() {sender=field(item,"fromAddress")}
@@ -243,8 +247,15 @@ priv fn workspace_row(mut v:ui.View<Msg>,t:Theme,b:AppBrowser,i:u64) {
         if field(item,"status")=="done" {title="✓ $title"}
     } else {detail=field(item,"botName")}
     if link {v.on_click(click("workspace-row:$i",title))}
-    if key=="collections" && !link && editable_list(b.selected) {v.on_click(click("record-edit:$i","Edit $title"))}
-    if !title.is_empty() {v.text_box("title",title,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(15.0,1),color:.Some(t.ink)}))}
+    if key=="collections" && !link {
+        v.on_click(click("record-open:${b.snapshot}:$i","View $title"))
+        let heading=v.open_row("heading",ui.Box {align:.Center,gap:8.0})
+        text(mut v,"title",elide(mut v,title,480.0,15.0),15.0,1,t.ink)
+        v.space()
+        if editable_list(b.selected) {icon(mut v,t,"record-edit:$i","Edit $title","pencil",false)}
+        v.system_symbol("next","chevron.right",16.0,14.0,0,.Color {color:t.muted})
+        v.end(move heading)
+    } else if !title.is_empty() {v.text_box("title",title,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(15.0,1),color:.Some(t.ink)}))}
     if !detail.is_empty() {detail_text(mut v,t,"body",detail)}
     if key=="calendar" && (get(item,"editable").as_bool() ?? false) && !field(item,"recordId").is_empty() && b.saving.is_empty() {
         let bar=v.open_row("actions",ui.Box {align:.Center,gap:8.0})
@@ -264,14 +275,22 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     v.describe_dialog()
     v.on_click(click("inside",""))
     if !b.mail.key.is_empty() {mail_form(mut v,t,b.mail);v.end(move box);v.end(move layer);return}
+    if b.detail.serial!=0 {record_detail_view(mut v,b,t);v.end(move box);v.end(move layer);return}
+    if !b.editor.page.is_empty() {list_editor(mut v,s,t);v.end(move box);v.end(move layer);return}
     let header=v.open_row("header",ui.Box {align:.Center,gap:8.0})
     if !b.selected.is_null() && !b.form.active {icon(mut v,t,"workspace-back","Back","chevron.left",false)}
     let id=field(b.app,"id")
     let title=if b.calendar.active {if b.calendar.original.is_null() {"New event"} else {"Edit event"}} else if b.selected.is_null() {field(b.app,"name")} else if id=="mail" {field(b.selected,"subject")} else {field(b.selected,"name")}
-    text(mut v,"title",elide(mut v,title,if id=="mail" {300.0} else {395.0},18.0),18.0,1,t.ink)
+    text(mut v,"title",elide(mut v,title,if id=="mail" || id=="collections" {290.0} else {395.0},18.0),18.0,1,t.ink)
     v.space()
     if id=="artifacts" && b.selected.is_null() {dialog_button(mut v,t,"artifact-filter",if b.bots_only {"Show all files"} else {"Bots only"},true)}
-    if id=="collections" && !b.form.active && editable_list(b.selected) {dialog_button(mut v,t,"record-new","New record",true)}
+    if id=="collections" && !b.form.active {
+        if b.selected.is_null() {dialog_button(mut v,t,"list-new","New list",true)}
+        else if list_writable(b.selected) {
+            dialog_button(mut v,t,"list-fields","Fields",true)
+            if editable_list(b.selected) {dialog_button(mut v,t,"record-new","New record",true)}
+        }
+    }
     if id=="calendar" && !b.calendar.active {
         icon(mut v,t,"calendar-new","New event","plus",false)
         dialog_button(mut v,t,"calendar-today","Today",true)

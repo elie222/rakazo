@@ -1,0 +1,73 @@
+namespace bloodbot
+
+test "meetings discard stale responses and require explicit Space sharing" {
+    let s=State {signed:true,bot:"one"}
+    s.inspector.open=true
+    assert !meeting_action(mut s,"inspect-meetings",.Null)
+    s.inspector.profile=std.json.Value.parse(r#"{"meetingsEnabled":true}"#)?
+    assert meeting_action(mut s,"inspect-meetings",.Null)
+    let first=s.inspector.detail.meetings.pending.clone()
+    let rows=std.json.Value.parse(r#"{"enabled":true,"meetings":[{"id":"m","transcriptAvailable":true}]}"#)?
+    assert meeting_action(mut s,first,rows)
+    assert meeting_action(mut s,"inspect-meeting-open:0",.Null)
+    let old=s.inspector.detail.meetings.pending.clone()
+    assert meeting_action(mut s,"inspect-back",.Null)
+    let transcript=std.json.Value.parse(r#"{"turns":[],"artifactAvailable":false}"#)?
+    assert !meeting_action(mut s,old,transcript)
+    assert s.inspector.detail.meetings.transcript.is_null()
+    let fresh=s.inspector.detail.meetings.pending.clone()
+    assert meeting_action(mut s,fresh,rows)
+    assert meeting_action(mut s,"inspect-meeting-open:0",.Null)
+    let request=s.inspector.detail.meetings.pending.clone()
+    assert meeting_action(mut s,request,transcript)
+    let before=s.out.len()
+    assert meeting_action(mut s,"inspect-meeting-share",.Null)
+    assert s.out.len()==before
+    assert meeting_action(mut s,"inspect-meeting-share",.Null)
+    assert s.out[before].path=="/rpc/meetings/shareTranscript"
+    assert !meeting_action(mut s,"inspect-meeting-delete",.Null)
+    assert meeting_offset(3723000)=="1:02:03"
+}
+
+test "calendar commands require the opened event and its current generated actions" {
+    let s=State {signed:true,bot:"scout",space:"home"}
+    s.inspector.open=true
+    s.inspector.detail=PanelDetail {title:"Meetings"}
+    s.meeting_labels=std.json.Value.parse(r#"{"actions":{"series:true:false":[{"key":"skip"},{"key":"removeSeries"}]}}"#)?
+    assert meeting_action(mut s,"inspect-meeting-calendar",.Null)
+    let pending=s.inspector.detail.meetings.pending.clone()
+    let calendar=std.json.Value.parse(r#"{"available":true,"connected":true,"autoJoin":"another_bot","events":[{"id":"first","selection":"series","recurring":true},{"id":"second","selection":"series","recurring":true}]}"#)?
+    assert meeting_action(mut s,pending,calendar)
+    assert !meeting_action(mut s,"inspect-choice:skip:0",.Null)
+    assert !meeting_action(mut s,"inspect-meeting-all",.Null)
+    assert meeting_action(mut s,"inspect-occurrence:0",.Null)
+    assert !meeting_action(mut s,"inspect-choice:skip:1",.Null)
+    assert !meeting_action(mut s,"inspect-choice:once:0",.Null)
+    assert meeting_action(mut s,"notices",std.json.Value.parse(r#"{"type":"meetingCalendar"}"#)?)
+    let reload=s.inspector.detail.meetings.pending.clone()
+    assert !meeting_action(mut s,pending,calendar)
+    assert meeting_action(mut s,reload,calendar)
+    assert !meeting_action(mut s,"inspect-choice:skip:0",.Null)
+    assert meeting_action(mut s,"inspect-occurrence:0",.Null)
+    assert meeting_action(mut s,"inspect-choice:skip:0",.Null)
+    assert s.out.len()==3 && s.out[2].path=="/rpc/meetingCalendar/skip"
+    assert s.out[2].body==r#"{"json":{"botId":"scout","eventId":"first"}}"# && s.out[2].space=="home"
+    assert !meeting_action(mut s,"inspect-back",.Null)
+    let write=s.inspector.detail.meetings.pending.clone()
+    assert meeting_action(mut s,write,.Null)
+    assert s.out[3].path=="/rpc/meetingCalendar/upcoming"
+    assert meeting_action(mut s,"inspect-back",.Null)
+    assert s.out[4].path=="/rpc/meetings/list"
+}
+
+test "calendar disconnect and automatic selection require separate confirmations" {
+    let s=State {signed:true,bot:"scout"}
+    s.inspector.detail=PanelDetail {title:"Upcoming meetings"}
+    s.inspector.detail.meetings.upcoming=std.json.Value.parse(r#"{"available":true,"connected":true,"autoJoin":"off"}"#)?
+    assert meeting_action(mut s,"inspect-meeting-disconnect",.Null)
+    assert meeting_action(mut s,"inspect-meeting-all",.Null)
+    assert s.out.is_empty()
+    assert meeting_action(mut s,"inspect-meeting-all",.Null)
+    assert s.out.len()==1 && s.out[0].path=="/rpc/meetingCalendar/autoJoin"
+    assert s.out[0].body==r#"{"json":{"botId":"scout","enabled":true}}"#
+}

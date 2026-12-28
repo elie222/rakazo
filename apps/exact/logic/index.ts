@@ -1,5 +1,6 @@
 import { installConsoleLogger } from "@rakazo/logging/console-logger";
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
+import { KEPT } from "./api/client.ts";
 import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
 import { mcpServerSources } from "./apps/mcp-servers.ts";
@@ -7,7 +8,8 @@ import { mcpSignInSources } from "./apps/mcp-sign-in.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { toolPermissionSources } from "./apps/tool-permissions.ts";
-import { sessionSources } from "./auth/session.ts";
+import { localHostSources, localStatus } from "./auth/local-host.ts";
+import { forgetSession, sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
 import { walletSources } from "./billing/wallet.ts";
@@ -54,6 +56,7 @@ import { pagePreviewSources } from "./pages/page-previews.ts";
 import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
+import { routineAppSources } from "./routines/routine-app-events.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
 import { routineMcpSources } from "./routines/routine-mcp-events.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
@@ -82,6 +85,7 @@ import { incomingShareSources } from "./thread/incoming-share.ts";
 import { mcpAppFrameSources } from "./thread/mcp-app-frames.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
+import { pointSources } from "./thread/point-ask.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
 import { systemCallSources } from "./thread/system-calls.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
@@ -123,6 +127,7 @@ export const grants = [
   "net.fetch https:",
   "net.fetch loopback",
   "secret.keep session.token",
+  "secret.keep session.hosted",
   "secret.keep voice-call.lifecycle",
   "secret.keep voice-call.sounds",
   "secret.keep voice-call.waiting-sound",
@@ -144,6 +149,8 @@ installConsoleLogger("exact");
 const sources: Sources = {
   appIconChoices,
   ...sessionSources,
+  ...localHostSources,
+  ...pointSources,
   ...billingSources,
   ...walletSources,
   ...referralSources,
@@ -177,6 +184,7 @@ const sources: Sources = {
   ...computerProviderSources,
   ...routineSources,
   ...routineMcpSources,
+  ...routineAppSources,
   ...routineInboundSources,
   ...routineRunSources,
   ...appsSources,
@@ -234,8 +242,15 @@ const sources: Sources = {
   ...vaultImportSources,
 };
 
-export const answer: Answer = (source, args, store, storage, native) =>
-  sources[source](args, store, storage, native);
+export const answer: Answer = (source, args, store, storage, native) => {
+  // A managed loopback origin belongs to the companion's lifetime. A new
+  // process on that port must never receive a kept token after an app restart.
+  const hosted = store.get(KEPT.hosted);
+  if (hosted && localStatus(native).server !== hosted) {
+    return forgetSession(store, storage).then(() => sources[source](args, store, storage, native));
+  }
+  return sources[source](args, store, storage, native);
+};
 
 export const overlay: Overlay = (source, args, answer, writes) =>
   threadOverlay(source, args, answer, writes) ??

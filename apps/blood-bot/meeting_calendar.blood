@@ -1,0 +1,126 @@
+namespace bloodbot
+
+priv fn meeting_upcoming(mut s:State) {
+    s.inspector.detail.meetings.selected=""
+    s.inspector.detail.meetings.upcoming=.Null
+    meeting_request(mut s,"upcoming",target(s),false)
+}
+
+priv fn meeting_flag(item:std.json.Value,key:str)->bool {get(item,key).as_bool() ?? false}
+
+priv fn meeting_options(s:State,event:std.json.Value)->std.json.Value {
+    let id="${field(event,"selection")}:${meeting_flag(event,"recurring")}:${meeting_flag(event,"automatic")}"
+    get(get(s.meeting_labels,"actions"),id)
+}
+
+priv fn meeting_calendar_action(mut s:State,key:str,data:std.json.Value)->bool {
+    let d=s.inspector.detail
+    let m=d.meetings
+    if key=="inspect-back" {
+        let share=m.share
+        s.inspector.detail.title="Meetings"
+        s.inspector.detail.meetings=Meetings {share}
+        meeting_request(mut s,"list",target(s),false)
+        return true
+    }
+    if key=="inspect-meeting-retry" || (key=="notices" && field(data,"type")=="meetingCalendar") {
+        meeting_upcoming(mut s)
+        return true
+    }
+    let c=m.upcoming
+    if !m.pending.is_empty() || m.failed || !meeting_flag(c,"available") || !meeting_flag(c,"connected") {return false}
+    if key=="inspect-meeting-disconnect" || key=="inspect-meeting-all" {
+        let auto=field(c,"autoJoin")
+        if key=="inspect-meeting-all" && auto!="off" && auto!="this_bot" {return false}
+        if d.confirm!=key {s.inspector.detail.meetings.selected="";s.inspector.detail.confirm=key.clone()}
+        else if key=="inspect-meeting-disconnect" {meeting_request(mut s,"disconnect","",true)}
+        else {meeting_request(mut s,"autoJoin","${target(s)},\"enabled\":${auto=="off"}",true)}
+        return true
+    }
+    if !key.starts_with("inspect-occurrence:") && !key.starts_with("inspect-choice:") {return false}
+    let event=get(c,"events").at(panel_index(key)) ?? {return false}
+    let id=field(event,"id")
+    if id.is_empty() {return false}
+    if key.starts_with("inspect-occurrence:") {
+        let next=if m.selected==id {""} else {id.clone()}
+        s.inspector.detail.confirm=""
+        s.inspector.detail.meetings.selected=move next
+        return true
+    }
+    if m.selected!=id {return false}
+    let options=meeting_options(s,event)
+    for i in 0..options.len() {
+        let op=field(options.at(i) ?? .Null,"key")
+        if key!="inspect-choice:$op:${panel_index(key)}" {continue}
+        let args="${target(s)},\"eventId\":${quote(id)}"
+        if op=="once" || op=="series" {
+            meeting_request(mut s,"select","$args,\"scope\":${quote(op)},\"shareTranscript\":true",true)
+        } else if op=="skip" || op=="removeSeries" {meeting_request(mut s,op,args,true)}
+        else {return false}
+        return true
+    }
+    false
+}
+
+priv fn meeting_calendar_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let d=s.inspector.detail
+    let m=d.meetings
+    let c=m.upcoming
+    if !meeting_flag(c,"available") {inspector_text(mut v,t,"disabled","Calendar scheduling is unavailable for this Space.");return}
+    if !meeting_flag(c,"connected") {
+        let state=if meeting_flag(c,"disconnecting") {"Disconnecting calendar…"} else if meeting_flag(c,"connecting") {"Connecting calendar…"} else {"Connect your calendar in Rakazo on the web."}
+        inspector_text(mut v,t,"connect",state)
+        button(mut v,t,"inspect-meeting-retry","Reload",false)
+        return
+    }
+    let auto=field(c,"autoJoin")
+    if auto=="another_bot" {inspector_text(mut v,t,"auto","Another bot joins this calendar automatically.")}
+    else if auto=="off" || auto=="this_bot" {
+        if d.confirm=="inspect-meeting-all" {
+            if auto=="off" {inspector_text(mut v,t,"notice","Transcripts are shared with this Space.")}
+            meeting_confirm(mut v,t,"inspect-meeting-all",if auto=="off" {"Join all meetings"} else {"Stop auto-join"},d.confirm)
+        } else {inspector_switch(mut v,t,"inspect-meeting-all","Join all eligible meetings",auto=="this_bot",true)}
+    }
+    let events=get(c,"events")
+    if events.len()==0 {inspector_text(mut v,t,"empty","No upcoming meetings")}
+    for i in 0..events.len() {
+        let event=events.at(i) ?? .Null
+        let id=field(event,"id")
+        let title=if field(event,"title").is_empty() {"Untitled meeting"} else {field(event,"title")}
+        let state="${field(event,"selection")}:${meeting_flag(event,"scheduled")}:${meeting_flag(event,"quotaReached")}"
+        let status=field(get(s.meeting_labels,"labels"),state)
+        let platform=field(get(s.meeting_labels,"platform"),field(event,"platform"))
+        let time=m.dates.lookup(id) ?? ""
+        let group=v.open_col("event:$i",ui.Box {gap:6.0})
+        let row=v.open_row("summary",ui.Box {gap:8.0,align:.Center,min_h:44.0})
+        v.on_click(click("inspect-occurrence:$i","$title, $status"))
+        let info=v.open_col("info",ui.Box {w:.Fill,gap:4.0})
+        inspector_text(mut v,t,"title",title)
+        v.text_box("time","$time · $platform",.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(12.0,0),color:.Some(t.muted)}))
+        v.end(move info)
+        text(mut v,"status",status,13.0,1,t.ink)
+        v.system_symbol("arrow",if m.selected==id {"chevron.down"} else {"chevron.right"},13.0,10.0,1,.Color {color:t.muted})
+        v.end(move row)
+        if m.selected==id {
+            let options=meeting_options(s,event)
+            for j in 0..options.len() {
+                let op=field(options.at(j) ?? .Null,"key")
+                if op=="once" || op=="series" {
+                    inspector_text(mut v,t,"sharing","Choosing a join option shares transcripts with this Space.")
+                    break
+                }
+            }
+            for j in 0..options.len() {
+                let option=options.at(j) ?? .Null
+                button(mut v,t,"inspect-choice:${field(option,"key")}:$i",field(option,"label"),false)
+            }
+        }
+        v.end(move group)
+    }
+    if d.confirm=="inspect-meeting-disconnect" {
+        inspector_text(mut v,t,"warning","Your bot will be removed from upcoming meetings on this calendar.")
+        meeting_confirm(mut v,t,"inspect-meeting-disconnect","Disconnect calendar",d.confirm)
+    } else if m.selected.is_empty() && d.confirm.is_empty() {
+        inspector_row(mut v,t,"inspect-meeting-disconnect","Disconnect calendar")
+    }
+}

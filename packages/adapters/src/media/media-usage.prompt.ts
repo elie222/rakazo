@@ -5,5 +5,5 @@ export const MEDIA_REFUSALS = {
   balance: (kind: "image" | "video") =>
     `Not enough credits for this ${kind}. The owner can add credits in Billing.`,
   limit: (kind: "image" | "video") =>
-    `This plan's included ${kind} spending is used up this month. The owner can add credits in Billing.`,
+    `This plan's included ${kind} usage is used up this month. The owner can add credits in Billing.`,
 };

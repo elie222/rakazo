@@ -9,7 +9,8 @@ use Switch from "../ui/switch.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use RoutineSchedule, InboundTrigger, EmailTrigger, MessageTrigger, WatchTrigger, TriggerMenu from "./routine-triggers.contract"
 use RoutineEventCondition, conditionFor, writeCondition from "./routine-event-condition.contract"
-use RoutineCondition from "./shapes.contract"
+use ExternalTriggers from "./routine-external.contract"
+use RoutineCondition, RoutineExternal from "./shapes.contract"
 use RoutineRunHistory from "./routine-runs.contract"
 
 fn isSavedRoutinePath(url: string): bool = url.startsWith("/bot/") and (match url.split("/").at(3) { case some(part) => part, case none => "" }) == "routine" and url.split("/").length == 5 and not url.includes("?") and not url.includes("#")
@@ -20,7 +21,6 @@ component RoutineScreen
     entry: Entry
     botId: string
     routineId: string
-    scheduling: bool
     deviceZone: string
     revision: number
     changed: action
@@ -30,7 +30,7 @@ component RoutineScreen
   view
     column navigationKey=`${entry.id}` navigationBar="none" navigationScroll="routine-form" position="absolute" inset=0
       padding-top="env(safe-area-inset-top, 0px)" background-color="background"
-      RoutineForm(place="route", botId=botId, routineId=routineId, scheduling=scheduling, deviceZone=deviceZone, revision=revision, changed=changed,
+      RoutineForm(place="route", botId=botId, routineId=routineId, deviceZone=deviceZone, revision=revision, changed=changed,
         chatIds=chatIds, openMessage=openMessage, back=back)
 
 fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): RoutineInterval = match first(options.intervals.filter(i => i.unit == unit and i.from == amount)) { case some(i) => i, case none => RoutineInterval(unit=unit, from=amount, amount=amount, amounts=[amount]) }
@@ -39,7 +39,7 @@ fn presetCronOf(options: RoutineScheduleOptions, s: RoutineScheduleDraft): strin
 
 fn emptyWatch(every: string): RoutineWatchDraft = RoutineWatchDraft(on=false, kind="files", paths="", command="", url="", variant="", tool="", args="{}", track="", every=every, loud=false, serverId="", eventName="", filterEdits=[])
 
-fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", runAtLocal="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), conditions=[], timezone="")
+fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", runAtLocal="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), conditions=[], original="[]", external=[], timezone="")
 
 // The web's routine editor: Active, Name, Instruction, its triggers, Save, and for a saved routine
 // Run now, Delete and its run history. Another member's routine is read only, with Make a copy.
@@ -49,7 +49,6 @@ component RoutineForm
     place: string
     botId: string
     routineId: string
-    scheduling: bool
     // Where a routine runs when the account names no timezone.
     deviceZone: string
     // Moves when the server says something changed, so the run history reads again.
@@ -77,12 +76,12 @@ component RoutineForm
   state codeSent = false
   state runs = 0
   resource page = exactPage() as shape Page
-  resource zone = routineTimezone(deviceZone) as shape RoutineTimezone else empty()
   resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
   resource edit = routineEdit(botId, routineId, copying) as shape RoutineEdit else empty()
   derive d = edited ? local : edit.draft
+  resource zone = routineTimezone(deviceZone, d.timezone) as shape RoutineTimezone else empty()
   derive dirty = edited and local != edit.draft
-  resource timing = routineTiming(d, edit.needsRunTime) as shape RoutineTiming else empty()
+  resource timing = routineTiming(d, edit.canArm) as shape RoutineTiming else empty()
   resource inbound = routineInbound(botId) as shape RoutineInbound else empty()
   resource model = routineModel(d.modelKey, d.thinking) as shape BotModel else empty()
   mutation saved as shape Reply then afterSave
@@ -111,7 +110,7 @@ component RoutineForm
   derive keyProblem = signInProblem != "" ? signInProblem : (codeProblem != "" ? codeProblem : shownKey.error)
   derive proofLabel = confirmation == "password" ? "Password" : "Code"
   derive busy = pending(saved) or pending(removed) or pending(ran)
-  derive events = d.webhook or d.github or d.message != "" or d.email != ""
+  derive events = d.external.length > 0 or d.webhook or d.github or d.message != "" or d.email != ""
   derive hasTrigger = d.schedules.length > 0 or d.watch.on or events
   derive loading = routineId != "" and pending(edit) and edit.id == "" and not edit.missing
   derive newEmail = d.email != "" and (savedId == "" or d.email != edit.draft.email)
@@ -120,6 +119,8 @@ component RoutineForm
   action retryZone
     refresh zone
   action change(next: RoutineDraft)
+    if saveError != "" and not pending(saved)
+      saved = none
     local = next
     edited = true
   action editCondition(trigger: string, value: string)
@@ -163,6 +164,14 @@ component RoutineForm
   action clearEnd
     change(RoutineDraft(d, endsOn=""))
   // A bot that outside events start never gets the owner's computer, nor does a watch's run.
+  action addExternal(kind: string)
+    hidePopover(`routine-trigger-menu-${place}`)
+    let next = RoutineExternal(id=sum(d.external.map(item => item.id + 1)), index=-1, kind=kind, topic="", provider="", app="", event="", accountId="", config="{}", edits=[], values=[], filtered=false)
+    change(RoutineDraft(d, external=d.external.concat([next]), useComputer=false))
+  action removeExternal(id: number)
+    change(RoutineDraft(d, external=d.external.filter(item => item.id != id)))
+  action editExternal(next: RoutineExternal)
+    change(RoutineDraft(d, external=d.external.map(item => item.id == next.id ? next : item)))
   action addInbound(kind: string)
     hidePopover(`routine-trigger-menu-${place}`)
     change(RoutineDraft(d, webhook=(d.webhook or kind == "webhook"), github=(d.github or kind == "github"), useComputer=false))
@@ -268,7 +277,7 @@ component RoutineForm
         back()
   action save
     if canSave
-      send saved = saveRoutine(botId, savedId, d, zone.timezone, scheduling)
+      send saved = saveRoutine(botId, savedId, d, zone.timezone)
   action afterSave
     if saveError == ""
       changed()
@@ -336,7 +345,7 @@ component RoutineForm
             column gap=8
               row align-items="center" gap=8
                 text "When to run" color="muted-foreground" testId="routine-when"
-                text (timing.needsRunTime ? d.timezone : zone.timezone) color="muted-foreground" font="-exact-footnote" min-width=0 flex=1
+                text zone.timezone testId="routine-zone" color="muted-foreground" font="-exact-footnote" min-width=0 flex=1
                 if not readOnly
                   button press=toggleAdvanced appearance="none" background-color="transparent" color="muted-foreground"
                     aria-label="Advanced" aria-expanded=advanced testId="routine-advanced"
@@ -424,6 +433,8 @@ component RoutineForm
                   claim=claimEmail, change=editEmail, remove=removeEmail)
                   RoutineEventCondition(condition=conditionFor(d.conditions, "email"), busy=busy, readOnly=readOnly,
                     edit=editCondition, removeField=removeConditionField)
+              if d.external.length > 0
+                ExternalTriggers(items=d.external, busy=busy, readOnly=readOnly, revision=revision, change=editExternal, remove=removeExternal)
               if timing.canEnd
                 column
                   FieldLabel(label="Ends")
@@ -437,12 +448,12 @@ component RoutineForm
                         image "symbol:close"
               if not readOnly
                 TriggerMenu(place=place, draft=d, options=options, inbound=RoutineInbound(inbound, email=email), busy=busy, addSchedule=addSchedule,
-                  addInbound=addInbound, addMessage=addMessage, addEmail=addEmail, addWatch=addWatch)
+                  addInbound=addInbound, addMessage=addMessage, addEmail=addEmail, addWatch=addWatch, addExternal=addExternal)
             if readOnly
               if edit.copyable
                 PrimaryButton(label="Make a copy", enabled=(not busy), press=makeCopy, testId="routine-copy")
             else
-              PrimaryButton(label=(pending(saved) ? "Saving…" : scheduling and timing.needsRunTime ? "Schedule" : "Save"), enabled=canSave, press=save, testId="routine-save")
+              PrimaryButton(label=(pending(saved) ? "Saving…" : timing.needsRunTime ? "Schedule" : "Save"), enabled=canSave, press=save, testId="routine-save")
             if zone.error != ""
               row align-items="center" gap=8
                 text zone.error color="destructive" role="alert" flex=1 testId="routine-error"
@@ -473,7 +484,6 @@ members App
   derive routineRevision = signals.seq + signals.routines + signals.integrations + routinesChanged
   // The routine the panel shows, "" for a new one.
   state routinePicked = ""
-  state routineScheduling = false
   action openRoutine(id: string)
     nav = push(nav, path("newRoutine", id))
   action openRoutineLink(url: string)
@@ -485,16 +495,15 @@ members App
       nav = push(nav, path("routine", botId, routineId))
     else
       openHit("bot", botId, "", routineId)
-  action openSavedRoutine(id: string, routineId: string, schedule: bool)
-    nav = push(nav, path("routine", id, routineId) + (schedule ? "?schedule=1" : ""))
+  action openSavedRoutine(id: string, routineId: string)
+    nav = push(nav, path("routine", id, routineId))
   action openRoutinePanel(id: string)
     routineBot = id
     routinePicked = ""
-  action openSavedRoutinePanel(id: string, routineId: string, schedule: bool)
+  action openSavedRoutinePanel(id: string, routineId: string)
     showChatDetails()
     routineBot = id
     routinePicked = routineId
-    routineScheduling = schedule
   action backFromRoutinePanel
     routineBot = ""
     routinePicked = ""

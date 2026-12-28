@@ -27,7 +27,7 @@ chat. A link under the original message reopens the conversation, including an u
 
 In **Lists**, choose **New list** to start with a title and notes or include a status field.
 Use **Fields** to add a field, rename a choice or require a value. Existing field types stay fixed
-so saved records keep their values.
+so saved records keep their values. Choose **Details** to see the ten most recent activities, follow linked records across lists and return to the original list.
 
 <img src="../../docs/screenshots/native/exact-fields.png" alt="Editing a choice field in Exact for Mac" width="360">
 
@@ -80,13 +80,17 @@ saved (shared on a phone) or deleted. Activity also opens Lists to create lists,
 Labs enabled, its picker opens Dashboard to review pending and resolved requests in their chats,
 Mail to search, archive, compose and reply, and Calendar to browse 30-day windows, create or edit events,
 change status and confirm deletion. Use the browser for the month grid, source links,
-relations, record history, mail labels and opening attachments. Mail drafts last for the current signed-in
+mail labels and opening attachments. Mail drafts last for the current signed-in
 window session. Review the sender, recipients and message before sending. A bot’s settings can submit a template for admin review or
 stop sharing it. A run's alert shows as the system's notification unless its
 chat is open in front, and opens that chat when tapped. The app's icon counts the unread chats of
 every Space that are not snoozed. A `rakazo-exact://` link in the web's shape (`/app/<bot>`,
 `/app/g/<group>`, `/app?settings=<section>`, each with an optional `space`) opens that chat or
 settings pane.
+
+Choose **App event** to use a connected account or **Space event** to subscribe to a topic. The editor preserves saved conditions and nested settings when you change other triggers.
+
+![App and Space event triggers](../../docs/screenshots/native/exact-events-light.png)
 
 ![Exact showing the product availability trigger in a routine](../../docs/screenshots/native/exact-routine.png)
 
@@ -177,7 +181,7 @@ notarization credentials. The iOS and web alpha still use their own build and di
 ## Run the macOS alpha
 
 Use an Apple silicon Mac with Xcode, Rust and Bun 1.4.2. See the
-[Exact prerequisites](https://github.com/expo/exact/blob/544f6e7719f2f892fa7c906f96f77b5b19501863/README.md#quick-start)
+[Exact prerequisites](https://github.com/expo/exact/blob/3e58ff7b77ab9af9619ffc8e4177615fccd1adbb/README.md#quick-start)
 for the SDKs and toolchain. The local demo API also needs Docker and Rakazo's Node and pnpm
 toolchain.
 
@@ -186,7 +190,7 @@ Set up Exact once. Use the tested revision below, since Exact is still changing 
 ```sh
 git clone --branch exact2-release https://github.com/expo/exact.git
 cd exact
-git checkout 544f6e7719f2f892fa7c906f96f77b5b19501863
+git checkout 3e58ff7b77ab9af9619ffc8e4177615fccd1adbb
 bun scripts/exact.mjs setup
 ```
 
@@ -237,3 +241,33 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
   reader’s limit.
 
 The feature map above tracks the remaining gaps by workflow.
+
+### Optional local server on Mac
+
+On Apple silicon with macOS 26 or later, a Mac build can include the same local
+server as the desktop app. Build Exact first, then package a new copy using the
+same signing identity. This requires the matching desktop release descriptor
+in `apps/desktop/build/server-bundle.json` and the signed arm64 Node 24 release.
+
+```sh
+EXACT_IDENTITY=- bash tools/bundle-local-host.sh "/absolute/path/Rakazo Exact.app" "/absolute/output/Rakazo Exact.app"
+```
+
+Choose **Host on this Mac** on the sign-in screen and confirm **Start server**.
+Sign out and choose **Stop server**, or quit Exact. An ordinary build without the companion
+still connects to existing servers. For a fixture-only check, run
+`bash tools/test-local-host.sh` and `bun exact.mjs test macos tests/local-host.test.contract`.
+
+### Point and Ask on Mac
+
+In a private bot chat, select **Point and Ask** beside the composer and drag
+over a region. Click the preview to review the selection, remove it, or send
+it with your question. No image is uploaded until you send. Under **Settings
+→ Point and Ask**, choose a keyboard shortcut, add a menu bar button, or turn
+on local dictation when available. Both shortcuts use the open private chat.
+
+This version shares one selected region per message. It does not stream the
+screen or grant a bot access to click or type on this Mac.
+
+![Review a screen region before sending](../../docs/screenshots/native/exact-region.png)
+![Point and Ask on Mac](../../docs/screenshots/native/exact-region-settings.png)

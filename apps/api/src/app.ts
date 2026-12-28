@@ -98,6 +98,7 @@ import { mountWatchCallRoute, watchCallAccess } from "./auth/watch-call-access.j
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
 import { billingProviders } from "./billing/provider.js";
+import { mountPublicPlans } from "./billing/public-plans.js";
 import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
@@ -776,6 +777,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       afterSpaceDeparture({ ...departureDeps, meetingCalendar, appTriggers }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
+  mountPublicPlans(app);
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {

@@ -15,13 +15,15 @@ priv fn cloud_open(r:Request, token:str,origin:str) -> Option<CloudCall> needs {
     let protocol=if origin.starts_with("https://") {"=https"} else {"=http"}
     let cmd=std.sys.command("/usr/bin/curl")
     cmd.env=.Some([])
-    for arg in ["-q","--silent","--proto",protocol,"--globoff","--http1.1","--no-buffer","--include","--connect-timeout","10","--max-time",if streaming_path(r.path) {"0"} else {"90"},"-H","Origin: rakazo://","-H","Content-Type: application/json","-H","Expect:","--config","-","$origin${r.path}"] {std.sys.arg(mut cmd,arg)}
+    for arg in ["-q","--silent","--proto",protocol,"--globoff","--http1.1","--no-buffer","--include","--connect-timeout","10","--max-time",if streaming_path(r.path) {"0"} else {"90"},"-H","Origin: rakazo://","-H",if r.point.is_empty() {"Content-Type: application/json"} else {"Content-Type: application/octet-stream"},"-H","Expect:","--config","-","$origin${r.path}"] {std.sys.arg(mut cmd,arg)}
     let config=""
     if !token.is_empty() {config.push("header = ${quote("Authorization: Bearer $token")}\n")}
     if !r.space.is_empty() {config.push("header = ${quote("x-rakazo-space-id: ${r.space}")}\n")}
     if streaming_path(r.path) {config.push("header = \"Accept: text/event-stream\"\n")}
     if r.path=="/api/auth/sign-up/email" {config.push("header = \"x-rakazo-signup-surface: desktop\"\n")}
-    if !auth_get(r.path) {config.push("data-raw = ${quote(r.body)}\n")}
+    if !r.point.is_empty() {
+        config.push("header = \"x-rakazo-file-name: screen-region.png\"\ndata-binary = ${quote("@${r.point}")}\n")
+    } else if !auth_get(r.path) {config.push("data-raw = ${quote(r.body)}\n")}
     let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions.piped()) ?? {return .None}
     let bytes=std.bytes.of_str(config)
     if (try child.write_all(bytes.view_of())) is .Err(_) {child.abort();return .None}

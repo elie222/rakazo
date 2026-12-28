@@ -2,8 +2,10 @@ namespace bloodbot
 
 // Edits hold the snapshot the person opened, independent of subsequent list refreshes.
 priv struct PanelDetail {
+    timing:RoutineTime=RoutineTime {}
     review:PageReview=PageReview {}
     title: str = "", item: std.json.Value = .Null, name: str = "", lines: Vec<str> = [], schedule: str = ""
+    meetings:Meetings=Meetings {}
     confirm: str = "", history: std.json.Value = .Null, version: std.json.Value = .Null
 }
 
@@ -95,6 +97,7 @@ priv fn inspector_detail_action(mut s: State, key: str, data: std.json.Value) ->
     if key.starts_with("inspect-routine:") {
         let row=s.inspector.routines.at(panel_index(key)) ?? {return false}
         s.inspector.detail=PanelDetail {title:"Routine",name:field(row,"name"),lines:field(row,"prompt").split("\n"),schedule:inspector_schedule(row),item:move row}
+        if get(s.inspector.detail.item,"editable").as_bool() ?? true {routine_time_request(mut s,"")}
         return true
     }
     if s.inspector.detail.title=="Routine" {return inspector_routine_action(mut s,key)}
@@ -132,6 +135,7 @@ priv fn inspector_detail_view(mut v: ui.View<Msg>, s: State, t: Theme, width: f3
     let d=p.detail
     let form=v.open_scroll(d.title,ui.Box {h:.Fill,gap:12.0,pad:ui.Insets {left:20.0,right:20.0,bottom:24.0}})
     if d.title=="Page access" || d.title=="Comments" || d.title=="Shared pages" {review_view(mut v,s,t)}
+    else if d.title=="Meetings" || d.title=="Transcript" || d.title=="Upcoming meetings" {meetings_view(mut v,s,t)}
     else if d.title=="Open work" {inspector_work_view(mut v,s,t)}
     else if d.title=="Page" {inspector_page_form(mut v,s,t)}
     else if d.title=="Pages" {inspector_page_rows(mut v,s,t,width,s.inspector.pages.len())}

@@ -1,0 +1,138 @@
+use Page from "../shapes.contract"
+use ProviderStart from "../auth/shapes.contract"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
+use RoutineExternal, RoutineAccount, RoutineAppCatalog, RoutineAppEvent, McpFilterEdit, RoutineMcpFilters from "./shapes.contract"
+use TriggerHead from "./routine-triggers.contract"
+use EventArgumentField from "./routine-mcp-event.contract"
+use FieldLabel, FieldFrame from "../ui/fields.contract"
+use SettingsButton from "../ui/settings.contract"
+
+component ExternalTriggers
+  props
+    items: RoutineExternal[]
+    busy: bool
+    readOnly: bool
+    revision: number
+    change: action
+    remove: action
+  resource page = exactPage() as shape Page
+  derive apps = items.filter(item => item.kind == "app")
+  derive selected = apps.map(item => item.accountId)
+  resource catalog = routineAppCatalog(apps.length > 0) with revision + (page.hasFocus ? 1 : 0) as shape RoutineAppCatalog else empty()
+  resource choices = routineAppEvents(catalog.accounts.filter(a => selected.includes(a.id))) with revision as shape RoutineAppEvent[] else empty()
+  mutation started as shape ProviderStart then authorize
+  mutation browser as shape BrowserResult then retry
+  derive error = match started { case some(s) => s.error, case none => "" }
+  derive blocked = busy or readOnly or pending(started) or pending(browser)
+  action retry
+    refresh catalog
+    refresh choices
+  action connect(id: string)
+    if not blocked
+      send started = beginRoutineConnection(id)
+  action authorize
+    let url = match started { case some(s) => s.url, case none => "" }
+    if url != ""
+      send browser = openBrowser(url=url)
+  action editTopic(item: RoutineExternal, value: string)
+    change(RoutineExternal(item, topic=value))
+  view
+    column gap=10
+      for item in items key=item.id
+        column padding=12 gap=10 border-radius="radius.row" border="1px solid border"
+          if item.kind == "event"
+            TriggerHead(symbol="symbol:activity", title="Space event", removeLabel="Remove Space event", busy=blocked, remove=remove(item.id),
+              testId=`routine-remove-external-${item.id}`)
+            column gap=4
+              FieldLabel(label="Topic")
+              FieldFrame()
+                input type="text" value=item.topic input=editTopic(item) disabled=blocked aria-label="Topic"
+                  placeholder="server.cpu.high" flex=1 min-width=0 border="none" outline="none"
+                  color="foreground" background-color="transparent" testId=`routine-topic-${item.id}`
+          else
+            TriggerHead(symbol="symbol:link", title="App event", removeLabel="Remove app event", busy=blocked, remove=remove(item.id),
+              testId=`routine-remove-external-${item.id}`)
+            AppEvent(item=item, busy=busy, readOnly=readOnly, change=change, catalog=catalog, choices=choices, blocked=blocked,
+              failedCatalog=failed(catalog), pendingCatalog=pending(catalog), pendingEvents=pending(choices), connect=connect, retry=retry)
+          if item.filtered
+            text "Saved conditions apply." font="-exact-footnote" color="muted-foreground"
+      if error != ""
+        text error role="alert" color="destructive" font="-exact-footnote"
+
+component AppEvent
+  props
+    item: RoutineExternal
+    busy: bool
+    readOnly: bool
+    catalog: RoutineAppCatalog
+    choices: RoutineAppEvent[]
+    blocked: bool
+    failedCatalog: bool
+    pendingCatalog: bool
+    pendingEvents: bool
+    connect: action
+    retry: action
+    change: action
+  derive account = match first(catalog.accounts.filter(a => a.id == item.accountId)) { case some(a) => a, case none => RoutineAccount(id="", app="", provider="", label="") }
+  derive dynamic = choices.filter(e => e.provider == account.provider and e.app == account.app)
+  derive events = dynamic.length > 0 ? dynamic : catalog.fallback.filter(e => e.provider == account.provider and e.app == account.app)
+  derive event = match first(events.filter(e => e.event == item.event)) { case some(e) => e, case none => RoutineAppEvent(app="", provider="", event="", label="", fields=[]) }
+  derive values = RoutineMcpFilters(valid=true, fields=item.values)
+  action pickAccount(id: string)
+    if not blocked and id != item.accountId
+      match first(catalog.accounts.filter(a => a.id == id))
+        case some(a)
+          change(RoutineExternal(item, accountId=a.id, app=a.app, provider=a.provider, event="", config="{}", edits=[], values=[]))
+        case none
+          retry()
+  action pickEvent(name: string)
+    if not blocked and name != item.event
+      change(RoutineExternal(item, event=name, config="{}", edits=[], values=[]))
+  action editField(name: string, kind: string, value: string)
+    let edits = item.edits.filter(e => e.name != name).concat([McpFilterEdit(name=name, kind=kind, value=value)])
+    change(RoutineExternal(item, edits=edits))
+  view
+    column gap=10
+      if failedCatalog
+        text "Couldn’t load app accounts." role="alert" color="destructive" font="-exact-footnote"
+      else if pendingCatalog and catalog.accounts.length == 0
+        progress aria-label="Loading app accounts"
+      else
+        if catalog.accounts.length > 0
+          column gap=4
+            FieldLabel(label="App account")
+            select value=account.id change=pickAccount disabled=blocked aria-label="App account" testId=`routine-account-${item.id}`
+              option "Choose an account" value="" disabled=true
+              for a in catalog.accounts key=a.id
+                option a.label value=a.id
+        if item.accountId != "" and account.id == ""
+          text "The saved account is unavailable." color="muted-foreground" font="-exact-footnote"
+        else if catalog.accounts.length == 0 and catalog.connect.length == 0
+          text "No app accounts are connected." color="muted-foreground" font="-exact-footnote"
+        if account.id != ""
+          if events.length > 0
+            column gap=4
+              FieldLabel(label="Event")
+              select value=event.event change=pickEvent disabled=blocked aria-label="Event" testId=`routine-event-${item.id}`
+                option (item.event == "" ? "Choose an event" : "Saved event unavailable") value="" disabled=true
+                for e in events key=e.event
+                  option e.label value=e.event
+            for field in event.fields key=field.name
+              EventArgumentField(prefix=`routine-app-field-${item.id}`, field=field, values=values, edits=item.edits, busy=blocked, edit=editField)
+          else if pendingEvents
+            progress aria-label="Loading events"
+          else
+            column gap=4
+              FieldLabel(label="Event name")
+              FieldFrame()
+                input type="text" value=item.event input=pickEvent disabled=blocked aria-label="Event name"
+                  placeholder="Event name" flex=1 min-width=0 border="none" outline="none"
+                  color="foreground" background-color="transparent" testId=`routine-event-name-${item.id}`
+        if not readOnly
+          for provider in catalog.connect key=provider.id
+            SettingsButton(label=`Connect ${provider.name}`, kind="secondary", enabled=(not blocked), press=connect(provider.id), testId=`routine-connect-${item.id}-${provider.id}`)
+          if catalog.more
+            link href="/apps" color="foreground" font="-exact-subheadline" testId=`routine-apps-${item.id}`
+              text "Connect apps"
+      if failedCatalog or (account.id != "" and events.length == 0 and not pendingEvents) or (not pendingCatalog and account.id == "" and item.accountId != "")
+        SettingsButton(label="Try again", kind="secondary", enabled=(not busy), press=retry, testId=`routine-catalog-retry-${item.id}`)

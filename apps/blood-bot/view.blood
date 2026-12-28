@@ -362,6 +362,16 @@ priv fn stamp(iso: str, today: std.time.Date, long: bool) -> str needs { std.sys
 priv fn update_dates(mut s: State) needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let today = (std.time.local(now) ?? std.time.utc(now)).date
+    if s.inspector.detail.title=="Upcoming meetings" {
+        let rows=get(s.inspector.detail.meetings.upcoming,"events")
+        let dates:Map<str,str>=Map.new()
+        for i in 0..rows.len() {
+            let event=rows.at(i) ?? .Null
+            let time=std.time.Timestamp {ns:(get(event,"startsAt").as_i64() ?? 0)*1000000}
+            dates.insert(field(event,"id"),stamp(std.time.format_rfc3339(time),today,true))
+        }
+        s.inspector.detail.meetings.dates=move dates
+    }
     if s.browser.form.active {
         let fields=get(s.browser.selected,"fields")
         for i in 0..s.browser.form.cells.len() {
@@ -370,6 +380,12 @@ priv fn update_dates(mut s: State) needs { std.sys.Clock } {
             let ts=std.time.parse_rfc3339(cell.text) ?? {continue}
             s.browser.form.cells[i].text=std.time.format_date((std.time.local(ts) ?? std.time.utc(ts)).date)
         }
+    }
+    let entries=s.browser.detail.entries
+    for i in 0..std.num.min(entries.len(),10u64) {
+        let item=entries.at(i) ?? .Null
+        let ts=std.time.parse_rfc3339(field(item,"occurredAt")) ?? {continue}
+        s.browser.dates.insert(field(item,"id"),std.time.format_civil(std.time.local(ts) ?? std.time.utc(ts),"%b %e, %Y"))
     }
     if field(s.browser.app,"id")=="calendar" {
         let start=std.time.Timestamp {ns:s.browser.start}

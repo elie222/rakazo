@@ -2,6 +2,7 @@ import type { AdapterContext, AdapterDescriptor } from "../types.js";
 import type {
   SemanticMemoryCapabilities,
   SemanticMemoryConversationRequest,
+  SemanticMemoryConversationTurn,
   SemanticMemoryForgetRequest,
   SemanticMemoryPurgeHistoryRequest,
   SemanticMemoryRecallRequest,
@@ -11,6 +12,30 @@ import type {
   SemanticMemorySaveRequest,
 } from "./memory.js";
 
+export interface LiveMemoryBatch {
+  sourceMessageId: string;
+  /** Total tools submitted for this request, including this batch. */
+  toolCount: number;
+  botId: string;
+  threadId: string;
+  generation: number;
+  prompt?: SemanticMemoryConversationTurn;
+  tools: { id: string; name: string; failed: boolean; excerpt?: string }[];
+  acknowledged?: number;
+}
+
+export interface LiveMemoryUpdate {
+  notes: LiveMemoryNote[];
+  /** Expired suggestions can be retired without showing them to the model. */
+  discardedThrough?: number;
+}
+
+export interface LiveMemoryNote {
+  sequence: number;
+  memory: string;
+  provenance?: string;
+}
+
 /** Optional semantic memory. Durable Markdown memory remains owned by MemoryStore. */
 export interface SemanticMemoryProvider {
   readonly indexNotes?: boolean;
@@ -18,6 +43,14 @@ export interface SemanticMemoryProvider {
   readonly conversationStorage?: "turn" | "session";
   /** Required by retainConversation: an opaque version that changes with endpoint or credentials. */
   readonly connectionIdentity?: string;
+  /** Nonblocking hints from a persistent conversation. Only the owner’s direct chat is eligible. */
+  readonly live?: {
+    toolExcerpts: boolean;
+    append(
+      batch: LiveMemoryBatch,
+      context: AdapterContext,
+    ): Promise<SemanticMemoryResponse<LiveMemoryUpdate>>;
+  };
   describe(): AdapterDescriptor<SemanticMemoryCapabilities>;
   recall(
     request: SemanticMemoryRecallRequest,

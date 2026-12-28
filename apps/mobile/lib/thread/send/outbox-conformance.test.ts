@@ -1,4 +1,5 @@
-import type { OutboxEvent } from "@rakazo/core";
+import assert from "node:assert/strict";
+import type { OutboxEvent, OutboxState } from "@rakazo/core";
 import {
   createOutboxState,
   reduceOutbox,
@@ -9,7 +10,7 @@ import {
 import type { Step } from "@rakazo/core/node/test-model";
 import { field, modelGraph } from "@rakazo/core/node/test-model";
 import type { Value } from "tla-ts";
-import { expect, it, vi } from "vitest";
+import { it, vi } from "vitest";
 import { outboxDisk } from "./outbox-disk";
 import { files } from "./outbox-disk.test-support";
 import type { SendAttempt } from "./thread-feedback";
@@ -22,226 +23,236 @@ const scope = {
   spaceId: "space",
   cacheSession: "session",
 };
+const threadKey = "thread";
 type Attempt = SendAttempt & { id: number };
+type Snapshot = { outbox: OutboxState<Attempt>; disk: Map<string, string> };
 
-function entries(table: Value | undefined) {
-  if (typeof table !== "object" || table.kind !== "Function") throw new Error("Missing outbox");
-  return table.range.flatMap((row) => {
-    return field(row, "present")
-      ? [{ state: field(row, "state"), clientNonce: String(field(row, "nonce")) }]
-      : [];
-  });
+function members(value: Value | undefined) {
+  assert(typeof value === "object" && value.kind === "Set");
+  return value.elements;
 }
 
-function observe(attempts: readonly SendAttempt[]) {
-  return attempts.map(({ state, clientNonce }) => ({ state, clientNonce }));
+function rows(value: Value | undefined) {
+  assert(typeof value === "object" && value.kind === "Function");
+  return value.range;
 }
 
-async function retryTraces() {
-  const graph = await modelGraph("outbox", { Messages: "{1}", MaxSession: "1" });
-  const traces: Step[][] = [];
-  // Keep distinct histories even when they converge. Follow the first committed
-  // request until its next dispatch, before any receipt or echo reaches the client.
-  function visit(node: Step, path: Step[]) {
-    const committed = path.some((step) => step.action === "ServerAccept");
-    for (const step of graph.next(node)) {
-      if (step.action === "DeliverEcho" || step.action === "ReceiveAck") continue;
-      if (!committed && (step.action === "LoseAck" || step.action === "AppRestart")) continue;
-      if (step.action === "LoseAck" && path.at(-1)?.action !== "ServerAccept") continue;
-      const next = [...path, step];
-      if (committed && step.action === "Dispatch(1)") traces.push(next);
-      else visit(step, next);
-    }
-  }
-  visit(graph.initial(), []);
-
-  return traces;
+// An RPC may outlive a restart. Match the request removed by the model, not
+// the first pending message or its position in the durable transcript.
+function completedRequest(from: Step, to: Step) {
+  const remaining = members(to.state.inFlight);
+  const removed = members(from.state.inFlight).filter(
+    (req) =>
+      !remaining.some((other) =>
+        ["msg", "nonce", "dispatchSession", "responseSeq"].every(
+          (key) => field(req, key) === field(other, key),
+        ),
+      ),
+  );
+  assert.equal(removed.length, 1);
+  return removed[0]!;
 }
 
-function replay(trace: Step[]) {
+function advance(snapshot: Snapshot, from: Step, to: Step): Snapshot {
   files.clear();
-  let current = createOutboxState<Attempt>();
+  for (const [path, data] of snapshot.disk) files.set(path, data);
+  let current = snapshot.outbox;
   function apply(event: OutboxEvent<Attempt>) {
     const { state, effects } = reduceOutbox(current, event);
     current = state;
-    if (effects.some((effect) => effect.type === "persist"))
-      outboxDisk.save(waitingOutboxAttempts(state));
+    if (effects.some((e) => e.type === "persist")) outboxDisk.save(waitingOutboxAttempts(state));
     return effects;
   }
-  apply({ type: "restore-succeeded", loaded: [] });
-  apply({ type: "screen-mounted", threadKey: "thread" });
-  apply({ type: "confirm-echoes", threadKey: "thread", seqs: [] });
-  let currentScope = scope;
-  let dispatchedScope = scope;
-  const durableNonces = new Map<number, string>();
-  const actions: string[] = [];
-  for (const { action, state } of trace) {
-    actions.push(action);
-    const context = actions.join(" → ");
-    const id = action.endsWith("(2)") ? 2 : 1;
-    switch (action.split("(")[0]) {
-      case "Enqueue": {
-        const attempt: Attempt = {
-          ...scope,
-          id,
-          session: current.session,
-          state: "queued",
-          clientNonce: String(id),
-          artifactIds: new Map(),
-          payload: {
-            originThreadKey: "thread",
-            displayText: "Hello",
-            replyPreview: null,
-            reroutedToGroup: false,
-            plan: resolveComposerSendPlan({ text: "Hello", mentions: [], hasAttachments: false }),
-            attachments: [],
-          },
-        };
-        expect(outboxDisk.admit(attempt)).toBe(true);
-        apply({ type: "enqueue", attempt, scope, force: false });
-        break;
-      }
-      case "Dispatch": {
-        dispatchedScope = currentScope;
+  const [action, arg] = to.action.split("(");
+  const id = Number.parseInt(arg ?? "", 10);
+  switch (action) {
+    case "Enqueue": {
+      const attempt: Attempt = {
+        ...scope,
+        id,
+        session: current.session,
+        state: "queued",
+        clientNonce: String(id),
+        artifactIds: new Map(),
+        payload: {
+          originThreadKey: threadKey,
+          displayText: "Hello",
+          replyPreview: null,
+          reroutedToGroup: false,
+          plan: resolveComposerSendPlan({ text: "Hello", mentions: [], hasAttachments: false }),
+          attachments: [],
+        },
+      };
+      assert(outboxDisk.admit(attempt));
+      apply({ type: "enqueue", attempt, scope, force: false });
+      break;
+    }
+    case "UserRetry":
+      apply({
+        type: "enqueue",
+        attempt: current.attempts.find((a) => a.id === id)!,
+        scope,
+        force: true,
+      });
+      break;
+    case "Dispatch": {
+      const effects = apply({
+        type: "dispatch-next",
+        scope,
+        serverReachable: true,
+        allowUnreachable: false,
+        hasMemoryOnly: false,
+      });
+      assert.deepEqual(
+        effects.find((e) => e.type === "deliver"),
+        { type: "deliver", attemptId: id, dispatchedScope: scope },
+      );
+      break;
+    }
+    case "ReceiveAck":
+    case "LoseAck": {
+      const req = completedRequest(from, to);
+      const attemptId = Number(field(req, "msg"));
+      // A callback for a request without a pending send has no live recipient.
+      if (!current.attempts.some((a) => a.id === attemptId && a.state === "pending")) break;
+      const stale = field(req, "dispatchSession") !== from.state.session;
+      const receipt = {
+        attemptId,
+        currentScope: scope,
+        dispatchedScope: stale ? { ...scope } : scope,
+      };
+      if (action === "ReceiveAck") {
         const effects = apply({
-          type: "dispatch-next",
-          scope: currentScope,
-          serverReachable: true,
-          allowUnreachable: false,
-          hasMemoryOnly: false,
-        });
-        if (durableNonces.has(id))
-          expect(current.attempts.find((a) => a.id === id)?.clientNonce, context).toBe(
-            durableNonces.get(id),
-          );
-        expect(effects, context).toContainEqual({
-          type: "deliver",
-          attemptId: id,
-          dispatchedScope,
-        });
-        break;
-      }
-      case "ServerAccept": {
-        const pending = current.attempts.find((a) => a.state === "pending")!;
-        const row = field(state.serverMsgs, pending.id);
-        expect(field(row, "msg"), context).toBe(pending.id);
-        const nonce = String(field(row, "nonce"));
-        expect(pending.clientNonce, context).toBe(nonce);
-        durableNonces.set(pending.id, nonce);
-        break;
-      }
-      case "SessionSwitch":
-        currentScope = { ...scope };
-        break;
-      case "ReceiveAck": {
-        const pending = current.attempts.find((a) => a.state === "pending")!;
-        apply({
           type: "dispatch-accepted",
-          attemptId: pending.id,
-          seq: Number(field(field(state.serverMsgs, pending.id), "seq")),
-          currentScope,
-          dispatchedScope,
+          ...receipt,
+          seq: Number(field(req, "responseSeq")) - 1,
         });
-        break;
-      }
-      case "DeliverEcho": {
-        const echoes = state.echoes;
-        if (typeof echoes !== "object" || echoes.kind !== "Set") throw new Error(context);
-        const seqs = echoes.elements.map(Number);
-        apply({ type: "confirm-echoes", threadKey: "thread", seqs });
-        const messages = seqs.map((seq) => ({
-          id: String(seq),
-          role: "user" as const,
-          seq,
-          blocks: [{ kind: "text" as const, text: "Hello" }],
-        }));
-        const unmatched = unmatchedSends(
-          messages,
-          current.attempts,
-          undefined,
-          (a) => a.payload.displayText,
+        assert.equal(
+          effects.some((e) => e.type === "delivered"),
+          !stale,
         );
-        expect(messages.length + unmatched.length, context).toBe(2);
-        break;
-      }
-      case "LoseAck":
+      } else {
         apply({
           type: "dispatch-failed",
-          attemptId: 1,
-          currentScope: scope,
-          dispatchedScope: scope,
+          ...receipt,
           outcome: "fail",
           errorText: "Lost receipt",
           imageConfirmation: false,
         });
-        break;
-      case "UserRetry":
-        apply({ type: "enqueue", attempt: current.attempts[0]!, scope, force: true });
-        break;
-      case "AppRestart":
-        current = createOutboxState<Attempt>();
-        break;
-      case "RestoreFromDisk":
-        apply({
-          type: "restore-succeeded",
-          loaded: outboxDisk.load(current.session, scope).map((attempt) => ({ ...attempt, id: 1 })),
-        });
-        break;
-      default:
-        throw new Error(context);
+      }
+      break;
     }
-    expect(current.restore, context).toBe(state.restore);
-    expect(observe(current.attempts), context).toEqual(entries(state.queue));
-    expect(observe(outboxDisk.load(current.session, scope)), context).toEqual(entries(state.disk));
+    case "DeliverEcho":
+      apply({
+        type: "confirm-echoes",
+        threadKey,
+        seqs: members(to.state.echoes).map((seq) => Number(seq) - 1),
+      });
+      break;
+    case "AppRestart":
+      current = createOutboxState<Attempt>();
+      break;
+    case "RestoreFromDisk":
+      apply({
+        type: "restore-succeeded",
+        loaded: outboxDisk
+          .load(current.session, scope)
+          .map((a) => ({ ...a, id: Number(a.clientNonce) })),
+      });
+      apply({ type: "screen-mounted", threadKey });
+      break;
+    case "ServerAccept":
+    case "SessionSwitch":
+      // External events. Their effects become observable on the next callback.
+      break;
+    default:
+      throw new Error(to.action);
+  }
+  const disk = new Map(files);
+  checkState(current, to.state);
+  return { outbox: current, disk };
+}
+
+function checkState(current: OutboxState<Attempt>, state: Step["state"]) {
+  assert.equal(current.restore, state.restore);
+  for (const [actual, model] of [
+    [current.attempts, state.queue],
+    [outboxDisk.load(current.session, scope), state.disk],
+  ] as const) {
+    const expected = rows(model).filter((row) => field(row, "present"));
+    assert.equal(actual.length, expected.length);
+    actual.forEach((a, i) => {
+      assert.equal(a.clientNonce, String(field(expected[i], "nonce")));
+      assert.equal(a.state, field(expected[i], "state"));
+    });
+  }
+  const echoes = members(state.echoes).map(Number);
+  const messages = echoes.map((seq) => ({
+    id: String(seq),
+    role: "user" as const,
+    seq: seq - 1,
+    blocks: [{ kind: "text" as const, text: "Hello" }],
+  }));
+  const visible = unmatchedSends(
+    messages,
+    current.attempts,
+    undefined,
+    (a) => a.payload.displayText,
+  );
+  for (const a of current.attempts) {
+    const row = field(state.queue, a.id);
+    // Model sequences start at one. The first real message has sequence zero.
+    assert.equal((a.acceptedSeq ?? -1) + 1, field(row, "acceptedSeq"));
+    assert.equal(a.afterSeq === undefined ? -1 : a.afterSeq + 1, field(row, "afterSeq"));
+  }
+  assert.equal(visible.length + echoes.length, state.visible);
+  const identified = messages.map((message) => ({
+    ...message,
+    clientNonce: String(field(state.echoNonces, message.seq + 1)),
+  }));
+  const unmatched = unmatchedSends(
+    identified,
+    current.attempts,
+    undefined,
+    (a) => a.payload.displayText,
+  );
+  for (const attempt of current.attempts) {
+    if (attempt.state !== "pending") continue;
+    const echoed = identified.some((message) => message.clientNonce === attempt.clientNonce);
+    assert.equal(unmatched.includes(attempt), !echoed);
   }
 }
 
-it("preserves the durable nonce on redispatch after lost receipts and restarts (OneDurableMessagePerNonce)", async () => {
-  const traces = await retryTraces();
-  const paths = traces.map((trace) => trace.map((step) => step.action).join(" "));
-  expect(paths).toContain(
-    "Enqueue(1) Dispatch(1) ServerAccept LoseAck AppRestart RestoreFromDisk UserRetry(1) Dispatch(1)",
-  );
-  expect(paths).toContain(
-    "Enqueue(1) Dispatch(1) ServerAccept AppRestart RestoreFromDisk Dispatch(1)",
-  );
-  for (const trace of traces) replay(trace);
-});
-
-it("requeues stale receipts and keeps identical sends visible in either echo order", async () => {
-  const graph = await modelGraph("outbox", { MaxFaults: "0" });
-  function path(...actions: string[]) {
-    let step = graph.initial();
-    return actions.map((action) => {
-      step = graph.follow(step, action);
-      return step;
-    });
+it("matches every bounded outbox transition", async () => {
+  const graph = await modelGraph("outbox");
+  const initial = graph.initial();
+  let outbox = reduceOutbox(createOutboxState<Attempt>(), {
+    type: "restore-succeeded",
+    loaded: [],
+  }).state;
+  outbox = reduceOutbox(outbox, { type: "screen-mounted", threadKey }).state;
+  outbox = reduceOutbox(outbox, { type: "confirm-echoes", threadKey, seqs: [] }).state;
+  // Save one shortest prefix per model state. Check even edges to a previously seen state.
+  const seen = new Set([initial.target]);
+  const queue = [
+    { step: initial, snapshot: { outbox, disk: new Map<string, string>() }, path: "Init" },
+  ];
+  let count = 0;
+  for (const { step, snapshot, path } of queue) {
+    for (const next of graph.next(step)) {
+      const trace = `${path} → ${next.action}`;
+      try {
+        const result = advance(snapshot, step, next);
+        count++;
+        if (!seen.has(next.target)) {
+          seen.add(next.target);
+          queue.push({ step: next, snapshot: result, path: trace });
+        }
+      } catch (error) {
+        throw new Error(trace, { cause: error });
+      }
+    }
   }
-  replay(
-    path(
-      "Enqueue(1)",
-      "Dispatch(1)",
-      "ServerAccept",
-      "SessionSwitch",
-      "ReceiveAck",
-      "Dispatch(1)",
-      "ServerAccept",
-      "ReceiveAck",
-    ),
-  );
-  const both = path(
-    "Enqueue(1)",
-    "Enqueue(2)",
-    "Dispatch(1)",
-    "ServerAccept",
-    "ReceiveAck",
-    "Dispatch(2)",
-    "ServerAccept",
-  );
-  const firstEchoes = graph.next(both.at(-1)!).filter((step) => step.action === "DeliverEcho");
-  expect(firstEchoes).toHaveLength(2);
-  for (const echo of firstEchoes) {
-    const ack = graph.follow(echo, "ReceiveAck");
-    replay([...both, echo, ack, graph.follow(ack, "DeliverEcho")]);
-  }
-});
+  assert.equal(seen.size, 6269);
+  assert.equal(count, 18459);
+}, 15000);

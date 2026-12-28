@@ -15,31 +15,32 @@ the full model and its deliberate mutations.
 
 ## How the replay works
 
-The test uses the public `check({ stateGraph })` callbacks in `tla-ts` to collect
-named edges and successor records. The retry test narrows the existing config to one message
-and one session, retaining two faults. It follows every path from a fault-free
-first commit to redispatch without an echo or receipt. A lost acknowledgement
-can be reported immediately after commit. Restart discards the old callback.
-Paths that converge still exercise different histories in TypeScript.
+The test walks all 18,459 labeled transitions between the 6,269 reachable
+states in the checked-in configuration. It saves one reducer and filesystem
+snapshot per state, starting with the shortest path to that state. Each
+outgoing action starts from that snapshot. Even when two paths converge, the
+test checks both incoming transitions. It does not explore every history.
+If the bounds or actions change, review the new counts before updating them.
 
-| Model action    | Production operation or observation                                                                     |
-| --------------- | ------------------------------------------------------------------------------------------------------- |
-| Enqueue         | Admit to `outboxDisk` and send `enqueue` to `reduceOutbox`.                                             |
-| Dispatch        | Send `dispatch-next`, require a delivery effect and compare the retry nonce with the first durable row. |
-| ServerAccept    | Read the nonce from the model's first server row. The client has no receipt yet.                        |
-| LoseAck         | Send `dispatch-failed` with the retryable failure outcome.                                              |
-| UserRetry       | Force enqueue of the actual failed attempt. The coordinator calls `transitionSend`.                     |
-| AppRestart      | Replace in-memory state with `createOutboxState()` and retain the files.                                |
-| RestoreFromDisk | Pass `outboxDisk.load` results to `restore-succeeded`.                                                  |
+- Enqueue and retry call the coordinator. Dispatch checks the delivery effect.
+  A persist effect saves the waiting entries through the real disk adapter.
+- A restart drops memory. Restore loads from the simulated Expo filesystem.
+- Server acceptance and session changes are environment actions. The request
+  removed from the model identifies the receipt or failure and its original
+  session. A callback with no pending recipient does nothing.
+- Echoes update the transcript. The model numbers messages from one and the
+  client from zero. The test compares the receipt and dispatch sequence
+  numbers, queue, disk and restore state after each transition.
 
-On a persist effect the test saves `waitingOutboxAttempts`. After each step it
-compares restore status and the presence, send state and nonce of both the
-in-memory and disk entries with the model. Only the Expo filesystem is simulated.
-A second replay keeps both messages and sessions but disables faults. It replaces
-the scope object on `SessionSwitch`, passes receipts to `dispatch-accepted` and
-follows both `DeliverEcho` successors. After each echo the transcript plus
-`unmatchedSends` must show both identical messages. The test assumes server
-uniqueness and excludes RPC serialization, physical disk failures and liveness.
+The replay checks each transition twice for visibility. With sender-only
+nonces from the transcript, each pending send must stay visible until its
+own echo arrives. With older snapshots and live events that lack nonces,
+the test compares the combined transcript and queue count to `VisibleCount`.
+A failed send can own an identical echo, so the fallback keeps the pending
+bubble visible in that case. Neither match removes a durable retry.
+
+The replay assumes server uniqueness. It does not exercise network delivery,
+actual process restarts, physical disk failures or liveness.
 
 ## Other production boundaries
 

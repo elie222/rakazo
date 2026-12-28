@@ -2,7 +2,7 @@ namespace bloodbot
 
 @derive(std.Json)
 priv struct Event { action: str, value: str, status: u64 }
-priv struct Request { key: str, path: str, body: str, space: str }
+priv struct Request { key: str, path: str, body: str, space: str, point:str="" }
 priv struct Timer { key: str, at: u64 }
 priv struct Draft {
     text: str = "", nonce: str = "", request: str = ""
@@ -10,6 +10,7 @@ priv struct Draft {
     reply: str = "", quote_text: str = ""
 }
 priv struct State {
+    schedules:std.json.Value=.Null
     host:Hosting=Hosting {}
     mail_drafts:Map<str,MailDraft>=Map.new()
     reading:Reading=Reading {}, last_spoken:str="", focused:bool=false
@@ -18,6 +19,7 @@ priv struct State {
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
     approval_modes:std.json.Value = .Null
+    meeting_labels:std.json.Value=.Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
     access:Access=Access {}, origin:str="", server_input:str=""
     cloud:bool=false, code:bool=false, signing:bool=false, checking:bool=false
@@ -41,6 +43,7 @@ priv struct State {
     avatars: Vec<ui.ImageId> = []
     out: Vec<Request> = [], timers: Vec<Timer> = [], now: u64 = 0
     email: str = "", password: str = "", name: str = "", draft: str = "", query: str = ""
+    point:Region=Region {}
     picking: bool = false, saving: std.json.Value = .Null, sidebar: bool = true
     search: bool = false, selected: str = "", copy: str = "", reply: str = "", quote_text: str = "", serial: u64 = 0
     picks: Map<str, bool> = Map.new()
@@ -88,6 +91,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if m.key=="remote-text" {s.work.remote.text=m.label.clone();return move c}
     if m.key.starts_with("calendar-field-") {calendar_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("mail-line:") || m.key.starts_with("mail-edit-") {mail_input(mut s,m.key,m.label);return move c}
+    if m.key.starts_with("list-line:") {list_input(mut s.browser,m.key,m.label);return move c}
     if m.key.starts_with("record-line:") {record_input(mut s.browser,m.key,m.label);return move c}
     if m.key.starts_with("settings-line:") {settings_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("organize-edit-") {organize_input(mut s,m.key,m.label);return move c}
@@ -177,6 +181,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     if cloud {s.host.bundle=host_bundle(bundle)}
     if !cloud {read_access(mut s)}
     let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? "$bundle/Contents/Resources"
+    let schedules=std.sys.Fs.read("$resources/schedules.json") ?? {return 5}
+    s.schedules=std.json.Value.parse(std.bytes.to_str(schedules.view_of()) ?? "") ?? {return 5}
     let reactions=std.sys.Fs.read("$resources/reactions.json") ?? {return 5}
     s.reactions=std.json.Value.parse(std.bytes.to_str(reactions.view_of()) ?? "") ?? {return 5}
     let apps=std.sys.Fs.read("$resources/workspace.json") ?? {return 5}
@@ -185,6 +191,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     s.approval_modes=std.json.Value.parse(std.bytes.to_str(modes.view_of()) ?? "") ?? {return 5}
     let voice=std.sys.Fs.read("$resources/voice.json") ?? {return 5}
     s.voice_policy=std.json.Value.parse(std.bytes.to_str(voice.view_of()) ?? "") ?? {return 5}
+    let meetings=std.sys.Fs.read("$resources/meetings.json") ?? {return 5}
+    s.meeting_labels=std.json.Value.parse(std.bytes.to_str(meetings.view_of()) ?? "") ?? {return 5}
     let tools=std.sys.Fs.read("$resources/tools.json") ?? {return 5}
     s.builtin_tools=std.json.Value.parse(std.bytes.to_str(tools.view_of()) ?? "") ?? {return 5}
     let bytes=std.sys.Fs.read("$resources/palette.json") ?? {return 5}
@@ -215,6 +223,9 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let hosts=Vec.new_linear<std.sys.IoChild>()
     let windows=Vec.new_linear<PageWindow>()
     let speakers=Vec.new_linear<Speaker>()
+    let pickers=Vec.new_linear<RegionPicker>()
+    let region_texture=ui.ImageId.none()
+    let times=Vec.new_linear<TimeJob>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
     let web=Vec.new_linear<CloudCall>()
@@ -255,6 +266,11 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         let picking_before=s.creating
         let old_color=s.creation.color
         for event in events {
+            if event.action=="region-pick" {
+                let id=std.Uuid.v4() ?? {s.error="Couldn’t select the screen.";changed=true;continue}
+                if region_begin(mut s,id.text()) {changed=true}
+                continue
+            }
             if event.action.starts_with("incoming-") {
                 let id=if event.action.starts_with("incoming-answer:") {
                     let uuid=std.Uuid.v4() ?? {s.calls.error="Couldn’t answer. Try again.";changed=true;continue}
@@ -270,11 +286,16 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
                 if w.rect_of(id) is .Some(rect) {s.chat_menu.top=rect.y}
             }
         }
+        if s.inspector.routine && s.inspector.zone.is_empty() {
+            s.inspector.zone=mac_zone(std.sys.Fs.read_link("/etc/localtime") ?? "")
+        }
         if s.dictation.active && (s.creating || !s.menu.is_empty() || !s.settings.section.is_empty() || !s.browser.app.is_null() || !s.organize.mode.is_empty() || !s.work.panel.is_empty()) {
             s.dictation=Dictation {}
             changed=true
         }
         if s.dictation.active && !s.reading.id.is_empty() {s.reading=Reading {};changed=true}
+        if region_pump(mut s,mut pickers,mut sh,mut region_texture) {changed=true}
+        if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
@@ -350,8 +371,10 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         wait = if !s.out.is_empty() || !s.pending.is_empty() || core.has_events() { 0 } else if !active.is_empty() && (!s.connected || active.len()>2) { 1 } else if !pipes.is_empty() || w.wants_frame() || s.busy { 6 } else { 32 }
     }
     for reader in move readers { let _ = core.submit_close(move reader.body, true, std.sys.Clock.now()) }
+    for c in move pickers {region_close(move c)}
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
+    for job in move times {job.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
     for c in move windows {c.child.abort()}
