@@ -5092,7 +5092,7 @@ describe("MCP sign-in on a loopback redirect", () => {
   const WEB_CALLBACK = "https://app.example.test/mcp/oauth/callback";
 
   /** An authorization server that registers loopback redirects only, as RFC 8252 clients use. */
-  function loopbackOnlyServer() {
+  function loopbackOnlyServer(serverOverrides: Record<string, unknown> = {}) {
     const registrations: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -5148,7 +5148,7 @@ describe("MCP sign-in on a loopback redirect", () => {
       $executeRaw: vi.fn().mockResolvedValue(1),
       $queryRaw: vi.fn().mockResolvedValue([]),
       mcpServer: {
-        findFirst: vi.fn().mockResolvedValue(serverRow),
+        findFirst: vi.fn().mockResolvedValue({ ...serverRow, ...serverOverrides }),
         update: vi.fn().mockResolvedValue({}),
       },
       secret: {
@@ -5160,7 +5160,7 @@ describe("MCP sign-in on a loopback redirect", () => {
     const sessions = oauthSessionStore();
     const prisma = {
       mcpServer: {
-        findFirst: vi.fn().mockResolvedValue(serverRow),
+        findFirst: vi.fn().mockResolvedValue({ ...serverRow, ...serverOverrides }),
         update: vi.fn().mockResolvedValue({}),
       },
       secret: {
@@ -5221,6 +5221,24 @@ describe("MCP sign-in on a loopback redirect", () => {
     await expect(server.begin(false)).rejects.toThrow("invalid_redirect_uri");
     expect(server.registrations).toEqual([WEB_CALLBACK, WEB_CALLBACK]);
     expect(server.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("uses the loopback redirect directly when the server opts in, even without capturesLoopback", async () => {
+    const server = loopbackOnlyServer({ loopbackOAuthRedirect: true });
+    const started = await server.begin(false);
+
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(server.registrations).toEqual([MCP_LOOPBACK_REDIRECT_URI]);
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe("loopback-client");
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(MCP_LOOPBACK_REDIRECT_URI);
+    expect(server.sessions.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        id: started.sessionId,
+        redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+      }),
+    });
   });
 
   it("does not blame the redirect for a failure that came after an earlier refusal of it", async () => {

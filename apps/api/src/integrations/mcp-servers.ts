@@ -107,6 +107,7 @@ export function mcpServerDto(
     allBots?: boolean;
     enabled: boolean;
     verbatimResults?: boolean;
+    loopbackOAuthRedirect?: boolean;
     revision: number;
     healthStatus: string;
     healthMessage: string | null;
@@ -172,6 +173,7 @@ export function mcpServerDto(
     accountOfId: row.accountOfId ?? null,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
+    loopbackOAuthRedirect: row.loopbackOAuthRedirect ?? false,
     revision: row.revision,
     health,
     availability: spaceAvailability({
@@ -623,6 +625,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         accountOfId: options.accountOfId ?? null,
         enabled: input.enabled,
         verbatimResults: input.verbatimResults,
+        loopbackOAuthRedirect: input.loopbackOAuthRedirect,
       },
     });
     const further = (availability?.spaceIds ?? []).filter((spaceId) => spaceId !== actor.spaceId);
