@@ -228,9 +228,10 @@ test("a phone-width browser opens Lists from the account menu", async ({ page },
 
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByTestId("bots-sidebar").getByTestId("user-menu-trigger").click();
-  await expect(page.getByRole("button", { name: "Artifacts", exact: true })).toBeVisible();
+  const lists = page.getByRole("button", { name: "Lists", exact: true });
+  await expect(lists).toBeVisible();
   await captureScreenshot(page, testInfo, "account-menu-lists-phone");
-  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await lists.click();
   await expect(page).toHaveURL(/\/app\/collections/);
   await expect(page.getByText("Deals", { exact: true }).first()).toBeVisible();
 });
