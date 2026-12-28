@@ -299,6 +299,9 @@ The desktop app's **This computer** server is not covered yet: it has no setting
 deployment model, and it looks for commands only in a few standard folders, which do not include
 where OpenCode's own installer puts it. Run from a source checkout instead.
 
+On a personal local install running natively on this computer, connect **OpenCode (CLI)** in
+**Settings → Models → Add provider**, or set it as the deployment model:
+
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
 PI_DEFAULT_CREDENTIALS=host
@@ -405,6 +408,9 @@ $env:KIMI_CODE_HOME = "$HOME\.rakazo-kimi-code"; kimi login
 To use an API key instead, add a provider and model to `.rakazo-kimi-code/config.toml` as
 [Kimi Code's provider docs](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/providers.html)
 describe, with the key written in the file: the CLI gets no environment variables from Rakazo.
+
+Then connect **Kimi Code (CLI)** in **Settings → Models → Add provider**, or set it as the
+deployment model:
 
 ```env
 PI_DEFAULT_PROVIDER=kimi-code-cli
