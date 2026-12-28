@@ -32,6 +32,7 @@ import {
   modelImageLimitError,
   normalizeRunError,
   parseModelFallbackFailure,
+  providerRejection,
   runErrorOffersRetry,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
@@ -167,6 +168,10 @@ describe("normalizeRunError", () => {
       "Your model provider can't run this model.",
     ],
     ["SAFETY margin exceeded", "The model provider returned an error."],
+    [
+      "<html><body>Gateway time-out Error reference number: 504</body></html>",
+      "Your model provider took too long to respond. Try again.",
+    ],
     ["Request timed out", "Your model provider took too long to respond. Try again."],
     [
       '504: {"message":"Gateway error"}',
@@ -539,12 +544,39 @@ describe("normalizeRunError", () => {
     });
 
     it.each([
-      "Provider finish_reason: error",
-      "Provider stopped with: MALFORMED_FUNCTION_CALL",
-      "Unhandled stop reason: MALFORMED_RESPONSE",
       "The model refused to complete the request",
       "This request triggered restrictions on violative cyber content and was blocked under Anthropic's Usage Policy. To learn more, see the refusals guide.",
       "This request was blocked as it seems to violate Anthropic's Terms of Service restrictions on reverse engineering or duplicating model outputs.",
+      "Codex error: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.",
+      "Cyber safeguards flagged this message. If this is legitimate security work, you can apply for the Cyber Verification Program: https://support.claude.com/en/articles/<article-id>",
+      "This request triggered cyber-related safeguards. To learn about the Cyber Verification Program, see https://support.claude.com/en/articles/<article-id>",
+      "SAFETY",
+      "PROHIBITED_CONTENT",
+      '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
+      "Output data may contain inappropriate content.",
+      "Provider stopped with: SAFETY",
+      "Provider stopped with: MODEL_ARMOR",
+      "Provider stopped with: LANGUAGE",
+      "Provider stopped with: sensitive",
+      "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
+      "Provider finish_reason: content_filter",
+      '{"error":{"message":"Provider finish_reason: content_filter "}}',
+      '403: {"error":{"message":"This content was flagged for possible cybersecurity risk."}}',
+    ])("identifies a refusal without recommending a retry: %s", (details) => {
+      const error = normalizeRunError(details);
+      expect(error).toMatchObject({
+        summary: "The model provider declined this request.",
+        details,
+        kind: "output",
+        recovery: "model",
+      });
+      expect(error.retryMayHelp).toBeUndefined();
+    });
+
+    it.each([
+      "Provider finish_reason: error",
+      "Provider stopped with: MALFORMED_FUNCTION_CALL",
+      "Unhandled stop reason: MALFORMED_RESPONSE",
       "Provider returned an empty response",
       'unexpected tokens remaining in message header: Some("to=functions.example")',
       'HarmonyError: unexpected tokens remaining in message header: Some("analysis")',
@@ -561,13 +593,6 @@ describe("normalizeRunError", () => {
       "tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "Parsing failed. The model generated output that could not be parsed. Please adjust your prompt. See 'failed_generation' for more details.",
       '400 {"type":"error","error":{"type":"api_error","message":"Upstream request failed: [api_error] Upstream response was not valid JSON"}}',
-      "Codex error: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.",
-      "Cyber safeguards flagged this message. If this is legitimate security work, you can apply for the Cyber Verification Program: https://support.claude.com/en/articles/<article-id>",
-      "This request triggered cyber-related safeguards. To learn about the Cyber Verification Program, see https://support.claude.com/en/articles/<article-id>",
-      "SAFETY",
-      "PROHIBITED_CONTENT",
-      '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
-      "Output data may contain inappropriate content.",
       MODEL_OUTPUT_LIMIT_ERROR,
       "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
     ])("calls unusable model output what it is: %s", (details) => {
@@ -578,6 +603,62 @@ describe("normalizeRunError", () => {
         recovery: "model",
       });
     });
+
+    it.each([
+      ["Provider stopped with: SAFETY", "Provider stopped with: SAFETY"],
+      [{ code: "data_inspection_failed", message: "Blocked by policy" }, "Blocked by policy"],
+      [
+        { error: { message: "Cyber safeguards flagged this message." } },
+        "Cyber safeguards flagged this message.",
+      ],
+      [
+        JSON.stringify({ error: { code: "data_inspection_failed", message: "Filtered" } }),
+        "Filtered",
+      ],
+    ])("shows the gateway's upstream refusal for %j", (raw, providerMessage) => {
+      const details = `400: ${JSON.stringify({
+        error: { message: "Provider returned error", metadata: { raw } },
+      })}`;
+      const result = normalizeRunError(details);
+      expect(result).toMatchObject({
+        summary: "The model provider declined this request.",
+        status: 400,
+        recovery: "model",
+        providerMessage,
+        details,
+      });
+      expect(result.retryMayHelp).toBeUndefined();
+    });
+
+    it("ignores size words quoted inside a gateway refusal", () => {
+      const upstream = {
+        error: { code: "data_inspection_failed", message: "Filtered text: prompt is too long" },
+      };
+      for (const raw of [upstream, JSON.stringify(upstream)]) {
+        const details = `400: ${JSON.stringify({ metadata: { raw } })}`;
+        expect(providerRejection(details).requestLimit).toBeUndefined();
+        expect(normalizeRunError(details).summary).toBe(
+          "The model provider declined this request.",
+        );
+      }
+    });
+
+    it.each([
+      [{ code: "context_length_exceeded" }, "context"],
+      [{ param: "max_output_tokens" }, "output"],
+    ] as const)(
+      "keeps explicit limits ahead of gateway refusal wording for %j",
+      (limit, expected) => {
+        const upstream = {
+          error: { ...limit, message: "The model refused to complete the request" },
+        };
+        for (const raw of [upstream, JSON.stringify(upstream)]) {
+          const details = `400: ${JSON.stringify({ message: "Provider returned error", metadata: { raw } })}`;
+          expect(providerRejection(details).requestLimit).toBe(expected);
+          expect(normalizeRunError(details)).toMatchObject({ kind: "context", recovery: "model" });
+        }
+      },
+    );
 
     it("says the provider blocked a request that would be blocked again", () => {
       const blocked = normalizeRunError("Codex error: Request blocked.");
@@ -599,13 +680,6 @@ describe("normalizeRunError", () => {
         expect(normalizeRunError(garbled).retryMayHelp).toBe(true);
       }
       for (const sameAgain of [
-        "The model refused to complete the request",
-        "Provider stopped with: SAFETY",
-        "Provider stopped with: sensitive",
-        "Provider finish_reason: content_filter",
-        "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
-        "Output data may contain inappropriate content.",
-        '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
         MODEL_OUTPUT_LIMIT_ERROR,
         MODEL_OUTPUT_CUT_ERROR,
         "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
@@ -651,6 +725,7 @@ describe("normalizeRunError", () => {
         status: "INVALID_ARGUMENT",
       }),
       '400: {"message":"failed to template request: Unexpected message role.","type":"invalid_request_error"}',
+      '400: {"error":{"message":"Provider returned error","metadata":{"raw":{"error":{"message":"Unknown parameter","detail":"Provider stopped with: SAFETY"}}}}}',
       '400: {"message":"Provider returned error","code":400,"metadata":{"raw":"The `uniqueItems` JSON Schema keyword is not supported."}}',
       "Approved tool requests were not fully replayed",
       "Internal failure while handling unexpected tokens remaining in message header: unknown",
@@ -805,6 +880,32 @@ it("requires structured server metadata before offering file confirmation", () =
   ).toBe(true);
   expect(isImageInputConfirmation({ status: 409, message: MODEL_IMAGE_INPUT_ERROR })).toBe(false);
   expect(isImageInputConfirmation(MODEL_IMAGE_INPUT_ERROR)).toBe(false);
+});
+
+it("does not offer a retry when a backup declines after an empty primary response", () => {
+  const primary = '503: {"message":"Provider returned an empty response"}';
+  const reason =
+    '400: {"error":{"message":"Provider returned error","metadata":{"provider_name":"Example","raw":{"error":{"code":"data_inspection_failed"}}}}}';
+  expect(normalizeRunError(primary).retryMayHelp).toBe(true);
+  const result = normalizeRunError(
+    modelFallbackFailure(primary, [
+      { provider: "gateway", modelId: "backup", status: "failed", reason },
+    ]),
+  );
+  expect(result.retryMayHelp).toBeUndefined();
+  expect(runErrorOffersRetry(result)).toBe(false);
+  expect(result.summary).toBe("The model provider declined this request.");
+  expect(result.details).toBe(`${primary}\ngateway backup: ${reason}`);
+});
+
+it.each([
+  '400: {"error":"maximum context length exceeded"}',
+  '422: {"detail":"maximum context length exceeded"}',
+  '400: "maximum context length exceeded"',
+  '422: [{"msg":"maximum context length exceeded"}]',
+])("recognizes size limits without a message field in %s", (details) => {
+  expect(providerRejection(details).requestLimit).toBe("context");
+  expect(normalizeRunError(details)).toMatchObject({ kind: "context", recovery: "model" });
 });
 
 it("keeps model recovery for an image rejection after backups are exhausted", () => {

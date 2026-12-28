@@ -5,7 +5,6 @@ import {
   isRunTerminalEvent,
   progressMessageId,
   reduceLiveMessageBlocks,
-  runFailureError,
   settleRunSubagents,
   showsAsLiveStep,
   stopsRunHelpers,
@@ -19,6 +18,7 @@ import {
 } from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
 import { isMidTurnCardMessage } from "../messages/message-text.js";
+import { runFailureError } from "../messages/run-failure.js";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isActive,

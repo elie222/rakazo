@@ -180,6 +180,7 @@ async function prompt(params) {
     sessionUpdate: "agent_thought_chunk",
     content: { type: "text", text: "hmm" },
   });
+  if (text.includes("decline request")) return { stopReason: "refusal" };
   if (text.includes("partial")) throw new Error("Stream interrupted");
   if (text.includes("silent")) return { stopReason: "end_turn" };
   if (text.includes("twice")) {

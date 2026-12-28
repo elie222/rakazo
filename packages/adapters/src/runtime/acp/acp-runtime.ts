@@ -12,6 +12,7 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
+import { ModelOutputError } from "@rakazo/adapter-kit";
 import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
 import { abortableDelay, clampCatalogThinkingLevel, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -624,7 +625,10 @@ async function runAcpTurn(
     const stopReason = response.stopReason;
     // The CLI did the model work whatever the stop, so its usage is recorded first.
     await reportUsage(request, descriptor, response.usage, push);
-    if (stopReason === "refusal") throw new Error(`${descriptor.label} refused to answer.`);
+    if (stopReason === "refusal")
+      throw new ModelOutputError(
+        `The model refused to complete the request (${descriptor.label}).`,
+      );
     if (stopReason === "max_tokens") {
       throw new Error(`${descriptor.label} reached its output limit before it finished.`);
     }

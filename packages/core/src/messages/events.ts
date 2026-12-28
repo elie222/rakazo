@@ -7,16 +7,6 @@ import type {
 } from "@rakazo/contracts";
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
-import { sliceWellFormed } from "../primitives/slice-well-formed.js";
-import {
-  isPausedModelEndpoint,
-  MODEL_CONTEXT_TOO_SMALL_ERROR,
-  MODEL_REQUIRED_CONTEXT_ERROR,
-  modelFallbackFailure,
-  normalizeRunError,
-  parseModelFallbackFailure,
-  providerRejection,
-} from "../runs/run-error.js";
 import { clearQuotaWaitActivity } from "./live-activity.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
@@ -310,8 +300,6 @@ export function withLiveStreamingProgress<
   return { ...snapshot, messages };
 }
 
-const RUN_FAILURE_ERROR_MAX = 300;
-
 /** Active readers re-read the snapshot after lifecycle signals that can change the chat. */
 export function needsThreadSnapshotAfterEvent(event: {
   type: string;
@@ -324,46 +312,6 @@ export function needsThreadSnapshotAfterEvent(event: {
     (event.type === "thread.message.created" && typeof event.payload?.seq !== "number") ||
     (event.type === "thread.meta" && event.payload?.retryQueued === true)
   );
-}
-
-/** Reason a run failed, clamped for display, or null when there is no usable error to show. */
-export function runFailureError(event: {
-  type: string;
-  payload?: Record<string, unknown>;
-}): string | null {
-  if (event.type !== "run.failed") return null;
-  const error = event.payload?.error;
-  if (typeof error !== "string" || !error.trim()) return null;
-  const message = error.trim();
-  // Clamp each model's diagnostic so a fallback summary stays parseable for display.
-  const fallback = parseModelFallbackFailure(message);
-  if (fallback) {
-    return modelFallbackFailure(
-      clampRunFailure(fallback.primaryError),
-      fallback.backups.map((item) => ({ ...item, reason: clampRunFailure(item.reason) })),
-    );
-  }
-  return clampRunFailure(message);
-}
-
-// A provider can fail with a stack or a whole response body; the run record keeps the full
-// text while the UI shows a bounded first line.
-function clampRunFailure(message: string): string {
-  if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
-  const { status, providerMessage, kind, retryMayHelp } = normalizeRunError(message);
-  if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
-  if (kind === "context" && providerRejection(message).requestLimit === "output")
-    return MODEL_CONTEXT_TOO_SMALL_ERROR;
-  // Truncated JSON cannot be parsed again. Keep the status that drives model recovery.
-  const keepStatus = status === 413 || (retryMayHelp && kind !== "output");
-  const diagnostic =
-    keepStatus && status !== undefined && !message.startsWith(`${status}:`)
-      ? `${status}: ${message}`
-      : message;
-  const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
-  return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
-    ? MODEL_REQUIRED_CONTEXT_ERROR
-    : excerpt;
 }
 
 export type LiveMessageUpdate =
