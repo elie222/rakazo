@@ -853,7 +853,11 @@ export async function selectRunTools(
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),
-    }).filter((tool) => helperToolAllowed(tool.name, run.trigger)),
+    }).filter(
+      (tool) =>
+        helperToolAllowed(tool.name, run.trigger) &&
+        !(run.routineDelivery && tool.name === "message_group"),
+    ),
     // Cross-owner agent connections only exist for chat-linked bots. The chat link is its
     // creator's, and a connected agent's messages run as them, so only their runs may
     // open, approve or use one.

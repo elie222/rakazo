@@ -1253,7 +1253,9 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     });
     const updated = await system.$transaction(async (tx) => {
       await tx.run.delete({ where: { id: run.id } });
-      return tx.run.create({ data: { ...current, threadId } });
+      return tx.run.create({
+        data: { ...current, routineDelivery: current.routineDelivery ?? undefined, threadId },
+      });
     });
     return updated;
   }

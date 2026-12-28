@@ -38,7 +38,7 @@ describe("routine history", () => {
         bot: { archivedAt: null, AND: [visibleBotWhere(actor.userId, false)] },
         AND: [routineActorVisibleWhere(actor.userId)],
       },
-      select: { botId: true },
+      select: { botId: true, userId: true },
     });
     expect(runs).not.toHaveBeenCalled();
     expect(messages).not.toHaveBeenCalled();

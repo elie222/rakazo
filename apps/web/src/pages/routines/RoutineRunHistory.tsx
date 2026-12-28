@@ -8,6 +8,7 @@ import {
   routineRunAt,
 } from "@rakazo/core";
 import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
+import { routineDeliveryStatus } from "@rakazo/i18n/routine-event";
 import { translateRunError } from "@rakazo/i18n/run-error";
 import { Button, Disclosure, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -98,6 +99,10 @@ function RunRow({ run }: { run: RoutineRun }) {
       {lateLabel ? <span>{lateLabel}</span> : null}
       {run.status !== "completed" ? (
         <span className={`ml-auto ${statusTone(run.status)}`}>{runStatusLabel(run.status)}</span>
+      ) : run.groupsPosted != null ? (
+        <span className={run.deliveryFailed ? "ml-auto text-warning" : "ml-auto"}>
+          {routineDeliveryStatus(run)}
+        </span>
       ) : chatTo ? null : (
         <span className="ml-auto">{t`No reply`}</span>
       )}

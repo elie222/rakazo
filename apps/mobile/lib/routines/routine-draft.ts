@@ -337,6 +337,7 @@ export function routineSaveRequest(
         timezone: zone,
         active: draft.active,
         sendToMessagingApp: draft.sendToMessagingApp,
+        resultDelivery: draft.resultDelivery,
         ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,
         subscriptions: [

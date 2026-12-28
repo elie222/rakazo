@@ -403,7 +403,13 @@ describe("routines.update", () => {
     expect(response.status).toBe(200);
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "routine-1", bot: { archivedAt: null }, nextRunAt: null, active: false },
+        where: {
+          id: "routine-1",
+          userId: actor.userId,
+          bot: { archivedAt: null },
+          nextRunAt: null,
+          active: false,
+        },
         data: expect.objectContaining({ active: true }),
       }),
     );
@@ -634,7 +640,9 @@ describe("routines.update", () => {
     const { call, update } = fixture(false, false, ownModel);
     expect((await call({ name: "Renamed", active: undefined, runAt: undefined })).status).toBe(200);
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "routine-1", bot: { archivedAt: null } } }),
+      expect.objectContaining({
+        where: { id: "routine-1", userId: actor.userId, bot: { archivedAt: null } },
+      }),
     );
     const data = update.mock.calls[0]![0].data;
     for (const column of ["modelProvider", "modelId", "thinkingLevel"])

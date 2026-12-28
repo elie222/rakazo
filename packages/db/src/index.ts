@@ -124,9 +124,11 @@ export {
   observeThreadChanges,
 } from "./threads/event-stream.js";
 export * from "./threads/events.js";
+export * from "./threads/group-post.js";
 export * from "./threads/message-blocks.js";
 export * from "./threads/messages.js";
 export * from "./threads/queue-chat.js";
+export * from "./threads/routine-delivery.js";
 export {
   isPersonalCheckIn,
   PROACTIVE_PREFIX,

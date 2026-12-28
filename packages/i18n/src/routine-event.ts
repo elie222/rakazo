@@ -29,3 +29,16 @@ export function routineMessageTriggerLabel(provider: string): string {
   const app = messagingProviderName(provider);
   return t`${app} message`;
 }
+
+export function routineDestinationLabel(choice: { id: string | null; name: string | null }) {
+  return choice.id === null ? t`Original chat` : (choice.name ?? t`Unavailable group`);
+}
+
+export function routineSharingConsent() {
+  return t`Share the final text, which may include private information, with everyone in this Space.`;
+}
+
+export function routineDeliveryStatus(run: { deliveryFailed?: boolean; groupsPosted?: number }) {
+  if (run.deliveryFailed) return t`Some results weren’t sent. Review the selected groups.`;
+  return run.groupsPosted ? t`Sent to groups` : null;
+}

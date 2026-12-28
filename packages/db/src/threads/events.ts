@@ -1,15 +1,10 @@
 import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
-import {
-  hasThinkingActivityMarker,
-  STEP_SCREENSHOT_MIME_TYPES,
-  ThreadActivityPayloadSchema,
-} from "@rakazo/contracts";
+import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
   isConversationalRun,
-  isRunTerminalEvent,
   messageBypassesTakeoverWait,
   messageSteersRun,
   messagingChannelId,
@@ -29,7 +24,6 @@ import { draftRecordingsOfLease } from "../bots/teaching-recordings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
-import { isRecordNotFound } from "../database/prisma-errors.js";
 import { createRowId } from "../database/row-id.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -62,16 +56,17 @@ import {
   notifyCommittedEvent,
   notifyRealtime,
 } from "./event-stream.js";
+import { appendEventInTransaction, isActivityEvent } from "./event-write.js";
 import { readMessageBlocks } from "./message-blocks.js";
 import type { RunLease } from "./messages.js";
 import {
   assertRunCanWriteHistory,
-  assertRunIsCancelled,
   createThreadMessageInTransaction,
   loadMessageAuthor,
   partialReplyClientNonce,
   RunHistoryWriteError,
 } from "./messages.js";
+import { postRoutineResult, routineDelivery } from "./routine-delivery.js";
 import { captureRunAnalytics } from "./run-analytics.js";
 import type { AnswerRunInput, PauseRunForInput, RunSecretWriter } from "./thread-ask.js";
 import { answerRunInput, pauseRunForInput } from "./thread-ask.js";
@@ -96,7 +91,7 @@ import {
   releaseUserControl,
 } from "./thread-takeover.js";
 
-export { THREAD_LOCK_TRANSACTION_OPTIONS };
+export { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS };
 
 export interface AppendEventInput {
   spaceId: string;
@@ -794,6 +789,9 @@ export async function finalizeRun(
   const committed = await withTransactionRetry(() => finalizeRunOnce(prisma, input));
   if (!committed) return false;
   await notifyRealtime(realtime, committed.threadId, committed.seq);
+  await Promise.all(
+    committed.posts.map((post) => notifyRealtime(realtime, post.threadId, post.eventSeq)),
+  );
   await publishSpaceChange(realtime, input.spaceId, "runs");
   const timing = await readRunTimingFields(prisma, input.runId);
   if (committed.firstResponse) {
@@ -825,6 +823,7 @@ async function finalizeRunOnce(
   seq: number;
   continuationRunId: string | null;
   firstResponse: boolean;
+  posts: Awaited<ReturnType<typeof postRoutineResult>>["posts"];
   messageId?: string;
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
@@ -897,7 +896,24 @@ async function finalizeRunOnce(
         ? { steps: steps?.steps ?? [], transcript: input.transcript }
         : steps;
     let messageId: string | undefined;
-    if (replyBlocks.length > 0) {
+    const delivery =
+      writableRun?.trigger === "routine"
+        ? routineDelivery(writableRun.routineDelivery, input.runId, "runs")
+        : null;
+    const { posts, originalChat } =
+      delivery &&
+      writableRun &&
+      input.outcome === "completed" &&
+      !input.explicitSilence &&
+      replyBlocks.length
+        ? await postRoutineResult(
+            tx,
+            { ...input, userId: writableRun.userId, routineId: writableRun.routineId },
+            delivery,
+            replyBlocks,
+          )
+        : { posts: [], originalChat: !delivery };
+    if (replyBlocks.length && originalChat) {
       const message = await createThreadMessageInTransaction(tx, {
         threadId: input.threadId,
         role: "bot",
@@ -954,84 +970,8 @@ async function finalizeRunOnce(
       seq: lastEvent.seq,
       continuationRunId,
       firstResponse,
+      posts,
       messageId,
     };
   }, FINALIZE_TRANSACTION_OPTIONS);
-}
-
-export async function appendEventInTransaction(
-  tx: Prisma.TransactionClient,
-  input: AppendEventInput & { visibleTurnCache?: string },
-) {
-  const activity = isActivityEvent(input);
-  const thread = await tx.thread
-    .update({
-      where: { id: input.threadId },
-      data: {
-        nextEventSeq: { increment: 1 },
-        ...(input.visibleTurnCache ? { visibleTurnCacheJson: input.visibleTurnCache } : {}),
-      },
-      select: { nextEventSeq: true },
-    })
-    .catch((error: unknown) => {
-      if (input.runId && isRecordNotFound(error)) throw new RunHistoryWriteError();
-      throw error;
-    });
-  // run.cancelled is appended after the run row already reads cancelled, so it
-  // asserts the terminal status where every other event needs a writable run.
-  const run =
-    input.type === "run.cancelled"
-      ? await assertRunIsCancelled(tx, input.runId)
-      : await assertRunCanWriteHistory(tx, input.runId, {
-          allowCancelled: input.allowCancelledRun,
-          lease: input.lease,
-        });
-  if (activity && (run?.status !== "running" || run.leaseOwner !== input.lease?.owner))
-    throw new RunHistoryWriteError();
-  const firstResponseAt = run?.firstResponseAt;
-  // A queued run can end before clients see it start. Sweeps can also append out of end order.
-  const terminal = isRunTerminalEvent(input);
-  const waiting =
-    input.type === "run.waiting_input" || input.type === "computer.takeover.requested";
-  const payload = sanitizeJsonValue(
-    run && (terminal || waiting) && run.createdAt
-      ? {
-          ...input.payload,
-          trigger: run.trigger,
-          runCreatedAt: run.createdAt.toISOString(),
-          ...(terminal ? { completedAt: run.completedAt?.toISOString() ?? null } : {}),
-        }
-      : input.payload,
-  );
-  const event = await tx.event.create({
-    data: {
-      spaceId: input.spaceId,
-      threadId: input.threadId,
-      botId: input.botId,
-      seq: thread.nextEventSeq - 1,
-      type: input.type,
-      payload: payload as Prisma.InputJsonValue,
-      runId: input.runId,
-    },
-  });
-  const firstResponse = Boolean(
-    input.runId &&
-      !firstResponseAt &&
-      isRunResponse(input.type, input.payload) &&
-      (
-        await tx.run.updateMany({
-          where: { id: input.runId, firstResponseAt: null },
-          data: { firstResponseAt: event.createdAt },
-        })
-      ).count === 1,
-  );
-  return { ...event, firstResponse };
-}
-
-/** Thinking markers come only from the run's current lease holder. */
-function isActivityEvent(input: AppendEventInput): boolean {
-  if (input.type !== "thread.meta" || !hasThinkingActivityMarker(input.payload)) return false;
-  ThreadActivityPayloadSchema.parse(input.payload);
-  if (!input.runId || !input.lease) throw new RunHistoryWriteError();
-  return true;
 }

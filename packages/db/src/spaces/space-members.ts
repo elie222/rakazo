@@ -20,6 +20,7 @@ import { createPendingSteeringRun } from "../threads/thread-steering.js";
 import type { RunTeardownTarget } from "./groups.js";
 import { snapshotRunTeardownTargets } from "./groups.js";
 import { OrganizationAdminRequiredError, organizationRole } from "./organization-members.js";
+import { isSpaceOwner } from "./space-owner.js";
 import {
   lockSpaceDeletion,
   MAX_SPACES_PER_MEMBER,
@@ -95,16 +96,7 @@ export async function requireSpaceOwner(
   if (!(await isSpaceOwner(db, input))) throw new SpaceOwnerRequiredError();
 }
 
-export async function isSpaceOwner(
-  db: Pick<PrismaClient, "spaceMember">,
-  ref: SpaceRef,
-): Promise<boolean> {
-  const membership = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId } },
-    select: { role: true },
-  });
-  return Boolean(membership?.role && isOwnerRole(membership.role));
-}
+export { isSpaceOwner };
 
 export async function listSpaceMembers(
   prisma: PrismaClient,
@@ -667,7 +659,7 @@ async function departSpace(
           // Drop the departed member's routing pins along with their last reading and backoff.
           await tx.$executeRaw`
             UPDATE routines
-            SET "userId" = ${ownerId}, active = false, "nextRunAt" = NULL,
+            SET "userId" = ${ownerId}, active = false, "nextRunAt" = NULL, "resultDelivery" = NULL,
                 watch = CASE WHEN watch->>'kind' = 'tool'
                   THEN (watch - 'installId' - 'installName') || jsonb_build_object('routeKey', ${TRANSFERRED_WATCH_ROUTE}::text)
                   ELSE watch END,

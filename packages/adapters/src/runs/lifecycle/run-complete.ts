@@ -241,7 +241,8 @@ export async function completeRun(
       getLogger().error("background helper result return", error),
     );
   }
-  const notifyBody = completionNotificationPreview(text);
+  const notifyBody =
+    run.routineDelivery && !completed.messageId ? "" : completionNotificationPreview(text);
   // Agent-to-agent work the chat stays read for is not news to the user either.
   if (
     runSendsFinishNotification(run.trigger) &&
@@ -346,6 +347,7 @@ async function finalReply(ctx: RunContext) {
     !isBackgroundRunTrigger(run.trigger) &&
     !ctx.state.handedOff &&
     !reply.explicitNoResponse &&
+    !run.routineDelivery &&
     reply.workingNotes.length > 0 &&
     !reply.textSinceLastStep.trim()
   ) {
@@ -362,6 +364,7 @@ async function finalReply(ctx: RunContext) {
     !ctx.state.handedOff &&
     !reply.explicitNoResponse &&
     !reply.assembled.trim() &&
+    !run.routineDelivery &&
     reply.lastDiscardedMidTurnNarration &&
     reply.midTurnUserTexts.at(-1) !== reply.lastDiscardedMidTurnNarration
   ) {

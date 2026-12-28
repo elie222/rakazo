@@ -14,10 +14,15 @@ import {
   isOneShotRoutineCrons,
   routineCanEnd,
   routineCopy,
+  routineDestinations,
   routineMessagingApp,
   wallClock,
 } from "@rakazo/core";
-import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
+import {
+  routineDestinationLabel,
+  routineMessageTriggerLabel,
+  routineSharingConsent,
+} from "@rakazo/i18n/routine-event";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, View } from "react-native";
@@ -193,6 +198,8 @@ function RoutineView({
     save: (_, send) => send("routines/testRun", { routineId: routine.id }),
     onFailed: (cause) => Alert.alert(t`Could not run routine`, errorText(cause, t`Try again.`)),
   });
+  const runDisabled =
+    testRun.pending || Boolean(routine.resultDelivery && routine.editable === false);
   const triggers = routineTriggerRows(routine, deviceTimeZone());
   const webhookLabel = routineWebTriggers(routine).find(
     (trigger) => trigger.key === "webhookEnabled",
@@ -229,7 +236,7 @@ function RoutineView({
                     type: "button" as const,
                     label: t`Run now`,
                     icon: { type: "sfSymbol" as const, name: "play" },
-                    disabled: testRun.pending,
+                    disabled: runDisabled,
                     onPress: () => testRun.run(),
                   },
                 ],
@@ -240,7 +247,7 @@ function RoutineView({
                     accessibilityLabel={t`Run now`}
                     ios="play"
                     android="play"
-                    disabled={testRun.pending}
+                    disabled={runDisabled}
                     onPress={() => testRun.run()}
                   />
                 ),
@@ -396,6 +403,8 @@ function RoutineEditor({
     chatConnections(messaging, installations?.installations),
     messaging?.providers ?? [],
   );
+  const groups = useScreenQuery(rpcQuery("routines/deliveryGroups", { botId })).data ?? [];
+  const destinations = routineDestinations(draft, base, groups);
   const dirty = routineDraftChanged(draft, base);
   const locked = routineScheduleLocked(base);
   // Triggers set up on web stay listed here so the person sees them and can remove them.
@@ -491,7 +500,7 @@ function RoutineEditor({
   // A newly added email trigger needs the bot's address first; the server refuses it without one.
   const awaitingAddress =
     Boolean(draft.emailSenders) && !base?.emailSenders && !email.address?.address;
-  const canSave = dirty && !saving && !awaitingAddress;
+  const canSave = dirty && !saving && !awaitingAddress && destinations.canSave;
   const addChoices = [
     // A change trigger checks on its own interval, so it never shares a schedule.
     ...(kept.watch ? [] : [{ key: "schedule", label: t`On a schedule` }]),
@@ -745,7 +754,27 @@ function RoutineEditor({
           onRemove={() => update({ emailSenders: null })}
         />
       ) : null}
-      {messagingApp ? (
+      {destinations.choices.length ? (
+        <SettingsGroup label={t`Send results to`}>
+          {destinations.choices.map((choice) => (
+            <SettingsSwitch
+              key={choice.id}
+              label={routineDestinationLabel(choice)}
+              value={choice.checked}
+              disabled={choice.disabled}
+              onChange={() => update(choice.change)}
+            />
+          ))}
+          {destinations.confirm ? (
+            <SettingsSwitch
+              label={routineSharingConsent()}
+              value={Boolean(draft.sharingConfirmed)}
+              onChange={(sharingConfirmed) => update({ sharingConfirmed })}
+            />
+          ) : null}
+        </SettingsGroup>
+      ) : null}
+      {messagingApp && draft.resultDelivery?.originalChat !== false ? (
         <SettingsGroup>
           <SettingsSwitch
             label={t`Also send replies to ${ph({ messagingApp })}`}

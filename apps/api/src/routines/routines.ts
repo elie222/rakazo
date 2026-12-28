@@ -37,9 +37,11 @@ import {
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   assertBotChatOpen,
+  Prisma as Db,
   IsolationError,
   isPrivateBot,
   routineActorVisibleWhere,
+  routineDelivery,
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
@@ -142,6 +144,8 @@ export function mapRoutine(row: {
   notify: boolean;
   inChat: boolean;
   sendToMessagingApp?: boolean;
+  resultDelivery?: Prisma.JsonValue;
+  threadId?: string | null;
   subscriptions: unknown;
   modelProvider: string | null;
   modelId: string | null;
@@ -153,6 +157,7 @@ export function mapRoutine(row: {
   endsAt: Date | null;
   createdAt: Date;
 }): Routine {
+  const delivery = routineDelivery(row.resultDelivery, row.id, "routines");
   const subscriptions = storedRoutineEvents(row);
   const filter = storedWatchFilter(row);
   const watch = parseRoutineWatch(row.watch);
@@ -167,6 +172,10 @@ export function mapRoutine(row: {
     notify: row.notify,
     inChat: row.inChat,
     sendToMessagingApp: row.sendToMessagingApp ?? false,
+    ...(row.threadId ? { originalThreadId: row.threadId } : {}),
+    ...(delivery
+      ? { resultDelivery: { originalChat: delivery.originalChat, groupIds: delivery.groupIds } }
+      : {}),
     ...legacyRoutineFromSubscriptions(subscriptions, filter),
     subscriptions,
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
@@ -459,6 +468,7 @@ export async function findWorkingTestRun(
       }),
       // Only a run started by hand saves this; a scheduled one never stands in for a press.
       routinePromptSnapshot: true,
+      routineDelivery: { equals: routine.resultDelivery ?? Db.DbNull },
     },
     orderBy: { createdAt: "desc" },
     select: { ...testRunSelect, prompt: true },
@@ -517,9 +527,24 @@ export async function createRoutineTestRun(
   await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
     where: { id: routine.id },
-    select: { modelProvider: true, modelId: true, thinkingLevel: true },
+    select: {
+      modelProvider: true,
+      modelId: true,
+      thinkingLevel: true,
+      resultDelivery: true,
+      userId: true,
+    },
   });
   if (!currentModel) throw new IsolationError();
+  if (currentModel.resultDelivery && currentModel.userId !== actor.userId) {
+    throw new ClientError(
+      "FORBIDDEN",
+      "Only the owner can run a routine that shares results with groups.",
+    );
+  }
+  if (JSON.stringify(currentModel.resultDelivery) !== JSON.stringify(routine.resultDelivery)) {
+    throw new ClientError("CONFLICT", "The destinations changed. Review them before running.");
+  }
   return tx.run.create({
     data: {
       spaceId: actor.spaceId,
@@ -527,6 +552,7 @@ export async function createRoutineTestRun(
       threadId,
       ...instructions,
       routinePromptSnapshot: true,
+      routineDelivery: currentModel.resultDelivery ?? undefined,
       userId: actor.userId,
       status: "queued",
       trigger: "routine",
