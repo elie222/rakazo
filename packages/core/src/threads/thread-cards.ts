@@ -49,7 +49,7 @@ export {
   appOAuthRequest,
   MCP_PRESET_CONNECTOR_ID,
 } from "../integrations/app-connect.js";
-export { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
+export { CLOUD_STATUS, cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 export { secretAnswerRefusal, siteHost } from "../integrations/vault.js";
 export type { ArtifactDateFilter, CalendarDay } from "../messages/attachments.js";
 export {

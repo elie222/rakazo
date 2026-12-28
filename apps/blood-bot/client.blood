@@ -45,6 +45,7 @@ priv fn clear_history(mut s: State) {
     s.reading=Reading {}
     s.last_spoken=""
     s.helpers=Helpers {}
+    s.external=ExternalLink {}
     s.rows.clear()
     s.summary=ReactionSummary {}
     s.skips=ImageSkips {}
@@ -298,6 +299,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     }
     if action=="region-remove" && s.sending is .None {s.point=Region {};return true}
     if action.starts_with("region:") {return region_result(mut s,action,e)}
+    if action.starts_with("external-") && e.status==0 && !a.starts_with(prefix) {return external_action(mut s,action)}
     if action.starts_with("helper-") {return helper_action(mut s,action,e.status,data)}
     if action=="read-aloud" || action=="allow-reading" || action=="stop-reading" {return reading_action(mut s,action)}
     if action=="dictate" || action.starts_with("dictation-") {return dictation_action(mut s,action)}

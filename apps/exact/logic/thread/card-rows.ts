@@ -2,6 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { isImportSetupVerifiable } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
+  CLOUD_STATUS,
   cloudAgentHttpsUrl,
   HELPER_LABELS,
   helperCardState,
@@ -134,14 +135,6 @@ export function helperRow(
     options: running && stoppable ? [option(STOP, "Stop")] : [],
   };
 }
-
-const CLOUD_STATUS: Record<string, string> = {
-  running: "running",
-  finished: "finished",
-  cancelled: "cancelled",
-  expired: "expired",
-  failed: "failed",
-};
 
 /** A cloud coding agent's card, which opens its pull request or its own page. */
 export function cloudRow(block: Extract<MessageBlock, { kind: "cloud_agent" }>): CardRow {

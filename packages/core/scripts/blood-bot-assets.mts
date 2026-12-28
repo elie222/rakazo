@@ -38,6 +38,7 @@ import { illustratedAvatar } from "../src/avatars/illustrated-avatar.ts";
 import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
 import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
 import { humanizeToolName } from "../src/integrations/app-catalog.ts";
+import { CLOUD_STATUS } from "../src/integrations/cloud-agent.ts";
 import {
   CRON_FREQ_LABELS,
   CRON_FREQS,
@@ -52,12 +53,16 @@ import {
   nextAwayModeForModeChange,
   toolAllowsStandingApproval,
 } from "../src/runs/action-approval.ts";
-
 import { HELPER_LABELS, LIVE_HELPER_PREFIX, STOPPED_HELPER_RESULT } from "../src/runs/run-state.ts";
 
 await writeFile(
   `${process.argv[2]}/helpers.json`,
-  JSON.stringify({ ...HELPER_LABELS, prefix: LIVE_HELPER_PREFIX, marker: STOPPED_HELPER_RESULT }),
+  JSON.stringify({
+    ...HELPER_LABELS,
+    cloud: CLOUD_STATUS,
+    prefix: LIVE_HELPER_PREFIX,
+    marker: STOPPED_HELPER_RESULT,
+  }),
 );
 
 const initial = defaultCronPreset();
