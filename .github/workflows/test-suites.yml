@@ -251,7 +251,7 @@ jobs:
       - name: Unit tests
         if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
         env:
-          PROJECTS: --project isolated --project shared
+          PROJECTS: --project isolated --project shared --project shared-jsdom
           WHOLE: ${{ steps.unit.outputs.whole }}
           SHARD: ${{ matrix.shard }}
         run: |
@@ -262,7 +262,7 @@ jobs:
           TURBO_SCM_BASE: HEAD^1
           WHOLE: ${{ steps.unit.outputs.whole }}
         run: |
-          projects=(--project isolated --project shared)
+          projects=(--project isolated --project shared --project shared-jsdom)
           affected="$(pnpm exec turbo ls --affected --output=json | jq -r '.packages.items[].path + "/"')"
           mapfile -t packages < <(printf "%s" "$affected")
           # These read other packages' files without importing them, so the package graph misses them.

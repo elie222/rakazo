@@ -22,7 +22,14 @@ afterAll(() => {
 
 const dom = (
   globalThis as typeof globalThis & {
-    jsdom?: { window: { localStorage: unknown } };
+    jsdom?: {
+      window: {
+        localStorage: Storage;
+        sessionStorage: Storage;
+        history: History;
+        document: Document;
+      };
+    };
   }
 ).jsdom;
 
@@ -35,6 +42,19 @@ if (dom) {
     value: dom.window.localStorage,
   });
   afterAll(() => {
+    dom.window.document.body.innerHTML = "";
+    dom.window.document.head.innerHTML = "";
+    dom.window.document.title = "";
+    for (const attr of [...dom.window.document.documentElement.attributes]) {
+      dom.window.document.documentElement.removeAttribute(attr.name);
+    }
+    dom.window.localStorage.clear();
+    dom.window.sessionStorage.clear();
+    try {
+      dom.window.history.replaceState(null, "", "/");
+    } catch {
+      // Ignore if a test reconfigured jsdom to an opaque origin.
+    }
     if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
     else Reflect.deleteProperty(globalThis, "localStorage");
   });
@@ -89,31 +109,116 @@ process.env.BILLING_CONFIGURATION = JSON.stringify(TEST_BILLING_CONFIGURATION);
 // Tests must never export product analytics to a configured collector.
 process.env.ANALYTICS_PROVIDER = "none";
 
+const workerDbSymbol = Symbol.for("rakazo.worker-test-db");
+
+interface WorkerTestDb {
+  migrationUrl: string;
+  runtimeUrl: string;
+  realtimeUrl: string;
+  truncateSql: string | null;
+  fileSeq: number;
+}
+
+function withCacheScope(connectionString: string, fileSeq: number): string {
+  // Unique connection string per file so in-process caches keyed by URL (e.g. deployment config)
+  // never serve rows from a previous file after TRUNCATE, without overriding application_name.
+  const url = new URL(connectionString);
+  url.searchParams.set("rakazo_test_seq", String(fileSeq));
+  return url.href;
+}
+
 // Postgres suites connect as the runtime login. A protected table reached
 // without runAsTenant/runAsSystem returns nothing there, as in production, so
 // fail the suite on it instead. Loaded only then: other tests need no database.
 if (process.env.VERIFY_DATABASE) {
   const { createPool, drainUnscopedDatabaseAccess } = await import("@rakazo/db");
   // Each app reconciles all durable work in its database, including a fixture's unfinished
-  // runs, so parallel files each get a copy of the pristine migrated database.
+  // runs, so parallel workers each get a copy of the pristine migrated database. Shared-worker
+  // suites reuse their worker's database copy and truncate all tables between files instead of
+  // running CREATE DATABASE ... TEMPLATE for every file.
   if (process.env.COPY_TEST_DATABASE) {
-    const owner = new URL(process.env.DATABASE_MIGRATION_URL!);
-    const template = owner.pathname.slice(1);
-    const copy = `${template}_${randomUUID().replaceAll("-", "")}`;
-    owner.pathname = "/postgres";
-    const admin = createPool(owner.href);
-    try {
-      await admin.query(`CREATE DATABASE "${copy}" TEMPLATE "${template}"`);
-      // Timestamp columns hold UTC and SQL compares them with CURRENT_TIMESTAMP, as on the
-      // UTC servers we deploy to; a developer's Postgres otherwise takes the machine's zone.
-      await admin.query(`ALTER DATABASE "${copy}" SET timezone TO 'UTC'`);
-    } finally {
-      await admin.end();
-    }
-    for (const name of ["DATABASE_URL", "DATABASE_MIGRATION_URL", "REALTIME_DATABASE_URL"]) {
-      const url = new URL(process.env[name]!);
-      url.pathname = `/${copy}`;
-      process.env[name] = url.href;
+    const reuseWorkerDb = process.env.RAKAZO_REUSE_WORKER_DB === "1";
+    const workerGlobals = globalThis as { [workerDbSymbol]?: WorkerTestDb };
+    const existing = reuseWorkerDb ? workerGlobals[workerDbSymbol] : undefined;
+
+    if (existing) {
+      if (existing.truncateSql) {
+        const owner = createPool(existing.migrationUrl, { poolMax: 1 });
+        const client = await owner.connect();
+        try {
+          await client.query("BEGIN");
+          // Bypass append-only BEFORE TRUNCATE triggers (e.g. billing_audit_events) for this reset.
+          await client.query("SET LOCAL session_replication_role = 'replica'");
+          await client.query(existing.truncateSql);
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          throw error;
+        } finally {
+          client.release();
+          await owner.end();
+        }
+      }
+      existing.fileSeq += 1;
+      process.env.DATABASE_URL = withCacheScope(existing.runtimeUrl, existing.fileSeq);
+      process.env.DATABASE_MIGRATION_URL = withCacheScope(existing.migrationUrl, existing.fileSeq);
+      process.env.REALTIME_DATABASE_URL = withCacheScope(existing.realtimeUrl, existing.fileSeq);
+    } else {
+      const owner = new URL(process.env.DATABASE_MIGRATION_URL!);
+      const template = owner.pathname.slice(1);
+      const copy = `${template}_${randomUUID().replaceAll("-", "")}`;
+      owner.pathname = "/postgres";
+      const admin = createPool(owner.href, { poolMax: 1 });
+      try {
+        await admin.query(`CREATE DATABASE "${copy}" TEMPLATE "${template}"`);
+        // Timestamp columns hold UTC and SQL compares them with CURRENT_TIMESTAMP, as on the
+        // UTC servers we deploy to; a developer's Postgres otherwise takes the machine's zone.
+        await admin.query(`ALTER DATABASE "${copy}" SET timezone TO 'UTC'`);
+      } finally {
+        await admin.end();
+      }
+      const urls = new Map<string, string>();
+      for (const name of ["DATABASE_URL", "DATABASE_MIGRATION_URL", "REALTIME_DATABASE_URL"]) {
+        const url = new URL(process.env[name]!);
+        url.pathname = `/${copy}`;
+        urls.set(name, url.href);
+      }
+      const runtimeUrl = urls.get("DATABASE_URL")!;
+      const migrationUrl = urls.get("DATABASE_MIGRATION_URL")!;
+      const realtimeUrl = urls.get("REALTIME_DATABASE_URL")!;
+
+      if (reuseWorkerDb) {
+        const inspector = createPool(migrationUrl, { poolMax: 1 });
+        let truncateSql: string | null = null;
+        try {
+          const { rows } = await inspector.query<{ qualified: string }>(
+            `SELECT format('%I.%I', schemaname, tablename) AS qualified
+             FROM pg_tables
+             WHERE (schemaname = 'public' AND tablename <> '_prisma_migrations')
+                OR (schemaname = 'graphile_worker' AND tablename <> 'migrations')
+             ORDER BY schemaname, tablename`,
+          );
+          if (rows.length) {
+            truncateSql = `TRUNCATE TABLE ${rows.map((row) => row.qualified).join(", ")} RESTART IDENTITY CASCADE`;
+          }
+        } finally {
+          await inspector.end();
+        }
+        workerGlobals[workerDbSymbol] = {
+          migrationUrl,
+          runtimeUrl,
+          realtimeUrl,
+          truncateSql,
+          fileSeq: 1,
+        };
+        process.env.DATABASE_URL = withCacheScope(runtimeUrl, 1);
+        process.env.DATABASE_MIGRATION_URL = withCacheScope(migrationUrl, 1);
+        process.env.REALTIME_DATABASE_URL = withCacheScope(realtimeUrl, 1);
+      } else {
+        process.env.DATABASE_URL = runtimeUrl;
+        process.env.DATABASE_MIGRATION_URL = migrationUrl;
+        process.env.REALTIME_DATABASE_URL = realtimeUrl;
+      }
     }
   }
   afterAll(() => {
