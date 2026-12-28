@@ -31,6 +31,5 @@
   "packages/db/src/database/row-security.ts": 2,
   "packages/db/src/database/text-sanitization.ts": 1,
   "packages/db/src/encryption/content-encryption.ts": 2,
-  "packages/db/src/models/model-roles.ts": 2,
   "packages/page-kit/src/kit/index.ts": 1
 }

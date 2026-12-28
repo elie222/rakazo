@@ -42,16 +42,23 @@ type StoredChoice = {
   credentialId: string | null;
   creditOfferingId?: string | null;
 };
-type RoleOwner = { userId: string; spaceId?: string };
-/** The columns both copies share; the Space's rows are also keyed by its id. */
+type RoleFilter = {
+  role?: string | { in: string[] };
+  position?: number;
+  OR?: Array<{
+    role?: string;
+    credentialId?: null;
+    credential?: ReturnType<typeof personalModelIn>;
+  }>;
+};
+/** The operations both copies share; each copy binds its own owner key and selected columns. */
 type RoleRows = {
   findMany(args: {
-    where: RoleOwner & { role?: string | { in: string[] } };
+    where?: RoleFilter;
     orderBy: Array<{ role: "asc" } | { position: "asc" }>;
-    select: Record<keyof StoredChoice, true>;
   }): Promise<StoredChoice[]>;
-  deleteMany(args: { where: RoleOwner & { role: string } }): Promise<unknown>;
-  createMany(args: { data: Array<StoredChoice & RoleOwner> }): Promise<unknown>;
+  deleteMany(role: StoredRole): Promise<unknown>;
+  createMany(rows: StoredChoice[]): Promise<unknown>;
 };
 const storedChoice = {
   role: true,
@@ -74,16 +81,37 @@ function roleChoice(row: StoredChoice): ModelRoleChoice {
   };
 }
 
-function roleRows(prisma: RoleClient, target: ModelRoleTarget) {
-  return target.scope === "space"
-    ? {
-        table: prisma.spaceModelRoleChoice as unknown as RoleRows,
-        owner: { userId: target.userId, spaceId: target.spaceId },
-      }
-    : {
-        table: prisma.userModelRoleChoice as unknown as RoleRows,
-        owner: { userId: target.userId },
-      };
+function roleRows(prisma: RoleClient, target: ModelRoleTarget): RoleRows {
+  if (target.scope === "space") {
+    const owner = { userId: target.userId, spaceId: target.spaceId };
+    return {
+      findMany: ({ where, orderBy }) =>
+        prisma.spaceModelRoleChoice.findMany({
+          where: { ...owner, ...where },
+          orderBy,
+          select: storedChoice,
+        }),
+      deleteMany: (role) => prisma.spaceModelRoleChoice.deleteMany({ where: { ...owner, role } }),
+      createMany: (rows) =>
+        prisma.spaceModelRoleChoice.createMany({
+          data: rows.map((row) => ({ ...owner, ...row })),
+        }),
+    };
+  }
+  const owner = { userId: target.userId };
+  return {
+    findMany: ({ where, orderBy }) =>
+      prisma.userModelRoleChoice.findMany({
+        where: { ...owner, ...where },
+        orderBy,
+        select: storedChoice,
+      }),
+    deleteMany: (role) => prisma.userModelRoleChoice.deleteMany({ where: { ...owner, role } }),
+    createMany: (rows) =>
+      prisma.userModelRoleChoice.createMany({
+        data: rows.map((row) => ({ ...owner, ...row })),
+      }),
+  };
 }
 
 /**
@@ -125,8 +153,7 @@ function visibleChoices(target: ModelRoleTarget) {
 }
 
 function visibleModelRole(prisma: RoleClient, target: ModelRoleTarget, role: StoredRole) {
-  const { table, owner } = roleRows(prisma, target);
-  return readModelRole(table, { ...owner, role, ...visibleChoices(target) });
+  return readModelRole(roleRows(prisma, target), { role, ...visibleChoices(target) });
 }
 
 /** Read the member's saved destinations for media routing. */
@@ -135,16 +162,15 @@ export async function mediaModelPrimaries(
   scope: Scope,
 ) {
   const target = await modelRoleTarget(prisma, scope);
-  const { table, owner } = roleRows(prisma, target);
-  const where = {
-    ...owner,
+  const table = roleRows(prisma, target);
+  const where: RoleFilter = {
     // Keep a blocked image choice so routing can refuse a hosted fallback. The adapter
     // checks which connections are allowed separately before loading any credential.
     OR: [{ role: "image" }, ...visibleChoices(target).OR],
     position: 0,
     role: { in: ["main", "image", "video"] },
   };
-  const rows = await table.findMany({ where, orderBy: [{ role: "asc" }], select: storedChoice });
+  const rows = await table.findMany({ where, orderBy: [{ role: "asc" }] });
   const primary = (role: string) => {
     const row = rows.find((choice) => choice.role === role);
     return row ? roleChoice(row) : null;
@@ -158,18 +184,16 @@ export async function getModelRole(
   target: ModelRoleTarget,
   role: StoredRole,
 ): Promise<ModelRoleSettings> {
-  const { table, owner } = roleRows(prisma, target);
-  return readModelRole(table, { ...owner, role });
+  return readModelRole(roleRows(prisma, target), { role });
 }
 
 async function readModelRole(
   table: RoleRows,
-  where: RoleOwner & { role: StoredRole },
+  where: RoleFilter & { role: StoredRole },
 ): Promise<ModelRoleSettings> {
   const rows = await table.findMany({
     where,
     orderBy: [{ position: "asc" }],
-    select: storedChoice,
   });
   const primary = rows.find((row) => row.position === 0);
   return {
@@ -183,11 +207,9 @@ export async function listModelRoleChoices(
   prisma: RoleClient,
   target: ModelRoleTarget,
 ): Promise<Array<ModelRoleChoice & { role: string; position: number }>> {
-  const { table, owner } = roleRows(prisma, target);
+  const table = roleRows(prisma, target);
   const rows = await table.findMany({
-    where: owner,
     orderBy: [{ role: "asc" }, { position: "asc" }],
-    select: storedChoice,
   });
   return rows.map((row) => ({ ...roleChoice(row), role: row.role, position: row.position }));
 }
@@ -267,7 +289,7 @@ export async function writeModelRole(
   role: StoredRole,
   patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
-  const { table, owner } = roleRows(tx, target);
+  const table = roleRows(tx, target);
   const stored = await getModelRole(tx, target, role);
   const current =
     stored.primary?.credentialId || stored.backups.some((item) => item.credentialId)
@@ -336,13 +358,12 @@ export async function writeModelRole(
       backups.splice(index, 0, item);
   }
   const storedPrimary = patch.primary === undefined ? stored.primary : primary;
-  await table.deleteMany({ where: { ...owner, role } });
-  await table.createMany({
-    data: [
+  await table.deleteMany(role);
+  await table.createMany(
+    [
       ...(storedPrimary ? [{ ...storedPrimary, position: 0 }] : []),
       ...backups.map((backup, index) => ({ ...backup, position: index + 1 })),
     ].map((row) => ({
-      ...owner,
       role,
       position: row.position,
       provider: row.provider,
@@ -351,6 +372,6 @@ export async function writeModelRole(
       credentialId: row.credentialId ?? null,
       creditOfferingId: row.creditOfferingId ?? null,
     })),
-  });
+  );
   return visibleModelRole(tx, target, role);
 }
