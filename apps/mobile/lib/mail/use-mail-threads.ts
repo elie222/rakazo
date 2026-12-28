@@ -5,7 +5,7 @@ import { hashKey, useInfiniteQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect } from "react";
 import { useAppForeground } from "../platform/app-foreground";
-import { queryClient, rpcQuery } from "../query/query";
+import { assertSpaceScope, queryClient, rpcQuery } from "../query/query";
 
 type MailThreads = RpcOutput<"mail/threads">;
 
@@ -19,11 +19,14 @@ export function useMailThreads(
   const query = useInfiniteQuery(
     {
       queryKey,
-      queryFn: (context) =>
-        rpcQuery("mail/threads", {
+      queryFn: (context) => {
+        // Pages are read one after another, so the Space can change between two of them.
+        assertSpaceScope(context.queryKey);
+        return rpcQuery("mail/threads", {
           ...input,
           ...(context.pageParam ? { cursor: context.pageParam } : {}),
-        }).queryFn(context as never) as Promise<MailThreads>,
+        }).queryFn(context as never) as Promise<MailThreads>;
+      },
       initialPageParam: null as string | null,
       getNextPageParam: (page: MailThreads) => page.nextCursor,
       enabled,
