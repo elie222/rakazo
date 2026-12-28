@@ -1,5 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { UserMarkdownContext } from "@rakazo/chat-ui/user-markdown";
 import type { ReactNode } from "react";
 import { useContext } from "react";
 import { Pressable, View } from "react-native";
@@ -43,12 +44,15 @@ export function MessageTextCard({
   const tokens = withUserBubble(mobileTokens(), userBubble);
   const contentText = blockText(message);
   const { t } = useLingui();
+  const markdown = useContext(UserMarkdownContext);
   const userMentions = useContext(UserMentionsContext);
   if (!contentText && !quoteLines) return null;
   // Offer mentioned bots alongside message actions on the element that reads the caption.
   const bots =
     message.role === "user" && userMentions
-      ? mentionedBots(textWithMentions(contentText, userMentions.targets))
+      ? mentionedBots(
+          textWithMentions(contentText, userMentions.targets, markdown?.parts(contentText)),
+        )
       : [];
   const accessibilityActions = bots.length
     ? [

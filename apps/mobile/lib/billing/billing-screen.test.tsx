@@ -29,6 +29,13 @@ const mocks = vi.hoisted(() => ({
   openURL: vi.fn(),
   /** Null in a build made before in-app purchases. */
   storefront: null as string | null,
+  endTrialOffer: null as {
+    productId: string;
+    offerToken: string;
+    price: string;
+    trial: boolean;
+  } | null,
+  endStoreTrial: vi.fn(),
 }));
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -39,6 +46,8 @@ vi.mock("./store-purchase", () => ({
       initConnection: async () => true,
       getStorefront: async () => mocks.storefront,
     },
+  storeEndTrialOffer: async () => mocks.endTrialOffer,
+  endStoreTrial: (...args: unknown[]) => mocks.endStoreTrial(...args),
 }));
 vi.mock("./referral", () => ({ rememberReferral: vi.fn(), forgetReferrals: vi.fn() }));
 vi.mock("../settings/settings-sheet", () => ({ openFromSettingsSheet: vi.fn() }));
@@ -139,6 +148,8 @@ beforeEach(() => {
   mocks.locale = "en-US";
   mocks.platform.OS = "ios";
   mocks.storefront = null;
+  mocks.endTrialOffer = null;
+  mocks.endStoreTrial.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -178,6 +189,7 @@ it.each([
 });
 
 it("opens the portal once for a double tap and refreshes the status in the Space it opened in", async () => {
+  mocks.platform.OS = "android";
   const portal = deferred<{ url: string }>();
   mocks.rpc.mockImplementation(async (method: string) => {
     if (method === "billing/status") return status;
@@ -226,22 +238,26 @@ it("does not alert over another page when the status read fails after leaving", 
   expect(mocks.alert).not.toHaveBeenCalled();
 });
 
-it.each(["none", "trialing"])("hides web billing on Android with plan state %s", async (state) => {
-  mocks.platform.OS = "android";
-  mocks.rpc.mockImplementation(async (method: string) => {
-    if (method === "billing/status")
-      return {
-        ...status,
-        state,
-        access: state !== "none",
-        monthlyAmountCents: state === "none" ? null : 2000,
-      };
-    throw new Error(`Unexpected ${method}`);
-  });
-  await render();
-  expect(container.textContent).toContain("Available credits");
-  expect(container.querySelectorAll("button")).toHaveLength(0);
-});
+it.each(["none", "trialing"])(
+  "allows plans but hides top-ups on Android with plan state %s",
+  async (state) => {
+    mocks.platform.OS = "android";
+    mocks.rpc.mockImplementation(async (method: string) => {
+      if (method === "billing/status")
+        return {
+          ...status,
+          state,
+          access: state !== "none",
+          monthlyAmountCents: state === "none" ? null : 2000,
+        };
+      throw new Error(`Unexpected ${method}`);
+    });
+    await render();
+    expect(container.textContent).toContain("Available credits");
+    expect(container.textContent).toContain("Manage billing");
+    expect(container.textContent).not.toContain("Add credits");
+  },
+);
 
 it.each([
   [googlePlaySubscriptionsUrl("com.example.app"), true],
@@ -261,11 +277,11 @@ it.each([
   expect(mocks.openURL.mock.calls).toEqual(opens ? [[url]] : []);
 });
 
-it("lets Android owners choose a Play plan without offering web billing or top-ups", async () => {
+it("lets Android owners choose a plan even without a Play offer", async () => {
   mocks.platform.OS = "android";
   mocks.rpc.mockImplementation(async (method: string) => {
     if (method === "billing/status")
-      return { ...status, access: false, state: "none", storeBilling: "google-play" };
+      return { ...status, access: false, state: "none", hasCustomer: false };
     throw new Error(`Unexpected ${method}`);
   });
   await render();
@@ -279,19 +295,23 @@ it("lets Android owners choose a Play plan without offering web billing or top-u
 it.each([
   ["USA", true],
   ["DEU", false],
-] as const)("offers web purchases on the %s App Store storefront: %s", async (storefront, web) => {
-  mocks.storefront = storefront;
-  mocks.rpc.mockImplementation(async (method: string) => {
-    if (method === "billing/status") return status;
-    throw new Error(`Unexpected ${method}`);
-  });
-  await render();
-  await vi.waitFor(() => expect(queryClient.getQueryData(["web-checkout"])).toBe(web));
-  await act(async () => {});
-  expect(container.textContent?.includes("Change plan")).toBe(web);
-  // An existing web subscriber can still cancel or fix a card anywhere.
-  expect(container.textContent).toContain("Manage billing");
-});
+] as const)(
+  "keeps plan changes available on the %s storefront with web extras enabled: %s",
+  async (storefront, web) => {
+    mocks.storefront = storefront;
+    mocks.rpc.mockImplementation(async (method: string) => {
+      if (method === "billing/status") return status;
+      throw new Error(`Unexpected ${method}`);
+    });
+    await render();
+    await vi.waitFor(() => expect(queryClient.getQueryData(["web-checkout"])).toBe(web));
+    await act(async () => {});
+    expect(container.textContent).toContain("Change plan");
+    expect(container.textContent?.includes("Add credits")).toBe(web);
+    // An existing web subscriber can still cancel or fix a card anywhere.
+    expect(container.textContent).toContain("Manage billing");
+  },
+);
 
 vi.mock("../../components/ui/loading-indicator", () => ({ LoadingIndicator: () => null }));
 vi.mock("../../components/ui/load-failure", () => ({
@@ -405,6 +425,56 @@ it("opens chats after sign-in even when access was checked before the token was 
   await change({ generation: 2, ready: 2 }, "test");
   await act(async () => root.render(<ProtectedRoute route="thread" />));
   expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it("lets Android Google Play trial owners end their trial early with the localized Play price", async () => {
+  mocks.platform.OS = "android";
+  mocks.endTrialOffer = {
+    productId: "own_key",
+    offerToken: "now-m",
+    price: "$20.00",
+    trial: false,
+  };
+  const activeNext = { ...status, state: "active", storeManaged: true, byokPriceCents: 2000 };
+  mocks.endStoreTrial.mockResolvedValue(activeNext);
+  mocks.rpc.mockResolvedValue({
+    ...status,
+    state: "trialing",
+    funding: "byok",
+    storeManaged: true,
+    byokInterval: "month",
+    byokPriceCents: 1500,
+    computerHoursLeft: 10,
+  });
+  await render();
+  expect(button("Start plan now")).toBeTruthy();
+  await act(async () => button("Start plan now").click());
+  const [, message, actions] = mocks.alert.mock.calls[0]!;
+  expect(message).toContain("$20.00");
+  await act(async () => actions[1].onPress());
+  expect(mocks.endStoreTrial).toHaveBeenCalledWith(mocks.endTrialOffer, expect.any(Function));
+  expect(sent("billing/endTrial")).toHaveLength(0);
+});
+
+it("keeps Start plan now hidden for iOS App Store trials", async () => {
+  mocks.platform.OS = "ios";
+  mocks.endTrialOffer = {
+    productId: "own_key",
+    offerToken: "now-m",
+    price: "$20.00",
+    trial: false,
+  };
+  mocks.rpc.mockResolvedValue({
+    ...status,
+    state: "trialing",
+    funding: "byok",
+    storeManaged: true,
+    byokInterval: "month",
+    byokPriceCents: 1500,
+    computerHoursLeft: 10,
+  });
+  await render();
+  expect(() => button("Start plan now")).toThrow();
 });
 
 it.each([true, false])(

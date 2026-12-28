@@ -229,11 +229,11 @@ describe("quotableMessageSegments", () => {
     expect(segments).toEqual(['run pnpm dev -- --watch ... say "hi" -- soon...']);
   });
 
-  it("keeps user text verbatim since replies validate it as plain text", () => {
+  it("offers the formatted text of human messages", () => {
     const segments = quotableMessageSegments("user", [
       { kind: "text", text: "look at **this** commit" } as MessageBlock,
     ]);
-    expect(segments).toEqual(["look at **this** commit"]);
+    expect(segments).toEqual(["look at this commit"]);
   });
 
   it("keeps text blocks as separate segments and drops non-text blocks", () => {

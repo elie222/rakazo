@@ -7,6 +7,10 @@ description: Prepare a Rakazo release - draft the CHANGELOG section from the pul
 
 Feature pull requests never touch `CHANGELOG.md`; the release writes it in one pass.
 
+## 0. Green main first
+
+Release only from a `main` whose latest `ci` run passed (`gh run list --workflow ci --branch main`). If it is red, fix it first: find each failing test and the pull request that broke it, open fix pull requests, merge them, and wait for `main` to go green. Never release from an older green commit to skip the failures.
+
 ## 1. Gather
 
 ```sh
@@ -29,7 +33,17 @@ Pick the version: patch for fixes, minor when users get new capability or self-h
 
 ## 3. Release PR
 
-Bump `apps/desktop/package.json` to the new version in the same branch and open the PR titled `Release vX.Y.Z`. If `pnpm checks` then names compatibility shims that are due, remove them in the same PR. The maintainer reviews the changelog wording there. Right before it merges, rerun the gather against current `main` and add entries for anything merged since, because the tag covers everything up to the release PR's merge commit.
+Bump `apps/desktop/package.json` to the new version in the same branch and open the PR titled `Release vX.Y.Z` from a branch named `release/vX.Y.Z`. That branch name makes `ci` run every suite, Postgres journeys included. If `pnpm checks` then names compatibility shims that are due, remove them in the same PR. The maintainer reviews the changelog wording there. Right before it merges, rerun the gather against current `main` and add entries for anything merged since, because the tag covers everything up to the release PR's merge commit.
+
+Also run the checks that pull requests skip, on the release branch:
+
+```sh
+for w in nightly-verification topology-verification computer-replay protected-browser; do
+  gh workflow run "$w.yml" --ref release/vX.Y.Z
+done
+```
+
+Merge only when `ci` and these runs pass. Fix a failure on `main` first (step 0), then update the release branch.
 
 ## 4. Tag
 

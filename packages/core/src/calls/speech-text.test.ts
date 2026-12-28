@@ -28,6 +28,19 @@ describe("speakable", () => {
     expect(out).not.toContain("npm test");
   });
 
+  it.each([
+    ["It is at https://example.com/a. Then call me.", "It is at a link. Then call me."],
+    ["Is it https://example.com/a? Yes.", "Is it a link? Yes."],
+    ["打开 https://example.com/a。然后告诉我。", "打开 a link 。然后告诉我。"],
+    ["打开 https://example.com/a……然后告诉我。", "打开 a link ……然后告诉我。"],
+    ["打开 https://example.com/a｡然后告诉我。", "打开 a link ｡然后告诉我。"],
+    ["打开 https://example.com/a．然后告诉我。", "打开 a link ．然后告诉我。"],
+    ["Run `https://example.com/a`, then `pnpm dev`.", "Run a link, then pnpm dev."],
+    ["Open https://example.com/a.b?c=d,e now", "Open a link now"],
+  ])("keeps the text around the bare link in %j", (input, spoken) => {
+    expect(speakable(input)).toBe(spoken);
+  });
+
   it("keeps a link's words and drops its URL", () => {
     expect(speakable("See [the README](https://example.com/a/b?c=d) for more")).toBe(
       "See the README for more",
@@ -46,6 +59,13 @@ describe("speakable", () => {
     const run = "a/".repeat(100_000);
     expectLinearTime(() => expect(speakable(run)).toBe(run));
     expect(speakable(`see ${"a/".repeat(300)}file.ts now`)).toBe("see file.ts now");
+  });
+
+  it("says both sides of a slash between numbers or initials", () => {
+    expect(speakable("Guests rate it 4.5/5.0.")).toBe("Guests rate it 4.5/5.0.");
+    expect(speakable("It runs on Python 3.11/3.12")).toBe("It runs on Python 3.11/3.12");
+    expect(speakable("The U.S./U.K. call is at 9")).toBe("The U.S./U.K. call is at 9");
+    expect(speakable("I changed docs/3.12/v1.2.md")).toBe("I changed v1.2.md");
   });
 
   it("keeps short inline code but not long snippets", () => {

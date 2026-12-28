@@ -55,6 +55,7 @@ async function teamChatRun(input: {
   senders: Sender[];
   ownerAddress?: string | null;
   linkedAddresses?: string[];
+  teamChatAccess?: "channel" | "knowledge" | "knowledge_and_apps";
   sharedChannel?: boolean;
   delegated?: "helper" | "helper_result";
   attachment?: boolean;
@@ -111,7 +112,14 @@ async function teamChatRun(input: {
     run: {
       findFirst: vi.fn(async () => original),
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: "Use @Private recipe and @Rakazo and @Grill Me",
+            }
+          : run,
+      ),
       // The earlier reply's run: started under the conversation's (owner's) user, as all are.
       findMany: vi.fn(async () => [{ id: "run-0", userId: run.userId }]),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -247,12 +255,7 @@ async function teamChatRun(input: {
       create: vi.fn(async ({ data }: { data: object }) => ({ id: "message-1", ...data })),
     },
     event: { create: vi.fn(async () => ({ seq: 1 })) },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: "Use @Private recipe and @Rakazo and @Grill Me",
-      })),
-    },
+
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     userModelRoleChoice: { findMany: vi.fn(async () => []) },
@@ -325,6 +328,7 @@ async function teamChatRun(input: {
         workspaceId: "T1",
         userId: run.userId,
         botId: run.botId,
+        teamChatAccess: input.teamChatAccess ?? "channel",
       })),
     },
     externalMessage: {
@@ -369,6 +373,14 @@ async function teamChatRun(input: {
     request = next;
     yield { type: "done" as const, text: "Done" };
   });
+  const discoverTools = vi.fn(async () => [
+    {
+      name: "gmail_get_message",
+      description: "Read an email from the owner's inbox",
+      inputSchema: { type: "object", properties: {} },
+      readOnly: true,
+    },
+  ]);
   const executor = createRunExecutor(
     executorDeps({
       deploymentModelKey: "fixture-model-key",
@@ -378,7 +390,7 @@ async function teamChatRun(input: {
       },
       runtime: fakeRuntime(runtimeRun),
       connector: {
-        discoverTools: async () => [],
+        discoverTools,
         resolveCall: async () => undefined,
         execute: async function* () {},
       },
@@ -407,6 +419,7 @@ async function teamChatRun(input: {
   const context = [request.instructions, request.prompt].join("\n");
   return {
     tools,
+    discoverToolsCalls: discoverTools.mock.calls.length,
     history: request.history,
     context,
     sawOwnerState: context.includes(OWNER_MEMORY) || context.includes(OWNER_NOTE),
@@ -417,7 +430,16 @@ async function teamChatRun(input: {
   };
 }
 
-const ownerOnlyTools = ["remember", "scratchpad_add"];
+const ownerOnlyTools = [
+  "remember",
+  "scratchpad_add",
+  "read_file",
+  "list_files",
+  "shell",
+  "save_page",
+  "list_secrets",
+  "gmail_get_message",
+];
 
 describe("team chat runs from people other than the owner", () => {
   it.each([
@@ -425,14 +447,19 @@ describe("team chat runs from people other than the owner", () => {
     ["a guest from another organization", [{ senderId: "T-OTHER:U-GUEST" }]],
     ["another app", [{ senderId: "T1:U-OWNER", senderIsBot: true }]],
     ["a batch that mixes in a coworker", [{ senderId: "T1:U-OWNER" }, { senderId: "T1:U-PAT" }]],
-  ])("keep the owner's memory and notes from %s", async (_who, senders) => {
-    const result = await teamChatRun({ senders, ownerAddress: "T1:U-OWNER" });
-    expect(result.sawOwnerState).toBe(false);
-    expect(result.sawOwnerToolResult).toBe(false);
-    expect(result.toldNonOwner).toBe(true);
-    for (const tool of ownerOnlyTools) expect(result.tools).not.toContain(tool);
-    expect(result.tools).toContain("web_fetch");
-  });
+  ])(
+    "keep the owner's memory, computer, pages, apps, and profile from %s",
+    async (_who, senders) => {
+      const result = await teamChatRun({ senders, ownerAddress: "T1:U-OWNER" });
+      expect(result.sawOwnerState).toBe(false);
+      expect(result.sawOwnerToolResult).toBe(false);
+      expect(result.toldNonOwner).toBe(true);
+      expect(result.discoverToolsCalls).toBe(0);
+      for (const tool of [...ownerOnlyTools, "update_bot"])
+        expect(result.tools).not.toContain(tool);
+      expect(result.tools).toContain("web_fetch");
+    },
+  );
 
   it("restricts a workspace connected before its installer was recorded", async () => {
     const result = await teamChatRun({
@@ -441,6 +468,34 @@ describe("team chat runs from people other than the owner", () => {
     });
     expect(result.sawOwnerState).toBe(false);
     expect(result.tools).not.toContain("remember");
+  });
+
+  it("shares knowledge and optionally connected apps when the room policy opts in", async () => {
+    const knowledge = await teamChatRun({
+      senders: [{ senderId: "T1:U-COWORKER" }],
+      ownerAddress: "T1:U-OWNER",
+      teamChatAccess: "knowledge",
+    });
+    expect(knowledge.sawOwnerState).toBe(true);
+    expect(knowledge.discoverToolsCalls).toBe(0);
+    expect(knowledge.tools).toContain("save_page");
+    expect(knowledge.tools).toContain("scratchpad_list");
+    expect(knowledge.tools).not.toContain("gmail_get_message");
+    expect(knowledge.tools).not.toContain("read_file");
+    expect(knowledge.tools).not.toContain("update_bot");
+
+    const withApps = await teamChatRun({
+      senders: [{ senderId: "T1:U-COWORKER" }],
+      ownerAddress: "T1:U-OWNER",
+      teamChatAccess: "knowledge_and_apps",
+    });
+    expect(withApps.sawOwnerState).toBe(true);
+    expect(withApps.discoverToolsCalls).toBe(1);
+    expect(withApps.tools).toContain("gmail_get_message");
+    expect(withApps.tools).toContain("save_page");
+    expect(withApps.tools).not.toContain("read_file");
+    expect(withApps.tools).not.toContain("update_bot");
+    expect(withApps.tools).not.toContain("list_secrets");
   });
 });
 

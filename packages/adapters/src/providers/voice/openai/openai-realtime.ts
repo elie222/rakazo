@@ -18,7 +18,8 @@ export function openOpenAIRealtimeSession(
   /** Tests point this at a local server. */
   options: { url?: string } = {},
 ): Promise<RealtimeVoiceSession> {
-  const model = request.model || OPENAI_REALTIME_MODEL;
+  const model =
+    !request.model || request.model === "gpt-realtime" ? OPENAI_REALTIME_MODEL : request.model;
   const screen = request.tools.some((tool) => tool.name === "screen");
   return openRealtimeAudioSession(request, context, {
     providerName: "OpenAI",

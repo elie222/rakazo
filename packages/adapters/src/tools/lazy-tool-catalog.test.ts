@@ -154,6 +154,25 @@ async function loadedDescription(entries: CatalogEntry[], id: string): Promise<u
 }
 
 describe("lazy tool catalog", () => {
+  it("shares a byte budget across search hits without hiding tools that need a separate load", () => {
+    const candidates = tools(3);
+    const schema = { description: "é".repeat(1200) };
+    candidates[0]!.inputSchema = schema;
+    candidates[1]!.inputSchema = schema;
+    const result = searchCatalog(
+      catalogEntries(candidates),
+      { query: "shared catalog" },
+      "compact",
+    );
+    if (!("tools" in result)) throw new Error("Expected tool hits");
+    expect(result.tools.map((hit) => hit.inputSchema)).toEqual([
+      schema,
+      undefined,
+      candidates[2]!.inputSchema,
+    ]);
+    expect(result.tools[1]?.id).toBe("source-1:tool-1");
+  });
+
   it("ranks callable tools for schema search when a higher hit is oversized", () => {
     const [oversized, callable] = tools(2);
     const entries = catalogEntries([

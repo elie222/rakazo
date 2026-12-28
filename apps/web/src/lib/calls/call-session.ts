@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import type { CardAnswer, ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   CALL_ECHO_GUARD_MS,
   callClientNonce,
@@ -398,8 +398,8 @@ export function prepareCallAudio(): void {
 export function endCall(): void {
   // Hanging up while the call still connects is the user's own end to it.
   settleAnswered(true);
-  // A caller hang-up closes the call server-side, which files the marker and the wrap-up
-  // run. The bot's own end_call already did that, so only tell the server when it did not.
+  // A caller hang-up closes the call server-side, which files the marker.
+  // The bot's own end_call already did that, so only tell the server when it did not.
   if (state && ending.current.kind !== "bot_ended") {
     const { botId, connectedAt } = state;
     const closingCallId = callId;
@@ -658,7 +658,7 @@ function speakFarewell(payload: Record<string, unknown>) {
   void (afterReply ? speaker.queue(farewell, options) : speaker.speak(farewell, options));
 }
 
-export async function answerCallApproval(approval: CallApproval, answer: string) {
+export async function answerCallApproval(approval: CallApproval, answer: CardAnswer["answer"]) {
   if (!identity || state?.approval !== approval) throw new Error(t`Could not submit this answer`);
   const { botId } = state;
   const { runId, messageId } = approval;

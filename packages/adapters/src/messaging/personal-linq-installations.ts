@@ -16,7 +16,10 @@ import { IsolationError, runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { ZodError } from "zod";
 import { linqOutbound } from "../providers/messaging/linq/linq-helpers.js";
-import { linqDeploymentCodec } from "../providers/messaging/linq/linq-messaging.js";
+import {
+  LINQ_CAPABILITIES,
+  linqDeploymentCodec,
+} from "../providers/messaging/linq/linq-messaging.js";
 import {
   linqWhatsappDeploymentCodec,
   linqWhatsappOutbound,
@@ -417,7 +420,7 @@ export class PersonalLinqMessagingSurface implements MessagingSurface {
       return {
         provider: "linq",
         outbound: linqOutbound,
-        capabilities: { direct: true, groups: false, receipt: null, files: true },
+        capabilities: LINQ_CAPABILITIES,
       };
     }
     if (provider === "linq-whatsapp") {

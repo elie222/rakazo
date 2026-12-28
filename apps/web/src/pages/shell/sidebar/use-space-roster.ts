@@ -32,6 +32,8 @@ import {
   linkedBotRoute,
   linkedGroupRoute,
 } from "../../../lib/bootstrap-target";
+import { localCache } from "../../../lib/cache/local-cache";
+import { applyOptimisticUnread } from "../../../lib/chat/optimistic-unread";
 import { markOnce } from "../../../lib/platform/performance";
 import type { ChatTarget } from "../../../lib/query/query";
 import {
@@ -39,6 +41,7 @@ import {
   lastChatOf,
   queryClient,
   seedOnLeave,
+  spaceQueries,
   spaceSeedKey,
 } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -143,6 +146,7 @@ export function useSpaceRoster({
   const [archivedBots, setArchivedBots] = useState<Bot[]>(seed?.archivedBots ?? []);
   const [archivedGroups, setArchivedGroups] = useState<Group[]>(seed?.archivedGroups ?? []);
   const [rosterRefreshed, setRosterRefreshed] = useState(false);
+  const [cacheHydrated, setCacheHydrated] = useState(false);
   // A failed first load falls back to the shell, whose re-reads and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
@@ -196,7 +200,7 @@ export function useSpaceRoster({
     const { pathname } = window.location;
     // Bootstrap can enable a workspace route before the router replaces the chat shell.
     const app = workspaceAppAt(pathname);
-    if (app && readLabSnapshot(app.id)) return null;
+    if (app && (app.id === "collections" || readLabSnapshot(app.id))) return null;
     const route = initialBootstrapTarget(pathname, false);
     if (!route || route.botId || route.groupId) return route;
     // Only the router knows which chatless paths under /app are the shell's: those it rendered.
@@ -229,7 +233,9 @@ export function useSpaceRoster({
         includeArchived ? rpc.bots.listArchived(undefined, options) : Promise.resolve(null),
         includeArchived ? rpc.groups.listArchived(undefined, options) : Promise.resolve(null),
       ]);
-      const { bots: list, botSections: sections, groups: groupList } = navigation.current;
+      const { bots: rawList, botSections: sections, groups: rawGroupList } = navigation.current;
+      const list = applyOptimisticUnread("bot", rawList);
+      const groupList = applyOptimisticUnread("group", rawGroupList);
       markOnce("rk:renderer:bots-response");
       const botsFresh = request === botsRefreshEpoch.current;
       const archivedFresh =
@@ -249,6 +255,20 @@ export function useSpaceRoster({
         (replaceBotOrder || (!preserveBotOrder && !savingBotOrderRef.current))
       ) {
         setBots((previous) => replaceEqualDeep(previous, list));
+      } else {
+        // An optimistic reorder keeps the local order, but a member's own mute still arrives
+        // here and must not wait for the reorder to settle.
+        setBots((previous) =>
+          replaceEqualDeep(
+            previous,
+            previous.map((bot) => {
+              const fresh = list.find((candidate) => candidate.id === bot.id);
+              return fresh
+                ? { ...bot, muted: fresh.muted, notifyOnFinish: fresh.notifyOnFinish }
+                : bot;
+            }),
+          ),
+        );
       }
       setBotSections((previous) => replaceEqualDeep(previous, sections));
       setGroups((previous) => replaceEqualDeep(previous, groupList));
@@ -475,8 +495,9 @@ export function useSpaceRoster({
     archivedGroups,
     setArchivedGroups,
     setBotSections,
-    initialBotsLoaded: Boolean(seed) || rosterRefreshed,
+    initialBotsLoaded: Boolean(seed) || rosterRefreshed || cacheHydrated,
     rosterRefreshed,
+    setCacheHydrated,
     retryTray,
     setRosterRefreshed,
     initialLoadFailed,
@@ -564,8 +585,10 @@ export function useSpaceBootstrap({
   const { snapshotRef, commitSnapshot, setRoutines, setRoutinesBotId, bootstrappedThread } = thread;
   // Until the route names the chat reopened from cache, that chat stands in for it.
   const routeChat = botId || groupId ? undefined : startChat;
-  const refreshRosterRef = useRef<() => void>(() => {});
-  const [rosterSignals] = useState(() => createRosterSignals(() => refreshRosterRef.current()));
+  const refreshRosterRef = useRef<(own?: boolean) => void>(() => {});
+  const [rosterSignals] = useState(() =>
+    createRosterSignals((own) => refreshRosterRef.current(own)),
+  );
 
   function saveSeed(bootstrap: AppBootstrap, chat?: ChatTarget) {
     // With no space chosen the server picks one, so a shell reopened that way looks there too.
@@ -573,7 +596,72 @@ export function useSpaceBootstrap({
       queryClient.setQueryData(spaceSeedKey(userId ?? null, spaceId), bootstrap);
       if (chat) queryClient.setQueryData(lastChatKey(userId ?? null, spaceId), chat);
     }
+    void localCache.persistBootstrap(userId ?? null, bootstrap.me.spaceId, bootstrap);
   }
+  const hydratedSpaceRef = useRef<string | null>(null);
+  const hydrationDepsRef = useRef({
+    botId,
+    groupId,
+    rosterRefreshed: roster.rosterRefreshed,
+    seed,
+    commitSnapshot,
+    setCacheHydrated: roster.setCacheHydrated,
+  });
+  hydrationDepsRef.current = {
+    botId,
+    groupId,
+    rosterRefreshed: roster.rosterRefreshed,
+    seed,
+    commitSnapshot,
+    setCacheHydrated: roster.setCacheHydrated,
+  };
+  useEffect(() => {
+    const targetSpaceId = shellSpaceId ?? bootstrapMe?.spaceId ?? null;
+    const hydrationKey = `${userId ?? ""}:${targetSpaceId ?? "__default__"}`;
+    if (!userId || hydratedSpaceRef.current === hydrationKey) {
+      return;
+    }
+    let cancelled = false;
+    void localCache.hydrateSpace(queryClient, userId, targetSpaceId).then((hydratedSpaceId) => {
+      if (cancelled) return;
+      hydratedSpaceRef.current = hydrationKey;
+      const latest = hydrationDepsRef.current;
+      if (!hydratedSpaceId || latest.rosterRefreshed || latest.seed) return;
+      const cached = queryClient.getQueryData(spaceSeedKey(userId, hydratedSpaceId));
+      if (cached) {
+        setBots((current) =>
+          current.length ? current : applyOptimisticUnread("bot", cached.bots),
+        );
+        setGroups((current) =>
+          current.length ? current : applyOptimisticUnread("group", cached.groups),
+        );
+        setBotSections((current) => (current.length ? current : cached.botSections));
+        setSpaces((current) => (current.length ? current : cached.spaces));
+        setBootstrapMe((current) => current ?? cached.me);
+        latest.setCacheHydrated(true);
+      }
+      if (!snapshotRef.current && (latest.botId || latest.groupId)) {
+        const target = latest.groupId ? { groupId: latest.groupId } : { botId: latest.botId! };
+        const cachedThread = queryClient.getQueryData(
+          spaceQueries(userId, hydratedSpaceId).threads.get.queryKey({ input: target }),
+        );
+        if (cachedThread) latest.commitSnapshot(cachedThread);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    userId,
+    shellSpaceId,
+    bootstrapMe?.spaceId,
+    setBots,
+    setGroups,
+    setBotSections,
+    setSpaces,
+    setBootstrapMe,
+    snapshotRef,
+  ]);
   const seedStateRef = useRef<
     | (Omit<AppBootstrap, "thread" | "routines" | "me" | "firstBotDue"> & {
         me?: Me | null;
@@ -655,12 +743,12 @@ export function useSpaceBootstrap({
             !roster.savingBotOrderRef.current &&
             roster.pendingBotOrderRef.current === null
           ) {
-            setBots(bootstrap.bots);
+            setBots(applyOptimisticUnread("bot", bootstrap.bots));
           }
           setBotSections(bootstrap.botSections);
           setArchivedBots(bootstrap.archivedBots);
           setArchivedGroups(bootstrap.archivedGroups);
-          setGroups(groupList);
+          setGroups(applyOptimisticUnread("group", groupList));
           setSpaces((previous) =>
             roster.mergeOtherSpaceOrder(previous, bootstrap.spaces, otherSpaceEpochsAtStart),
           );
@@ -714,8 +802,10 @@ export function useSpaceBootstrap({
         if (!cancelled) rosterSignals.firstLoadSettled();
       });
     let refreshTimer: number | undefined;
-    refreshRosterRef.current = () => {
-      if (document.visibilityState !== "visible" && !callsEnabledRef.current) return;
+    refreshRosterRef.current = (own = false) => {
+      // A hidden tab still shows notifications, and only the member's own changes (a mute or a
+      // snooze) decide whether it may; shared roster changes wait for the tab to return.
+      if (document.visibilityState !== "visible" && !callsEnabledRef.current && !own) return;
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refreshBots().catch(() => undefined), 50);
     };

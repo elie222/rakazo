@@ -13,6 +13,7 @@ import type { AuditEventTx } from "../account/audit-events.js";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { cachedRead } from "../database/read-cache.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { mcpServerIn } from "./organization-items.js";
 import { organizationPolicyForSpace } from "./organization-policy.js";
@@ -47,16 +48,18 @@ export class ToolNotAllowedError extends ClientError {
 
 /** The Space's policy; a Space without one has none of its limits. */
 export async function readSpacePolicy(db: PolicyDb, spaceId: string): Promise<SpacePolicy> {
-  const row = await db.spacePolicy.findUnique({ where: { spaceId } });
-  if (!row) return NO_SPACE_POLICY;
-  return {
-    model:
-      row.modelProvider && row.modelId
-        ? { provider: row.modelProvider, modelId: row.modelId }
-        : null,
-    membersCreateBots: row.membersCreateBots,
-    allowedTools: row.restrictTools ? row.allowedTools : null,
-  };
+  return cachedRead(db, `spacePolicy:${spaceId}`, async () => {
+    const row = await db.spacePolicy.findUnique({ where: { spaceId } });
+    if (!row) return NO_SPACE_POLICY;
+    return {
+      model:
+        row.modelProvider && row.modelId
+          ? { provider: row.modelProvider, modelId: row.modelId }
+          : null,
+      membersCreateBots: row.membersCreateBots,
+      allowedTools: row.restrictTools ? row.allowedTools : null,
+    };
+  });
 }
 
 /**
@@ -74,8 +77,9 @@ export async function lockSpacePolicy(tx: LockDb, spaceId: string, change = fals
 async function allowedMcpServerWhere(
   db: PolicyDb,
   spaceId: string,
+  policy?: SpacePolicy,
 ): Promise<Prisma.McpServerWhereInput> {
-  const { allowedTools: allowed } = await readSpacePolicy(db, spaceId);
+  const { allowedTools: allowed } = policy ?? (await readSpacePolicy(db, spaceId));
   if (!allowed) return {};
   return {
     OR: [
@@ -86,11 +90,11 @@ async function allowedMcpServerWhere(
 }
 
 /** For cleanup and detecting temporary policy blocks only. New work requires usableMcpServerIn. */
-export async function enabledMcpServerIn(db: PolicyDb, scope: SpaceRef) {
+export async function enabledMcpServerIn(db: PolicyDb, scope: SpaceRef, policy?: SpacePolicy) {
   return {
     enabled: true,
     ...mcpServerIn(scope),
-    AND: [await allowedMcpServerWhere(db, scope.spaceId)],
+    AND: [await allowedMcpServerWhere(db, scope.spaceId, policy)],
   };
 }
 
@@ -121,9 +125,78 @@ export function organizationMcpServerWhere(spaceId: string): Prisma.McpServerWhe
 export async function usableMcpServerIn(
   db: PolicyDb,
   scope: SpaceRef,
+  policy?: SpacePolicy,
 ): Promise<Prisma.McpServerWhereInput> {
-  const enabled = await enabledMcpServerIn(db, scope);
+  const enabled = await enabledMcpServerIn(db, scope, policy);
   return { ...enabled, AND: [...enabled.AND, organizationMcpServerWhere(scope.spaceId)] };
+}
+
+type BotMcpDb = Pick<PrismaClient, "spacePolicy" | "botMcpServer" | "mcpServer">;
+
+/**
+ * Loads usable MCP servers assigned to a bot or shared with all bots in one cached read-scope
+ * lookup, so connector discovery, cloud-agent listing, and verbatim-result checks share one
+ * query pair instead of repeating the same `usableMcpServerIn` scan three times per run.
+ */
+export async function loadUsableBotMcpServers(
+  db: BotMcpDb,
+  scope: SpaceRef & { botId: string },
+  policy?: SpacePolicy,
+) {
+  return cachedRead(
+    db,
+    `usableBotMcpServers:${scope.spaceId}:${scope.userId}:${scope.botId}`,
+    async () => {
+      const usable = await usableMcpServerIn(db, scope, policy);
+      const [assignedRows, shared] = await Promise.all([
+        db.botMcpServer.findMany({
+          where: {
+            botId: scope.botId,
+            spaceId: scope.spaceId,
+            userId: scope.userId,
+            // A server no longer available in this space stays assigned but unused until it is again.
+            server: usable,
+          },
+        }),
+        db.mcpServer.findMany({
+          where: {
+            ...usable,
+            allBots: true,
+            assignments: {
+              none: { botId: scope.botId, spaceId: scope.spaceId, userId: scope.userId },
+            },
+          },
+        }),
+      ]);
+      type AssignedWithServer = (typeof assignedRows)[number] & {
+        server: (typeof shared)[number];
+      };
+      const missingServerIds = [
+        ...new Set(
+          assignedRows.filter((row) => !("server" in row && row.server)).map((row) => row.serverId),
+        ),
+      ];
+      const serversById =
+        missingServerIds.length > 0
+          ? new Map(
+              (
+                await db.mcpServer.findMany({
+                  where: { id: { in: missingServerIds } },
+                })
+              ).map((server) => [server.id, server]),
+            )
+          : undefined;
+      const assigned: AssignedWithServer[] = [];
+      for (const row of assignedRows) {
+        const server =
+          ("server" in row && (row as { server?: (typeof shared)[number] }).server) ||
+          serversById?.get(row.serverId);
+        if (server) assigned.push({ ...row, server });
+      }
+      const servers = [...assigned.map((item) => item.server), ...shared];
+      return { assigned, shared, servers };
+    },
+  );
 }
 
 /** The app connections the Space's policy lets its runs use. */
@@ -179,8 +252,12 @@ export async function refuseLockedModelChange(
 }
 
 /** Whether this person may create bots in the Space: its owner always, a member unless barred. */
-export async function mayCreateBots(db: MemberDb, ref: SpaceRef): Promise<boolean> {
-  const { membersCreateBots } = await readSpacePolicy(db, ref.spaceId);
+export async function mayCreateBots(
+  db: MemberDb,
+  ref: SpaceRef,
+  policy?: SpacePolicy,
+): Promise<boolean> {
+  const { membersCreateBots } = policy ?? (await readSpacePolicy(db, ref.spaceId));
   return membersCreateBots || isSpaceOwner(db, ref);
 }
 

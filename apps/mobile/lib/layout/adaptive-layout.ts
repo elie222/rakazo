@@ -17,3 +17,8 @@ export function readableGutters(windowWidth: number, insets: { left: number; rig
   const extra = readableGutter(windowWidth - insets.left - insets.right);
   return { left: insets.left + extra, right: insets.right + extra };
 }
+
+/** No top inset and an inset on one side only: a landscape phone has both, a tablet a top one. */
+export function sideStatusColumn(insets: { top: number; left: number; right: number }) {
+  return insets.top === 0 && insets.left > 0 !== insets.right > 0;
+}

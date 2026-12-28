@@ -95,6 +95,7 @@ function renderView(
       onReleaseComputer={vi.fn()}
       showToolActivity={false}
       onReply={vi.fn()}
+      onViewReplies={vi.fn()}
       onMarkUnread={vi.fn()}
       onReact={vi.fn()}
       {...props}
@@ -332,6 +333,18 @@ it("keeps my own message unnamed", () => {
   expect(container.textContent).toBe("Book the table");
 });
 
+it("hides the reply preview on bot answers and inside the focused chain", () => {
+  const reply = {
+    ...authored,
+    replyToMessageId: "parent",
+    replyPreview: { role: "user" as const, text: "Original" },
+  };
+  renderView("bot", reply.blocks, { message: { ...reply, role: "bot" } });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
+  renderView("user", reply.blocks, { message: reply, onViewReplies: undefined });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
+});
+
 it("names the person a reply quotes instead of saying You", () => {
   renderAuthored({
     ...authored,
@@ -525,4 +538,24 @@ it("opens a direct chat mention but keeps the same name in a URL and email liter
   expect(chips).toHaveLength(1);
   act(() => chips[0]!.click());
   expect(onOpenBot).toHaveBeenCalledWith("coder");
+});
+
+it("switches a formatted message back to its complete source and back again", async () => {
+  const text = "**Update** ~~[Read more](https://example.test/news?q=1)~~\n\n> Draft";
+  renderView("user", [{ kind: "text", text }]);
+  const bubble = () => container.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(bubble().querySelector("strong")?.textContent).toBe("Update");
+  expect(bubble().querySelector("a s")?.textContent).toContain("example.test");
+  expect(bubble().querySelector("em")?.textContent).toBe("Draft");
+  async function choose(label: string) {
+    await openMore();
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (entry) => entry.textContent === label,
+    );
+    await act(async () => item!.click());
+  }
+  await choose("Show original");
+  expect(bubble().textContent).toBe(text);
+  await choose("Show formatted");
+  expect(bubble().querySelector("strong")?.textContent).toBe("Update");
 });

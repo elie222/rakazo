@@ -144,7 +144,7 @@ describePostgres("replaying a sent message reads its first run (PostgreSQL)", ()
             spaceId,
             botId,
             threadId,
-            taskId: original.taskId,
+            prompt: "later turn",
             userId,
             status: "queued",
             trigger: "follow_up",

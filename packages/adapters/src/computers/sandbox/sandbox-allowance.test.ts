@@ -2,7 +2,7 @@ import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { ByokTier } from "@rakazo/contracts";
 import { SANDBOX_HOURLY_COST_MICROS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { planComputerSize } from "@rakazo/db";
+import { billingConfiguration, planComputerSize } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   sandboxAllowance,
@@ -10,6 +10,14 @@ import {
   sandboxHourlyCostMicros,
   sandboxHoursLeft,
 } from "./sandbox-allowance.js";
+
+const { plans, allowances } = billingConfiguration()!;
+const micros = (cents: number) => cents * 10_000;
+const STANDARD = micros(plans.standard.computerAllowanceCents);
+/** A monthly credit plan's or granted credit's computer share, in micros. */
+const creditShare = (cents: number) => micros((cents * allowances.creditPlanComputerPercent) / 100);
+/** Hours Standard's allowance lasts at the default rate. */
+const STANDARD_HOURS = STANDARD / SANDBOX_HOURLY_COST_MICROS;
 
 function allowanceDeps(input: {
   billing: boolean;
@@ -78,14 +86,14 @@ describe("computer allowance", () => {
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
-  it("gives an own-key organization $7.50 a period", async () => {
+  it("gives an own-key organization Standard's allowance a period", async () => {
     const { deps } = allowanceDeps({
       billing: true,
       mode: "byok",
       hours: [{ kind: "daytona", hours: 2.5 }],
     });
     expect(await sandboxAllowance(deps, "organization", new Date("2026-03-17T08:30:00Z"))).toEqual({
-      limitMicros: 7_500_000,
+      limitMicros: STANDARD,
       usedMicros: 2.5 * SANDBOX_HOURLY_COST_MICROS,
       resetsAt: new Date("2026-04-01T00:00:00Z"),
     });
@@ -113,16 +121,16 @@ describe("computer allowance", () => {
           "organization",
         )
       )?.limitMicros;
-    expect(await limit("active", "pro")).toBe(20_000_000);
-    expect(await limit("active", "ultra")).toBe(120_000_000);
+    expect(await limit("active", "pro")).toBe(micros(plans.pro.computerAllowanceCents));
+    expect(await limit("active", "ultra")).toBe(micros(plans.ultra.computerAllowanceCents));
     // An overdue plan's tier waits for its payment.
-    expect(await limit("past_due", "max")).toBe(7_500_000);
+    expect(await limit("past_due", "max")).toBe(STANDARD);
     // Rows synced before tiers existed are Standard.
-    expect(await limit("active", null)).toBe(7_500_000);
+    expect(await limit("active", null)).toBe(STANDARD);
     // A lapsed plan's tier no longer applies.
-    expect(await limit("canceled", "max")).toBe(7_500_000);
+    expect(await limit("canceled", "max")).toBe(STANDARD);
     // Every tier's trial gets the trial allowance.
-    expect(await limit("trialing", "ultra")).toBe(1_000_000);
+    expect(await limit("trialing", "ultra")).toBe(micros(plans.trial.computerAllowanceCents));
   });
 
   it("adds extra allowance granted this period to a paid own-key tier", async () => {
@@ -134,16 +142,18 @@ describe("computer allowance", () => {
       subscription: { status: "active", byokTier: "pro", currentPeriodStartsAt: periodStart },
       extraCents: 1_500,
     });
-    expect((await sandboxAllowance(deps, "organization", now))?.limitMicros).toBe(35_000_000);
+    expect((await sandboxAllowance(deps, "organization", now))?.limitMicros).toBe(
+      micros(plans.pro.computerAllowanceCents + 1_500),
+    );
     expect(prisma.computerAllowanceGrant.aggregate).toHaveBeenCalledWith({
       where: { organizationId: "organization", createdAt: { gte: periodStart } },
       _sum: { amountCents: true },
     });
   });
 
-  it("gives a monthly credit plan a fifth of its amount", async () => {
+  it("gives a monthly credit plan its share of its amount", async () => {
     const { deps } = allowanceDeps({ billing: true, mode: "credits", creditAmountCents: 5000 });
-    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(10_000_000);
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(creditShare(5000));
   });
 
   it.each<[string | null, string]>([
@@ -155,7 +165,9 @@ describe("computer allowance", () => {
       mode,
       subscription: { status: "active", byokTier: "pro", byokPriceCents: 4900 },
     });
-    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(20_000_000);
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(
+      micros(plans.pro.computerAllowanceCents),
+    );
   });
 
   it("gives nothing without a monthly plan", async () => {
@@ -200,14 +212,14 @@ describe("computer allowance", () => {
     ).toEqual(resetsAt);
   });
 
-  it("gives granted credit without a monthly plan a fifth of it, once, since the first grant", async () => {
+  it("gives granted credit without a monthly plan its share, once, since the first grant", async () => {
     const since = new Date("2026-01-15T00:00:00.000Z");
     const { deps, prisma } = allowanceDeps({
       billing: true,
       mode: "credits",
       granted: { creditCents: 5000, since },
     });
-    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(10_000_000);
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(creditShare(5000));
     expect(prisma.$queryRaw.mock.calls[0]?.[0].values).toContainEqual(since);
   });
 
@@ -218,17 +230,19 @@ describe("computer allowance", () => {
       creditAmountCents: 2000,
       granted: { creditCents: 5000, since: new Date() },
     });
-    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(4_000_000);
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(creditShare(2000));
     expect(prisma.accessGrant.aggregate).not.toHaveBeenCalled();
   });
 
-  it("gives a trial $1 and a cancelled trial nothing", async () => {
+  it("gives a trial its allowance and a cancelled trial nothing", async () => {
     const trial = allowanceDeps({
       billing: true,
       mode: "byok",
       subscription: { status: "trialing" },
     });
-    expect((await sandboxAllowance(trial.deps, "organization"))?.limitMicros).toBe(1_000_000);
+    expect((await sandboxAllowance(trial.deps, "organization"))?.limitMicros).toBe(
+      micros(plans.trial.computerAllowanceCents),
+    );
     const cancelled = allowanceDeps({
       billing: true,
       mode: "byok",
@@ -243,7 +257,7 @@ describe("computer allowance", () => {
       mode: "byok",
       subscription: { status: "active", cancelAtPeriodEnd: true },
     });
-    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(7_500_000);
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(STANDARD);
   });
 
   it("counts from the start of the billing period, up to now", async () => {
@@ -404,7 +418,7 @@ describe("computer allowance", () => {
       new Date("2026-04-01T00:00:00Z"),
     );
     expect(allowance?.resetsAt).toBeNull();
-    expect(allowance?.limitMicros).toBe(40_000_000);
+    expect(allowance?.limitMicros).toBe(micros(plans.max.computerAllowanceCents));
   });
 
   it("counts the calendar month without a live subscription", async () => {
@@ -468,21 +482,24 @@ describe("computer allowance used up", () => {
   const paid = { spaceId: "space", kind: "e2b" };
 
   it("stops a billed computer only once the period's allowance is spent", async () => {
-    expect(await sandboxAllowanceUsedUp(usedUpDeps(37), paid)).toBe(false);
-    expect(await sandboxAllowanceUsedUp(usedUpDeps(37.5), paid)).toBe(true);
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(STANDARD_HOURS - 0.5), paid)).toBe(false);
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(STANDARD_HOURS), paid)).toBe(true);
   });
 
   it("never stops a free computer or one whose space is gone", async () => {
     expect(
-      await sandboxAllowanceUsedUp(usedUpDeps(37.5), { spaceId: "space", kind: "desktop" }),
+      await sandboxAllowanceUsedUp(usedUpDeps(STANDARD_HOURS), {
+        spaceId: "space",
+        kind: "desktop",
+      }),
     ).toBe(false);
-    expect(await sandboxAllowanceUsedUp(usedUpDeps(37.5, null), paid)).toBe(false);
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(STANDARD_HOURS, null), paid)).toBe(false);
   });
 
   it("never stops a computer on its owner's own provider account", async () => {
-    expect(await sandboxAllowanceUsedUp(usedUpDeps(37.5), { ...paid, ownConnection: true })).toBe(
-      false,
-    );
+    expect(
+      await sandboxAllowanceUsedUp(usedUpDeps(STANDARD_HOURS), { ...paid, ownConnection: true }),
+    ).toBe(false);
   });
 });
 

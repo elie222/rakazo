@@ -351,6 +351,8 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await parentPreview.click();
   await expect(parentRow).toBeInViewport();
+  await page.getByTestId("chat-header").getByRole("button", { name: "Back", exact: true }).click();
+  await expect(parentPreview).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await botRow.scrollIntoViewIfNeeded();
@@ -379,13 +381,17 @@ test("a message with an attachment centers hover actions on its text bubble", as
     buffer: Buffer.from("meeting notes"),
   });
   await expect(page.getByRole("button", { name: "Remove notes.txt" })).toBeVisible();
-  const text = `hover-attach-${stamp}`;
-  await sendComposerMessage(page, composer, text);
+  const text = "Meeting notes";
+  await sendComposerMessage(
+    page,
+    composer,
+    `**${text}** — [Follow up](https://example.test/notes)`,
+  );
 
   const row = page
     .getByTestId("transcript")
     .locator("[data-message-id]")
-    .filter({ hasText: text })
+    .filter({ has: page.getByTestId("message-user-bubble").locator("strong", { hasText: text }) })
     .first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await expect(row.getByText("notes.txt")).toBeVisible();

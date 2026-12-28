@@ -41,7 +41,7 @@ export function useSettingsSearch(
         add(t`Stream replies`);
         add(t`Show tool activity and thinking`);
         add(t`Load web images automatically`);
-        if (desktop) add(t`Notifications`, t`Sound for alerts that need attention`);
+        if (desktop) add(t`Notifications`, t`Notification sounds`);
         add(t`Security`, t`Password`, t`Passkeys`);
         add(t`Data`, t`Import`, t`Export`);
         break;

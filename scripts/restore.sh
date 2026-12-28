@@ -49,8 +49,22 @@ if [[ -e "$SRC/homes.tgz" || -L "$SRC/homes.tgz" ]]; then
     }
   fi
 fi
+objects=""
+header="$(head -n 1 "$SRC/rakazo.sql")"
+if [[ "$header" == "-- rakazo-objects "* || -e "$SRC/objects" || -L "$SRC/objects" ]]; then
+  [[ "$header" =~ ^--[[:space:]]rakazo-objects[[:space:]][a-f0-9]{64}$ && -d "$SRC/objects" && ! -L "$SRC/objects" ]] || {
+    echo "Invalid or missing object backup" >&2
+    exit 1
+  }
+  objects="${header##* }"
+fi
 STOP_ON_FAILURE=1
 "${compose[@]}" stop api worker supervisor
+# The worker can remove restored homes until their database rows are imported.
+if [[ -n "$objects" ]]; then
+  "${compose[@]}" run --rm --no-deps -T --user "$(id -u):$(id -g)" \
+    -v "$(cd "$SRC" && pwd -P)/objects:/snapshot:ro" api node dist/cli/backup-objects.js restore "$objects"
+fi
 wait_for_postgres() {
   "${compose[@]}" up -d postgres || return $?
   local deadline=$((SECONDS + 60))

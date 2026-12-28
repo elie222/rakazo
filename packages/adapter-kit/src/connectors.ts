@@ -39,8 +39,16 @@ export type OutgoingDraftDescriptor = {
 } & (
   | {
       kind: "email" | "message";
-      keys: { to: string; body: string; subject?: string };
+      keys: { to: string; body: string; subject?: string; cc?: string; bcc?: string };
       recipientAlias?: string;
+      /** True when the underlying tool accepts only one email in `keys.to`. */
+      singleRecipient?: true;
+      /** Extra sender limits enforced by both clients and the server before approving. */
+      limits?: {
+        requireBody?: true;
+        maxSubjectLength?: number;
+        maxRecipients?: number;
+      };
     }
   | {
       kind: "post";
@@ -80,6 +88,8 @@ export interface ConnectorRoute {
   connectionId?: string;
   /** Source label for lazy catalog name indexes. Never exposed as a model schema field. */
   catalogGroup?: string;
+  /** Return small argument schemas with search hits when discovery was deferred. */
+  inlineCatalogSchemas?: boolean;
   /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
   appResourceUri?: string;
 }

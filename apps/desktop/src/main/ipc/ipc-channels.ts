@@ -126,6 +126,7 @@ export const ipcChannels = {
   "desktop.badge.set": backgroundPage<Desktop["badge"]["set"]>(false),
   "desktop.bots.quitAndStop": appPage<Desktop["bots"]["quitAndStop"]>(undefined),
   "desktop.bots.quitAndStopAvailable": appPage<Desktop["bots"]["quitAndStopAvailable"]>(false),
+  "desktop.checkout.open": appPage<Desktop["openCheckout"]>(false),
   "desktop.clipboard.write": appPage<Desktop["clipboard"]["writeText"]>(false),
   "desktop.computer.requestAccess": appPage<Desktop["computer"]["requestAccess"]>(REJECTS),
   "desktop.computer.revokeAccess": appPage<Desktop["computer"]["revokeAccess"]>(undefined),

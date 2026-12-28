@@ -16,6 +16,8 @@ export const ChatAlertSchema = z.object({
   groupId: Id.optional(),
   /** Set when the thread is a team-chat conversation's, which opens on its own page. */
   externalConversationId: Id.optional(),
+  /** False for a reminder that is ordinary news: muting the chat hides it. */
+  attention: z.boolean().optional(),
 });
 export type ChatAlert = z.infer<typeof ChatAlertSchema>;
 

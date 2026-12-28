@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
+import type { AskReceipt, CardAnswer, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   ALLOW_ANY_SITE_ANSWER,
@@ -12,6 +12,7 @@ import {
   approvalMenuAnswers,
   askDetailIsMarkdown,
   askOptionLetter,
+  askSelection,
   emailApprovalContent,
   inlineCustomAskAnswer,
   isApprovalAccepted,
@@ -23,11 +24,13 @@ import {
   resolveAskChoice,
   selectedAskActionLabel,
   settledApprovalTitle,
+  toggleAskChoice,
 } from "@rakazo/core";
 import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
+  Checkbox,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -37,6 +40,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
+  Label,
   Spinner,
   Textarea,
 } from "@rakazo/ui-web";
@@ -168,7 +172,11 @@ export type AskCardProps = {
   answerIsSeparate?: boolean;
   canDismiss: boolean;
   /** A login card answers with its fields and an empty `text`; `remember` false uses it once. */
-  onAnswer: (text: string, fields?: LoginFieldInput[], remember?: false) => Promise<void>;
+  onAnswer: (
+    text: CardAnswer["answer"],
+    fields?: LoginFieldInput[],
+    remember?: false,
+  ) => Promise<void>;
   /** Turns down a secret request without a value. */
   onDismiss: () => Promise<void>;
   /** The chat's space; Undo goes there even if another tab selects a different space. */
@@ -208,19 +216,25 @@ function PromptAskCard({
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
-  const [acceptedAnswer, setAcceptedAnswer] = useState<string>();
+  const [acceptedAnswer, setAcceptedAnswer] = useState<CardAnswer["answer"]>();
+  const [picked, setPicked] = useState<string[]>([]);
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
-  const displayedAnswer = block.status === "answered" ? block.answer : acceptedAnswer;
+  const result =
+    block.status === "answered" ? (block.selectedIds ? block : block.answer) : acceptedAnswer;
+  const otherAnswer = typeof result === "object" ? result.otherAnswer : undefined;
+  const displayedAnswer = typeof result === "string" ? result : undefined;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
-  // The import option opens the importer instead of answering, so it has no place once answered.
+  // The import option opens the importer instead of answering, so it has no place once answered
+  // or inside a multi-select checkbox card.
   const askActions = block.actions?.filter(
     (action) =>
       action.id !== AGENT_IMPORT_ASK_ACTION_ID ||
-      (onOpenAgentImport && block.status !== "answered"),
+      (!block.multiple && onOpenAgentImport && block.status !== "answered"),
   );
   const displayActions = block.instructionUpdate
     ? askActions?.flatMap((action) =>
@@ -229,17 +243,20 @@ function PromptAskCard({
     : askActions;
   const optionQuestion =
     !approvalActions && !block.instructionUpdate && Boolean(askActions?.length);
+  const multiple = optionQuestion && block.multiple;
   const chosenOption =
     answered && displayedAnswer ? resolveAskChoice(displayedAnswer, askActions) : undefined;
+  const selectedIds =
+    typeof result === "object" ? result.selectedIds : chosenOption ? [chosenOption.id] : undefined;
   const customAnswer =
-    optionQuestion && answered
+    optionQuestion && answered && !selectedIds
       ? inlineCustomAskAnswer(displayedAnswer, askActions, answerIsSeparate)
       : undefined;
   const optionsClosed = answered || !canAnswer;
   // An answered question keeps only the chosen option (or inline custom answer); one closed without
   // a choice (answered in the chat, expired, no longer answerable) keeps every option, dimmed.
-  const shownOptions = chosenOption
-    ? askActions?.filter((action) => action.id === chosenOption.id)
+  const shownOptions = selectedIds
+    ? askActions?.filter((action) => selectedIds.includes(action.id))
     : customAnswer
       ? []
       : askActions;
@@ -253,10 +270,10 @@ function PromptAskCard({
     displayedAnswer !== "approved"
       ? displayedAnswer
       : undefined;
-  async function submitAnswer(value: string) {
-    if (submitting || !value.trim()) return;
-    const submitValue = value.trim();
-    setPendingAction(submitValue);
+  async function submitAnswer(value: CardAnswer["answer"]) {
+    const submitValue = typeof value === "string" ? value.trim() : value;
+    if (submitting || !submitValue) return;
+    setPendingAction(typeof submitValue === "string" ? submitValue : "");
     setError(null);
     try {
       await onAnswer(submitValue);
@@ -602,41 +619,92 @@ function PromptAskCard({
         </form>
       ) : optionQuestion ? (
         <div className="mt-2.5 space-y-0.5">
-          {shownOptions?.map((action) => (
-            <OptionRow
-              key={action.id}
-              letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
-              // Only an answered card says which option was chosen; before that they are plain actions.
-              selected={answered ? chosenOption?.id === action.id : undefined}
-              dimmed={optionsClosed && !chosenOption}
-              disabled={optionsClosed || submitting}
-              onClick={() =>
-                action.id === AGENT_IMPORT_ASK_ACTION_ID
-                  ? onOpenAgentImport?.()
-                  : void submitAnswer(action.id)
-              }
-            >
-              {pendingAction === action.id ? (
-                <Trans>Sending…</Trans>
-              ) : action.id === AGENT_IMPORT_ASK_ACTION_ID ? (
-                <Trans>Move from another assistant</Trans>
-              ) : (
-                action.label
-              )}
-              {chosenOption ? (
+          {shownOptions?.map((action) =>
+            multiple ? (
+              <AskCheckbox
+                key={action.id}
+                label={action.label}
+                checked={(optionsClosed ? selectedIds : picked)?.includes(action.id) ?? false}
+                disabled={optionsClosed || submitting}
+                dimmed={optionsClosed && !selectedIds}
+                onChange={() => setPicked((ids) => toggleAskChoice(ids, action.id))}
+              />
+            ) : (
+              <OptionRow
+                key={action.id}
+                letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
+                selected={answered ? (selectedIds?.includes(action.id) ?? false) : undefined}
+                dimmed={optionsClosed && !selectedIds}
+                disabled={optionsClosed || submitting}
+                onClick={() =>
+                  action.id === AGENT_IMPORT_ASK_ACTION_ID
+                    ? onOpenAgentImport?.()
+                    : void submitAnswer(action.id)
+                }
+              >
+                {pendingAction === action.id ? (
+                  <Trans>Sending…</Trans>
+                ) : action.id === AGENT_IMPORT_ASK_ACTION_ID ? (
+                  <Trans>Move from another assistant</Trans>
+                ) : (
+                  action.label
+                )}
+                {selectedIds ? (
+                  <span className="sr-only">
+                    <Trans>Your answer</Trans>
+                  </span>
+                ) : null}
+              </OptionRow>
+            ),
+          )}
+          {otherAnswer ? (
+            <AskCheckbox checked disabled label={otherAnswer} />
+          ) : multiple && !optionsClosed ? (
+            <>
+              <AskCheckbox
+                label={t`Something else`}
+                checked={customOpen}
+                disabled={submitting}
+                onChange={setCustomOpen}
+              />
+              {customOpen ? (
+                <Input
+                  autoFocus
+                  aria-label={t`Your answer`}
+                  placeholder={t`Your answer`}
+                  disabled={submitting}
+                  value={customDraft}
+                  onChange={(event) => setCustomDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && selection && !submitting) {
+                      event.preventDefault();
+                      void submitAnswer(selection);
+                    } else if (event.key === "Escape") {
+                      setCustomOpen(false);
+                      setCustomDraft("");
+                    }
+                  }}
+                />
+              ) : null}
+              <Button
+                className="mt-2 w-full"
+                disabled={submitting || !selection}
+                onClick={() => selection && void submitAnswer(selection)}
+              >
+                {submitting ? <Trans>Sending…</Trans> : <Trans>Send</Trans>}
+              </Button>
+            </>
+          ) : customAnswer ? (
+            multiple ? (
+              <AskCheckbox checked disabled label={customAnswer} />
+            ) : (
+              <OptionRow letter={customLetter} selected disabled onClick={() => undefined}>
+                {customAnswer}
                 <span className="sr-only">
                   <Trans>Your answer</Trans>
                 </span>
-              ) : null}
-            </OptionRow>
-          ))}
-          {customAnswer ? (
-            <OptionRow letter={customLetter} selected disabled onClick={() => undefined}>
-              {customAnswer}
-              <span className="sr-only">
-                <Trans>Your answer</Trans>
-              </span>
-            </OptionRow>
+              </OptionRow>
+            )
           ) : !optionsClosed ? (
             customOpen ? (
               <form
@@ -692,7 +760,7 @@ function PromptAskCard({
               </OptionRow>
             )
           ) : null}
-          {optionsClosed && !chosenOption && !customAnswer ? (
+          {optionsClosed && !selectedIds && !customAnswer ? (
             <span className="sr-only">
               {block.expired ? t`Expired` : answered ? t`Answered` : t`Dismissed`}
             </span>
@@ -786,5 +854,38 @@ function PromptAskCard({
         </p>
       ) : null}
     </ChatCard>
+  );
+}
+
+function AskCheckbox({
+  label,
+  checked,
+  disabled,
+  dimmed,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  dimmed?: boolean;
+  onChange?: (checked: boolean) => void;
+}) {
+  return (
+    <Label
+      className={cn(
+        "-mx-2 gap-3 rounded-lg px-2 py-2.5 text-body-lg font-normal leading-normal text-foreground",
+        !disabled && "cursor-pointer hover:bg-accent",
+        dimmed && "text-muted-foreground",
+      )}
+    >
+      <Checkbox
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+        className="size-5 data-disabled:opacity-100"
+        aria-label={label}
+      />
+      <span dir={majorityDirection(label)}>{label}</span>
+    </Label>
   );
 }

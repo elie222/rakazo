@@ -6,7 +6,6 @@ use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Account, AccountDataPage, Security, Passkeys, Passkey, TrustedSites from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 use TextField from "../ui/fields.contract"
-use BoardOn from "../board/shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use McpClientList from "./mcp-clients.contract"
 use ApiKeyList from "./api-keys.contract"
@@ -24,6 +23,7 @@ component AccountPane
     // The account is gone and this device signed out.
     deleted: action
   inject
+    dialogScope: string
     accountSessionRevision: number
     accountLinkRevision: number
   state draft = ""
@@ -37,7 +37,6 @@ component AccountPane
   resource security = accountSecurity() with securityReads + accountSessionRevision + accountLinkRevision as shape Security else empty()
   resource passkeys = passkeys() as shape Passkeys else empty()
   resource trusted = trustedSites() as shape TrustedSites else empty()
-  resource board = boardOn() as shape BoardOn else empty()
   mutation renamed as shape Reply refreshes account then afterRename
   mutation dataPage as shape AccountDataPage then afterDataPage
   mutation importedBackup as shape Reply
@@ -87,7 +86,7 @@ component AccountPane
     if dataUrl != ""
       openURL(dataUrl)
   action askSignOut
-    showModal("sign-out")
+    showModal(`sign-out-${dialogScope}`)
   action passkeysChanged
     refresh passkeys
   action sitesChanged
@@ -118,12 +117,6 @@ component AccountPane
           padding="8px 16px" color="foreground" text-decoration="none" testId="account-artifacts"
           text "Artifacts" flex=1
           image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
-        if board.on
-          box height=1 background-color="border"
-          link href="/board" display="flex" align-items="center" gap=12 min-height="row.default"
-            padding="8px 16px" color="foreground" text-decoration="none" testId="account-board"
-            text "Board" flex=1
-            image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
         box height=1 background-color="border"
         link href="/shared-pages" display="flex" align-items="center" gap=12 min-height="row.default"
           padding="8px 16px" color="foreground" text-decoration="none" testId="account-shared-pages"
@@ -141,16 +134,17 @@ component AccountPane
         text "Imported" role="status" color="muted-foreground" font="-exact-footnote" margin="-12px 16px 0" testId="account-import-done"
       if dataError != "" and not pending(dataPage)
         SettingsError(message=dataError, testId="account-data-error")
+      FeedbackForm()
       row
         SettingsButton(label="Sign out", kind="secondary", enabled=true, press=askSignOut, testId="sign-out")
       if security.deleteWith != "" or canSignInToDelete
         DeleteAccount(deleteWith=security.deleteWith, signInAvailable=canSignInToDelete, platform=page.platform,
           deleted=deleted, refused=rereadSecurity)
-    dialog id="sign-out" role="alertdialog" aria-label="Sign out of Rakazo?"
+    dialog id=`sign-out-${dialogScope}` role="alertdialog" aria-label="Sign out of Rakazo?"
       text known.email
-      button press=signOut destructive=true commandfor="sign-out" command="close" testId="sign-out-confirm"
+      button press=signOut destructive=true commandfor=`sign-out-${dialogScope}` command="close" testId="sign-out-confirm"
         text "Sign out"
-      button commandfor="sign-out" command="close"
+      button commandfor=`sign-out-${dialogScope}` command="close"
         text "Cancel"
 
 component ChangePassword
@@ -210,6 +204,8 @@ component PasskeyList
   props
     items: Passkey[]
     changed: action
+  inject
+    dialogScope: string
   state aimed = ""
   state aimedName = ""
   state draft = ""
@@ -221,11 +217,11 @@ component PasskeyList
     aimed = p.id
     aimedName = p.name
     draft = p.name
-    showModal("passkey-rename")
+    showModal(`passkey-rename-${dialogScope}`)
   action askDelete(p: Passkey)
     aimed = p.id
     aimedName = p.name
-    showModal("passkey-delete")
+    showModal(`passkey-delete-${dialogScope}`)
   action editDraft(v: string)
     draft = v
   action rename
@@ -253,19 +249,19 @@ component PasskeyList
                 testId=`passkey-delete-${p.id}`)
       if problem != ""
         SettingsError(message=problem, testId="passkey-error")
-    dialog id="passkey-rename" role="alertdialog" aria-label="Rename passkey"
+    dialog id=`passkey-rename-${dialogScope}` role="alertdialog" aria-label="Rename passkey"
       text aimedName
       input value=draft input=editDraft placeholder="Name" aria-label="Name" maxlength=60 testId="passkey-name"
-      button press=rename disabled=(draft.trim() == "") commandfor="passkey-rename" command="close"
+      button press=rename disabled=(draft.trim() == "") commandfor=`passkey-rename-${dialogScope}` command="close"
         testId="passkey-rename-save"
         text "Save"
-      button commandfor="passkey-rename" command="close"
+      button commandfor=`passkey-rename-${dialogScope}` command="close"
         text "Cancel"
-    dialog id="passkey-delete" role="alertdialog" aria-label=`Delete ${aimedName}?`
+    dialog id=`passkey-delete-${dialogScope}` role="alertdialog" aria-label=`Delete ${aimedName}?`
       text "You can no longer sign in with it."
-      button press=remove destructive=true commandfor="passkey-delete" command="close" testId="passkey-delete-confirm"
+      button press=remove destructive=true commandfor=`passkey-delete-${dialogScope}` command="close" testId="passkey-delete-confirm"
         text "Delete"
-      button commandfor="passkey-delete" command="close"
+      button commandfor=`passkey-delete-${dialogScope}` command="close"
         text "Cancel"
 
 // Sites the person chose to open from chat links without asking; shown once there is one.
@@ -384,3 +380,43 @@ component DeleteAccount
                   enabled=ready, press=confirm, testId="delete-account-confirm")
       if problem != ""
         SettingsError(message=problem, testId="delete-account-error")
+
+component FeedbackForm
+  state editing = false
+  state kind = "feedback"
+  state message = ""
+  mutation sent as shape Reply then afterSend
+  derive error = replyError(sent)
+  derive success = match sent { case some(result) => result.error == "", case none => false }
+  derive enabled = message.trim() != "" and not pending(sent)
+  action toggle
+    editing = not editing
+  action choose(value: string)
+    kind = value
+  action edit(value: string)
+    message = value
+  action submit
+    if enabled
+      send sent = submitFeedback(kind, message.trim())
+  action afterSend
+    if error == ""
+      message = ""
+      kind = "feedback"
+      editing = false
+  view
+    SettingsSection(title="")
+      ActionRow(label="Send feedback", destructive=false, first=true, busy=pending(sent), press=toggle, testId="open-feedback")
+      if editing
+        column gap=12 padding="0 16px 16px"
+          select value=kind change=choose disabled=pending(sent) aria-label="Type" testId="feedback-type"
+            option "Feedback" value="feedback"
+            option "Bug" value="bug"
+          textarea value=message input=edit rows=4 maxlength=2000 disabled=pending(sent) aria-label="Message"
+            placeholder="What happened or what would you like to see?" padding=10 border="1px solid input"
+            border-radius="radius.control" background-color="background" color="foreground" testId="feedback-message"
+          if error != "" and not pending(sent)
+            SettingsError(message=error, testId="feedback-error")
+          row
+            SettingsButton(label="Send", kind="primary", enabled=enabled, press=submit, testId="feedback-send")
+      else if success
+        text "Thanks for your feedback" role="status" margin="0 16px 16px" testId="feedback-sent"

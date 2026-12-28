@@ -86,6 +86,11 @@ export const VoiceTiming = z
   })
   .strict();
 export type VoiceTiming = z.infer<typeof VoiceTiming>;
+export const DesktopCheckoutInput = z
+  .object({
+    step: z.enum(["created", "opened", "failed", "unconfirmed", "reopened", "copied", "returned"]),
+  })
+  .strict();
 export const AnalyticsVoiceTimingInput = VoiceTiming.extend({ surface: AnalyticsSurface });
 
 export const AnalyticsScreenInput = z
@@ -282,9 +287,9 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
     ]),
   }),
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
-  z.object({ name: z.literal("trial_model_picker_assigned") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
   z.object({ name: DesktopSsoEvent }).strict(),
+  DesktopCheckoutInput.extend({ name: z.literal("desktop_checkout") }),
   AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),
   z.object({ name: z.literal("screen_viewed"), ...AnalyticsScreenInput.shape }).strict(),
   z.object({ name: z.literal("product_changelog"), ...AnalyticsChangelogInput.shape }).strict(),
@@ -305,6 +310,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
         .optional(),
     })
     .strict(),
+  z.object({ name: z.literal("primary_bot_created") }).strict(),
   z.object({ name: z.literal("bot_archived") }).strict(),
   z.object({ name: z.literal("bot_deleted") }).strict(),
   z
@@ -317,11 +323,33 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("routine_toggled"), active: z.boolean() }).strict(),
   z.object({ name: z.literal("routine_deleted") }).strict(),
   z.object({ name: z.literal("message_sent"), trigger: AnalyticsTrigger }).strict(),
-  z.object({ name: z.literal("run_started"), trigger: AnalyticsTrigger }).strict(),
-  z.object({ name: z.literal("run_completed"), trigger: AnalyticsTrigger }).strict(),
+  z
+    .object({
+      name: z.literal("proactive_settings_changed"),
+      primary: z.boolean(),
+      enabled: z.boolean(),
+    })
+    .strict(),
+  z.object({ name: z.literal("proactive_draft_requested") }).strict(),
+  z
+    .object({
+      name: z.literal("run_started"),
+      trigger: AnalyticsTrigger,
+      proactive: z.literal(true).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      name: z.literal("run_completed"),
+      trigger: AnalyticsTrigger,
+      proactive: z.literal(true).optional(),
+      posted: z.boolean().optional(),
+    })
+    .strict(),
   z
     .object({
       name: z.literal("run_failed"),
+      proactive: z.literal(true).optional(),
       trigger: AnalyticsTrigger,
       errorKind: AnalyticsErrorKind,
     })

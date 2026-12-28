@@ -196,6 +196,8 @@ component WatchTrigger
     change(RoutineWatchDraft(watch, command=value))
   action url(value: string)
     change(RoutineWatchDraft(watch, url=value))
+  action editVariant(value: string)
+    change(RoutineWatchDraft(watch, variant=value))
   action tool(value: string)
     change(RoutineWatchDraft(watch, tool=value))
   action args(value: string)
@@ -224,10 +226,14 @@ component WatchTrigger
           input type="text" value=watch.command input=command disabled=busy aria-label="Command"
             placeholder="cat reports/status.json" min-height="control.default" padding="0 8px" border="1px solid input"
             border-radius="radius.control" font-family="monospace" testId="routine-watch-command"
-        if watch.kind == "http"
+        if watch.kind == "http" or watch.kind == "restock"
           input type="url" value=watch.url input=url disabled=busy aria-label="HTTPS URL"
             placeholder="https://example.com/status" min-height="control.default" padding="0 8px" border="1px solid input"
             border-radius="radius.control" font-family="monospace" testId="routine-watch-url"
+        if watch.kind == "restock"
+          input value=watch.variant input=editVariant disabled=busy aria-label="Product variant" maxlength=200
+            placeholder="Size or color (optional)" min-height="control.default" padding="0 8px" border="1px solid input"
+            border-radius="radius.control" testId="routine-watch-variant"
         if watch.kind == "tool"
           input type="text" value=watch.tool input=tool disabled=busy aria-label="Tool name" placeholder="brain_changed"
             min-height="control.default" padding="0 8px" border="1px solid input" border-radius="radius.control"
@@ -236,7 +242,7 @@ component WatchTrigger
             border="1px solid input" border-radius="radius.control" background-color="transparent" color="foreground"
             font-family="monospace" testId="routine-watch-args"
         WatchInterval(value=watch.every, busy=busy, edit=every)
-        if watch.kind != "files"
+        if watch.kind != "files" and watch.kind != "restock"
           input type="text" value=watch.track input=track disabled=busy aria-label="Fields to compare (optional)"
             placeholder="Fields to compare (optional)" min-height="control.default" padding="0 8px" border="1px solid input"
             border-radius="radius.control" font-family="monospace" testId="routine-watch-track"

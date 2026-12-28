@@ -7,11 +7,12 @@ import {
   retryDelayMs,
   signalSpaceAvailabilityChange,
 } from "@rakazo/core";
+import { notificationResumeState } from "@rakazo/core/query";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
-import { refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
+import { queryClient, refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
@@ -39,14 +40,30 @@ function followIdentity(listener: () => void): () => void {
 
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
+  let attempt = 0;
+  const resume: {
+    cursor: string;
+    telemetry?: { attempt: number; reason?: ReturnType<typeof notificationResumeState>["reason"] };
+  } = { cursor: "" };
   while (!signal.aborted) {
     let failure: unknown;
     let opened = false;
     const connection = new AbortController();
     const abort = () => connection.abort();
     signal.addEventListener("abort", abort);
-    const unfollowIdentity = followIdentity(abort);
+    const unfollowIdentity = followIdentity(() => {
+      resume.cursor = "";
+      resume.telemetry = undefined;
+      attempt = 0;
+      abort();
+    });
     try {
+      const state = notificationResumeState(queryClient, resume.cursor, attempt++);
+      resume.cursor = state.cursor;
+      resume.telemetry = {
+        attempt: state.attempt,
+        ...(state.reason ? { reason: state.reason } : {}),
+      };
       await subscribeRosterSignals(
         (chatOnly) => {
           if (connection.signal.aborted) return;
@@ -67,6 +84,7 @@ async function follow(signal: AbortSignal) {
           if (kind === "runs") {
             invalidateWatchChat();
             void refreshRpcQueries("mail/threads");
+            void refreshRpcQueries("dashboard/list");
           }
           if (kind === "memory") {
             void refreshRpcQueries("memory/list");
@@ -136,6 +154,7 @@ async function follow(signal: AbortSignal) {
           void refreshRpcQueriesAfterInFlight("spaces/members/list");
           refreshCapabilities();
         },
+        resume,
       );
     } catch (error) {
       failure = error;

@@ -115,6 +115,7 @@ const tools: AgentRunRequest["tools"] = [
     description: "Update this bot's settings",
     inputSchema: { type: "object", properties: { model: { type: "string" } } },
     readOnly: false,
+    deferred: false,
   },
   {
     name: "list_files",
@@ -187,6 +188,33 @@ afterEach(() => {
   else process.env.MAX_TOOL_CALLS_PER_TURN = previousMaxToolCalls;
 });
 
+it("saves one complete parallel batch before the next request and none for its reply", async () => {
+  providerState.stream
+    .mockImplementationOnce(() =>
+      toolCalls(primary, [
+        { type: "toolCall", id: "a", name: "list_files", arguments: { path: "a" } },
+        { type: "toolCall", id: "b", name: "list_files", arguments: { path: "b" } },
+      ]),
+    )
+    .mockImplementation(() => reply(primary, "Done."));
+  const input = request(async (_name, args) => ({ path: args.path }), { checkpointSteps: true });
+  const saved: string[] = [];
+  for await (const event of new PiAgentRuntime().run(input)) {
+    if (event.type !== "checkpoint") continue;
+    expect(providerState.stream).toHaveBeenCalledTimes(1);
+    saved.push(event.blob);
+    event.resume?.();
+  }
+  expect(saved).toHaveLength(1);
+  const step = JSON.parse(saved[0]!);
+  expect(step).toMatchObject({ pendingToolCallId: "", executionMode: "parallel" });
+  expect(step.messages.slice(-2)).toMatchObject([
+    { role: "toolResult", toolCallId: "a" },
+    { role: "toolResult", toolCallId: "b" },
+  ]);
+  expect(providerState.stream).toHaveBeenCalledTimes(2);
+});
+
 it("ends the live turn at a repeated refusal mixed with another tool call", async () => {
   const { executeTool, names } = refusingExecutor();
   providerState.stream
@@ -247,8 +275,9 @@ it("keeps a pause in control when its batch also ends the turn", async () => {
       ]),
     )
     .mockImplementation(() => reply(primary, "Trying again anyway."));
-  const events = await run(request(executeTool));
+  const events = await run(request(executeTool, { checkpointSteps: true }));
 
+  expect(events.some((event) => event.type === "checkpoint")).toBe(false);
   expect(executeTool).toHaveBeenCalledTimes(2);
   expect(providerState.stream).toHaveBeenCalledTimes(1);
   // The pause owns the turn: no final reply, none of the refusal text.

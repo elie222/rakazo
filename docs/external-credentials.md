@@ -1,11 +1,9 @@
 # External credential providers
 
-A deployment can let people fill website logins from a password manager they run themselves,
-without saving the passwords in Rakazo. A small gateway next to the password manager (the
-_provider_) answers signed requests over a private address. The vault keeps a _reference_ to one
-of the provider's items, and a fill fetches the item's fields for one `browser_act` call. Nothing
-of the value is stored, not even for the rest of the run. A provider can also make the item's
-authenticator codes from a key it keeps, which never leaves it.
+A deployment can let people fill website logins from [1Password](#1password) directly or from
+a gateway next to a password manager. Gateways answer signed requests over a private address.
+In both cases the Rakazo vault keeps a reference to each item. A fill fetches the item's
+current fields for one `browser_act` call. Rakazo never saves the login values or authenticator keys.
 
 The model uses the same `list_secrets` entry and `fill_secret` and `fill_code` steps as for any
 saved login. `list_secrets` shows `source: "provider"`, the field labels and, when the provider
@@ -14,26 +12,56 @@ makes the login's codes, `authenticatorCode: true`.
 ## Turning it on
 
 Set `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS` on the API and the worker. Entries are separated by
-commas or spaces; each is an origin (`http://` or `https://`, no path), optionally bound to
-people with `@userId+userId`:
+commas or spaces. Each entry is a provider ID (`1password`) or a gateway origin
+(`http://` or `https://`, no path). Append `@userId+userId` to restrict an entry to specific people.
 
 ```
 RAKAZO_CREDENTIAL_PROVIDER_ORIGINS=http://host.docker.internal:8080@user-id-1
 ```
 
-Unset or empty hides the feature. People see it only when an entry names them (or names no one).
-Removing an entry stops every fill through it at once.
+Unset or empty disables new connections and fills. People can still disconnect a stored service
+account. Removing an entry stops every fill through it once the API and worker have restarted.
 
 Keep `MCP_STDIO_ENABLED` off on a deployment that uses a provider: stdio MCP servers run next to
-the worker, which holds the pairing keys.
+the worker, which holds pairing keys and service account tokens.
+
+## 1Password
+
+1. Add `1password` to the allowed providers on both services and restart them. For example,
+   `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS=1password@user-id-1` enables it for one person.
+2. In 1Password, create a dedicated vault such as **Shared with Rakazo**. Move only website
+   logins your bots may use into it. The default Shared vault cannot be used with a service account.
+3. [Create a service account](https://www.1password.dev/service-accounts/get-started) with
+   **Read Items** on just that vault. Leave all other permissions off. Rakazo rejects tokens
+   that list zero or multiple vaults and only calls read operations. Check the permissions in
+   1Password since the vault list does not report write access.
+4. Open **Settings → Vault → Credential providers → Connect** in your account, choose **1Password**
+   if prompted, paste the service account token and confirm your identity. Use **Refresh items**
+   to see changes immediately. You can also wait for the next catalog read.
+5. To stop sharing, disconnect the provider and revoke its token in 1Password. To replace a token,
+   disconnect and reconnect with the new one.
+
+The API and worker use the 1Password SDK. The service account token and vault ID are encrypted
+with the account's provider connection. An initial sync inspects eligible Login items in memory
+to discover their built-in username and password fields and whether they have one supported
+authenticator key. Later syncs inspect only new or changed logins. The saved catalog contains
+titles, item IDs, HTTPS origins, field labels, code availability and revisions. Keep secrets
+out of titles. Use at most 500 active website logins per vault.
+
+Each fill checks that the item is still active and that the exact HTTPS origin still allows
+autofill. Save URLs with an explicit `https://` prefix. Sites marked **Never** are excluded. The adapter computes codes using Rakazo's
+authenticator support. Notes, custom fields, cards and other item types are excluded. New logins
+created by bots are never written to 1Password.
+
+## Gateways
 
 To try it without a password manager, run the example provider in
 [`examples/credential-provider-gateway`](../examples/credential-provider-gateway/README.md), which
-serves practice logins from a file. To connect self-hosted Vaultwarden or Bitwarden accounts with
-per-bot read-only or read-write rules, see
+serves practice logins from a file. To choose a shared Bitwarden or Vaultwarden collection in Settings, or configure
+multiple accounts and read-write rules, see
 [`examples/vaultwarden-credential-provider`](../examples/vaultwarden-credential-provider/README.md).
 
-## Settings
+## Gateway settings
 
 - **Credential providers → Connect**: a label and one of the allowed origins. At most two.
 - **Pair**: makes a new 32-byte key and shows the pairing string once
@@ -42,6 +70,10 @@ per-bot read-only or read-write rules, see
 - **Refresh items** reads the provider's catalog now: titles, sites, field labels and whether it
   makes the item's codes, never values. An item whose field labels differ only in case is left
   out. The catalog is also read on its own (see below).
+- **Share logins** appears when the provider offers collections. Choose a collection and its
+  bots in the account vault. The first grant requires recent identity confirmation. Until then
+  only collection names are shown. This applies only to Spaces using the account vault.
+  Disconnect and unpair to change the grant.
 - **Disconnect** forgets the connection and its catalog, and removes the logins made from its
   catalog from the person's vaults. Run the provider's unpair command too.
 - **Vault → New → Login from _provider_**: one catalog item and one of its HTTPS sites, for a
@@ -145,7 +177,7 @@ and its JSON echoes `v: 1`, the connection, the user, the nonce and `status: "ok
 `AAD = kind "\n" connectionId "\n" itemId "\n" origin "\n" nonce`, where `kind` is `catalog`
 (with an empty item and origin), `fill`, `code` or `save` (with an empty item). Everything else, every non-200
 included, is a failure. The client sends no redirect-following request, reads at most 64 KB and
-waits at most 10 seconds.
+waits at most 20 seconds for catalogs and shared collection reads, 10 seconds otherwise.
 
 - `GET /v1/catalog`: payload
   `{"items":[{"id","title","urls","fields":[{"label","hidden"}],"revision","code"?}]}`, with
@@ -153,6 +185,14 @@ waits at most 10 seconds.
   `items` when it takes new logins. At most 500 items, and the
   answer must fit the 64 KB read, so a provider with more lists only those that fit. An item id is
   opaque to the client: 1 to 128 letters, digits, `_` or `-`, in the provider's own form.
+- A read-only provider may return `{"items":[],"sharing":{"choices":[{"id","name"}]}}` on
+  discovery. One signed `POST /v1/collection` with `{"collectionId","bots"}` selects a listed
+  collection. IDs follow the item ID format. Bots are an array of 1–100 bot IDs or `"any"`.
+  These IDs travel in the signed request body, so use a private transport. The encrypted
+  catalog response and later reads include `"sharing":{"selected":{"id","name"},"bots":...}`
+  alongside the items. The provider enforces this selection on every read, accepts retries
+  of the same selection and refuses changes or saves for this pairing. If the response is
+  lost, retry **Share logins** with the same selection. A refresh cannot authorize it.
 - `POST /v1/fill` with `{"requestId","userId","botId","runId","itemId","origin"}`: payload
   `{"fields":[{"label","value","hidden"}],"itemId","origin","requestId"}`. The client types nothing
   unless the item, site and request match and the labels and hidden flags are exactly the saved
@@ -174,9 +214,11 @@ against the example gateway.
 
 ## Storage
 
-No table of its own: connections (`credential-provider:<id>`, with the key), catalogs (the items
+No table of its own: connections (`credential-provider:<id>`, with the pairing key or service account access), catalogs (the items
 the provider last listed, when it last answered and when it was last tried) and what each vault
 was last mirrored from are encrypted account-level rows in `secrets`.
+For a collection shared with specific bots, `vault_credentials.providerBotIds` restricts
+visibility and use across present and future Spaces. An empty array imposes no extra limit.
 A provider login is a `vault_credentials` login whose encrypted value is `{"external":{...}}`: the
 connection, the item id, the field labels, whether the provider makes its codes, and whether it was
 made from the catalog. Reveal shows no fields for it, and the vault editor cannot replace it with

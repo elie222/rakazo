@@ -1,8 +1,10 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
+  CardAnswer,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageBlock,
@@ -16,6 +18,7 @@ import {
   blocksWithoutQuoteComments,
   botNameColor,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
@@ -26,7 +29,7 @@ import {
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { UserRound, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { memo, Suspense, use, useCallback, useEffect, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
@@ -75,12 +78,14 @@ import { MessageImageRow } from "./image-gallery";
 import {
   AppConnectCard,
   ArtifactImage,
+  BotMention,
   ChartBlockView,
   ChoiceCard,
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
+import { TrialUpgradeCard } from "./trial-upgrade-card";
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
@@ -122,6 +127,7 @@ export const MessageView = memo(function MessageView({
   mentionTargets,
   peerBot,
   replyParent,
+  onViewReplies,
   onJumpToMessage,
   onRefresh,
   onBotChanged,
@@ -157,7 +163,7 @@ export const MessageView = memo(function MessageView({
   isPageSuperseded?: (messageId: string, block: PageBlock) => boolean;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
@@ -174,6 +180,7 @@ export const MessageView = memo(function MessageView({
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
   replyParent?: ThreadMessage;
+  onViewReplies?: (id: string) => void;
   onJumpToMessage?: (messageId: string) => void;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
@@ -275,16 +282,17 @@ export const MessageView = memo(function MessageView({
   );
   // Anchored below the speaker and reply line so the rail centers on the bubble itself.
   // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = firstTextIndex;
   const canReadAloud =
-    textAnchorIndex !== -1 ||
+    firstTextIndex !== -1 ||
     message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
   const hoverAnchorIndex =
-    textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+    firstTextIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : firstTextIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const markdown = useUserMarkdown(message.role === "user" && !pointPanel ? blocks : undefined);
   const hoverActions =
     peerReceipt || pointPanel ? null : (
       <MessageHoverActions
+        markdown={markdown}
         message={message}
         side={own ? "start" : "end"}
         speakerName={speakerName ?? author?.name}
@@ -352,23 +360,25 @@ export const MessageView = memo(function MessageView({
           </div>
         </div>
       ) : null}
-      <ReplyLine
-        target={artifactTarget}
-        message={message}
-        meId={meId}
-        fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
-        author={messageAuthorName(
-          {
-            role: message.replyPreview?.role ?? replyParent?.role,
-            botId: message.replyPreview?.botId ?? replyParent?.botId,
-            author: message.replyPreview?.author ?? replyParent?.author,
-          },
-          meId,
-          (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
-          { you: t`You`, bot: t`Bot` },
-        )}
-        onJump={onJumpToMessage}
-      />
+      {onViewReplies && message.role === "user" && !isPendingSendMessage(message) ? (
+        <ReplyLine
+          target={artifactTarget}
+          message={message}
+          meId={meId}
+          fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
+          author={messageAuthorName(
+            {
+              role: message.replyPreview?.role ?? replyParent?.role,
+              botId: message.replyPreview?.botId ?? replyParent?.botId,
+              author: message.replyPreview?.author ?? replyParent?.author,
+            },
+            meId,
+            (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
+            { you: t`You`, bot: t`Bot` },
+          )}
+          onViewReplies={onViewReplies}
+        />
+      ) : null}
     </>
   );
   if (isNarration) {
@@ -697,6 +707,13 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
+          if (block.kind === "trial_upgrade") {
+            return (
+              <div key={i} className="flex justify-start">
+                <TrialUpgradeCard />
+              </div>
+            );
+          }
           if (block.kind === "image") {
             // A message's pictures sit in one row, so only the first of a run draws it.
             const run = consecutiveImageRun(blocks, i);
@@ -773,6 +790,7 @@ export const MessageView = memo(function MessageView({
                 >
                   {i === firstTextIndex ? quoteWells : null}
                   <LinkifiedText
+                    parts={markdown?.parts(block.text)}
                     onOpenPage={openPage}
                     renderText={
                       targets?.length
@@ -948,50 +966,5 @@ function UserMention({
       <Users aria-hidden="true" className={cn(icon, "size-4")} />
       {label}
     </span>
-  );
-}
-
-/** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
-function BotMention({
-  block,
-  color,
-  avatarSet,
-  onOpenBot,
-}: {
-  block: ChildBotBlock;
-  color: string | undefined;
-  avatarSet?: BotAvatarSet;
-  onOpenBot: (botId: string) => void;
-}) {
-  const live = block.status === "created" && color;
-  const name = (
-    <span
-      dir="auto"
-      className="font-medium"
-      style={live ? { color: resolvePersonaColorDef(block.botId, color).hex } : undefined}
-    >
-      {block.name}
-    </span>
-  );
-  if (!live) {
-    return (
-      <span data-testid="bot-mention" className="inline-flex items-baseline gap-1.5">
-        <UserRound className="size-4 self-center text-muted-foreground" aria-hidden="true" />
-        {name}
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-testid="bot-mention"
-      onClick={() => onOpenBot(block.botId)}
-      className="-mx-1 inline-flex items-baseline gap-1.5 rounded-md px-1 transition-colors hover:bg-accent"
-    >
-      <span className="self-center">
-        <BotAvatar avatarSet={avatarSet} color={color} identity={block.botId} size={18} />
-      </span>
-      {name}
-    </button>
   );
 }

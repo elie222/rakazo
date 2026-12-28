@@ -74,12 +74,13 @@ describe("redaction", () => {
     });
   });
 
-  it("preserves numeric request budgets without exposing token values or content", () => {
+  it("preserves numeric token counts without exposing token values or content", () => {
     expect(
       redactBindings({
         requestedMaxTokens: 2048,
         configuredMaxTokens: 32768,
         fixedTokens: 5000,
+        outputTokens: 32,
         protectedTokens: 2000,
         protectedToolStepTokens: 1000,
         nested: { effective_max_tokens: 512 },
@@ -91,6 +92,7 @@ describe("redaction", () => {
       requestedMaxTokens: 2048,
       configuredMaxTokens: 32768,
       fixedTokens: 5000,
+      outputTokens: 32,
       protectedTokens: 2000,
       protectedToolStepTokens: 1000,
       nested: { effective_max_tokens: 512 },
@@ -110,10 +112,13 @@ describe("redaction", () => {
     Number.NaN,
     Number.POSITIVE_INFINITY,
     Number.MAX_SAFE_INTEGER + 1,
-  ])("redacts non-count values in budget fields: %j", (value) => {
-    expect(redactBindings({ requestedMaxTokens: value, effectiveMaxTokens: value })).toEqual({
+  ])("redacts non-count values in token count fields: %j", (value) => {
+    expect(
+      redactBindings({ requestedMaxTokens: value, effectiveMaxTokens: value, outputTokens: value }),
+    ).toEqual({
       requestedMaxTokens: "[Redacted]",
       effectiveMaxTokens: "[Redacted]",
+      outputTokens: "[Redacted]",
     });
   });
 

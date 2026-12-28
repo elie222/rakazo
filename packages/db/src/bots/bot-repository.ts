@@ -11,12 +11,14 @@ import type {
 import {
   canonicalPiProviderId,
   DEFAULT_NEW_BOT_AVATAR_SET,
-  disabledBuiltinToolSet,
+  FIRST_BOT_SPAWN_KEY,
   InstructionVersionSchema,
   initialBotMemory,
   resolveBotAvatarSet,
+  storedDisabledBuiltinTools,
 } from "@rakazo/contracts";
 import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import { personalOrganizationSlug } from "../account/bootstrap-user.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { ComputerMode } from "../computers/computers.js";
 import {
@@ -40,13 +42,13 @@ import { lockSpaceForContentCreation } from "../spaces/spaces.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import {
-  activeRunSelection,
   previewFromBlocks,
   primaryActiveRun,
   threadRunStatus,
   withLatestBotRuns,
 } from "../threads/thread-listing.js";
-import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import type { ThreadReadState } from "../threads/thread-reads.js";
+import { mutedFor, readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import {
   botAccessOf,
   canEditBotRecord,
@@ -62,10 +64,9 @@ import {
   assertCanChangeLockedBot,
   conversationModeOf,
   ensureMemberThread,
-  ensureMemberThreads,
   isPrivateBot,
-  memberVisibleWhere,
 } from "./member-threads.js";
+import { readWithViewerThreads, viewerActiveRuns, withViewerThread } from "./viewer-threads.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
   if (!isUniqueViolation(error)) return false;
@@ -93,12 +94,6 @@ function rosterRunErrorId(
   return latestRun.id;
 }
 
-// Roster rows show when the chat last moved. Bot.updatedAt also moves on settings, pin,
-// section and reorder writes, so the newest message's time wins when the chat has one.
-function rosterUpdatedAt(newestMessage: { createdAt: Date } | undefined, botUpdatedAt: Date) {
-  return newestMessage?.createdAt ?? botUpdatedAt;
-}
-
 function mapBot(
   bot: {
     id: string;
@@ -117,7 +112,7 @@ function mapBot(
     memoryScope: string | null;
     createdAt: Date;
     updatedAt: Date;
-    thread: { id: string; reads: Array<{ unread: boolean; snoozedUntil: Date | null }> } | null;
+    thread: { id: string; reads: ThreadReadState[] } | null;
     computer: { scope: string } | null;
     voiceId?: string | null;
     autoSpeak?: boolean;
@@ -133,6 +128,8 @@ function mapBot(
     replyMode?: string;
     disabledBuiltinTools?: string[];
     webhookSecretId?: string | null;
+    primaryForUserId?: string | null;
+    proactiveEnabled?: boolean;
     spawnKey?: string | null;
     conversationMode?: string;
     access?: string;
@@ -156,7 +153,8 @@ function mapBot(
     instructions: bot.instructions ?? "",
     color: bot.color,
     avatarSet: resolveBotAvatarSet(bot.avatarSet),
-    notifyOnFinish: bot.notifyOnFinish,
+    notifyOnFinish: !mutedFor(bot.thread, bot),
+    muted: mutedFor(bot.thread, bot),
     pinned: bot.pinned,
     sectionId: bot.sectionId,
     archivedAt: bot.archivedAt?.toISOString() ?? null,
@@ -183,78 +181,14 @@ function mapBot(
     dailyCheckIns: bot.dailyCheckIns ?? true,
     fleetManagement: bot.fleetManagement ?? true,
     replyMode: bot.replyMode === "messages" ? "messages" : "chat",
-    // Stored lists may name a tool that no longer exists; settings resend what they read.
-    disabledBuiltinTools: [...disabledBuiltinToolSet(bot.disabledBuiltinTools)],
+    // Preserve unknown slugs written by newer releases so rolling deploys never wipe settings.
+    disabledBuiltinTools: storedDisabledBuiltinTools(bot.disabledBuiltinTools),
     webhookConfigured: Boolean(bot.webhookSecretId),
     spawnKey: bot.spawnKey ?? null,
     conversationMode: conversationModeOf(bot),
     access: botAccessOf(bot),
     incomingCall,
   };
-}
-
-/** A bot's active runs as a viewer may know of them: another member's private chat stays idle. */
-function viewerActiveRuns(userId: string) {
-  return {
-    ...activeRunSelection,
-    where: { ...activeRunSelection.where, thread: memberVisibleWhere(userId) },
-  };
-}
-
-/**
- * A private bot shows each member their own chat: its thread, unread state and runs come from
- * that chat alone, never the shared one or another member's.
- */
-function withViewerThread<
-  Thread extends { id: string },
-  T extends {
-    conversationMode: string;
-    thread: Thread | null;
-    memberThreads: Thread[];
-    runs: Array<{ threadId: string }>;
-  },
->(bot: T): Omit<T, "memberThreads"> {
-  const { memberThreads, ...rest } = bot;
-  if (!isPrivateBot(bot)) return rest;
-  const thread = memberThreads[0] ?? null;
-  return { ...rest, thread, runs: bot.runs.filter((run) => run.threadId === thread?.id) };
-}
-
-/** Gives the viewer a chat with each private bot in these Spaces before the roster reads them. */
-async function ensureViewerMemberThreads(
-  prisma: PrismaClient,
-  where: Prisma.BotWhereInput,
-  userId: string,
-) {
-  const bots = await prisma.bot.findMany({
-    where: { ...where, conversationMode: "private" },
-    select: { id: true, spaceId: true, conversationMode: true },
-  });
-  const bySpace = new Map<string, string[]>();
-  for (const bot of bots.filter(isPrivateBot))
-    bySpace.set(bot.spaceId, [...(bySpace.get(bot.spaceId) ?? []), bot.id]);
-  for (const [spaceId, botIds] of bySpace) {
-    await ensureMemberThreads(prisma, { spaceId, userId, botIds });
-  }
-}
-
-/**
- * Reads bots after giving the viewer their private chats, and once more when a bot switched to
- * private between the two, so the list always has a chat for every bot.
- */
-async function readWithViewerThreads<
-  Row extends { conversationMode?: string | null; memberThreads: unknown[] },
->(
-  prisma: PrismaClient,
-  where: Prisma.BotWhereInput,
-  userId: string,
-  read: () => Promise<Row[]>,
-  firstRows?: Row[],
-): Promise<Row[]> {
-  const rows = firstRows ?? (await read());
-  if (!rows.some((row) => isPrivateBot(row) && row.memberThreads.length === 0)) return rows;
-  await ensureViewerMemberThreads(prisma, where, userId);
-  return read();
 }
 
 function botHistory(bot: { instructionHistory?: unknown }) {
@@ -317,6 +251,7 @@ export function createRepos(
           name: true,
           color: true,
           avatarSet: true,
+          primaryForUserId: true,
           notifyOnFinish: true,
           pinned: true,
           sectionId: true,
@@ -345,9 +280,11 @@ export function createRepos(
         spaceId: bot.spaceId,
         name: bot.name,
         title: "",
+        isPrimary: bot.primaryForUserId === userId,
         color: bot.color,
         avatarSet: resolveBotAvatarSet(bot.avatarSet),
-        notifyOnFinish: bot.notifyOnFinish,
+        notifyOnFinish: !mutedFor(bot.thread, bot),
+        muted: mutedFor(bot.thread, bot),
         pinned: bot.pinned,
         sectionId: bot.sectionId,
         unread: unreadFor(bot.thread),
@@ -357,7 +294,9 @@ export function createRepos(
         status: activeRun?.status ?? "idle",
         threadStatus: threadRunStatus(bot.runs, bot.thread.id),
         runErrorId: rosterRunErrorId(bot.thread.runs[0], activeRun),
-        updatedAt: rosterUpdatedAt(bot.thread.messages[0], bot.updatedAt).toISOString(),
+        // Roster rows show when the chat last moved. Bot.updatedAt also moves on settings, pin,
+        // section and reorder writes, so the newest message's time wins when the chat has one.
+        updatedAt: (bot.thread.messages[0]?.newestAt ?? bot.updatedAt).toISOString(),
         conversationMode: conversationModeOf(bot),
         access: botAccessOf(bot),
         canEdit: canEditBotRecord(bot, userId, spaceOwner, bot.members?.[0]?.role),
@@ -383,6 +322,13 @@ export function createRepos(
           instructions: !options.detail,
         },
         include: {
+          space: {
+            select: {
+              isDefault: true,
+              createdByUserId: true,
+              organization: { select: { slug: true } },
+            },
+          },
           thread: { include: { reads: readStateFor(actor.userId) } },
           memberThreads: {
             where: { memberUserId: actor.userId },
@@ -455,6 +401,15 @@ export function createRepos(
       const canEdit = canEditBotRecord(bot, actor.userId, spaceOwner, bot.members?.[0]?.role);
       return {
         ...mapped,
+        isPrimary: bot.primaryForUserId === actor.userId,
+        proactiveEnabled: bot.primaryForUserId === actor.userId && bot.proactiveEnabled,
+        canBePrimary:
+          bot.space?.isDefault &&
+          bot.space.createdByUserId === actor.userId &&
+          bot.space.organization?.slug === personalOrganizationSlug(actor.userId) &&
+          bot.userId === actor.userId &&
+          isPrivateBot(bot) &&
+          !bot.archivedAt,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
         canChangeConversationMode: canManageAccess,
         canEdit,
@@ -807,6 +762,8 @@ export function createRepos(
               position: (positions._max.position ?? -1) + 1,
               parentBotId: input.parentBotId ?? null,
               computerId: computer.id,
+              primaryForUserId: spawnKey === FIRST_BOT_SPAWN_KEY ? actor.userId : undefined,
+              access: spawnKey === FIRST_BOT_SPAWN_KEY ? "selected" : undefined,
               spawnKey,
               ...(modelLocked
                 ? {

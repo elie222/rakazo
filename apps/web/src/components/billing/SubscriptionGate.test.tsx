@@ -30,11 +30,14 @@ vi.mock("../../pages/auth/Paywall", () => ({
     onDesktopCheckout,
   }: {
     client?: { spaceId?: string | null };
-    onDesktopCheckout: () => void;
+    onDesktopCheckout: (monthlyAmountCents?: number) => void;
   }) => (
-    <button type="button" onClick={onDesktopCheckout}>
-      {client?.spaceId ? `paywall ${client.spaceId}` : "paywall"}
-    </button>
+    <>
+      <button type="button" onClick={() => onDesktopCheckout()}>
+        {client?.spaceId ? `paywall ${client.spaceId}` : "paywall"}
+      </button>
+      <button type="button" aria-label="Credits" onClick={() => onDesktopCheckout(2000)} />
+    </>
   ),
 }));
 
@@ -153,6 +156,46 @@ it("keeps checking the provider after an early return until checkout grants acce
   act(() => root.unmount());
 });
 
+it.each([
+  {
+    name: "free access",
+    selector: '[role="dialog"] button',
+    existing: { access: true, state: "none" },
+    purchased: { access: true, state: "trialing" },
+  },
+  {
+    name: "an existing own-key subscription",
+    selector: 'button[aria-label="Credits"]',
+    existing: { access: true, state: "active", funding: "byok" },
+    purchased: { access: true, state: "active", funding: "credits", monthlyAmountCents: 2000 },
+  },
+  {
+    name: "a different monthly credit amount",
+    selector: 'button[aria-label="Credits"]',
+    existing: { access: true, state: "active", funding: "credits", monthlyAmountCents: 1000 },
+    purchased: { access: true, state: "active", funding: "credits", monthlyAmountCents: 2000 },
+  },
+])(
+  "keeps checkout open when returning to $name until the new plan is confirmed",
+  async ({ selector, existing, purchased }) => {
+    api.me.mockResolvedValue({ billingEnabled: true });
+    api.status.mockResolvedValue(existing);
+    api.refresh.mockResolvedValueOnce(existing).mockResolvedValueOnce(purchased);
+    const { root } = await renderGate(true, ["/?plans"]);
+    const focus = () =>
+      act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await flush();
+      });
+    document.querySelector<HTMLButtonElement>(selector)!.click();
+    await focus();
+    expect(document.body.textContent).toContain("paywall");
+    await focus();
+    expect(document.body.textContent).not.toContain("paywall");
+    act(() => root.unmount());
+  },
+);
+
 it("reloads billing for a newly selected Space", async () => {
   api.me.mockResolvedValue({ billingEnabled: true });
   api.status.mockResolvedValue({ access: false });
@@ -254,5 +297,119 @@ it("pins billing to the space the account opened in when nothing is selected yet
   });
   expect(space.reads).toEqual(["space-a", "space-a"]);
   expect(container.textContent).toBe("paywall space-a");
+  act(() => root.unmount());
+});
+
+it("opens immediately for a returning user with a cached open gate and falls back to paywall if access lapsed", async () => {
+  window.localStorage.setItem("rakazo:billing-open-user", "user-returning");
+  const statusGate = deferred<{ access: boolean }>();
+  api.me.mockResolvedValue({ billingEnabled: true, spaceId: "space-a" });
+  api.status.mockReturnValue(statusGate.promise);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        billing: true,
+        passwordAuth: true,
+        sso: null,
+        passwordReset: false,
+        resetUrl: null,
+      }),
+    ),
+  );
+  vi.resetModules();
+  const { SubscriptionGate } = await import("./SubscriptionGate");
+  const { QueryUserProvider } = await import("../../lib/query/query");
+  const { MemoryRouter } = await import("react-router-dom");
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <QueryUserProvider value="user-returning">
+        <MemoryRouter>
+          <SubscriptionGate fallback={<div>loading</div>}>
+            <div>app</div>
+          </SubscriptionGate>
+        </MemoryRouter>
+      </QueryUserProvider>,
+    );
+  });
+  // Paints immediately while billing.status is still pending.
+  expect(container.textContent).toBe("app");
+
+  // If the background recheck finds access lapsed, switches to paywall and clears the hint.
+  statusGate.resolve({ access: false });
+  await act(async () => {
+    await flush();
+  });
+  expect(container.textContent).toBe("paywall space-a");
+  expect(window.localStorage.getItem("rakazo:billing-open-user")).toBeNull();
+  act(() => root.unmount());
+});
+
+it("follows a Space switch that happens while a returning user's initial billing check is pending", async () => {
+  window.localStorage.setItem("rakazo:billing-open-user", "user-returning");
+  space.selected = "space-a";
+  const spaceAStatus = deferred<{ access: boolean }>();
+  const spaceBStatus = deferred<{ access: boolean }>();
+  api.me.mockResolvedValue({ billingEnabled: true, spaceId: "space-a" });
+  api.status.mockReturnValueOnce(spaceAStatus.promise).mockReturnValueOnce(spaceBStatus.promise);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        billing: true,
+        passwordAuth: true,
+        sso: null,
+        passwordReset: false,
+        resetUrl: null,
+      }),
+    ),
+  );
+  vi.resetModules();
+  const { SubscriptionGate } = await import("./SubscriptionGate");
+  const { QueryUserProvider } = await import("../../lib/query/query");
+  const { MemoryRouter } = await import("react-router-dom");
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <QueryUserProvider value="user-returning">
+        <MemoryRouter>
+          <SubscriptionGate fallback={<div>loading</div>}>
+            <div>app</div>
+          </SubscriptionGate>
+        </MemoryRouter>
+      </QueryUserProvider>,
+    );
+    await flush();
+  });
+  expect(space.reads).toEqual(["space-a"]);
+  expect(container.textContent).toBe("app");
+
+  // User switches to Space B before Space A's billing.status resolves.
+  space.selected = "space-b";
+  await act(async () => {
+    window.dispatchEvent(new Event("rakazo:space-selected"));
+    spaceAStatus.resolve({ access: false });
+    await flush();
+  });
+  // Space A's paywall must not block Space B; billing reloads for Space B instead.
+  expect(space.reads).toEqual(["space-a", "space-b"]);
+  expect(container.textContent).toBe("app");
+
+  spaceBStatus.resolve({ access: true });
+  await act(async () => {
+    await flush();
+  });
+  expect(container.textContent).toBe("app");
+
+  // Subsequent focus rechecks follow Space B, not Space A.
+  api.status.mockResolvedValueOnce({ access: true });
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+  });
+  expect(space.reads).toEqual(["space-a", "space-b", "space-b"]);
   act(() => root.unmount());
 });

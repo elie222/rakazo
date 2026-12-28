@@ -294,6 +294,18 @@ describe("sortRows", () => {
     expect(sortRows(rows, 1, "asc").at(-1)).toEqual(["Gamma", ""]);
   });
 
+  it.each(["$", "¥", "￥", "₹", "₩", "₱", "₪", "฿", "₦"])("sorts %s amounts by value", (symbol) => {
+    const prices = [`${symbol}1,200`, `${symbol}980`, `${symbol}15,000`].map((price) => [price]);
+    expect(sortRows(prices, 0, "asc")).toEqual([prices[1], prices[0], prices[2]]);
+    expect(isNumericColumn(prices, 0)).toBe(true);
+  });
+
+  it("keeps amounts that may use a decimal comma in text order", () => {
+    const prices = [["100 ₺"], ["12,50 ₺"]];
+    expect(sortRows(prices, 0, "asc")).toEqual([["12,50 ₺"], ["100 ₺"]]);
+    expect(parseNumericText("1.200 ₺")).toBeNull();
+  });
+
   it("sorts leading-dot decimals with other numbers in both directions", () => {
     const values = [[".5"], [""], ["2"], ["-.5"], [".25"], ["0.1"]];
     expect(sortRows(values, 0, "asc")).toEqual([["-.5"], ["0.1"], [".25"], [".5"], ["2"], [""]]);

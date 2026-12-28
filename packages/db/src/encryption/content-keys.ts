@@ -174,7 +174,6 @@ export type SpaceSource =
   | "meeting_sessions"
   | "phone_calls"
   | "native_calendar_requests"
-  | "routine_items"
   | "page_reader_states"
   | "collection_records"
   | "messaging_outbound"
@@ -216,7 +215,6 @@ export const ROW_OWNER: Record<SpaceSource, string> = {
   meeting_sessions: "userId",
   phone_calls: "userId",
   native_calendar_requests: "userId",
-  routine_items: "routineId",
   page_reader_states: "userId",
   collection_records: "collectionId",
   messaging_outbound: "idempotencyKey",
@@ -248,14 +246,13 @@ const ROW_CONTEXT: Record<SpaceSource, string> = {
   member_memory_revisions: `SELECT d."spaceId", r."documentId" AS owner FROM member_memory_revisions r JOIN member_memory_documents d ON d.id = r."documentId" WHERE r.id = $1`,
   memory_suggestions: `SELECT "spaceId", "botId" AS owner FROM memory_suggestions WHERE id = $1`,
   native_calendar_requests: `SELECT "spaceId", "userId" AS owner FROM native_calendar_requests WHERE id = $1`,
-  routine_items: `SELECT "spaceId", "routineId" AS owner FROM routine_items WHERE id = $1`,
   meeting_sessions: `SELECT "spaceId", "userId" AS owner FROM meeting_sessions WHERE id = $1`,
   phone_calls: `SELECT "spaceId", "userId" AS owner FROM phone_calls WHERE id = $1`,
   bot_email_messages: `SELECT "spaceId", "botId" AS owner FROM bot_email_messages WHERE id = $1`,
   page_reader_states: `SELECT "spaceId", "userId" AS owner FROM page_reader_states WHERE id = $1`,
   collection_records: `SELECT "spaceId", "collectionId" AS owner FROM collection_records WHERE id = $1`,
   messaging_outbound: `SELECT '${OUTBOUND_KEY_SCOPE}' AS "spaceId", ${OUTBOUND_OWNER_SQL} AS owner FROM messaging_outbound WHERE id = $1`,
-  tasks: `SELECT "spaceId", "threadId" AS owner FROM tasks WHERE id = $1`,
+  tasks: `SELECT "spaceId", "threadId" AS owner FROM runs WHERE "taskId" = $1`,
   external_conversations: `SELECT "spaceId", "botId" AS owner FROM external_conversations WHERE id = $1`,
   external_messages: `SELECT c."spaceId", m."externalConversationId" AS owner FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId" WHERE m.id = $1`,
 };

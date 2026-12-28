@@ -25,6 +25,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
+import { proactiveStar } from "@rakazo/ui-tokens";
 import type { ComponentProps, CSSProperties } from "react";
 import { lazy, memo, Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
@@ -32,6 +33,7 @@ import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
+import { drawWorkingAvatar } from "./lib/working-avatar-clock.js";
 import { LogoAvatar } from "./logo-avatar.js";
 import "./styles.css";
 
@@ -84,6 +86,7 @@ export function defaultBotAvatarValue(rawColor: string): string {
 }
 
 export interface BotAvatarProps {
+  isPrimary?: boolean;
   color: string;
   avatarSet?: BotAvatarSet;
   activity?: LogoAvatarActivity;
@@ -93,7 +96,32 @@ export interface BotAvatarProps {
   className?: string;
 }
 
-export const BotAvatar = memo(function BotAvatar({
+export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  if (!props.isPrimary) return <AvatarFace {...props} />;
+  const size = proactiveStar.size(props.size ?? 36);
+  return (
+    <div className="relative shrink-0 w-fit">
+      <AvatarFace {...props} />
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-px -bottom-px"
+        width={size}
+        height={size}
+        viewBox={proactiveStar.viewBox}
+      >
+        <path
+          d={proactiveStar.path}
+          fill={proactiveStar.fill}
+          stroke={proactiveStar.stroke}
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+  );
+});
+
+function AvatarFace({
   color = "#F97316",
   avatarSet,
   activity,
@@ -212,7 +240,7 @@ export const BotAvatar = memo(function BotAvatar({
       className={cn("rakazo-shape-avatar", className)}
     />
   );
-});
+}
 
 /** Only live Rakazo consumers subscribe to public activity updates. */
 function LiveLogoAvatar({
@@ -286,14 +314,30 @@ function MascotAvatar({
     const svg = ref.current;
     if (!svg) return;
     // Every copy of a bot's avatar moves together, however long each has been on screen.
-    syncAvatarAnimations(svg, phaseMs);
+    const animations = syncAvatarAnimations(svg, phaseMs);
+    const syncMorph = () =>
+      svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
     // jsdom has no SMIL clock, so these are optional.
     if (!visible) {
       svg.pauseAnimations?.();
       return;
     }
-    svg.unpauseAnimations?.();
-    svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
+    if (!isWorking || reducedMotion) {
+      svg.unpauseAnimations?.();
+      syncMorph();
+      return;
+    }
+    // The browser would redraw these on every display frame, so hold them and step them here.
+    svg.pauseAnimations?.();
+    const loops = animations.filter(
+      (animation) => animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+    );
+    for (const loop of loops) loop.pause();
+    return drawWorkingAvatar(() => {
+      const time = avatarSharedTimeMs() + phaseMs;
+      for (const loop of loops) loop.currentTime = time;
+      syncMorph();
+    });
   }, [ref, visible, isWorking, reducedMotion, morphMs, phaseMs]);
   const eyeOrigin = `${(eyes.leftCx + eyes.rightCx) / 2}px ${eyes.cy}px`;
   const unit = viewBoxWidth(viewBox) / viewBoxWidth(ORGANIC_AVATAR_VIEWBOX);

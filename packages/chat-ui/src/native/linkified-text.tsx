@@ -1,25 +1,15 @@
 import { linkLabel } from "@rakazo/contracts";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { typeScale } from "@rakazo/ui-tokens";
-import type { ReactNode } from "react";
 import { Fragment, memo } from "react";
 import type { TextStyle } from "react-native";
 import { Text, View } from "react-native";
 import { linkFaviconOrigin, plainTextLinkParts } from "../markdown";
+import type { LinkifiedTextProps, UserPart } from "../user-markdown";
 import { MarkdownPageChip } from "./chips";
 import { contraryDirection } from "./direction";
 import { ISOLATE, LinkFavicon, POP_ISOLATE, useNativeLinkConfirm, WORD_JOINER } from "./links";
-import { layout } from "./styles";
-
-type LinkifiedTextProps = {
-  children: string;
-  color: string;
-  linkColor: string;
-  palette: ColorTokens;
-  /** Renders the runs between links, which are plain strings by default. */
-  renderText?: (text: string) => ReactNode;
-  onOpenPage?: (pageId: string) => void;
-};
+import { layout, MONO_FONT } from "./styles";
 
 const BLOCK_LENGTH = 1000;
 
@@ -54,20 +44,14 @@ export function textBlocks(text: string): string[] {
 
 export const LinkifiedText = memo(function LinkifiedText({
   children,
+  parts,
   color,
   linkColor,
   palette,
   renderText,
   onOpenPage,
-}: LinkifiedTextProps) {
+}: LinkifiedTextProps & { color: string; linkColor: string; palette: ColorTokens }) {
   const openLink = useNativeLinkConfirm();
-  const labelStyle: TextStyle = {
-    color,
-    fontWeight: "500",
-    textDecorationLine: "underline",
-    // Links in a bubble are the bubble's text colour, so the underline is what marks them.
-    textDecorationColor: linkColor,
-  };
   const paragraph = (text: string, key?: number) => (
     <Text
       key={key}
@@ -76,20 +60,43 @@ export const LinkifiedText = memo(function LinkifiedText({
         contraryDirection(text, children) && layout.farSideText,
       ]}
     >
-      {plainTextLinkParts(text).map((part, index) => {
+      {(parts ?? plainTextLinkParts(text)).map((part: UserPart, index) => {
         if (part.type === "text") {
+          if (part.literal) return part.value;
+          if (part.code || part.bold || part.italic || part.strike) {
+            return (
+              <Text
+                key={index}
+                style={{
+                  fontFamily: part.code ? MONO_FONT : undefined,
+                  fontWeight: part.bold ? "600" : undefined,
+                  fontStyle: part.italic ? "italic" : undefined,
+                  textDecorationLine: part.strike ? "line-through" : undefined,
+                }}
+              >
+                {part.code || !renderText ? part.value : renderText(part.value)}
+              </Text>
+            );
+          }
           return renderText ? (
             <Fragment key={index}>{renderText(part.value)}</Fragment>
           ) : (
             part.value
           );
         }
+        // Keep the underline for tap targets even when a sender strikes out the link.
+        const labelStyle = {
+          fontWeight: part.bold ? "600" : undefined,
+          fontStyle: part.italic ? "italic" : undefined,
+          textDecorationLine: part.strike ? "underline line-through" : "underline",
+          textDecorationColor: linkColor,
+        } satisfies TextStyle;
         if (part.type === "page") {
           return (
             <MarkdownPageChip
               key={index}
               pageId={part.pageId}
-              titleStyle={{ textDecorationLine: "underline", textDecorationColor: linkColor }}
+              titleStyle={labelStyle}
               onOpenPage={onOpenPage}
             >
               {part.value}
@@ -104,7 +111,7 @@ export const LinkifiedText = memo(function LinkifiedText({
             <Text
               accessibilityRole="link"
               key={index}
-              style={{ color: linkColor, textDecorationLine: "underline" }}
+              style={{ color: linkColor, ...labelStyle }}
               onPress={open}
             >
               {part.value}
@@ -117,7 +124,7 @@ export const LinkifiedText = memo(function LinkifiedText({
             accessibilityRole="link"
             accessibilityLabel={label}
             key={index}
-            style={{ color, fontWeight: "500" }}
+            style={{ color, fontWeight: part.bold ? "600" : "500" }}
             onPress={open}
           >
             <LinkFavicon
@@ -133,6 +140,7 @@ export const LinkifiedText = memo(function LinkifiedText({
       })}
     </Text>
   );
+  if (parts) return paragraph(children);
   const blocks = textBlocks(children);
   if (blocks.length === 1) return paragraph(children);
   return <View>{blocks.map((block, index) => paragraph(block, index))}</View>;

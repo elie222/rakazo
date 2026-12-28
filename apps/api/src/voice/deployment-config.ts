@@ -11,7 +11,10 @@ import {
 import { MIN_VOICE_API_KEY_LENGTH } from "@rakazo/contracts";
 import { z } from "zod";
 
+/** How long one live hold covers where the billing configuration sets no longest hold for speech. */
 export const MAX_DEPLOYMENT_LIVE_SECONDS = 600;
+/** A live call starts only when the credits pay for at least this much of it. */
+export const MIN_DEPLOYMENT_LIVE_SECONDS = 60;
 
 const price = z
   .object({

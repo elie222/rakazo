@@ -184,8 +184,7 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
   it("allows checkout to one addressed member unless its current question would consume the draft", async () => {
     const { spaceId, userId, botId, threadId } = identity;
     const data = { spaceId, userId, botId, threadId, status: "waiting_input" };
-    const task = await system.task.create({ data: { ...data, prompt: "Ask" } });
-    const run = await system.run.create({ data: { ...data, taskId: task.id, trigger: "user" } });
+    const run = await system.run.create({ data: { ...data, prompt: "Ask", trigger: "user" } });
     await system.message.create({
       data: {
         threadId,

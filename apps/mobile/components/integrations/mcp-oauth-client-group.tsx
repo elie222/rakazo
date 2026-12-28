@@ -52,11 +52,32 @@ export function McpOAuthClientGroup({
           onPress={() => copy(redirectUri)}
         />
       ) : null}
+      {issuerHint?.personalHelpUrl ? (
+        <SettingsRow
+          key="issuer-personal-help"
+          accessibilityRole="link"
+          title={t`Create ${ph({ name: issuerHint.name })} OAuth client (personal)`}
+          tinted
+          trailing={
+            <NativeSymbol
+              ios="arrow.up.right"
+              android="open-outline"
+              color={native.tertiaryLabel}
+              size={15}
+            />
+          }
+          onPress={() => void openExternalUrl(issuerHint.personalHelpUrl!)}
+        />
+      ) : null}
       {issuerHint?.helpUrl ? (
         <SettingsRow
           key="issuer-help"
           accessibilityRole="link"
-          title={t`Create ${ph({ name: issuerHint.name })} OAuth client`}
+          title={
+            issuerHint.personalHelpUrl
+              ? t`Multi-account client`
+              : t`Create ${ph({ name: issuerHint.name })} OAuth client`
+          }
           tinted
           trailing={
             <NativeSymbol

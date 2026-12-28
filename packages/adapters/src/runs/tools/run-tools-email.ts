@@ -383,10 +383,13 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   if (!outcome.ok) {
     return call.finish({
       error:
-        outcome.code === "recipient"
+        outcome.code === "recipient_disabled"
           ? outcome.message +
-            " Do not retry. Tell the owner the bot mailbox cannot send to this address."
-          : outcome.message,
+            " Do not retry. Tell the owner external recipient approvals are disabled for this account by the server administrator."
+          : outcome.code === "recipient"
+            ? outcome.message +
+              " Do not retry. Tell the owner the bot mailbox cannot send to this address."
+            : outcome.message,
       ...(outcome.existingId ? { id: outcome.existingId } : {}),
     });
   }
