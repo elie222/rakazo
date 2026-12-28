@@ -2052,6 +2052,9 @@ describe("userTurnInstructions", () => {
     expect(text("Agent skills")).toContain(skillCorrectionRule);
     expect(text(undefined)).not.toContain(skillCorrectionRule);
     expect(text("Agent skills", ["skill_manage"])).not.toContain(skillCorrectionRule);
+    const withoutRemember = text("Agent skills", ["remember"]);
+    expect(withoutRemember).toContain(skillCorrectionRule.trim());
+    expect(withoutRemember).not.toContain("save with remember");
   });
 
   it("keeps the reaction silence rule when message_user is off", () => {
