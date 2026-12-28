@@ -932,7 +932,7 @@ services:
       retries: 10
 
   caddy:
-    image: ${CADDY_IMAGE:-caddy:2@sha256:df7f1c2fb114453b951de51a98efc010db1655a92c2e86be6706714e2417a78d}
+    image: ${CADDY_IMAGE:-caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7}
     restart: unless-stopped
     logging: *logging
     read_only: true
