@@ -28,7 +28,7 @@ const sandbox = boat ? "boat" : "fake";
 const verifyMode =
   showcase || live || process.argv.includes("--verify") || process.argv.includes("--perf");
 const demo = process.argv.includes("--demo");
-const voice = process.argv.includes("--voice");
+const voice = process.argv.includes("--voice") || process.argv.includes("--turn-call");
 const runtime = !voice && (verifyMode || demo) ? "pi" : "scripted";
 const listener = createServer().listen(exact ? 3100 : 0, "127.0.0.1");
 await once(listener, "listening");

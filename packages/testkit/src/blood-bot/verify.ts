@@ -154,7 +154,7 @@ export async function verify(
     console.log("Evidence", dir);
     const access = { click, has, shown, shot, send, wait };
     const voice = process.argv.includes("--voice");
-    const call = process.argv.includes("--live-call");
+    const call = process.argv.includes("--live-call") || process.argv.includes("--turn-call");
     if (chooseServer || voice || call || process.argv.includes("--side-chat")) {
       if (call) {
         const enterDraft = async () => {

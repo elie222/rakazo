@@ -1,6 +1,7 @@
 namespace bloodbot
 
 priv struct LiveCall {
+    turn:CallTurn=CallTurn {}
     session:u64=0, generation:u64=0, account:u64=0, bot:str="", space:str=""
     stage:str="", deadline:u64=0, request:str="", recipient:std.json.Value=.Null, grant:str=""
     muted:bool=false, away:bool=false, playing:bool=false, phase:str="", text:str="", caption:str="", speaker:str=""
@@ -19,12 +20,16 @@ priv fn call_current(s:State)->bool {
 }
 
 priv fn call_finish(mut s:State,reason:str)->bool {
+    if s.call.stage=="turn" {turn_close(mut s)}
     s.call=LiveCall {}
     s.error=reason.clone()
     true
 }
 
-priv fn call_error(mut s:State)->bool {call_finish(mut s,"Call interrupted. Try again.")}
+priv fn call_error(mut s:State)->bool {
+    if s.call.stage=="connecting" && s.call.turn.available {return turn_offer(mut s)}
+    call_finish(mut s,"Call interrupted. Try again.")
+}
 
 priv fn call_request(mut s:State,stage:str,path:str,args:str) {
     s.serial+=1
@@ -37,15 +42,29 @@ priv fn call_request(mut s:State,stage:str,path:str,args:str) {
 priv fn call_response(mut s:State,key:str,data:std.json.Value,status:u64)->bool {
     if !call_current(s) || key!=s.call.request {return false}
     s.call.request=""
+    if s.call.turn.writing {
+        s.call.turn.writing=false
+        if s.call.turn.hanging {return call_finish(mut s,"")}
+        if status!=200 {return call_finish(mut s,"Couldn’t send that. Check the chat before trying again.")}
+        if !field(data,"runId").is_empty() {s.call.turn.run=field(data,"runId")}
+        s.call.deadline=s.now+180000000000
+        refresh(mut s)
+        return true
+    }
     if status!=200 {return call_error(mut s)}
     if s.call.stage=="status" || s.call.stage=="grant" {
+        if s.call.stage=="status" {
+            let ready=get(data,"ready").as_bool() ?? false
+            s.call.turn.available=ready && (get(data,"synthesize").as_bool() ?? true) && !(get(data,"realtimeOnly").as_bool() ?? false)
+            if s.call.turn.available && !(get(data,"realtime").as_bool() ?? false) {return turn_offer(mut s)}
+        }
         if s.call.stage=="status" && (!(get(data,"ready").as_bool() ?? false) || !(get(data,"realtime").as_bool() ?? false)) {
             s.call.stage="setup"
             s.call.deadline=0
             return true
         }
         // Grant responses can reflect the default speech service, not live fallbacks.
-        call_request(mut s,"consent","aiConsent/status",r#""uses":["voice"],"liveVoice":true"#)
+        call_consent(mut s)
         return true
     }
     let recipients=get(data,"recipients")
@@ -53,7 +72,8 @@ priv fn call_response(mut s:State,key:str,data:std.json.Value,status:u64)->bool 
     for i in 0..recipients.len() {
         let r=recipients.at(i) ?? {return call_error(mut s)}
         let allowed=get(r,"allowed").as_bool() ?? {return call_error(mut s)}
-        if field(r,"use")!="voice" {return call_error(mut s)}
+        let use=field(r,"use")
+        if use!="voice" && (!s.call.turn.selected || (use!="memory" && use!="model")) {return call_error(mut s)}
         if allowed || ((get(r,"optional").as_bool() ?? false) && (get(r,"declined").as_bool() ?? false)) {continue}
         if field(r,"name").is_empty() || field(r,"key").is_empty() || field(r,"detail").is_empty() {return call_error(mut s)}
         s.call.recipient=r.clone()
@@ -62,9 +82,24 @@ priv fn call_response(mut s:State,key:str,data:std.json.Value,status:u64)->bool 
         s.call.deadline=0
         return true
     }
+    if s.call.turn.selected {
+        if !s.connected || s.chat_id.is_empty() || s.chat_id!=s.call.turn.thread {return call_error(mut s)}
+        s.call.stage="turn"
+        s.call.phase="opening"
+        s.call.deadline=s.now+30000000000
+        s.call.turn.id="blood-${s.now}-${s.call.session}"
+        s.call.turn.started=s.now
+        refresh(mut s)
+        return true
+    }
     s.call.stage="device"
     s.call.deadline=s.now+90000000000
     true
+}
+
+priv fn call_consent(mut s:State) {
+    let args=if s.call.turn.selected {"\"botId\":${quote(s.bot)},\"uses\":[\"voice\",\"model\",\"memory\"],\"voiceOperation\":\"synthesize\""} else {r#""uses":["voice"],"liveVoice":true"#}
+    call_request(mut s,"consent","aiConsent/status",args)
 }
 
 priv fn call_action(mut s:State,key:str)->bool {
@@ -78,7 +113,17 @@ priv fn call_action(mut s:State,key:str)->bool {
         return true
     }
     if !call_current(s) {return false}
-    if key=="call-end" || key=="dismiss" {return call_finish(mut s,"")}
+    if key=="call-end" || key=="dismiss" {
+        if s.call.turn.writing {s.call.turn.hanging=true;return true}
+        return call_finish(mut s,"")
+    }
+    if key=="call-turn" && s.call.stage=="offer" {
+        s.call.turn.selected=true
+        s.call.turn.thread=s.chat_id.clone()
+        call_consent(mut s)
+        return true
+    }
+    if s.call.stage=="turn" {return turn_action(mut s,key)}
     if key=="call-setup" && s.call.stage=="setup" {
         let _=call_finish(mut s,"")
         let _=settings_action(mut s,"settings",.Null)

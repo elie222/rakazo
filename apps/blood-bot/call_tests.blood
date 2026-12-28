@@ -35,7 +35,7 @@ test "live call refuses missing realtime support, invalid consent and microphone
     let s=State {signed:true,bot:"a",space:"home"}
     assert call_action(mut s,"call-start")
     let key=s.call.request.clone()
-    assert call_response(mut s,key,std.json.Value.parse(r#"{"ready":true}"#)?,200)
+    assert call_response(mut s,key,std.json.Value.parse(r#"{"ready":true,"synthesize":false}"#)?,200)
     assert s.call.stage=="setup" && s.out.len()==1
     assert call_action(mut s,"call-end")
     assert call_action(mut s,"call-start")
