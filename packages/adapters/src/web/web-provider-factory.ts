@@ -111,6 +111,14 @@ function singleWebProvider(
         // List price per search: $5 per 1,000 requests.
         0.005,
       );
+    case "specstream":
+      return webWithJsonSearch(
+        { id: kind, keyless: false },
+        new KeylessHttpWebProvider(options),
+        async () =>
+          (await import("../providers/web/specstream/specstream-web.js")).specstreamSearch,
+        options,
+      );
     case "searxng":
       return jsonSearch(
         async () => (await import("../providers/web/searxng/searxng-web.js")).searxngSearch,
