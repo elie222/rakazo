@@ -6,7 +6,6 @@ import type {
 } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { DEV_SANDBOX_TOOL } from "../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
-import { READ_MEETING_TRANSCRIPT } from "../meetings/meeting-chat.tool-definition.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { agentConnectionTools, bridgeToolDefinitions } from "./builtin.tool-definition.js";
 import { connectRemoteApp } from "./builtin-computer.tool-definition.js";
@@ -32,7 +31,8 @@ const FIND_TOOL_LIMIT_PER_SOURCE = 3;
  * use_tool, so the listed tools stay small and never change mid-run. The user's computer tools
  * (user_computer_list and user_computer_shell) stay deferred too: some models read a listed tool
  * whose name starts with user_ as a message recipient and write the call as text instead of calling
- * the tool.
+ * the tool. Schedules, history, meeting transcripts and email are deferred because most model steps
+ * never use them.
  */
 export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "shell",
@@ -60,13 +60,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "remember",
   "save_memory",
   "recall_memory",
-  "schedule_list",
   "task_catalog",
-  "search_history",
-  "read_history",
-  READ_MEETING_TRANSCRIPT,
-  "read_email",
-  "send_email",
   "end_call",
 ]);
 
@@ -237,9 +231,8 @@ export async function findTools(
 ) {
   const { names, query } = findArguments(args);
   const source = args.source === "paid_services" ? "paid_services" : undefined;
-  const local = source
-    ? []
-    : [...findBuiltinTools(tools.deferred, args), ...findListedTools(tools.listed ?? [], args)];
+  const builtins = source ? [] : findBuiltinTools(tools.deferred, args);
+  const local = source ? [] : [...builtins, ...findListedTools(tools.listed ?? [], args)];
   const localIds = new Set(local.map((hit) => hit.id));
   const missing = names.filter((name) => !localIds.has(name));
   const external = names.length
@@ -283,6 +276,14 @@ export async function findTools(
     : undefined;
   return {
     hits,
+    /** Every hit is one of the run's own built-in tools, whose text the deployment wrote. */
+    builtinsOnly:
+      hits.length > 0 &&
+      hits.every(
+        (hit) =>
+          builtins.includes(hit) &&
+          tools.deferred.some((tool) => tool.name === hit.id && !tool.route),
+      ),
     result: {
       tools: hits.map(shownToolSearchHit),
       ...(unavailable ? { unavailable } : {}),

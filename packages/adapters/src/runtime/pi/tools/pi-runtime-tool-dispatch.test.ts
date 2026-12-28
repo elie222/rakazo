@@ -1582,9 +1582,10 @@ describe("Pi connector tool dispatch", () => {
       fakeAgentState.tools.map((tool) => [tool.name, tool.executionMode ?? "default"]),
     );
     // A concurrent batch can read the routine list before schedule_create writes
-    // the row, so the bot reports "no schedules" for a reminder it just made.
-    // schedule_create and schedule_cancel are deferred, so the use_tool that runs them is sequential.
-    expect(modes.get("schedule_list")).toBe("sequential");
+    // the row, so the bot reports "no schedules" for a reminder it just made. Schedule
+    // tools are deferred, so the use_tool that runs them is sequential.
+    expect(modes.has("schedule_create")).toBe(false);
+    expect(modes.has("schedule_list")).toBe(false);
     expect(modes.get("use_tool")).toBe("sequential");
     expect(modes.get("remember")).toBe("sequential");
     // Two code requests in one batch would each wait on a card that one answer approves.

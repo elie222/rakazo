@@ -16,8 +16,12 @@ describe("structured results through real Pi context selection", () => {
           response: {
             type: "tool",
             id: "history-first",
-            name: "read_history",
-            arguments: { messageId: "original", textOffset: 0, limit: 1 },
+            // read_history is found with find_tool, so the model runs it through use_tool.
+            name: "use_tool",
+            arguments: {
+              name: "read_history",
+              arguments: { messageId: "original", textOffset: 0, limit: 1 },
+            },
           },
         },
         {
@@ -35,8 +39,11 @@ describe("structured results through real Pi context selection", () => {
           response: () => ({
             type: "tool",
             id: "history-next",
-            name: "read_history",
-            arguments: { messageId: "original", textOffset: cursor, limit: 1 },
+            name: "use_tool",
+            arguments: {
+              name: "read_history",
+              arguments: { messageId: "original", textOffset: cursor, limit: 1 },
+            },
           }),
         },
         {
