@@ -74,8 +74,14 @@ function singleWebProvider(
   const jsonSearch = (
     load: () => Promise<JsonWebSearch>,
     usesSharedSearchKey: boolean,
+    searchCostUsd?: number,
   ): WebProviderSelection => ({
-    provider: webWithJsonSearch({ id: kind, keyless: !usesSharedSearchKey }, direct, load, options),
+    provider: webWithJsonSearch(
+      { id: kind, keyless: !usesSharedSearchKey, searchCostUsd },
+      direct,
+      load,
+      options,
+    ),
     reader: direct,
     usesSharedSearchKey,
   });
@@ -88,16 +94,22 @@ function singleWebProvider(
       return jsonSearch(
         async () => (await import("../providers/web/brave/brave-web.js")).braveSearch,
         true,
+        // List price per search: $5 per 1,000 requests.
+        0.005,
       );
     case "exa":
       return jsonSearch(
         async () => (await import("../providers/web/exa/exa-web.js")).exaSearch,
         true,
+        // List price per search with highlights: $7 per 1,000 requests.
+        0.007,
       );
     case "octen":
       return jsonSearch(
         async () => (await import("../providers/web/octen/octen-web.js")).octenSearch,
         true,
+        // List price per search: $5 per 1,000 requests.
+        0.005,
       );
     case "searxng":
       return jsonSearch(

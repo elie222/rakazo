@@ -17,6 +17,7 @@ priv struct State {
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
     approval_modes:std.json.Value = .Null
+    meeting_labels:std.json.Value=.Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
     access:Access=Access {}, origin:str="", server_input:str=""
     cloud:bool=false, code:bool=false, signing:bool=false, checking:bool=false
@@ -83,6 +84,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if m.key=="remote-text" {s.work.remote.text=m.label.clone();return move c}
     if m.key.starts_with("calendar-field-") {calendar_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("mail-line:") || m.key.starts_with("mail-edit-") {mail_input(mut s,m.key,m.label);return move c}
+    if m.key.starts_with("list-line:") {list_input(mut s.browser,m.key,m.label);return move c}
     if m.key.starts_with("record-line:") {record_input(mut s.browser,m.key,m.label);return move c}
     if m.key.starts_with("settings-line:") {settings_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("organize-edit-") {organize_input(mut s,m.key,m.label);return move c}
@@ -180,6 +182,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     s.approval_modes=std.json.Value.parse(std.bytes.to_str(modes.view_of()) ?? "") ?? {return 5}
     let voice=std.sys.Fs.read("$resources/voice.json") ?? {return 5}
     s.voice_policy=std.json.Value.parse(std.bytes.to_str(voice.view_of()) ?? "") ?? {return 5}
+    let meetings=std.sys.Fs.read("$resources/meetings.json") ?? {return 5}
+    s.meeting_labels=std.json.Value.parse(std.bytes.to_str(meetings.view_of()) ?? "") ?? {return 5}
     let tools=std.sys.Fs.read("$resources/tools.json") ?? {return 5}
     s.builtin_tools=std.json.Value.parse(std.bytes.to_str(tools.view_of()) ?? "") ?? {return 5}
     let bytes=std.sys.Fs.read("$resources/palette.json") ?? {return 5}

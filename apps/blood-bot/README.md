@@ -36,7 +36,12 @@ Open **Mail** from the account menu. Choose **Compose** or open a thread to repl
 
 ## Lists
 
-Choose **Lists** from the account menu. Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
+Choose **Lists** from the account menu, then **New list** to start with or without a Status field. Open **Fields** to rename a field, change choices or add a field. Existing relationships are preserved.
+
+![Creating a list in Blood](../../docs/screenshots/native/blood-new-list.png)
+![Editing a field in Blood](../../docs/screenshots/native/blood-schema.png)
+
+Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
 
 ![Editing a list record in Blood](../../docs/screenshots/native/blood-list-fields.png)
 
@@ -51,6 +56,12 @@ Open **Calendar** from the account menu. Use **New event** or the pencil beside 
 In a one-on-one chat, choose **Start side chat** in the header to ask a separate question about the latest message, or send `/btw` followed by your question. To ask about an earlier message, click it and choose **Start side chat here**. **Back to main chat** returns to the original conversation. Reopen the side chat under its starting message. If you leave before sending, **Continue side chat draft** brings back your question during the same session.
 
 ![Reopening a side conversation from its original message](../../docs/screenshots/native/blood-side-chat.png)
+
+## Meetings
+
+Open **Chat details → Meetings** for a bot with meeting access or saved transcripts. Paste a meeting link to send the bot. **Share transcript with Space** starts off. A saved transcript can be shared or deleted after confirmation.
+
+![A meeting transcript with speaker times](../../docs/screenshots/native/blood-meeting-transcript.png)
 
 ## Account access
 

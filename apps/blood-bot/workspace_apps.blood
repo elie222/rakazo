@@ -6,6 +6,7 @@ priv struct AppBrowser {
     dates:Map<str,str>=Map.new()
     cursor:str="", next:str="", bots_only:bool=false
     start:i64=0, period:str=""
+    editor:ListEditor=ListEditor {}
     form:RecordForm=RecordForm {}
     calendar:CalendarForm=CalendarForm {}
     folder:str="inbox", saving:str=""
@@ -67,6 +68,8 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
     }
     if s.browser.app.is_null() {return false}
     let id=field(s.browser.app,"id")
+    if id=="collections" && key.starts_with("list-") {return list_action(mut s,key,data)}
+    if !s.browser.editor.page.is_empty() && key!="notices" && key!=s.browser.pending {return false}
     if id=="collections" && (key.starts_with("record-") || s.browser.form.active && key=="workspace-back") {return record_action(mut s,key)}
     if id=="calendar" {
         if !s.browser.saving.is_empty() {
@@ -264,14 +267,21 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     v.describe_dialog()
     v.on_click(click("inside",""))
     if !b.mail.key.is_empty() {mail_form(mut v,t,b.mail);v.end(move box);v.end(move layer);return}
+    if !b.editor.page.is_empty() {list_editor(mut v,s,t);v.end(move box);v.end(move layer);return}
     let header=v.open_row("header",ui.Box {align:.Center,gap:8.0})
     if !b.selected.is_null() && !b.form.active {icon(mut v,t,"workspace-back","Back","chevron.left",false)}
     let id=field(b.app,"id")
     let title=if b.calendar.active {if b.calendar.original.is_null() {"New event"} else {"Edit event"}} else if b.selected.is_null() {field(b.app,"name")} else if id=="mail" {field(b.selected,"subject")} else {field(b.selected,"name")}
-    text(mut v,"title",elide(mut v,title,if id=="mail" {300.0} else {395.0},18.0),18.0,1,t.ink)
+    text(mut v,"title",elide(mut v,title,if id=="mail" || id=="collections" {290.0} else {395.0},18.0),18.0,1,t.ink)
     v.space()
     if id=="artifacts" && b.selected.is_null() {dialog_button(mut v,t,"artifact-filter",if b.bots_only {"Show all files"} else {"Bots only"},true)}
-    if id=="collections" && !b.form.active && editable_list(b.selected) {dialog_button(mut v,t,"record-new","New record",true)}
+    if id=="collections" && !b.form.active {
+        if b.selected.is_null() {dialog_button(mut v,t,"list-new","New list",true)}
+        else if list_writable(b.selected) {
+            dialog_button(mut v,t,"list-fields","Fields",true)
+            if editable_list(b.selected) {dialog_button(mut v,t,"record-new","New record",true)}
+        }
+    }
     if id=="calendar" && !b.calendar.active {
         icon(mut v,t,"calendar-new","New event","plus",false)
         dialog_button(mut v,t,"calendar-today","Today",true)

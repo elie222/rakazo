@@ -20,6 +20,7 @@ test("an admin grants free access to an email", async ({ page }, testInfo) => {
       creditCents: 0,
       freeMonths: 6,
       byokTier: "max",
+      planName: "Max",
       createdBy: admin,
       status: "applied",
       createdAt: "2026-10-01T09:00:00.000Z",

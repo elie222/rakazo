@@ -77,7 +77,7 @@ priv fn mail_recipients(raw:str)->Option<Vec<str>> {
         for address in value.replace("\t"," ").split(" ") {
             if address.is_empty() {continue}
             let parts=address.split("@")
-            if parts.len()!=2 || parts[0].is_empty() || !parts[1].contains(".") || address.contains(">") || address.contains("<") || list.len()>=10 {return .None}
+            if parts.len()!=2 || parts[0].is_empty() || !parts[1].contains(".") || address.contains(">") || address.contains("<") {return .None}
             list.push(address.clone())
         }
     }
@@ -155,8 +155,9 @@ priv fn review_mail(mut s:State)->bool {
         s.browser.mail.error="Enter valid email addresses."
         return true
     }
-    if to.len()+(cc ?? []).len()>10 {
-        s.browser.mail.error="Use at most 10 addresses across To and Cc."
+    let limit=get(s.browser.app,"maxRecipients").as_u64() ?? {return false}
+    if to.len()+(cc ?? []).len()>limit {
+        s.browser.mail.error="Use at most $limit addresses across To and Cc."
         return true
     }
     if d.reply.is_empty() && (d.subject.trim().is_empty() || d.subject.contains("\n") || d.subject.contains("\r")) {
@@ -200,6 +201,7 @@ priv fn compose_action(mut s:State,key:str)->bool {
         if key!="mail-send" || !workspace_enabled(s,"mail") || mail_address(c).is_empty() {return false}
         let to=mail_recipients(d.to) ?? {return false}
         let cc=mail_recipients(d.cc) ?? {return false}
+        if to.len()+cc.len()>(get(s.browser.app,"maxRecipients").as_u64() ?? 0) {return false}
         let body=std.text.join(d.lines,"\n").trim()
         let args="\"mailboxId\":${quote(d.mailbox)},\"to\":${std.json.encode(to)},\"text\":${quote(body)}"
         if cc.len()>0 {args.push(",\"cc\":${std.json.encode(cc)}")}
