@@ -59,6 +59,24 @@ export function computerHourPriceMicros(size: DevSandboxSize | undefined): numbe
   return Math.round(size === "small" ? hour("standard") / 2 : hour(size ?? "xlarge"));
 }
 
+/**
+ * What an hour of a per-minute kind costs the customer, in micros: the deployment's price per
+ * minute when it sets one, else the provider's cost per minute times the kind's multiple. Zero
+ * when the deployment pays the provider nothing, or bills nothing without a configuration.
+ */
+export function minuteKindHourMicros(
+  kind: "meeting" | "telephony",
+  providerMinuteCostUsd: number | undefined,
+): number {
+  const price = billingConfiguration()?.kinds[kind];
+  if (!price || !providerMinuteCostUsd || providerMinuteCostUsd <= 0) return 0;
+  const minuteUsd =
+    "unitPricesUsd" in price
+      ? (price.unitPricesUsd.minute ?? 0)
+      : providerMinuteCostUsd * price.multiple;
+  return Math.round(minuteUsd * 60 * 1_000_000);
+}
+
 /** The most one hold of this kind may cover, in seconds, or undefined when the deployment sets none. */
 export function longestHoldSeconds(kind: BillingKind): number | undefined {
   const minutes = billingConfiguration()?.kinds[kind]?.longestHoldMinutes;

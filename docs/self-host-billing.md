@@ -104,11 +104,11 @@ send it from a client, and keep it out of the repository: the example below uses
   charges those instead. `computer` must give `unitPricesUsd` per hour for every size, since no
   provider reports what computer time costs; a provider that cannot confirm its size is charged
   the largest size's price, and a small dev sandbox half a Standard hour. `meeting` and
-  `telephony` (per minute) may give `unitPricesUsd` too. `longestHoldMinutes` bounds one hold for
-  an action of unknown length, such as a live call or a running computer, which reserves again
-  before it runs out (computers default to 60). Today models, paid services, speech, images,
-  video and computers are charged to the credit balance; meeting bots, telephony and web search
-  are not billed yet.
+  `telephony` (per minute) may give `unitPricesUsd` too; with a `multiple` they are charged the
+  provider's list price per minute that its adapter declares. `longestHoldMinutes` bounds one
+  hold for an action of unknown length, such as a call, a meeting bot or a running computer,
+  which reserves again before it runs out (60 by default). Every kind is charged to the credit
+  balance.
 - **`plans`** sets each own-key tier and the trial. `includedCreditCents` is granted each monthly
   window on a paid tier, and once when an own-key plan starts on the trial. The "3× AI usage" label
   each tier shows is its included credits over Standard's. `legacyPriceCents` marks older
@@ -128,6 +128,16 @@ funded. Shortly before the hold runs out it reserves again; when nothing more ca
 computer is saved and stopped with the same note an exhausted allowance gave. Each stretch is
 charged its exact running time when it stops. Computers on a person's own provider account, and
 host computers, are recorded for usage only.
+
+Meeting bots and phone calls work the same way. A bot is sent, or a call placed, only when two
+minutes can be funded; its hold starts when the bot is sent (or a calendar bot starts joining) or
+the call is dialed, and renews before it runs out. When nothing more can be funded, the bot leaves the meeting and says why, and the
+call hangs up with the time limit as its reason. A bot is charged from when its hold started to
+when it left, a call only for the time it was answered. A bot the previous release sent is charged from
+when this release first sees it. Hosted web search holds its provider's list price per search
+before it is sent and settles at what the provider charged, which is nothing when the search
+fails or a free fallback answers it. Emulators, SearXNG, keyless search, and Parallel or Keenable
+without an API key cost the deployment nothing and are never charged.
 
 ## Existing seat subscriptions
 

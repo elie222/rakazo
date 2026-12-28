@@ -10,7 +10,8 @@ import {
 import { vi } from "vitest";
 import { TelephonyEmulator } from "../providers/telephony/emulator/telephony-emulator.js";
 import { phoneCallBlock, phoneCallCardNonce } from "./phone-call-cards.js";
-import type { PlaceCallInput, PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
+import type { PlaceCallInput } from "./phone-call-request.js";
+import type { PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
 import { PhoneCallService } from "./phone-call-service.js";
 
 export const postgresOnly = Boolean(

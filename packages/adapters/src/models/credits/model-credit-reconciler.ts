@@ -9,7 +9,9 @@ import {
   RECONCILED_ESTIMATE_COST_SOURCE,
   readJsonColumn,
   reconcileComputerHold,
+  reconcileSessionHold,
   reconcileSpeechHold,
+  reconcileWebSearchHold,
   recordCreditReceipt,
   recordUsage,
   runAsSystem,
@@ -239,7 +241,12 @@ export function createModelCreditReconciler(deps: {
                 ? () => reconcileSpeechHold(prisma, callId.split(":")[1]!, now)
                 : call.kind === "computer" && callId?.startsWith("computer:")
                   ? () => reconcileComputerHold(prisma, callId, now)
-                  : undefined;
+                  : (call.kind === "meeting" && callId?.startsWith("meeting:")) ||
+                      (call.kind === "telephony" && callId?.startsWith("telephony:"))
+                    ? () => reconcileSessionHold(prisma, callId, now)
+                    : call.kind === "web_search" && callId?.startsWith("web_search:")
+                      ? () => reconcileWebSearchHold(prisma, call.id).then(() => null)
+                      : undefined;
           if (reconcileHold) {
             let retryAt: Date | null;
             try {
