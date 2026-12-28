@@ -213,6 +213,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     }
     let core = http.ClientReactorCore.open(cfg) ?? { return 4 }
     let hosts=Vec.new_linear<std.sys.IoChild>()
+    let windows=Vec.new_linear<PageWindow>()
     let speakers=Vec.new_linear<Speaker>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
@@ -277,6 +278,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if driver_reading(mut s,mut speakers) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
+        if page_windows(mut s,mut windows) {changed=true}
         if !s.open_path.is_empty() {
             let path=std.mem.take(mut s.open_path)
             if cloud && s.signed && (path.starts_with("/app/") || path.starts_with("/app?")) {
@@ -352,6 +354,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     for c in move speakers {c.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
+    for c in move windows {c.child.abort()}
     for call in move web {call.child.abort()}
     core.shutdown()
     0

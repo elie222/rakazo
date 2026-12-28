@@ -64,6 +64,15 @@ Blood reads the selected server’s sign-in options. Where available, choose **C
 
 ![Creating an account on the local server](../../docs/screenshots/native/blood-register.png)
 
+## Pages
+
+Open a page from **Chat details** and choose **Read page**. The Mac reader shows the saved page, including its images. Changes inside this preview stay in the window. Open the browser for live lists and page actions.
+
+Use **Ask for revision** on a comment to request a draft. The owner can choose **Preview draft** and close the preview to reveal **Publish draft**. Publishing requires confirmation.
+
+![Native draft preview](../../docs/screenshots/native/blood-page-draft.png)
+![Confirmation before publishing](../../docs/screenshots/native/blood-page-confirm.png)
+
 ## Shared behavior
 
 The [asset generator](../../packages/core/scripts/blood-bot-assets.mts) runs on each build. It reads the shared workspace routes, reaction choices, tool names, permission rules and approval mode transitions alongside the avatars and icons. Templates come from the server so creation uses the version you reviewed.
@@ -72,7 +81,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
+Blood still has gaps. Cloud mode opens the web app for live page interactions, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
