@@ -32,12 +32,12 @@ If the bounds or actions change, review the new counts before updating them.
   client from zero. The test compares the receipt and dispatch sequence
   numbers, queue, disk and restore state after each transition.
 
-The model's `Observation` alias supplies `VisibleCount` directly. Compare it
-with the transcript length plus the result of `unmatchedSends`. This checks
-the count only. For example, if the first of two identical sends loses its
-receipt, its echo can match the second pending send while the first still
-shows as failed. Both sides count two rows. Without a nonce in the echo,
-text alone cannot identify which send succeeded.
+The replay checks each transition twice for visibility. With sender-only
+nonces from the transcript, each pending send must stay visible until its
+own echo arrives. With older snapshots and live events that lack nonces,
+the test compares the combined transcript and queue count to `VisibleCount`.
+A failed send can own an identical echo, so the fallback keeps the pending
+bubble visible in that case. Neither match removes a durable retry.
 
 The replay assumes server uniqueness. It does not exercise network delivery,
 actual process restarts, physical disk failures or liveness.
