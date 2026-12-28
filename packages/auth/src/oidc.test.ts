@@ -87,6 +87,11 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
     pageApp: { deleteMany: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({})) },
     userDevice: { updateMany: vi.fn(async () => ({})) },
     passkey: { deleteMany: vi.fn(async () => ({})) },
+    oauthRefreshToken: {
+      findMany: vi.fn(async () => []),
+      deleteMany: vi.fn(async () => ({})),
+    },
+    oauthConsent: { deleteMany: vi.fn(async () => ({})) },
     account: {
       deleteMany: vi.fn(async ({ where }: { where: { userId: string } }) => {
         const kept = rows("account").filter(

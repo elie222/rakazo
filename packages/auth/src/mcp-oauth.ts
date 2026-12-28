@@ -188,7 +188,7 @@ export function mcpOAuthAccess(
           audience: resource,
           issuer,
           typ: "at+jwt",
-          requiredClaims: ["exp", "sub", "azp", "sid", CONSENT_CLAIM],
+          requiredClaims: ["exp", "sub", "azp", CONSENT_CLAIM],
         },
         requiredScopes: [MCP_SCOPE],
         dpop: { replayStore: createDpopReplayStore((await auth.$context).internalAdapter) },
@@ -199,37 +199,56 @@ export function mcpOAuthAccess(
     if (
       !userId ||
       typeof clientId !== "string" ||
-      typeof sessionId !== "string" ||
+      (sessionId !== undefined && typeof sessionId !== "string") ||
       !exp ||
       typeof consentId !== "string"
     ) {
       throw denied();
     }
+    // An offline grant outlives its browser session: once that expires, a live refresh token is
+    // what keeps the client signed in. Revoking deletes both.
+    const stillSignedIn = async () => {
+      if (sessionId) {
+        const session = await prisma.session.findFirst({
+          where: { id: sessionId, userId },
+          select: { expiresAt: true },
+        });
+        if (!session) return false;
+        if (session.expiresAt > new Date()) return true;
+      }
+      const grant = await prisma.oauthRefreshToken.findFirst({
+        where: {
+          userId,
+          clientId,
+          resources: { has: resource },
+          revoked: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      });
+      return Boolean(grant);
+    };
     // Expiry is checked as the request starts. An open tool call keeps checking the grant and
-    // session so a normal token refresh cannot turn a completed send into a request to retry it.
+    // sign-in so a normal token refresh cannot turn a completed send into a request to retry it.
     const readActiveUser = () =>
       runAsSystem("verify MCP authorization", async () => {
-        const session = await prisma.session.findFirst({
+        if (!(await stillSignedIn())) return null;
+        return prisma.user.findFirst({
           where: {
-            id: sessionId,
-            userId,
-            expiresAt: { gt: new Date() },
-            user: {
-              deactivatedAt: null,
-              oauthConsents: {
-                some: {
-                  id: consentId,
-                  clientId,
-                  resources: { has: resource },
-                  scopes: { has: MCP_SCOPE },
-                  client: { OR: [{ disabled: false }, { disabled: null }] },
-                },
+            id: userId,
+            deactivatedAt: null,
+            oauthConsents: {
+              some: {
+                id: consentId,
+                clientId,
+                resources: { has: resource },
+                scopes: { has: MCP_SCOPE },
+                client: { OR: [{ disabled: false }, { disabled: null }] },
               },
             },
           },
-          select: { user: { select: { email: true } } },
+          select: { email: true },
         });
-        return session?.user ?? null;
       });
     const user = await readActiveUser();
     if (!user) throw denied();

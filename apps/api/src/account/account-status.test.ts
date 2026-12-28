@@ -32,6 +32,7 @@ describe("ending a deactivated account's access", () => {
     const deps = {
       prisma: {
         session: { deleteMany: step("sessions", true) },
+        oauthRefreshToken: { deleteMany: step("mcp grants") },
         desktopPushDevice: { deleteMany: step("desktop pushes") },
         callPushDevice: { deleteMany: step("call pushes") },
         messagingLinkCode: { deleteMany: step("link codes") },
@@ -47,6 +48,7 @@ describe("ending a deactivated account's access", () => {
     await expect(endDeactivatedAccess(deps, "user-1")).rejects.toThrow(AggregateError);
     expect(calls).toEqual([
       "sessions",
+      "mcp grants",
       "pushes",
       "desktop pushes",
       "call pushes",
