@@ -78,6 +78,24 @@ const ShareBotTemplateDialog = lazyOverlay(() =>
   ),
 );
 
+type BotSavePatch = {
+  name?: string;
+  description?: string;
+  color?: string;
+  avatarSet?: BotAvatarSet;
+  notifyOnFinish?: boolean;
+  fleetManagement?: boolean;
+  crossSpaceCommunication?: boolean;
+  dailyCheckIns?: boolean;
+  isPrimary?: boolean;
+  proactiveEnabled?: boolean;
+  replyMode?: ReplyMode;
+  responseStyle?: ResponseStyle | null;
+  conversationMode?: ConversationMode;
+  disabledBuiltinTools?: string[];
+  baseDisabledBuiltinTools?: string[];
+};
+
 /** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
 function advancedValues(bot: Bot) {
   return [
@@ -268,22 +286,7 @@ export function BotSettings({
   const saveQueueRef = useRef(Promise.resolve());
   const executeSaveRef = useRef<
     (
-      patchOverrides?: {
-        name?: string;
-        description?: string;
-        color?: string;
-        avatarSet?: BotAvatarSet;
-        notifyOnFinish?: boolean;
-        fleetManagement?: boolean;
-        crossSpaceCommunication?: boolean;
-        dailyCheckIns?: boolean;
-        isPrimary?: boolean;
-        proactiveEnabled?: boolean;
-        replyMode?: ReplyMode;
-        responseStyle?: ResponseStyle | null;
-        disabledBuiltinTools?: string[];
-        baseDisabledBuiltinTools?: string[];
-      },
+      patchOverrides?: BotSavePatch,
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
   >(async () => undefined);
@@ -352,23 +355,7 @@ export function BotSettings({
     : undefined;
 
   async function executeSave(
-    patchOverrides?: {
-      name?: string;
-      description?: string;
-      color?: string;
-      avatarSet?: BotAvatarSet;
-      notifyOnFinish?: boolean;
-      fleetManagement?: boolean;
-      crossSpaceCommunication?: boolean;
-      dailyCheckIns?: boolean;
-      isPrimary?: boolean;
-      proactiveEnabled?: boolean;
-      replyMode?: ReplyMode;
-      responseStyle?: ResponseStyle | null;
-      conversationMode?: ConversationMode;
-      disabledBuiltinTools?: string[];
-      baseDisabledBuiltinTools?: string[];
-    },
+    patchOverrides?: BotSavePatch,
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
     // A newer toggle already queued owns the switch, so an older answer leaves it alone.
@@ -586,22 +573,7 @@ export function BotSettings({
     void enqueueSave({ disabledBuiltinTools: next });
   }
 
-  function enqueueSave(patchOverrides?: {
-    name?: string;
-    description?: string;
-    color?: string;
-    avatarSet?: BotAvatarSet;
-    notifyOnFinish?: boolean;
-    fleetManagement?: boolean;
-    crossSpaceCommunication?: boolean;
-    dailyCheckIns?: boolean;
-    isPrimary?: boolean;
-    proactiveEnabled?: boolean;
-    replyMode?: ReplyMode;
-    responseStyle?: ResponseStyle | null;
-    conversationMode?: ConversationMode;
-    disabledBuiltinTools?: string[];
-  }) {
+  function enqueueSave(patchOverrides?: BotSavePatch) {
     // Serialize full-object auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
     // queued work reads the latest field values, not a stale render closure.

@@ -1,4 +1,5 @@
 import type { UpdateBotInput } from "@rakazo/contracts";
+import { displayName } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { botChatMutedFor } from "@rakazo/db";
 
@@ -88,4 +89,19 @@ export function expectedModelFor(
     modelCredentialId: existing.modelCredentialId ?? null,
     thinkingLevel: existing.thinkingLevel,
   };
+}
+
+export function duplicateBotName(name: string) {
+  const label = displayName(name, "");
+  return label ? `${label.slice(0, 75)} copy` : "";
+}
+
+export function replySettingsChanged(input: UpdateBotInput) {
+  return (
+    input.dailyCheckIns !== undefined ||
+    input.speakInInternalMeetings !== undefined ||
+    input.speakInExternalMeetings !== undefined ||
+    input.responseStyle !== undefined ||
+    input.replyMode !== undefined
+  );
 }
