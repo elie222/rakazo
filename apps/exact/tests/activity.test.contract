@@ -437,3 +437,123 @@ test "Compose isolates mailboxes, requires review and preserves a refused messag
   expect fetch "https://rakazo.test/rpc/mail/send" body.json == {"mailboxId":"inbox","to":["team@example.com"],"cc":["design@example.com"],"subject":"Launch review","text":"The report is ready for review."}
   tap "mail-compose"
   expect text "mail-body" == ""
+
+test "List creation keeps the name through a refusal and opens the new list without status"
+  answer fetch "https://rakazo.test/rpc/collections/records/save" with 200 {"json":{"id":"launch","values":{"title":"Spring launch","stage":"active","owner":["alex"]}}}
+  answer fetch "https://rakazo.test/rpc/collections/update" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"notes","name":"Notes","type":"text"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "list-new"
+  expect disabled "list-create"
+  type "list-name" "  Projects  "
+  tap "list-status"
+  answer fetch "https://rakazo.test/rpc/collections/create" with 403 {"json":{"message":"Permission denied"}}
+  tap "list-create"
+  clock data
+  expect text "list-error" == "Permission denied"
+  expect text "list-name" == "  Projects  "
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"notes","name":"Notes","type":"text"}],"updatedAt":"2026-04-22T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/collections/create" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"notes","name":"Notes","type":"text"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  tap "list-create"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/create" body.json == {"name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"notes","name":"Notes","type":"text"}]}
+  expect tree has "record-new"
+  tap "list-fields"
+  tap "schema-add"
+  type "schema-kind" "multi_select"
+  type "schema-name" "Teams"
+  expect disabled "schema-save"
+  type "schema-more" "Design, design"
+  tap "schema-save"
+  clock data
+  expect tree has "schema-error"
+  expect fetch "https://rakazo.test/rpc/collections/update" times == 0
+  type "schema-more" "Design, Marketing, Sales"
+  answer fetch "https://rakazo.test/rpc/collections/update" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"notes","name":"Notes","type":"text"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  tap "schema-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/update" times == 1
+  expect tree has "schema-add"
+
+test "Field edits keep option keys, colors, links and existing record values"
+  answer fetch "https://rakazo.test/rpc/collections/records/save" with 200 {"json":{"id":"launch","values":{"title":"Spring launch","stage":"active","owner":["alex"]}}}
+  answer fetch "https://rakazo.test/rpc/collections/update" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","stage":"active","owner":["alex"]}}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "workspace-row-projects"
+  clock data
+  tap "list-fields"
+  expect tree missing "schema-edit-owner"
+  tap "schema-edit-stage"
+  expect disabled "schema-kind"
+  type "schema-name" "Project stage"
+  type "schema-choice-active" "In review"
+  tap "schema-required"
+  answer fetch "https://rakazo.test/rpc/collections/update" with 403 {"json":{"message":"Permission denied"}}
+  tap "schema-save"
+  clock data
+  expect text "schema-error" == "Permission denied"
+  expect text "schema-choice-active" == "In review"
+  answer fetch "https://rakazo.test/rpc/collections/update" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Project stage","type":"select","options":[{"id":"active","label":"In review","color":"blue"},{"id":"done","label":"Complete"}],"required":true},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  tap "schema-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/update" body.json == {"collectionId":"projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Project stage","type":"select","options":[{"id":"active","label":"In review","color":"blue"},{"id":"done","label":"Complete"}],"required":true},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}]}
+  expect fetch "https://rakazo.test/rpc/collections/records/save" times == 0
+  tap "schema-done"
+  tap "record-edit-launch"
+  expect text "field-stage" == "active"
+
+test "A concurrent list change blocks a stale field write and archived lists stay read-only"
+  answer fetch "https://rakazo.test/rpc/collections/records/save" with 200 {"json":{"id":"launch","values":{"title":"Spring launch","stage":"active","owner":["alex"]}}}
+  answer fetch "https://rakazo.test/rpc/collections/update" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","stage":"active","owner":["alex"]}}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "workspace-row-projects"
+  clock data
+  tap "list-fields"
+  tap "schema-edit-stage"
+  type "schema-name" "Project stage"
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"},{"id":"notes","name":"Notes","type":"text"}],"updatedAt":"2026-04-22T09:01:00.000Z"}}
+  tap "schema-save"
+  clock data
+  expect tree has "schema-error"
+  expect fetch "https://rakazo.test/rpc/collections/update" times == 0
+  tap "workspace-close"
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"active","label":"In progress","color":"blue"},{"id":"done","label":"Complete"}]},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z","archivedAt":"2026-04-22T09:02:00.000Z"}}
+  tap "workspace-row-projects"
+  clock data
+  expect tree missing "list-fields"
+  expect tree missing "record-new"

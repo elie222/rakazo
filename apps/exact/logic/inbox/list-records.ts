@@ -27,6 +27,8 @@ export const listSources: Pick<Sources, "listRecords" | "saveListRecord" | "arch
     const fields = list.fields.filter((field) => field.type !== "relation");
     return {
       title: list.name ?? "",
+      version: list.updatedAt ?? "",
+      canAdd: list.fields.length < 60,
       writable: !list.archivedAt && list.kind !== "calendar",
       blank: valuesFor(fields),
       fields: fields.map((field) => ({
