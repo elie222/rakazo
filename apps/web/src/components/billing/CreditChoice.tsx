@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
 import { billingPortalOffered, SELF_HOST_URL } from "@rakazo/contracts";
-import { tierAiUsageLabel } from "@rakazo/i18n/billing";
+import { formatBillingAmount, tierAiUsageLabel } from "@rakazo/i18n/billing";
 import { tierComputerLabel, tierComputerSummary } from "@rakazo/i18n/computer-usage";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
