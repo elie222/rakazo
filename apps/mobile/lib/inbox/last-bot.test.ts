@@ -132,15 +132,20 @@ describe("last bot shortcut target", () => {
     selectedSpace.id = "shared-space";
     await saveLastBotId("researcher", "shared-space");
     vi.mocked(fetchMobileJson)
+      .mockResolvedValueOnce({
+        response: Response.json({}),
+        body: { verifier: "app-verifier", challenge: "app-challenge" },
+      })
       .mockResolvedValueOnce({ response: Response.json({}), body: { user: { id: "account-a" } } })
       .mockResolvedValueOnce({
         response: Response.json({}),
         body: { url: "https://identity.example.test/authorize?state=test-state" },
       })
+      .mockResolvedValueOnce({ response: Response.json({}), body: { token: "reauthed-session" } })
       .mockResolvedValueOnce({ response: Response.json({}), body: { user: { id: "account-a" } } });
     vi.mocked(openInAppAuthSession).mockResolvedValue({
       type: "success",
-      url: `rakazo://account?cookie=${encodeURIComponent("better-auth.session_token=reauthed-session; Path=/; HttpOnly")}`,
+      url: "rakazo://account?code=one-time-code",
     });
     expect(await continueWithSso("reauthenticate")).toBe(true);
     expect(await loadLastBotId()).toBe("researcher");

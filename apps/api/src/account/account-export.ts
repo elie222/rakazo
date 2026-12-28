@@ -112,6 +112,7 @@ export function zipStream(
       }
       if (entry) {
         entry.push(new Uint8Array(0), true);
+        yield;
       } else {
         // Emit the empty deflate block without allocating a deflate window per empty entry.
         const empty: ZipInputFile = {
@@ -123,8 +124,8 @@ export function zipStream(
         };
         zip.add(empty);
         empty.ondata?.(null, EMPTY_DEFLATE_BLOCK, true);
+        if (outputBytes >= FILE_SLICE_BYTES) yield;
       }
-      yield;
     }
     zip.end();
   }

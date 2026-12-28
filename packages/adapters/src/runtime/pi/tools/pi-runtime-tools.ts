@@ -90,6 +90,7 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
 function supportsResultRecovery(tool: ConnectorTool) {
   return (
     !!tool.route ||
+    tool.name === "save_page" ||
     tool.name === "read_note" ||
     tool.name === "read_mac_mail" ||
     tool.name === "read_mac_messages"
@@ -415,6 +416,9 @@ function toAgentTool(
               : toolCallBudgetRefusal(host.toolCallBudget.limit);
             return { content: [{ type: "text", text }], details: { skipped: true } };
           }
+          // Pi reports the outer use_tool name. Only the dispatcher knows a catalog's target.
+          const liveToolNames = host.scriptExecution ? undefined : host.liveToolNames;
+          if (tool.route?.toolName !== CATALOG_EXECUTE) liveToolNames?.set(toolCallId, tool.name);
           host.queue.push({
             type: "tool",
             name: tool.name,
@@ -564,6 +568,10 @@ function toAgentTool(
                   executionId,
                   tool.route,
                   {
+                    ...(liveToolNames && {
+                      onConnectorToolResolved: (name: string) =>
+                        liveToolNames.set(toolCallId, name),
+                    }),
                     onShellStillRunning: (completion) => {
                       host.pendingShells.push(completion);
                     },
@@ -742,6 +750,8 @@ export interface ToolHost {
   toolCallSeq: { value: number };
   /** Transcript tool call ids renamed for uniqueness, mapped to the id the provider sent. */
   providerToolCallIds: Map<string, string>;
+  /** Executed names for the current batch, keyed by Pi's unique transcript call IDs. */
+  liveToolNames?: Map<string, string>;
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;

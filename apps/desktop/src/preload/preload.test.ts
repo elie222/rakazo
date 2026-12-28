@@ -10,6 +10,7 @@ function runPreload(
   platform = "linux",
   argv: string[] = [],
   env: Record<string, string> = {},
+  page?: EventTarget,
 ) {
   const invoke =
     (ipc.invoke as ReturnType<typeof vi.fn>) ?? vi.fn(async (channel: string) => ({ channel }));
@@ -20,22 +21,68 @@ function runPreload(
   const pageListeners = new Map<string, (event: { button: number }) => void>();
   const history = { back: vi.fn(), forward: vi.fn() };
   const source = readFileSync(path.join(import.meta.dirname, file), "utf8");
-
   vm.runInNewContext(source, {
     process: { platform, argv, env },
     history,
-    window: {
+    crypto,
+    Event,
+    window: page ?? {
       addEventListener: (type: string, listener: (event: { button: number }) => void) =>
         pageListeners.set(type, listener),
     },
     require(moduleName: string) {
       if (moduleName !== "electron") throw new Error(`Unexpected preload import: ${moduleName}`);
-      return { contextBridge: { exposeInMainWorld }, ipcRenderer: { invoke, on, off, sendSync } };
+      return {
+        contextBridge: { exposeInMainWorld },
+        ipcRenderer: { invoke, on, off, sendSync },
+      };
     },
   });
 
   return { invoke, on, off, sendSync, exposeInMainWorld, pageListeners, history };
 }
+
+describe("menu bar chat preload", () => {
+  function fixture(platform = "darwin", argv = ["--rakazo-mini-chat"], protocol = "https:") {
+    const getItem = vi.fn<(_: string) => string | null>(() => null);
+    const page = Object.assign(new EventTarget(), {
+      localStorage: { getItem },
+      location: { protocol },
+    });
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, platform, argv, {}, page);
+    return { page, invoke, getItem, bridge: exposeInMainWorld.mock.calls[0]?.[1] };
+  }
+
+  it.each([
+    ["linux", ["--rakazo-mini-chat"], "https:"],
+    ["darwin", [], "https:"],
+    ["darwin", ["--rakazo-mini-chat"], "file:"],
+  ] as const)("leaves %s %j %s unmodified", (platform, argv, protocol) => {
+    const { bridge, invoke, page } = fixture(platform, [...argv], protocol);
+    page.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(bridge.previewReply).toBeUndefined();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("reports only the selected Space on first load, same-page switches, storage changes and clear", () => {
+    const { page, getItem, invoke, bridge } = fixture("darwin", ["--rakazo-mini-chat"], "http:");
+    expect(bridge.previewReply).toBeTypeOf("function");
+    page.dispatchEvent(new Event("DOMContentLoaded"));
+    getItem.mockReturnValue("space-a");
+    page.dispatchEvent(new Event("rakazo:space-selected"));
+    const storage = (key: string | null) =>
+      page.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    storage("unrelated");
+    getItem.mockReturnValue("space-b");
+    storage("rakazo:space-id");
+    getItem.mockReturnValue(null);
+    storage(null);
+    expect(getItem.mock.calls.map(([key]) => key)).toEqual(Array(4).fill("rakazo:space-id"));
+    expect(invoke.mock.calls).toEqual(
+      [null, "space-a", "space-b", null].map((id) => ["desktop.miniChat.space", id]),
+    );
+  });
+});
 
 describe("desktop preload bridge", () => {
   it.each(["win32", "darwin", "linux"])(

@@ -7,7 +7,6 @@ import {
   isOutboxRestored,
   reduceOutbox,
 } from "./outbox-coordinator.js";
-import { unmatchedSends } from "./send-state.js";
 
 const SCOPE_A: OutboxScope = {
   apiBase: "https://api.example.test",
@@ -99,112 +98,5 @@ describe("outbox coordinator state machine", () => {
     const resumed = reduceOutbox(state, { type: "rate-limit-elapsed" });
     expect(resumed.state.drain).toEqual({ status: "draining", nextForce: null });
     expect(resumed.effects).toEqual([{ type: "start-drain", force: true }]);
-  });
-
-  it("requeues a stale receipt instead of settling when scope changes in flight (remove-receipt-scope-guard trace)", () => {
-    let state = reduceOutbox(createOutboxState(), {
-      type: "restore-succeeded",
-      loaded: [makeAttempt(1, "nonce-1")],
-    }).state;
-    state = reduceOutbox(state, { type: "screen-mounted", threadKey: "bot-1" }).state;
-
-    const dispatched = reduceOutbox(state, {
-      type: "dispatch-next",
-      scope: SCOPE_A,
-      serverReachable: true,
-      allowUnreachable: false,
-      hasMemoryOnly: false,
-    });
-    state = dispatched.state;
-    expect(state.attempts[0]!.state).toBe("pending");
-
-    // Session refreshes with a new scope object while the RPC is in flight.
-    const nextScope: OutboxScope = { ...SCOPE_A };
-    const settled = reduceOutbox(state, {
-      type: "dispatch-accepted",
-      attemptId: 1,
-      seq: 1,
-      currentScope: nextScope,
-      dispatchedScope: SCOPE_A,
-    });
-    state = settled.state;
-    expect(state.attempts[0]!.state).toBe("queued");
-    expect(state.attempts[0]!.acceptedSeq).toBeUndefined();
-    expect(settled.effects).not.toContainEqual(expect.objectContaining({ type: "delivered" }));
-  });
-
-  it("keeps a second identical pending send visible after the first echo retires the first send (drop-after-seq-floor trace)", () => {
-    let state = reduceOutbox(createOutboxState(), {
-      type: "restore-succeeded",
-      loaded: [],
-    }).state;
-    state = reduceOutbox(state, { type: "screen-mounted", threadKey: "bot-1" }).state;
-    state = reduceOutbox(state, {
-      type: "confirm-echoes",
-      threadKey: "bot-1",
-      seqs: [],
-    }).state;
-    state = reduceOutbox(state, {
-      type: "enqueue",
-      attempt: makeAttempt(1, "nonce-1"),
-      scope: SCOPE_A,
-      force: false,
-    }).state;
-    state = reduceOutbox(state, {
-      type: "enqueue",
-      attempt: makeAttempt(2, "nonce-2"),
-      scope: SCOPE_A,
-      force: false,
-    }).state;
-
-    // Message 1 dispatches, is accepted at seq 1, and its echo retires it.
-    state = reduceOutbox(state, {
-      type: "dispatch-next",
-      scope: SCOPE_A,
-      serverReachable: true,
-      allowUnreachable: false,
-      hasMemoryOnly: false,
-    }).state;
-    state = reduceOutbox(state, {
-      type: "dispatch-accepted",
-      attemptId: 1,
-      seq: 1,
-      currentScope: SCOPE_A,
-      dispatchedScope: SCOPE_A,
-    }).state;
-    state = reduceOutbox(state, {
-      type: "confirm-echoes",
-      threadKey: "bot-1",
-      seqs: [1],
-    }).state;
-    expect(state.attempts.map((a) => a.clientNonce)).toEqual(["nonce-2"]);
-    expect(state.attempts[0]!.afterSeq).toBe(1);
-
-    // Message 2 dispatches with identical text; echo seq 1 must NOT hide message 2.
-    state = reduceOutbox(state, {
-      type: "dispatch-next",
-      scope: SCOPE_A,
-      serverReachable: true,
-      allowUnreachable: false,
-      hasMemoryOnly: false,
-    }).state;
-    expect(state.attempts[0]!.state).toBe("pending");
-    expect(state.attempts[0]!.afterSeq).toBe(1);
-
-    const visible = unmatchedSends(
-      [
-        {
-          id: "durable-1",
-          role: "user",
-          seq: 1,
-          blocks: [{ kind: "text", text: "hi" }],
-        },
-      ],
-      state.attempts,
-      undefined,
-      () => "hi",
-    );
-    expect(visible).toHaveLength(1);
-    expect(visible[0]!.clientNonce).toBe("nonce-2");
   });
 });

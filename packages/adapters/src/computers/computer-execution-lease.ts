@@ -313,12 +313,17 @@ export async function acquireComputerExecutionLease(
     computerId: string;
     runId: string;
     botId: string;
-  } & ({ workerId: string; runFence: number } | { workerId?: never; runFence?: never }),
+  } & (
+    | { workerId: string; runFence: number; allScopes?: never }
+    | { workerId?: never; runFence?: never; allScopes?: boolean }
+  ),
 ): Promise<ComputerExecutionLease | null> {
   const computer = await prisma.computer.findUniqueOrThrow({ where: { id: input.computerId } });
   if (computer.maintenanceId && computer.maintenanceId !== input.runId)
     throw new ComputerBusyError();
-  if (computer.scope !== "team") return null;
+  // Runs still serialize dedicated/member screens through acquireDedicatedScreenLeaseFence.
+  // Short non-run callers keep that default; watches opt in so idle sleep sees a live lease.
+  if (computer.scope !== "team" && !input.allScopes) return null;
   // A run's lease taken while the computer goes to sleep turns the sleep back after its
   // checkpoint. API operations have no executing run that could, so they are refused until it ends.
   const ownsRun = input.workerId !== undefined;
@@ -771,5 +776,19 @@ export async function noBlockingExecutionLease(
       expiresAt: { gt: now },
       ...(heldForTakeover.length > 0 ? { NOT: heldForTakeover } : {}),
     },
+  };
+}
+
+/** Provider callbacks and renewals fence on the same boot stamp. A failed write
+ * must still let the next writer check its claim. */
+export function bootClaimWrites() {
+  let bootClaimWrite = Promise.resolve();
+  return <T>(write: () => Promise<T>): Promise<T> => {
+    const next = bootClaimWrite.then(write, write);
+    bootClaimWrite = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   };
 }

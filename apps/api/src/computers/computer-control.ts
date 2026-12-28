@@ -5,6 +5,7 @@ import type { ComputerExecutionLease } from "@rakazo/adapters";
 import {
   acquireComputerExecutionLease,
   anotherPersonHoldsControl,
+  billedComputerTimeLeft,
   botForMember,
   ComputerBusyError,
   clearInactiveUserComputerControl,
@@ -25,7 +26,6 @@ import {
   releaseComputerExecutionLease,
   replaceComputer,
   revokeOnResume,
-  sandboxAllowanceUsedUp,
   sandboxKindCapabilities,
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
@@ -34,7 +34,7 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
-import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
+import { COMPUTER_ALLOWANCE_USED_ERROR, COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -62,6 +62,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { resolveComputerWork, toComputerStatus } from "./computer-status.js";
+import { computerTimeLimit } from "./computer-time-limit.js";
 
 /** What changing who controls a screen needs. */
 type ControlDeps = Pick<RouterDeps, "prisma" | "events" | "jobs" | "sandbox">;
@@ -243,6 +244,8 @@ export async function computerStatus(
     const until = bot.computer.awakeUntil;
     status.awakeUntil = until && until.getTime() > Date.now() ? until.toISOString() : null;
   }
+  if (bot.computer && !status.controlledByOther)
+    Object.assign(status, await computerTimeLimit(deps, actor, bot.computer));
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
   const revokePending =
     bot.computer?.controlLeaseId &&
@@ -252,6 +255,7 @@ export async function computerStatus(
     ...status,
     ...(repairWork || otherBotControls || revokePending ? { repairBlocked: true } : {}),
     canErase: await canEraseComputer(deps.prisma, actor, bot),
+    canControl: await mayChangeComputer(deps.prisma, actor, bot),
   };
 }
 
@@ -264,6 +268,20 @@ async function canEraseComputer(
   const { computer } = bot;
   // Without a machine to replace, sign-ins and files outside the bot's folder would remain.
   if (!computer || !sandboxKindCapabilities(computer.kind).inPlaceUpdate) return false;
+  return mayChangeComputer(prisma, actor, bot);
+}
+
+/**
+ * Whether this person may drive a computer's screen or terminal, reset or erase it, or restore an
+ * earlier version. A Team Computer holds every bot's files and sign-ins, so only a Space owner may.
+ */
+export async function mayChangeComputer(
+  prisma: PrismaClient,
+  actor: Actor,
+  bot: Awaited<ReturnType<typeof getComputerBot>>,
+): Promise<boolean> {
+  const { computer } = bot;
+  if (!computer) return false;
   if (computer.scope === "team") return isSpaceOwner(prisma, actor);
   // A member's computer for a private bot is their own, whoever may edit the bot.
   if (computer.scope === "member") return true;
@@ -277,7 +295,7 @@ async function canEraseComputer(
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */
-export function holdsComputerControl(
+function holdsComputerControl(
   computer: Parameters<typeof hasActiveComputerControl>[0] & {
     controlBotId: string | null;
     controlUserId: string | null;
@@ -305,7 +323,7 @@ class ComputerControlHeldError extends ClientError {
   }
 }
 
-export function holdsExpectedComputerControl(
+function holdsExpectedComputerControl(
   computer: Parameters<typeof holdsComputerControl>[0] | null | undefined,
   botId: string,
   actor: Actor,
@@ -352,6 +370,25 @@ export async function releaseComputerControl(
   );
   if (released) scheduleComputerSleep(deps.jobs, computer.id);
   return released;
+}
+
+/**
+ * Whether this person holds this bot's control and may still drive the computer. A lease taken
+ * before they lost the right ends here.
+ */
+export async function holdsControlWithRight(
+  deps: ControlDeps,
+  actor: Actor,
+  bot: Awaited<ReturnType<typeof getComputerBot>>,
+  expectedLeaseId?: string,
+): Promise<boolean> {
+  const { computer } = bot;
+  if (!computer || !holdsExpectedComputerControl(computer, bot.id, actor, expectedLeaseId))
+    return false;
+  if (await mayChangeComputer(deps.prisma, actor, bot)) return true;
+  await releaseComputerControl(deps, actor, computer, bot.id);
+  if (expectedLeaseId) throw new ComputerControlEndedError();
+  return false;
 }
 
 /**
@@ -460,6 +497,8 @@ export async function runComputerReplace(
   }
   if (mode === "erase" && !(await canEraseComputer(deps.prisma, context.actor, bot)))
     throw new ClientError("FORBIDDEN", "You can't erase this computer.");
+  if (mode === "reset" && !(await mayChangeComputer(deps.prisma, context.actor, bot)))
+    throw new ClientError("FORBIDDEN", "You can't restore this computer.");
   const manualRunId = `${mode}:${randomUUID()}`;
   const lease = await acquireComputerExecutionLease(deps.prisma, {
     computerId: bot.computer.id,
@@ -675,10 +714,16 @@ export async function takeComputerControl(
       return null;
     return { leaseId, expiresAt: expiresAt.toISOString() };
   };
+  // Judged on the computer each step acts on: the bot may move to another computer meanwhile.
+  const assertMayDrive = async (current: Awaited<ReturnType<typeof getComputerBot>>) => {
+    if (!(await mayChangeComputer(deps.prisma, actor, current)))
+      throw new ClientError("FORBIDDEN", "You can't take control of this computer.");
+  };
   let bot = await getComputerBot(deps, actor, botId);
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
+  await assertMayDrive(bot);
   assertNotAnotherPersonsControl(bot.computer, actor);
   assertCanTake(bot.computer);
   if (!existingLease && holdsComputerControl(bot.computer, bot.id, actor)) {
@@ -698,6 +743,7 @@ export async function takeComputerControl(
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
+  await assertMayDrive(bot);
   const computerId = bot.computer.id;
   const leaseId = randomUUID();
   const expiresAt = controlLeaseExpiresAt();
@@ -765,8 +811,8 @@ export async function setComputerWake(
   assertNotAnotherPersonsControl(computer, actor);
   if (!computer.providerRef || !deps.sandbox.billsWhileRunning?.(computer))
     throw new ClientError("BAD_REQUEST", "Timed wake is unavailable for this computer");
-  if (input.hours && (await sandboxAllowanceUsedUp(deps, computer)))
-    throw new ClientError("CONFLICT", "Computer allowance used up");
+  if (input.hours && (await billedComputerTimeLeft(deps, computer))?.usedUp)
+    throw new ClientError("CONFLICT", COMPUTER_ALLOWANCE_USED_ERROR);
   const awakeUntil = input.hours ? new Date(Date.now() + input.hours * 3600000) : null;
   const changed = await deps.prisma.computer.updateMany({
     where: {

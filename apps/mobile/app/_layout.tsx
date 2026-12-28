@@ -14,6 +14,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
+  DefaultTheme,
   Stack,
   ThemeProvider,
   useGlobalSearchParams,
@@ -483,11 +484,12 @@ function LayoutContent() {
   );
   const navigationTheme = useMemo(() => {
     const tokens = mobileTokens();
+    const base = resolved === "dark" ? DarkTheme : DefaultTheme;
     return {
-      ...DarkTheme,
+      ...base,
       dark: resolved === "dark",
       colors: {
-        ...DarkTheme.colors,
+        ...base.colors,
         background: tokens.background,
         card: tokens.background,
         text: tokens.foreground,
@@ -624,6 +626,7 @@ function LayoutContent() {
                         headerTintColor: navigationTheme.colors.text,
                         headerShadowVisible: false,
                         headerBackButtonDisplayMode: "minimal",
+                        statusBarStyle: resolved === "light" ? "dark" : "light",
                         contentStyle: { backgroundColor: String(native.page) },
                       }}
                     >
@@ -655,12 +658,9 @@ function LayoutContent() {
                         name="(settings)"
                         options={{
                           headerShown: false,
-                          // One stack of settings pages in a sheet over the screen that opened it.
-                          // Android keeps pushed pages: it has no nested stack inside a formSheet.
-                          presentation: Platform.OS === "ios" ? "formSheet" : "card",
-                          sheetAllowedDetents: [0.95],
-                          sheetGrabberVisible: false,
-                          sheetExpandsWhenScrolledToEdge: false,
+                          // One stack of settings pages in a native sheet over the screen that opened it.
+                          // Android keeps pushed pages: it has no nested stack inside a sheet.
+                          presentation: Platform.OS === "ios" ? "modal" : "card",
                           contentStyle: { backgroundColor: native.groupedPage },
                         }}
                       />
@@ -832,6 +832,10 @@ function LayoutContent() {
                       <Stack.Screen
                         name="routine-runs"
                         options={glassHeaderOptions(t`Run history`)}
+                      />
+                      <Stack.Screen
+                        name="dashboard/index"
+                        options={glassHeaderOptions(t`Dashboard`)}
                       />
                       <Stack.Screen name="mail/index" options={glassHeaderOptions(t`Mail`)} />
                       <Stack.Screen

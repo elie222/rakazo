@@ -212,6 +212,11 @@ save are lost. The home, temporary files and caches all count, except a mounted 
 the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
 namespace's `LimitRange`.
 
+When a node stops answering, Kubernetes removes its computers one minute after marking the node lost.
+The next start uses another node and the last saved files. A computer with a mounted home waits for its
+node instead: if the node is gone for good, first make sure it is powered off, then run
+`kubectl delete node <name>`.
+
 ### Mounted home (optional)
 
 A bot can finish its reply while its computer is still saving a large workspace. Without a
@@ -509,6 +514,10 @@ Each start creates a VM and a network of its own, both named `rakazo-<uuid>`, la
 start command and every command run as uid 1000 with no capabilities and no privilege escalation.
 As with Incus, VMs are removed when they stop: the saved workspace is copied in when a computer
 starts and saved back when it stops. The API, worker and web reach the screen on the VM's address.
+When the VMs that are up or starting and the one about to start would need all of the Mac's memory
+or more, and another bot's VM is among them, the start is refused: the computer stays as it was and
+the run tries again later. The API and the worker each know only their own starts in progress, so
+two at the same moment, one in each, can both go ahead.
 
 Before a computer is used, Rakazo loads an nftables firewall into the VM as root and checks it is
 in place; if that fails, the VM is removed and the start fails. The firewall allows the public

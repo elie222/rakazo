@@ -8,7 +8,7 @@ it("records intent, request id and final evidence without touching purchased cre
   const debit = vi.fn(() => {
     throw new Error("must not debit");
   });
-  const tx = { usageRecord: { createMany, updateMany }, modelCreditEntry: { findUnique: debit } };
+  const tx = { usageRecord: { createMany, updateMany }, billingEntry: { findUnique: debit } };
   const prisma = {
     $transaction: async (work: (tx: unknown) => unknown) => work(tx),
   } as unknown as PrismaClient;

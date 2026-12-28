@@ -1,12 +1,12 @@
 import { useMemo, useRef } from "react";
 import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import type { PluggableList } from "unified";
 import { unified } from "unified";
+import { chatGfm } from "./markdown";
 import { chatMathSyntax } from "./markdown-math";
 
-export const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
+export const remarkPlugins: PluggableList = [chatGfm, ...chatMathSyntax, remarkBreaks];
 export const blockParser = unified().use(remarkParse).use(remarkPlugins);
 
 // A block is keyed by its kind and how many of that kind precede it, as react-markdown keys

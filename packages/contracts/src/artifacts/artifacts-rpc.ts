@@ -82,7 +82,7 @@ import {
   PageTitleSchema,
   PageVisibilitySchema,
 } from "./pages.js";
-import { SidebarPinSchema, SidebarPinTargetInput } from "./sidebar-pins.js";
+import { MAX_SIDEBAR_PINS, SidebarPinSchema, SidebarPinTargetInput } from "./sidebar-pins.js";
 
 export const artifactsRpc = {
   artifacts: {
@@ -304,7 +304,7 @@ export const artifactsRpc = {
     pin: oc.input(SidebarPinTargetInput).output(SidebarPinSchema),
     unpin: oc.input(SidebarPinTargetInput).output(z.object({ ok: z.literal(true) })),
     reorder: oc
-      .input(z.strictObject({ pinIds: z.array(Id).min(1).max(200) }))
+      .input(z.strictObject({ pinIds: z.array(Id).min(1).max(MAX_SIDEBAR_PINS) }))
       .output(z.array(SidebarPinSchema)),
   },
   /** Structured collections and records in the caller's Space. */
@@ -323,7 +323,18 @@ export const artifactsRpc = {
       save: oc.input(SaveCollectionRecordInput).output(CollectionRecordSchema),
       archive: oc.input(ArchiveCollectionRecordInput).output(CollectionRecordSchema),
       relations: oc
-        .input(z.object({ collectionId: Id, recordId: Id }))
+        .input(
+          z.object({
+            collectionId: Id,
+            recordId: Id,
+            page: z
+              .object({
+                limit: z.number().int().min(1).max(100),
+                offset: z.number().int().min(0).max(2147483647),
+              })
+              .optional(),
+          }),
+        )
         .output(z.array(CollectionRecordRelationLinkSchema)),
       activities: oc
         .input(z.object({ collectionId: Id, recordId: Id }))

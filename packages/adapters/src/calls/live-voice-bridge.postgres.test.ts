@@ -174,7 +174,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       const { task, said, ...request } = called;
       await fixture(async () => {
         const { taskId } = await prisma.run.findUniqueOrThrow({ where: { id: seeded.id } });
-        await prisma.task.update({ where: { id: taskId }, data: { prompt: task } });
+        await prisma.run.update({ where: { taskId: taskId }, data: { prompt: task } });
         const answered = {
           kind: "call_request" as const,
           callId: "call-1",
@@ -358,16 +358,13 @@ postgres("live voice bridge (PostgreSQL)", () => {
             }),
           );
           if (unread) {
-            const task = await prisma.task.create({
-              data: { spaceId, userId, botId, threadId, prompt: "Continue", status: "queued" },
-            });
             const next = await prisma.run.create({
               data: {
                 spaceId,
                 userId,
                 botId,
                 threadId,
-                taskId: task.id,
+                prompt: "Continue",
                 status: "queued",
                 trigger: "follow_up",
                 sourceMessageId: unread.messageId,

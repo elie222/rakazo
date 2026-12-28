@@ -17,6 +17,8 @@ const TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const CALL_SID = /^CA[0-9a-f]{32}$/;
 const NUMBER_SID = /^PN[0-9a-f]{32}$/;
+/** List price of an outgoing US or Canadian minute, $0.014, plus its media stream, $0.004. */
+const MINUTE_COST_USD = 0.018;
 
 const callResource = z.object({
   sid: z.string().regex(CALL_SID),
@@ -51,7 +53,12 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
   ) {}
 
   describe() {
-    return { id: "twilio", contractVersion: "1", adapterVersion: "1", capabilities: {} };
+    return {
+      id: "twilio",
+      contractVersion: "1",
+      adapterVersion: "1",
+      capabilities: { minuteCostUsd: MINUTE_COST_USD },
+    };
   }
 
   async buyNumber(input: { voiceUrl: string }, signal: AbortSignal) {

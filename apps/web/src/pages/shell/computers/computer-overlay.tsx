@@ -175,7 +175,7 @@ export function ComputerOverlay({
                 takeoverRequested={Boolean(computer?.takeoverRequested)}
                 onRelease={onRelease}
               />
-            ) : computer?.state === "running" ? (
+            ) : computer?.state === "running" && computer.canControl !== false ? (
               <Button
                 type="button"
                 variant="outline"
@@ -186,7 +186,7 @@ export function ComputerOverlay({
                 <Trans>Take control</Trans>
               </Button>
             ) : null}
-            {!recordingSkill ? (
+            {!recordingSkill && computer?.canControl !== false ? (
               <TeachComputerOverlayControl
                 key={bot.id}
                 botId={bot.id}

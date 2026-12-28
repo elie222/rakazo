@@ -313,7 +313,6 @@ export class LiveVoiceBridge {
     const log = getLogger();
     const controller = new AbortController();
     let model: LiveVoiceModel | undefined;
-    let durationTimer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
     let hasUserSpoken = false;
     let nextTyped = -Infinity;
@@ -399,10 +398,6 @@ export class LiveVoiceBridge {
       if (played) log.info("live voice playback", { player: params.player, provider, ...played });
       delegations?.end();
       floor.end();
-      if (durationTimer) {
-        clearTimeout(durationTimer);
-        durationTimer = null;
-      }
       // A hung up call stops acting on the screen at once.
       if (!providerClosed || params.screen) controller.abort();
       this.active.delete(closeForShutdown);
@@ -743,6 +738,9 @@ export class LiveVoiceBridge {
           case "closed":
             void cleanup(event.error);
             return;
+          case "time_limit":
+            device.send(event);
+            return;
         }
       };
 
@@ -782,12 +780,6 @@ export class LiveVoiceBridge {
       if (setup && !params.screen && model.delegates) delegations = delegated;
       else if (setup?.chat && !model.session?.historySeeded)
         model.session?.appendText?.(setup.chat, false);
-
-      if (opened.maxDurationSeconds && opened.maxDurationSeconds > 0) {
-        durationTimer = setTimeout(() => {
-          void cleanup("Call duration limit reached.");
-        }, opened.maxDurationSeconds * 1000);
-      }
 
       if (params.screen) {
         takeScreenMessage = (parsed) => {
@@ -930,8 +922,8 @@ export class LiveVoiceBridge {
     callId: string,
     text: string,
   ) {
-    const sent = await runAsTenant(actor, () =>
-      this.deps.events.sendUserMessage({
+    return runAsTenant(actor, async () => {
+      const sent = await this.deps.events.sendUserMessage({
         spaceId: actor.spaceId,
         threadId,
         botId,
@@ -941,9 +933,9 @@ export class LiveVoiceBridge {
         prompt: text,
         trigger: "user",
         clientNonce: callClientNonce(callId, { live: true }),
-      }),
-    );
-    if (sent.taskId && sent.runId) await wakeRun(this.deps.jobs, sent.runId);
-    return sent;
+      });
+      if (sent.taskId && sent.runId) await wakeRun(this.deps.jobs, sent.runId);
+      return sent;
+    });
   }
 }

@@ -23,8 +23,12 @@ export const VoiceCatalogEntrySchema = z.object({
    * optional. Set only for an account that has one.
    */
   modelConnection: z.boolean().optional(),
+  /** The provider authenticates only with a Models connection or sign-in, never an API key. */
+  modelConnectionOnly: z.boolean().optional(),
   /** The account's model connections to this provider that voice can use instead of a key. */
   modelConnections: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  /** Compatible model servers available for speech only. */
+  speechConnections: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   /**
    * The Models sign-in button text for this provider, when voice can use a sign-in and the
    * account has no model connection to it yet. Signing in adds one.
@@ -32,6 +36,8 @@ export const VoiceCatalogEntrySchema = z.object({
   modelSignIn: z.string().optional(),
   /** The provider can list its voices for one language, so the picker may offer a filter. */
   languages: z.boolean().optional(),
+  /** The provider distinguishes provider-standard voices from community uploads and can filter to standard ones. */
+  standardVoices: z.boolean().optional(),
   /** The provider lists its speech models, so the model field can suggest them. */
   speechModels: z.boolean().optional(),
   /** The speech model used when the connection leaves the override blank. */
@@ -42,7 +48,9 @@ export const VoiceCatalogEntrySchema = z.object({
   voiceLookup: z.boolean().optional(),
   /** The provider supports low-latency bidirectional live speech-to-speech sessions. */
   realtime: z.boolean().optional(),
-  /** The live call models to choose from, the default one first, when there is a choice. */
+  /** The provider only supports live calls (no standalone speech synthesis or voice samples). */
+  realtimeOnly: z.boolean().optional(),
+  /** Suggested live call models, the default one first. Any valid model id may also be saved. */
   realtimeModels: z
     .array(
       z.object({
@@ -60,6 +68,8 @@ export const VoiceInfoSchema = z.object({
   id: z.string(),
   label: z.string(),
   description: z.string().optional(),
+  author: z.string().optional(),
+  standard: z.boolean().optional(),
 });
 export type VoiceInfo = z.infer<typeof VoiceInfoSchema>;
 
@@ -98,6 +108,8 @@ export const VoiceStatusSchema = z.object({
   configured: z.boolean(),
   included: z.enum(["active", "available"]).optional(),
   ready: z.boolean(),
+  /** False when the provider only holds live calls, so it cannot read a reply aloud. */
+  synthesize: z.boolean().optional(),
   transcribe: z.boolean(),
   /** True when the configured provider supports native live speech-to-speech sessions. */
   realtime: z.boolean().optional(),

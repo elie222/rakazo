@@ -274,7 +274,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
         prompt: "Handle release requests.",
         crons: [],
         active: true,
-        messageProvider: "slack",
+        subscriptions: [{ kind: "chat", provider: "slack" }],
       },
     });
     try {
@@ -436,23 +436,13 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
           replyToMessageId: asked.id,
         },
       });
-      const task = await system.task.create({
-        data: {
-          spaceId: identity.spaceId,
-          botId: identity.botId,
-          userId: identity.userId,
-          threadId: received.threadId,
-          prompt: "delegated",
-          status: "completed",
-        },
-      });
       const run = await system.run.create({
         data: {
           spaceId: identity.spaceId,
           botId: identity.botId,
           userId: identity.userId,
           threadId: received.threadId,
-          taskId: task.id,
+          prompt: "delegated",
           status: "completed",
           trigger: "bot_message",
           sourceMessageId: source.id,

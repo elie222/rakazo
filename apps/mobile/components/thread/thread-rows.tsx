@@ -68,6 +68,7 @@ function retainThreadItem(
 
 /** Stable row actions that call the latest screen actions, so settled rows don't re-render. */
 export function useLatestRowActions(current: MessageRowActions): MessageRowActions {
+  const canOpenReplies = Boolean(current.viewReplies);
   const rowActionsRef = useRef(current);
   useLayoutEffect(() => {
     rowActionsRef.current = current;
@@ -94,12 +95,13 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       previewFile: (artifactId) => rowActionsRef.current.previewFile(artifactId),
       previewImage: (target, gallery, messageId) =>
         rowActionsRef.current.previewImage(target, gallery, messageId),
+      viewReplies: canOpenReplies ? (id) => rowActionsRef.current.viewReplies?.(id) : undefined,
       jump: (id) => rowActionsRef.current.jump(id),
       dismissChoice: (id, question) => rowActionsRef.current.dismissChoice(id, question),
       openPeerChat: (peer) => rowActionsRef.current.openPeerChat(peer),
       layout: (id, y, index) => rowActionsRef.current.layout(id, y, index),
     }),
-    [],
+    [canOpenReplies],
   );
 }
 
@@ -113,6 +115,7 @@ export function useThreadRows({
   pinnedIds,
   botId,
   groupId,
+  sideThreadId,
   inGroup,
   readOnly,
   onCall,
@@ -135,6 +138,7 @@ export function useThreadRows({
   pinnedIds?: ReadonlySet<string>;
   botId?: string;
   groupId?: string;
+  sideThreadId?: string;
   inGroup: boolean;
   readOnly: boolean;
   onCall: boolean;
@@ -247,6 +251,7 @@ export function useThreadRows({
           botId={botId}
           bubbleBotId={botId ?? snap?.members?.[0]?.botId ?? ""}
           groupId={groupId}
+          sideThreadId={sideThreadId}
           botName={displayName}
           hideSenderLabel={!options?.enableJump && continuedSenderIds.has(message.id)}
           showBotSenderName={showBotSenderName}
@@ -324,6 +329,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,
@@ -429,6 +435,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,
@@ -463,6 +470,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,
