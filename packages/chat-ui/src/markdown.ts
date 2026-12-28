@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 
 export {
+  chatGfm,
   linkifyExplicitUrls,
   plainTextLinkParts,
   sanitizeMarkdownUrl,
