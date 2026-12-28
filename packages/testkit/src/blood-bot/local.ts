@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Server } from "node:http";
 import { createServer } from "node:net";
 import { serve } from "@hono/node-server";
 import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
 import { BOT_COLOR_LIST } from "@rakazo/contracts";
+import { callRequestClientNonce } from "@rakazo/core";
 import { createThreadMessage, runAsSystem } from "@rakazo/db";
 import type { ModelEmulatorStep } from "../model-emulator.js";
 import { startModelEmulator } from "../model-emulator.js";
@@ -28,7 +30,8 @@ const sandbox = boat ? "boat" : "fake";
 const verifyMode =
   showcase || live || process.argv.includes("--verify") || process.argv.includes("--perf");
 const demo = process.argv.includes("--demo");
-const voice = process.argv.includes("--voice") || process.argv.includes("--turn-call");
+const incoming = process.argv.includes("--incoming-call");
+const voice = incoming || process.argv.includes("--voice") || process.argv.includes("--turn-call");
 const runtime = !voice && (verifyMode || demo) ? "pi" : "scripted";
 const listener = createServer().listen(exact ? 3100 : 0, "127.0.0.1");
 await once(listener, "listening");
@@ -243,6 +246,31 @@ try {
               blocks: [{ kind: "text", text }],
               markUnread: false,
             });
+        }
+        if (incoming) {
+          for (const name of ["Scout", "Writer"]) {
+            const botId = personal[name];
+            const thread = await handles.prisma.thread.findFirstOrThrow({ where: { botId } });
+            const callId = randomUUID();
+            await createThreadMessage(handles.prisma, {
+              threadId: thread.id,
+              role: "bot",
+              botId,
+              clientNonce: callRequestClientNonce(callId),
+              blocks: [
+                {
+                  kind: "call_request",
+                  status: "ringing",
+                  reason:
+                    name === "Scout" ? "A new route along the river" : "The weekend walking guide",
+                  opening: "I found a quieter path along the river. Would you like the directions?",
+                  expiresAt: new Date(Date.now() + 90_000).toISOString(),
+                  callId,
+                },
+              ],
+              markUnread: false,
+            });
+          }
         }
       });
     }

@@ -12,6 +12,8 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 In a direct bot chat, choose **Start call**. Review any voice sharing requests before allowing microphone access. You can mute, type during the call or end it without changing your chat draft. If realtime voice is unavailable and speech synthesis is configured, choose **Start turn-based call**. Mac dictation may send audio to Apple. Pausing sends your words to the chat. Wait for playback to finish before speaking again. Approval and secret requests return you to chat. Screen sharing is unavailable.
 
+When a bot calls in the current Space, **Answer** opens the call setup. **Decline** dismisses it. Incoming turn-based calls start muted. Choose **Show transcript** on a call in chat to read the conversation.
+
 ![Blood Bot live call with scripted audio](../../docs/screenshots/native/blood-call.png)
 
 In **Settings → Voice**, choose **Account** or **This Space** before saving a provider, voice, or model. Use a saved connection or configure protected credentials in the web app. Mac dictation uses system speech recognition independently of that selection.
@@ -94,6 +96,7 @@ Choose **Sign in with demo account**. The launcher starts a temporary database a
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client. The verification build simulates speech and never opens the microphone.
 - `pnpm blood-bot:verify --live-call` exercises consent, captions, mute and text in light and dark modes with simulated audio and call events.
+- `pnpm blood-bot:verify --incoming-call` exercises decline, answer, a muted reply and both appearances of the call transcript.
 - `pnpm blood-bot:verify --turn-call` checks two consecutive calls, dictated turns, playback and draft recovery with scripted audio.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
