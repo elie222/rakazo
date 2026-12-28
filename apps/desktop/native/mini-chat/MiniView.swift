@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MiniView: View {
   let chat: Conversation
+  let menuBar: MenuBarAppearance
   let menuHeight: CGFloat
   let iconOffset: CGFloat
   let iconCenterY: CGFloat
@@ -13,6 +14,7 @@ struct MiniView: View {
       origin: CGPoint(x: iconOffset, y: iconCenterY),
       flight: mounted ? chat.flight : MenuFlight(position: chat.swipe.position)
     )
+    .environment(menuBar)
     .onAppear {
       // The first toggle can arrive before the hosting view has drawn.
       withAnimation(chat.reduceMotion ? nil : MenuFlight.openMotion) { mounted = true }

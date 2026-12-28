@@ -40,6 +40,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   private let panel = ChatPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
     backing: .buffered, defer: false)
+  private let menuBar = MenuBarAppearance()
   private var chat: Conversation?
   private var anchor = NSRect.zero
   private var menuHeight: CGFloat = 0
@@ -142,7 +143,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     chat.availableHeight = max(320, screen.visibleFrame.height - 54)
     let height = chat.panelHeight + menuHeight + 54
     let view = MiniView(
-      chat: chat, menuHeight: menuHeight, iconOffset: x - center,
+      chat: chat, menuBar: menuBar, menuHeight: menuHeight, iconOffset: x - center,
       iconCenterY: frame.maxY - anchor.midY)
     if let host = panel.contentView as? NSHostingView<MiniView> {
       if host.rootView.menuHeight != menuHeight || host.rootView.iconOffset != view.iconOffset
@@ -174,6 +175,8 @@ final class MiniChat: NSObject, NSApplicationDelegate {
 
   @objc private func painted(_ link: CADisplayLink) {
     guard link === paintLink else { return }
+    // The panel draws its mark only once it knows the menu bar's color.
+    if chat?.stage != .hidden && menuBar.scheme == nil { return }
     if firstTick {
       firstTick = false
       return
@@ -181,7 +184,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     link.invalidate()
     paintLink = nil
     if chat?.stage == .hidden {
-      panel.orderOut(nil)
+      hidePanel()
     } else {
       covered = true
       Self.emit(Action(type: .tray, session: chat?.session, covered: true))
@@ -198,8 +201,13 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       covered = false
       Self.emit(Action(type: .tray, session: chat?.session, nonce: nonce, covered: false))
     } else {
-      panel.orderOut(nil)
+      hidePanel()
     }
+  }
+
+  private func hidePanel() {
+    panel.orderOut(nil)
+    menuBar.stop()
   }
 
   private func refresh(_ stage: Stage) {
@@ -224,6 +232,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       if chat?.reduceMotion == true { restoreTray() }
       return
     }
+    menuBar.start()
     if !panel.isVisible {
       panel.orderFrontRegardless()
       panel.displayIfNeeded()

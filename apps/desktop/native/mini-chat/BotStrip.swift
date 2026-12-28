@@ -53,7 +53,7 @@ struct BotStrip: View {
     let compact = flight.expansion == 0
     let position = compact ? flight.position : chat.swipe.position
     ZStack(alignment: .top) {
-      MenuBackdrop(flight: flight).offset(x: origin.x, y: origin.y - 11)
+      MenuBackdrop(flight: flight).modifier(MenuBarTint()).offset(x: origin.x, y: origin.y - 11)
       ZStack {
         // Include two offscreen slots on either side so their images are
         // ready before the strip reaches the fade.
@@ -114,6 +114,7 @@ struct BotStrip: View {
       ZStack {
         if active {
           MenuMark()
+            .modifier(MenuBarTint())
             .scaleEffect(size / 18)
             .opacity(1 - portrait)
             .transition(.identity)
