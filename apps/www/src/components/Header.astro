@@ -1,6 +1,6 @@
 ---
-import { getHomeCopy } from "../i18n/home";
-import type { HomeCopy } from "../i18n/home";
+import { getSiteCopy } from "../i18n/site";
+import type { SiteCopy } from "../i18n/site";
 import { DEFAULT_LOCALE, isLocale, localeHomePath } from "../i18n/locales";
 import { localizedHref } from "../i18n/translations";
 import type { Locale } from "../i18n/locales";
@@ -11,7 +11,7 @@ import Logo from "./Logo.astro";
 type Props = {
   starsLabel: string;
   locale?: Locale;
-  copy?: HomeCopy["nav"];
+  copy?: SiteCopy["nav"];
   homeHref?: string;
   /** Names the part of the site this header sits on, such as "Docs", next to the logo. */
   section?: { label: string; href: string };
@@ -20,11 +20,11 @@ type Props = {
 const { starsLabel, section } = Astro.props;
 const locale =
   Astro.props.locale ?? (isLocale(Astro.currentLocale) ? Astro.currentLocale : DEFAULT_LOCALE);
-const copy = Astro.props.copy ?? getHomeCopy(locale).nav;
+const copy = Astro.props.copy ?? getSiteCopy(locale).nav;
 const homeHref = Astro.props.homeHref ?? localeHomePath(locale);
 
 const NAV_LINKS = [
-  { href: "/download/", label: getHomeCopy(locale).footer.links.download },
+  { href: "/download/", label: getSiteCopy(locale).footer.links.download },
   { href: "/docs/", label: copy.docs },
   { href: "/integrations/", label: copy.integrations },
   { href: "/pricing/", label: copy.pricing },

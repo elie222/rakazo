@@ -576,6 +576,7 @@
   "packages/contracts/src/threads/external-conversations.ts:AutomatedSenderSchema",
   "packages/contracts/src/threads/search.ts:SearchHitKindSchema",
   "packages/contracts/src/threads/thread-message.ts:ReplyQuoteSchema",
+  "packages/core/src/account/browser-signup-attribution.ts:rememberPartnerClickId",
   "packages/core/src/account/first-bot.ts:FirstBotNavigation",
   "packages/core/src/agent-import/grok-bot.ts:GrokBotApp",
   "packages/core/src/agent-import/grok-bot.ts:GrokBotRoutine",
