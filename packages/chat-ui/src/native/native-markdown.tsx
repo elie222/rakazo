@@ -1,4 +1,5 @@
 import { linkLabel } from "@rakazo/contracts";
+import { wrapBareLinks } from "@rakazo/core/user-markdown";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
@@ -28,7 +29,7 @@ import {
 import { isMermaidFence } from "../mermaid";
 import { CodeFence, MermaidDiagramContext, MermaidFence, ProseFence } from "./code";
 import { RemoteMarkdownImage } from "./images";
-import { markBlockDirections, wrapBareLinks } from "./markdown-blocks";
+import { markBlockDirections } from "./markdown-blocks";
 import { reorderRtlTables, separateTablesFromParagraphs } from "./rtl-tables";
 import type { FenceStyles } from "./styles";
 

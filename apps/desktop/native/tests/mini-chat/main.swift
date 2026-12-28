@@ -769,6 +769,9 @@ do {
   precondition(
     links("[a](https://a.example) [b](javascript:x) [c](page:x) [d](file:///x) ![e](http://e.example)")
       == ["https://a.example", "http://e.example"])
+  precondition(links("**https://a.example/b**") == ["https://a.example/b"])
+  precondition(links("（<https://a.example/b>）。**后**") == ["https://a.example/b"])
+  precondition(shown("（<https://a.example/b>）。**后**") == ["（https://a.example/b）。后"])
   precondition(shown("![](https://e.example/x.png)") == ["e.example"])
 
   precondition(shown("| a | b |\n|---|---|\n| | 2 |\n| 3 | |") == ["a|b\n|2\n3|"])

@@ -1,4 +1,3 @@
-import { chatParser } from "@rakazo/core/user-markdown";
 import { createMarkdownIt } from "@ronradtke/react-native-markdown-display";
 import { linkifyExplicitUrls } from "../markdown";
 import { containsRtlLetter, isRtlText, majorityDirection } from "../text-direction";
@@ -15,35 +14,6 @@ export function markdownCodeBlocks(markdown: string): string[] {
     .filter((token) => token.type === "fence" || token.type === "code_block")
     .map((token) => token.content.replace(/\n$/, ""))
     .filter((code) => /\S/.test(code));
-}
-
-const NON_ASCII = /[\u0080-\uffff]/;
-
-/**
- * Bare web links that touch or hold non-ASCII text, as `<link>`. The native parser would leave
- * them as plain text, so a link in CJK prose could not be opened.
- */
-export function wrapBareLinks(markdown: string): string {
-  if (!/https?:\/\//i.test(markdown) || !NON_ASCII.test(markdown)) return markdown;
-  let result = "";
-  let offset = 0;
-  type Node =
-    | ReturnType<typeof chatParser.parse>
-    | ReturnType<typeof chatParser.parse>["children"][number];
-  function visit(node: Node) {
-    if (node.type === "link") {
-      const start = node.position?.start.offset ?? 0;
-      const end = node.position?.end.offset ?? 0;
-      const source = markdown.slice(start, end);
-      const touching = markdown.slice(Math.max(start - 1, 0), end + 1);
-      if (/^https?:/i.test(source) && NON_ASCII.test(touching) && !source.includes(">")) {
-        result += `${markdown.slice(offset, start)}<${source}>`;
-        offset = end;
-      }
-    } else if ("children" in node) for (const child of node.children) visit(child);
-  }
-  visit(chatParser.parse(markdown));
-  return result + markdown.slice(offset);
 }
 
 type MarkdownToken = {

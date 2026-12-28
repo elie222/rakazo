@@ -135,7 +135,7 @@ it("keeps shared-chat authors distinct and hides trigger prompts, private tool a
 it("marks only bot replies as Markdown and keeps their blocks apart", () => {
   const blocks = [
     { kind: "text" as const, text: "- one\n- two" },
-    { kind: "text" as const, text: "Done **now" },
+    { kind: "text" as const, text: "（https://a.example/b）。**now" },
   ];
   const page = miniTranscript(
     snapshot({
@@ -148,8 +148,13 @@ it("marks only bot replies as Markdown and keeps their blocks apart", () => {
     target,
   );
   expect(page.messages).toEqual([
-    { id: "m5", text: "- one\n- two\n\nDone **now", outgoing: false, markdown: true },
-    { id: "m6", text: "Other: - one\n- two\nDone **now", outgoing: false },
+    {
+      id: "m5",
+      text: "- one\n- two\n\n（<https://a.example/b>）。**now",
+      outgoing: false,
+      markdown: true,
+    },
+    { id: "m6", text: "Other: - one\n- two\n（https://a.example/b）。**now", outgoing: false },
     { id: "progress:run", text: "Now **wri**", outgoing: false, markdown: true },
   ]);
 });

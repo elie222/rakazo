@@ -272,6 +272,8 @@ struct MarkdownBlock {
         // A picture is not loaded. Its description links to it.
         var link = run.link ?? run.imageURL
         if !["http", "https"].contains(link?.scheme?.lowercased()) { link = nil }
+        // The joiner in bold text also ends up in the address of a bare link.
+        link = link.flatMap { URL(string: $0.absoluteString.replacing("%E2%81%A0", with: "")) }
         if characters == "\u{FFFC}" { characters = link?.host() ?? "" }
         var piece = AttributedString(characters.replacing("\u{2060}", with: ""))
         let strong = bold || intent.contains(.stronglyEmphasized)

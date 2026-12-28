@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatParser, plainTextLinkParts, userMarkdown } from "./user-markdown.js";
+import { chatParser, plainTextLinkParts, userMarkdown, wrapBareLinks } from "./user-markdown.js";
 
 it("keeps ordinary punctuation, incomplete markup and unsupported links literal", () => {
   for (const text of [
@@ -69,5 +69,15 @@ describe("bare links in CJK text", () => {
         { type: "strong" },
       ],
     });
+  });
+
+  it("marks where a link ends when only ASCII punctuation separates it from the text", () => {
+    expect(
+      wrapBareLinks(
+        "(https://example.test/a)。**重点：https://example.test/b**。\n\n| 甲 |\n|---|\n| https://example.test/c。 |",
+      ),
+    ).toBe(
+      "(<https://example.test/a>)。**重点：<https://example.test/b>**。\n\n| 甲 |\n|---|\n| <https://example.test/c>。 |",
+    );
   });
 });
