@@ -8,6 +8,17 @@ type InteractiveCardLifecycleContext = {
   nowMs?: number;
 };
 
+/** True while a tool_question block is still pending and has not passed its expiresAt deadline. */
+export function isToolQuestionOpen(
+  block: { kind: string; status?: string; expiresAt?: string },
+  nowMs = Date.now(),
+): boolean {
+  if (block.kind !== "tool_question" || block.status !== "pending") return false;
+  if (block.expiresAt === undefined) return true;
+  const expiresAtMs = Date.parse(block.expiresAt);
+  return !Number.isFinite(expiresAtMs) || expiresAtMs > nowMs;
+}
+
 /**
  * Single source of truth for an interactive card's lifecycle state, combining the stored block
  * fields with its owning run's status and wall-clock expiry.
@@ -27,9 +38,7 @@ export function resolveInteractiveCardState(
     case "tool_question": {
       if (block.status === "accepted") return "answered";
       if (block.status === "declined") return "dismissed";
-      if (block.status === "expired") return "expired";
-      const expiresAtMs = Date.parse(block.expiresAt);
-      if (Number.isFinite(expiresAtMs) && expiresAtMs <= (context.nowMs ?? Date.now())) {
+      if (block.status === "expired" || !isToolQuestionOpen(block, context.nowMs)) {
         return "expired";
       }
       if (

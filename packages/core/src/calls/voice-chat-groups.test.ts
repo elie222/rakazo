@@ -453,7 +453,7 @@ describe("call input cards", () => {
           kind: "tool_question",
           status: "pending",
           publicKey: "key",
-          expiresAt: "2026-12-10T12:00:00Z",
+          expiresAt: "2099-12-10T12:00:00Z",
           question: { source: "Calendar", message: "Continue?", fields: [] },
         },
       ],
@@ -479,6 +479,29 @@ describe("call input cards", () => {
       blocks: [{ kind: "ask", status: "pending", text: "What time?" }],
     });
     const messages = [asked, answered, question];
+    expect(groupVoiceChats(messages)).toMatchObject([{ kind: "voiceChat", messages }]);
+  });
+
+  it("keeps expired or dismissed cards inside the call", () => {
+    const asked = turn();
+    const expiredApproval = approval();
+    const askBlock = expiredApproval.blocks[0];
+    if (askBlock?.kind !== "ask") throw new Error("Expected an approval");
+    askBlock.expired = true;
+    const expiredQuestion = message({
+      role: "bot",
+      runId: "run-1",
+      blocks: [
+        {
+          kind: "tool_question",
+          status: "pending",
+          publicKey: "key",
+          expiresAt: "2020-01-01T00:00:00Z",
+          question: { source: "Calendar", message: "Continue?", fields: [] },
+        },
+      ],
+    });
+    const messages = [asked, expiredApproval, expiredQuestion];
     expect(groupVoiceChats(messages)).toMatchObject([{ kind: "voiceChat", messages }]);
   });
 });
