@@ -117,6 +117,7 @@ shape Row
   table: RowLine[]
   products: ProductCardsRow
   messageId: string
+  sideAnchor: string
   reactable: bool
   pinnable: bool
   spoken: string
@@ -154,7 +155,19 @@ shape Kept
   count: number
 
 // `retryRunId` is the failed run a retry would run again, "" when none is offered.
+shape SideChat
+  id: string
+  messageId: string
+  question: string
+
+shape StartedSideChat
+  id: string
+  error: string
+
 shape Thread
+  threadId: string
+  latestMessageId: string
+  side: bool
   loaded: bool
   refreshRevision: number
   rows: Row[]

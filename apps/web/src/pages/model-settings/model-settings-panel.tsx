@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ModelCredential, ModelSettings } from "@rakazo/contracts";
+import type { ModelCredential, ModelSettings, ModelTestResult } from "@rakazo/contracts";
 import {
   MAX_MODEL_CONTEXT_WINDOW,
   MAX_MODEL_MAX_TOKENS,
@@ -13,7 +13,7 @@ import {
   modelSettingsForm,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { modelProtocolOverrides } from "@rakazo/i18n/model-provider";
+import { modelProtocolOverrides, modelTestMessage } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
@@ -24,8 +24,9 @@ import {
   OptionSelect,
   toast,
 } from "@rakazo/ui-web";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Notice } from "../../components/Notice";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -73,13 +74,28 @@ export function ModelSettingsPanel({
       toast.success(t`Saved`);
     },
   });
-  const pending = persist.pending;
+  // Rotating a key or a header value can leave the public credential unchanged.
+  const { dataUpdatedAt: readAt } = useQuery({
+    ...queries.models.credentials.queryOptions(),
+    enabled: false,
+  });
+  const [confirmTest, setConfirmTest] = useState<number>();
+  const [tested, setTested] = useState<{ readAt: number; result: ModelTestResult }>();
+  const result = tested?.readAt === readAt ? tested.result : undefined;
+  const check = useSave({
+    save: (_, rpc) => rpc.models.testCompatibleModel({ credentialId: credential.id, modelId }),
+    onSaved: (result) => setTested({ readAt, result }),
+    failed: t`Could not test model`,
+  });
+  const pending = persist.pending || check.pending;
+  const canTest = provider === OPENAI_COMPATIBLE_PROVIDER_ID && !dirty;
   const runs = credential.modelDefaults?.[modelId];
   const defaults = modelSettingsDefaults(provider, entry, runs);
   const capabilities = modelCapabilitiesConfigurable(provider, entry);
   const customized = modelHasOwnSettings(credential, modelId);
 
   const update = (patch: Partial<Fields>) => {
+    setTested(undefined);
     setEdited((current) => ({ ...current, ...patch }));
     setError(null);
     persist.reset();
@@ -87,6 +103,7 @@ export function ModelSettingsPanel({
 
   function run(settings: ModelSettings) {
     if (pending) return;
+    setTested(undefined);
     setError(null);
     persist.run(settings);
   }
@@ -158,7 +175,12 @@ export function ModelSettingsPanel({
           />
         </Field>
       ) : null}
-      {dirty || customized ? (
+      {canTest && result ? (
+        <Notice tone={result === "tool" ? "success" : "warning"} className="mt-4">
+          {modelTestMessage(result)}
+        </Notice>
+      ) : null}
+      {dirty || customized || canTest ? (
         <FormActions
           className="mt-4"
           destructive={
@@ -176,12 +198,38 @@ export function ModelSettingsPanel({
             ) : null
           }
         >
+          {canTest ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={pending}
+              onClick={() => setConfirmTest(readAt)}
+            >
+              {check.pending ? <Trans>Testing…</Trans> : <Trans>Test model</Trans>}
+            </Button>
+          ) : null}
           {dirty ? (
             <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={save}>
-              {pending ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+              {persist.pending ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
             </Button>
           ) : null}
         </FormActions>
+      ) : null}
+      {confirmTest === readAt ? (
+        <ConfirmDialog
+          variant="default"
+          title={t`Test model?`}
+          description={t`Send a sample request to the saved model. Your provider may charge for it. No tools will run.`}
+          confirmLabel={t`Test model`}
+          confirmDisabled={pending || !canTest}
+          onCancel={() => setConfirmTest(undefined)}
+          onConfirm={() => {
+            setConfirmTest(undefined);
+            setTested(undefined);
+            check.run();
+          }}
+        />
       ) : null}
     </>
   );

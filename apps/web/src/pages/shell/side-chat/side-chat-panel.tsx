@@ -78,6 +78,7 @@ export function SideChatPanel({
     return () => abort.abort();
   }, [sideThreadId, rpc]);
   const view = useTranscriptView({
+    sideThreadId,
     snapshot,
     inGroup: false,
     groupId: undefined,
@@ -89,6 +90,7 @@ export function SideChatPanel({
   });
   const composer = useComposerActions({
     ...composerOptions,
+    chainReplyId: view.chainReplyId,
     sideThreadId,
     pointAsk: null,
     activeSnapshot: snapshot,
@@ -117,8 +119,11 @@ export function SideChatPanel({
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ChatPanelHeader closeLabel={t`Close side chat`} onClose={onClose}>
-        <Trans>Side chat</Trans>
+      <ChatPanelHeader
+        closeLabel={view.back ? t`Back` : t`Close side chat`}
+        onClose={view.back ?? onClose}
+      >
+        {view.back ? <Trans>Thread</Trans> : <Trans>Side chat</Trans>}
       </ChatPanelHeader>
       {snapshot ? (
         <>
@@ -138,10 +143,12 @@ export function SideChatPanel({
             onLoadOlder={() => older()}
             onLoadNewer={undefined}
             onShowLatest={undefined}
+            {...view.chainPaging}
             onReply={composer.replyToMessage}
             onQuote={composer.addQuote}
             onQuoteShortcutChange={undefined}
             onJumpToMessage={async (messageId) => {
+              view.back?.();
               if (!snapshot.messages.some((message) => message.id === messageId))
                 await older(messageId);
               setJump({ messageId, nonce: Date.now() });

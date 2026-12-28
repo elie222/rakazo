@@ -3,7 +3,7 @@ import type { LiveThreadSnapshot } from "@rakazo/core/live-thread";
 
 /** One open chat: its snapshot as live events have patched it, and the state of its stream. */
 export type OpenThread = {
-  /** "bot" or "group", and which. */
+  /** "bot", "group" or "side:<thread id>". Side chats keep their parent bot as id. */
   kind: string;
   id: string;
   snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
@@ -31,7 +31,13 @@ export type OpenThread = {
 
 const threads = new Map<string, OpenThread>();
 
-export function threadTarget(kind: string, id: string): { botId: string } | { groupId: string } {
+export function sideThreadId(kind: string) {
+  return kind.startsWith("side:") ? kind.slice(5) : "";
+}
+
+export function threadTarget(kind: string, id: string) {
+  const side = sideThreadId(kind);
+  if (side) return { botId: id, sideThreadId: side };
   return kind === "group" ? { groupId: id } : { botId: id };
 }
 

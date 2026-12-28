@@ -36,6 +36,11 @@ final class LiveSpeechPlayer {
 
   private let device: Device
   private var unheard: [AVAudioPCMBuffer] = []
+  /// Includes the lead still waiting to play, so a pipe reader can bound both memory and delay.
+  var queuedAudio: (buffers: Int, frames: Int) {
+    (unheard.count, unheard.reduce(0) { $0 + Int($1.frameLength) })
+  }
+
   private var lead: TimeInterval = 0.15
   private var ranDryAt: TimeInterval?
   /// When the last speech ended, until it is clear whether what follows left a gap.

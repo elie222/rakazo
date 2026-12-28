@@ -176,13 +176,17 @@ describeWithDatabase("API authorization and resource isolation", () => {
       threadId: thread.id,
       userId: actor.userId,
     };
-    const task = await db.task.create({
-      data: { ...target, status: "running", prompt: "Prepare the report." },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      ...target,
+      status: "running",
+      prompt: "Prepare the report.",
+    };
     const run = await db.run.create({
       data: {
         ...target,
         taskId: task.id,
+        prompt: task.prompt,
         routineId: routine.id,
         trigger: "routine",
         status: "running",
@@ -206,7 +210,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       status: "cancelled",
       completedAt: expect.any(Date),
     });
-    await expect(db.task.findUnique({ where: { id: task.id } })).resolves.toMatchObject({
+    await expect(db.run.findUnique({ where: { taskId: task.id } })).resolves.toMatchObject({
       status: "cancelled",
     });
     await expect(db.attempt.findUnique({ where: { id: attempt.id } })).resolves.toMatchObject({
@@ -274,22 +278,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
     // a key shaped like the owner's. That run must not become the owner's receipt.
     const later = `routine-keys-legacy-${stamp}`;
     const peerThread = await db.thread.findUniqueOrThrow({ where: { botId: peerBot.id } });
-    const task = await db.task.create({
-      data: {
-        spaceId: space.id,
-        botId: peerBot.id,
-        threadId: peerThread.id,
-        userId: peerActor.userId,
-        prompt: "Peer routine",
-        status: "queued",
-      },
-    });
+
     await db.run.create({
       data: {
         spaceId: space.id,
         botId: peerBot.id,
         threadId: peerThread.id,
-        taskId: task.id,
+        prompt: "Peer routine",
         userId: peerActor.userId,
         status: "queued",
         trigger: "routine",
@@ -379,6 +374,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
   it("rejects unauthenticated calls to every protected RPC family", async () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
+      ["dashboard/list"],
       ["feedback/submit", { kind: "feedback", description: "Test" }],
       ["apiKeys/list"],
       ["apiKeys/settingsPage"],
@@ -425,6 +421,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/probeCli"],
       ["models/rename"],
       ["models/saveModelSettings"],
+      ["models/testCompatibleModel"],
       ["models/disconnectPreview"],
       ["models/disconnect"],
       ["models/deployment/get"],
@@ -632,6 +629,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/startSideChat", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/get", { groupId: "missing-group" }],
       ["threads/messages", { botId: "missing-bot", before: 1 }],
+      ["threads/replies", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/codeModeActivity", { threadId: "missing-thread", messageId: "missing-message" }],
       ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/diagnose", { botId: "missing-bot" }],
@@ -1242,23 +1240,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const ownerThread = await db.thread.findUniqueOrThrow({
       where: { botId: ownerBot.id },
     });
-    const ownerTask = await asSystem(handles.prisma).task.create({
-      data: {
-        spaceId: ownerActor.spaceId,
-        userId: ownerActor.userId,
-        botId: ownerBot.id,
-        threadId: ownerThread.id,
-        prompt: "owner prompt",
-        status: "waiting_input",
-      },
-    });
     const ownerRun = await asSystem(handles.prisma).run.create({
       data: {
         spaceId: ownerActor.spaceId,
         userId: ownerActor.userId,
         botId: ownerBot.id,
         threadId: ownerThread.id,
-        taskId: ownerTask.id,
+        prompt: "owner prompt",
         status: "waiting_input",
         trigger: "user",
       },
@@ -1288,6 +1276,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/sideChats", { botId: ownerBot.id }],
       ["threads/startSideChat", { botId: ownerBot.id, messageId: "missing-message" }],
       ["threads/messages", { botId: ownerBot.id, before: 1 }],
+      ["threads/replies", { botId: ownerBot.id, messageId: "missing-message" }],
       ["threads/exportMarkdown", { botId: ownerBot.id }],
       ["threads/diagnose", { botId: ownerBot.id }],
       ["threads/pins", { botId: ownerBot.id }],
@@ -1395,6 +1384,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["groups/remove", { groupId: ownerGroup.id }],
       ["threads/get", { groupId: ownerGroup.id }],
       ["threads/messages", { groupId: ownerGroup.id, before: 1 }],
+      ["threads/replies", { groupId: ownerGroup.id, messageId: "missing-message" }],
       ["threads/exportMarkdown", { groupId: ownerGroup.id }],
       ["threads/subscribe", { groupId: ownerGroup.id, cursor: -1 }],
       ["threads/send", { groupId: ownerGroup.id, text: "intruder group message" }],

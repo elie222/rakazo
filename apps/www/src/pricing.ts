@@ -1,11 +1,51 @@
 import type { ByokTier } from "@rakazo/contracts";
-import {
-  BYOK_TIERS,
-  byokTierPriceCents,
-  TRIAL_DAYS,
-  TRIAL_SANDBOX_ALLOWANCE_CENTS,
-} from "@rakazo/contracts";
+import { TRIAL_DAYS } from "@rakazo/contracts";
 import { APP_URL, SELF_HOST_GUIDE_PATH } from "./site";
+
+/**
+ * The published price list. The app takes plans from the deployment's billing configuration, which
+ * the marketing site cannot read, so these must be changed together with it.
+ */
+const PUBLISHED_PLANS: Record<
+  ByokTier,
+  {
+    name: string;
+    monthlyCents: number;
+    annualCents: number;
+    computerAllowanceCents: number;
+    aiUsageMultiple: number;
+  }
+> = {
+  standard: {
+    name: "Standard",
+    monthlyCents: 2000,
+    annualCents: 19200,
+    computerAllowanceCents: 750,
+    aiUsageMultiple: 1,
+  },
+  pro: {
+    name: "Pro",
+    monthlyCents: 5000,
+    annualCents: 48000,
+    computerAllowanceCents: 2000,
+    aiUsageMultiple: 3,
+  },
+  max: {
+    name: "Max",
+    monthlyCents: 10000,
+    annualCents: 96000,
+    computerAllowanceCents: 4000,
+    aiUsageMultiple: 7,
+  },
+  ultra: {
+    name: "Ultra",
+    monthlyCents: 20000,
+    annualCents: 192000,
+    computerAllowanceCents: 12000,
+    aiUsageMultiple: 20,
+  },
+};
+const PUBLISHED_TRIAL_COMPUTER_CENTS = 100;
 
 function dollars(cents: number) {
   const rounded = Math.round(cents);
@@ -16,7 +56,7 @@ function dollars(cents: number) {
   }).format(rounded / 100);
 }
 
-const STANDARD = BYOK_TIERS.standard;
+const STANDARD = PUBLISHED_PLANS.standard;
 
 function trialHref(tier: ByokTier) {
   return `${APP_URL}/app?${new URLSearchParams({ plans: tier, interval: "year" })}`;
@@ -44,10 +84,9 @@ function yearlyPrice(annualCents: number) {
 }
 
 /** How much less paying yearly costs than twelve monthly payments, in whole percent. */
-export const YEARLY_SAVING_PERCENT =
-  STANDARD.monthlyPriceCents === null || STANDARD.annualPriceCents === null
-    ? null
-    : Math.round((1 - STANDARD.annualPriceCents / (STANDARD.monthlyPriceCents * 12)) * 100);
+export const YEARLY_SAVING_PERCENT = Math.round(
+  (1 - STANDARD.annualCents / (STANDARD.monthlyCents * 12)) * 100,
+);
 
 const SANDBOX_PROVIDERS = [
   "Docker",
@@ -85,27 +124,22 @@ const COMPUTER_LABELS: Record<ByokTier, string> = {
   ultra: "XL computer",
 };
 
-const TIER_PLANS: PricingPlan[] = (Object.keys(BYOK_TIERS) as ByokTier[]).flatMap((tier) => {
-  const monthly = byokTierPriceCents(tier, "month");
-  if (monthly === null && tier !== "standard") return [];
-  const annual = byokTierPriceCents(tier, "year");
-  const terms = BYOK_TIERS[tier];
-  const yearly = annual === null ? undefined : yearlyPrice(annual);
-  return [
-    {
-      name: terms.name,
-      price: monthly === null ? "Free" : `${dollars(monthly)}/mo`,
-      note: yearly && `${yearly.price} billed yearly`,
-      yearly,
-      features: [
-        terms.aiUsageMultiple === 1 ? "AI included" : `${terms.aiUsageMultiple}× AI usage`,
-        "Bring your ChatGPT, Claude, or API key",
-        COMPUTER_LABELS[tier],
-        `${TRIAL_DAYS}-day free trial`,
-      ],
-      action: { label: "Start free trial", href: trialHref(tier) },
-    },
-  ];
+const TIER_PLANS: PricingPlan[] = (Object.keys(PUBLISHED_PLANS) as ByokTier[]).map((tier) => {
+  const terms = PUBLISHED_PLANS[tier];
+  const yearly = yearlyPrice(terms.annualCents);
+  return {
+    name: terms.name,
+    price: `${dollars(terms.monthlyCents)}/mo`,
+    note: `${yearly.price} billed yearly`,
+    yearly,
+    features: [
+      terms.aiUsageMultiple === 1 ? "AI included" : `${terms.aiUsageMultiple}× AI usage`,
+      "Bring your ChatGPT, Claude, or API key",
+      COMPUTER_LABELS[tier],
+      `${TRIAL_DAYS}-day free trial`,
+    ],
+    action: { label: "Start free trial", href: trialHref(tier) },
+  };
 });
 
 export const PRICING_PLANS: PricingPlan[] = TIER_PLANS;
@@ -122,22 +156,17 @@ export const CREDITS_PLAN: PricingPlan = {
 /** A comparison cell: included, not included, or a short value with optional detail on hover. */
 export type PricingCell = boolean | string | { label: string; detail: string };
 
-const TIERS = (Object.keys(BYOK_TIERS) as ByokTier[]).flatMap((tier) => {
-  const monthly = byokTierPriceCents(tier, "month");
-  if (monthly === null && tier !== "standard") return [];
-  const annual = byokTierPriceCents(tier, "year");
-  const terms = BYOK_TIERS[tier];
-  return [
-    {
-      tier,
-      name: terms.name,
-      monthlyCents: monthly ?? 0,
-      price: monthly === null ? "Free" : `${dollars(monthly)}/mo`,
-      yearlyPrice: annual === null ? undefined : yearlyPrice(annual).price,
-      computerAllowanceCents: terms.computerAllowanceCents,
-      aiUsageMultiple: terms.aiUsageMultiple,
-    },
-  ];
+const TIERS = (Object.keys(PUBLISHED_PLANS) as ByokTier[]).map((tier) => {
+  const terms = PUBLISHED_PLANS[tier];
+  return {
+    tier,
+    name: terms.name,
+    monthlyCents: terms.monthlyCents,
+    price: `${dollars(terms.monthlyCents)}/mo`,
+    yearlyPrice: yearlyPrice(terms.annualCents).price,
+    computerAllowanceCents: terms.computerAllowanceCents,
+    aiUsageMultiple: terms.aiUsageMultiple,
+  };
 });
 
 /** Compare allowances at the same size without assuming a provider's hourly rate. */
@@ -210,7 +239,7 @@ export const PRICING_COMPARISON = {
         false,
         ...TIERS.map(() => ({
           label: `${TRIAL_DAYS} days`,
-          detail: `Includes ${dollars(TRIAL_SANDBOX_ALLOWANCE_CENTS)} in computer time and starter AI credits`,
+          detail: `Includes ${dollars(PUBLISHED_TRIAL_COMPUTER_CENTS)} in computer time and starter AI credits`,
         })),
       ],
     },

@@ -1,0 +1,156 @@
+namespace bloodbot
+
+// A fallback is a separate call. Never silently change who receives microphone data.
+priv struct CallTurn {
+    available:bool=false, selected:bool=false, id:str="", thread:str="", started:u64=0
+    guard_until:u64=0, heard:u64=0, run:str="", question:str="", question_run:str=""
+    writing:bool=false, hanging:bool=false, sent:bool=false, after:i64=-1
+}
+
+priv fn turn_offer(mut s:State)->bool {
+    s.serial+=1
+    s.call.session=s.serial
+    s.call.recipient=.Null
+    s.call.grant=""
+    s.call.stage="offer"
+    s.call.deadline=0
+    s.call.turn=CallTurn {}
+    true
+}
+
+priv fn turn_close(mut s:State) {
+    s.dictation=Dictation {}
+    s.reading=Reading {}
+    if !s.call.turn.sent || !call_current(s) {return}
+    let duration=std.num.min(604800u64,(s.now-s.call.turn.started+500000000)/1000000000)
+    rpc(mut s,"call:ended","threads/endCall","\"botId\":${quote(s.bot)},\"callId\":${quote(s.call.turn.id)},\"durationSeconds\":$duration")
+}
+
+priv fn turn_send(mut s:State,text:str)->bool {
+    if !call_current(s) || s.call.stage!="turn" || s.call.turn.writing || s.call.turn.hanging || s.call.phase!="listening" || text.is_empty() {return false}
+    if s.call.turn.thread.is_empty() || s.call.turn.thread!=s.chat_id || !s.connected {return call_error(mut s)}
+    if !s.waiting.is_empty() && s.call.turn.question.is_empty() {return call_finish(mut s,"Answer the request in chat.")}
+    s.dictation=Dictation {}
+    s.call.speaker="user"
+    s.call.caption=text.clone()
+    s.call.phase="thinking"
+    s.call.turn.writing=true
+    s.call.turn.sent=true
+    // The event cursor counts run changes too. Compare only message sequence numbers.
+    s.call.turn.after=-1
+    for row in s.rows {
+        if field(row,"id").starts_with("progress:") {continue}
+        s.call.turn.after=std.num.max(s.call.turn.after,get(row,"seq").as_i64() ?? -1)
+    }
+    s.call.turn.run=""
+    s.serial+=1
+    let prefix=field(s.voice_policy,"callNoncePrefix")
+    if prefix.is_empty() {return call_error(mut s)}
+    let nonce="$prefix${s.call.turn.id}:${s.serial}"
+    let args="\"botId\":${quote(s.bot)},\"expectedThreadId\":${quote(s.chat_id)},\"clientNonce\":${quote(nonce)}"
+    let path="threads/send"
+    if !s.call.turn.question.is_empty() {
+        path="threads/answer"
+        s.call.turn.run=s.call.turn.question_run.clone()
+        args.push(",\"runId\":${quote(s.call.turn.run)},\"messageId\":${quote(s.call.turn.question)},\"answer\":${quote(text)}")
+    } else {
+        if s.busy {path="threads/followUp"}
+        args.push(",\"text\":${quote(text)}")
+    }
+    s.call.request="call:write:${s.serial}"
+    s.call.deadline=s.now+90000000000
+    let key=s.call.request.clone()
+    rpc(mut s,key,path,args)
+    true
+}
+
+priv fn turn_action(mut s:State,key:str)->bool {
+    if s.call.turn.hanging {return false}
+    if key=="call-mute" {
+        s.call.muted=!s.call.muted
+        s.dictation=Dictation {}
+        return true
+    }
+    if key=="call-send" && s.call.text.len()<=4000 {
+        let text=s.call.text.trim()
+        if turn_send(mut s,text) {s.call.text="";return true}
+    }
+    false
+}
+
+priv fn turn_reply(mut s:State,data:std.json.Value) {
+    if s.call.stage!="turn" || !call_current(s) {return}
+    if s.call.turn.thread!=field(data,"threadId") {
+        let _=call_finish(mut s,"The chat changed. Start a new call.")
+        return
+    }
+    let run=get(data,"run")
+    let current=field(run,"id")
+    s.call.turn.question=""
+    if !s.waiting.is_empty() {
+        // Never let speech answer approvals, secret prompts, or ambiguous parallel asks.
+        let i=s.rows.len()
+        while i>0 {
+            i-=1
+            let row=s.rows[i]
+            if field(row,"runId")!=current || !s.waiting.contains(current) {continue}
+            let blocks=get(row,"blocks")
+            for j in 0..blocks.len() {
+                let block=blocks.at(j) ?? .Null
+                if field(block,"kind")!="ask" || field(block,"status")=="answered" {continue}
+                if field(block,"input")=="secret" || !field(block,"approvalEffectId").is_empty() || !get(block,"instructionUpdate").is_null() || (get(block,"expired").as_bool() ?? false) {
+                    s.call.turn.question=""
+                    break
+                }
+                s.call.turn.question=field(row,"id")
+                s.call.turn.question_run=current.clone()
+            }
+            break
+        }
+        if s.waiting.len()!=1 || s.call.turn.question.is_empty() {
+            let _=call_finish(mut s,"Answer the request in chat.")
+            return
+        }
+    }
+    if s.call.phase=="opening" {s.call.phase="listening";s.call.deadline=0;return}
+    if s.call.phase!="thinking" || s.call.turn.writing || s.busy {return}
+    if !s.failed.is_empty() && s.failed==s.call.turn.run {let _=call_error(mut s);return}
+    let i=s.rows.len()
+    while i>0 {
+        i-=1
+        let row=s.rows[i]
+        if field(row,"role")!="bot" || (get(row,"seq").as_i64() ?? -1)<=s.call.turn.after {continue}
+        let call=field(row,"callId")
+        if !call.is_empty() && call!=s.call.turn.id {continue}
+        if call.is_empty() && (s.call.turn.run.is_empty() || field(row,"runId")!=s.call.turn.run) {continue}
+        let text=spoken_message(row)
+        if text.is_empty() {continue}
+        s.call.phase="speaking"
+        s.call.caption=text.clone()
+        s.call.speaker="bot"
+        s.call.deadline=0
+        s.reading=Reading {id:field(row,"id"),text:move text,bot:s.bot.clone()}
+        reading_prepare(mut s)
+        return
+    }
+}
+
+priv fn turn_tick(mut s:State)->bool {
+    if s.call.phase=="speaking" && s.reading.id.is_empty() {
+        if !s.error.is_empty() {let error=s.error.clone();return call_finish(mut s,error)}
+        s.call.phase="listening"
+        s.call.turn.guard_until=s.now+600000000
+        return true
+    }
+    if s.call.phase!="listening" || s.call.muted || s.now<s.call.turn.guard_until {return false}
+    if !s.connected {return call_error(mut s)}
+    if !s.dictation.active {
+        s.call.turn.heard=0
+        return dictation_action(mut s,"dictate")
+    }
+    let gap=get(s.voice_policy,"endpointSilenceMs").as_u64() ?? {return call_error(mut s)}
+    if !s.dictation.stopping && s.call.turn.heard!=0 && s.now>=s.call.turn.heard+gap*1000000 {
+        return dictation_action(mut s,"dictation-stop")
+    }
+    false
+}

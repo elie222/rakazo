@@ -1,0 +1,88 @@
+namespace bloodbot
+
+test "live call requires current space consent before microphone and rejects stale grants" {
+    let s=State {signed:true,bot:"a",space:"home",generation:7,draft:"draft"}
+    assert call_action(mut s,"call-start")
+    assert s.out.len()==1 && s.out[0].path=="/rpc/voice/status"
+    let status=std.json.Value.parse(r#"{"ready":true,"realtime":true}"#)?
+    let key=s.call.request.clone()
+    assert call_response(mut s,key,status,200)
+    assert s.out[1].space=="home" && s.out[1].body.contains("\"liveVoice\":true")
+    let review=std.json.Value.parse(r#"{"scope":"s","version":"v1","recipients":[{"use":"voice","allowed":false,"name":"Demo","detail":"Uses audio.","key":"voice:key"}]}"#)?
+    let check=s.call.request.clone()
+    assert call_response(mut s,check,review,200)
+    assert s.call.stage=="prompt" && !call_action(mut s,"call-skip")
+    assert call_action(mut s,"call-allow")
+    assert s.out[2].path=="/rpc/aiConsent/allow" && s.out[2].body.contains("voice:key")
+    let grant=s.call.request.clone()
+    assert call_response(mut s,grant,.Null,200)
+    assert s.call.stage=="consent" && s.out[3].body.contains("liveVoice")
+    let ack=s.call.request.clone()
+    let allowed=std.json.Value.parse(r#"{"scope":"s","version":"v1","recipients":[]}"#)?
+    assert call_response(mut s,ack,allowed,200)
+    assert s.call.stage=="device"
+    s.space="other"
+    assert call_tick(mut s)
+    assert s.call.session==0 && s.draft=="draft"
+    assert call_action(mut s,"call-start")
+    assert !call_response(mut s,ack,allowed,200)
+    assert s.call.stage=="status" && call_action(mut s,"dismiss")
+    s.side.id="side"
+    assert !call_action(mut s,"call-start")
+}
+
+test "live call refuses missing realtime support, invalid consent and microphone denial" {
+    let s=State {signed:true,bot:"a",space:"home"}
+    assert call_action(mut s,"call-start")
+    let key=s.call.request.clone()
+    assert call_response(mut s,key,std.json.Value.parse(r#"{"ready":true,"synthesize":false}"#)?,200)
+    assert s.call.stage=="setup" && s.out.len()==1
+    assert call_action(mut s,"call-end")
+    assert call_action(mut s,"call-start")
+    let next=s.call.request.clone()
+    assert call_response(mut s,next,std.json.Value.parse(r#"{"ready":true,"realtime":true}"#)?,200)
+    let consent=s.call.request.clone()
+    assert call_response(mut s,consent,.Null,200)
+    assert s.call.session==0 && !s.error.is_empty()
+    s.call=LiveCall {session:1,stage:"device"}
+    assert call_device(mut s,"error not-allowed")
+    assert s.call.session==0 && s.error.contains("microphone")
+}
+
+test "live call gates capture, sends typed turns separately and flushes interrupted playback" {
+    let s=State {signed:true,space:"home",bot:"a",draft:"draft",call:LiveCall {session:1,bot:"a",space:"home",stage:"device"}}
+    assert call_device(mut s,"ready")
+    assert !call_device(mut s,"audio AAA=") && s.call.bridge.is_empty()
+    let line:Vec<u8>=[]
+    let first=std.bytes.of_str("{\"type\":\"ready\"}\n{\"type\":\"caption\",\"speaker\":\"bot\",\"text\":\"café")
+    let n=first.len()
+    assert call_feed(mut s,false,mut line,first.view_of()[0..n-1])
+    assert !call_feed(mut s,false,mut line,first.view_of()[n-1..n])
+    assert call_feed(mut s,false,mut line,std.bytes.of_str("\"}\n").view_of())
+    assert s.call.caption=="café" && s.call.bridge[0].contains("playback_ready")
+    assert !call_device(mut s,"audio AAA=") && s.call.bridge.len()==2
+    assert call_action(mut s,"call-mute")
+    assert !call_device(mut s,"audio AAA=") && s.call.bridge.len()==2
+    s.call.text="Hello\nworld"
+    assert call_action(mut s,"call-send")
+    assert s.call.text.is_empty() && s.draft=="draft" && !s.call.bridge[2].contains("\n")
+    assert call_action(mut s,"call-mute")
+    assert call_event(mut s,r#"{"type":"away"}"#)
+    assert !call_device(mut s,"audio AAA=") && s.call.bridge.len()==3
+    assert call_event(mut s,r#"{"type":"back"}"#)
+    assert !call_event(mut s,r#"{"type":"audio","payload":"AAA=","pauseMs":80}"#)
+    assert s.call.playing && s.call.device[2]=="play AAA= 80"
+    assert call_event(mut s,r#"{"type":"speech_started"}"#)
+    assert !s.call.playing && s.call.device[0]=="flush"
+    assert !call_event(mut s,r#"{"type":"audio","payload":"AAA="}"#)
+    assert call_event(mut s,r#"{"type":"closed"}"#)
+    assert s.call.stage=="ending" && call_device(mut s,"drained") && s.call.session==0
+}
+
+test "live call fails closed on malformed audio, excessive pauses and screen requests" {
+    for line in [r#"{"type":"audio","payload":"AQ=="}"#,r#"{"type":"audio","payload":"AAA=\nstart"}"#,r#"{"type":"audio","payload":"AAA=","pauseMs":1001}"#,r#"{"type":"select_screen"}"#] {
+        let s=State {call:LiveCall {session:1,stage:"live"}}
+        assert call_event(mut s,line)
+        assert s.call.session==0 && !s.error.is_empty()
+    }
+}

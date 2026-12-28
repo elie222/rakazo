@@ -7,7 +7,7 @@ import { keptProfile } from "../auth/session.ts";
 
 type Scope = Args<"computerProviderSettings">[0];
 
-function requestFor(store: Store, scope: Scope) {
+export function computerSettingsRequest(store: Store, scope: Scope) {
   const token = store.get(KEPT.token);
   if (!token || serverBase(store) !== scope.server || keptProfile(store).email !== scope.email)
     throw new Refusal("Your sign-in changed. Try again.");
@@ -47,7 +47,7 @@ export const computerProviderSources: Pick<
   "computerProviderSettings" | "saveComputerProvider" | "prepareComputerProviderSignIn"
 > = {
   computerProviderSettings: async ([scope], store) => {
-    const request = requestFor(store, scope);
+    const request = computerSettingsRequest(store, scope);
     try {
       const settings = await rpc(store, "computerProvider/account/get", undefined, request);
       return {
@@ -64,7 +64,7 @@ export const computerProviderSources: Pick<
   },
   saveComputerProvider: async ([scope, provider, values], store) => {
     const result = await reply(async () => {
-      const request = requestFor(store, scope);
+      const request = computerSettingsRequest(store, scope);
       try {
         await rpc(
           store,
@@ -87,14 +87,14 @@ export const computerProviderSources: Pick<
   prepareComputerProviderSignIn: async ([scope, provider], store) => {
     let url = "";
     const result = await reply(async () => {
-      const request = requestFor(store, scope);
+      const request = computerSettingsRequest(store, scope);
       const started = await rpc(
         store,
         "computerProvider/account/signIn/begin",
         { provider },
         request,
       );
-      if (requestFor(store, scope).token !== request.token)
+      if (computerSettingsRequest(store, scope).token !== request.token)
         throw new Refusal("Your sign-in changed. Try again.");
       const address = new URL(started.url);
       if (address.protocol !== "https:" || address.username || address.password)

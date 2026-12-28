@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type {
   AppTriggerDescriptor,
   AppTriggerProvider,
@@ -6,8 +5,14 @@ import type {
   AppTriggerSubscriptionResult,
   AppTriggerUnsubscribeInput,
   AppTriggerWebhookOutcome,
-  NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
+import type { VerifyWebhookInput } from "../../../triggers/trigger-helpers.js";
+import {
+  buildDeliveryEvents,
+  buildSummaryText,
+  extractScalarFields,
+  sanitizeCatalogText,
+} from "../../../triggers/trigger-helpers.js";
 
 interface ComposioTriggerConfig {
   apiKey: string;
@@ -76,28 +81,6 @@ export interface ComposioTriggersClient {
 function appFromTriggerSlug(slug: string): string {
   const prefix = slug.split("_")[0]?.trim().toLowerCase();
   return prefix || "composio";
-}
-
-function extractScalarFields(payload: Record<string, unknown>): Record<string, string> {
-  const fields: Record<string, string> = {};
-  for (const [key, value] of Object.entries(payload)) {
-    if (typeof value === "string" && value.length > 0 && value.length <= 512) {
-      fields[key] = value;
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      fields[key] = String(value);
-    }
-  }
-  return fields;
-}
-
-function buildSummaryText(eventSlug: string, fields: Record<string, string>): string {
-  const lines = [`Event: ${eventSlug}`];
-  for (const [key, value] of Object.entries(fields)) {
-    if (value && lines.length < 10) {
-      lines.push(`${key}: ${value}`);
-    }
-  }
-  return lines.join("\n");
 }
 
 export class ComposioTriggerProvider implements AppTriggerProvider {
@@ -203,22 +186,7 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
     await client.delete(input.externalId);
   }
 
-  async verifyAndParseWebhook(input: {
-    rawBody: string;
-    headers: Headers;
-    loadAccounts: (externalAccountId: string) => Promise<
-      Array<{
-        accountId: string;
-        spaceId: string;
-        userId: string;
-        externalAccountId: string;
-        credentials: Record<string, unknown>;
-        cursor: string | null;
-        externalTriggerId?: string;
-        configHash?: string;
-      }>
-    >;
-  }): Promise<AppTriggerWebhookOutcome> {
+  async verifyAndParseWebhook(input: VerifyWebhookInput): Promise<AppTriggerWebhookOutcome> {
     const signature =
       input.headers.get("webhook-signature")?.trim() ||
       input.headers.get("svix-signature")?.trim() ||
@@ -255,6 +223,12 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
     const accounts = await input.loadAccounts(connectedAccountId);
     if (accounts.length === 0) return { kind: "ignored" };
 
+    const triggerId = parsed.metadata?.id?.trim();
+    const matchedAccounts = triggerId
+      ? accounts.filter((a) => a.externalTriggerId === triggerId)
+      : accounts;
+    if (matchedAccounts.length === 0) return { kind: "ignored" };
+
     const eventSlug = parsed.triggerSlug?.trim() || parsed.metadata?.triggerName?.trim() || "event";
     const app = appFromTriggerSlug(eventSlug);
     const payload =
@@ -264,42 +238,21 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
           ? parsed.originalPayload
           : {};
     const fields = extractScalarFields(payload);
-    const summaryText = buildSummaryText(eventSlug, fields);
-    const deliveryId =
-      id ||
-      parsed.id?.trim() ||
-      parsed.metadata?.id?.trim() ||
-      createHash("sha256").update(input.rawBody).digest("hex");
-    const triggerId = parsed.metadata?.id?.trim();
-    const matchedAccounts = triggerId
-      ? accounts.filter((a) => a.externalTriggerId === triggerId)
-      : accounts;
-    if (matchedAccounts.length === 0) return { kind: "ignored" };
 
-    const events: NormalizedAppTriggerEvent[] = matchedAccounts.map((account) => ({
-      provider: "composio",
-      app,
-      event: eventSlug,
-      accountId: account.accountId,
-      spaceId: account.spaceId,
-      userId: account.userId,
-      idempotencyKey: account.configHash
-        ? `composio:${deliveryId}:${account.accountId}:${account.configHash}`
-        : `composio:${deliveryId}:${account.accountId}`,
-      ...(account.configHash !== undefined ? { configHash: account.configHash } : {}),
-      fields,
-      payload,
-      summaryText,
-    }));
-
-    return { kind: "events", events };
+    return {
+      kind: "events",
+      events: buildDeliveryEvents({
+        provider: "composio",
+        app,
+        event: eventSlug,
+        deliveryId: id,
+        accounts: matchedAccounts,
+        fields,
+        payload,
+        summaryText: buildSummaryText(eventSlug, fields),
+      }),
+    };
   }
-}
-
-function sanitizeCatalogText(value: string | undefined, max = 160): string | undefined {
-  const cleaned = value?.replace(/\s+/g, " ").trim();
-  if (!cleaned) return undefined;
-  return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
 }
 
 function toDescriptor(item: ComposioTriggerTypeSummary): AppTriggerDescriptor {

@@ -128,6 +128,8 @@ component GroupSettings
     changed: action
     // The group is deleted: its chat closes.
     removed: action
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   resource form = groupSettings(groupId) as shape GroupForm else empty()
@@ -173,7 +175,7 @@ component GroupSettings
       changed()
       done()
   action askDelete
-    showModal("delete-group")
+    showModal(`delete-group-${dialogScope}`)
   action confirmDelete
     send deleted = deleteGroup(groupId)
   action afterDelete
@@ -227,10 +229,10 @@ component GroupSettings
               testId="group-save")
           if deleteError != "" and not busy
             SettingsError(message=deleteError, testId="group-delete-error")
-      dialog id="delete-group" role="alertdialog" aria-label=`Delete ${form.name}?`
+      dialog id=`delete-group-${dialogScope}` role="alertdialog" aria-label=`Delete ${form.name}?`
         text "Bots and their own chats stay."
-        button press=confirmDelete destructive=true commandfor="delete-group" command="close"
+        button press=confirmDelete destructive=true commandfor=`delete-group-${dialogScope}` command="close"
           testId="group-delete-confirm"
           text "Delete"
-        button commandfor="delete-group" command="close"
+        button commandfor=`delete-group-${dialogScope}` command="close"
           text "Cancel"

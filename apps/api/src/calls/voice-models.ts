@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import {
+  isSpeechModelId,
   voiceCatalogEntry,
   voiceConnectionName,
   voiceProviderHasModelScopedVoices,
@@ -52,25 +53,24 @@ export async function updateVoiceRealtimeModel(
   actor: Actor,
   input: VoiceModelInput & { realtimeModel: string },
 ): Promise<VoiceCredential> {
-  const models = voiceCatalogEntry(input.provider)?.realtimeModels ?? [];
-  const index = models.findIndex((model) => model.id === input.realtimeModel);
-  if (index < 0) {
-    throw new ORPCError("BAD_REQUEST", { message: "This voice provider has no such call model." });
+  const entry = voiceCatalogEntry(input.provider);
+  if (!entry?.realtime) {
+    throw new ORPCError("BAD_REQUEST", { message: "This voice provider has no call model." });
   }
-  const modelProvider = models[index]?.modelProvider;
+  const trimmed = input.realtimeModel.trim();
+  if (!trimmed || !isSpeechModelId(trimmed)) {
+    throw new ORPCError("BAD_REQUEST", { message: "That call model id is not valid." });
+  }
+  const models = entry.realtimeModels ?? [];
+  const index = models.findIndex((model) => model.id === trimmed);
+  const modelProvider = index >= 0 ? models[index]?.modelProvider : undefined;
   if (modelProvider && !(await findModelCredential(deps.prisma, actor, modelProvider))) {
     throw new VoiceAccountError(
       undefined,
       `Connect ${voiceConnectionName(modelProvider)} in Models settings first.`,
     );
   }
-  return saveVoiceModel(
-    deps,
-    actor,
-    input,
-    { realtimeModel: index === 0 ? null : input.realtimeModel },
-    true,
-  );
+  return saveVoiceModel(deps, actor, input, { realtimeModel: index === 0 ? null : trimmed }, true);
 }
 
 interface VoiceModelInput {
@@ -160,12 +160,13 @@ export async function listConnectionVoices(
     apiKey: string;
     cred: { provider: string; speechModel?: string | null; realtimeModel?: string | null };
   },
-  options: { language?: string; signal?: AbortSignal },
+  options: { language?: string; standardOnly?: boolean; signal?: AbortSignal },
 ) {
   const { provider: id, speechModel, realtimeModel } = connection.cred;
   const provider = await voiceProviderFor(deps, id);
   return provider.listVoices(connection.apiKey, voiceContext(actor, options.signal), {
     ...(options.language ? { language: options.language } : {}),
+    ...(options.standardOnly ? { standardOnly: true } : {}),
     model: speechModel || undefined,
     realtimeModel: realtimeModel || undefined,
   });

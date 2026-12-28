@@ -378,17 +378,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
         ids[model] = [...(ids[model] ?? []), row.id];
         return row;
       };
-      const task = await o.task.create({
-        data: {
-          spaceId: t.spaceId,
-          botId: t.botId,
-          threadId: t.threadId,
-          userId: t.userId,
-          prompt: "p",
-          status: "queued",
-        },
-      });
-      keep("task", task);
+
       keep(
         "run",
         await o.run.create({
@@ -396,10 +386,23 @@ describePostgres("row-level security (PostgreSQL)", () => {
             spaceId: t.spaceId,
             botId: t.botId,
             threadId: t.threadId,
-            taskId: task.id,
+            prompt: "p",
             userId: t.userId,
             status: "queued",
             trigger: "created",
+          },
+        }),
+      );
+      keep(
+        "externalEffect",
+        await o.externalEffect.create({
+          data: {
+            spaceId: t.spaceId,
+            runId: ids.run![0]!,
+            kind: "media_generation_job",
+            idempotencyKey: `rls-effect-${tag}`,
+            status: "media_submitting",
+            request: {},
           },
         }),
       );

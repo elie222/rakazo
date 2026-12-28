@@ -1,7 +1,5 @@
 import type {
   RoutineEventFilter,
-  RoutineEventFilters,
-  RoutineEventTrigger,
   RoutineSubscription,
   RoutineSubscriptionKind,
 } from "@rakazo/contracts";
@@ -147,27 +145,6 @@ export function eventPassesFilter(filter: RoutineEventFilter | undefined, event:
 }
 
 /**
- * The routines an event of `trigger` starts: those whose condition for that trigger it passes,
- * whatever its capitals. Narrowed before `max` is applied, so routines the event does not start
- * never crowd out one it does.
- */
-export function routinesStartedBy<T extends { eventFilters: RoutineEventFilters }>(
-  routines: Iterable<T>,
-  trigger: RoutineEventTrigger,
-  event: RoutineEvent,
-  max = Number.POSITIVE_INFINITY,
-): T[] {
-  const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[trigger]);
-  const started: T[] = [];
-  if (max <= 0) return started;
-  for (const routine of routines) {
-    if (passes(routine.eventFilters[trigger])) started.push(routine);
-    if (started.length >= max) break;
-  }
-  return started;
-}
-
-/**
  * The routines whose canonical `subscriptions` match an inbound event of `kind`, preserving
  * source-specific whole-value field matching (`ROUTINE_EVENT_WHOLE_FIELDS`).
  */
@@ -229,7 +206,10 @@ export function routinesMatchingAppTrigger<
   event: RoutineEvent,
   max = INBOUND_ROUTINE_MAX,
 ): T[] {
-  const passes = eventReader(event);
+  const passes = eventReader(
+    event,
+    target.app === "github" ? ROUTINE_EVENT_WHOLE_FIELDS.git : undefined,
+  );
   const started: T[] = [];
   for (const routine of routines) {
     const matched = routine.subscriptions.some(

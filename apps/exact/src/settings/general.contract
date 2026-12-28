@@ -200,6 +200,8 @@ component LabsPane
 component AiSharingPane
   props
     inset: number
+  inject
+    dialogScope: string
   state asking = AiRecipient(key="", name="", detail="", summary="", allowed=false)
   resource page = exactPage() as shape Page
   resource sharing = aiSharing() as shape AiSharing else empty()
@@ -210,14 +212,14 @@ component AiSharingPane
     if not busy
       if on
         asking = r
-        showModal("ai-allow")
+        showModal(`ai-allow-${dialogScope}`)
       else
         send changed = revokeAi(r.key)
   action allow
     if not busy
       send changed = allowAi(asking.key, sharing.scope, sharing.version)
   action askWithdraw
-    showModal("ai-withdraw")
+    showModal(`ai-withdraw-${dialogScope}`)
   action withdraw
     if not busy
       send changed = revokeAi("")
@@ -262,15 +264,15 @@ component AiSharingPane
           SettingsSection(title="")
             ActionRow(label="Withdraw all permissions", destructive=true, busy=busy, first=true, press=askWithdraw,
               testId="ai-withdraw")
-    dialog id="ai-allow" role="alertdialog" aria-label=`Send data to ${asking.name}?`
+    dialog id=`ai-allow-${dialogScope}` role="alertdialog" aria-label=`Send data to ${asking.name}?`
       text asking.summary
-      button press=allow commandfor="ai-allow" command="close" testId="ai-allow-confirm"
+      button press=allow commandfor=`ai-allow-${dialogScope}` command="close" testId="ai-allow-confirm"
         text "Allow"
-      button commandfor="ai-allow" command="close"
+      button commandfor=`ai-allow-${dialogScope}` command="close"
         text "Not now"
-    dialog id="ai-withdraw" role="alertdialog" aria-label="Withdraw all permissions?"
+    dialog id=`ai-withdraw-${dialogScope}` role="alertdialog" aria-label="Withdraw all permissions?"
       text "New actions won’t send data to these services. Runs already in progress and routines keep going until you stop them."
-      button press=withdraw destructive=true commandfor="ai-withdraw" command="close" testId="ai-withdraw-confirm"
+      button press=withdraw destructive=true commandfor=`ai-withdraw-${dialogScope}` command="close" testId="ai-withdraw-confirm"
         text "Withdraw"
-      button commandfor="ai-withdraw" command="close"
+      button commandfor=`ai-withdraw-${dialogScope}` command="close"
         text "Cancel"

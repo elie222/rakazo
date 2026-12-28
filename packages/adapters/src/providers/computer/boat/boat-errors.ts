@@ -40,6 +40,15 @@ export function boatCwdMissing(error: unknown): boolean {
   );
 }
 
+/** Boat's sandbox root filesystem remounted read-only, so its runner cannot start commands. */
+export function boatReadOnlyFilesystem(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError &&
+    error.code === "sandbox_direct_failed" &&
+    /\bEROFS\b|read-only file system/i.test(error.message)
+  );
+}
+
 export function boatResumeInProgress(error: unknown): boolean {
   return (
     error instanceof BoatApiError &&
@@ -252,6 +261,20 @@ function aborted(error: FetchError, signal: AbortSignal | undefined): boolean {
 
 function failedAtBoat(error: unknown): error is BoatApiError {
   return error instanceof BoatApiError && TRANSIENT_STATUSES.has(error.response.status);
+}
+
+/** A keyed create can recover a lost acknowledgment. Unsent requests already got
+ * their retry inside wrapBoatCall. A billing refusal is also an unresponsive error. */
+export function retryBoatCreate(error: unknown): boolean {
+  if (error instanceof BoatApiError)
+    return error.response.status === 409 && error.code === "idempotency_in_progress";
+  if (!(error instanceof SandboxUnresponsiveError)) return false;
+  return (
+    failedAtBoat(error.cause) ||
+    (error.cause instanceof Error &&
+      error.cause.name === "FetchError" &&
+      !safeToReplay(error, false))
+  );
 }
 
 function billingRequired(error: unknown): error is BoatApiError {

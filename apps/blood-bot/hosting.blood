@@ -1,0 +1,208 @@
+namespace bloodbot
+
+priv struct Hosting {
+    bundle:str="", phase:str="", sequence:u64=0, command:str="", line:Vec<u8>=[]
+    registration:bool=false, notice:str="", stopped:bool=false
+}
+
+priv fn app_bundle()->str needs {std.sys.Process} {
+    let exe=std.sys.Process.self_path() ?? {return ""}
+    let bundle=std.text.strip_suffix(exe,"/Contents/MacOS/BloodBot") ?? {return ""}
+    if !bundle.starts_with("/") || !bundle.ends_with(".app") {return ""}
+    bundle
+}
+
+priv fn host_bundle(bundle:str)->str needs {std.sys.Fs,std.sys.Process} {
+    if bundle.is_empty() {return ""}
+    let root="$bundle/Contents/Resources/native-host"
+    let required:Vec<str>=["$bundle/Contents/MacOS/rakazo-node","$root/${driver_host_script()}"]
+    if driver_host_script()=="host.cjs" {
+        required.push("$root/server-bundle.json")
+        required.push("$root/stack/.env.images.example")
+    }
+    for file in required {
+        let info=std.sys.Fs.lstat(file) ?? {return ""}
+        if !(info.kind is .File) {return ""}
+    }
+    let uname=std.sys.command("/usr/bin/uname")
+    uname.env=.Some([])
+    std.sys.arg(mut uname,"-rm")
+    let machine=(std.sys.Process.run(uname) ?? {return ""}).stdout.trim().split(" ")
+    if machine.len()!=2 || machine[1]!="arm64" || (std.num.parse_u64(machine[0].split(".")[0]) ?? 0)<25 {return ""}
+    let check=std.sys.command("/usr/bin/codesign")
+    check.env=.Some([])
+    check.timeout_ns=10000000000
+    for arg in ["--verify","--strict","--deep",bundle.clone()] {std.sys.arg(mut check,arg)}
+    let _=std.sys.Process.run(check) ?? {return ""}
+    bundle.clone()
+}
+
+priv fn host_command(mut s:State,name:str,args:str) {
+    s.host.sequence+=1
+    s.host.command="{\"id\":${s.host.sequence},\"command\":${quote(name)}$args}\n"
+}
+
+priv fn hosting_action(mut s:State,key:str)->bool {
+    if !s.cloud || s.host.bundle.is_empty() || s.signing {return false}
+    if key=="host-confirm" && !s.signed && s.origin.is_empty() && s.host.phase.is_empty() {
+        s.host.phase="confirm"
+        s.error=""
+    } else if key=="host-back" && s.host.phase=="confirm" {
+        s.host.phase=""
+    } else if key=="host-start" && s.host.phase=="confirm" && !s.signed && s.origin.is_empty() {
+        s.host.phase="starting"
+        host_command(mut s,"start","")
+    } else if key=="host-quit" && s.signed && s.host.phase=="running" {
+        s.menu="host-quit"
+    } else if key=="host-stop" && (s.host.phase=="starting" || s.host.phase=="running") && (!s.signed || s.menu=="host-quit") {
+        reset_session(mut s)
+        s.access=Access {}
+        s.origin=""
+        s.host.phase="stopping"
+        s.host.notice=""
+        host_command(mut s,"stop","")
+    } else {return false}
+    true
+}
+
+priv fn host_signup(mut s:State)->bool {
+    if s.host.phase!="running" || !s.host.registration || !s.access.creating || s.signed {return false}
+    let args=",\"name\":${quote(s.access.name.trim())},\"email\":${quote(s.email.trim())},\"password\":${quote(s.password)}"
+    s.password=""
+    if args.len()>16000 {s.error="Shorten your account details.";return true}
+    s.host.phase="signup"
+    s.host.notice=""
+    s.signing=true
+    s.error=""
+    host_command(mut s,"signup",args)
+    true
+}
+
+priv fn host_reply(mut s:State,answer:std.json.Value)->bool {
+    let id=get(answer,"id").as_u64() ?? {return false}
+    if id!=s.host.sequence {return s.host.phase=="stopping" && id<s.host.sequence}
+    let status=field(answer,"status")
+    if s.host.phase=="stopping" && status=="stopped" {s.host.stopped=true;return true}
+    if s.host.phase=="starting" && status=="ready" {
+        let origin=field(answer,"origin")
+        let raw=std.text.strip_prefix(origin,"http://127.0.0.1:") ?? {return false}
+        let port=std.num.parse_u64(raw) ?? {return false}
+        if port<1024 || port>65535 || "$port"!=raw {return false}
+        let register=get(answer,"registrationOpen").as_bool() ?? {return false}
+        s.origin=move origin
+        s.server_input=""
+        s.host.registration=register
+        s.host.phase="running"
+        s.generation+=1
+        driver_host_access(mut s)
+        return true
+    }
+    if s.host.phase=="signup" {
+        s.signing=false
+        s.host.phase="running"
+        if status=="failed" || status=="unavailable" {s.error="Couldn’t create your account.";return true}
+        if status!="registered" && status!="verify-email" {return false}
+        s.access.creating=false
+        s.access.name=""
+        s.host.notice=if status=="registered" {"Account created. Sign in to continue."} else {"Verify your email before signing in."}
+        return true
+    }
+    false
+}
+
+priv fn host_feed(mut s:State,bytes:[u8])->bool {
+    for b in bytes {
+        if b!=10 {
+            if s.host.line.len()>=1024 {return false}
+            s.host.line.push(b)
+            continue
+        }
+        let line=std.text.from_utf8(s.host.line) ?? {return false}
+        s.host.line.clear()
+        let data=std.json.Value.parse(line) ?? {return false}
+        if !host_reply(mut s,data) {return false}
+    }
+    true
+}
+
+priv fn host_finished(mut s:State,ok:bool) {
+    let stopped=ok && s.host.stopped
+    reset_session(mut s)
+    s.origin=""
+    s.access=Access {}
+    s.host=Hosting {bundle:s.host.bundle.clone()}
+    if !stopped {s.error="Local server unavailable. Check whether another Rakazo app is hosting it."}
+}
+
+priv fn host_launch(s:State)->Option<std.sys.IoChild> needs {std.sys.Process} {
+    let root="${s.host.bundle}/Contents"
+    let cmd=std.sys.command("$root/MacOS/rakazo-node")
+    cmd.env=.Some([])
+    cmd.cwd="$root/Resources/native-host"
+    std.sys.arg(mut cmd,"${cmd.cwd}/${driver_host_script()}")
+    let options=std.sys.SpawnOptions.piped()
+    options.stderr=.Null
+    let child=std.sys.spawn_io(cmd,options) ?? {return .None}
+    .Some(move child)
+}
+
+priv fn host_shutdown(move child:std.sys.IoChild) needs {std.sys.Process} {
+    child.close_stdin()
+    if (child.wait_within(90000000000) ?? .None) is .Some(_) {let _=child.wait() ?? {return}}
+    else {child.abort()}
+}
+
+priv fn host_pump(mut s:State,mut children:Vec<std.sys.IoChild>,mut token:str)->bool needs {std.sys.Process} {
+    if children.is_empty() {
+        if s.host.phase=="stopping" {s.host.stopped=true;host_finished(mut s,true);token="";return true}
+        if s.host.phase!="starting" {return false}
+        let .Some(child)=host_launch(s) else {host_finished(mut s,false);token="";return true}
+        children.push_linear(move child)
+    }
+    let changed=false
+    let old=std.mem.replace(mut children,Vec.new_linear<std.sys.IoChild>())
+    for child in move old {
+        if !s.host.command.is_empty() {
+            let command=std.mem.take(mut s.host.command)
+            let data=std.bytes.of_str(command)
+            if (try child.write_all(data.view_of())) is .Err(_) {
+                host_shutdown(move child)
+                host_finished(mut s,false)
+                token=""
+                changed=true
+                continue
+            }
+        }
+        let bytes=std.bytes.Bytes.with_capacity(2048)
+        let read=try child.read_stdout_within(mut bytes,0)
+        if read is .Err(e) {
+            if e.kind is .TimedOut {children.push_linear(move child);continue}
+        }
+        if bytes.len()>0 && host_feed(mut s,bytes.view_of()) {
+            children.push_linear(move child)
+        } else {
+            let ok=bytes.len()==0 && s.host.stopped
+            host_shutdown(move child)
+            host_finished(mut s,ok)
+            token=""
+        }
+        changed=true
+    }
+    changed
+}
+
+priv fn hosting_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let phase=s.host.phase
+    let title=if phase=="starting" {"Starting server…"} else if phase=="stopping" {"Stopping server…"} else {"Host on this Mac"}
+    text(mut v,"title",title,26.0,2,t.ink)
+    let box=v.open_col("form",ui.Box {w:.Fixed(340.0),gap:12.0})
+    if phase=="confirm" {
+        detail_text(mut v,t,"details","Rakazo downloads the server and uses this Mac’s saved network settings. Quitting Blood Bot stops the server.")
+        button(mut v,t,"host-start","Start server",true)
+        button(mut v,t,"host-back","Back",false)
+    } else if phase=="starting" {
+        detail_text(mut v,t,"details","The first download can take a few minutes.")
+        button(mut v,t,"host-stop","Cancel",false)
+    }
+    v.end(move box)
+}
