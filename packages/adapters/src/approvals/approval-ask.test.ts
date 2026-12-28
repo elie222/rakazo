@@ -633,6 +633,12 @@ describe("approval card arguments", () => {
     expect(detailOf(toolName, args).split("\n")).toContain(line);
   });
 
+  it("keeps the reference picture visible above a long video prompt", () => {
+    const referenceImage = `${"a".repeat(220)}.png`;
+    const detail = detailOf("generate_video", { prompt: "p".repeat(4000), referenceImage });
+    expect(detail).toContain(referenceImage);
+  });
+
   it("puts every destination above long text, so none sits below a long body", () => {
     const detail = detailOf("GMAIL_SEND_EMAIL", {
       body: "b".repeat(5_000),

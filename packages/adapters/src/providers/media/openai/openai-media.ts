@@ -78,6 +78,7 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
     this.capabilities = {
       images: Boolean(options.imageModel),
       video: Boolean(this.videos),
+      ...(this.videos && { videoImageReference: true }),
       offline: false,
       imageEdits: Boolean(
         options.imageModel && (options.gatewayFetch || !options.imageModel.startsWith("dall-e")),
@@ -139,11 +140,16 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
     context: AdapterContext,
   ): Promise<MediaVideoJob> {
     if (!this.videos) throw new MediaGenerationError("unsupported");
-    if ((await this.quoteVideo(input.durationSeconds)) === undefined)
+    if (
+      (input.images?.length ?? 0) > 1 ||
+      (await this.quoteVideo(input.durationSeconds)) === undefined
+    )
       throw new MediaGenerationError("invalid_input");
+    const reference = input.images?.[0];
     return this.videos.submit(input, context, {
       model: this.options.videoModel,
       seconds: String(input.durationSeconds ?? 4),
+      ...(reference && { input_reference: { image_url: imageDataUrl(reference) } }),
     });
   }
   async pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob> {

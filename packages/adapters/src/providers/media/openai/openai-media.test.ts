@@ -404,6 +404,29 @@ describe("compatible video generation", () => {
   const provider = (gatewayFetch: typeof fetch) =>
     new OpenAIMediaGenerationProvider({ apiKey: "fixture", baseUrl, videoModel, gatewayFetch });
 
+  it("sends exactly one reference as an inline image on submission only", async () => {
+    const gateway = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id, status: "queued" }))
+      .mockResolvedValueOnce(json({ id, status: "in_progress" }));
+    const server = provider(gateway);
+    expect(server.capabilities.videoImageReference).toBe(true);
+    const image = { bytes: new Uint8Array(PNG), mimeType: "image/png" };
+    await server.generateVideo({ prompt: "move", durationSeconds: 12, images: [image] }, context);
+    expect(JSON.parse(gateway.mock.calls[0]![1]!.body as string)).toEqual({
+      model: videoModel,
+      prompt: "move",
+      seconds: "12",
+      input_reference: { image_url: `data:image/png;base64,${b64(PNG)}` },
+    });
+    await server.pollVideo(id, context);
+    expect(gateway.mock.calls[1]![1]!.body).toBeUndefined();
+    await expect(
+      server.generateVideo({ prompt: "move", images: [image, image] }, context),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(gateway).toHaveBeenCalledTimes(2);
+  });
+
   it("uses only the selected server for submission, progress and content", async () => {
     const bytes = new Uint8Array(Buffer.from(FAKE_VIDEO_BASE64, "base64"));
     const gateway = vi

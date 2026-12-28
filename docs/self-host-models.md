@@ -630,6 +630,11 @@ Rakazo sends JSON to `POST /videos`, expects a job with `id` and `status`, check
 `GET /videos/{id}/content` using the same connection.
 Clips default to 4 seconds and can also be 8 or 12 seconds.
 
+To animate a picture, attach it to your message and ask the bot to animate it.
+Give it a unique filename if you attach several pictures. `generate_video` takes
+one filename in `referenceImage`. The server must accept a data URL in
+`input_reference.image_url` on submission. Text-only requests send no picture.
+
 Upgrade the API and all workers before selecting a video model. Older workers cannot finish
 these jobs. Use the base URL that serves those three routes. For example, if chat uses
 `https://gateway.example/v1` and video uses `https://gateway.example/openai/v1/videos`,

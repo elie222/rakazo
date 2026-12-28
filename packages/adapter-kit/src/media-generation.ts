@@ -5,7 +5,7 @@ export type MediaSourceImage = { bytes: Uint8Array; mimeType: string };
 export type MediaGenerationInput = {
   prompt: string;
   durationSeconds?: number;
-  /** Pictures to edit, the first being the one to change; only for a provider with `imageEdits`. */
+  /** Pictures to edit (first is the target), or one reference for a video. */
   images?: readonly MediaSourceImage[];
 };
 export type GeneratedMedia = {
@@ -26,6 +26,8 @@ export interface MediaGenerationProvider {
     offline: boolean;
     /** Takes `images` to edit as well as a prompt. */
     imageEdits?: boolean;
+    /** Takes one picture in `images` when submitting a video. */
+    videoImageReference?: boolean;
   };
   /**
    * The most one image and one video clip, as this provider requests them, cost in micro-dollars.

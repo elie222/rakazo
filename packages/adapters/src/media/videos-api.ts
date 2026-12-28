@@ -103,7 +103,10 @@ export class VideosApi {
     fields?: Record<string, unknown>,
   ) {
     context.signal.throwIfAborted();
-    const signal = deadlineSignal(content ? 120_000 : 30_000, context.signal);
+    const signal = deadlineSignal(
+      content || fields?.input_reference ? 120_000 : 30_000,
+      context.signal,
+    );
     try {
       const response = await withAbort(
         this.options.fetch(`${this.options.baseUrl}/videos${path}`, {

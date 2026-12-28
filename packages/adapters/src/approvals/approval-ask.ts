@@ -496,6 +496,13 @@ function formatApprovalDetail(
       "body",
     ]);
     lines.push(...rest.first, ...rest.last);
+  } else if (toolName === "generate_video" && typeof args.referenceImage === "string") {
+    // The prompt alone can fill the card. Show the attachment before any long text.
+    const { referenceImage, ...rest } = args;
+    const picture = shown({ referenceImage });
+    lines.unshift(...picture.first, ...picture.last);
+    const { first, last } = shown(rest);
+    lines.push(...first, ...last);
   } else {
     const { first, last } = shown(args);
     lines.push(...first, ...last);

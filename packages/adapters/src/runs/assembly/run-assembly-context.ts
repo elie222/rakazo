@@ -1,6 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
+import { isModelImageBlock, meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
+  blocksToAgentHistoryText,
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
@@ -599,6 +600,12 @@ export async function buildTurnPrompt(
       : previous
         ? conversationReplyPrompt(previous.content, basePrompt)
         : basePrompt,
+    // Without a computer the model gets image bytes but no filenames for the video tool.
+    turnBlocks?.length &&
+    !parts.computer.currentTurnFiles.length &&
+    tools.some((tool) => tool.name === "generate_video")
+      ? blocksToAgentHistoryText(turnBlocks.filter(isModelImageBlock))
+      : undefined,
     takeoverResume?.promptNote,
     approvalContinuation,
     voiceCall
