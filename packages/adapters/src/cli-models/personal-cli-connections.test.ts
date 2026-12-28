@@ -12,6 +12,7 @@ import {
 import { validateModelAuthAvailability } from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
 import { MISTRAL_VIBE_CLI_PROVIDER_ID } from "../providers/agent-cli/mistral-vibe/provider-id.js";
+import { CLAUDE_CODE_PROVIDER_ID } from "../providers/cli-model/claude-code/provider-id.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
 import {
   connectablePersonalCli,
@@ -60,6 +61,16 @@ describe("personalCliCatalogEntries", () => {
         images: true,
         cliSetup: {
           signInCommand: 'VIBE_HOME="$HOME/.rakazo-mistral-vibe" vibe-acp --setup',
+        },
+      }),
+      expect.objectContaining({
+        provider: CLAUDE_CODE_PROVIDER_ID,
+        providerName: "Claude Code (CLI)",
+        auth: "cli",
+        placeholder: true,
+        images: true,
+        cliSetup: {
+          signInCommand: "claude auth login",
         },
       }),
     ]);
