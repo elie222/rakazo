@@ -1,11 +1,13 @@
 namespace bloodbot
 
 priv struct PagePreview {
+    page_id:str="", generation:u64=0, space:str="", sequence:u64=0
+    lists:bool=false, following:bool=false, changed:bool=false, answers:Vec<str>=[]
     session:u64=0, payload:str="", request:str="", reviewed:str="", version:u64=0
     code:str="", state:std.json.Value=.Null, images:std.json.Value=.Null, loaded:Vec<str>=[]
 }
 
-priv struct PageWindow {child:std.sys.IoChild, session:u64}
+priv struct PageWindow {child:std.sys.IoChild, session:u64, line:Vec<u8>=[]}
 
 priv fn page_next_image(mut s:State)->bool {
     let d=s.inspector.detail
@@ -20,9 +22,10 @@ priv fn page_next_image(mut s:State)->bool {
     }
     let title=quote(field(d.item,"title"))
     let images=std.text.join(p.loaded,",")
-    let payload="{\"title\":$title,\"code\":${quote(p.code)},\"images\":{$images},\"dark\":${s.dark},\"draft\":${!p.request.is_empty()},\"state\":${p.state.encode()}}"
+    let payload="{\"title\":$title,\"code\":${quote(p.code)},\"images\":{$images},\"dark\":${s.dark},\"draft\":${!p.request.is_empty()},\"lists\":${p.lists},\"state\":${p.state.encode()}}"
     s.serial+=1
-    s.inspector.detail.review.preview=PagePreview {session:s.serial,request:p.request.clone(),payload:move payload}
+    s.inspector.detail.review.preview=PagePreview {session:s.serial,page_id:field(d.item,"id"),generation:s.generation,space:s.space.clone(),
+        lists:p.lists,request:p.request.clone(),payload:move payload}
     true
 }
 
@@ -52,6 +55,7 @@ priv fn page_received(mut s:State,key:str,data:std.json.Value)->bool {
         return true
     }
     s.inspector.detail.review.preview=PagePreview {code:field(data,"code"),version,images:get(data,"images"),
+        lists:!draft && version==(get(data,"currentVersion").as_u64() ?? 0),
         request:if draft {d.review.preview.request.clone()} else {""},state:if draft {.Null} else {get(data,"readerState")}}
     page_next_image(mut s)
 }
@@ -70,7 +74,6 @@ priv fn page_launch(p:PagePreview)->Option<PageWindow> needs {std.sys.Process,st
     let child=std.sys.spawn_io(cmd,options) ?? {return .None}
     let bytes=std.bytes.of_str("${p.payload}\n")
     if (try child.write_all(bytes.view_of())) is .Err(_) {child.abort();return .None}
-    child.close_stdin()
     .Some(PageWindow {child:move child,session:p.session})
 }
 
@@ -84,17 +87,14 @@ priv fn page_closed(mut s:State,session:u64,ok:bool)->bool {
 
 priv fn page_windows(mut s:State,mut windows:Vec<PageWindow>)->bool needs {std.sys.Process,std.sys.Fs} {
     if windows.is_empty() && s.inspector.detail.review.preview.session==0 {return false}
-    if !s.inspector.open {s.inspector.detail.review.preview=PagePreview {}}
+    if !s.inspector.open || (s.inspector.detail.review.preview.lists && !page_lists_active(s)) {s.inspector.detail.review.preview=PagePreview {}}
     let changed=false
     let old=std.mem.replace(mut windows,Vec.new_linear<PageWindow>())
     for c in move old {
         if c.session==s.inspector.detail.review.preview.session {
-            let buf=std.bytes.Bytes.with_capacity(1)
-            let n=try c.child.read_stdout_within(mut buf,0)
-            if n is .Err(e) {
-                if e.kind is .TimedOut {windows.push_linear(move c);continue}
-            }
-            changed=page_closed(mut s,c.session,buf.len()==1 && buf.view_of()[0]==1)
+            if page_exchange(mut s,mut c) {windows.push_linear(move c);continue}
+            if c.session==s.inspector.detail.review.preview.session {let _=page_closed(mut s,c.session,false)}
+            changed=true
         }
         c.child.abort()
     }
