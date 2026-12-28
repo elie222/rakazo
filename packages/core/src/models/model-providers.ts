@@ -37,14 +37,13 @@ export const COMPATIBLE_THINKING_LEVELS = [
 ] as const;
 
 /**
- * Effort choices by wire protocol. Anthropic Messages maps every level to a
- * budget, and pi-ai's budgets top out at the "high" level, so the two levels
- * above it are not offered for that protocol.
+ * Pi's default thinking budgets for Messages and Gemini top out at high.
+ * A known model can offer different levels through the catalog.
  */
 export function compatibleThinkingLevels(
   apiProtocol: ModelApiProtocol | undefined,
 ): readonly (typeof COMPATIBLE_THINKING_LEVELS)[number][] {
-  return apiProtocol === "anthropic-messages"
+  return apiProtocol === "anthropic-messages" || apiProtocol === "google-generative-ai"
     ? COMPATIBLE_THINKING_LEVELS.filter((level) => level !== "xhigh" && level !== "max")
     : COMPATIBLE_THINKING_LEVELS;
 }

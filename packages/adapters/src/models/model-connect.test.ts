@@ -493,6 +493,22 @@ describe("modelCredentialDto", () => {
     expect(draft.thinkingLevels).not.toContain("minimal");
   });
 
+  it("switches from the connection's reported efforts to Pi's Gemini levels per model", () => {
+    const id = "gemini-3.1-pro-preview";
+    const dto = modelCredentialDto(
+      { id: "c", label: "Server", provider: "openai-compatible", defaultModel: id },
+      {
+        kind: "openai_compatible",
+        baseUrl: "https://models.example.test/v1",
+        apiProtocol: "responses",
+        listedModels: { [id]: { thinkingLevels: ["low", "max"] } },
+      },
+    );
+    expect(modelSettingsForm(dto, undefined, id).thinkingLevels).toEqual(["off", "low", "max"]);
+    const draft = modelSettingsForm(dto, undefined, id, { apiProtocol: "google-generative-ai" });
+    expect(draft.thinkingLevels).toEqual(["off", "low", "medium", "high"]);
+  });
+
   it("retains only omitted enabled names on a partial refresh of the same connection", () => {
     const input = {
       provider: "openai-compatible",

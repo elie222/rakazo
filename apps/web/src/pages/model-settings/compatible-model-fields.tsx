@@ -229,7 +229,7 @@ export function CompatibleModelFields({
           </Button>
         ) : null}
       </div>
-      {isUnlistedCompatibleModel(modelId, probeModels) ? (
+      {isUnlistedCompatibleModel(modelId, probeModels, apiProtocol) ? (
         <p className="mt-2 text-muted-foreground" role="status">
           <Trans>The server didn’t list this model.</Trans>
         </p>

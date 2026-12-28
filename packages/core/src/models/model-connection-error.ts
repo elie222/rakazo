@@ -407,7 +407,8 @@ export function modelNameContainsSecret(values: string[]) {
   const exact = new Set(values.flatMap((value) => modelHeaderSecrets(value, true)));
   const { anywhere, alone } = knownSecretForms([...exact]);
   const short = alone.length ? standalonePattern(alone, "i") : undefined;
-  return (name: string) => {
+  return (name: string, match?: "exact") => {
+    if (match === "exact") return exact.has(name);
     const folded = foldAsciiCase(name);
     return exact.has(name) || short?.test(name) || anywhere.some((value) => folded.includes(value));
   };

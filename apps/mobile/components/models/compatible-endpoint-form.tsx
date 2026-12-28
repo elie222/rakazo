@@ -216,7 +216,7 @@ export function CompatibleEndpointForm({
           ) : null}
         </>
       )}
-      {isUnlistedCompatibleModel(modelId, probeModels) ? (
+      {isUnlistedCompatibleModel(modelId, probeModels, apiProtocol) ? (
         <Text style={styles.secondary} accessibilityLiveRegion="polite">
           {t`The server didn’t list this model.`}
         </Text>

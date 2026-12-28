@@ -66,6 +66,7 @@ export function modelProtocolChoices() {
     { key: "chat-completions", label: t`Chat Completions` },
     { key: "responses", label: t`Responses` },
     { key: "anthropic-messages", label: t`Anthropic Messages` },
+    { key: "google-generative-ai", label: t`Gemini GenerateContent` },
   ] as const;
 }
 

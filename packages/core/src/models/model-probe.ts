@@ -36,8 +36,13 @@ export function offersFoundModels(
   return rows.length > 0 && !typing && (!modelId || rows.includes(modelId));
 }
 
-export function isUnlistedCompatibleModel(modelId: string, models: readonly string[]): boolean {
-  const id = modelId.trim();
+export function isUnlistedCompatibleModel(
+  modelId: string,
+  models: readonly string[],
+  protocol?: ModelApiProtocol,
+): boolean {
+  const id =
+    protocol === "google-generative-ai" ? modelId.trim().replace(/^models\//, "") : modelId.trim();
   return Boolean(id && models.length && !models.includes(id));
 }
 

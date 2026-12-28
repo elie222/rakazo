@@ -37,6 +37,7 @@ type SettingsCredential = Pick<
   | "modelDefaults"
   | "modelThinkingLevels"
   | "messagesThinkingLevels"
+  | "geminiThinkingLevels"
 >;
 type SettingsEntry = Pick<ModelCatalogEntry, "live" | "contextWindow" | "maxTokens">;
 
@@ -275,7 +276,9 @@ function compatibleLevels(
   const reported =
     protocol === "anthropic-messages"
       ? credential.messagesThinkingLevels?.[modelId]
-      : ownModelThinkingLevels(credential, modelId);
+      : protocol === "google-generative-ai"
+        ? credential.geminiThinkingLevels?.[modelId]
+        : ownModelThinkingLevels(credential, modelId);
   return Array.isArray(reported) && reported.length
     ? [...reported]
     : [...compatibleThinkingLevels(protocol)];

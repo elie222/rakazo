@@ -68,15 +68,25 @@ in a bot chat and choose **Settings: Usage**.
 
 ## Compatible server wire protocol
 
-OpenAI-compatible connections default to Chat Completions. For an endpoint that serves another
-protocol, the shared `models/connect` RPC accepts `apiProtocol: "responses"` (OpenAI Responses API)
-or `apiProtocol: "anthropic-messages"` (Anthropic Messages API) alongside `provider:
-"openai-compatible"`, `baseUrl`, and `modelId`. Use `apiProtocol: "chat-completions"` to switch back.
-The settings screens offer the same choice as **Protocol** when a custom server URL is connected.
+OpenAI-compatible connections default to Chat Completions. Choose **Protocol** for a custom
+server in personal or organization settings. In `models/connect`, set `apiProtocol` alongside
+`provider: "openai-compatible"`, `baseUrl`, and `modelId`.
+
+| Protocol               | `apiProtocol`          |
+| ---------------------- | ---------------------- |
+| Chat Completions       | `chat-completions`     |
+| Responses              | `responses`            |
+| Anthropic Messages     | `anthropic-messages`   |
+| Gemini GenerateContent | `google-generative-ai` |
+
 To use a different protocol for one model, open **Manage model → Protocol** or set
 `settings.apiProtocol` in `models/saveModelSettings`. Choose **Default** or omit the field to
 follow the connection. Changing the server URL clears per-model protocols and defaults the
 connection to Chat Completions unless you specify another protocol.
-Anthropic Messages reads the key with Anthropic's own headers and posts to `/v1/messages`, so the
-base URL stays the server root, with or without `/v1`. The same private-endpoint opt-in, HTTPS,
+
+Anthropic Messages uses Anthropic's headers and posts to `/v1/messages`. Gemini GenerateContent
+sends the connection key in `x-goog-api-key`, lists models at `/v1beta/models`, and streams from
+`/v1beta/models/{model}:streamGenerateContent`. For a gateway serving multiple protocols, save its
+root or `/v1` URL. Gemini replaces a trailing `/v1` with `/v1beta` for its requests and preserves
+any gateway prefix. An explicit `/v1beta` URL also works. The same private-endpoint opt-in, HTTPS,
 redirect and custom-header checks apply to every protocol.

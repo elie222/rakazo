@@ -83,6 +83,7 @@ export const MODEL_API_PROTOCOLS = [
   { key: "chat-completions", title: "Chat Completions" },
   { key: "responses", title: "Responses" },
   { key: "anthropic-messages", title: "Anthropic Messages" },
+  { key: "google-generative-ai", title: "Gemini GenerateContent" },
 ] as const;
 
 export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
@@ -198,6 +199,7 @@ export const ModelCredentialSchema = z.object({
   modelThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
   /** Models whose Messages efforts differ from the standard thinking budgets. */
   messagesThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
+  geminiThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
   authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**

@@ -1,4 +1,4 @@
-import type { RequestListener } from "node:http";
+import type { IncomingMessage, RequestListener } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Socket } from "node:net";
@@ -22,6 +22,7 @@ import {
   PRIVATE_MODEL_ENDPOINT_MESSAGE,
 } from "../../../models/endpoints/openai-compatible-url.js";
 import { buildModelConnectPlaintext } from "../../../models/model-connect.js";
+import { testCompatibleModel } from "../../../models/model-connect-check.js";
 import {
   parseModelSecret,
   secretValuesToRedact,
@@ -2166,7 +2167,7 @@ describe("outbound proxy", () => {
   });
 });
 
-describe("compatible gateway connection reuse", () => {
+describe("compatible gateway transport", () => {
   const CHAT_SSE = `data: ${JSON.stringify({
     id: "chat",
     choices: [{ index: 0, delta: { role: "assistant", content: "hello" }, finish_reason: null }],
@@ -2194,6 +2195,174 @@ describe("compatible gateway connection reuse", () => {
   }
 
   const modelList: RequestListener = (_request, response) => response.end('{"data":[]}');
+
+  it("follows Gemini pages past non-chat models without exposing credentials in names", async () => {
+    const baseUrl = "https://models.example.test/team/v1beta";
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          models: [{ name: "models/embed", supportedGenerationMethods: ["embedContent"] }],
+          nextPageToken: "page&2",
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          models: [
+            { name: "models/fake-secret" },
+            { name: "models/fake-session" },
+            { name: "models/fake-extra" },
+            {
+              name: "models/gemini-chat",
+              displayName: "fake-session",
+              supportedInputModalities: ["TEXT", "IMAGE"],
+              thinking: false,
+            },
+          ],
+        }),
+      );
+    const result = await probeOpenAiCompatibleModelDetails(
+      {
+        baseUrl,
+        apiProtocol: "google-generative-ai",
+        apiKey: "fake-secret",
+        headers: {
+          "x-session": "Bearer fake-session",
+          "x-provider": "gemini",
+          "x-extra": " fake-extra ",
+        },
+      },
+      fetch,
+    );
+    expect(result).toEqual({ "gemini-chat": { images: true, reasoning: false } });
+    expect(String(fetch.mock.calls[1]?.[0])).toBe(`${baseUrl}/models?pageToken=page%262`);
+  });
+
+  it("uses the saved Gemini protocol and credentials for discovery and a real Pi tool call", async () => {
+    const requests: IncomingMessage[] = [];
+    let body = "";
+    await withGateway(
+      async (req, res) => {
+        requests.push(req);
+        if (req.method === "GET") {
+          res.end(
+            JSON.stringify({
+              models: [
+                {
+                  name: "models/group/flash",
+                  displayName: "Flash",
+                  inputTokenLimit: 32000,
+                  outputTokenLimit: 4096,
+                },
+                { name: "models/embed", supportedGenerationMethods: ["embedContent"] },
+              ],
+            }),
+          );
+          return;
+        }
+        for await (const chunk of req) body += chunk;
+        const parts = [{ functionCall: { name: "noop", args: { value: "ok" } } }];
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(
+          `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }] })}\n\n`,
+        );
+      },
+      async (url) => {
+        const input = {
+          provider: OPENAI_COMPATIBLE_PROVIDER_ID,
+          baseUrl: url.replace("/v1", "/gateway/v1"),
+          modelId: "models/group/flash",
+          apiProtocol: "google-generative-ai",
+          apiKey: "fake-key",
+          headers: { "x-session": "fake-session" },
+        } as const;
+        const listedModels = await probeOpenAiCompatibleModelDetails(
+          input,
+          undefined,
+          undefined,
+          OWNER,
+        );
+        const saved = parseModelSecret(connectAsOwner(input, undefined, { listedModels }));
+        if (saved.kind !== "openai_compatible") throw new Error("Missing compatible connection");
+        expect(saved.listedModels).toEqual({
+          "models/group/flash": { displayName: "Flash", contextWindow: 32000, maxTokens: 4096 },
+        });
+        expect(
+          await testCompatibleModel(saved, "models/group/flash", { allowPrivateEndpoint: true }),
+        ).toBe("tool");
+        const base = "/gateway/v1beta/models";
+        expect(requests.map((request) => request.url)).toEqual([
+          base,
+          `${base}/group/flash:streamGenerateContent?alt=sse`,
+        ]);
+        for (const { headers } of requests) {
+          expect(headers["x-goog-api-key"]).toBe("fake-key");
+          expect(headers["x-session"]).toBe("fake-session");
+          expect(headers.authorization).toBeUndefined();
+        }
+        expect(JSON.parse(body)).toMatchObject({
+          contents: [{ role: "user" }],
+          tools: [{ functionDeclarations: [{ name: "noop" }] }],
+        });
+      },
+    );
+  });
+
+  it("cancels the in-flight Gemini request selected by a per-model override", async () => {
+    const caller = new AbortController();
+    const closed = deferred();
+    let request: IncomingMessage | undefined;
+    await withGateway(
+      (req, res) => {
+        request = req;
+        req.resume();
+        res.once("close", () => closed.resolve());
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Hi"}]}}]}\n\n',
+        );
+        caller.abort();
+      },
+      async (baseUrl) => {
+        const check = testCompatibleModel(
+          {
+            kind: "openai_compatible",
+            apiProtocol: "responses",
+            baseUrl,
+            models: { flash: { apiProtocol: "google-generative-ai" } },
+          },
+          "flash",
+          { allowPrivateEndpoint: true, signal: caller.signal },
+        );
+        await expect(check).rejects.toMatchObject({ name: "AbortError" });
+        await closed.promise;
+        expect(request?.url).toBe("/v1beta/models/flash:streamGenerateContent?alt=sse");
+        expect(request?.headers["x-goog-api-key"]).toBe("local");
+      },
+    );
+  });
+
+  it.each([
+    ["http://models.example.test/v1", "flash"],
+    ["https://models.example.test/v1", "%2e%2e/other"],
+  ])(
+    "blocks a Gemini request outside the permitted route at %s for %s",
+    async (baseUrl, modelId) => {
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      const result = await testCompatibleModel(
+        {
+          kind: "openai_compatible",
+          apiProtocol: "google-generative-ai",
+          apiKey: "fake-key",
+          baseUrl,
+        },
+        modelId,
+        { fetch },
+      );
+      expect(result).toBe("unreachable");
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 
   it("reuses one TCP connection across separate compatible fetch instances", async () => {
     await withGateway(modelList, async (url, connections) => {

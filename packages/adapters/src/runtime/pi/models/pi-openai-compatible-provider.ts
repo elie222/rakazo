@@ -7,6 +7,7 @@ import type {
   MutableModels,
   Provider,
   ProviderStreams,
+  StreamOptions,
 } from "@earendil-works/pi-ai";
 import { createProvider } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
@@ -64,6 +65,14 @@ import {
 } from "../pi-runtime-limits.js";
 import { splitLeadingThinkBlock } from "../stream/pi-think-tags.js";
 import { guardToolCallNames } from "../tools/pi-tool-call-guard.js";
+import type { GeminiListedModel } from "./pi-compatible-gemini.js";
+import {
+  compatibleGeminiModel,
+  geminiApi,
+  geminiBaseUrl,
+  geminiFetch,
+  geminiModelsPage,
+} from "./pi-compatible-gemini.js";
 import {
   compatibleTransportTls,
   GATEWAY_KEEP_ALIVE,
@@ -103,6 +112,12 @@ const ANTHROPIC_MESSAGES_VERSION = "2023-06-01";
 const resolveHostname: ResolveHostname = (hostname) =>
   lookup(hostname, { all: true, verbatim: true });
 
+type CompatibleApi =
+  | "openai-completions"
+  | "openai-responses"
+  | "anthropic-messages"
+  | "google-generative-ai";
+
 export function openAiCompatibleModel(
   id: string,
   baseUrl: string,
@@ -119,54 +134,61 @@ export function openAiCompatibleModel(
     cacheRead: 0,
     cacheWrite: 0,
   },
-): Model<"openai-completions" | "openai-responses" | "anthropic-messages"> {
-  return {
+): Model<CompatibleApi> {
+  const common = {
     id,
     name: id,
-    api:
-      apiProtocol === "responses"
-        ? "openai-responses"
-        : apiProtocol === "anthropic-messages"
-          ? "anthropic-messages"
-          : "openai-completions",
     provider: OPENAI_COMPATIBLE_PROVIDER_ID,
-    baseUrl: apiProtocol === "anthropic-messages" ? anthropicMessagesBaseUrl(baseUrl) : baseUrl,
     reasoning,
-    ...(apiProtocol === "anthropic-messages"
-      ? // pi-ai derives budget-based thinking from `reasoning` alone, which newer models
-        // reject; a model the built-in catalog knows keeps its own thinking settings.
-        anthropicCatalogThinking(id)
-      : {
-          compat: {
-            // `store: false` is already the default, and Google's endpoint rejects the field.
-            supportsStore: false,
-            supportsDeveloperRole: false,
-            // Responses can make optional fields required when `strict` is omitted.
-            // Let Pi send `strict: false` unless the tool opts into constrained sampling.
-            ...(apiProtocol === "responses" ? { supportsStrictMode: true } : {}),
-            supportsReasoningEffort: reasoning,
-            thinkingFormat: "openai",
-          },
-          thinkingLevelMap: !reasoning
-            ? { off: "none" }
-            : thinkingLevels?.length
-              ? Object.fromEntries(
-                  ThinkingLevelSchema.options.map((level) => [
-                    level,
-                    thinkingLevels.includes(level) ? (level === "off" ? "none" : level) : null,
-                  ]),
-                )
-              : { ...REASONING_THINKING_LEVELS },
-        }),
     input: inputModalities(acceptsImages),
     cost,
     contextWindow,
     maxTokens,
   };
+  if (apiProtocol === "google-generative-ai") {
+    return {
+      ...common,
+      api: apiProtocol,
+      baseUrl: geminiBaseUrl(baseUrl),
+      thinkingLevelMap: compatibleGeminiModel(id)?.thinkingLevelMap,
+    };
+  }
+  if (apiProtocol === "anthropic-messages") {
+    return {
+      ...common,
+      api: apiProtocol,
+      baseUrl: anthropicMessagesBaseUrl(baseUrl),
+      ...anthropicCatalogThinking(id),
+    };
+  }
+  return {
+    ...common,
+    api: apiProtocol === "responses" ? "openai-responses" : "openai-completions",
+    baseUrl,
+    compat: {
+      // `store: false` is already the default, and Google's endpoint rejects the field.
+      supportsStore: false,
+      supportsDeveloperRole: false,
+      // Responses can make optional fields required when `strict` is omitted.
+      // Let Pi send `strict: false` unless the tool opts into constrained sampling.
+      ...(apiProtocol === "responses" ? { supportsStrictMode: true } : {}),
+      supportsReasoningEffort: reasoning,
+      thinkingFormat: "openai",
+    },
+    thinkingLevelMap: !reasoning
+      ? { off: "none" }
+      : thinkingLevels?.length
+        ? Object.fromEntries(
+            ThinkingLevelSchema.options.map((level) => [
+              level,
+              thinkingLevels.includes(level) ? (level === "off" ? "none" : level) : null,
+            ]),
+          )
+        : { ...REASONING_THINKING_LEVELS },
+  };
 }
 
 let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
-
 export function compatibleMessagesModel(id: string) {
   anthropicCatalog ??= builtinModels();
   const model = anthropicCatalog.getModel("anthropic", id) as
@@ -202,37 +224,48 @@ function anthropicMessagesBaseUrl(baseUrl: string): string {
 }
 
 function openAiCompatibleProvider(
-  models: Model<"openai-completions" | "openai-responses" | "anthropic-messages">[],
+  models: Model<CompatibleApi>[],
   policy: { allowPrivate?: boolean; headers?: Record<string, string> } = {},
 ): Provider {
-  const api = (protocol: string) =>
-    protocol === "openai-responses"
-      ? openAIResponsesApi()
-      : protocol === "anthropic-messages"
-        ? anthropicMessagesApi()
-        : openAICompletionsApi();
+  const api = (protocol: string) => {
+    if (protocol === "openai-responses") return openAIResponsesApi();
+    if (protocol === "anthropic-messages") return anthropicMessagesApi();
+    if (protocol === "google-generative-ai") return geminiApi();
+    return openAICompletionsApi();
+  };
   // Guard the fetch the caller supplied (the runtime's seam for tests) or the
   // dispatcher-matched default; never the bare global.
   const streamPolicy = { ...policy, modelStream: true };
+  const guardedFetch = (model: Model<Api>, options?: StreamOptions): typeof fetch => {
+    const send = createOpenAiCompatibleFetch(options?.fetch, undefined, streamPolicy);
+    return model.api === "google-generative-ai"
+      ? geminiFetch(send, model, options?.onResponse)
+      : send;
+  };
   // Only chat completions carries thoughts inside the answer text; the other protocols have
   // their own reasoning blocks.
   const answerOnly = (model: Model<Api>, stream: AssistantMessageEventStream) =>
     model.api === "openai-completions" ? splitLeadingThinkBlock(stream) : stream;
+  // Pi uses exact model names to choose the Gemini thinking fields.
+  const wireModel = (model: Model<Api>) =>
+    model.api === "google-generative-ai" && model.id.startsWith("models/")
+      ? { ...model, id: model.id.slice("models/".length) }
+      : model;
   const safeApi: ProviderStreams = {
     stream: (model, context, options) =>
       answerOnly(
         model,
-        api(model.api).stream(model, context, {
+        api(model.api).stream(wireModel(model), context, {
           ...options,
-          fetch: createOpenAiCompatibleFetch(options?.fetch, undefined, streamPolicy),
+          fetch: guardedFetch(model, options),
         }),
       ),
     streamSimple: (model, context, options) =>
       answerOnly(
         model,
-        api(model.api).streamSimple(model, context, {
+        api(model.api).streamSimple(wireModel(model), context, {
           ...options,
-          fetch: createOpenAiCompatibleFetch(options?.fetch, undefined, streamPolicy),
+          fetch: guardedFetch(model, options),
         }),
       ),
   };
@@ -302,7 +335,10 @@ function openAiCompatibleAddressCheck(
 
 function isAuthHeader(name: string, value: string | null | undefined): boolean {
   const lower = name.toLowerCase();
-  return (lower === "authorization" || lower === "x-api-key") && Boolean(value);
+  return (
+    (lower === "authorization" || lower === "x-api-key" || lower === "x-goog-api-key") &&
+    Boolean(value)
+  );
 }
 
 function headersCarryAuthorization(headers: HeadersInit): boolean {
@@ -543,7 +579,15 @@ export function prepareOpenAiCompatibleConnect(
 export type OpenAiCompatibleModelsResponse = {
   object?: string;
   data?: Array<{ id?: string; metadata?: { tags?: unknown } }>;
-  models?: Array<{ id?: string; slug?: string; visibility?: string; supported_in_api?: boolean }>;
+  models?: Array<
+    GeminiListedModel & {
+      id?: string;
+      slug?: string;
+      visibility?: string;
+      supported_in_api?: boolean;
+    }
+  >;
+  nextPageToken?: string;
   has_more?: boolean;
   last_id?: string | null;
 };
@@ -761,6 +805,7 @@ async function listOpenAiCompatibleModels(
   details?: Record<string, ListedModelDetails>,
 ): Promise<string[]> {
   const baseUrl = assertAllowedOpenAiCompatibleUrl(input.baseUrl, opts);
+  const gemini = input.apiProtocol === "google-generative-ai";
   assertHttpsForKeyedOpenAiCompatibleUrl(
     baseUrl,
     input.apiKey,
@@ -777,6 +822,8 @@ async function listOpenAiCompatibleModels(
     if (input.apiProtocol === "anthropic-messages") {
       headers["anthropic-version"] = ANTHROPIC_MESSAGES_VERSION;
       if (input.apiKey?.trim()) headers["x-api-key"] = input.apiKey.trim();
+    } else if (gemini) {
+      if (input.apiKey?.trim()) headers["x-goog-api-key"] = input.apiKey.trim();
     } else if (input.apiKey?.trim()) {
       headers.Authorization = `Bearer ${input.apiKey.trim()}`;
     }
@@ -785,12 +832,13 @@ async function listOpenAiCompatibleModels(
       headers: input.headers,
     });
     const containsSecret = modelNameContainsSecret([
-      input.apiKey ?? "",
+      input.apiKey?.trim() ?? "",
       headers.Authorization ?? "",
       ...Object.values(input.headers ?? {}),
     ]);
-    const modelsUrl = new URL("models", `${baseUrl.href}/`);
+    const modelsUrl = new URL("models", `${gemini ? geminiBaseUrl(baseUrl.href) : baseUrl.href}/`);
     const ids: string[] = [];
+    let rows = 0;
     const cursors = new Set<string>();
     const { maxModelIds } = modelsProbeLimits(opts?.catalogProbe);
     const readPage = async () => {
@@ -815,11 +863,14 @@ async function listOpenAiCompatibleModels(
     while (true) {
       const body = await readPage();
       const pageIds = probeModelIds(
-        body,
+        gemini ? geminiModelsPage(body?.models, containsSecret) : body,
         { ...opts, containsSecret, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
         details,
       );
-      if (ids.length + pageIds.length > maxModelIds) {
+      // A whole Gemini page can be non-generative. Count it toward the limit and keep going.
+      const pageSize = gemini ? (body.models?.length ?? 0) : pageIds.length;
+      rows += pageSize;
+      if (rows > maxModelIds) {
         throw new ConnectionSetupError("Model server returned too many or overly long model ids");
       }
       ids.push(...pageIds);
@@ -855,23 +906,29 @@ async function listOpenAiCompatibleModels(
           }
         }
       }
-      if (input.apiProtocol !== "anthropic-messages" || body.has_more !== true) return ids;
-      const cursor = typeof body.last_id === "string" ? body.last_id : "";
       if (
+        gemini
+          ? !body.nextPageToken
+          : input.apiProtocol !== "anthropic-messages" || body.has_more !== true
+      )
+        return ids;
+      const cursor = gemini ? body.nextPageToken : body.last_id;
+      if (
+        typeof cursor !== "string" ||
         !cursor.trim() ||
         cursor.length > MAX_MODEL_ID_LENGTH ||
         cursors.has(cursor) ||
-        !pageIds.length
+        !pageSize
       ) {
         throw new ConnectionSetupError(
           `Model server returned invalid pagination. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
         );
       }
-      if (ids.length >= maxModelIds) {
+      if (rows >= maxModelIds) {
         throw new ConnectionSetupError("Model server returned too many or overly long model ids");
       }
       cursors.add(cursor);
-      modelsUrl.searchParams.set("after_id", cursor);
+      modelsUrl.searchParams.set(gemini ? "pageToken" : "after_id", cursor);
     }
   } catch (error) {
     if (isAbortError(error)) {
