@@ -29,11 +29,9 @@ const CUSTOM_MODEL_OPTION = "__rakazo_custom_model__";
 
 export function ModelStep({
   model,
-  classic,
   fieldId,
   onRetryCatalog,
 }: {
-  classic: boolean;
   model: OnboardingModel;
   fieldId: string;
   /** Set when the provider list failed to load. */
@@ -89,7 +87,7 @@ export function ModelStep({
   const selectedInRest = Boolean(
     providerValue && providerOptions.rest.some((option) => option.value === providerValue),
   );
-  const moreOpen = classic || showMoreProviders || selectedInRest;
+  const moreOpen = showMoreProviders || selectedInRest;
 
   return (
     <div>
@@ -113,7 +111,7 @@ export function ModelStep({
         </Notice>
       ) : null}
       <div className="mt-8 block text-body font-medium text-foreground">
-        {!classic && providerOptions.main.length > 0 ? (
+        {providerOptions.main.length > 0 ? (
           <div className="grid grid-cols-2 gap-2.5">
             {providerOptions.main.map((option) => {
               const active = providerValue === option.value;
@@ -142,10 +140,12 @@ export function ModelStep({
             })}
           </div>
         ) : null}
-        {classic || providerOptions.rest.length > 0 ? (
+        {providerOptions.rest.length > 0 ? (
           moreOpen ? (
-            <div className={classic ? undefined : "mt-5"}>
-              <span>{classic ? <Trans>Provider</Trans> : <Trans>More providers</Trans>}</span>
+            <div className="mt-5">
+              <span>
+                <Trans>More providers</Trans>
+              </span>
               <Select
                 value={providerValue}
                 onValueChange={(value) => {

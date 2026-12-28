@@ -147,6 +147,7 @@ x-app-environment: &app-environment # Runtime
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
   MODEL_CREDIT_OFFERINGS:
+  BILLING_CONFIGURATION:
   MODEL_STREAM_IDLE_TIMEOUT_MS:
   RAKAZO_LOCAL_MODELS:
   RAKAZO_LOCAL_MODELS_URL:
@@ -274,6 +275,11 @@ x-app-environment: &app-environment # Runtime
   GOOGLE_CLOUD_PROJECT:
   GCLOUD_PROJECT:
   GOOGLE_CLOUD_LOCATION:
+  GMAIL_OAUTH_CLIENT_ID:
+  GMAIL_OAUTH_CLIENT_SECRET:
+  GMAIL_PUBSUB_TOPIC:
+  GMAIL_PUBSUB_AUDIENCE:
+  GMAIL_PUBSUB_SERVICE_ACCOUNT:
   # Computers and cloud agents
   SANDBOX_PROVIDER: ${SANDBOX_PROVIDER:-e2b}
   SANDBOX_SUPERVISOR_URL:
@@ -347,11 +353,17 @@ x-app-environment: &app-environment # Runtime
   KEENABLE_API_KEY:
   PARALLEL_API_KEY:
   COMPOSIO_API_KEY:
+  COMPOSIO_WEBHOOK_SECRET:
   PLUGIN_GITHUB_TOKEN:
   PIPEDREAM_CLIENT_ID:
   PIPEDREAM_CLIENT_SECRET:
   PIPEDREAM_PROJECT_ID:
   PIPEDREAM_ENVIRONMENT:
+  PIPEDREAM_WEBHOOK_SECRET:
+  GITHUB_APP_SLUG:
+  GITHUB_APP_CLIENT_ID:
+  GITHUB_APP_CLIENT_SECRET:
+  GITHUB_APP_WEBHOOK_SECRET:
   DIGITALOCEAN_ACTION_GATEWAY_TOKEN:
   MCP_STDIO_ENABLED:
   MCP_STDIO_ALLOWED_COMMANDS:
@@ -388,6 +400,7 @@ x-app-environment: &app-environment # Runtime
   TELEGRAM_BOT_TOKEN:
   TELEGRAM_WEBHOOK_SECRET_TOKEN:
   TELEGRAM_GROUPS:
+  TELEGRAM_BUSINESS_MODE:
   LARK_APP_ID:
   LARK_APP_SECRET:
   LARK_VERIFICATION_TOKEN:
@@ -419,7 +432,7 @@ x-app-environment: &app-environment # Runtime
 
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6}
+    image: ${POSTGRES_IMAGE:-postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc}
     # A Postgres 16 POSTGRES_IMAGE would ignore these mounts and open an empty database.
     entrypoint:
       - sh
@@ -489,12 +502,12 @@ services:
     profiles: [pitr]
     # Tagged with a hash of Dockerfile.pitr, pitr-agent.sh, and apt-security.sh, so a deploy
     # builds it once per change instead of on every run (compose-service.test.ts checks the hash).
-    image: rakazo-pitr:01b2ca5aac855fdd
+    image: rakazo-pitr:550c3b3197aeab29
     build:
       context: .
       dockerfile: Dockerfile.pitr
       args:
-        POSTGRES_IMAGE: ${POSTGRES_IMAGE:-postgres:18@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6}
+        POSTGRES_IMAGE: ${POSTGRES_IMAGE:-postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc}
     restart: unless-stopped
     init: true
     logging: *logging
@@ -919,7 +932,7 @@ services:
       retries: 10
 
   caddy:
-    image: ${CADDY_IMAGE:-caddy:2@sha256:df7f1c2fb114453b951de51a98efc010db1655a92c2e86be6706714e2417a78d}
+    image: ${CADDY_IMAGE:-caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7}
     restart: unless-stopped
     logging: *logging
     read_only: true

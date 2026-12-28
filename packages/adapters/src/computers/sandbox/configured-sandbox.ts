@@ -14,6 +14,7 @@ import type {
   ProcessEvent,
   SandboxDestroyOptions,
   SandboxProvider,
+  SandboxStopOptions,
   ScreenRequest,
   SecretStore,
   TerminalRequest,
@@ -669,11 +670,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     await (await this.route(computer)).releaseScreen?.(computer, context);
   }
 
-  async stop(
-    computer: ComputerRef,
-    context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
-  ) {
+  async stop(computer: ComputerRef, context: AdapterContext, options?: SandboxStopOptions) {
     return (await this.route(computer)).stop(computer, context, options);
   }
 

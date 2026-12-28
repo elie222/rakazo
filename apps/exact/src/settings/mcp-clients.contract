@@ -5,6 +5,8 @@ use SettingsSection, SettingsButton, NamedSettingsButton, SettingsError from "..
 component McpClientList
   props
     revision: number
+  inject
+    dialogScope: string
   resource clients = mcpClients() with revision as shape McpClients else empty()
   state aimed = ""
   state name = ""
@@ -18,11 +20,11 @@ component McpClientList
       aimed = id
       name = label
       problem = ""
-      showModal("mcp-client-disconnect")
+      showModal(`mcp-client-disconnect-${dialogScope}`)
   action cleared
     aimed = ""
   action closeMissing
-    close("mcp-client-disconnect")
+    close(`mcp-client-disconnect-${dialogScope}`)
   action disconnect
     if listed and not pending(disconnected)
       send disconnected = disconnectMcpClient(aimed)
@@ -53,9 +55,9 @@ component McpClientList
                 testId=`mcp-client-disconnect-${client.key}`)
     if problem != "" and not pending(disconnected)
       SettingsError(message=problem, testId="mcp-client-error")
-    dialog id="mcp-client-disconnect" role="alertdialog" aria-label=`Disconnect ${name}?` close=cleared
-      button press=disconnect disabled=(not listed) destructive=true commandfor="mcp-client-disconnect" command="close"
+    dialog id=`mcp-client-disconnect-${dialogScope}` role="alertdialog" aria-label=`Disconnect ${name}?` close=cleared
+      button press=disconnect disabled=(not listed) destructive=true commandfor=`mcp-client-disconnect-${dialogScope}` command="close"
         testId="mcp-client-confirm"
         text "Disconnect"
-      button commandfor="mcp-client-disconnect" command="close" testId="mcp-client-cancel"
+      button commandfor=`mcp-client-disconnect-${dialogScope}` command="close" testId="mcp-client-cancel"
         text "Cancel"

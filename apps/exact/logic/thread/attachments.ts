@@ -4,7 +4,7 @@ import { inferAttachmentMimeType } from "@rakazo/core/attachment-mime";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rethrowBake, rpc, rpcFromFile, serverBase } from "../api/client.ts";
-import { threadTarget } from "./thread-store.ts";
+import { sideThreadId, threadTarget } from "./thread-store.ts";
 
 /** Where downloaded pictures are kept so an `image` can show them; emptied at sign-out. */
 const PICTURES = "app:/cache/artifacts";
@@ -427,7 +427,9 @@ export async function upload(
   checkUploadSize(file.name, bytes.length, maxBytes);
   scope.requireSignedIn();
   const input: UploadMetadata = {
-    ...threadTarget(kind, id),
+    ...(sideThreadId(kind)
+      ? { botId: id, expectedThreadId: sideThreadId(kind) }
+      : threadTarget(kind, id)),
     name: file.name,
     mimeType: file.type || "application/octet-stream",
     clientNonce,

@@ -26,14 +26,16 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BOT_EMAIL_SEND_TEXT_MAX_CHARS,
+  BOT_EMAIL_SUBJECT_MAX_CHARS,
+} from "./bot-mail-limits.js";
+import {
   effectiveThreadId,
   makeOutboundMessageId,
   makeReplyToAddress,
 } from "./bot-mail-threading.js";
 
-export const BOT_EMAIL_SEND_RECIPIENTS_MAX = 10;
-export const BOT_EMAIL_SEND_TEXT_MAX_CHARS = 20_000;
-export const BOT_EMAIL_SUBJECT_MAX_CHARS = 500;
 const MAX_REFERENCES = 20;
 const SNIPPET_CHARS = 160;
 const SEARCHED_FIELDS = ["fromAddress", "fromName", "subject", "text"] as const;
@@ -203,6 +205,7 @@ type SendBotEmailErrorCode =
   | "disabled"
   | "unverified"
   | "recipient"
+  | "recipient_disabled"
   | "send_failed";
 
 type SendBotEmailCoreResult =
@@ -338,14 +341,18 @@ export async function sendBotEmailCore(
     return { ok: false, code: reserved, message: errors[reserved] };
   }
 
-  if ("blocked" in reserved)
-    return {
-      ok: false,
-      code: "recipient",
-      message: reserved.blocked
-        .map((address) => `${address} isn't approved for this bot.`)
-        .join(" "),
-    };
+  if ("blocked" in reserved) {
+    const blocked = reserved.blocked
+      .map((address) => `${address} isn't approved for this bot.`)
+      .join(" ");
+    return reserved.ownerApprovals
+      ? { ok: false, code: "recipient", message: blocked }
+      : {
+          ok: false,
+          code: "recipient_disabled",
+          message: `${blocked} External recipient approvals are disabled for this account.`,
+        };
+  }
   const threadId = original ? effectiveThreadId(original) : rowId;
   const outboundMessageId = makeOutboundMessageId(rowId, domain);
   const replyTo = makeReplyToAddress(emailAddr.name, threadId, domain);

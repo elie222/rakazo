@@ -10,19 +10,6 @@ import {
 import { threadTarget } from "../threads/thread-send.js";
 import { ArtifactSchema, ArtifactWithContentSchema } from "./artifacts.js";
 import {
-  BoardSchema,
-  CommentTicketInput,
-  CreateTicketInput,
-  GetTicketInput,
-  ListTicketsInput,
-  ListTicketsOutput,
-  MoveTicketInput,
-  RenameBoardInput,
-  TicketCommentSchema,
-  TicketSchema,
-  UpdateTicketInput,
-} from "./board.js";
-import {
   CalendarEntrySchema,
   CalendarRangeInput,
   CreateCalendarEntryInput,
@@ -95,23 +82,9 @@ import {
   PageTitleSchema,
   PageVisibilitySchema,
 } from "./pages.js";
-import { SidebarPinSchema, SidebarPinTargetInput } from "./sidebar-pins.js";
+import { MAX_SIDEBAR_PINS, SidebarPinSchema, SidebarPinTargetInput } from "./sidebar-pins.js";
 
 export const artifactsRpc = {
-  boards: {
-    list: oc.output(z.array(BoardSchema)),
-    get: oc.output(BoardSchema),
-    rename: oc.input(RenameBoardInput).output(BoardSchema),
-  },
-  tickets: {
-    list: oc.input(ListTicketsInput).output(ListTicketsOutput),
-    get: oc.input(GetTicketInput).output(TicketSchema),
-    create: oc.input(CreateTicketInput).output(TicketSchema),
-    update: oc.input(UpdateTicketInput).output(TicketSchema),
-    move: oc.input(MoveTicketInput).output(TicketSchema),
-    comment: oc.input(CommentTicketInput).output(TicketCommentSchema),
-    comments: oc.input(z.object({ ticketId: Id })).output(z.array(TicketCommentSchema)),
-  },
   artifacts: {
     list: oc.input(botId).output(z.array(ArtifactSchema)),
     listSpace: oc
@@ -331,7 +304,7 @@ export const artifactsRpc = {
     pin: oc.input(SidebarPinTargetInput).output(SidebarPinSchema),
     unpin: oc.input(SidebarPinTargetInput).output(z.object({ ok: z.literal(true) })),
     reorder: oc
-      .input(z.strictObject({ pinIds: z.array(Id).min(1).max(200) }))
+      .input(z.strictObject({ pinIds: z.array(Id).min(1).max(MAX_SIDEBAR_PINS) }))
       .output(z.array(SidebarPinSchema)),
   },
   /** Structured collections and records in the caller's Space. */

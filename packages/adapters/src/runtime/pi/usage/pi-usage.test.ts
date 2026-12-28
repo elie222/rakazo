@@ -14,6 +14,7 @@ import {
   registerOpenAiCompatibleRuntime,
 } from "../models/pi-openai-compatible-provider.js";
 import { PiAgentRuntime } from "../pi-runtime.js";
+import { cacheObservation, reportedUpstream } from "./pi-cache-observation.js";
 import type { ReportedUsageFields } from "./pi-usage.js";
 import { normalizePiUsage, observedPiStream, usageReportingFetch } from "./pi-usage.js";
 
@@ -766,6 +767,7 @@ describe("Pi usage accounting", () => {
     }
     expect(onUsage).toHaveBeenCalledWith(
       expect.objectContaining({ costUsd: 0.25, costSource: "deployment-tariff" }),
+      undefined,
     );
     expect(push).toHaveBeenCalledWith(
       expect.objectContaining({ type: "usage", costUsd: 0.25, costSource: "deployment-tariff" }),
@@ -1608,6 +1610,38 @@ describe("Pi usage accounting", () => {
     );
   });
 
+  it("compares cache reads with possible overlap without logging private routing values", () => {
+    const route = {
+      ...model,
+      provider: "openai-compatible",
+      baseUrl: "https://api.concentrate.ai/v1",
+      id: "deepseek-v4-1-flash",
+    };
+    const upstream = reportedUpstream("concentrate", {
+      response: { model: "relace/deepseek-v4-1-flash" },
+    });
+    const usage = {
+      inputTokens: 500,
+      outputTokens: 2,
+      cacheReadTokens: 400,
+      cacheWriteTokens: 100,
+    };
+    expect(cacheObservation(route, usage, 800, "fireworks", upstream)).toMatchObject({
+      gateway: "concentrate",
+      modelFamily: "deepseek",
+      upstream: "relace",
+      upstreamChanged: true,
+      reuse: "partial",
+      promptUsage: { total: 1000, overlapLimit: 800, overlapReadPct: 50 },
+    });
+    expect(cacheObservation(route, usage, 400).reuse).toBe("full");
+    expect(cacheObservation(route, { ...usage, cacheReadTokens: null }, 800).reuse).toBe("unknown");
+    expect(cacheObservation(route, { ...usage, cacheReadTokens: 0 }, 800).reuse).toBe("miss");
+    expect(reportedUpstream("openrouter", { provider: "private-account" })).toBeUndefined();
+    expect(reportedUpstream("concentrate", { model: "private-account/model" })).toBeUndefined();
+    expect(reportedUpstream("concentrate", { model: "deepseek-v4-1-flash" })).toBeUndefined();
+  });
+
   it("clears prior attempt request id and usage state when usageReportingFetch retries", async () => {
     const encoder = new TextEncoder();
     let attempt = 0;
@@ -1619,7 +1653,7 @@ describe("Pi usage accounting", () => {
             start(controller) {
               controller.enqueue(
                 encoder.encode(
-                  'data: {"usage":{"prompt_tokens":900,"completion_tokens":50,"total_tokens":950,"cost":0.99}}\n\n',
+                  'data: {"provider":"DeepInfra","usage":{"prompt_tokens":900,"completion_tokens":50,"total_tokens":950,"cost":0.99}}\n\n',
                 ),
               );
               controller.close();
@@ -1654,13 +1688,16 @@ describe("Pi usage accounting", () => {
     }) as unknown as typeof fetch;
 
     const reported: ReportedUsageFields = new Set();
+    reported.gateway = "openrouter";
     const onRequestId = vi.fn();
     const wrapped = usageReportingFetch(fetcher, reported, onRequestId);
 
     const first = await wrapped("https://model.example.test/v1/chat/completions");
     await first.text();
+    expect(reported.upstream).toBe("deepinfra");
     const second = await wrapped("https://model.example.test/v1/chat/completions");
     await second.text();
+    expect(reported.upstream).toBeUndefined();
 
     const normalized = normalizePiUsage(
       { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, totalTokens: 150 },

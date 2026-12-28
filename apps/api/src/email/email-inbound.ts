@@ -199,7 +199,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     ? await findInboundRoutines(
         deps.prisma,
         { bot, threadId: thread.id },
-        { emailSenders: { in: allowed } },
+        { kind: "email", senders: allowed },
       )
     : [];
   // A routine that asks for certain words starts only on mail that has them: narrowed before the
@@ -326,7 +326,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LIST_STORED_MAX = 100;
 
 /** A file of a saved email: kept as an artifact, or named only because it was refused. */
-export type InboxFile = EmailAttachment;
+type InboxFile = EmailAttachment;
 
 /** Save the message to the bot's inbox once, or find it saved; null when the inbox is full. */
 async function saveToInbox(
@@ -560,7 +560,7 @@ async function noteUnverifiedOwnerMail(
   if (seq !== undefined) await deps.events.notify(bot.threadId, seq);
 }
 
-export const UNVERIFIED_OWNER_MAIL_NOTE =
+const UNVERIFIED_OWNER_MAIL_NOTE =
   "An email from your address couldn't be verified, so it wasn't acted on.";
 
 /** Longest subject or sender name the bot sees; only the body has its own, larger cap. */

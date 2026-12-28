@@ -30,7 +30,7 @@ import { CodeFence, MermaidDiagramContext, MermaidFence, ProseFence } from "./co
 import { RemoteMarkdownImage } from "./images";
 import { markBlockDirections } from "./markdown-blocks";
 import { formatNativeMathMarkdown } from "./native-math";
-import { reorderRtlTables } from "./rtl-tables";
+import { reorderRtlTables, separateTablesFromParagraphs } from "./rtl-tables";
 import type { FenceStyles } from "./styles";
 
 const MONO_FONT = Platform.select({ ios: "Menlo", default: "monospace" });
@@ -298,7 +298,7 @@ export function NativeMarkdown({
   const renderedMarkdown = useMemo(
     () =>
       reorderRtlTables(
-        markBlockDirections(formatNativeMathMarkdown(markdown), labels),
+        markBlockDirections(separateTablesFromParagraphs(formatNativeMathMarkdown(markdown)), labels),
         nativeLayoutRtl,
       ),
     [markdown, labels, nativeLayoutRtl],
@@ -309,6 +309,7 @@ export function NativeMarkdown({
       // A new resolver only applies to a fresh view, so allowing remote images remounts it.
       key={loadRemote ? "remote" : "local"}
       flavor="github"
+      md4cFlags={{ hardSoftBreaks: true }}
       markdown={renderedMarkdown}
       markdownStyle={style}
       linkPillContent={pillContent}

@@ -164,13 +164,14 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask one short multiple-choice question. Users can also type. Put context in detail, setting detail_markdown only for formatted prose. Never preview or confirm emails, messages or other tool calls here. Call the tool for approval.",
+      "Ask one short question. Set multiple=true for multi-select. Omit Other. Users can type. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
     inputSchema: {
       type: "object",
       properties: {
         question: { type: "string", maxLength: 240 },
         detail: { type: "string", maxLength: 4_000 },
         detail_markdown: { type: "boolean" },
+        multiple: { type: "boolean" },
         options: {
           type: "array",
           items: { type: "string", minLength: 1, maxLength: 80 },
@@ -287,7 +288,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "save_page",
     description:
-      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
+      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all), full source, or data to refresh only its page-sources values; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
     inputSchema: {
       type: "object",
       properties: {
@@ -317,6 +318,12 @@ export const conversationTools: ConnectorTool[] = [
             properties: { find: { type: "string" }, replace: { type: "string" } },
             required: ["find", "replace"],
           },
+        },
+        data: {
+          type: "object",
+          description:
+            "New snapshots for sources the page declares, by page-sources id. Updates figures and rows without touching the layout, such as from a routine.",
+          additionalProperties: true,
         },
         icon: {
           type: "string",

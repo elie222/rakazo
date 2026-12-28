@@ -68,6 +68,18 @@ export function dismissableAskMessageIds(
   return dismissable;
 }
 
+export function askSelection(selectedIds: string[], other: string | undefined) {
+  if (other !== undefined) {
+    const otherAnswer = other.trim();
+    return otherAnswer ? { selectedIds, otherAnswer } : undefined;
+  }
+  return selectedIds.length ? { selectedIds } : undefined;
+}
+
+export function toggleAskChoice(ids: string[], id: string): string[] {
+  return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
+}
+
 export function selectedAskActionLabel(
   answer: string,
   actions?: readonly { id: string; label: string }[],

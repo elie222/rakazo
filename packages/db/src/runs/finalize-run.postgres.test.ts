@@ -58,15 +58,22 @@ describePostgres("finalizing a run (PostgreSQL)", () => {
   it(
     "completes a run that waited behind a long thread read, steering included",
     async () => {
-      const task = await system.task.create({
-        data: { spaceId, botId, threadId, userId, prompt: "update the routine", status: "running" },
-      });
+      const task = {
+        id: crypto.randomUUID(),
+        spaceId,
+        botId,
+        threadId,
+        userId,
+        prompt: "update the routine",
+        status: "running",
+      };
       const run = await system.run.create({
         data: {
           spaceId,
           botId,
           threadId,
           taskId: task.id,
+          prompt: task.prompt,
           userId,
           status: "running",
           trigger: "user",

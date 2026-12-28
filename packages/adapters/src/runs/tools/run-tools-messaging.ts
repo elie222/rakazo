@@ -3,10 +3,13 @@ import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
+  displayName,
+  isQuietPeerUpdate,
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
 import { isPrivateBot } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -19,10 +22,13 @@ import {
   normalizeWorkspacePath,
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
+import { emitSpaceEvent } from "../../events/space-events.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationBusinessChat } from "../assembly/run-context.js";
+import { completionNotificationPreview, notifyRun } from "../lifecycle/run-notifications.js";
 import {
   canPostLongTaskHeadsUp,
   canPostUnwatchedUpdate,
@@ -47,6 +53,34 @@ import {
   saveWorkspaceFile,
 } from "./run-tools-files.js";
 
+/**
+ * A teammate's update ends without a completion notification, so the run's first message to the
+ * user sends it.
+ */
+async function postUserMessage(ctx: RunContext, text: string) {
+  const { deps, run, bot } = ctx;
+  const peer = ctx.source.peerMessage;
+  const notifies =
+    run.trigger === "bot_message" &&
+    isQuietPeerUpdate(peer?.intent, peer?.repliesToRequest === true) &&
+    ctx.state.reply.midTurnProgressCount === 0;
+  const message = await publishInterimMessage(ctx, text, true);
+  if (!notifies || !message) return;
+  // Not awaited: a phone push first waits to see whether the user reads the message in the app.
+  void bestEffort(
+    "message_user notification",
+    notifyRun(deps, run, {
+      kind: "completion",
+      title: displayName(bot.name, "Bot"),
+      body: completionNotificationPreview(text),
+      messageId: message.id,
+      botId: bot.id,
+      threadId: message.threadId,
+      runId: run.id,
+    }),
+  );
+}
+
 const ZIP_HELPS = new Set([FILE_NOT_READABLE, FILE_TOO_LARGE, "unsupported attachment type"]);
 
 /** `recipientId` is the bot the files were prepared for; delivery must go to that same bot. */
@@ -62,7 +96,7 @@ async function prepareSentFiles(
   call: ToolCall,
   recipient: { botId?: string; name?: string; groupId?: string },
 ): Promise<{ error: string } | SentFiles> {
-  const paths = filePaths(call);
+  const paths = await filePaths(ctx, call);
   if ("error" in paths) return paths;
   if (!paths.length) return { files: [], sharedPaths: [] };
   const target = await findRecipient(ctx, recipient);
@@ -96,8 +130,11 @@ async function prepareSentFiles(
   return { files: copies, sharedPaths: [], recipientId: target.id };
 }
 
-/** The `files` argument as distinct paths, or why it can't be used. */
-function filePaths(call: ToolCall): { error: string } | string[] {
+/**
+ * The `files` argument as distinct paths, or why it can't be used. Others can open what it hands
+ * on, so a Business chat hands on none.
+ */
+async function filePaths(ctx: RunContext, call: ToolCall): Promise<{ error: string } | string[]> {
   const raw = call.args.files;
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw) || raw.some((path) => typeof path !== "string" || !path.trim())) {
@@ -107,6 +144,7 @@ function filePaths(call: ToolCall): { error: string } | string[] {
   if (paths.length > ATTACHMENT_MAX_COUNT) {
     return { error: `send at most ${ATTACHMENT_MAX_COUNT} files; zip the rest into one file` };
   }
+  if (paths.length && (await conversationBusinessChat(ctx))) return { error: BUSINESS_FILES_STAY };
   return paths;
 }
 
@@ -251,6 +289,9 @@ function deliveredMessage(
 const PRIVATE_CHAT_STAYS =
   "This is a member's private chat, so nothing from it goes to a group, another bot in a group, or a connected agent. Nothing was sent.";
 
+const BUSINESS_FILES_STAY =
+  "This is a private customer chat, so its files can't go to a group or another bot. Nothing was sent. Send the text without files.";
+
 /** Messages to the user, other bots and connected agents, and calls. */
 export const messagingTools: ToolHandlers = {
   async call_user(ctx, call) {
@@ -277,15 +318,7 @@ export const messagingTools: ToolHandlers = {
     const { deps, run, bot, thread } = ctx;
     const { args } = call;
     return call.finish(
-      await endCallFromTool(
-        deps,
-        run,
-        thread.id,
-        bot.id,
-        args,
-        ctx.source.callClientNonce,
-        ctx.source.callEndRun,
-      ),
+      await endCallFromTool(deps, run, thread.id, bot.id, args, ctx.source.callClientNonce),
     );
   },
   async request_takeover() {
@@ -303,6 +336,7 @@ export const messagingTools: ToolHandlers = {
         instructions: redactSecrets(String(args.instructions ?? "").trim(), ctx.secrets),
         modelProvider: String(args.model_provider ?? "").trim(),
         modelId: String(args.model_id ?? "").trim(),
+        thinkingLevel: String(args.thinking_level ?? "").trim(),
         executionId: call.executionId,
         effectKey: call.effectKey,
       }),
@@ -352,7 +386,7 @@ export const messagingTools: ToolHandlers = {
       await showNarrationStatus(ctx, text);
       return call.finish({ ...result, posted: false, reason: "working_status_only" });
     }
-    if (!repeat) await publishInterimMessage(ctx, text, true);
+    if (!repeat) await postUserMessage(ctx, text);
     // The person already has this message; notes written before it are no longer a missing answer.
     if (ctx.replyMode === "messages") {
       reply.workingNotes.length = 0;
@@ -400,6 +434,27 @@ export const messagingTools: ToolHandlers = {
       note: sent.note,
     });
   },
+  async emit_event(ctx, call) {
+    const { deps, run, bot } = ctx;
+    const result = await emitSpaceEvent(
+      deps,
+      {
+        spaceId: run.spaceId,
+        botId: bot.id,
+        botName: bot.name,
+        userId: run.userId,
+        sourceMessageId: run.sourceMessageId,
+      },
+      {
+        topic: call.args.topic,
+        data: call.args.data,
+        deliveryKey: call.effectKey,
+        secrets: ctx.secrets,
+      },
+    );
+    if (!result.ok) return call.finish({ error: result.error });
+    return call.finish(result);
+  },
   async connect_agent(ctx, call) {
     const { deps, run, bot } = ctx;
     const { args } = call;
@@ -445,51 +500,97 @@ export const messagingTools: ToolHandlers = {
     if (!result.ok) return call.finish({ error: result.error });
     return call.finish(result);
   },
-  async handoff_to_bot(ctx, call) {
+  async message_group(ctx, call) {
     if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
     const { deps, run, thread } = ctx;
     const { args, effectKey } = call;
-    const groupId = args.group_id ? String(args.group_id).trim() : thread.groupId;
-    if (!groupId) return call.finish({ error: "group_id is required outside a group chat" });
-    const invalid = messageError(ctx, args.message);
-    if (invalid) return call.finish({ error: invalid });
-    const stored = await prepareSentFiles(ctx, call, {
-      botId: args.bot_id ? String(args.bot_id) : undefined,
-      name: args.confirm_name ? String(args.confirm_name) : undefined,
-      groupId,
-    });
-    if ("error" in stored) return call.finish({ error: stored.error });
-    const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
-    if ("error" in delivered) return call.finish({ error: delivered.error });
-    // A handoff in its own group ends the turn with no reply, so the stage's result is posted
-    // first, where the next member reads it.
-    if (groupId === thread.groupId) await publishNarrationBeforeAsk(ctx);
-    const result = await handoffToGroupBot(deps, run, groupId, {
-      bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
-      confirm_name: stored.recipientId
-        ? undefined
-        : args.confirm_name
-          ? String(args.confirm_name)
-          : undefined,
-      message: delivered.message,
-      deliveryKey: effectKey,
-      files: stored.files,
-    });
-    if ("ok" in result && result.ok && thread.groupId) ctx.state.handedOff = true;
-    return call.finish(result);
-  },
-  async post_to_group(ctx, call) {
-    if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
-    const { deps, run } = ctx;
-    const { args, effectKey } = call;
+    const botId = args.bot_id ? String(args.bot_id).trim() : undefined;
+    const confirmName = args.confirm_name ? String(args.confirm_name).trim() : undefined;
+    const groupIdArg = args.group_id ? String(args.group_id).trim() : undefined;
+    const groupNameArg = args.group_name ? String(args.group_name).trim() : undefined;
+
+    if (botId || confirmName) {
+      if (groupIdArg && groupNameArg) {
+        return call.finish({ error: "pass group_id or group_name, not both" });
+      }
+      let groupId = groupIdArg;
+      if (!groupId && groupNameArg) {
+        const joined = await deps.prisma.chatGroup.findMany({
+          where: {
+            spaceId: run.spaceId,
+            archivedAt: null,
+            thread: { isNot: null },
+            name: groupNameArg,
+            members: { some: { botId: run.botId, bot: { archivedAt: null } } },
+          },
+          select: { id: true },
+          take: 2,
+        });
+        if (joined.length > 1) {
+          return call.finish({
+            error: `more than one of your groups is named "${groupNameArg}"; pass group_id`,
+          });
+        }
+        if (!joined.length) {
+          const exists = await deps.prisma.chatGroup.findFirst({
+            where: {
+              spaceId: run.spaceId,
+              archivedAt: null,
+              thread: { isNot: null },
+              name: groupNameArg,
+            },
+            select: { id: true },
+          });
+          return call.finish({
+            error: exists
+              ? "you are not a member of that group"
+              : `no group named "${groupNameArg}"`,
+          });
+        }
+        groupId = joined[0]!.id;
+      }
+      groupId ??= thread.groupId ?? undefined;
+      if (!groupId) {
+        return call.finish({ error: "group_id or group_name is required outside a group chat" });
+      }
+      const invalid = messageError(ctx, args.message);
+      if (invalid) return call.finish({ error: invalid });
+      const stored = await prepareSentFiles(ctx, call, {
+        botId,
+        name: confirmName,
+        groupId,
+      });
+      if ("error" in stored) return call.finish({ error: stored.error });
+      const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
+      if ("error" in delivered) return call.finish({ error: delivered.error });
+      // A handoff in its own group ends the turn with no reply, so the stage's result is posted
+      // first, where the next member reads it.
+      if (groupId === thread.groupId) await publishNarrationBeforeAsk(ctx);
+      const result = await handoffToGroupBot(deps, run, groupId, {
+        bot_id: stored.recipientId ?? botId,
+        confirm_name: stored.recipientId ? undefined : confirmName,
+        message: delivered.message,
+        deliveryKey: effectKey,
+        files: stored.files,
+      });
+      if ("ok" in result && result.ok && groupId === thread.groupId) ctx.state.handedOff = true;
+      return call.finish(result);
+    }
+
+    if (thread.groupId && !groupIdArg && !groupNameArg) {
+      return call.finish({
+        error:
+          "you are already in this group; reply here directly, or pass bot_id to hand off to a teammate. Nothing was posted.",
+      });
+    }
     const invalid = messageError(ctx, args.message);
     if (invalid) return call.finish({ error: invalid });
     const group = await findPostableGroup(deps.prisma, run, {
-      groupId: args.group_id ? String(args.group_id).trim() : undefined,
-      groupName: args.group_name ? String(args.group_name).trim() : undefined,
+      groupId: groupIdArg,
+      groupName: groupNameArg,
     });
     if ("error" in group) return call.finish({ error: `${group.error}. Nothing was posted.` });
-    const paths = filePaths(call);
+    const paths = await filePaths(ctx, call);
     if ("error" in paths) return call.finish({ error: paths.error });
     // A copy keeps its file name, which every member sees, so one holding a secret is refused.
     if (paths.some((path) => redactSecrets(path, ctx.secrets) !== path)) {

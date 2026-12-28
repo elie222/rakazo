@@ -1148,7 +1148,7 @@ describe("passkeys", () => {
         headers,
       });
     };
-    return { ...f, call, register, signInWithPasskey };
+    return { ...f, authenticator, call, register, signInWithPasskey };
   };
 
   it("registers from a signed-in session and signs in through the session hooks", async () => {
@@ -1170,6 +1170,25 @@ describe("passkeys", () => {
       }),
     ).toMatchObject({ user: { id: body.user.id } });
     expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a passkey whose authenticator did not verify the person", async () => {
+    const f = passkeyFixture({ delivery: false });
+    const { token } = (await (await f.signup()).json()) as { token: string };
+    f.authenticator.userVerified = false;
+    const registered = await f.register(token);
+    expect(registered.status).toBe(400);
+    expect(await registered.json()).toMatchObject({ code: "FAILED_TO_VERIFY_REGISTRATION" });
+    expect(f.data.passkey).toHaveLength(0);
+
+    f.authenticator.userVerified = true;
+    expect((await f.register(token)).status).toBe(200);
+    const sessions = f.data.session!.length;
+    f.authenticator.userVerified = false;
+    const signedIn = await f.signInWithPasskey();
+    expect(signedIn.status).toBe(400);
+    expect(await signedIn.json()).toMatchObject({ code: "AUTHENTICATION_FAILED" });
+    expect(f.data.session).toHaveLength(sessions);
   });
 
   it("registers only from a fresh session of the account", async () => {
@@ -1368,6 +1387,8 @@ function softwareAuthenticator(rpId: string, origin: string) {
     return bytes;
   };
   return {
+    /** Whether responses carry the user-verified flag, as after a fingerprint, face or PIN check. */
+    userVerified: true,
     create(challenge: string) {
       const coseKey = cbor(
         new Map<number, unknown>([
@@ -1382,7 +1403,7 @@ function softwareAuthenticator(rpId: string, origin: string) {
       length.writeUInt16BE(credentialId.length);
       const authData = Buffer.concat([
         rpIdHash,
-        Buffer.from([0x45]),
+        Buffer.from([this.userVerified ? 0x45 : 0x41]),
         counterBytes(),
         Buffer.alloc(16),
         length,
@@ -1411,7 +1432,11 @@ function softwareAuthenticator(rpId: string, origin: string) {
     },
     get(challenge: string) {
       counter += 1;
-      const authData = Buffer.concat([rpIdHash, Buffer.from([0x05]), counterBytes()]);
+      const authData = Buffer.concat([
+        rpIdHash,
+        Buffer.from([this.userVerified ? 0x05 : 0x01]),
+        counterBytes(),
+      ]);
       const data = clientData("webauthn.get", challenge);
       const signature = sign(
         "sha256",

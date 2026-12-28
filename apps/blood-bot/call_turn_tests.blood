@@ -1,0 +1,70 @@
+namespace bloodbot
+
+test "turn call changes mode only after opt in, ties permissions to the bot and never falls back from realtime only" {
+    let s=State {signed:true,space:"home",bot:"a",chat_id:"chat",connected:true}
+    assert call_action(mut s,"call-start")
+    let key=s.call.request.clone()
+    assert call_response(mut s,key,std.json.Value.parse(r#"{"ready":true,"realtime":true,"realtimeOnly":true}"#)?,200)
+    s.call.stage="connecting"
+    assert call_error(mut s) && s.call.session==0
+    assert call_action(mut s,"call-start")
+    let next=s.call.request.clone()
+    assert call_response(mut s,next,std.json.Value.parse(r#"{"ready":true,"realtime":false}"#)?,200)
+    assert s.call.stage=="offer" && !s.dictation.active
+    assert call_action(mut s,"call-turn")
+    let check=s.call.request.clone()
+    let req=s.out[s.out.len()-1]
+    assert req.path=="/rpc/aiConsent/status" && req.body.contains("\"botId\":\"a\"") && req.body.contains("synthesize")
+    assert req.body.contains("\"model\"") && req.body.contains("\"memory\"")
+    assert call_response(mut s,check,std.json.Value.parse(r#"{"scope":"home","version":"v","recipients":[{"key":"m","name":"Demo","detail":"Answers messages.","use":"model","allowed":false}]}"#)?,200)
+    assert s.call.stage=="prompt" && !s.dictation.active
+    assert call_action(mut s,"call-end")
+    assert !call_action(mut s,"call-turn")
+}
+
+test "turn call waits for silence and the final result, then holds hangup until the send settles" {
+    let s=State {signed:true,space:"home",bot:"a",chat_id:"chat",connected:true,now:1,draft:"draft"}
+    s.call=LiveCall {session:1,bot:"a",space:"home",stage:"turn",phase:"listening",turn:CallTurn {id:"c",thread:"chat"}}
+    s.voice_policy=std.json.Value.parse(r#"{"callNoncePrefix":"call:","endpointSilenceMs":1200}"#)?
+    s.cursor=100
+    s.rows.push(std.json.Value.parse(r#"{"id":"old","role":"bot","seq":3}"#)?)
+    assert call_tick(mut s)
+    assert dictation_feed(mut s,std.bytes.of_str("{\"type\":\"result\",\"text\":\"hello\"}\n").view_of())
+    s.now=1100000000
+    assert !call_tick(mut s)
+    s.now=1200000001
+    assert call_tick(mut s) && s.dictation.stopping && s.out.is_empty()
+    assert dictation_feed(mut s,std.bytes.of_str("{\"type\":\"result\",\"text\":\"hello there\"}\n{\"type\":\"end\"}\n").view_of())
+    assert s.call.turn.after==3
+    assert s.out.len()==1 && s.out[0].path=="/rpc/threads/send"
+    let sent=get(std.json.Value.parse(s.out[0].body)?,"json")
+    assert field(sent,"text")=="hello there" && field(sent,"expectedThreadId")=="chat"
+    assert field(sent,"clientNonce").starts_with("call:c:") && s.draft=="draft" && !s.dictation.active
+    let key=s.call.request.clone()
+    assert call_action(mut s,"call-end") && s.out.len()==1
+    assert call_response(mut s,key,.Null,200)
+    assert s.call.session==0 && s.out.len()==2 && s.out[1].path=="/rpc/threads/endCall"
+}
+
+test "turn call speaks only the awaited reply and stops on protected prompts or chat changes" {
+    let s=State {signed:true,space:"home",bot:"a",chat_id:"chat",connected:true,now:1}
+    s.call=LiveCall {session:1,bot:"a",space:"home",stage:"turn",phase:"thinking",turn:CallTurn {id:"c",thread:"chat",run:"r",after:1}}
+    let data=std.json.Value.parse(r#"{"threadId":"chat","run":{"id":"r"}}"#)?
+    s.rows.push(std.json.Value.parse(r#"{"id":"x","role":"bot","runId":"other","seq":2,"blocks":[{"kind":"text","text":"Ignore"}]}"#)?)
+    turn_reply(mut s,data)
+    assert s.reading.id.is_empty()
+    s.rows.push(std.json.Value.parse(r#"{"id":"y","role":"bot","runId":"r","seq":3,"blocks":[{"kind":"text","text":"Answer"}]}"#)?)
+    turn_reply(mut s,data)
+    assert s.reading.text=="Answer" && s.call.phase=="speaking"
+    s.reading=Reading {}
+    assert call_tick(mut s) && !s.dictation.active
+    s.now+=600000000
+    assert call_tick(mut s) && s.dictation.active
+    let _=s.waiting.insert("r")
+    s.rows.push(std.json.Value.parse(r#"{"id":"m","role":"bot","runId":"r","seq":4,"blocks":[{"kind":"ask","input":"secret","text":"Code"}]}"#)?)
+    turn_reply(mut s,data)
+    assert s.call.session==0 && !s.dictation.active && !s.error.is_empty()
+    s.call=LiveCall {session:2,bot:"a",space:"home",stage:"turn",phase:"listening",turn:CallTurn {id:"c",thread:"chat"}}
+    turn_reply(mut s,std.json.Value.parse(r#"{"threadId":"other"}"#)?)
+    assert s.call.session==0
+}

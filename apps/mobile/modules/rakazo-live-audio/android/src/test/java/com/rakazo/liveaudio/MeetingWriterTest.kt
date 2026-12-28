@@ -58,4 +58,13 @@ class MeetingWriterTest {
     assertEquals(listOf(failure), errors)
     assertEquals(listOf(0), commits)
   }
+
+  @Test
+  fun normalizedLevelKeepsSilenceAtZeroAndScalesSpeech() {
+    assertEquals(0.0, normalizedMeetingLevel(0.0), 0.0001)
+    assertEquals(0.0, normalizedMeetingLevel(0.001), 0.0001)
+    val speech = normalizedMeetingLevel(0.063)
+    assertTrue(speech in 0.5..0.75)
+    assertEquals(1.0, normalizedMeetingLevel(0.8), 0.0001)
+  }
 }

@@ -23,9 +23,8 @@ vi.mock("../../models/model-selection.js", async (importOriginal) => ({
   })),
 }));
 
-vi.mock("../../models/model-roles.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ModelRolesModule>()),
-  resolveMemberMainModel: async ({
+vi.mock("../../models/model-roles.js", async (importOriginal) => {
+  const resolveMemberMainModel = async ({
     prisma,
   }: {
     prisma: { deploymentSettings: { findUnique: () => Promise<{ defaultModelId: string }> } };
@@ -35,8 +34,15 @@ vi.mock("../../models/model-roles.js", async (importOriginal) => ({
     credentialId: "main-account",
     credential: { id: "main-account" },
     thinkingLevel: "high",
-  }),
-}));
+  });
+  return {
+    ...(await importOriginal<typeof ModelRolesModule>()),
+    resolveMemberMainModel,
+    resolveMainModelSettings: async (deps: Parameters<typeof resolveMemberMainModel>[0]) => ({
+      main: await resolveMemberMainModel(deps),
+    }),
+  };
+});
 
 import { PiAgentRuntime } from "../../runtime/pi/pi-runtime.js";
 import {
@@ -270,14 +276,16 @@ function fixture(runId = "run-1") {
     usageRecord: {
       createMany: vi.fn(async (_input: { data: Array<{ model: string }> }) => ({ count: 1 })),
     },
-    aiDataDecline: {
+    aiDataDecision: {
       findMany: vi.fn<() => Promise<{ recipientKey: string }[]>>().mockResolvedValue([]),
     },
-    modelCreditEntry: { findUnique: vi.fn(async () => null) },
+    billingEntry: { findUnique: vi.fn(async () => null) },
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Update shared state" } : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -324,9 +332,7 @@ function fixture(runId = "run-1") {
           artifactRows.find((row) => row.id === where.id) ?? null,
       ),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Update shared state" })),
-    },
+
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     userModelRoleChoice: {

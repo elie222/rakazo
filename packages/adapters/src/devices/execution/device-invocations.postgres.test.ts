@@ -93,13 +93,10 @@ describe.skipIf(!url)("paired phone invocations", () => {
   }
 
   async function runWithEffect() {
-    const task = await system.task.create({
-      data: { ...identity, prompt: "Phone fixture", status: "running" },
-    });
     const run = await system.run.create({
       data: {
         ...identity,
-        taskId: task.id,
+        prompt: "Phone fixture",
         trigger: "user",
         status: "running",
         leaseOwner: lease.owner,

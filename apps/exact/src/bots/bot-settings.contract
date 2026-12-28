@@ -3,6 +3,7 @@
 use Page, Viewport, Reply, BotModel, Time from "../shapes.contract"
 use BotDetails, BotEmail, ClaimedBotEmail, Exported, Voice from "./shapes.contract"
 use BotEmailClaim from "./bot-email-claim.contract"
+use ShareTemplate from "../templates/share.contract"
 use BotTools from "./bot-tools.contract"
 use BotAppearance from "./appearance.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
@@ -34,6 +35,7 @@ component BotSettings
     // The bot is archived or deleted: its chat closes.
     removed: action
   inject
+    dialogScope: string
     deviceVoiceSettings: DeviceVoiceSettings
     accountDeviceBotVoices: DeviceBotVoice[]
     activeDeviceBotVoiceSave: option<DeviceBotVoiceSave>
@@ -50,6 +52,9 @@ component BotSettings
   state toolSaves = 0
   // The address field shows once "Get an email address" is picked.
   state claiming = false
+  state sharing = false
+  action toggleSharing
+    sharing = not sharing
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   resource bot = botSettings(botId) with rosterRevision as shape BotDetails else empty()
@@ -139,12 +144,12 @@ component BotSettings
     if not pending(voicePicked) and voiceId != bot.voice
       send voicePicked = pickBotVoice(botId, voiceId)
   action openHistory
-    showModal("instruction-history")
+    showModal(`instruction-history-${dialogScope}`)
   action closeHistory
-    close("instruction-history")
+    close(`instruction-history-${dialogScope}`)
   action restore(versionId: string)
     if canRestore and not busy
-      close("instruction-history")
+      close(`instruction-history-${dialogScope}`)
       send restored = restoreInstructions(botId, versionId, bot.instructions)
   action afterRestore
     if restoreError == ""
@@ -168,7 +173,7 @@ component BotSettings
       else
         saveFile("bot-export-save", file.path, file.name)
   action askClear
-    showModal("clear-conversation")
+    showModal(`clear-conversation-${dialogScope}`)
   action clearIt
     send cleared = clearConversation(botId)
   action afterClear
@@ -183,7 +188,7 @@ component BotSettings
     if not busy
       send archived = archiveBot(botId)
   action askDelete
-    showModal("delete-bot")
+    showModal(`delete-bot-${dialogScope}`)
   action keepMemories
     send deleted = deleteBot(botId, false)
   action deleteMemories
@@ -321,6 +326,10 @@ component BotSettings
                 testId="bot-get-email")
             ActionRow(label=(pending(exported) ? "Exporting…" : "Export"), destructive=false, busy=pending(exported),
               first=(email.domain == "" or emailAddress != "" or claiming), press=exportIt, testId="bot-export")
+            ActionRow(label="Share as template", destructive=false, busy=(dirty or busy), first=false,
+              press=toggleSharing, testId="bot-share-template")
+            if sharing
+              ShareTemplate(botId=botId, disabled=(dirty or busy), done=toggleSharing)
             ActionRow(label="Clear conversation", destructive=true, busy=pending(cleared), first=false, press=askClear,
               testId="bot-clear")
           if exportError != "" and not pending(exported)
@@ -339,7 +348,7 @@ component BotSettings
               testId="bot-save")
           if goneError != "" and not busy
             SettingsError(message=goneError, testId="bot-gone-error")
-      dialog id="instruction-history" aria-label="Instruction history" padding=0 border="1px solid border"
+      dialog id=`instruction-history-${dialogScope}` aria-label="Instruction history" padding=0 border="1px solid border"
         border-radius="radius.sheet" background-color="popover" color="popover-foreground" max-width="min(560px, 90vw)"
         max-height="80vh" box-sizing="border-box" testId="instruction-history"
         column gap=12 padding=16 min-width=0
@@ -359,19 +368,19 @@ component BotSettings
                       testId=`history-restore-${v.id}`)
                   text v.instructions white-space="pre-wrap" overflow-wrap="anywhere" color="muted-foreground"
                     font="-exact-footnote" line-clamp=6
-      dialog id="clear-conversation" role="alertdialog" aria-label=`Clear ${bot.name}’s conversation?`
+      dialog id=`clear-conversation-${dialogScope}` role="alertdialog" aria-label=`Clear ${bot.name}’s conversation?`
         text "This permanently removes every message and stops current work. The chat remains available."
-        button press=clearIt destructive=true commandfor="clear-conversation" command="close" testId="bot-clear-confirm"
+        button press=clearIt destructive=true commandfor=`clear-conversation-${dialogScope}` command="close" testId="bot-clear-confirm"
           text "Clear"
-        button commandfor="clear-conversation" command="close"
+        button commandfor=`clear-conversation-${dialogScope}` command="close"
           text "Cancel"
-      dialog id="delete-bot" role="alertdialog" aria-label=`Delete ${bot.name}?`
+      dialog id=`delete-bot-${dialogScope}` role="alertdialog" aria-label=`Delete ${bot.name}?`
         text "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
-        button press=keepMemories destructive=true commandfor="delete-bot" command="close"
+        button press=keepMemories destructive=true commandfor=`delete-bot-${dialogScope}` command="close"
           testId="bot-delete-keep"
           text "Keep memories"
-        button press=deleteMemories destructive=true commandfor="delete-bot" command="close"
+        button press=deleteMemories destructive=true commandfor=`delete-bot-${dialogScope}` command="close"
           testId="bot-delete-all"
           text "Delete memories too"
-        button commandfor="delete-bot" command="close"
+        button commandfor=`delete-bot-${dialogScope}` command="close"
           text "Cancel"

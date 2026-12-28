@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, MessageReaction } from "@rakazo/contracts";
 import {
   FEEDBACK_ISSUE_URL,
   MAX_REPLY_QUOTES,
@@ -57,6 +57,7 @@ const NO_QUOTES: readonly ArmedQuote[] = [];
 export function useThreadSend({
   botId,
   sideThreadId,
+  chainReplyId,
   startSideChat,
   groupId,
   readOnly,
@@ -77,6 +78,7 @@ export function useThreadSend({
 }: {
   botId?: string;
   sideThreadId?: string;
+  chainReplyId?: string;
   startSideChat?: (question: string, onSent?: () => void) => void;
   groupId?: string;
   readOnly: boolean;
@@ -360,6 +362,7 @@ export function useThreadSend({
       text: fromPage.text,
       reroutedToGroup,
       pageCardId: pageCard?.id,
+      chainReplyId,
       target: replyTarget,
       quotes: replyQuotes,
     });
@@ -475,7 +478,7 @@ export function useThreadSend({
   const answer = useCallback(
     (
       message: MobileMessage,
-      answer: string,
+      answer: CardAnswer["answer"],
       fields?: readonly LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,

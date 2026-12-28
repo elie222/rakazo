@@ -139,17 +139,11 @@ component BotAppearance
         preparePhoto(file.path)
       case none
   action dropPhoto(event: DragEvent)
-    match first(event.files)
-      case some(path)
-        preparePhoto(path)
-      case none
+    pickedPhoto(event.files)
   action pastePhoto(event: ClipboardEvent)
-    if open and not busy
-      match first(event.files)
-        case some(path)
-          preventDefault()
-          preparePhoto(path)
-        case none
+    if open and not busy and event.files.length > 0
+      preventDefault()
+      pickedPhoto(event.files)
   action afterPhoto
     if open
       match prepared

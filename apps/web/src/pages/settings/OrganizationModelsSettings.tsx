@@ -1,7 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import type { OrganizationModelConnectInput } from "@rakazo/contracts";
+import { useOrganizationModelDraft } from "@rakazo/chat-ui/organization-model";
+import type { ModelApiProtocol, OrganizationModelConnectInput } from "@rakazo/contracts";
 import {
-  OPENAI_COMPATIBLE_PROVIDER_ID,
+  MAX_MODEL_CONNECTION_LABEL,
+  MODEL_API_PROTOCOLS,
   ORGANIZATION_MODEL_API_KEY_MIN_LENGTH,
 } from "@rakazo/contracts";
 import { organizationProviderChoices } from "@rakazo/i18n/model-provider";
@@ -12,6 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Field,
+  FieldError,
   FieldGroup,
   FieldLabel,
   FormActions,
@@ -22,6 +25,7 @@ import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import { SettingsCard, SettingsGroup } from "../../components/settings/SettingsRows";
@@ -43,8 +47,11 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
   const field = useId();
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const [adding, setAdding] = useState(false);
-  const [provider, setProvider] = useState<string | null>(null);
+  const { draft, compatible, input, shortKey, headerError, update, reset } =
+    useOrganizationModelDraft();
+  const { provider, apiProtocol, headerRows } = draft;
   const save = useSave({
+    sensitive: true,
     save: async (change: Change, rpc) => {
       const actions = rpc.models.organizationConnections;
       if (change.kind === "remove") await actions.remove({ id: change.id });
@@ -52,7 +59,10 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
     },
     stale: [procedures.available.key(), queries.me.key()],
     onSaved: (_, change) => {
-      if (change.kind === "create") setAdding(false);
+      if (change.kind === "create") {
+        reset();
+        setAdding(false);
+      }
       if (change.kind === "remove") setRemoving(null);
     },
     failed: t`Could not save organization model`,
@@ -125,18 +135,7 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (!provider) return;
-              const data = new FormData(event.currentTarget);
-              save.run({
-                kind: "create",
-                input: {
-                  provider,
-                  modelId: String(data.get("modelId")),
-                  label: String(data.get("label")),
-                  apiKey: String(data.get("apiKey")),
-                  baseUrl: String(data.get("baseUrl") ?? "") || undefined,
-                },
-              });
+              if (input) save.run({ kind: "create", input });
             }}
           >
             <FieldGroup>
@@ -144,37 +143,99 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                 <FieldLabel htmlFor={`${field}-provider`}>{t`Provider`}</FieldLabel>
                 <OptionSelect
                   id={`${field}-provider`}
-                  value={provider}
-                  onValueChange={setProvider}
+                  value={provider || null}
+                  disabled={save.pending}
+                  onValueChange={(provider) => update({ provider })}
                   options={providers.map((item) => ({ value: item.id, label: item.name }))}
                 />
               </Field>
-              {provider === OPENAI_COMPATIBLE_PROVIDER_ID ? (
-                <Field>
-                  <FieldLabel htmlFor={`${field}-url`}>{t`Base URL`}</FieldLabel>
-                  <Input id={`${field}-url`} name="baseUrl" type="url" required />
-                </Field>
+              {compatible ? (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor={`${field}-protocol`}>{t`Protocol`}</FieldLabel>
+                    <OptionSelect<ModelApiProtocol>
+                      id={`${field}-protocol`}
+                      value={apiProtocol}
+                      disabled={save.pending}
+                      onValueChange={(apiProtocol) => update({ apiProtocol })}
+                      options={MODEL_API_PROTOCOLS.map(({ key, title }) => ({
+                        value: key,
+                        label: title,
+                      }))}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${field}-url`}>{t`Base URL`}</FieldLabel>
+                    <Input
+                      id={`${field}-url`}
+                      name="baseUrl"
+                      value={draft.baseUrl}
+                      disabled={save.pending}
+                      onChange={(event) => update({ baseUrl: event.target.value })}
+                      type="url"
+                      required
+                    />
+                  </Field>
+                </>
               ) : null}
               <Field>
                 <FieldLabel htmlFor={`${field}-model`}>{t`Model ID`}</FieldLabel>
-                <Input id={`${field}-model`} name="modelId" required />
+                <Input
+                  id={`${field}-model`}
+                  name="modelId"
+                  maxLength={512}
+                  value={draft.modelId}
+                  disabled={save.pending}
+                  onChange={(event) => update({ modelId: event.target.value })}
+                  required
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor={`${field}-name`}>{t`Name`}</FieldLabel>
-                <Input id={`${field}-name`} name="label" required />
+                <Input
+                  id={`${field}-name`}
+                  name="label"
+                  maxLength={MAX_MODEL_CONNECTION_LABEL}
+                  value={draft.label}
+                  disabled={save.pending}
+                  onChange={(event) => update({ label: event.target.value })}
+                  required
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor={`${field}-key`}>{t`API key`}</FieldLabel>
                 <Input
+                  key={`${provider}:${apiProtocol}:${draft.baseUrl}`}
                   id={`${field}-key`}
                   name="apiKey"
-                  aria-describedby={`${field}-key-advice`}
+                  autoComplete="new-password"
+                  value={draft.apiKey}
+                  disabled={save.pending}
+                  onChange={(event) => update({ apiKey: event.target.value })}
+                  aria-invalid={shortKey}
+                  aria-describedby={shortKey ? `${field}-key-error` : `${field}-key-advice`}
                   type="password"
-                  minLength={ORGANIZATION_MODEL_API_KEY_MIN_LENGTH}
                   required
                 />
+                {shortKey ? (
+                  <FieldError id={`${field}-key-error`}>
+                    {t`API keys must contain at least ${ORGANIZATION_MODEL_API_KEY_MIN_LENGTH} characters.`}
+                  </FieldError>
+                ) : null}
                 <ModelApiKeyAdvice id={`${field}-key-advice`} />
               </Field>
+              {compatible ? (
+                <ModelHeadersEditor
+                  rows={headerRows}
+                  disabled={save.pending}
+                  onChange={(headerRows) => update({ headerRows })}
+                />
+              ) : null}
+              {headerError ? (
+                <FieldError>
+                  {t`Check for duplicate or reserved header names and invalid characters.`}
+                </FieldError>
+              ) : null}
               <FormActions>
                 <Button
                   type="button"
@@ -182,10 +243,11 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                   disabled={save.pending}
                   onClick={() => {
                     save.reset();
+                    reset();
                     setAdding(false);
                   }}
                 >{t`Cancel`}</Button>
-                <Button type="submit" disabled={save.pending || !provider}>{t`Add model`}</Button>
+                <Button type="submit" disabled={save.pending || !input}>{t`Add model`}</Button>
               </FormActions>
             </FieldGroup>
           </form>

@@ -10,6 +10,7 @@ import {
   signInProviders,
 } from "@rakazo/contracts/auth";
 import { parseLabs } from "@rakazo/contracts/labs";
+import { parsePhonePairingUrl } from "@rakazo/contracts/phone-pairing";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
@@ -25,6 +26,7 @@ import {
   rethrowBake,
   rpc,
   serverBase,
+  serverRequest,
 } from "../api/client.ts";
 import { forgetAvatarPhotos, renewAvatarPhotoSession } from "../bots/avatar-photo.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
@@ -468,6 +470,14 @@ async function entered(work: () => Promise<boolean>): Promise<Result<"signIn">> 
   return { error, checkEmail: error === "" && !started };
 }
 
+function pairingTarget(link: string) {
+  const target = parsePhonePairingUrl(link);
+  if (!target.ok) throw new Refusal("Paste a valid pairing link from your computer.");
+  if (normalizeServer(target.server) !== target.server)
+    throw new Refusal("Check the server address on your computer.");
+  return target;
+}
+
 export const sessionSources: Pick<
   Sources,
   | "session"
@@ -486,6 +496,8 @@ export const sessionSources: Pick<
   | "signInWithCode"
   | "signIn"
   | "signInDemo"
+  | "reviewPairing"
+  | "pairPhone"
   | "signUp"
   | "requestPasswordReset"
   | "signOut"
@@ -780,6 +792,47 @@ export const sessionSources: Pick<
         email: email.trim(),
         password,
       });
+    }),
+
+  reviewPairing: async ([link]) => {
+    let server = "";
+    const { error } = await reply(async () => {
+      server = pairingTarget(link).server;
+    });
+    return { server, error };
+  },
+
+  pairPhone: ([link, confirmed], store, storage) =>
+    entered(async () => {
+      const { server, code } = pairingTarget(link);
+      if (server !== confirmed || store.get(KEPT.token))
+        throw new Refusal("Review the server again.");
+      const response = await serverRequest(
+        store,
+        "/api/auth/phone-pairing/exchange",
+        {
+          method: "POST",
+          body: { code, deviceName: "Rakazo for iOS" },
+          redirect: "error",
+          credentials: "omit",
+        },
+        { base: server, token: null, space: null },
+      );
+      // A server can echo the pairing secret in an error. Never surface its response body.
+      if (
+        !response.ok ||
+        response.redirected ||
+        (response.url && new URL(response.url).origin !== server)
+      )
+        throw new Refusal("Couldn't pair. Create a new link on your computer.");
+      if (store.get(KEPT.token)) throw new Refusal("The session changed. Sign in again.");
+      await keepSession(
+        store,
+        storage,
+        server,
+        issuedToken({ headers: response.headers, body: {} }),
+      );
+      return true;
     }),
 
   signInDemo: ([server], store, storage) =>

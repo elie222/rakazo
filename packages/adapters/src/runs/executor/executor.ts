@@ -1,6 +1,6 @@
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ThreadEvents } from "@rakazo/db";
-import { retryWhileDatabaseUnavailable } from "@rakazo/db";
+import { retryWhileDatabaseUnavailable, withQueryTiming } from "@rakazo/db";
 import { bestEffort, enrichLogContext, runWithLogContext } from "@rakazo/logging";
 import { createBrowserProvider } from "../../browser/browser-provider-factory.js";
 import { createCredentialProxyProvider } from "../../credential-proxy/credential-proxy-factory.js";
@@ -93,7 +93,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           "run.revision": process.env.GIT_SHA,
           "run.process_age_ms": Math.round(process.uptime() * 1000),
         },
-        () => execute(runId, workerId, onRunStarted),
+        () => withQueryTiming(() => execute(runId, workerId, onRunStarted)),
       );
     },
   };

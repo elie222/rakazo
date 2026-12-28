@@ -1,5 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelRoles } from "../../models/model-roles.test-support.js";
@@ -67,10 +68,12 @@ async function runTurn({
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
+  delayVersion = false,
 }: {
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
+  delayVersion?: boolean;
 }) {
   if (creditPrimary)
     vi.stubEnv(
@@ -147,10 +150,12 @@ async function runTurn({
       update: vi.fn(async () => null),
     },
   };
+  const gate = deferred();
   let request: AgentRunRequest | undefined;
   const runtimeRun = vi.fn(async function* (next: AgentRunRequest) {
     request = next;
     next.onResponseStage?.("model_request");
+    gate.resolve();
     yield { type: "done" as const, text: "Done" };
   });
   const prisma = withModelRoles(
@@ -171,12 +176,15 @@ async function runTurn({
       },
       run: {
         findUnique: vi.fn(async () => ({ ...run })),
-        findUniqueOrThrow: vi.fn(async () => ({ ...run })),
+        findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+          args?.select?.prompt ? { id: "task-1", prompt: "hello" } : { ...run },
+        ),
         findFirst: vi.fn(async () => ({
           bot: { notifyOnFinish: false },
           thread: { groupId: null },
         })),
         updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          if (delayVersion && data.promptVersion) await gate.promise;
           Object.assign(run, data);
           return { count: 1 };
         }),
@@ -220,7 +228,7 @@ async function runTurn({
         findUnique: vi.fn(async () => null),
         findFirst: vi.fn(async () => null),
       },
-      task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
+
       computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
       connection: { findMany: vi.fn(async () => []) },
       userModelPreference: {
@@ -276,7 +284,7 @@ async function runTurn({
       taughtSkill: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
       agentSkill: { findMany: vi.fn(async () => []) },
-      scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+      $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
       userActionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionAutoReviewPreference: { findUnique: vi.fn(async () => null) },
@@ -344,6 +352,12 @@ describe("a main model that cannot start runs on the member's backup", () => {
     vi.unstubAllEnvs();
   });
 
+  it("starts inference before the optional version write finishes", async () => {
+    const { run, request } = await runTurn({ primaryConnected: false, delayVersion: true });
+    expect(request).toBeDefined();
+    expect(run).toMatchObject({ promptVersion: promptVersion() });
+  });
+
   it("correlates setup and the initial model request on the same attempt", async () => {
     const original = getLogger();
     const sink = createTestSink();
@@ -366,26 +380,51 @@ describe("a main model that cannot start runs on the member's backup", () => {
         "run.send_to_model_ms": expect.any(Number),
         "run.attempt_to_model_ms": expect.any(Number),
       });
+      expect(
+        sink.events.find((e) => e.message === "model.primary_unavailable.backup_used"),
+      ).toMatchObject({
+        runId: "run-1",
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        reason: "no_primary_model",
+      });
     } finally {
       installLogger(original);
     }
   });
 
   it("starts on the explicit personal backup when its credit primary's operator key is missing", async () => {
-    const { request, run, operatorLookup, finalizeRun } = await runTurn({
-      primaryConnected: false,
-      creditPrimary: true,
-    });
-    expect(operatorLookup).toHaveBeenCalledWith({ where: { id: "missing-operator-key" } });
-    expect(request?.model).toMatchObject({
-      provider: BACKUP.provider,
-      id: BACKUP.modelId,
-      apiKey: "fake-backup-key",
-      connectionId: connection(BACKUP.provider, "secret-backup").id,
-    });
-    expect(request?.model.callObserver).toBeUndefined();
-    expect(run).toMatchObject({ modelProvider: BACKUP.provider, modelId: BACKUP.modelId });
-    expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+    const original = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const { request, run, operatorLookup, finalizeRun } = await runTurn({
+        primaryConnected: false,
+        creditPrimary: true,
+      });
+      expect(operatorLookup).toHaveBeenCalledWith({ where: { id: "missing-operator-key" } });
+      expect(request?.model).toMatchObject({
+        provider: BACKUP.provider,
+        id: BACKUP.modelId,
+        apiKey: "fake-backup-key",
+        connectionId: connection(BACKUP.provider, "secret-backup").id,
+      });
+      expect(request?.model.callObserver).toBeUndefined();
+      expect(run).toMatchObject({ modelProvider: BACKUP.provider, modelId: BACKUP.modelId });
+      expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+      expect(
+        sink.events.find((e) => e.message === "model.primary_unavailable.backup_used"),
+      ).toMatchObject({
+        runId: "run-1",
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        "primary_model.provider": BACKUP.provider,
+        "primary_model.id": BACKUP.modelId,
+        reason: "credit_connection_unavailable",
+      });
+    } finally {
+      installLogger(original);
+    }
   });
   it("keeps secret-store outages retryable rather than treating them as broken model choices", () => {
     expect(isTerminalModelSetupError(new SecretStoreUnavailableError(503, "fake-outage"))).toBe(

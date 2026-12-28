@@ -30,6 +30,12 @@ export const ACTIVE_RUN_STATUSES = [
 export const QUEUE_HOLDING_RUN_STATUSES = ACTIVE_RUN_STATUSES.filter(
   (status) => status !== "waiting_input",
 );
+export const GROUP_HANDOFF_NONCE_PREFIX = "group-stage:";
+export function groupHandoffStage(nonce: string | null) {
+  if (!nonce?.startsWith(GROUP_HANDOFF_NONCE_PREFIX)) return;
+  const [requestId, , stage] = nonce.slice(GROUP_HANDOFF_NONCE_PREFIX.length).split(":");
+  if (requestId && stage) return { requestId, stage: Number(stage) };
+}
 export const APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX = "app-connected:";
 /** Turns that wait for their chat to be free instead of joining the run working in it. */
 export const CHAT_WAITING_RUN_TRIGGERS = [

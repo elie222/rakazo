@@ -1,4 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { finishQueryTiming } from "@rakazo/db";
 
 export function responseTiming(
   startedAt: Date,
@@ -12,7 +13,10 @@ export function responseTiming(
   let calls = 0;
   let afterReport: ((fields: Record<string, number>) => void) | undefined;
   const mark: NonNullable<AgentRunRequest["onResponseStage"]> = (stage) => {
-    if (stage === "model_request") calls++;
+    if (stage === "model_request") {
+      calls++;
+      if (calls === 1) Object.assign(fields, finishQueryTiming());
+    }
     fields[`run.${stage}_ms`] ??= Math.max(0, now() - origin);
     if (stage === "checkpoint_done" && afterReport) {
       afterReport({
@@ -33,6 +37,12 @@ export function responseTiming(
       fields["run.attempt_to_model_ms"] = Math.max(0, origin + request - dispatch.dispatchedAt);
       if (dispatch.sentAt !== undefined)
         fields["run.send_to_model_ms"] = Math.max(0, origin + request - dispatch.sentAt);
+      const fetch = fields["run.model_fetch_ms"];
+      if (fetch !== undefined) {
+        fields["run.model_request_to_fetch_ms"] = Math.max(0, fetch - request);
+        if (dispatch.sentAt !== undefined)
+          fields["run.send_to_fetch_ms"] = Math.max(0, origin + fetch - dispatch.sentAt);
+      }
       for (const stage of ["first_delta", "first_text"]) {
         const offset = fields[`run.${stage}_ms`];
         if (offset !== undefined)

@@ -105,10 +105,7 @@ export async function botTemplateDraft(
     where: {
       botId: bot.id,
       userId: actor.userId,
-      webhookEnabled: false,
-      githubEnabled: false,
-      messageProvider: null,
-      emailSenders: null,
+      subscriptions: { equals: [] },
       // A routine made in someone's private chat with the bot is theirs alone.
       memberUserId: null,
     },

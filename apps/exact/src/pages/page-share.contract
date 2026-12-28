@@ -12,6 +12,8 @@ component PageShareScreen
     // Moves when the server says pages changed.
     revision: number
     back: action
+  inject
+    dialogScope: string
   state email = ""
   state copied = false
   state revoking = ""
@@ -41,7 +43,7 @@ component PageShareScreen
   action askRevoke(id: string, address: string)
     revoking = id
     revokingEmail = address
-    showModal("revoke-page")
+    showModal(`revoke-page-${dialogScope}`)
   action revoke
     send changed = revokePage(pageId, revoking)
   action copy
@@ -126,11 +128,11 @@ component PageShareScreen
                 ActionRow(label="Download PDF", destructive=false, busy=false, first=(not hasLink), press=openPrint, testId="page-share-print")
               if hasApp
                 ActionRow(label="Install app", destructive=false, busy=false, first=(not hasLink and not hasPrint), press=openApp, testId="page-share-install")
-      dialog id="revoke-page" role="alertdialog" aria-label="Remove access?"
+      dialog id=`revoke-page-${dialogScope}` role="alertdialog" aria-label="Remove access?"
         text revokingEmail
-        button press=revoke destructive=true commandfor="revoke-page" command="close" testId="page-revoke-confirm"
+        button press=revoke destructive=true commandfor=`revoke-page-${dialogScope}` command="close" testId="page-revoke-confirm"
           text "Remove access"
-        button commandfor="revoke-page" command="close"
+        button commandfor=`revoke-page-${dialogScope}` command="close"
           text "Cancel"
 
 // One choice of who can view, checked when it is the page's.

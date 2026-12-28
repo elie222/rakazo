@@ -21,7 +21,7 @@ export function dockerDownloadUrl(platform: string, arch: string): string {
   return "https://docs.docker.com/engine/install/";
 }
 
-export interface DockerApp {
+interface DockerApp {
   name: string;
   command: string;
   args: string[];
@@ -188,7 +188,7 @@ export function dockerSpawnEnv(
   return { ...result, ...extra };
 }
 
-export interface RunDockerOptions {
+interface RunDockerOptions {
   cwd: string;
   env: Record<string, string>;
   timeoutMs: number;

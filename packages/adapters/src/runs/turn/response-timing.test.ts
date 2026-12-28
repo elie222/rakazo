@@ -70,3 +70,18 @@ it("keeps the original run clock separate from a resumed attempt", () => {
   });
   expect(summary).not.toHaveProperty("run.model_to_first_text_ms");
 });
+
+it("reports time to the first transport call independently of model retries", () => {
+  let now = 120;
+  const timing = responseTiming(new Date(100), dispatch, () => now);
+  timing.mark("model_request");
+  now += 12;
+  timing.mark("model_fetch");
+  now += 100;
+  timing.mark("model_fetch");
+  expect(timing.finish(() => {})).toMatchObject({
+    "run.model_request_to_fetch_ms": 12,
+    "run.send_to_fetch_ms": 52,
+    "run.model_calls": 1,
+  });
+});

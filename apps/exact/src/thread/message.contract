@@ -69,6 +69,7 @@ component Message
     signIn: action
     openPeer: action
     openWebhook: action
+  slot
   view
     column padding="2px 20px" align-items="center" background-color=(marked ? "accent" : "transparent")
       testId=(marked ? "marked-row" : "")
@@ -210,6 +211,7 @@ component Message
             for r in row.reactions key=r
               box border-radius="radius.full" border="1px solid border" background-color="muted"
                 text r margin="2px 8px" font="-exact-footnote"
+        children
 
 // What a message offers beside it, seen while the pointer or keyboard focus is on it: react, reply,
 // and more.
