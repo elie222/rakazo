@@ -98,6 +98,23 @@ describePostgres("requests and results of ended runs (PostgreSQL)", () => {
     expect(await read(media.id)).toEqual(media);
   });
 
+  it("counts from the end of the run, not from later attempts to deliver its outcome", async () => {
+    // The reconciler touches an ended run each time it fails to return its outcome.
+    const endedAt = async (minutes: number) => {
+      const { id } = await seedRun("completed", NOW);
+      await system.run.update({
+        where: { id },
+        data: { completedAt: minutesAgo(minutes), updatedAt: NOW },
+      });
+      return seedEffect(id);
+    };
+    const due = await endedAt(61);
+    const recent = await endedAt(59);
+    await clearEndedRunEffects(db.prisma, NOW);
+    expect(await read(due.id)).toMatchObject({ request: {}, result: null });
+    expect(await read(recent.id)).toEqual(recent);
+  });
+
   it("clears a result that arrives after its run was cleared", async () => {
     const { id } = await seedEffect((await seedRun("cancelled")).id, { status: "executing" });
     await clearEndedRunEffects(db.prisma, NOW);

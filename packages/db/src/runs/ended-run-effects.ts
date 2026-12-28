@@ -24,7 +24,7 @@ export async function clearEndedRunEffects(prisma: PrismaClient, now: Date): Pro
         JOIN runs r ON r.id = e."runId"
         WHERE e.kind <> 'media_generation_job' AND (e.request <> '{}'::jsonb OR e.result IS NOT NULL)
           AND r.status IN ('completed', 'failed', 'cancelled')
-          AND r."updatedAt" < ${cutoff}::timestamp(3)
+          AND COALESCE(r."completedAt", r."updatedAt") < ${cutoff}::timestamp(3)
           AND e.id > ${after}
         ORDER BY e.id LIMIT ${BATCH_SIZE}
       ), phone_copies AS (
