@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { MailLabelDto, MailThreadDetailDto, MailThreadSummaryDto } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -8,7 +9,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
@@ -221,6 +222,24 @@ function conversationsStopAnswering() {
 }
 
 const labelsSent = () => api.mail.labels.setOnThread.mock.calls.map(([input]) => input.labelIds);
+
+it("shows mail dates and times in the app's language", async () => {
+  const locale = i18n.locale;
+  onTestFinished(() => i18n.activate(locale));
+  i18n.loadAndActivate({ locale: "es", messages: {} });
+  const today = new Date();
+  today.setHours(15, 5);
+  const older = { ...first, lastMessageAt: new Date(2024, 1, 3, 12).toISOString() };
+  const recent = { ...second, lastMessageAt: today.toISOString() };
+  api.mail.threads.mockResolvedValue({ threads: [older, recent] });
+  api.mail.thread.mockResolvedValue(opened(older, []));
+  await renderMail();
+  expect(container.textContent).toContain("3 feb 2024");
+  expect(container.textContent).toContain("15:05");
+
+  await openConversation(older.subject);
+  expect(container.querySelector("article")?.textContent).toContain("3 feb 2024");
+});
 
 it("sends every saved label with the next one ticked before the conversation reads again", async () => {
   const saving = deferred<void>();

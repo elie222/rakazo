@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { Collection } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -510,6 +511,43 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
   expect(due.value).toBe("2026-12-02");
   view.unmount();
   vi.unstubAllEnvs();
+});
+
+it("shows an open record's dates in the app's language", async () => {
+  const locale = i18n.locale;
+  onTestFinished(() => i18n.activate(locale));
+  i18n.loadAndActivate({ locale: "de", messages: {} });
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "due", name: "Due", type: "date" as const }],
+    },
+  ]);
+  api.collections.records.list.mockResolvedValue([
+    {
+      ...record,
+      values: { ...record.values, due: "2026-12-26" },
+      startsAt: new Date(2026, 1, 3, 15, 5).toISOString(),
+    },
+  ]);
+  api.collections.records.activities.mockResolvedValue([
+    { id: "activity-1", kind: "created", occurredAt: new Date(2026, 3, 9, 12).toISOString() },
+  ]);
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  act(() => card.click());
+  const sheet = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll('[data-slot="sheet-content"]')).find((el) =>
+      el.textContent?.includes("created"),
+    ),
+  );
+  expect(sheet.textContent).toContain("26. Dez. 2026");
+  expect(sheet.textContent).toContain("3.2.2026, 15:05:00");
+  expect(sheet.textContent).toContain("9.4.2026");
 });
 
 it("holds the list name while creation is pending", async () => {

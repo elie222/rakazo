@@ -154,6 +154,32 @@ describe("collection views", () => {
     expect(onSelect).toHaveBeenCalledWith(updated);
   });
 
+  it.each([
+    ["list", CollectionListView, ["26 dic 2026", "3 feb"]],
+    ["table", CollectionTableView, ["26 dic 2026", "3 feb"]],
+    ["board", CollectionBoardView, ["26 dic 2026"]],
+  ] as const)("shows %s dates in the app's language", async (_name, View, dates) => {
+    i18n.loadAndActivate({ locale: "es", messages: {} });
+    const due: CollectionField = { id: "due", name: "Due", type: "date" };
+    const record = {
+      ...records[0]!,
+      values: { title: "Prepare launch", due: "2026-12-26" },
+      startsAt: new Date(2026, 1, 3, 12).toISOString(),
+    };
+    await act(async () =>
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <View
+            fields={[fields[0]!, due, fields[1]!]}
+            records={[record]}
+            onSelectRecord={vi.fn()}
+          />
+        </I18nProvider>,
+      ),
+    );
+    for (const date of dates) expect(host.textContent).toContain(date);
+  });
+
   it("names the calendar month and weekdays in the app's language", async () => {
     vi.useFakeTimers({ now: new Date(2024, 0, 15) });
     i18n.loadAndActivate({ locale: "es", messages: {} });
