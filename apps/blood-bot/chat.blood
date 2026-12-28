@@ -158,6 +158,8 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                     text(mut v, "title", field(step, "label"), 13.0, 1, t.muted)
                     v.end(move line)
                 }
+            } else if !user && kind=="subagent" {
+                helper_card(mut v,s,t,row,block,max)
             } else if !user && kind=="computer" {
                 computer_card(mut v,s,t,row,block,max)
             } else if !user && kind=="tool_question" {
