@@ -395,6 +395,19 @@ test "Compose isolates mailboxes, requires review and preserves a refused messag
   expect disabled "mail-send"
   expect tree has "mail-address-error"
   tap "mail-revise"
+  type "mail-cc" "a@example.com, b@example.com, c@example.com, d@example.com, e@example.com, f@example.com, g@example.com, h@example.com, i@example.com, j@example.com"
+  tap "mail-review"
+  clock data
+  expect disabled "mail-send"
+  expect tree has "mail-address-error"
+  expect fetch "https://rakazo.test/rpc/mail/send" times == 0
+  tap "mail-revise"
+  type "mail-cc" "a@example.com, b@example.com, c@example.com, d@example.com, e@example.com, f@example.com, g@example.com, h@example.com, i@example.com"
+  tap "mail-review"
+  clock data
+  expect enabled "mail-send"
+  expect tree missing "mail-address-error"
+  tap "mail-revise"
   type "mail-cc" "design@example.com"
   tap "mail-later"
   type "mail-account" "lab"

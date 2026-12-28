@@ -1,5 +1,8 @@
 import type { MailFolderView, SendMailInput } from "@rakazo/contracts";
-import { BotEmailRecipientSchema } from "@rakazo/contracts/bot-email";
+import {
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BotEmailRecipientSchema,
+} from "@rakazo/contracts/bot-email";
 import type { Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 
@@ -9,7 +12,6 @@ function addresses(raw: string) {
     .trim()
     .split(/[\s,;]+/)
     .filter(Boolean);
-  if (parts.length > 10) throw new Refusal("Use up to 10 addresses in each field.");
   return parts.map((part) => {
     const parsed = BotEmailRecipientSchema.safeParse(part);
     if (!parsed.success) throw new Refusal("Use email addresses separated by commas.");
@@ -20,7 +22,11 @@ function addresses(raw: string) {
 function recipients(to: string, cc: string) {
   const required = addresses(to);
   if (!required.length) throw new Refusal("Enter a recipient.");
-  return { to: required, cc: addresses(cc) };
+  const copies = addresses(cc);
+  if (required.length + copies.length > BOT_EMAIL_SEND_RECIPIENTS_MAX) {
+    throw new Refusal(`Send to at most ${BOT_EMAIL_SEND_RECIPIENTS_MAX} people at once.`);
+  }
+  return { to: required, cc: copies };
 }
 
 export const mailSources: Pick<
