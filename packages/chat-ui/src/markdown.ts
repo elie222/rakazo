@@ -118,17 +118,21 @@ function linkFirstName(
   text: string,
   name: string,
   link: string,
+  longerNames: readonly string[],
   trees: MentionTrees,
   parser: MentionParser,
 ): string | undefined {
-  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, "u");
-  if (!pattern.test(text)) return undefined;
+  if (!text.includes(name)) return undefined;
+  // Longer names come first, so "Planner Lead" is read whole and never as "Planner".
+  const names = [...longerNames, name].map(escapeRegExp).join("|");
+  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])(${names})(?![\\p{L}\\p{N}_])`, "gu");
   let placed = false;
   const result = rewriteProse(
     text,
     (part) => {
       if (placed) return part;
-      return part.replace(pattern, (_match, prefix: string) => {
+      return part.replace(pattern, (match, prefix: string, found: string) => {
+        if (placed || found !== name) return match;
         placed = true;
         return `${prefix}${link}`;
       });
@@ -155,12 +159,16 @@ export function withMentions(
     rewriteProse(text, (part) => part.replace(MODEL_MENTION_LINK, "$1"), trees, parser),
   );
   if (result.length === 0) return result;
+  const names = [...new Set(mentions.map((mention) => mention.name.trim()))].sort(
+    (a, b) => b.length - a.length,
+  );
   for (const mention of mentions) {
     const name = mention.name.trim();
     if (!name) continue;
     const link = `[${name.replace(/[\\[\]*_`<>]/g, "\\$&")}](${MENTION_URL_PREFIX}${encodeURIComponent(mention.id)})`;
+    const longerNames = names.filter((other) => other !== name && other.includes(name));
     const placed = result.some((text, index) => {
-      const linked = linkFirstName(text, name, link, trees, parser);
+      const linked = linkFirstName(text, name, link, longerNames, trees, parser);
       if (linked !== undefined) result[index] = linked;
       return linked !== undefined;
     });

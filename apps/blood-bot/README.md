@@ -45,7 +45,12 @@ Open **Mail** from the account menu. Choose **Compose** or open a thread to repl
 
 ## Lists
 
-Choose **Lists** from the account menu. Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
+Choose **Lists** from the account menu, then **New list** to start with or without a Status field. Open **Fields** to rename a field, change choices or add a field. Existing relationships are preserved.
+
+![Creating a list in Blood](../../docs/screenshots/native/blood-new-list.png)
+![Editing a field in Blood](../../docs/screenshots/native/blood-schema.png)
+
+Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
 
 ![Editing a list record in Blood](../../docs/screenshots/native/blood-list-fields.png)
 
@@ -55,11 +60,31 @@ Open **Calendar** from the account menu. Use **New event** or the pencil beside 
 
 ![Editing a Calendar event in Blood](../../docs/screenshots/native/blood-calendar-edit.png)
 
+## Routines
+
+Open **Chat details → New routine** to schedule a task. The time uses your account time zone, then the Mac’s time zone if the account has none. Check the zone beside **Time** before saving. If neither is available, the form shows UTC.
+
+Choose **Repeat** for hourly, daily, weekday, Monday, monthly or interval schedules. **Advanced** accepts recurring cron expressions separated by semicolons. Turn off **Active** to start paused, or turn on **Run in chat** for a chat turn.
+
+![Choosing a schedule](../../docs/screenshots/native/blood-routine-options.png)
+![Creating a paused routine](../../docs/screenshots/native/blood-routine-paused.png)
+
+To reschedule a paused one-time routine that has never run, open it, enter a future date and time in its original time zone and choose **Schedule run**. For a recurring schedule or watch, edit **Ends on** or choose **Remove end date**, then save. Changing the end date leaves paused routines paused.
+
+![One-time scheduling](../../docs/screenshots/native/blood-routine-rearm.png)
+![Recurring end date](../../docs/screenshots/native/blood-routine-end.png)
+
 ## Side chats
 
 In a one-on-one chat, choose **Start side chat** in the header to ask a separate question about the latest message, or send `/btw` followed by your question. To ask about an earlier message, click it and choose **Start side chat here**. **Back to main chat** returns to the original conversation. Reopen the side chat under its starting message. If you leave before sending, **Continue side chat draft** brings back your question during the same session.
 
 ![Reopening a side conversation from its original message](../../docs/screenshots/native/blood-side-chat.png)
+
+## Meetings
+
+Open **Chat details → Meetings** for a bot with meeting access or saved transcripts. Paste a meeting link to send the bot. **Share transcript with Space** starts off. A saved transcript can be shared or deleted after confirmation.
+
+![A meeting transcript with speaker times](../../docs/screenshots/native/blood-meeting-transcript.png)
 
 ## Account access
 
@@ -107,6 +132,7 @@ Choose **Sign in with demo account**. The launcher starts a temporary database a
 - `pnpm blood-bot:verify --turn-call` checks two consecutive calls, dictated turns, playback and draft recovery with scripted audio.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
 - `pnpm blood-bot:verify --region` checks preview, cancellation and explicit send with a synthetic image in place of the macOS picker.
+- `pnpm blood-bot:verify --routine-edit` checks one-time scheduling and changing or clearing a recurring end date with disposable routines.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.

@@ -20,7 +20,6 @@ component RoutineScreen
     entry: Entry
     botId: string
     routineId: string
-    scheduling: bool
     deviceZone: string
     revision: number
     changed: action
@@ -30,7 +29,7 @@ component RoutineScreen
   view
     column navigationKey=`${entry.id}` navigationBar="none" navigationScroll="routine-form" position="absolute" inset=0
       padding-top="env(safe-area-inset-top, 0px)" background-color="background"
-      RoutineForm(place="route", botId=botId, routineId=routineId, scheduling=scheduling, deviceZone=deviceZone, revision=revision, changed=changed,
+      RoutineForm(place="route", botId=botId, routineId=routineId, deviceZone=deviceZone, revision=revision, changed=changed,
         chatIds=chatIds, openMessage=openMessage, back=back)
 
 fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): RoutineInterval = match first(options.intervals.filter(i => i.unit == unit and i.from == amount)) { case some(i) => i, case none => RoutineInterval(unit=unit, from=amount, amount=amount, amounts=[amount]) }
@@ -49,7 +48,6 @@ component RoutineForm
     place: string
     botId: string
     routineId: string
-    scheduling: bool
     // Where a routine runs when the account names no timezone.
     deviceZone: string
     // Moves when the server says something changed, so the run history reads again.
@@ -77,12 +75,12 @@ component RoutineForm
   state codeSent = false
   state runs = 0
   resource page = exactPage() as shape Page
-  resource zone = routineTimezone(deviceZone) as shape RoutineTimezone else empty()
   resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
   resource edit = routineEdit(botId, routineId, copying) as shape RoutineEdit else empty()
   derive d = edited ? local : edit.draft
+  resource zone = routineTimezone(deviceZone, d.timezone) as shape RoutineTimezone else empty()
   derive dirty = edited and local != edit.draft
-  resource timing = routineTiming(d, edit.needsRunTime) as shape RoutineTiming else empty()
+  resource timing = routineTiming(d, edit.canArm) as shape RoutineTiming else empty()
   resource inbound = routineInbound(botId) as shape RoutineInbound else empty()
   resource model = routineModel(d.modelKey, d.thinking) as shape BotModel else empty()
   mutation saved as shape Reply then afterSave
@@ -268,7 +266,7 @@ component RoutineForm
         back()
   action save
     if canSave
-      send saved = saveRoutine(botId, savedId, d, zone.timezone, scheduling)
+      send saved = saveRoutine(botId, savedId, d, zone.timezone)
   action afterSave
     if saveError == ""
       changed()
@@ -336,7 +334,7 @@ component RoutineForm
             column gap=8
               row align-items="center" gap=8
                 text "When to run" color="muted-foreground" testId="routine-when"
-                text (timing.needsRunTime ? d.timezone : zone.timezone) color="muted-foreground" font="-exact-footnote" min-width=0 flex=1
+                text zone.timezone testId="routine-zone" color="muted-foreground" font="-exact-footnote" min-width=0 flex=1
                 if not readOnly
                   button press=toggleAdvanced appearance="none" background-color="transparent" color="muted-foreground"
                     aria-label="Advanced" aria-expanded=advanced testId="routine-advanced"
@@ -442,7 +440,7 @@ component RoutineForm
               if edit.copyable
                 PrimaryButton(label="Make a copy", enabled=(not busy), press=makeCopy, testId="routine-copy")
             else
-              PrimaryButton(label=(pending(saved) ? "Saving…" : scheduling and timing.needsRunTime ? "Schedule" : "Save"), enabled=canSave, press=save, testId="routine-save")
+              PrimaryButton(label=(pending(saved) ? "Saving…" : timing.needsRunTime ? "Schedule" : "Save"), enabled=canSave, press=save, testId="routine-save")
             if zone.error != ""
               row align-items="center" gap=8
                 text zone.error color="destructive" role="alert" flex=1 testId="routine-error"
@@ -473,7 +471,6 @@ members App
   derive routineRevision = signals.seq + signals.routines + signals.integrations + routinesChanged
   // The routine the panel shows, "" for a new one.
   state routinePicked = ""
-  state routineScheduling = false
   action openRoutine(id: string)
     nav = push(nav, path("newRoutine", id))
   action openRoutineLink(url: string)
@@ -485,16 +482,15 @@ members App
       nav = push(nav, path("routine", botId, routineId))
     else
       openHit("bot", botId, "", routineId)
-  action openSavedRoutine(id: string, routineId: string, schedule: bool)
-    nav = push(nav, path("routine", id, routineId) + (schedule ? "?schedule=1" : ""))
+  action openSavedRoutine(id: string, routineId: string)
+    nav = push(nav, path("routine", id, routineId))
   action openRoutinePanel(id: string)
     routineBot = id
     routinePicked = ""
-  action openSavedRoutinePanel(id: string, routineId: string, schedule: bool)
+  action openSavedRoutinePanel(id: string, routineId: string)
     showChatDetails()
     routineBot = id
     routinePicked = routineId
-    routineScheduling = schedule
   action backFromRoutinePanel
     routineBot = ""
     routinePicked = ""

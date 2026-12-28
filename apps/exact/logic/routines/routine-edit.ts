@@ -5,6 +5,7 @@ import {
   CRON_FREQ_LABELS,
   CRON_FREQS,
   cronIntervalAmounts,
+  defaultArmRunAtLocal,
   draftFromRoutine,
   formatCron,
   formatRoutineEnd,
@@ -147,7 +148,9 @@ function draftOf(routine: Routine): Draft {
       };
     }),
     endsOn: base.endsOn,
-    runAtLocal: "",
+    runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
+      ? defaultArmRunAtLocal(routine.timezone)
+      : "",
     webhook: routine.webhookEnabled,
     github: routine.githubEnabled,
     message: routine.messageProvider ?? "",
@@ -184,7 +187,7 @@ const blank = (missing: boolean): Edit => ({
   owner: "",
   copyable: false,
   computer: false,
-  needsRunTime: false,
+  canArm: false,
   delayed: false,
   status: "",
   statusFailed: false,
@@ -212,7 +215,7 @@ export const routineEdit: Sources["routineEdit"] = async ([botId, routineId, cop
     // A one-time routine is set up from chat, so it has no copy.
     copyable: routine.editable === false && !isOneShotRoutineCrons(routine.crons),
     computer: routine.useComputer !== undefined,
-    needsRunTime: routineNeedsOneShotArm(routine, routine.crons),
+    canArm: !routine.nextRunAt && !routine.lastRunAt,
     delayed: routine.active && routine.scheduleDelayed === true,
     ...watchStatus(routine),
     missing: false,

@@ -13,7 +13,8 @@ import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-ser
 import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
-import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
+import { webSearchWithCredits } from "../../web/web-search-billing.js";
+import { webFetchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { conversationGroupId } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
@@ -182,9 +183,17 @@ export async function callPaidService(ctx: RunContext, call: ToolCall) {
 /** Web, cloud agents, MCP servers, app connections and connector tools. */
 export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
-    const { context } = ctx;
-    const { args } = call;
-    return call.finish(await webSearchFromTool(ctx.providers.web, context, args));
+    const { deps, run, bot, context } = ctx;
+    return call.finish(
+      await webSearchWithCredits(
+        { prisma: deps.prisma, billing: () => modelCreditBillingEnabled(deps) },
+        { userId: run.userId, spaceId: run.spaceId, runId: run.id, botId: bot.id },
+        ctx.providers.web,
+        context,
+        call.args,
+        call.effectKey,
+      ),
+    );
   },
   async web_fetch(ctx, call) {
     const { context } = ctx;

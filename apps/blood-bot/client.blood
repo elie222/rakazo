@@ -230,7 +230,7 @@ priv fn progress(mut s: State, event: std.json.Value) {
 }
 
 priv fn reset_session(mut s:State) {
-    s = State { host:s.host.clone(), voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+    s = State { schedules:s.schedules.clone(), host:s.host.clone(), voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
 }
 
 priv fn update(mut s: State, e: Event) -> bool {
@@ -254,6 +254,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "dismiss" {
         if s.dictation.active {return dictation_action(mut s,"dictation-cancel")}
         if s.creation.saving && s.creating { return false }
+        if !s.browser.editor.page.is_empty() {return list_action(mut s,"list-cancel",.Null)}
         if s.browser.calendar.active {
             if !s.browser.saving.is_empty() {return false}
             if s.browser.calendar.confirming {s.browser.calendar.confirming=false;s.error="";return true}
@@ -315,6 +316,12 @@ priv fn update(mut s: State, e: Event) -> bool {
     if a.starts_with(prefix) && (e.status<200 || e.status >= 300) {
         if action.starts_with("integration:") && action!=s.work.connection.pending {return false}
         if action.starts_with("integration:") {s.work.connection.pending=""}
+        if action.starts_with("list-checked:") || action.starts_with("list-created:") || action.starts_with("list-updated:") {
+            if action!=s.browser.editor.pending {return false}
+            s.browser.editor.pending=""
+            s.error=if e.status==403 {"You don’t have permission to change this list."} else if e.status==409 {"This list changed. Reopen Fields and try again."} else {"Couldn’t save your changes."}
+            return true
+        }
         if action.starts_with("record-saved:") {
             if action!=s.browser.form.saving {return false}
             s.browser.form.saving=""

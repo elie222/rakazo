@@ -1,0 +1,85 @@
+// The macOS agent uses synthetic pixels and never registers desktop shortcuts.
+size 1100x760
+fail fetch "http://127.0.0.1"
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"demoAccount":null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token":"fixture-token.signature"}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","spaceId":"s1","name":"Ada","email":"ada@rakazo.test"}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[{"id":"b1","threadId":"t1","conversationMode":"private","name":"Research","color":"#3EC5A8","preview":"","pinned":false,"unread":false,"status":"idle","updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b2","threadId":"t2","conversationMode":"shared","name":"Team","color":"#F5A03C","preview":"","pinned":false,"unread":false,"status":"idle","updatedAt":"2026-01-01T08:00:00.000Z"}]}]}}
+answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"What would you like to review?"}]}]}}
+answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json":{"ok":true,"unreadAfterSeq":null}}
+
+test "Point and Ask previews the selected region and sends it to the private thread only on Send" on macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "fixture-only"
+  tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/api/artifacts?botId=b1&expectedThreadId=t1&pointSource=1&mimeType=image%2Fpng&clientNonce=point%3At1%3Acomposer-" with 200 {"id":"region-1"}
+  tap "chat-b1"
+  clock data
+  tap "point-ask"
+  clock data
+  expect tree has "point-preview"
+  tap "point-review"
+  clock settle
+  expect tree has "picture-full"
+  expect tree missing "keep-picture"
+  tap "close-picture"
+  clock settle
+  tap "point-remove"
+  clock data
+  expect tree missing "point-preview"
+  tap "point-ask"
+  clock data
+  type "composer" "What should I prepare for Friday?"
+  expect tree has "point-preview"
+  expect fetch "https://rakazo.test/api/artifacts?botId=b1&expectedThreadId=t1&pointSource=1&mimeType=image%2Fpng&clientNonce=point%3At1%3Acomposer-" times == 0
+  answer fetch "https://rakazo.test/api/artifacts?botId=b1&expectedThreadId=t1&pointSource=1&mimeType=image%2Fpng&clientNonce=point%3At1%3Acomposer-" with 409 {"error":"Changed thread"}
+  tap "send"
+  clock data
+  expect tree has "send-error"
+  expect tree has "point-preview"
+  answer fetch "https://rakazo.test/api/artifacts?botId=b1&expectedThreadId=t1&pointSource=1&mimeType=image%2Fpng&clientNonce=point%3At1%3Acomposer-" with 200 {"id":"region-1"}
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json":{"taskId":"k1","runId":"r1","seq":2}}
+  tap "send"
+  clock data
+  expect tree missing "send-error"
+  expect fetch "https://rakazo.test/api/artifacts?botId=b1&expectedThreadId=t1&pointSource=1&mimeType=image%2Fpng&clientNonce=point%3At1%3Acomposer-" header "content-type" == "application/octet-stream"
+  expect tree missing "point-preview"
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.expectedThreadId == "t1"
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.pointSources.0.imageArtifactId == "region-1"
+  tap "point-ask"
+  clock data
+  type "composer" "What about next Monday?"
+  expect tree has "point-preview"
+  answer fetch "https://rakazo.test/api/artifacts?botId=b1&expectedThreadId=t1&pointSource=1&mimeType=image%2Fpng&clientNonce=point%3At1%3Acomposer-" with 200 {"id":"region-2"}
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json":{"taskId":"k2","runId":"r2","seq":3}}
+  tap "send"
+  clock data
+  expect tree missing "send-error"
+  expect tree missing "point-preview"
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.expectedThreadId == "t1"
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.pointSources.0.imageArtifactId == "region-2"
+  tap "chat-b2"
+  clock data
+  expect tree missing "point-ask"
+
+test "Point and Ask shortcut and menu settings are Mac-only" on macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "fixture-only"
+  tap "sign-in-submit"
+  clock data
+  tap "open-settings"
+  clock settle
+  session settings
+  clock data
+  tap "settings-point-ask"
+  clock data
+  clock settle
+  type "point-shortcut" "Control+Alt+Space"
+  clock data
+  tap "point-menu"
+  clock data
+  expect tree missing "point-error"
+  expect tree has "point-access"

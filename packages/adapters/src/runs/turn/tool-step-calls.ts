@@ -84,12 +84,17 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
   );
 }
 
-// Re-read meeting transcripts through their access policy, including after deletion.
-const resultNeverKept = (completion: AgentToolCompletion) =>
-  Boolean(completion.paused) ||
-  isSecretTool(completion.name) ||
-  completion.name === READ_MEETING_TRANSCRIPT ||
-  completion.name === READ_TOOL_RESULT;
+// History and live memory must not outlive the access checks on the original evidence.
+export function toolResultRequiresFreshRead(name: string, result: unknown): boolean {
+  return (
+    name === READ_MEETING_TRANSCRIPT ||
+    name === READ_TOOL_RESULT ||
+    (name === "read_history" &&
+      isRecord(result) &&
+      isRecord(result.details) &&
+      result.details.codeModeInspection === true)
+  );
+}
 
 /** What the model read back from a call (or its error), redacted and bounded to `max`. */
 export function keptToolResult(
@@ -97,12 +102,10 @@ export function keptToolResult(
   secrets: string[],
   max = TOOL_CALL_TEXT_MAX_CHARS,
 ): string | undefined {
-  if (resultNeverKept(completion)) return undefined;
   if (
-    completion.name === "read_history" &&
-    isRecord(completion.result) &&
-    isRecord(completion.result.details) &&
-    completion.result.details.codeModeInspection === true
+    completion.paused ||
+    isSecretTool(completion.name) ||
+    toolResultRequiresFreshRead(completion.name, completion.result)
   )
     return undefined;
   let text: string;

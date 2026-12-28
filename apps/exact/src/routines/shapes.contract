@@ -174,7 +174,7 @@ shape RoutineEdit
   owner: string
   copyable: bool
   computer: bool
-  needsRunTime: bool
+  canArm: bool
   delayed: bool
   status: string
   statusFailed: bool

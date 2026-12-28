@@ -116,6 +116,8 @@ async function damagedComputer(damage: "resume_heals" | "persists" = "resume_hea
     computerRun: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     run: { findFirst: vi.fn().mockResolvedValue(null) },
     space: { findUnique: vi.fn().mockResolvedValue(null) },

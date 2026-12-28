@@ -4,7 +4,11 @@ import { createRequire } from "node:module";
 import {
   ApprovalModeSchema,
   BOT_COLOR_LIST,
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BUILTIN_TOOL_NAMES,
+  CollectionFieldSchema,
+  CreateCollectionInput,
+  defaultCollectionFields,
   INCLUDED_VOICE,
   isUserComputerToolName,
   MAIL_FOLDERS,
@@ -35,11 +39,41 @@ import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
 import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
 import { humanizeToolName } from "../src/integrations/app-catalog.ts";
 import {
+  CRON_FREQ_LABELS,
+  CRON_FREQS,
+  cronFromPreset,
+  cronIntervalAmounts,
+  defaultCronPreset,
+  routineScheduleUsesTime,
+} from "../src/routines/schedule.ts";
+import {
   awayModeChoices,
   effectiveAwayMode,
   nextAwayModeForModeChange,
   toolAllowsStandingApproval,
 } from "../src/runs/action-approval.ts";
+
+const initial = defaultCronPreset();
+const schedules = CRON_FREQS.map((freq) => {
+  const label = CRON_FREQ_LABELS[freq];
+  if (freq === "Advanced") return { label, custom: true };
+  if (freq === "Interval") {
+    const intervals = (["minutes", "hours", "days"] as const).flatMap((unit) =>
+      cronIntervalAmounts(unit).map((n) => ({
+        label: `${n} ${n === 1 ? unit.slice(0, -1) : unit}`,
+        cron: cronFromPreset({ freq, unit, n }),
+        selected: unit === initial.unit && n === initial.n,
+      })),
+    );
+    return { label, intervals };
+  }
+  const cron = cronFromPreset({ freq, time: initial.time });
+  // Blood accepts arbitrary HH:MM, so keep the day, month and weekday fields.
+  return routineScheduleUsesTime(freq)
+    ? { label, days: cron.split(" ").slice(2).join(" "), selected: freq === initial.freq }
+    : { label, cron };
+});
+await writeFile(`${process.argv[2]}/schedules.json`, JSON.stringify(schedules));
 
 await writeFile(`${process.argv[2]}/reactions.json`, JSON.stringify(MESSAGE_REACTIONS));
 
@@ -112,6 +146,39 @@ await writeFile(
   }),
 );
 
+const listLabels = {
+  title: "Title",
+  status: "Status",
+  open: "Open",
+  inProgress: "In progress",
+  done: "Done",
+  notes: "Notes",
+};
+const field = CollectionFieldSchema.shape;
+const fieldNames = {
+  text: "Text",
+  number: "Number",
+  select: "Single choice",
+  multi_select: "Multiple choices",
+  boolean: "Checkbox",
+  date: "Date",
+  url: "URL",
+  email: "Email",
+  phone: "Phone",
+} satisfies Record<Exclude<(typeof field.type.options)[number], "relation">, string>;
+const lists = {
+  basic: defaultCollectionFields(listLabels, false),
+  withStatus: defaultCollectionFields(listLabels, true),
+  types: field.type.options
+    .filter((type) => type !== "relation")
+    .map((type) => ({ id: type, name: fieldNames[type] })),
+  maxFields: CreateCollectionInput.shape.fields.toJSONSchema().maxItems,
+  maxOptions: field.options.unwrap().toJSONSchema().maxItems,
+  maxName: CreateCollectionInput.shape.name.maxLength,
+  maxField: field.name.maxLength,
+  maxChoice: field.options.unwrap().element.shape.label.maxLength,
+};
+
 const appNames = {
   collections: "Lists",
   mail: "Mail",
@@ -125,6 +192,7 @@ await writeFile(
       id,
       webPath,
       name: appNames[id],
+      lists: id === "collections" ? lists : undefined,
       folders:
         id === "mail"
           ? MAIL_FOLDERS.map((folder) => ({
@@ -132,6 +200,7 @@ await writeFile(
               name: folder.charAt(0).toUpperCase() + folder.slice(1),
             }))
           : undefined,
+      maxRecipients: id === "mail" ? BOT_EMAIL_SEND_RECIPIENTS_MAX : undefined,
     })),
     { id: "artifacts", name: "Artifacts", webPath: "/app/artifacts" },
   ]),

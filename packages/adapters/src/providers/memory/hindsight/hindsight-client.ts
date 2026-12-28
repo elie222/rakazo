@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { LiveMemoryNote, LiveMemoryUpdate } from "@rakazo/adapter-kit";
 import { memoryHttpRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
 import { fetchLocalService } from "../../../network/local-service-endpoint.js";
@@ -101,6 +102,95 @@ function sessionPath(bank: string, session: string): string {
   // Session ids have a 256-character ceiling, shorter than legacy document ids.
   const id = session.length <= 256 ? session : createHash("sha256").update(session).digest("hex");
   return `${bankPath(bank)}/sessions/${encodeURIComponent(id)}`;
+}
+
+/** The session cursor is per conversation. The bank-wide thought number is only a citation. */
+export async function liveHindsightSession(
+  config: HindsightConnectionConfig,
+  bank: string,
+  session: string,
+  request: { id: string; count: number } | undefined,
+  body: object,
+  signal: AbortSignal,
+): Promise<HindsightResponse<LiveMemoryUpdate>> {
+  const result = await hindsightRequest(config, sessionPath(bank, session), body, {
+    signal,
+    readJson: true,
+    timeoutMs: HINDSIGHT_WRITE_TIMEOUT_MS,
+  });
+  if (!result.ok) return result;
+  const data = result.value as { thoughts?: unknown } | null;
+  if (!Array.isArray(data?.thoughts)) return { ok: false, error: INVALID };
+  // The opening append returns outstanding thoughts from earlier requests. A check
+  // started then can also finish after this request started. Verify its source turns.
+  if (!data.thoughts.length) return { ok: true, value: { notes: [] } };
+  const discardedThrough = data.thoughts.at(-1)?.seq;
+  if (!Number.isSafeInteger(discardedThrough) || discardedThrough <= 0)
+    return { ok: false, error: INVALID };
+  const expired = { ok: true as const, value: { notes: [], discardedThrough } };
+  if (!request) return expired;
+  const path = sessionPath(bank, session);
+  const read = { method: "GET", signal, readJson: true } as const;
+  const detail = await hindsightRequest(config, path, undefined, read);
+  if (!detail.ok) return detail;
+  const sessionData = detail.value as {
+    turn_count?: number;
+    recent_moments?: { thought_number: number; from_seq: number; turn_seq: number }[];
+  } | null;
+  const last = sessionData?.turn_count;
+  const moments = sessionData?.recent_moments;
+  if (!last || !Number.isSafeInteger(last) || !Array.isArray(moments))
+    return { ok: false, error: INVALID };
+  // Each submitted tool adds a call and a result. Verify the exact user message
+  // before trusting this offset, including on retries or concurrent writes.
+  const first = last - 2 * request.count;
+  if (first < 1) return { ok: true, value: { notes: [] } };
+  const notes: LiveMemoryNote[] = [];
+  for (const note of data.thoughts) {
+    if (
+      !Number.isSafeInteger(note?.seq) ||
+      note.seq <= 0 ||
+      !Number.isSafeInteger(note.number) ||
+      typeof note.text !== "string" ||
+      !note.text.trim()
+    )
+      return { ok: false, error: INVALID };
+    const moment = moments.find((m) => m.thought_number === note.number);
+    if (
+      !moment ||
+      !Number.isSafeInteger(moment.from_seq) ||
+      moment.from_seq < first ||
+      !Number.isSafeInteger(moment.turn_seq) ||
+      moment.turn_seq < moment.from_seq ||
+      moment.turn_seq > last
+    )
+      continue;
+    const source = note.source;
+    notes.push({
+      sequence: note.seq,
+      memory: note.text,
+      provenance: [
+        `#${note.number}`,
+        typeof source?.document_id === "string" && source.document_id,
+        typeof source?.quote === "string" && source.quote,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    });
+  }
+  if (!notes.length) return expired;
+  const turns = await hindsightRequest(
+    config,
+    `${path}/turns?from_seq=${first}&to_seq=${first}`,
+    undefined,
+    read,
+  );
+  if (!turns.ok) return turns;
+  const item = (turns.value as { items?: { role: string; id: string; seq: number }[] } | null)
+    ?.items?.[0];
+  if (item?.role !== "user" || item.id !== request.id || item.seq !== first)
+    return { ok: false, error: INVALID };
+  return { ok: true, value: { notes } };
 }
 
 /** Only a missing Sessions route permits a second write through the older retain API. */
