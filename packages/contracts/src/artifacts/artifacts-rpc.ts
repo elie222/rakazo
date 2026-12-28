@@ -19,11 +19,13 @@ import {
 import {
   ArchiveCollectionRecordInput,
   CollectionRecordActivitySchema,
+  CollectionRecordPageSchema,
   CollectionRecordRelationLinkSchema,
   CollectionRecordSchema,
   CollectionSchema,
   CreateCollectionInput,
   ListCollectionRecordsInput,
+  PageCollectionRecordsInput,
   SaveCollectionRecordInput,
   UpdateCollectionInput,
 } from "./collections.js";
@@ -320,6 +322,7 @@ export const artifactsRpc = {
       .output(CollectionSchema),
     records: {
       list: oc.input(ListCollectionRecordsInput).output(z.array(CollectionRecordSchema)),
+      page: oc.input(PageCollectionRecordsInput).output(CollectionRecordPageSchema),
       save: oc.input(SaveCollectionRecordInput).output(CollectionRecordSchema),
       archive: oc.input(ArchiveCollectionRecordInput).output(CollectionRecordSchema),
       relations: oc

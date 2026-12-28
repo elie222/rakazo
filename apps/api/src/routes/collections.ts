@@ -8,6 +8,7 @@ import {
   listCollectionRecordRelations,
   listCollectionRecords,
   listCollections,
+  pageCollectionRecords,
   saveCollectionRecord,
   updateCollection,
 } from "@rakazo/db";
@@ -49,6 +50,10 @@ export function collectionsRoutes(ctx: RouterContext) {
         list: authed.collections.records.list.handler(async ({ context, input }) => {
           await requireSpaceMembership(deps.prisma, context.actor);
           return listCollectionRecords(deps.prisma, context.actor, input);
+        }),
+        page: authed.collections.records.page.handler(async ({ context, input }) => {
+          await requireSpaceMembership(deps.prisma, context.actor);
+          return pageCollectionRecords(deps.prisma, context.actor, input);
         }),
         save: authed.collections.records.save.handler(async ({ context, input }) => {
           await requireSpaceMembership(deps.prisma, context.actor);

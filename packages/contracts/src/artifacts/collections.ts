@@ -155,6 +155,25 @@ export const ListCollectionRecordsInput = z.object({
 });
 export type ListCollectionRecordsInput = z.infer<typeof ListCollectionRecordsInput>;
 
+const CollectionRecordCursorSchema = z.object({ id: Id, updatedAt: IsoDate });
+export type CollectionRecordCursor = z.infer<typeof CollectionRecordCursorSchema>;
+
+export const PageCollectionRecordsInput = ListCollectionRecordsInput.extend({
+  cursor: CollectionRecordCursorSchema.optional(),
+});
+export type PageCollectionRecordsInput = z.infer<typeof PageCollectionRecordsInput>;
+
+export interface CollectionRecordPage {
+  /** May be empty with a `nextCursor`: a search reads a bounded number of records per request. */
+  items: CollectionRecord[];
+  nextCursor: CollectionRecordCursor | null;
+}
+/** Annotated by name: spelled out in `appContract`, its type exceeds the compiler's size limit. */
+export const CollectionRecordPageSchema: z.ZodType<CollectionRecordPage> = z.object({
+  items: z.array(CollectionRecordSchema),
+  nextCursor: CollectionRecordCursorSchema.nullable(),
+});
+
 export const SaveCollectionRecordInput = z.object({
   collectionId: Id,
   recordId: Id.optional(),

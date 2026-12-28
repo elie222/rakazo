@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { CollectionRecordCursor } from "@rakazo/contracts";
 import { ListCollectionRecordsInput } from "@rakazo/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
@@ -16,6 +17,7 @@ import {
   listCollectionRecordRelations,
   listCollectionRecords,
   listCollections,
+  pageCollectionRecords,
   saveCollectionRecord,
   updateCollection,
 } from "./collections.js";
@@ -378,6 +380,78 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     expect(
       await summary({ numberField: "amount", dateField: "date", to: "2026-01-31" }),
     ).toMatchObject({ count: 100, sum: 10 });
+  });
+
+  it("walks every record once across shared timestamps and an archived cursor row", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const { id: collectionId } = await runAsTenant(actor, () =>
+      createCollection(prisma, actor, {
+        name: "Contacts",
+        fields: [{ id: "title", name: "Name", type: "text", primary: true }],
+      }),
+    );
+    const id = (index: number) => `${collectionId}-${index}`;
+    await system.collectionRecord.createMany({
+      data: Array.from({ length: 7 }, (_, index) => ({
+        id: id(index),
+        spaceId: owner.spaceId,
+        collectionId,
+        values: { title: `Person ${index}` },
+        updatedAt: new Date(index === 6 ? "2026-01-02" : "2026-01-01"),
+      })),
+    });
+    const seen: string[] = [];
+    let cursor: CollectionRecordCursor | null | undefined;
+    do {
+      const page = await runAsTenant(actor, () =>
+        pageCollectionRecords(prisma, actor, {
+          collectionId,
+          limit: 2,
+          ...(cursor ? { cursor } : {}),
+        }),
+      );
+      seen.push(...page.items.map((item) => item.id));
+      cursor = page.nextCursor;
+      if (cursor && seen.length === 2)
+        await runAsTenant(actor, () =>
+          archiveCollectionRecord(prisma, actor, collectionId, cursor!.id),
+        );
+    } while (cursor && seen.length < 20);
+    expect(seen).toEqual([6, 5, 4, 3, 2, 1, 0].map(id));
+
+    const listed = await runAsTenant(actor, () =>
+      listCollectionRecords(prisma, actor, { collectionId, limit: 3 }),
+    );
+    expect(listed.map((item) => item.id)).toEqual([6, 4, 3].map(id));
+  });
+
+  it("reaches a search match past the scan limit of one request", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const { id: collectionId } = await runAsTenant(actor, () =>
+      createCollection(prisma, actor, {
+        name: "Contacts",
+        fields: [{ id: "title", name: "Name", type: "text", primary: true }],
+      }),
+    );
+    await system.collectionRecord.createMany({
+      data: Array.from({ length: 2100 }, (_, index) => ({
+        spaceId: owner.spaceId,
+        collectionId,
+        // The other names hold both words too, so only reading them tells they don't match.
+        values: { title: index === 0 ? "Jane Smith" : "Smith Jane" },
+        updatedAt: new Date(Date.UTC(2026, 0, 1) + index),
+      })),
+    });
+    const search = (cursor?: CollectionRecordCursor) =>
+      runAsTenant(actor, () =>
+        pageCollectionRecords(prisma, actor, { collectionId, query: "jane smith", cursor }),
+      );
+    const first = await search();
+    expect(first.items).toEqual([]);
+    expect(first.nextCursor).not.toBeNull();
+    const second = await search(first.nextCursor!);
+    expect(second.items.map((item) => item.values.title)).toEqual(["Jane Smith"]);
+    expect(second.nextCursor).toBeNull();
   });
 
   it("projects dated records and calendar entries into calendar range", async () => {
