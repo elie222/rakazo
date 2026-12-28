@@ -102,6 +102,9 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     let draft = s.drafts.remove(draft_key(id,side)) ?? Draft {}
     if s.side.id.is_empty() && side.is_empty() {switch_history(mut s,id)}
     else {clear_history(mut s)}
+    s.calls.declining=""
+    s.calls.error=""
+    s.calls.expanded=""
     s.chat_id=""
     s.side=SideChat {id:side.clone()}
     s.dictation=Dictation {}
@@ -235,6 +238,11 @@ priv fn update(mut s: State, e: Event) -> bool {
     if a.contains("/") && !a.starts_with("choice:") && !a.starts_with(prefix) { return false }
     let action = std.text.strip_prefix(a, prefix) ?? a.clone()
     if action.starts_with("host-") {return hosting_action(mut s,action)}
+    if action.starts_with("declined:") && e.status!=401 {return declined(mut s,action,e.status)}
+    if action.starts_with("transcript:") {
+        s.calls.expanded=if s.calls.expanded==action {""} else {action.clone()}
+        return true
+    }
     if action.starts_with("call:") && e.status!=401 {return call_response(mut s,action,get(std.json.Value.parse(e.value) ?? .Null,"json"),e.status)}
     if e.status==0 && (action.starts_with("call-") || (action=="dismiss" && s.call.session!=0)) {return call_action(mut s,action)}
     if action.starts_with("speak:") && e.status!=401 {return reading_response(mut s,e)}
@@ -496,6 +504,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.retryable = get(run, "retryable").as_bool() ?? false
         if !s.busy { s.replies.clear() }
         s.chat_id=field(data,"threadId")
+        pickup_snapshot(mut s)
         turn_reply(mut s,data)
         read_reply(mut s)
         if !s.connected {
