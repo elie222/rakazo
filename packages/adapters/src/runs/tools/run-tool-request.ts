@@ -514,6 +514,9 @@ export async function prepareToolRequest(
     (managedRoutines || (name === "update_bot" && argumentGiven(args.bot_id)))
   )
     return refusal("private_chat_other_bot", "A private chat reaches only this bot.");
+  const offeredLocalTool = localTool
+    ? ctx.tools.offered.find((tool) => tool.name === name)
+    : undefined;
   const fleetWrite =
     FLEET_WRITE_TOOL_NAMES_SET.has(name) ||
     name === "archive_bot" ||
@@ -537,8 +540,17 @@ export async function prepareToolRequest(
     const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
     if (!ctx.source.ownerStartedRun && !unattended)
       return refusal("run_not_owner_started", "Bot management tools need a run you started.");
-    if (localTool && !ctx.tools.offered.some((tool) => tool.name === name)) {
+    if (localTool && !offeredLocalTool) {
       return refusal("tool_unavailable", `${name} is not available in this run.`);
+    }
+    if (localTool && offeredLocalTool) {
+      const normalized = normalizeLocalToolArgs(name, offeredLocalTool.inputSchema, args);
+      if ("error" in normalized) return refusal("invalid_tool_arguments", normalized.error);
+      if (normalized.args !== args) {
+        args = normalized.args;
+        request.args = args;
+        request.effectRequest = args;
+      }
     }
     // Reading another bot's instructions or routine prompts waits in unattended runs: a run nobody
     // is watching may answer a bot from another Space.
@@ -563,11 +575,20 @@ export async function prepareToolRequest(
       const { bot_id: _id, bot_name: _name, ...rest } = args;
       args = target.id === bot.id ? rest : { ...rest, bot_id: target.id, bot_name: target.name };
     }
-  } else if (localTool && !ctx.tools.offered.some((tool) => tool.name === name)) {
+  } else if (localTool) {
     // Every local handler must be explicitly offered to this run by selectRunTools; a runtime
     // emitting an unoffered local tool name cannot reach tool-specific lookups, approval cards,
     // or handlers.
-    return refusal("tool_unavailable", `${name} is not available in this run.`);
+    if (!offeredLocalTool) {
+      return refusal("tool_unavailable", `${name} is not available in this run.`);
+    }
+    const normalized = normalizeLocalToolArgs(name, offeredLocalTool.inputSchema, args);
+    if ("error" in normalized) return refusal("invalid_tool_arguments", normalized.error);
+    if (normalized.args !== args) {
+      args = normalized.args;
+      request.args = args;
+      request.effectRequest = args;
+    }
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
   if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
@@ -793,6 +814,73 @@ export async function prepareScheduleUpdateApproval(ctx: RunContext, request: To
   if ("error" in prepared) return refusal("schedule_update_refused", prepared.error);
   request.fleetSummary = prepared.summary;
   if (prepared.pinned) request.effectRequest = { ...request.args, expected: prepared.pinned };
+}
+
+function matchesJsonType(value: unknown, expected: string): boolean {
+  switch (expected) {
+    case "string":
+      return typeof value === "string";
+    case "number":
+    case "integer":
+      return typeof value === "number" && Number.isFinite(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return typeof value === "object" && value !== null && !Array.isArray(value);
+    case "null":
+      return value === null;
+    default:
+      return true;
+  }
+}
+
+function declaredTypes(schema: unknown): readonly string[] | undefined {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return undefined;
+  const raw = (schema as { type?: unknown }).type;
+  if (typeof raw === "string") return [raw];
+  if (Array.isArray(raw) && raw.every((entry): entry is string => typeof entry === "string")) {
+    return raw;
+  }
+  return undefined;
+}
+
+/**
+ * Normalize shell aliases and enforce declared JSON types for every present property of a local
+ * tool call once before preparation, gating, or execution.
+ */
+function normalizeLocalToolArgs(
+  name: string,
+  inputSchema: Record<string, unknown> | undefined,
+  args: Record<string, unknown>,
+): { args: Record<string, unknown> } | { error: string } {
+  let normalized = args;
+  if (
+    (name === "shell" || name === "user_computer_shell") &&
+    normalized.command === undefined &&
+    normalized.cmd !== undefined
+  ) {
+    const { cmd, ...rest } = normalized;
+    normalized = { ...rest, command: cmd };
+  }
+  const properties = inputSchema?.properties;
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
+    return { args: normalized };
+  }
+
+  for (const [key, propSchema] of Object.entries(properties as Record<string, unknown>)) {
+    const value = normalized[key];
+    if (value === undefined || value === null) continue;
+    const types = declaredTypes(propSchema);
+    if (!types?.length) continue;
+    if (!types.some((expected) => matchesJsonType(value, expected))) {
+      return {
+        error: `Invalid argument "${key}" for ${name}: expected ${types.join(" or ")}.`,
+      };
+    }
+  }
+  return { args: normalized };
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */
