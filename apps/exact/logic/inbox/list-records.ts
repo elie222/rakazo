@@ -44,10 +44,15 @@ export const listSources: Pick<
       })),
     };
   },
-  listRecords: async ([space, collectionId], store) => {
+  listRecords: async ([space, collectionId, recordId], store) => {
     const [list, records] = await Promise.all([
       rpc(store, "collections/get", { collectionId }, { space }),
-      rpc(store, "collections/records/list", { collectionId }, { space }),
+      rpc(
+        store,
+        "collections/records/list",
+        recordId ? { collectionId, recordId, limit: 500 } : { collectionId },
+        { space },
+      ),
     ]);
     const fields = list.fields.filter((field) => field.type !== "relation");
     return {
@@ -64,7 +69,7 @@ export const listSources: Pick<
         options: (field.options ?? []).map(({ id, label }) => ({ key: id, label })),
       })),
       items: records
-        .filter((record) => !record.archivedAt)
+        .filter((record) => !record.archivedAt && (!recordId || record.id === recordId))
         .map((record) => {
           const title = collectionRecordTitleSource(fields, record);
           return {
