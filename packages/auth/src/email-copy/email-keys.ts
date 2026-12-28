@@ -35,6 +35,13 @@ export const EMAIL_COPY_KEYS = {
     other: [],
     button: [],
   },
+  services: {
+    subject: [],
+    intro: [],
+    offer: [],
+    closing: [],
+    signature: [],
+  },
   "plugin-approved": {
     subject: ["plugin_name"],
     thanks: ["plugin_name"],

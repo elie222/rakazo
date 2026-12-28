@@ -1,6 +1,6 @@
 import type { JobPublisher, TransactionalEmail } from "@rakazo/adapter-kit";
 import { lifecycleEmailJob } from "@rakazo/adapter-kit";
-import { agentImportEmail, emailLocale, modelCreditEmail } from "@rakazo/auth";
+import { agentImportEmail, emailLocale, modelCreditEmail, servicesEmail } from "@rakazo/auth";
 import type { LifecycleEmailKind } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { unsubscribeUrl } from "./marketing-email.js";
@@ -16,6 +16,8 @@ export type ScheduleLifecycleEmail = (
   kind: LifecycleEmailKind,
   target: { organizationId: string; userId: string },
   dueAt: Date,
+  /** The sign-in's headers, whose language stands in until an app reports one. */
+  headers?: Headers,
 ) => Promise<void>;
 
 /** A new lifecycle mail adds its kind to `LIFECYCLE_EMAIL_KINDS` and its template here. */
@@ -29,6 +31,7 @@ const TEMPLATES: Record<
 > = {
   "model-credit": modelCreditEmail,
   "agent-import": agentImportEmail,
+  services: servicesEmail,
 };
 
 /**
@@ -47,7 +50,7 @@ export function lifecycleEmailScheduler(deps: {
   origin: string;
   secret: string;
 }): ScheduleLifecycleEmail {
-  return async (kind, target, dueAt) => {
+  return async (kind, target, dueAt, requestHeaders) => {
     if (!deps.kinds.includes(kind)) return;
     const user = await deps.prisma.user.findUnique({
       where: { id: target.userId },
@@ -60,7 +63,7 @@ export function lifecycleEmailScheduler(deps: {
         webOrigin: deps.webOrigin,
         unsubscribeUrl: unsubscribeUrl(deps.origin, deps.secret, target.userId),
       },
-      emailLocale(user.locale),
+      emailLocale(user.locale, requestHeaders),
     );
     await deps.jobs.enqueue(
       lifecycleEmailJob({ kind, ...target, message: { subject, text, html, headers } }, dueAt),

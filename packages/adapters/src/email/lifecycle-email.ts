@@ -34,6 +34,8 @@ const STILL_WANTED: Record<
 > = {
   "model-credit": needsModelConnection,
   "agent-import": hasImportedNothing,
+  // Offered with or without a plan, so an open account is enough.
+  services: async () => true,
 };
 
 /**

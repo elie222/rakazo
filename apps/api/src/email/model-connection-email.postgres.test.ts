@@ -51,7 +51,11 @@ dbTests("model connection email", () => {
   let billing: ReturnType<typeof createBillingService>;
   let send: (job: LifecycleJob) => Promise<void>;
 
-  const copyDir = writeEmailCopyDir({ "model-credit": true, "agent-import": true });
+  const copyDir = writeEmailCopyDir({
+    "model-credit": true,
+    "agent-import": true,
+    services: true,
+  });
   beforeEach(() => {
     vi.stubEnv("EMAIL_COPY_DIR", copyDir);
   });
@@ -443,6 +447,27 @@ dbTests("model connection email", () => {
     await send(imported.importJob);
     await send(ended.importJob);
     expect([...sentTo(imported.id), ...sentTo(ended.id)]).toHaveLength(0);
+  });
+
+  it("offers services once to an owner without a plan, never after they opt out", async () => {
+    const job = (id: string): LifecycleJob => ({
+      kind: "services",
+      organizationId: id,
+      userId: id,
+      message: { subject: "Test subject", text: "Test", html: "<p>Test</p>" },
+    });
+    const { id } = await createOwner("services");
+    await send(job(id));
+    await send(job(id));
+    expect(sentTo(id)).toHaveLength(1);
+
+    const optedOut = await createOwner("services-opted-out");
+    await prisma.user.update({
+      where: { id: optedOut.id },
+      data: { marketingEmailOptOutAt: new Date() },
+    });
+    await send(job(optedOut.id));
+    expect(sentTo(optedOut.id)).toHaveLength(0);
   });
 
   it("queues nothing where account mail is not configured", async () => {

@@ -1,7 +1,12 @@
 import { EmailEmulator } from "@rakazo/adapters";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { marketingEmailRoutes, sendWelcomeEmail, unsubscribeUrl } from "./marketing-email.js";
+import {
+  marketingEmailRoutes,
+  SERVICES_EMAIL_DELAY_MS,
+  sendWelcomeEmail,
+  unsubscribeUrl,
+} from "./marketing-email.js";
 
 const secret = "test-auth-secret-at-least-32-characters";
 const origin = "https://app.example.test";
@@ -52,12 +57,18 @@ describe("sendWelcomeEmail", () => {
     vi.stubEnv("EMAIL_COPY_DIR", copyDir);
   });
 
-  function deps(claimed: boolean) {
+  function deps(claimed: boolean, role = "owner") {
     const email = new EmailEmulator();
     const createMany = vi.fn(async () => ({ count: claimed ? 1 : 0 }));
     const onError = vi.fn();
     const prisma = {
-      user: { findFirst: async () => ({ email: "new@example.test", name: "New" }) },
+      user: {
+        findFirst: async () => ({
+          email: "new@example.test",
+          name: "New",
+          members: [{ organizationId: "org-1", role }],
+        }),
+      },
       emailSend: { createMany },
     } as never;
     return { email, createMany, onError, deps: { prisma, email, origin, secret, onError } };
@@ -96,6 +107,22 @@ describe("sendWelcomeEmail", () => {
     const { email, deps: welcome } = deps(false);
     await sendWelcomeEmail(welcome, "user-1");
     expect(email.sent).toHaveLength(0);
+  });
+
+  it("queues the services mail for a new owner, once, and not for an invited member", async () => {
+    const schedule = vi.fn(async () => {});
+    const before = Date.now();
+    await sendWelcomeEmail({ ...deps(true).deps, schedule }, "user-1");
+    await sendWelcomeEmail({ ...deps(false).deps, schedule }, "user-1");
+    await sendWelcomeEmail({ ...deps(true, "member").deps, schedule }, "user-1");
+    expect(schedule).toHaveBeenCalledExactlyOnceWith(
+      "services",
+      { organizationId: "org-1", userId: "user-1" },
+      expect.any(Date),
+      undefined,
+    );
+    const [, , dueAt] = schedule.mock.calls[0] as unknown as [string, object, Date];
+    expect(dueAt.getTime()).toBeGreaterThanOrEqual(before + SERVICES_EMAIL_DELAY_MS);
   });
 
   it("reports delivery failures without throwing", async () => {

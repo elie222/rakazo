@@ -27,6 +27,7 @@ import {
   pluginSubmissionReviewedEmail,
 } from "./plugin-submission-email.js";
 import { referralEmail } from "./referral-email.js";
+import { servicesEmail } from "./services-email.js";
 import { welcomeEmail } from "./welcome-email.js";
 
 const copyDir = writeEmailCopyDir({
@@ -34,6 +35,7 @@ const copyDir = writeEmailCopyDir({
   referral: true,
   "model-credit": true,
   "agent-import": true,
+  services: true,
 });
 beforeEach(() => {
   vi.stubEnv("EMAIL_COPY_DIR", copyDir);
@@ -114,6 +116,18 @@ it("shares the layout across account, product and marketplace emails", async () 
     expect(message.text.length).toBeGreaterThan(0);
     expect(message.text).not.toContain("<table");
   }
+});
+
+it("writes the services offer as plain text that can be unsubscribed from", async () => {
+  const unsubscribeUrl = "https://app.example.com/unsubscribe";
+  const message = await servicesEmail(
+    { name: "Alex", email: "alex@example.com" },
+    { unsubscribeUrl },
+  );
+  expect(message.html).toBeUndefined();
+  expect(message.text).toMatch(/^Hi Alex,\n\n/);
+  expect(message.text.match(/https?:\/\/\S+/g)).toEqual([unsubscribeUrl]);
+  expect(message.headers?.["List-Unsubscribe"]).toBe(`<${unsubscribeUrl}>`);
 });
 
 describe("email languages", () => {
