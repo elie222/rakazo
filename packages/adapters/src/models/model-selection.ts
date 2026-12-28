@@ -17,9 +17,11 @@ import {
   personalModelIn,
 } from "@rakazo/db";
 import {
-  assertPersonalCliAvailable,
   connectablePersonalCli,
   hasOwnerCliProfiles,
+  missingCredentialThinkingLevels,
+  personalCliAvailabilityError,
+  validateDeploymentClaudeCodeModel,
 } from "../cli-models/personal-cli-connections.js";
 import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
 import type { ModelCredentialAuthKind } from "../runtime/pi/models/pi-catalog-availability.js";
@@ -965,7 +967,9 @@ export async function validateBotModelChange(
           return { ok: false, error: "Unsupported thinking level" };
         return { ok: true, provider, model, thinkingLevel: input.thinkingLevel ?? null };
       }
-      return { ok: false, error: PINNED_PROVIDER_NOT_CONNECTED };
+      const fallback = { ok: false as const, error: PINNED_PROVIDER_NOT_CONNECTED };
+      const choice = { provider, model, credentialId, thinkingLevel: input.thinkingLevel };
+      return (await validateDeploymentClaudeCodeModel(deps, choice)) ?? fallback;
     }
     const inCatalog =
       isCatalogModelChoice(provider, model) ||
@@ -991,19 +995,9 @@ export async function validateBotModelChange(
         );
         if (!validatedCli) return { ok: false, error: PINNED_PROVIDER_NOT_CONNECTED };
       }
-      try {
-        await assertPersonalCliAvailable(
-          provider,
-          {
-            prisma: deps.prisma,
-            billingEnabled: Boolean(deps.hostedProvider),
-          },
-          "selection",
-        );
-      } catch (error) {
-        if (error instanceof ConnectionSetupError) return { ok: false, error: error.message };
-        throw error;
-      }
+      const availability = { prisma: deps.prisma, billingEnabled: Boolean(deps.hostedProvider) };
+      const cliError = await personalCliAvailabilityError(provider, availability, "selection");
+      if (cliError) return { ok: false, error: cliError };
     }
     if (provider === OPENAI_COMPATIBLE_PROVIDER_ID || isPersonalCli) {
       const error = await validateSelectedModelChoice(
@@ -1093,7 +1087,12 @@ export async function prepareAllowedThinkingLevels(
     modelId,
     resolution,
   );
-  if (!credential) return { allowed: isPersonalCli ? undefined : ["off"] };
+  if (!credential) {
+    const { credentialId } = resolution;
+    return {
+      allowed: missingCredentialThinkingLevels(provider, modelId, credentialId, isPersonalCli),
+    };
+  }
   const secret = await loadStoredModelSecret(
     deps.prisma,
     deps.secretStore,
@@ -1236,12 +1235,8 @@ export async function validateSelectedModelChoice(
     );
     if (secret?.kind === "cli") {
       if (!secret.profileId && connectablePersonalCli(provider)) {
-        try {
-          await assertPersonalCliAvailable(provider, { prisma });
-        } catch (error) {
-          if (error instanceof ConnectionSetupError) return error.message;
-          throw error;
-        }
+        const cliError = await personalCliAvailabilityError(provider, { prisma });
+        if (cliError) return cliError;
       }
       const enabled = [
         ...new Set(
