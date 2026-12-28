@@ -19,6 +19,8 @@ component AppDetailView
     messagingAvailable: bool
     openMessaging: action
     back: action
+  inject
+    dialogScope: string
   state owner = "me"
   state confirming = ""
   state renamed = 0
@@ -41,10 +43,10 @@ component AppDetailView
     renamed = renamed + 1
   action ask(id: string)
     confirming = id
-    showModal("remove-account")
+    showModal(`remove-account-${dialogScope}`)
   action askUninstall
     confirming = ""
-    showModal("remove-account")
+    showModal(`remove-account-${dialogScope}`)
   action remove
     send removed = disconnectApp(spaceId, confirming == "" ? manageable.map(a => a.id) : [confirming])
   action afterRemove
@@ -85,12 +87,12 @@ component AppDetailView
           ToolPermissions(spaceId=spaceId, sourceId=appKey, serverSlug="", server=false, revision=revision)
         if messagingAvailable and detail.chatApp
           AppMessagingLink(name=detail.name, open=openMessaging, testId="app-detail-messaging")
-      dialog id="remove-account" role="alertdialog"
+      dialog id=`remove-account-${dialogScope}` role="alertdialog"
         aria-label=(confirming == "" ? `Uninstall ${detail.name}?` : "Remove this account?")
         text "Your bots will no longer have access to it."
-        button press=remove destructive=true commandfor="remove-account" command="close" testId="app-remove-confirm"
+        button press=remove destructive=true commandfor=`remove-account-${dialogScope}` command="close" testId="app-remove-confirm"
           text (confirming == "" ? "Uninstall" : "Remove")
-        button commandfor="remove-account" command="close"
+        button commandfor=`remove-account-${dialogScope}` command="close"
           text "Cancel"
 
 component AppMessagingLink

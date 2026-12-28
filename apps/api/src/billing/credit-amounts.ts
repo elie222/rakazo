@@ -28,7 +28,7 @@ async function hasPaid(prisma: PrismaClient, organizationId: string): Promise<bo
     select: { organizationId: true },
   });
   if (plan) return true;
-  const purchase = await prisma.modelCreditEntry.findFirst({
+  const purchase = await prisma.billingEntry.findFirst({
     where: {
       organizationId,
       source: { startsWith: "purchase:" },

@@ -227,7 +227,6 @@ function fileMeta(mode: number, size: number) {
 }
 
 async function* batchEntries<T extends ArchiveChunk>(parts: AsyncIterable<T | Buffer>) {
-  // Entry headers are tiny; batching keeps a home of many small files to few, large writes.
   let held: Buffer[] = [];
   let length = 0;
   for await (const part of parts) {
@@ -274,17 +273,22 @@ async function* packDirectory(
       countEntry(counts, 0, limits);
       onEntry?.(relative);
       yield entryHeader(DIRECTORY, relative);
-      yield* packDirectory(
-        root,
-        resolved,
-        relative,
-        new Set([...visited, resolved]),
-        counts,
-        limits,
-        maxFiles,
-        onEntry,
-        reuse,
-      );
+      visited.add(resolved);
+      try {
+        yield* packDirectory(
+          root,
+          resolved,
+          relative,
+          visited,
+          counts,
+          limits,
+          maxFiles,
+          onEntry,
+          reuse,
+        );
+      } finally {
+        visited.delete(resolved);
+      }
     } else if (info.isFile()) {
       if (++counts.files > maxFiles) throw new WorkspaceTooLargeError("files");
       const handle = await openContained(root, resolved);
@@ -415,6 +419,12 @@ export async function unpackHome(
     if (!(await disk.fits(bytes)))
       throw new HomeArchiveError("Insufficient disk space to restore home");
   };
+  const createdDirs = new Set([dest]);
+  const ensureDir = async (dir: string) => {
+    if (createdDirs.has(dir)) return;
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    createdDirs.add(dir);
+  };
   await readHomeArchive(
     source,
     limits,
@@ -422,7 +432,7 @@ export async function unpackHome(
       directory: async (relative) => {
         if (shouldSkipPortableWorkspaceFile(relative, true)) return;
         await reserve();
-        await mkdir(path.join(dest, relative), { recursive: true, mode: 0o700 });
+        await ensureDir(path.join(dest, relative));
       },
       file: async (relative, mode, body) => {
         if (shouldSkipPortableWorkspaceFile(relative)) {
@@ -431,7 +441,7 @@ export async function unpackHome(
         }
         await reserve();
         const target = path.join(dest, relative);
-        await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+        await ensureDir(path.dirname(target));
         const handle = await open(
           target,
           constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
@@ -559,9 +569,16 @@ export class ByteReader {
   }
 
   async read(length: number): Promise<Buffer> {
+    this.signal?.throwIfAborted();
+    if (length === 0) return Buffer.alloc(0);
+    if (this.pending.length >= length) {
+      const part = this.pending.subarray(0, length);
+      this.pending = this.pending.subarray(length);
+      return part;
+    }
     const parts: Buffer[] = [];
     for await (const part of this.stream(length)) parts.push(part);
-    return Buffer.concat(parts);
+    return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
   }
 
   async *stream(length: number): AsyncGenerator<Buffer> {

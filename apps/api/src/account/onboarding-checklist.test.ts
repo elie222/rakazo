@@ -29,7 +29,7 @@ function makePrisma(options: {
 
   const tx = {
     $queryRaw: vi.fn(async () => []),
-    modelCreditEntry: {
+    billingEntry: {
       findUnique: vi.fn(async ({ where }: { where: { source: string } }) =>
         existing.has(where.source) ? { id: where.source } : null,
       ),
@@ -92,7 +92,7 @@ function makePrisma(options: {
     },
     routine: { findFirst: vi.fn(async () => (options.routine ? { id: "r1" } : null)) },
     bot: { count: vi.fn(async () => (options.extraBot ? 2 : 1)) },
-    modelCreditEntry: {
+    billingEntry: {
       findMany: vi.fn(async () => [...existing].map((source) => ({ source }))),
     },
     modelCreditAccount: { upsert: vi.fn(async () => ({})) },

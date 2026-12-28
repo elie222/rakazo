@@ -70,7 +70,7 @@ export function finishReason(task: PublicTask): "stop" | "length" {
   return taskSettled(task.status) ? "stop" : "length";
 }
 
-export function completionId(task: PublicTask): string {
+function completionId(task: PublicTask): string {
   return `chatcmpl-${task.id}`;
 }
 

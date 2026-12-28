@@ -174,11 +174,14 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     const scope = { spaceId, userId, botId, threadId: idle.threadId };
     const runId = randomUUID();
     const started = await snapshotBehindWriter(idle, async (tx) => {
-      const task = await tx.task.create({
-        data: { ...scope, prompt: "Summarize the sample notes", status: "running" },
-      });
       await tx.run.create({
-        data: { ...scope, id: runId, taskId: task.id, status: "running", trigger: "user" },
+        data: {
+          ...scope,
+          id: runId,
+          prompt: "Summarize the sample notes",
+          status: "running",
+          trigger: "user",
+        },
       });
       const event = await appendEventInTransaction(tx, {
         ...scope,
@@ -229,10 +232,8 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
   it("ranks group failures by end time across late writes, missing end times and hidden peers", async () => {
     const target = await groupTarget();
     const scope = { spaceId, userId, botId, threadId: target.threadId };
-    const task = await system.task.create({
-      data: { ...scope, prompt: "Example", status: "completed" },
-    });
-    const base = { ...scope, taskId: task.id, trigger: "user" };
+
+    const base = { ...scope, prompt: "Example", trigger: "user" };
     const time = (second: number) => new Date(Date.UTC(2100, 0, 1, 0, 0, second));
     const read = () => runAsTenant(actor, () => threadSnapshot({ prisma }, target, userId));
     const failure = await system.run.create({
@@ -295,11 +296,14 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     const scope = { spaceId, userId, botId, threadId: target.threadId };
     const runId = randomUUID();
     const { snapshot, seq } = await snapshotBehindWriter(target, async (tx) => {
-      const task = await tx.task.create({
-        data: { ...scope, prompt: "Sign in to the sample site", status: "running" },
-      });
       await tx.run.create({
-        data: { ...scope, id: runId, taskId: task.id, status: "waiting_takeover", trigger: "user" },
+        data: {
+          ...scope,
+          id: runId,
+          prompt: "Sign in to the sample site",
+          status: "waiting_takeover",
+          trigger: "user",
+        },
       });
       const event = await appendEventInTransaction(tx, {
         ...scope,

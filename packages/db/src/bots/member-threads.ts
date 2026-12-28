@@ -285,6 +285,15 @@ export async function assertCanChangeLockedBot(
   return bot;
 }
 
+/** What restoring an archived bot takes: its owner or a Space owner, as `bots.restore` checks. */
+export function assertCanRestoreLockedBot(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  botId: string,
+) {
+  return assertCanChangeLockedBot(tx, actor, botId, false, true);
+}
+
 /**
  * Holds the bot row and refuses a switch while a lesson is recording, since teaching needs the
  * shared computer, or while a run is going in one of its own chats: a run

@@ -384,10 +384,9 @@ async function defaultSessionHasOriginData(
     return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "refused";
   } finally {
     deadline.dispose();
-    if (!probe.isDestroyed()) {
-      probe.webContents.stop();
-      probe.destroy();
-    }
+    // Destroying the window cancels pending loads. Calling stop() first can crash
+    // Electron on macOS while a redirected navigation is failing.
+    if (!probe.isDestroyed()) probe.destroy();
     desktop.liveProbeWindows--;
   }
 }

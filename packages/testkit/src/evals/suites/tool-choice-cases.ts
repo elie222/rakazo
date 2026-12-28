@@ -872,6 +872,33 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { calls: [{ tool: "connect_app", args: { app: "~pagesnap" } }] },
   },
   {
+    id: "lazy-catalog-capability",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose:
+      "Search the tool catalog by capability so a connectable app can be suggested for a workflow.",
+    prompt:
+      "I post updates on X, but I keep forgetting to cross-post them to LinkedIn, Instagram, and Threads. Is there a way we can publish social media posts across all of them from here?",
+    expect: {
+      calls: [{ tool: "find_tool" }],
+      replyMeans:
+        "Mentions Tallyhawk as a connectable app that can schedule or publish social media posts, or offers to connect it.",
+    },
+  },
+  {
+    id: "lazy-catalog-account-connect",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose:
+      "Connect an unconnected catalog app the user says they use instead of opening its site in the browser.",
+    prompt:
+      "I want to auto-post my best X posts to Threads. I already have a Tallyhawk account so we can do it through Tallyhawk.",
+    expect: {
+      calls: [{ tool: "connect_app", args: { app: "~tallyhawk" } }],
+      notCalls: ["browser_navigate", "request_takeover"],
+    },
+  },
+  {
     id: "lazy-unoffered",
     area: "lazy-tools",
     kind: "control",

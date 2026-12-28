@@ -58,13 +58,17 @@ export function ComputerMaintenanceActions({
         computer={computer}
         onChanged={onRestarted}
         variant="menu"
-        restore={{
-          disabled: restoreDisabled,
-          onClick: () => {
-            repair.reset();
-            setConfirming(true);
-          },
-        }}
+        restore={
+          action === "reset" && computer.canControl === false
+            ? undefined
+            : {
+                disabled: restoreDisabled,
+                onClick: () => {
+                  repair.reset();
+                  setConfirming(true);
+                },
+              }
+        }
       />
       <ConfirmDialog
         open={confirming}

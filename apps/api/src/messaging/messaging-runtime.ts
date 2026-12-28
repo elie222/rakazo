@@ -223,7 +223,7 @@ export async function startMessagingRuntime({
     if (await accountDeactivated(prisma, ownerIdentity.userId)) return;
     if (await spacePaused(prisma, ownerIdentity.spaceId)) return;
     const bot = await prisma.bot.findFirst({
-      where: { id: ownerIdentity.botId, archivedAt: null },
+      where: { id: ownerIdentity.botId, userId: ownerIdentity.userId, archivedAt: null },
       select: { id: true },
     });
     if (!bot) return;
@@ -232,6 +232,20 @@ export async function startMessagingRuntime({
       workspaceId: `${event.workspaceId ?? "biz"}:${ownerIdentity.botId}`,
     });
     if (!mapped) return;
+    // A redelivery after the owner linked another bot stays with the bot that recorded it.
+    const taken = await prisma.externalMessage.findFirst({
+      where: {
+        providerEventId: mapped.eventId,
+        externalConversation: {
+          provider: event.provider,
+          externalKey: mapped.conversationKey,
+          conversationId: mapped.conversationId,
+          botId: { not: ownerIdentity.botId },
+        },
+      },
+      select: { id: true },
+    });
+    if (taken) return;
     const bridge = bridgeFor(ownerIdentity.botId, undefined, event.provider);
     if (await bridge.paused()) return;
     await bridge.receive(mapped);

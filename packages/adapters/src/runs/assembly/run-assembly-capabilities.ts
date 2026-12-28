@@ -2,13 +2,12 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
-  BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
   containsMeetingTranscript,
-  HELPER_RESULT_TRIGGER,
   isAppConnectionFollowUp,
   isCallClientNonce,
   isConversationalRun,
+  isDirectOwnerChatRun,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
@@ -55,11 +54,9 @@ import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import {
-  ROUTINE_APP_DATA_NOTE,
-  ROUTINE_MCP_EVENT_NOTE_START,
-  ROUTINE_RESTOCK_NOTE_START,
-} from "../../routines/routine-watch.prompt.js";
-import { filterStrategicInitiativeTools } from "../../routines/strategic-initiative.js";
+  filterStrategicInitiativeTools,
+  isPersonalCheckIn,
+} from "../../routines/strategic-initiative.js";
 import {
   createEarlierFileQueue,
   listCurrentTurnFiles,
@@ -76,6 +73,7 @@ import { helperToolAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
+import { bindRunShutdown } from "../lifecycle/run-attempt.js";
 import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
@@ -91,9 +89,14 @@ import { resolvedModelRunFields, runtimeFallbackModel } from "../turn/run-model.
 import { runModelBackups, startRunModel } from "../turn/run-model-start.js";
 import { RECENT_TURN_IMAGE_TURNS } from "../turn/run-turn-images.js";
 import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
-import { historyReplaysOutsideContent, newestHistoryResults } from "../turn/tool-step-calls.js";
+import { newestHistoryResults } from "../turn/tool-step-calls.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
-import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import type {
+  ConnectedRun,
+  PreloadedRunMetadata,
+  RunRecords,
+  SavedTurn,
+} from "./run-assembly-records.js";
 import { isFreshChat } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
 import {
@@ -192,6 +195,8 @@ export async function startTurnModel(
   }
   const scripted = deps.runtime.describe().capabilities.scripted;
   const registerRunSecrets = (values: string[]) => runSecrets.push(...values);
+  const explicitModelPicker =
+    run.trigger === "user" && !parts.records.thread.groupId && parts.records.composerModelPicker;
   const backups = runModelBackups(
     deps,
     { ...run, modelPinned: run.modelPinned || modelLocked },
@@ -199,6 +204,7 @@ export async function startTurnModel(
     scripted,
     registerRunSecrets,
     modelLocked ||
+      explicitModelPicker ||
       selected.fixedPersonalConnection ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
     parts.records.mainRole,
@@ -233,13 +239,25 @@ export async function startTurnModel(
   runSecrets.push(...resolved.redact);
   // A pin stays as it was created. Unpinned runs still record the model they
   // used; modelPinned is what keeps that record from becoming the next choice.
-  if (!run.modelPinned) {
-    await deps.prisma.run.updateMany({
-      where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-      data: { modelProvider: runModelProvider, modelId: runModelId },
-    });
-  }
-  return { scripted, backups, runModelProvider, runModelId, credential, thinkingLevel, resolved };
+  // Start the write now and await it before opening the model stream so it overlaps later reads.
+  const recordModelWrite: Promise<void> = !run.modelPinned
+    ? deps.prisma.run
+        .updateMany({
+          where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
+          data: { modelProvider: runModelProvider, modelId: runModelId },
+        })
+        .then(() => undefined)
+    : Promise.resolve();
+  return {
+    scripted,
+    backups,
+    runModelProvider,
+    runModelId,
+    credential,
+    thinkingLevel,
+    resolved,
+    recordModelWrite,
+  };
 }
 
 export type StartedTurnModel = NonNullable<Awaited<ReturnType<typeof startTurnModel>>>;
@@ -294,7 +312,28 @@ export async function prepareRunComputer(
       }
       computerUse.leaseWaitMs = Math.round(performance.now() - requestedAt);
       getLogger().info("computer.requested");
-      const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
+      const turnShutdown = deps.shutdownSignal;
+      const transferShutdown = deps.checkpointShutdownSignal;
+      let restoreDrainBound = false;
+      const computer = await (async () => {
+        try {
+          return transferShutdown
+            ? await provisionComputer(deps, storedComputer.id, context, "bot", async (stage) => {
+                if (
+                  stage === "restoring" &&
+                  !restoreDrainBound &&
+                  !turnShutdown?.aborted &&
+                  hold.lease.valid
+                ) {
+                  restoreDrainBound = true;
+                  bindRunShutdown(hold, transferShutdown);
+                }
+              })
+            : await provisionComputer(deps, storedComputer.id, context, "bot");
+        } finally {
+          if (restoreDrainBound) bindRunShutdown(hold, turnShutdown);
+        }
+      })();
       provisionedAt = performance.now();
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
@@ -466,14 +505,22 @@ export async function resolveRunCapabilities(
     thread: ThreadHistory;
     model: StartedTurnModel;
     computer: PreparedRunComputer;
+    preloaded?: PreloadedRunMetadata;
   },
 ) {
   const { browser } = services;
   const { deps, run, runId } = hold;
   const { pinnedTurnModels, savedComputerMode, resolveCheckpointModel, storedTurnCheckpoint } =
     parts.saved;
-  const { bot, messagingChannelRun, nonOwnerChatRun, conversationRun, conversationThread, origin } =
-    parts.records;
+  const {
+    bot,
+    messagingChannelRun,
+    nonOwnerChatRun,
+    teamChatAccess,
+    conversationRun,
+    conversationThread,
+    origin,
+  } = parts.records;
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
@@ -487,7 +534,9 @@ export async function resolveRunCapabilities(
           Boolean(people),
         )
       : undefined,
-    deps.messaging?.hasIdentity(bot, parts.records.privateMemberUserId) ?? false,
+    parts.preloaded
+      ? parts.preloaded.hasMessagingIdentity
+      : (deps.messaging?.hasIdentity(bot, parts.records.privateMemberUserId) ?? false),
     deps.paymentWallet
       ? paymentWalletConnected(
           {
@@ -499,12 +548,14 @@ export async function resolveRunCapabilities(
           run.userId,
         )
       : false,
-    deps.inboundEmailDomain
-      ? deps.prisma.botEmailAddress.findUnique({
-          where: { botId: bot.id },
-          select: { name: true },
-        })
-      : null,
+    parts.preloaded
+      ? parts.preloaded.emailName
+      : deps.inboundEmailDomain
+        ? deps.prisma.botEmailAddress.findUnique({
+            where: { botId: bot.id },
+            select: { name: true },
+          })
+        : null,
   ]);
   // Only a turn in the app can carry a request to connect one.
   const chatApps =
@@ -522,7 +573,7 @@ export async function resolveRunCapabilities(
       messagingChannelRun
         ? messagingChannelPrivacyBlock()
         : nonOwnerChatRun
-          ? nonOwnerChatPrivacyBlock()
+          ? nonOwnerChatPrivacyBlock(teamChatAccess)
           : null,
     ]
       .filter(Boolean)
@@ -581,10 +632,16 @@ export async function resolveRunCapabilities(
     (origin?.sourceMessage ?? sourceMessage)?.role === "user",
     nonOwnerChatRun,
   );
-  // compat-shim(after v0.41.0): old hang-up runs carry the call they close in their own nonce.
-  const callEndRun = run.trigger === "call_end";
-  const callClientNonceForRun = callEndRun ? run.clientNonce : sourceClientNonce;
-  const voiceCall = callEndRun || isCallClientNonce(sourceClientNonce);
+  // An SMS or RCS sender may be forged, so its run asks as if the owner were away.
+  const directOwnerChatRun =
+    !parts.records.unverifiedSenderRun &&
+    isDirectOwnerChatRun(
+      conversationRun.trigger,
+      (origin?.sourceMessage ?? sourceMessage)?.role === "user",
+      nonOwnerChatRun,
+    );
+  const callClientNonceForRun = sourceClientNonce;
+  const voiceCall = isCallClientNonce(sourceClientNonce);
   const acceptsImages =
     deps.runtime.describe().capabilities.scripted ||
     modelSeesImages ||
@@ -616,7 +673,7 @@ export async function resolveRunCapabilities(
     computerModel,
     sourceMessage,
     ownerStartedRun,
-    callEndRun,
+    directOwnerChatRun,
     callClientNonceForRun,
     voiceCall,
     acceptsImages,
@@ -647,22 +704,22 @@ export async function selectRunTools(
     capabilities: RunCapabilities;
     meetingTranscriptsAvailable?: boolean;
     media: RunMediaSources;
+    preloaded?: PreloadedRunMetadata;
   },
 ) {
   const { contextStrategy, paidServices, credentialProxy } = services;
   const { deps, run, runId } = hold;
-  const { checkpointLoadError, turnCheckpoint } = parts.saved;
   const {
     bot,
     channelId,
     conversationRun,
+    nonOwnerMessagingRun,
     nonOwnerChatRun,
+    teamChatAccess,
     sourceBlocks,
     task,
     conversationThread,
-    ticketBoardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     unknownChannelSourceId,
     privateMemberUserId,
   } = parts.records;
@@ -679,6 +736,7 @@ export async function selectRunTools(
     graphicalToolsAllowed,
     hasMessagingIdentity,
     ownerStartedRun,
+    directOwnerChatRun,
     pageBrowserAllowed,
     paymentWalletEnabled,
     phoneAppUsage,
@@ -707,31 +765,35 @@ export async function selectRunTools(
     createBotsAllowed,
   ] = await Promise.all([
     // Groups use their own roster.
-    conversationThread.groupId
-      ? []
-      : deps.prisma.bot.findMany({
+    parts.preloaded
+      ? parts.preloaded.teammates
+      : conversationThread.groupId
+        ? []
+        : deps.prisma.bot.findMany({
+            where: {
+              spaceId: run.spaceId,
+              archivedAt: null,
+              id: { not: bot.id },
+              thread: { isNot: null },
+            },
+            select: { id: true, name: true, description: true },
+            orderBy: { createdAt: "asc" },
+            take: BOT_DIRECTORY_LIMIT,
+          }),
+    // Another group the bot belongs to, which message_group can post into.
+    parts.preloaded
+      ? parts.preloaded.otherGroups
+      : deps.prisma.chatGroup.findMany({
           where: {
             spaceId: run.spaceId,
             archivedAt: null,
-            id: { not: bot.id },
             thread: { isNot: null },
+            members: { some: { botId: bot.id } },
+            ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
           },
-          select: { id: true, name: true, description: true },
-          orderBy: { createdAt: "asc" },
-          take: BOT_DIRECTORY_LIMIT,
+          select: { id: true },
+          take: 1,
         }),
-    // Another group the bot belongs to, which message_group can post into.
-    deps.prisma.chatGroup.findMany({
-      where: {
-        spaceId: run.spaceId,
-        archivedAt: null,
-        thread: { isNot: null },
-        members: { some: { botId: bot.id } },
-        ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-      },
-      select: { id: true },
-      take: 1,
-    }),
     computerAvailable
       ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
       : undefined,
@@ -742,14 +804,11 @@ export async function selectRunTools(
   ]);
   const builtins = [
     ...selectBuiltinToolsForRun({
-      ticketBoardEnabled,
       macApps,
       calendarEnabled,
-      collectionsEnabled,
       ...phoneAccess,
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
-      routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       teamChatCapabilities,
       nativeMemoryEnabled: parts.turnContext.nativeMemoryEnabled,
@@ -776,6 +835,7 @@ export async function selectRunTools(
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
+      teamChatAccess: nonOwnerMessagingRun ? teamChatAccess : undefined,
       voiceCall,
       disabledBuiltinTools: bot.disabledBuiltinTools,
       fleetManagement: bot.fleetManagement,
@@ -799,6 +859,7 @@ export async function selectRunTools(
     // open, approve or use one.
     ...(run.userId === bot.userId &&
     !privateMemberUserId &&
+    !nonOwnerMessagingRun &&
     offersAgentConnectionTools({
       hasMessagingIdentity,
       crossSpaceCommunication: bot.crossSpaceCommunication === true,
@@ -807,18 +868,22 @@ export async function selectRunTools(
       ? agentConnectionTools.filter((tool) => !disabledBuiltinTools.has(tool.name))
       : []),
   ];
-  const strategicBuiltins = filterStrategicInitiativeTools(builtins, {
-    trigger: run.trigger,
-    clientNonce: run.clientNonce,
-  });
+  const strategicBuiltins = isPersonalCheckIn(run)
+    ? []
+    : filterStrategicInitiativeTools(builtins, run);
   const exposedConnectorTools = discovered.flatMap((tool) => {
     const name = dispatchToolName(tool);
     return name ? [{ ...tool, name }] : [];
   });
-  const strategicConnectorTools = filterStrategicInitiativeTools(exposedConnectorTools, {
-    trigger: run.trigger,
-    clientNonce: run.clientNonce,
-  });
+  const strategicConnectorTools = isPersonalCheckIn(run)
+    ? exposedConnectorTools.filter((tool) =>
+        connectedPlugins.some(
+          (connection) =>
+            connection.connectorId === tool.route?.connectorId &&
+            (!tool.route.connectionId || tool.route.connectionId === connection.id),
+        ),
+      )
+    : filterStrategicInitiativeTools(exposedConnectorTools, run);
   const connectorTools = new Map(strategicConnectorTools.map((tool) => [tool.name, tool] as const));
   const trustLoaders = createRunTrustLoaders(deps, {
     run,
@@ -826,35 +891,15 @@ export async function selectRunTools(
     botId: bot.id,
     taskPrompt: task.prompt,
     ownerStartedRun,
+    directOwnerChatRun,
     messagingChannelRun: nonOwnerChatRun,
     sourceMessage,
-    ownerChatMessageBlocks: nonOwnerChatRun ? undefined : sourceBlocks,
-    connectedPlugins,
+    ownerChatMessageBlocks:
+      nonOwnerChatRun || parts.records.unverifiedSenderRun ? undefined : sourceBlocks,
   });
-  // Outbound destinations this run may reach without asking. See outboundSiteGate and
-  // connectorReadRequiresApproval; approvals from earlier attempts are read back from effects.
-  const searchResultUrls = new Set<string>();
-  // The task keeps the event, restock or app note from when the run fired, even if the routine
-  // changes later. Each carries text from outside: an event's payload, a product page's fields,
-  // what an app returned.
-  const hasWatchedOutsideInput =
-    run.trigger === "routine" &&
-    (task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START) ||
-      task.prompt.includes(ROUTINE_RESTOCK_NOTE_START) ||
-      task.prompt.includes(ROUTINE_APP_DATA_NOTE));
   const recordedHistory = history.flatMap((entry) =>
     entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],
   );
-  const initiallyTainted =
-    recordedHistory.length > 0 ||
-    containsMeetingTranscript(task.prompt) ||
-    run.trigger === BACKGROUND_HELPER_TRIGGER ||
-    run.trigger === HELPER_RESULT_TRIGGER ||
-    !ownerStartedRun ||
-    hasWatchedOutsideInput ||
-    Boolean(turnCheckpoint) ||
-    Boolean(checkpointLoadError) ||
-    historyReplaysOutsideContent(history);
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
   if (taskPromptIsOutside(run, ownerStartedRun, task.prompt)) {
@@ -862,9 +907,9 @@ export async function selectRunTools(
   }
   const initialOutsideText = replayOutsideText(recordedHistory, newestHistoryResults(history));
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
-  // so it gets no connector tools either.
+  // and non-owner chat runs reach connected apps only when the room's policy allows them.
   const tools =
-    run.trigger === "created"
+    run.trigger === "created" || (nonOwnerMessagingRun && teamChatAccess !== "knowledge_and_apps")
       ? strategicBuiltins
       : [...strategicBuiltins, ...strategicConnectorTools];
   const unavailableToolReasons = unavailableBuiltinToolReasons(
@@ -896,8 +941,6 @@ export async function selectRunTools(
     strategicBuiltins,
     connectorTools,
     trustLoaders,
-    searchResultUrls,
-    initiallyTainted,
     initialOutsideText,
     tools,
     unavailableToolReasons,

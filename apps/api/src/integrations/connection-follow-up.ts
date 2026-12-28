@@ -12,11 +12,8 @@ export async function queueConnectionFollowUp(
 ) {
   const { botId, threadId, prompt, ...runInput } = input;
   const owner = { spaceId: actor.spaceId, userId: actor.userId, botId, threadId };
-  const task = await tx.task.create({
-    data: { ...owner, prompt, status: "queued" },
-  });
   const run = await tx.run.create({
-    data: { ...owner, taskId: task.id, status: "queued", ...runInput },
+    data: { ...owner, prompt, status: "queued", ...runInput },
     select: { id: true },
   });
   return run.id;

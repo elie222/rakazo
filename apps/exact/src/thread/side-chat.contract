@@ -1,0 +1,41 @@
+use StartedSideChat from "./shapes.contract"
+members ThreadPane
+  // Each side chat uses the normal transcript, stream and draft, keyed separately from the parent.
+  state sideId = ""
+  state sideParent = ""
+  state sideAnchor = ""
+  state sideOwner = ""
+  state sideRequest = ""
+  state sideVisit = 0
+  derive parentKey = `${accountSpaceScope}:${parentKind}:${id}`
+  derive inSide = parentKind == "bot" and sideOwner == parentKey and sideId != ""
+  derive kind = inSide ? `side:${sideId}` : parentKind
+  derive parentThread = kind == "bot" and showingThread ? thread.threadId : ""
+  mutation startedSide as shape StartedSideChat then afterStartSide
+  derive sideError = sideRequest == `${parentKey}:${parentThread}` and not pending(startedSide) ? match startedSide { case some(r) => r.error, case none => "" } : ""
+  task parentChanged when id != "" key=parentKey
+    change(leaveSide)
+  action startSide(messageId: string)
+    if parentThread != "" and messageId != "" and not pending(startedSide) and composer.id != ""
+      sideRequest = `${parentKey}:${parentThread}`
+      sideAnchor = messageId
+      let next = sideVisit + 1
+      sideVisit = next
+      send startedSide = startSideChat(id, parentThread, messageId, `${composer.id}:side:${next}`)
+  action afterStartSide
+    let side = match startedSide { case some(r) => r.id, case none => "" }
+    if side != "" and sideRequest == `${parentKey}:${parentThread}`
+      openSide(side, sideAnchor)
+  action openSide(side: string, anchor: string)
+    sideParent = parentThread
+    sideAnchor = anchor
+    sideRequest = ""
+    sideOwner = parentKey
+    sideId = side
+  action leaveSide
+    sideRequest = ""
+    sideId = ""
+    sideParent = ""
+    sideAnchor = ""
+    sideOwner = ""
+    sideVisit = sideVisit + 1

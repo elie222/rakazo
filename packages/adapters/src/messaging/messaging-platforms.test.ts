@@ -434,6 +434,7 @@ describe("messagingPlatformsFromEnv", () => {
       broadcastReply: true,
       messageLinks: true,
       deleteOwnMessage: true,
+      customSenderName: true,
     });
     expect(capabilities.whatsapp).toEqual({
       direct: true,
@@ -491,6 +492,9 @@ describe("sendblue platform hooks", () => {
     for (const service of ["iMessage", "SMS", "RCS"]) {
       expect(sendblue.transport!({ service })).toBe(service);
     }
+    expect(sendblue.transport!({ service: "sms" })).toBe("SMS");
+    expect(sendblue.transport!({ service: "MMS" })).toBe("SMS");
+    expect(sendblue.transport!({ service: "rcs" })).toBe("RCS");
     expect(sendblue.transport!({ service: "email" })).toBeNull();
     expect(sendblue.transport!({ service: 42 })).toBeNull();
     expect(sendblue.transport!(null)).toBeNull();

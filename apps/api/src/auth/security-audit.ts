@@ -16,7 +16,7 @@ type AuditedProcedure = {
  * Procedures that create, change, or remove a credential or a security setting. One table, so a
  * new credential route is audited by adding a line here instead of a call in its handler.
  */
-export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
+const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "apiKeys.create": { type: "credential.created", kind: "api_key" },
   "apiKeys.revoke": { type: "credential.deleted", kind: "api_key", fields: ["id"] },
   "mcpClients.disconnect": { type: "credential.deleted", kind: "mcp_client", fields: ["id"] },
@@ -153,7 +153,10 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "approvalRules.set": { type: "approval.policy.changed", fields: ["effect", "matchKind"] },
   "approvalRules.remove": { type: "approval.policy.changed", fields: ["id"] },
   "models.setRole": { type: "approval.policy.changed", fields: ["role", "scope"] },
-  "autoReview.set": { type: "approval.policy.changed", fields: ["enabled", "skipApprovals"] },
+  "autoReview.set": {
+    type: "approval.policy.changed",
+    fields: ["mode", "awayMode", "enabled", "skipApprovals"],
+  },
   "spendingLimit.set": {
     type: "approval.policy.changed",
     kind: "spending_limit",

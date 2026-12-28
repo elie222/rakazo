@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useImageModelPicker } from "@rakazo/chat-ui/settings";
 import type { MediaModelOption, MediaModelRole, SettingsScope } from "@rakazo/contracts";
 import {
   Button,
@@ -6,6 +7,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Input,
+  Label,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
@@ -68,6 +71,7 @@ export function MediaModelSettings({
   const { t } = useLingui();
   const queries = spaceQueries(userId, spaceId);
   const { data } = useMediaModels({ userId, spaceId, scope, connectionIds, mainModelKey });
+  const image = useImageModelPicker(data, t`Enter image model ID…`);
   const save = useSave({
     failed: t`Something went wrong. Try again.`,
     stale: [queries.models.media.key()],
@@ -79,11 +83,15 @@ export function MediaModelSettings({
         expectedUserId: userId,
         scope,
       }),
+    onSaved: (_, input) => {
+      if (input.role === "image") image.close();
+    },
   });
   const titles: Record<MediaModelRole, string> = { image: t`Image model`, video: t`Video model` };
   return (["image", "video"] as const).map((role) => {
     const view = data?.[role];
-    if (!view?.options.length) return null;
+    const options = role === "image" ? image.options : view?.options;
+    if (!view || !options?.length) return null;
     const isPendingRole = save.pending && save.input?.role === role;
     const shown = isPendingRole
       ? save.input?.option
@@ -93,6 +101,39 @@ export function MediaModelSettings({
             option.modelId === view.selected.modelId,
         );
     const emptyLabel = view.usesMainModel ? t`Same as main model` : t`None`;
+    if (role === "image" && image.connection) {
+      const choice = image.choice;
+      return (
+        <SettingsGroup key={role} title={titles[role]} className="mb-8">
+          <form
+            className="grid gap-3 p-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (choice && !save.pending) save.run({ role, option: choice });
+            }}
+          >
+            <Label htmlFor="custom-image-model">{t`Model ID for ${image.connection.connectionLabel}`}</Label>
+            <Input
+              id="custom-image-model"
+              autoFocus
+              maxLength={200}
+              autoComplete="off"
+              value={image.modelId}
+              onChange={(event) => image.setModelId(event.target.value)}
+              disabled={save.pending}
+            />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" disabled={save.pending} onClick={image.close}>
+                <Trans>Cancel</Trans>
+              </Button>
+              <Button type="submit" disabled={!choice || save.pending}>
+                <Trans>Save</Trans>
+              </Button>
+            </div>
+          </form>
+        </SettingsGroup>
+      );
+    }
     return (
       <SettingsGroup
         key={role}
@@ -105,7 +146,7 @@ export function MediaModelSettings({
           <RoleModelPicker
             trigger={rolePickerTrigger(shown?.label ?? emptyLabel, shown?.connectionLabel)}
             label={t`Change ${titles[role]}`}
-            options={view.options.map(pickerOption)}
+            options={options.map(pickerOption)}
             current={
               shown
                 ? {
@@ -121,6 +162,10 @@ export function MediaModelSettings({
             onPick={(picked) => {
               if (!picked) {
                 save.run({ role, option: null });
+                return;
+              }
+              if (!picked.id && picked.credentialId) {
+                image.edit(picked.credentialId);
                 return;
               }
               const option = view.options.find(

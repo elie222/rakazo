@@ -95,6 +95,7 @@ function renderView(
       onReleaseComputer={vi.fn()}
       showToolActivity={false}
       onReply={vi.fn()}
+      onViewReplies={vi.fn()}
       onMarkUnread={vi.fn()}
       onReact={vi.fn()}
       {...props}
@@ -330,6 +331,18 @@ it("keeps my own message unnamed", () => {
   renderAuthored(authored, ana.id);
 
   expect(container.textContent).toBe("Book the table");
+});
+
+it("hides the reply preview on bot answers and inside the focused chain", () => {
+  const reply = {
+    ...authored,
+    replyToMessageId: "parent",
+    replyPreview: { role: "user" as const, text: "Original" },
+  };
+  renderView("bot", reply.blocks, { message: { ...reply, role: "bot" } });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
+  renderView("user", reply.blocks, { message: reply, onViewReplies: undefined });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
 });
 
 it("names the person a reply quotes instead of saying You", () => {

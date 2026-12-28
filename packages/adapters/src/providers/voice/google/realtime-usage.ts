@@ -12,8 +12,17 @@ const usage = z.object({
   responseTokensDetails: details,
   thoughtsTokenCount: count.optional().default(0),
 });
+function googleLivePrices(model: string) {
+  const id = model.startsWith("models/") ? model.slice("models/".length) : model;
+  if (id === "gemini-4-live" || id === "gemini-3.8-live") {
+    return { textIn: 0.75, audioIn: 3, imageIn: 1, textOut: 4.5, audioOut: 12 };
+  }
+  return { textIn: 0.5, audioIn: 3, imageIn: 3, textOut: 2, audioOut: 12 };
+}
+
 export function googleLiveMeter(model: string) {
   const meter = liveMeter(model);
+  const prices = googleLivePrices(model);
   let pendingTurn: number | undefined;
   return {
     started(turn: number) {
@@ -51,10 +60,11 @@ export function googleLiveMeter(model: string) {
         outputTextTokens,
         cachedTokens: 0,
         estimatedMicros:
-          inputTextTokens * 0.5 +
-          (inputAudioTokens + inputImageTokens) * 3 +
-          outputTextTokens * 2 +
-          outputAudioTokens * 12,
+          inputTextTokens * prices.textIn +
+          inputAudioTokens * prices.audioIn +
+          inputImageTokens * prices.imageIn +
+          outputTextTokens * prices.textOut +
+          outputAudioTokens * prices.audioOut,
       });
     },
   };

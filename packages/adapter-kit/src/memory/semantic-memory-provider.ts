@@ -14,6 +14,8 @@ import type {
 /** Optional semantic memory. Durable Markdown memory remains owned by MemoryStore. */
 export interface SemanticMemoryProvider {
   readonly indexNotes?: boolean;
+  /** Stores conversation messages directly, so compaction must not save or purge summaries here. */
+  readonly conversationStorage?: "turn" | "session";
   /** Required by retainConversation: an opaque version that changes with endpoint or credentials. */
   readonly connectionIdentity?: string;
   describe(): AdapterDescriptor<SemanticMemoryCapabilities>;
@@ -25,10 +27,11 @@ export interface SemanticMemoryProvider {
     request: SemanticMemorySaveRequest,
     context: AdapterContext,
   ): Promise<SemanticMemoryResponse>;
+  /** A service with in-flight extraction can request a second cleanup after a successful delete. */
   purgeHistory(
     request: SemanticMemoryPurgeHistoryRequest,
     context: AdapterContext,
-  ): Promise<SemanticMemoryResponse>;
+  ): Promise<SemanticMemoryResponse & { recheck?: true }>;
   /** Optional durable forget. Providers without a forget verb omit this. */
   forget?(
     request: SemanticMemoryForgetRequest,

@@ -555,7 +555,11 @@ export async function runFlow<World>(
         webhook = { routineReady: false, deliveries: [], stranded: 0 };
         webhook.routineReady = Boolean(
           await prisma.routine.findFirst({
-            where: { botId, active: true, webhookEnabled: true },
+            where: {
+              botId,
+              active: true,
+              subscriptions: { array_contains: [{ kind: "webhook" }] },
+            },
             select: { id: true },
           }),
         );

@@ -1,7 +1,7 @@
 size 390x844
 answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
-answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "labs":["dashboard","mail","calendar"]}}
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
 answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
 answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
@@ -53,3 +53,242 @@ test "Activity filters a completed agent-message run when the active run does no
   tap "activity-clear"
   clock data
   expect tree has "activity-run-run-latest"
+
+test "Dashboard opens a request in its chat and filters resolved items"
+  answer fetch "https://rakazo.test/rpc/dashboard/list" with 200 {"json":{"items":[{"id":"request","messageId":"m2","title":"Confirm the meeting","botId":"b1","botName":"Research","groupId":null,"groupName":null}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "dashboard"
+  clock data
+  expect tree has "dashboard-row-request"
+  answer fetch "https://rakazo.test/rpc/dashboard/list" with 200 {"json":{"items":[]}}
+  type "dashboard-status" "resolved"
+  clock data
+  expect tree has "dashboard-empty"
+  answer fetch "https://rakazo.test/rpc/dashboard/list" with 200 {"json":{"items":[{"id":"request","messageId":"m2","title":"Confirm the meeting","botId":"b1","botName":"Research","groupId":null,"groupName":null}]}}
+  type "dashboard-status" "pending"
+  clock data
+  tap "dashboard-row-request"
+  clock data
+  clock settle
+  expect text "thread-title" == "Research"
+
+test "Workspace lists and mail open records from the selected Space"
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Project","type":"text"}]}]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"fields":[{"id":"title","name":"Project","type":"text"},{"id":"status","name":"Stage","type":"select","options":[{"id":"active","label":"In progress"}]}]}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","status":"active"}}]}
+  answer fetch "https://rakazo.test/rpc/mail/threads" with 200 {"json":{"threads":[{"id":"review","subject":"Launch review","mailboxId":"inbox","fromName":"Research"}]}}
+  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"messages":[{"id":"note","fromName":"Research","text":"The launch is ready for review."}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "workspace-row-projects"
+  clock data
+  expect text "workspace-detail-launch" == "Stage: In progress"
+  type "workspace-app" "mail"
+  clock data
+  expect tree missing "workspace-detail-launch"
+  tap "workspace-row-review"
+  clock data
+  expect text "workspace-detail-note" == "The launch is ready for review."
+
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"planning","title":"Spring planning","startsAt":"2026-01-03T10:00:00.000Z","allDay":false}]}
+  type "workspace-app" "calendar"
+  clock data
+  expect text "workspace-event-planning" == "Spring planning"
+
+test "A calendar day across a clock change saves the following local midnight"
+  answer source exactTime with {"epochAtZero":1772928000000,"utcOffset":-300,"timeZone":"America/New_York"}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "calendar"
+  clock data
+  type "calendar-from" "2026-03-08"
+  clock data
+  tap "event-new"
+  type "event-title" "Launch day"
+  tap "event-day"
+  type "event-start" "2026-03-08"
+  type "event-end" "2026-03-08"
+  answer fetch "https://rakazo.test/rpc/calendar/createEntry" with 200 {"json":{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Launch day","startsAt":"2026-03-08T05:00:00.000Z","endsAt":"2026-03-09T04:00:00.000Z","allDay":true,"status":"planned","notes":"Check the charts."}}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Launch day","startsAt":"2026-03-08T05:00:00.000Z","endsAt":"2026-03-09T04:00:00.000Z","allDay":true,"status":"planned","notes":"Check the charts."}]}
+  tap "event-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/calendar/createEntry" body.json.startsAt == "2026-03-08T05:00:00.000Z"
+  expect fetch "https://rakazo.test/rpc/calendar/createEntry" body.json.endsAt == "2026-03-09T04:00:00.000Z"
+  expect text "workspace-event-design" == "Launch day"
+  tap "event-edit-design"
+  expect text "event-end" == "2026-03-08"
+  tap "event-delete"
+  tap "event-delete-cancel"
+  expect fetch "https://rakazo.test/rpc/calendar/deleteEntry" times == 0
+  answer fetch "https://rakazo.test/rpc/calendar/deleteEntry" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[]}
+  tap "event-delete"
+  tap "event-delete-confirm"
+  clock data
+  expect fetch "https://rakazo.test/rpc/calendar/deleteEntry" body.json.recordId == "record-123"
+  expect tree missing "workspace-event-design"
+
+test "Calendar edits target writable records and keep changes after a refusal"
+  answer source exactTime with {"epochAtZero":1772928000000,"utcOffset":-300,"timeZone":"America/New_York"}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Design review","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."},{"id":"routine","recordId":null,"editable":false,"source":"routine","title":"Daily summary","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."},{"id":"shared","recordId":"locked","editable":false,"source":"collection","title":"Shared event","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."},{"id":"missing","recordId":null,"editable":true,"source":"collection","title":"No record","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "calendar"
+  clock data
+  expect tree missing "event-edit-routine"
+  expect tree missing "event-edit-shared"
+  expect tree missing "event-edit-missing"
+  tap "event-edit-design"
+  expect text "event-start" == "2026-03-08T11:30"
+  type "event-title" "Launch review"
+  type "event-end" "2026-03-08T10:30"
+  tap "event-save"
+  clock data
+  expect tree has "event-error"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" times == 0
+  type "event-end" "2026-03-08T12:15"
+  answer fetch "https://rakazo.test/rpc/calendar/updateEntry" with 409 {"json":{"message":"This event changed"}}
+  tap "event-save"
+  clock data
+  expect text "event-error" == "This event changed"
+  expect text "event-title" == "Launch review"
+  answer fetch "https://rakazo.test/rpc/calendar/updateEntry" with 200 {"json":{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Launch review","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."}}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Launch review","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."}]}
+  type "event-status" "done"
+  tap "event-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.recordId == "record-123"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.endsAt == "2026-03-08T16:15:00.000Z"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.status == "done"
+  expect text "workspace-event-design" == "Launch review"
+
+test "Renaming preserves both occurrences of a repeated hour and a partial last day stays visible"
+  answer source exactTime with {"epochAtZero":1772928000000,"utcOffset":-300,"timeZone":"America/New_York"}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Design review","startsAt":"2026-11-01T05:55:47.200Z","endsAt":"2026-11-01T06:14:56.100Z","allDay":false,"status":"planned","notes":"Check the charts."},{"id":"team","recordId":"team-day","editable":true,"source":"collection","title":"Team day","startsAt":"2026-11-01T04:00:00.000Z","endsAt":"2026-11-02T17:00:00.000Z","allDay":true,"status":"planned","notes":"Check the charts."}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "calendar"
+  clock data
+  answer fetch "https://rakazo.test/rpc/calendar/updateEntry" with 200 {"json":{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Design review","startsAt":"2026-11-01T05:55:47.200Z","endsAt":"2026-11-01T06:14:56.100Z","allDay":false,"status":"planned","notes":"Check the charts."}}
+  tap "event-edit-design"
+  expect text "event-start" == "2026-11-01T01:55"
+  expect text "event-end" == "2026-11-01T01:14"
+  type "event-title" "Updated title"
+  tap "event-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.title == "Updated title"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.startsAt == "2026-11-01T05:55:47.200Z"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.endsAt == "2026-11-01T06:14:56.100Z"
+  tap "event-edit-team"
+  expect text "event-end" == "2026-11-02"
+  tap "event-day"
+  expect text "event-end" == ""
+
+test "Editing one field preserves unrelated record data, including after a save refusal"
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"name","name":"Project","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"open","label":"In progress"},{"id":"done","label":"Complete"}]},{"id":"review","name":"Reviewed","type":"boolean"},{"id":"people","name":"Team size","type":"number"},{"id":"due","name":"Due","type":"date"},{"id":"tags","name":"Teams","type":"multi_select","options":[{"id":"art","label":"Design"},{"id":"sales","label":"Sales"}]},{"id":"owner","name":"Owner","type":"relation"}]}]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"name","name":"Project","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"open","label":"In progress"},{"id":"done","label":"Complete"}]},{"id":"review","name":"Reviewed","type":"boolean"},{"id":"people","name":"Team size","type":"number"},{"id":"due","name":"Due","type":"date"},{"id":"tags","name":"Teams","type":"multi_select","options":[{"id":"art","label":"Design"},{"id":"sales","label":"Sales"}]},{"id":"owner","name":"Owner","type":"relation"}]}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"name":"Spring launch","stage":"open","review":true,"people":3,"due":"2026-04-22","tags":["art"],"owner":["other-record"]}}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "workspace-row-projects"
+  clock data
+  tap "record-edit-launch"
+  expect tree missing "field-owner"
+  expect disabled "record-save"
+  expect text "field-name" == "Spring launch"
+  type "field-stage" "done"
+  answer fetch "https://rakazo.test/rpc/collections/records/save" with 409 {"json":{"message":"Try again"}}
+  tap "record-save"
+  clock data
+  expect text "record-error" == "Try again"
+  expect text "field-stage" == "done"
+  answer fetch "https://rakazo.test/rpc/collections/records/save" with 200 {"json":{"id":"launch","values":{"name":"Spring launch","stage":"done","review":true,"people":3,"due":"2026-04-22","tags":["art"],"owner":["other-record"]}}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"name":"Spring launch","stage":"done","review":true,"people":3,"due":"2026-04-22","tags":["art"],"owner":["other-record"]}}]}
+  tap "record-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/records/save" body.json == {"collectionId":"projects","recordId":"launch","values":{"stage":"done"}}
+  expect tree missing "record-error"
+  tap "record-edit-launch"
+  expect text "field-stage" == "done"
+  tap "record-delete"
+  tap "record-delete-cancel"
+  expect fetch "https://rakazo.test/rpc/collections/records/archive" times == 0
+  answer fetch "https://rakazo.test/rpc/collections/records/archive" with 200 {"json":{"id":"launch","values":{"name":"Spring launch","stage":"open","review":true,"people":3,"due":"2026-04-22","tags":["art"],"owner":["other-record"]}}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[]}
+  tap "record-delete"
+  tap "record-delete-confirm"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/records/archive" body.json == {"collectionId":"projects","recordId":"launch","archived":true}
+  expect tree missing "record-edit-launch"
+
+test "Creating a list record sends typed values and selected option keys"
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"name","name":"Project","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"open","label":"In progress"},{"id":"done","label":"Complete"}]},{"id":"review","name":"Reviewed","type":"boolean"},{"id":"people","name":"Team size","type":"number"},{"id":"due","name":"Due","type":"date"},{"id":"tags","name":"Teams","type":"multi_select","options":[{"id":"art","label":"Design"},{"id":"sales","label":"Sales"}]},{"id":"owner","name":"Owner","type":"relation"}]}]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"name","name":"Project","type":"text","primary":true,"required":true},{"id":"stage","name":"Stage","type":"select","options":[{"id":"open","label":"In progress"},{"id":"done","label":"Complete"}]},{"id":"review","name":"Reviewed","type":"boolean"},{"id":"people","name":"Team size","type":"number"},{"id":"due","name":"Due","type":"date"},{"id":"tags","name":"Teams","type":"multi_select","options":[{"id":"art","label":"Design"},{"id":"sales","label":"Sales"}]},{"id":"owner","name":"Owner","type":"relation"}]}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "workspace-row-projects"
+  clock data
+  tap "record-new"
+  type "field-name" "Spring launch"
+  type "field-stage" "open"
+  tap "field-review"
+  type "field-people" "3"
+  type "field-due" "2026-04-22"
+  tap "field-tags-art"
+  answer fetch "https://rakazo.test/rpc/collections/records/save" with 200 {"json":{"id":"launch","values":{"name":"Spring launch","stage":"open","review":true,"people":3,"due":"2026-04-22","tags":["art"],"owner":["other-record"]}}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"name":"Spring launch","stage":"open","review":true,"people":3,"due":"2026-04-22","tags":["art"],"owner":["other-record"]}}]}
+  tap "record-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/collections/records/save" body.json == {"collectionId":"projects","values":{"name":"Spring launch","stage":"open","review":true,"people":3,"due":"2026-04-22","tags":["art"]}}
+  expect tree has "record-edit-launch"

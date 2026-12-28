@@ -25,6 +25,8 @@ component WalletPane
     inset: number
     native: bool
     account: Session
+  inject
+    dialogScope: string
   state checkedExpiry = 0
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Time
@@ -63,7 +65,7 @@ component WalletPane
       disconnect()
   action askDisconnect
     disconnectScope = scope
-    showModal("wallet-confirm-disconnect")
+    showModal(`wallet-confirm-disconnect-${dialogScope}`)
   action openSignIn
     if not busy and not failed(wallet) and wallet.status == "connecting"
       send changed = changeWallet(scope, "status")
@@ -109,9 +111,9 @@ component WalletPane
               press=askDisconnect, testId="wallet-disconnect")
       if problem != "" and not pending(changed)
         SettingsError(message=problem, testId="wallet-change-error")
-      dialog id="wallet-confirm-disconnect" role="alertdialog" aria-label=`Disconnect ${provider}?`
+      dialog id=`wallet-confirm-disconnect-${dialogScope}` role="alertdialog" aria-label=`Disconnect ${provider}?`
         text "Bots will stop using this wallet for approved payments."
-        button destructive=true press=confirmDisconnect commandfor="wallet-confirm-disconnect" command="close" testId="wallet-confirm"
+        button destructive=true press=confirmDisconnect commandfor=`wallet-confirm-disconnect-${dialogScope}` command="close" testId="wallet-confirm"
           text "Disconnect"
-        button commandfor="wallet-confirm-disconnect" command="close"
+        button commandfor=`wallet-confirm-disconnect-${dialogScope}` command="close"
           text "Cancel"

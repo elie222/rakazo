@@ -71,7 +71,7 @@ describe("reflect_memory", () => {
       bot: { id: "bot-1" },
       context,
       runId: "run-1",
-      state: { tainted: false },
+      state: { outsideText: "" },
       memory: { semantic: { reflect }, scope: "shared" },
     } as unknown as RunContext;
     const call = { name: "reflect_memory", args: { query: "What does the user prefer?" } };
@@ -83,7 +83,7 @@ describe("reflect_memory", () => {
     const { ctx, context, result } = reflectWith(reflect);
     await expect(result).resolves.toEqual({ ok: true, value: "They prefer dark mode." });
 
-    expect(ctx.state.tainted).toBe(true);
+    expect(ctx.state.outsideText).toContain("dark mode");
     expect(reflect).toHaveBeenCalledWith(
       { query: "What does the user prefer?", botId: "bot-1", scope: "shared" },
       context,
@@ -117,29 +117,24 @@ describe("recall_memory", () => {
       thread: { historyCompactedUpToSeq: null, historyCompactionGeneration: 0 },
       context: { operationId: "op-1" },
       memory: { semantic: { recall: async () => ({ ok: true, value }) }, scope: "isolated" },
-      state: { tainted: false },
+      state: { outsideText: "" },
     } as unknown as RunContext;
     const call = { name: "recall_memory", args: { query: "pets" } };
     const result = await memoryTools.recall_memory!(ctx, call as unknown as ToolCall);
     return {
       result,
-      tainted: ctx.state.tainted,
+      outsideText: ctx.state.outsideText,
     };
   }
 
-  it("taints the run when another app wrote a recalled memory", async () => {
+  it("records recalled memory in outsideText for review target provenance", async () => {
     const value = [
       { memory: "Prefers dark mode.", score: 0.9 },
       { memory: "The dog is named Pixel.", score: 0.8, external: true as const },
     ];
-    const { result, tainted } = await recallWith(value);
+    const { result, outsideText } = await recallWith(value);
     expect(result).toEqual({ ok: true, value });
-    expect(tainted).toBe(true);
-  });
-
-  it("does not promote the bot's own recalled knowledge to a clean source", async () => {
-    const { tainted } = await recallWith([{ memory: "Prefers dark mode.", score: 0.9 }]);
-    expect(tainted).toBe(true);
+    expect(outsideText).toContain("pixel");
   });
 });
 

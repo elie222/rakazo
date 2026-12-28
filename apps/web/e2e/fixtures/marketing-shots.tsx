@@ -173,6 +173,7 @@ function RoutineShot() {
     githubEnabled: false,
     messageProvider: null,
     spaceEvents: [],
+    appTriggers: [],
     emailSenders: null,
     eventContains: {},
     savedEventFilters: {},

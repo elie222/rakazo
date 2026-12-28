@@ -28,7 +28,6 @@ export function OnboardingPage() {
   const [creatingBot, setCreatingBot] = useState(false);
   const [surveyDone, setSurveyDone] = useState(false);
   const step = creatingBot ? "bot" : surveyDone ? "loading" : (linkedStep ?? "loading");
-  const [classicModelPicker, setClassicModelPicker] = useState(false);
   const [starterCredits, setStarterCredits] = useState(false);
   const [billingEnabled, setBillingEnabled] = useState(false);
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
@@ -52,7 +51,6 @@ export function OnboardingPage() {
       .then(([me]) => {
         if (signal.aborted) return;
         setBillingEnabled(me.billingEnabled);
-        setClassicModelPicker(Boolean(me.classicModelPicker));
         setStarterCredits(Boolean(me.starterCredits));
         // The model step only connects personal models, so it is skipped where those are off.
         const personalModels = me.personalModelsEnabled !== false;
@@ -143,7 +141,6 @@ export function OnboardingPage() {
         {step === "survey" ? <SignupSurvey onDone={() => setSurveyDone(true)} /> : null}
         {step === "model" ? (
           <ModelStep
-            classic={classicModelPicker}
             model={model}
             fieldId={fieldId}
             onRetryCatalog={catalogFailed ? () => void loadCatalog() : undefined}

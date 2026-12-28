@@ -13,6 +13,7 @@ import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { CodeModeActivity } from "./code-mode.js";
+import { DashboardListInputSchema, DashboardListOutputSchema } from "./dashboard.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -22,7 +23,7 @@ import {
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema, ThreadMessageSchema } from "./thread-message.js";
 import {
   chatTarget,
   threadSendInput,
@@ -73,6 +74,15 @@ const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
 const cartTarget = chatTarget.safeExtend({ expectedThreadId: Id });
+
+export const NotificationResumeReason = z.enum([
+  "initial",
+  "no_checkpoint",
+  "query_error",
+  "query_fetching",
+  "query_error_and_fetching",
+]);
+export type NotificationResumeReason = z.infer<typeof NotificationResumeReason>;
 
 export const threadsRpc = {
   threads: {
@@ -146,6 +156,17 @@ export const threadsRpc = {
     diagnose: oc
       .input(chatTarget.safeExtend({ messageId: Id.optional(), expectedThreadId: Id.optional() }))
       .output(z.string().nullable()),
+    replies: oc
+      .input(
+        chatTarget.safeExtend({ messageId: Id, before: z.number().int().nonnegative().optional() }),
+      )
+      .output(
+        z.object({
+          messages: z.array(ThreadMessageSchema),
+          runIds: z.array(Id),
+          nextCursor: z.number().nullable(),
+        }),
+      ),
     pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc
       .input(chatTarget.safeExtend({ messageId: Id }))
@@ -273,7 +294,7 @@ export const threadsRpc = {
     /** Answers a tool's question card while its call waits; only the run's own user may. */
     answerToolQuestion: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           messageId: Id,
           action: z.enum(["accept", "decline"]),
           values: z
@@ -326,6 +347,12 @@ export const threadsRpc = {
           .object({
             desktopAlerts: z.literal(true).optional(),
             cursor: z.string().max(128).optional(),
+            resume: z
+              .object({
+                attempt: z.number().int().min(0).max(1_000_000).optional(),
+                reason: NotificationResumeReason.optional(),
+              })
+              .optional(),
           })
           .optional(),
       )
@@ -455,5 +482,9 @@ export const threadsRpc = {
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )
       .output(z.object({ ok: z.literal(true) })),
+  },
+  dashboard: {
+    /** Pending and recently resolved interactive approval/question cards across visible bots. */
+    list: oc.input(DashboardListInputSchema).output(DashboardListOutputSchema),
   },
 };

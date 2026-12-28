@@ -1,0 +1,218 @@
+namespace bloodbot
+
+priv struct PageReview {
+    pending:str="", items:std.json.Value=.Null, cursor:str="", version:u64=0
+    owner:bool=false, editable:bool=false, shared:bool=false
+    submission:str="", sent:str=""
+}
+
+priv fn review_request(mut s:State,operation:str,path:str,args:str,write:bool) {
+    s.serial+=1
+    let key="inspect-review:$operation:${s.serial}"
+    s.inspector.detail.review.pending=key.clone()
+    s.inspector.saving=write
+    s.error=""
+    rpc(mut s,key,path,args)
+}
+
+priv fn review_list(mut s:State,cursor:str) {
+    let d=s.inspector.detail
+    let shared=d.title=="Shared pages"
+    let args=if shared {""} else {"\"pageId\":${quote(field(d.item,"id"))}"}
+    if !cursor.is_empty() {
+        if !shared {args.push(",")}
+        args.push("\"cursor\":${quote(cursor)}")
+    }
+    let path=if shared {"pageReviews/list"} else if d.title=="Page access" {"pageReviews/grants"} else {"pageReviews/comments"}
+    review_request(mut s,"list",path,args,false)
+}
+
+priv fn review_response(mut s:State,key:str,data:std.json.Value)->bool {
+    if key!=s.inspector.detail.review.pending {return false}
+    s.inspector.saving=false
+    s.inspector.detail.review.pending=""
+    s.inspector.detail.confirm=""
+    if key.starts_with("inspect-review:list:") {
+        s.inspector.detail.review.items=if s.inspector.detail.title=="Page access" {data.clone()} else {get(data,"items")}
+        s.inspector.detail.review.cursor=field(data,"nextCursor")
+        return true
+    }
+    if key.starts_with("inspect-review:page:") {
+        if field(data,"id")!=field(s.inspector.detail.item,"id") {return false}
+        if s.inspector.detail.title=="Page access" {
+            if field(data,"visibility")!="people" {
+                s.error="Sharing changed. Open the page again."
+                inspector_load_pages(mut s)
+                return true
+            }
+            s.inspector.detail.review.editable=get(get(data,"sharing"),"editable").as_bool() ?? false
+        } else {
+            s.inspector.detail.review.version=get(data,"currentVersion").as_u64() ?? 0
+            s.inspector.detail.review.owner=get(data,"owner").as_bool() ?? false
+        }
+    }
+    if key.starts_with("inspect-review:posted:") {
+        s.inspector.detail.name=""
+        s.inspector.detail.lines=[""]
+        s.inspector.detail.review.submission=""
+        s.inspector.detail.review.sent=""
+    }
+    if key.starts_with("inspect-review:added:") {s.inspector.detail.name=""}
+    review_list(mut s,"")
+    true
+}
+
+priv fn review_open(mut s:State,item:std.json.Value,shared:bool,access:bool) {
+    s.inspector.detail=PanelDetail {title:if access {"Page access"} else {"Comments"},item:item.clone(),lines:[""],review:PageReview {shared}}
+    let args="\"pageId\":${quote(field(item,"id"))}"
+    if access {review_request(mut s,"page","pages/get","$args,\"link\":true",false)}
+    else {review_request(mut s,"page","pageReviews/get",args,false)}
+}
+
+priv fn review_action(mut s:State,key:str)->bool {
+    let d=s.inspector.detail
+    let r=d.review
+    if key=="inspect-shared" {
+        s.inspector.detail=PanelDetail {title:"Shared pages"}
+        review_list(mut s,"")
+        return true
+    }
+    if d.title=="Page" {
+        if key=="inspect-comments" {let item=d.item.clone();review_open(mut s,item,false,false);return true}
+        if key=="inspect-grants" && field(d.item,"visibility")=="people" {let item=d.item.clone();review_open(mut s,item,false,true);return true}
+        return false
+    }
+    if d.title!="Comments" && d.title!="Page access" && d.title!="Shared pages" {return false}
+    if key=="inspect-back" && d.title!="Shared pages" {
+        if r.shared {return review_action(mut s,"inspect-shared")}
+        s.inspector.detail=PanelDetail {title:"Page",item:d.item.clone(),name:field(d.item,"title")}
+        return true
+    }
+    if !r.pending.is_empty() {return false}
+    if key=="inspect-next" && !r.cursor.is_empty() {let cursor=r.cursor.clone();review_list(mut s,cursor);return true}
+    if key=="inspect-refresh-review" {
+        if d.title!="Shared pages" && r.items.is_null() {
+            let item=d.item.clone()
+            let shared=r.shared
+            let access=d.title=="Page access"
+            review_open(mut s,item,shared,access)
+        } else {review_list(mut s,"")}
+        return true
+    }
+    if d.title=="Shared pages" {
+        if !key.starts_with("inspect-read:") {return false}
+        let page=r.items.at(panel_index(key)) ?? {return false}
+        review_open(mut s,page,true,false)
+        return true
+    }
+    let args="\"pageId\":${quote(field(d.item,"id"))}"
+    if d.title=="Page access" {
+        if r.items.is_null() {return false}
+        if key=="inspect-add-person" {
+            if d.name.trim().is_empty() {return false}
+            review_request(mut s,"added","pageReviews/grant","$args,\"email\":${quote(d.name.trim())}",true)
+            return true
+        }
+        let person=r.items.at(panel_index(key)) ?? {return false}
+        let id=field(person,"id")
+        if key.starts_with("inspect-revoke:") {s.inspector.detail.confirm="revoke:$id"}
+        else if key.starts_with("inspect-revoke-confirm:") && d.confirm=="revoke:$id" {
+            review_request(mut s,"changed","pageReviews/revoke","$args,\"grantId\":${quote(id)}",true)
+        } else if key.starts_with("inspect-access:") && r.editable {
+            let level=if field(person,"access")=="edit" {"view"} else {"edit"}
+            review_request(mut s,"changed","pageReviews/grant","$args,\"email\":${quote(field(person,"email"))},\"access\":\"$level\"",true)
+        } else {return false}
+        return true
+    }
+    if key=="inspect-post" && r.version>0 {
+        let body=std.text.join(d.lines,"\n").trim()
+        let section=d.name.trim()
+        if section.is_empty() || body.is_empty() {s.error="Enter a section and a comment.";return true}
+        let draft="$args,\"version\":${r.version},\"section\":${quote(section)},\"body\":${quote(body)}"
+        // Retry the same submission after a lost response. The identifier is only a deduplication key.
+        if r.sent!=draft {
+            let ms=if s.wall>0 {(s.wall/1000000).to_u64()} else {0u64}
+            s.inspector.detail.review.submission=std.Uuid.v7_from(ms & 0xffffffffffff,s.serial & 0xfff,s.now & std.uuid.LOW_BITS).text()
+            s.inspector.detail.review.sent=draft.clone()
+        }
+        review_request(mut s,"posted","pageReviews/comment","$draft,\"submissionId\":${quote(s.inspector.detail.review.submission)}",true)
+        return true
+    }
+    let confirmed=key.starts_with("inspect-resolve-confirm:")
+    if !key.starts_with("inspect-resolve:") && !confirmed {return false}
+    let comment=r.items.at(panel_index(key)) ?? {return false}
+    if !r.owner && !(get(comment,"mine").as_bool() ?? false) {return false}
+    let id=field(comment,"id")
+    let resolved=get(comment,"resolvedAt").is_null()
+    let status=field(get(comment,"revision"),"status")
+    if confirmed && d.confirm!="resolve:$id" {return false}
+    if resolved && (status=="pending" || status=="ready") && !confirmed {
+        s.inspector.detail.confirm="resolve:$id"
+        return true
+    }
+    review_request(mut s,"changed","pageReviews/resolve","$args,\"commentId\":${quote(id)},\"resolved\":$resolved",true)
+    true
+}
+
+priv fn review_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let d=s.inspector.detail
+    let r=d.review
+    let shared=d.title=="Shared pages"
+    let access=d.title=="Page access"
+    if !shared {inspector_text(mut v,t,"page",field(d.item,"title"))}
+    if !r.pending.is_empty() && (r.items.is_null() || s.inspector.saving) {
+        text(mut v,"wait",if s.inspector.saving {"Saving…"} else {"Loading…"},14.0,0,t.muted)
+        return
+    }
+    if r.items.is_null() {
+        button(mut v,t,"inspect-refresh-review","Try again",false)
+        return
+    }
+    if access {
+        let add=v.open_row("add",ui.Box {gap:8.0,align:.Center})
+        v.field("email","Account email",d.name,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-title",label:move x}})
+        dialog_button(mut v,t,"inspect-add-person","Add",!d.name.trim().is_empty())
+        v.end(move add)
+    } else if !shared && r.version>0 {
+        inspector_heading(mut v,t,"Section")
+        v.field("section","Section name",d.name,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-title",label:move x}})
+        inspector_heading(mut v,t,"Comment on version ${r.version}")
+        inspector_body(mut v,t,d)
+        button(mut v,t,"inspect-post","Post comment",true)
+    }
+    if r.items.len()==0 {text(mut v,"empty",if shared {"No shared pages"} else if access {"No people added"} else {"No comments yet"},14.0,0,t.muted)}
+    for i in 0..r.items.len() {
+        let item=r.items.at(i) ?? .Null
+        let id=field(item,"id")
+        let row=v.open_col_ix(i,ui.Box {gap:6.0})
+        if shared {inspector_row(mut v,t,"inspect-read:$i",field(item,"title"))}
+        else if access {
+            let email=field(item,"email")
+            let person=v.open_row("person",ui.Box {gap:8.0,align:.Center})
+            inspector_text(mut v,t,"email",email)
+            if d.confirm!="revoke:$id" {icon(mut v,t,"inspect-revoke:$i","Remove access for $email","minus.circle",false)}
+            v.end(move person)
+            if d.confirm=="revoke:$id" {
+                button(mut v,t,"inspect-revoke-confirm:$i","Remove access",false)
+                button(mut v,t,"inspect-abort","Cancel",false)
+            } else if r.editable {inspector_switch(mut v,t,"inspect-access:$i","Can edit lists",field(item,"access")=="edit",true)}
+        } else {
+            let author=field(item,"author")
+            let version=get(item,"version").encode()
+            inspector_text(mut v,t,"section",field(item,"section"))
+            inspector_text(mut v,t,"by",if author.is_empty() {"Deleted account · v$version"} else {"$author · v$version"})
+            inspector_text(mut v,t,"body",field(item,"body"))
+            let resolved=!get(item,"resolvedAt").is_null()
+            if d.confirm=="resolve:$id" {
+                inspector_text(mut v,t,"warning","Resolving cancels the pending revision or discards its draft.")
+                button(mut v,t,"inspect-resolve-confirm:$i","Confirm resolution",false)
+                button(mut v,t,"inspect-abort","Cancel",false)
+            } else if r.owner || (get(item,"mine").as_bool() ?? false) {
+                dialog_button(mut v,t,"inspect-resolve:$i",if resolved {"Reopen"} else {"Resolve"},true)
+            } else if resolved {text(mut v,"resolved","Resolved",13.0,0,t.muted)}
+        }
+        v.end(move row)
+    }
+    if !r.cursor.is_empty() {button(mut v,t,"inspect-next","Next page",false)}
+    button(mut v,t,"inspect-refresh-review","Refresh",false)
+}

@@ -15,6 +15,8 @@ component RoutineList
     botId: string
     revision: number
     open: action
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   resource routines = routines(botId) with revision as shape Routine[] else empty()
   mutation changed as shape Reply queue refreshes routines
@@ -37,7 +39,7 @@ component RoutineList
     if not pending(stopped) and runId != ""
       send stopped = stopRoutineRun(botId, id, runId)
   action askDelete
-    showModal(`delete-routine-${place}`)
+    showModal(`delete-routine-${place}-${dialogScope}`)
   action confirmDelete
     send changed = removeRoutine(aimed)
   view
@@ -82,12 +84,12 @@ component RoutineList
             text (target.active ? "Pause" : "Resume")
         button press=askDelete popovertarget=`routine-menu-${place}` popovertargetaction="hide" testId="routine-menu-delete"
           text "Delete"
-      dialog id=`delete-routine-${place}` role="alertdialog" aria-label=`Delete ${target.name}?`
+      dialog id=`delete-routine-${place}-${dialogScope}` role="alertdialog" aria-label=`Delete ${target.name}?`
         text "This cannot be undone."
-        button press=confirmDelete destructive=true commandfor=`delete-routine-${place}` command="close"
+        button press=confirmDelete destructive=true commandfor=`delete-routine-${place}-${dialogScope}` command="close"
           testId="routine-delete-confirm"
           text "Delete"
-        button commandfor=`delete-routine-${place}` command="close"
+        button commandfor=`delete-routine-${place}-${dialogScope}` command="close"
           text "Cancel"
 
 component RoutinesScreen

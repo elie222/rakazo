@@ -13,8 +13,6 @@ import type {
 import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
 import type { Experiments } from "@rakazo/adapters";
 import {
-  mediaBalance,
-  mediaWithinAllowance,
   sandboxAllowance,
   sandboxDisplayedHourMicros,
   sandboxHoursLeft,
@@ -28,11 +26,10 @@ import type {
   ByokTier,
 } from "@rakazo/contracts";
 import {
-  BYOK_TIERS,
-  byokTierPriceCents,
   INVITED_TRIAL_WEEKS,
   SANDBOX_SIZE_HOURLY_COST_MICROS,
   TRIAL_DAYS,
+  usdToCredits,
 } from "@rakazo/contracts";
 import { ClientError, retry } from "@rakazo/core";
 import type { BillingAccount, PrismaClient } from "@rakazo/db";
@@ -40,13 +37,19 @@ import {
   activeFreeByokTier,
   billingAccountForOrganization,
   byokFreeUntil,
+  byokPlanFree,
+  byokTierPriceCents,
   createBillingAccount,
   creditAccount,
+  ensureUnifiedPlanAllowance,
+  evictReadCache,
   expireModelCredits,
   extendByokTrialCheckout,
   hasBillingAccess,
   hasModelAccess,
   holdsUnspentCreditGrant,
+  includedKindLimits,
+  isUnifiedPlanPrice,
   MICROS_PER_DOLLAR,
   monthlyCreditUsage,
   needsBillingPortal,
@@ -62,6 +65,7 @@ import {
   syncBillingSnapshot,
   syncCreditPurchases,
   unexpiredCreditAccount,
+  unexpiredCreditBalance,
 } from "@rakazo/db";
 import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
@@ -193,35 +197,6 @@ export function createBillingService(deps: {
     return asSystemClient(() => pullSnapshot(customerId));
   }
 
-  async function syncSnapshot(
-    customerId: string,
-    load: () => Promise<BillingSubscriptionSnapshot | null>,
-    store?: Parameters<typeof syncBillingSnapshot>[3],
-  ) {
-    const experiments = deps.experiments;
-    const result = await syncBillingSnapshot(
-      prisma,
-      customerId,
-      load,
-      store,
-      experiments?.running("trial-model-picker")
-        ? (userId) => experiments.variant("trial-model-picker", userId)
-        : undefined,
-    );
-    if (result?.enrolledOwner && result.snapshot) {
-      try {
-        deps.analytics?.capture(
-          result.enrolledOwner,
-          { name: "trial_model_picker_assigned" },
-          { id: result.snapshot.subscriptionId, at: new Date() },
-        );
-      } catch (error) {
-        getLogger().warn("trial model picker analytics failed", { error });
-      }
-    }
-    return result;
-  }
-
   async function pullSnapshot(customerId: string): Promise<void> {
     const account = modelCredits
       ? await prisma.billingAccount.findUnique({ where: { customerId } })
@@ -251,7 +226,7 @@ export function createBillingService(deps: {
       }
     }
     if (account?.storePurchaseToken) return;
-    const result = await syncSnapshot(customerId, () =>
+    const result = await syncBillingSnapshot(prisma, customerId, () =>
       provider.getCustomerSubscription(customerId),
     );
     if (!result) {
@@ -272,10 +247,7 @@ export function createBillingService(deps: {
     if (
       provider.endByokPlans &&
       hasBillingAccess(live.status) &&
-      (live.creditAmountCents ||
-        (BYOK_TIERS.standard.monthlyPriceCents === null &&
-          live.byokPlan &&
-          !live.cancelAtPeriodEnd))
+      (live.creditAmountCents || (byokPlanFree() && live.byokPlan && !live.cancelAtPeriodEnd))
     )
       await provider.endByokPlans(customerId);
   }
@@ -557,7 +529,6 @@ export function createBillingService(deps: {
     billingAccountFor,
     activatePlan,
     reportSync,
-    syncSnapshot,
     sync,
   });
   const changeByokPlan = createByokPlanChanger({
@@ -577,9 +548,17 @@ export function createBillingService(deps: {
       // Choosing credits must see the balance left after any lapsed monthly credits expire.
       if (funding === "credits") await expireModelCredits(prisma, organizationId);
       const account = await creditAccount(prisma, organizationId);
-      // Until checkout funds the account, keep the current plan and any pending checkout.
-      if (funding === "credits" && account.balanceMicros <= 0n) return { ok: true };
       const subscription = await billingAccountForOrganization(prisma, organizationId);
+      const subscribed = subscribedByokPrice(subscription);
+      const unified =
+        hasBillingAccess(subscription?.status ?? null) &&
+        !subscription?.creditAmountCents &&
+        Boolean(
+          subscribed && isUnifiedPlanPrice(subscribed.tier, subscribed.interval, subscribed.cents),
+        );
+      // Until checkout funds the account, keep the current plan and any pending checkout.
+      // Unified plans already include AI usage alongside own keys under `byok` mode.
+      if (funding === "credits" && (account.balanceMicros <= 0n || unified)) return { ok: true };
       if (
         funding === "byok" &&
         subscription?.creditAmountCents &&
@@ -671,11 +650,21 @@ export function createBillingService(deps: {
         return { creditsAvailable: false, creditPurchasesEnabled: false };
       }
       const { organizationId, isOwner } = await organization(actor);
-      if (isOwner)
-        await applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) =>
-          getLogger().error("access grant failed", error),
-        );
-      const credits = await unexpiredCreditAccount(prisma, organizationId);
+      const [granted, initialCredits] = await Promise.all([
+        isOwner
+          ? applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) => {
+              getLogger().error("access grant failed", error);
+              return false;
+            })
+          : false,
+        unexpiredCreditBalance(prisma, organizationId),
+      ]);
+      if (granted) {
+        evictReadCache(prisma, `memberBillingSummary:${actor.spaceId}:${actor.userId}`);
+      }
+      const credits = granted
+        ? await unexpiredCreditBalance(prisma, organizationId)
+        : initialCredits;
       const funded = credits.balanceMicros > 0n;
       return {
         creditsAvailable: credits.mode === "credits" || funded,
@@ -696,25 +685,27 @@ export function createBillingService(deps: {
           );
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
-        const fits = media && mediaWithinAllowance(media);
-        const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage, amounts] =
+        if (deps.managedModelsAvailable !== false) {
+          await ensureUnifiedPlanAllowance(prisma, organizationId);
+        }
+        const [credits, account, computerAllowance, mediaLimits, days, hadTrial, usage, amounts] =
           await Promise.all([
             unexpiredCreditAccount(prisma, organizationId),
             billingAccountForOrganization(prisma, organizationId),
             deps.sandbox
               ? sandboxAllowance({ prisma, sandbox: deps.sandbox }, organizationId)
               : null,
-            media &&
-            ((fits?.images && media.prices.imageMicros > 0) ||
-              (fits?.video && media.prices.videoMicros > 0))
-              ? mediaBalance(prisma, organizationId)
-              : null,
+            media && (media.prices.imageMicros > 0 || media.prices.videoMicros > 0)
+              ? includedKindLimits(prisma, organizationId, ["image", "video"])
+              : [],
             trialDays(organizationId),
             organizationOwnerHadTrial(prisma, organizationId, "byok"),
             monthlyCreditUsage(prisma, organizationId),
             creditAmountsFor(prisma, organizationId),
           ]);
         const now = new Date();
+        const mediaLimit = mediaLimits.reduce((sum, limit) => sum + limit.limitMicros, 0n);
+        const mediaLeft = mediaLimits.reduce((sum, limit) => sum + limit.leftMicros, 0n);
         const subscriptionStatus = account?.status ?? null;
         const canChange = isOwner && !account?.storePurchaseToken;
         const buyableStores =
@@ -727,7 +718,7 @@ export function createBillingService(deps: {
         const freeAccessUntil = byokFreeUntil(credits, now);
         const freeUntil =
           credits.mode === "byok" &&
-          BYOK_TIERS.standard.monthlyPriceCents !== null &&
+          !byokPlanFree() &&
           !hasBillingAccess(subscriptionStatus) &&
           !needsBillingPortal(subscriptionStatus)
             ? freeAccessUntil
@@ -737,8 +728,20 @@ export function createBillingService(deps: {
           !access && !account?.subscribedAt && credits.byokFreeUntil !== null && !freeAccessUntil;
         const subscribed = subscribedByokPrice(account);
         const tier = free?.tier ?? subscribed?.tier ?? "standard";
+        const unified =
+          !account?.creditAmountCents &&
+          Boolean(
+            subscribed &&
+              isUnifiedPlanPrice(subscribed.tier, subscribed.interval, subscribed.cents),
+          );
         const hourMicros = deps.sandbox && sandboxDisplayedHourMicros(deps.sandbox);
         const offers = byokTierOffers(Boolean(sized), hourMicros);
+        const extraUsd = usage ? Number(usage.extraMicros) / MICROS_PER_DOLLAR : 0;
+        const showPlanUsage =
+          Boolean(usage) &&
+          hasBillingAccess(subscriptionStatus) &&
+          ((credits.mode === "credits" && Boolean(account?.creditAmountCents)) || unified);
+        const paywallLayout = deps.experiments?.variant("paywall-layout", actor.userId);
         return {
           access,
           ...(account?.storePurchaseToken && {
@@ -748,6 +751,8 @@ export function createBillingService(deps: {
           ...(buyableStores.includes("google-play") && { storeBilling: "google-play" as const }),
           ...(buyableStores.includes("app-store") && { appStoreBilling: true as const }),
           ...(freePeriodEnded && { freePeriodEnded: true as const }),
+          ...(unified && { unifiedPlan: true as const }),
+          ...(paywallLayout && { paywallLayout }),
           funding:
             credits.mode === "byok"
               ? "byok"
@@ -756,26 +761,25 @@ export function createBillingService(deps: {
                 : null,
           balanceUsd: Number(credits.balanceMicros) / MICROS_PER_DOLLAR,
           monthlyAmountCents: account?.creditAmountCents ?? null,
-          ...(credits.mode === "credits" &&
-            account?.creditAmountCents &&
-            hasBillingAccess(subscriptionStatus) &&
+          ...(showPlanUsage &&
             usage && {
               planUsage: {
                 usedPercent: usage.usedPercent,
                 resetsAt: usage.resetsAt.toISOString(),
                 // Top-ups stay outside the meter, so what is left of them is shown beside it.
-                extraUsd: Number(usage.extraMicros) / MICROS_PER_DOLLAR,
+                extraUsd,
+                extraCredits: usdToCredits(extraUsd),
               },
             }),
           ...(canChange &&
             provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
           creditAmounts: amounts,
-          byokPriceCents:
-            BYOK_TIERS.standard.monthlyPriceCents &&
-            (free
-              ? byokTierPriceCents(free.tier, "month")
-              : (subscribed?.cents ?? BYOK_TIERS.standard.monthlyPriceCents)),
+          byokPriceCents: free
+            ? byokTierPriceCents(free.tier, "month")
+            : byokPlanFree()
+              ? null
+              : (subscribed?.cents ?? byokTierPriceCents("standard", "month")),
           byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
@@ -788,9 +792,7 @@ export function createBillingService(deps: {
           byokFreeUntil: freeUntil?.toISOString() ?? null,
           canManage: isOwner,
           ...(canChange && provider.endTrial && { canEndTrial: true as const }),
-          trialAvailable:
-            BYOK_TIERS.standard.monthlyPriceCents !== null &&
-            byokTrialAvailable(account, credits, hadTrial),
+          trialAvailable: !byokPlanFree() && byokTrialAvailable(account, credits, hadTrial),
           trialDays: days,
           state: (account?.status ?? "none") as BillingStatus["state"],
           price: account?.creditAmountCents
@@ -814,14 +816,11 @@ export function createBillingService(deps: {
             ),
           ...(sized && { standardComputerHours: true as const }),
           computerHoursResetAt: computerAllowance?.resetsAt?.toISOString() ?? null,
-          ...(mediaLeft?.limitMicros && {
+          ...(mediaLimit > 0n && {
             media: {
               // A cent is 10,000 micros; a part-spent cent shows as spent.
-              leftCents: Math.max(
-                0,
-                Math.floor((mediaLeft.limitMicros - mediaLeft.usedMicros) / 10_000),
-              ),
-              limitCents: mediaLeft.limitMicros / 10_000,
+              leftCents: Number(mediaLeft / 10_000n),
+              limitCents: Number(mediaLimit / 10_000n),
             },
           }),
           referral: await referrals.status(organizationId, isOwner),

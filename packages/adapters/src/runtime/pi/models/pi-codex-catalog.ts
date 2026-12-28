@@ -4,12 +4,16 @@ import type { ThinkingLevel } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
 import { isTimeoutError, readResponseWithin } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import type { CyberAccessProgram } from "../../../models/endpoints/codex-model-fields.js";
 import {
   CODEX_CLIENT_VERSION,
   INVALID,
+  parseCyberAccessPrograms,
   parseReasoningEfforts,
   parseSupportsImages,
   stringListContains,
+  supportsOptionalDaybreak,
 } from "../../../models/endpoints/codex-model-fields.js";
 import { readModelCredential } from "../../../models/model-credential-read.js";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
@@ -19,7 +23,7 @@ import { LiveCatalogCache, liveModelCatalogEnabled } from "./pi-live-cache.js";
 import type { CatalogSpaceAuth } from "./pi-live-catalog.js";
 import { liveCatalogEntry, overlayLiveCatalog } from "./pi-live-catalog.js";
 import type { PiCatalogEntry } from "./pi-models.js";
-import { listPiCatalog } from "./pi-models.js";
+import { catalogModelLabel, listPiCatalog } from "./pi-models.js";
 import { CHATGPT_OAUTH_PROVIDER, oauthCredentialAccountId } from "./pi-oauth.js";
 
 /**
@@ -46,11 +50,14 @@ const CATALOG_STALE_MAX_AGE_MS = 4 * 60 * 60_000;
 
 export type CodexCatalogModel = {
   slug: string;
+  displayName?: string;
   reasoningEfforts: string[];
   contextWindow?: number;
   /** Absent when the account list omits `input_modalities`. */
   supportsImages?: boolean;
   supportsFastTier: boolean;
+  /** Advertised `available_access_programs.cyber` values for this account and model. */
+  cyberAccessPrograms?: CyberAccessProgram[];
 };
 
 export type CodexCatalogFailureReason = "transport" | "timeout" | "http" | "malformed";
@@ -160,20 +167,25 @@ export function parseCodexCatalog(payload: unknown): CodexCatalogModel[] | undef
     const contextWindow = parseContextWindow(entry.context_window);
     const supportsImages = parseSupportsImages(entry.input_modalities);
     const supportsFastTier = stringListContains(entry.additional_speed_tiers, "fast");
+    const cyberAccessPrograms = parseCyberAccessPrograms(entry.available_access_programs);
+    const displayName = parseDisplayName(entry.display_name);
     if (
       reasoningEfforts === INVALID ||
       contextWindow === INVALID ||
       supportsImages === INVALID ||
-      supportsFastTier === INVALID
+      supportsFastTier === INVALID ||
+      cyberAccessPrograms === INVALID
     ) {
       return undefined;
     }
     catalog.push({
       slug: entry.slug,
+      ...(displayName ? { displayName } : {}),
       reasoningEfforts,
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(supportsImages !== undefined ? { supportsImages } : {}),
       supportsFastTier,
+      ...(cyberAccessPrograms !== undefined ? { cyberAccessPrograms } : {}),
     });
   }
   return catalog;
@@ -182,6 +194,13 @@ export function parseCodexCatalog(payload: unknown): CodexCatalogModel[] | undef
 /** Printable non-space ASCII only, bounded length. */
 function isValidSlug(slug: string): boolean {
   return /^[\x21-\x7e]{1,1024}$/.test(slug);
+}
+
+function parseDisplayName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 256 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(trimmed)) return undefined;
+  return trimmed;
 }
 
 function parseContextWindow(value: unknown): number | undefined | typeof INVALID {
@@ -279,7 +298,10 @@ export async function codexLiveModel(
   if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return undefined;
   const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
   if (!account) return undefined;
-  const models = await catalog.read(userId, account, opts).catch(() => undefined);
+  const models = await bestEffort(
+    "read Codex live catalog for Daybreak capability",
+    catalog.read(userId, account, opts),
+  );
   return models?.find((model) => model.slug === modelId);
 }
 
@@ -292,6 +314,23 @@ export async function codexLiveListsModel(
   opts?: CodexLiveReadOptions,
 ): Promise<boolean> {
   return Boolean(await codexLiveModel(catalog, userId, secret, modelId, opts));
+}
+
+/** Whether this specific ChatGPT OAuth account's live catalog offers optional Daybreak. */
+export async function codexLiveSupportsOptionalDaybreak(
+  catalog: CodexLiveCatalog | undefined,
+  userId: string,
+  secret: StoredModelSecret,
+  opts?: CodexLiveReadOptions,
+): Promise<boolean> {
+  if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return false;
+  const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
+  if (!account) return false;
+  const models = await bestEffort(
+    "read Codex live catalog for Daybreak capability",
+    catalog.read(userId, account, opts),
+  );
+  return Boolean(models?.some((model) => supportsOptionalDaybreak(model.cyberAccessPrograms)));
 }
 
 function knownCodexSlugs(): Set<string> {
@@ -319,7 +358,10 @@ export async function resolveCodexOAuthDefaultModel(
   if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return requested;
   const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
   if (!account) return requested;
-  const models = await catalog.read(userId, account, opts).catch(() => undefined);
+  const models = await bestEffort(
+    "read Codex live catalog for Daybreak capability",
+    catalog.read(userId, account, opts),
+  );
   if (!models?.length || !models.some((model) => knownCodexSlugs().has(model.slug)))
     return requested;
 
@@ -441,20 +483,24 @@ export function applyCodexLiveCatalog(
     if (knownSlugs.has(id)) continue;
     const entry = liveCatalogEntry(CHATGPT_OAUTH_PROVIDER, id);
     const model = entry && resolve(entry)?.get(id);
-    if (entry && model) additions.push(withLiveFields(entry, model));
+    if (entry && model) additions.push(withLiveFields(entry, model, true));
   }
   return overlayLiveCatalog(
     retained,
     listPiCatalog(),
     (entry) => {
       const model = resolve(entry)?.get(entry.id);
-      return model ? withLiveFields(entry, model) : undefined;
+      return model ? withLiveFields(entry, model, false) : undefined;
     },
     additions,
   );
 }
 
-function withLiveFields(entry: PiCatalogEntry, model: CodexCatalogModel): PiCatalogEntry {
+function withLiveFields(
+  entry: PiCatalogEntry,
+  model: CodexCatalogModel,
+  isAddition: boolean,
+): PiCatalogEntry {
   const thinkingLevels = liveThinkingLevels(model);
   // An explicit account answer decides image input. An omitted list keeps the entry's own.
   const withImages =
@@ -463,9 +509,13 @@ function withLiveFields(entry: PiCatalogEntry, model: CodexCatalogModel): PiCata
     model.contextWindow === undefined
       ? withImages
       : { ...withImages, contextWindow: model.contextWindow };
+  const withLabel =
+    isAddition && model.displayName
+      ? { ...withContext, label: catalogModelLabel(entry.id, model.displayName) }
+      : withContext;
   return thinkingLevels
-    ? { ...withContext, reasoning: true, thinkingLevels }
-    : { ...withContext, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
+    ? { ...withLabel, reasoning: true, thinkingLevels }
+    : { ...withLabel, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
 }
 
 function liveThinkingLevels(model: CodexCatalogModel): ThinkingLevel[] | undefined {

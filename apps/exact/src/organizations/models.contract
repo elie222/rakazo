@@ -36,6 +36,8 @@ component OrganizationModelsPane
     spaceId: string
     revision: number
     updated: action
+  inject
+    dialogScope: string
   derive scope = OrganizationScope(server=account.server, email=account.email, spaceId=spaceId)
   resource models = organizationModels(scope) with revision as shape OrgModels else empty()
   mutation changed as shape OrgModelChange refreshes models then afterChange
@@ -91,7 +93,7 @@ component OrganizationModelsPane
     if not busy
       removingFor = scope
       removing = item
-      showModal("organization-remove-model")
+      showModal(`organization-remove-model-${dialogScope}`)
   action remove
     if current and models.canManage and not busy and sameOrganizationScope(removingFor, scope) and models.connections.filter(c => c.key == removing.key).length > 0
       send changed = removeOrganizationModel(scope, removing.key)
@@ -150,9 +152,9 @@ component OrganizationModelsPane
             SettingsButton(label="Add model", kind="primary", enabled=canAdd, press=save, testId="organization-model-save")
         if error != "" and not pending(changed)
           SettingsError(message=error, testId="organization-model-error")
-      dialog id="organization-remove-model" role="alertdialog" aria-label=`Remove ${removing.title}?`
+      dialog id=`organization-remove-model-${dialogScope}` role="alertdialog" aria-label=`Remove ${removing.title}?`
         text "This shared connection will be removed for everyone in the organization."
-        button destructive=true press=remove commandfor="organization-remove-model" command="close" testId="organization-model-remove"
+        button destructive=true press=remove commandfor=`organization-remove-model-${dialogScope}` command="close" testId="organization-model-remove"
           text "Remove"
-        button commandfor="organization-remove-model" command="close"
+        button commandfor=`organization-remove-model-${dialogScope}` command="close"
           text "Cancel"

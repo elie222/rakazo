@@ -611,11 +611,14 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       botId: bot.id,
       threadId: thread.id,
     };
-    const task = await system.task.create({
-      data: { ...queuedRun, prompt: "fixture", status: "queued" },
-    });
+
     const queued = await system.run.create({
-      data: { ...queuedRun, taskId: task.id, trigger: "chat", status: "queued" },
+      data: {
+        ...queuedRun,
+        prompt: "fixture",
+        trigger: "chat",
+        status: "queued",
+      },
     });
 
     // Some providers replace the whole user with active: false.
@@ -657,11 +660,8 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
 
     // Repeating the change finishes anything that slipped past the first one (the session
     // above, a run started meanwhile) and records nothing new.
-    const lateTask = await system.task.create({
-      data: { ...queuedRun, prompt: "fixture", status: "queued" },
-    });
     const late = await system.run.create({
-      data: { ...queuedRun, taskId: lateTask.id, trigger: "chat", status: "queued" },
+      data: { ...queuedRun, prompt: "fixture", trigger: "chat", status: "queued" },
     });
     expect(await system.session.count({ where: { userId: ada.id } })).toBe(1);
     const again = await scim(
@@ -831,11 +831,8 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     const thread = await system.thread.findFirstOrThrow({ where: { botId: bot.id } });
     // Nora's run is working in the shared chat, and the owner's next message waits behind it.
     const shared = { spaceId, botId: bot.id, threadId: thread.id, userId: nora.id };
-    const task = await system.task.create({
-      data: { ...shared, prompt: "fixture", status: "running" },
-    });
     const running = await system.run.create({
-      data: { ...shared, taskId: task.id, trigger: "user", status: "running" },
+      data: { ...shared, prompt: "fixture", trigger: "user", status: "running" },
     });
     const waiting = await system.message.create({
       data: {

@@ -57,8 +57,26 @@ function runForSections(run: ActivityEntry): SectionEntry[] {
 
 export const activitySources: Pick<
   Sources,
-  "runActivity" | "filterRunActivity" | "activityFilterStatuses"
+  "dashboardCards" | "runActivity" | "filterRunActivity" | "activityFilterStatuses"
 > = {
+  dashboardCards: async ([spaceId, status], store) => {
+    if (!spaceId) return [];
+    const { items } = await rpc(
+      store,
+      "dashboard/list",
+      { status: status === "resolved" ? "resolved" : "pending", limit: 50 },
+      { space: spaceId },
+    );
+    return items.map(({ id, messageId, title, groupId, botId, groupName, botName }) => ({
+      id,
+      messageId,
+      title,
+      kind: groupId ? "group" : "bot",
+      chatId: groupId ?? botId,
+      chat: groupName ? `${botName} · ${groupName}` : botName,
+    }));
+  },
+
   activityFilterStatuses: () =>
     ACTIVITY_STATUSES.map((key) => ({ key, label: runStatusMessages[key].message })),
 

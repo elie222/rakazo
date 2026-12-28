@@ -19,6 +19,8 @@ component PageRows
     time: Time
     open: action
     share: action
+  inject
+    dialogScope: string
   state shown = 5
   // The page whose menu is open.
   state aimed = ""
@@ -40,7 +42,7 @@ component PageRows
     draft = v
   action askRename
     draft = target.title
-    showModal(`rename-page-${place}`)
+    showModal(`rename-page-${place}-${dialogScope}`)
   action saveName
     if draft.trim() != "" and draft.trim() != target.title
       send changed = renamePage(aimed, draft.trim())
@@ -50,7 +52,7 @@ component PageRows
     if link.url != ""
       copyText(link.url)
   action askDelete
-    showModal(`delete-page-${place}`)
+    showModal(`delete-page-${place}-${dialogScope}`)
   action confirmDelete
     send changed = removePage(aimed)
   view
@@ -98,20 +100,20 @@ component PageRows
         button press=askDelete destructive=true popovertarget=`page-menu-${place}` popovertargetaction="hide"
           testId="page-menu-delete"
           text "Delete"
-      dialog id=`rename-page-${place}` role="alertdialog" aria-label="Rename"
+      dialog id=`rename-page-${place}-${dialogScope}` role="alertdialog" aria-label="Rename"
         text target.title
         input value=draft input=editDraft placeholder="Title" aria-label="Title" maxlength=200 testId="page-new-title"
         button press=saveName disabled=(draft.trim() == "" or draft.trim() == target.title)
-          commandfor=`rename-page-${place}` command="close" testId="page-rename-save"
+          commandfor=`rename-page-${place}-${dialogScope}` command="close" testId="page-rename-save"
           text "Save"
-        button commandfor=`rename-page-${place}` command="close"
+        button commandfor=`rename-page-${place}-${dialogScope}` command="close"
           text "Cancel"
-      dialog id=`delete-page-${place}` role="alertdialog" aria-label=`Delete ${target.title}?`
+      dialog id=`delete-page-${place}-${dialogScope}` role="alertdialog" aria-label=`Delete ${target.title}?`
         text "Its link stops working. This cannot be undone."
-        button press=confirmDelete destructive=true commandfor=`delete-page-${place}` command="close"
+        button press=confirmDelete destructive=true commandfor=`delete-page-${place}-${dialogScope}` command="close"
           testId="page-delete-confirm"
           text "Delete"
-        button commandfor=`delete-page-${place}` command="close"
+        button commandfor=`delete-page-${place}-${dialogScope}` command="close"
           text "Cancel"
 
 // One page: a tap opens it, its button or a right-click opens its menu.

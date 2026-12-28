@@ -99,6 +99,11 @@ export function canonicalTools(toolDefs: readonly ConnectorTool[]) {
       },
       key: collisions.has(tool.name) ? JSON.stringify(canonicalJson(tool)) : "",
     }))
-    .sort((a, b) => compare(a.tool.name, b.tool.name) || compare(a.key, b.key))
+    .sort(
+      (a, b) =>
+        Number(Boolean(a.tool.route)) - Number(Boolean(b.tool.route)) ||
+        compare(a.tool.name, b.tool.name) ||
+        compare(a.key, b.key),
+    )
     .map(({ tool }) => tool);
 }

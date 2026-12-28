@@ -10,7 +10,12 @@ import type {
 import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import {
+  classifyShellCommand,
+  READ_ONLY_GIT_ENVIRONMENT,
+  redactSecrets,
+  shellCommandArg,
+} from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { RunHistoryWriteError, releasePayment } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -21,6 +26,7 @@ import {
   browserActFromTool,
   browserNavigateFromTool,
   browserResultForModel,
+  browserRunFromTool,
   browserSnapshotFromTool,
   redactBrowserResult,
 } from "../../browser/browser-tools.js";
@@ -263,7 +269,9 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       ? browserNavigateFromTool
       : name === "browser_snapshot"
         ? browserSnapshotFromTool
-        : null;
+        : name === "browser_run"
+          ? browserRunFromTool
+          : null;
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
   const previous = ctx.state.pageUrlUncertain ? undefined : URL.parse(ctx.state.pageUrl ?? "");
@@ -284,6 +292,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     navigate: async (...args) => seen(await raw.navigate(...args)),
     snapshot: async (...args) => seen(await raw.snapshot(...args)),
     act: async (...args) => seen(await raw.act(...args)),
+    ...(raw.run && { run: async (...args) => seen(await raw.run!(...args)) }),
     ...(raw.purchaseCheck && { purchaseCheck: (...args) => raw.purchaseCheck!(...args) }),
   };
   return computerScreenToolResult(async () => {
@@ -593,7 +602,7 @@ export const computerTools: ToolHandlers = {
   async shell(ctx, call) {
     const { deps, run, runId, bot, context } = ctx;
     const { name, args, executionId, observer } = call;
-    const command = String(args.command ?? args.cmd ?? "");
+    const command = shellCommandArg(args) ?? "";
     const refusal = protectedComputerLifecycleRefusal(command);
     if (desktopGuardApplies(ctx.computer) && refusal) {
       return call.finish({ error: desktopGuardRefusalMessage() });
@@ -679,14 +688,14 @@ export const computerTools: ToolHandlers = {
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
       // Only a Linux shell goes through the credential proxy, never a person's own desktop.
+      // A command that skipped approval must not start a program the repository's config names.
+      const env =
+        classifyShellCommand(command).tier === "safe"
+          ? { ...commandEnvironment.env, ...READ_ONLY_GIT_ENVIRONMENT }
+          : commandEnvironment.env;
       const proxied: Awaited<ReturnType<typeof credentialProxyEnvironment>> = shellEnvironment
-        ? { env: commandEnvironment.env }
-        : await credentialProxyEnvironment(
-            ctx,
-            computer,
-            commandEnvironment.env,
-            commandEnvironment.unsetEnv,
-          );
+        ? { env }
+        : await credentialProxyEnvironment(ctx, computer, env, commandEnvironment.unsetEnv);
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(

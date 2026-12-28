@@ -89,6 +89,8 @@ component MessagingPane
     routed: bool
     title: string
     leave: action
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Time
   resource overview = messagingOverview(spaceId) with revision as shape MessagingOverview else empty()
@@ -155,13 +157,13 @@ component MessagingPane
           case none
             clearLink()
       else
-        showModal("messaging-choose-bot")
+        showModal(`messaging-choose-bot-${dialogScope}`)
   action pickBot(botId: string)
     if botId != "" and linkRow != "" and not busy
-      close("messaging-choose-bot")
+      close(`messaging-choose-bot-${dialogScope}`)
       send issued = issueMessagingCode(spaceId, botId, linkRow)
   action cancelLink
-    close("messaging-choose-bot")
+    close(`messaging-choose-bot-${dialogScope}`)
     clearLink()
   action linkWorkspace(rowId: string, title: string, to: string, botId: string)
     if not busy
@@ -189,7 +191,7 @@ component MessagingPane
       removeId = id
       removeKind = kind
       removeTitle = title
-      showModal("remove-messaging")
+      showModal(`remove-messaging-${dialogScope}`)
   action openRoom(id: string)
     room = id
     roomOpenedIn = spaceId
@@ -204,9 +206,9 @@ component MessagingPane
     roomsRevision = roomsRevision + 1
     closeRoom()
   action cancel
-    close("remove-messaging")
+    close(`remove-messaging-${dialogScope}`)
   action confirm
-    close("remove-messaging")
+    close(`remove-messaging-${dialogScope}`)
     change(removeKind, removeId, false)
   view
     if routed
@@ -293,7 +295,7 @@ component MessagingPane
           MessagingRooms(spaceId=spaceId, revision=(revision + roomsRevision), open=openRoom)
           if problem != "" or installProblem != ""
             SettingsError(message=(problem != "" ? problem : installProblem), testId="messaging-error")
-    dialog id="messaging-choose-bot" aria-label="Choose a bot" padding=16 border-radius="radius.sheet"
+    dialog id=`messaging-choose-bot-${dialogScope}` aria-label="Choose a bot" padding=16 border-radius="radius.sheet"
       column gap=16
         text linkApp role="heading"
         select value="" change=pickBot disabled=busy aria-label="Bot" testId="messaging-bot-picker"
@@ -301,7 +303,7 @@ component MessagingPane
           for bot in linkBots(overview.bots, linkSpace) key=bot.id
             option bot.name value=bot.id
         SettingsButton(label="Cancel", kind="secondary", enabled=true, press=cancelLink, testId="messaging-cancel-link")
-    dialog id="remove-messaging" aria-label=removeTitle padding=16 border-radius="radius.sheet"
+    dialog id=`remove-messaging-${dialogScope}` aria-label=removeTitle padding=16 border-radius="radius.sheet"
       column gap=16
         text removeTitle role="heading"
         row gap=8 justify-content="end"

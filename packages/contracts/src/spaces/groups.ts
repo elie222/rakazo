@@ -44,6 +44,8 @@ export const GroupSchema = z.object({
   snoozedUntil: z.string().nullable().optional(),
   /** The viewer muted this chat: no pushes or alerts for its news. */
   muted: z.boolean().optional(),
+  /** The viewer may delete this group or clear its history: its creator or a Space owner. */
+  canDelete: z.boolean().optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });
