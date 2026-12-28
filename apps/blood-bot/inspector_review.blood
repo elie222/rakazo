@@ -1,6 +1,7 @@
 namespace bloodbot
 
 priv struct PageReview {
+    can_revise:bool=false, preview:PagePreview=PagePreview {}
     pending:str="", items:std.json.Value=.Null, cursor:str="", version:u64=0
     owner:bool=false, editable:bool=false, shared:bool=false
     submission:str="", sent:str=""
@@ -32,6 +33,16 @@ priv fn review_response(mut s:State,key:str,data:std.json.Value)->bool {
     s.inspector.saving=false
     s.inspector.detail.review.pending=""
     s.inspector.detail.confirm=""
+    if key.starts_with("inspect-review:preview:") || key.starts_with("inspect-review:draft:") || key.starts_with("inspect-review:image:") {
+        return page_received(mut s,key,data)
+    }
+    if key.starts_with("inspect-review:published:") {
+        let item=s.inspector.detail.item.clone()
+        let shared=s.inspector.detail.review.shared
+        review_open(mut s,item,shared,false)
+        inspector_load_pages(mut s)
+        return true
+    }
     if key.starts_with("inspect-review:list:") {
         s.inspector.detail.review.items=if s.inspector.detail.title=="Page access" {data.clone()} else {get(data,"items")}
         s.inspector.detail.review.cursor=field(data,"nextCursor")
@@ -48,6 +59,8 @@ priv fn review_response(mut s:State,key:str,data:std.json.Value)->bool {
             s.inspector.detail.review.editable=get(get(data,"sharing"),"editable").as_bool() ?? false
         } else {
             s.inspector.detail.review.version=get(data,"currentVersion").as_u64() ?? 0
+            let version=get(data,"version").as_u64() ?? 0
+            s.inspector.detail.review.can_revise=version==s.inspector.detail.review.version && (get(data,"canRequestRevision").as_bool() ?? false)
             s.inspector.detail.review.owner=get(data,"owner").as_bool() ?? false
         }
     }
@@ -72,6 +85,7 @@ priv fn review_open(mut s:State,item:std.json.Value,shared:bool,access:bool) {
 priv fn review_action(mut s:State,key:str)->bool {
     let d=s.inspector.detail
     let r=d.review
+    if key=="inspect-preview" || key.starts_with("inspect-draft:") || key.starts_with("inspect-publish") || key.starts_with("inspect-revise:") {return page_revision_action(mut s,key)}
     if key=="inspect-shared" {
         s.inspector.detail=PanelDetail {title:"Shared pages"}
         review_list(mut s,"")
@@ -174,6 +188,7 @@ priv fn review_view(mut v:ui.View<Msg>,s:State,t:Theme) {
         dialog_button(mut v,t,"inspect-add-person","Add",!d.name.trim().is_empty())
         v.end(move add)
     } else if !shared && r.version>0 {
+        if r.pending.is_empty() && r.preview.session==0 {button(mut v,t,"inspect-preview","Read page",false)}
         inspector_heading(mut v,t,"Section")
         v.field("section","Section name",d.name,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-title",label:move x}})
         inspector_heading(mut v,t,"Comment on version ${r.version}")
@@ -203,6 +218,8 @@ priv fn review_view(mut v:ui.View<Msg>,s:State,t:Theme) {
             inspector_text(mut v,t,"by",if author.is_empty() {"Deleted account · v$version"} else {"$author · v$version"})
             inspector_text(mut v,t,"body",field(item,"body"))
             let resolved=!get(item,"resolvedAt").is_null()
+            if !resolved && d.confirm!="resolve:$id" && r.pending.is_empty() && r.preview.session==0 {page_revision_view(mut v,d,t,item,i)}
+            if d.confirm.starts_with("publish:") {v.end(move row);continue}
             if d.confirm=="resolve:$id" {
                 inspector_text(mut v,t,"warning","Resolving cancels the pending revision or discards its draft.")
                 button(mut v,t,"inspect-resolve-confirm:$i","Confirm resolution",false)

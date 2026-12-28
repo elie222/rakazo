@@ -311,11 +311,13 @@ ExactClaimedEchoes ==
 
 UnclaimedEchoes == echoes \ ExactClaimedEchoes
 
+\* Without a nonce, a failed send could own the same text echo.
 TextMatchedPending ==
   { m \in Messages :
       queue[m].present /\
       queue[m].state = "pending" /\
       queue[m].afterSeq >= 0 /\
+      ~(\E k \in Messages : queue[k].present /\ queue[k].state = "failed") /\
       \E seq \in UnclaimedEchoes : seq > queue[m].afterSeq }
 
 HasOwnEcho(m) ==
@@ -333,7 +335,8 @@ TrackedMessages == { m \in Messages : queue[m].present \/ HasOwnEcho(m) }
 
 \* Expose the model's own count to conformance tests without adding state.
 Observation == [restore |-> restore, queue |-> queue, disk |-> disk, session |-> session,
-                inFlight |-> inFlight, echoes |-> echoes, visible |-> VisibleCount]
+                inFlight |-> inFlight, echoes |-> echoes, visible |-> VisibleCount,
+                echoNonces |-> [seq \in echoes |-> serverMsgs[seq].nonce]]
 
 NoEchoHidesBoth ==
   restore = "ready" => VisibleCount >= Cardinality(TrackedMessages)

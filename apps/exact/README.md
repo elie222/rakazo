@@ -27,7 +27,7 @@ chat. A link under the original message reopens the conversation, including an u
 
 In **Lists**, choose **New list** to start with a title and notes or include a status field.
 Use **Fields** to add a field, rename a choice or require a value. Existing field types stay fixed
-so saved records keep their values.
+so saved records keep their values. Choose **Details** to see the ten most recent activities, follow linked records across lists and return to the original list.
 
 <img src="../../docs/screenshots/native/exact-fields.png" alt="Editing a choice field in Exact for Mac" width="360">
 
@@ -80,7 +80,7 @@ saved (shared on a phone) or deleted. Activity also opens Lists to create lists,
 Labs enabled, its picker opens Dashboard to review pending and resolved requests in their chats,
 Mail to search, archive, compose and reply, and Calendar to browse 30-day windows, create or edit events,
 change status and confirm deletion. Use the browser for the month grid, source links,
-relations, record history, mail labels and opening attachments. Mail drafts last for the current signed-in
+mail labels and opening attachments. Mail drafts last for the current signed-in
 window session. Review the sender, recipients and message before sending. A bot’s settings can submit a template for admin review or
 stop sharing it. A run's alert shows as the system's notification unless its
 chat is open in front, and opens that chat when tapped. The app's icon counts the unread chats of

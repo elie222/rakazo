@@ -1,0 +1,75 @@
+namespace bloodbot
+
+priv struct RegionPicker {child:std.sys.IoChild,id:str,line:Vec<u8>=[]}
+
+priv fn region_launch(id:str)->Option<RegionPicker> needs {std.sys.Fs,std.sys.Process} {
+    let bundle=app_bundle()
+    if bundle.is_empty() {return .None}
+    let helper="$bundle/Contents/MacOS/rakazo-region"
+    let stat=std.sys.Fs.lstat(helper) ?? {return .None}
+    if !(stat.kind is .File) {return .None}
+    let cmd=std.sys.command(helper)
+    cmd.env=.Some([])
+    let options=std.sys.SpawnOptions.piped()
+    options.stderr=.Null
+    let child=std.sys.spawn_io(cmd,options) ?? {return .None}
+    .Some(RegionPicker {child:move child,id:id.clone()})
+}
+
+priv fn region_close(move c:RegionPicker) needs {std.sys.Process} {
+    c.child.close_stdin()
+    if (c.child.wait_within(1000000000) ?? .None) is .Some(_) {let _=c.child.wait() ?? {return}}
+    else {c.child.abort()}
+}
+
+priv fn region_fail(mut s:State)->bool {
+    s.point=Region {}
+    s.error="Couldn’t select the screen. Check Screen Recording access in System Settings."
+    true
+}
+
+priv fn region_read(mut s:State,mut c:RegionPicker,mut sh:ui.Window,mut texture:ui.ImageId)->bool needs {std.sys.Fs,ui.WindowHost} {
+    let buf=std.bytes.Bytes.with_capacity(4096)
+    let n=try c.child.read_stdout_within(mut buf,0)
+    if n is .Err(err) {
+        if err.kind is .TimedOut {return false}
+        return region_fail(mut s)
+    }
+    if buf.len()==0 || c.line.len()+buf.len()>4096 {return region_fail(mut s)}
+    let bytes=buf.view_of()
+    for i in 0..buf.len() {
+        if bytes[i]!=10 {c.line.push(bytes[i]);continue}
+        let path=std.text.from_utf8(c.line) ?? {return region_fail(mut s)}
+        if path=="cancel" {s.point=Region {};return true}
+        if !path.starts_with("/") || !path.ends_with("/screen-region.png") {return region_fail(mut s)}
+        let png=std.sys.Fs.read_regular_bounded(path,17825792) ?? {return region_fail(mut s)}
+        let picture=image.decode(png.view_of(),image.Caps {max_pixels:4194304}) ?? {return region_fail(mut s)}
+        texture=sh.replace_image(texture,picture.pixels.view_of(),picture.w.to_u64(),picture.h.to_u64())
+        if texture.is_none() {return region_fail(mut s)}
+        s.point.image=texture
+        s.point.ratio=picture.w.to_f32()/picture.h.to_f32()
+        s.point.path=path.clone()
+        return true
+    }
+    false
+}
+
+priv fn region_pump(mut s:State,mut pickers:Vec<RegionPicker>,mut sh:ui.Window,mut texture:ui.ImageId)->bool needs {std.sys.Process,std.sys.Fs,ui.WindowHost} {
+    let changed=false
+    if !s.point.id.is_empty() && !region_current(s) {
+        region_discard(mut s)
+        changed=true
+    }
+    let old=std.mem.replace(mut pickers,Vec.new_linear<RegionPicker>())
+    for c in move old {
+        if s.point.id==c.id && s.point.path.is_empty() && region_read(mut s,mut c,mut sh,mut texture) {changed=true}
+        if c.id!=s.point.id {region_close(move c)}
+        else {pickers.push_linear(move c)}
+    }
+    if s.point.image.is_none() && !texture.is_none() {sh.release_image(texture);texture=ui.ImageId.none()}
+    if !s.point.id.is_empty() && pickers.is_empty() {
+        let .Some(c)=region_launch(s.point.id) else {return region_fail(mut s)}
+        pickers.push_linear(move c)
+    }
+    changed
+}
