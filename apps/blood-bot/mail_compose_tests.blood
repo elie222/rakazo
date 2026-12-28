@@ -3,7 +3,7 @@ namespace bloodbot
 priv fn mail_fixture()->State {
     let s=State {signed:true,space:"studio"}
     s.settings.me=std.json.Value.parse(r#"{"labs":["mail"]}"#) ?? .Null
-    s.browser.app=std.json.Value.parse(r#"{"id":"mail"}"#) ?? .Null
+    s.browser.app=std.json.Value.parse(r#"{"id":"mail","maxRecipients":3}"#) ?? .Null
     s
 }
 
@@ -116,9 +116,12 @@ test "mail review limits To and Cc together" {
     assert mail_loaded(mut s)
     mail_input(mut s,"mail-edit-subject","Review")
     mail_input(mut s,"mail-line:0","Ready")
-    mail_input(mut s,"mail-edit-to","a@a.test b@a.test c@a.test d@a.test e@a.test f@a.test g@a.test h@a.test i@a.test")
+    mail_input(mut s,"mail-edit-to","a@a.test b@a.test")
     mail_input(mut s,"mail-edit-cc","j@a.test k@a.test")
     assert compose_action(mut s,"mail-review") && !s.browser.mail.review
     mail_input(mut s,"mail-edit-cc","j@a.test")
     assert compose_action(mut s,"mail-review") && s.browser.mail.review
+    s.browser.app=std.json.Value.parse(r#"{"id":"mail","maxRecipients":2}"#)?
+    assert !compose_action(mut s,"mail-send")
+    assert s.out.len()==1
 }

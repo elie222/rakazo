@@ -20,9 +20,16 @@ import {
 import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { clearThread, computerLeaseTopic, computerServesBot, planComputerStart } from "@rakazo/db";
+import {
+  clearThread,
+  computerLeaseTopic,
+  computerServesBot,
+  computerStartFunded,
+  computerTimeLeft,
+  planComputerStart,
+} from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
@@ -53,6 +60,8 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   planComputerSize: vi.fn(async () => "standard"),
   planComputerStart: vi.fn(async () => ({ size: "standard", trial: false })),
+  computerStartFunded: vi.fn(async () => true),
+  computerTimeLeft: vi.fn(async () => null),
 }));
 
 /**
@@ -2401,6 +2410,11 @@ describe("the record of a machine a start created", () => {
 });
 
 describe("Team Computer wake", () => {
+  afterEach(() => {
+    vi.mocked(computerStartFunded).mockResolvedValue(true);
+    vi.mocked(computerTimeLeft).mockResolvedValue(null);
+  });
+
   function isFolderListing(request: CommandRequest) {
     return request.argv[0] === "bash" && request.argv.length === 4;
   }
@@ -2507,13 +2521,13 @@ describe("Team Computer wake", () => {
         harness.sandbox = fakeBoatProvider(api);
         const start = Date.now();
         vi.setSystemTime(start + 91 * 60_000);
-        const usage = spentAllowance(harness);
+        const topUp = spentAllowance();
         if (!ownConnection) {
           await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
           expect((await api.get({ sandboxId: sandbox.id })).sandbox.archiveAfter).toEqual(
             sandbox.archiveAfter,
           );
-          usage.mockResolvedValue([]);
+          topUp();
         }
         const ref = await boot(harness);
         expect(ref.ownConnection).toBe(ownConnection);
@@ -2900,30 +2914,20 @@ describe("Team Computer wake", () => {
     },
   );
 
-  function spentAllowance(harness: ReturnType<typeof wakeHarness>) {
-    const usage = vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]);
-    Object.assign(harness.prisma, {
-      space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
-      deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
-      organization: {
-        findUnique: vi.fn().mockResolvedValue({
-          modelCredits: { mode: "credits" },
-          billing: { creditAmountCents: 5000 },
-        }),
-      },
-      computerAllowanceGrant: {
-        aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
-      },
-      $queryRaw: usage,
-    });
-
-    return usage;
+  /** The organization's credits fund no more computer time, until the returned top-up. */
+  function spentAllowance() {
+    vi.mocked(computerStartFunded).mockResolvedValue(false);
+    vi.mocked(computerTimeLeft).mockResolvedValue({ usedUp: true, checkAt: new Date() });
+    return () => {
+      vi.mocked(computerStartFunded).mockResolvedValue(true);
+      vi.mocked(computerTimeLeft).mockResolvedValue(null);
+    };
   }
 
   it("does not start a billed computer once its organization spent the month's allowance", async () => {
     const harness = wakeHarness("stopped");
     Object.assign(harness.sandbox, { billsWhileRunning: () => true });
-    spentAllowance(harness);
+    spentAllowance();
     await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
     expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
     expect(harness.sandbox.provision).not.toHaveBeenCalled();
@@ -2938,7 +2942,7 @@ describe("Team Computer wake", () => {
       ownConnection: vi.fn().mockResolvedValue(true),
       destroy: vi.fn().mockResolvedValue(undefined),
     });
-    spentAllowance(harness);
+    spentAllowance();
     await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
 
     expect(harness.sandbox.provision).toHaveBeenCalledOnce();

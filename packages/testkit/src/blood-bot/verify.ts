@@ -15,8 +15,10 @@ import { STREAM_END, STREAMED_REPLY, streamChunks } from "../performance/web-cha
 import { rpc } from "../screenshots/ios-screenshot-seed.js";
 import { verifyRegistration, verifyServer } from "./access.js";
 import { measureReopens, sampleClient } from "./benchmark.js";
+import { verifyChatDetails } from "./chat-details.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
 import { verifyDictation } from "./dictation.js";
+import { verifyRoutineEdit } from "./routine-edit.js";
 import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
 import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
@@ -156,8 +158,19 @@ export async function verify(
     const voice = process.argv.includes("--voice");
     const call = process.argv.includes("--live-call") || process.argv.includes("--turn-call");
     const incoming = process.argv.includes("--incoming-call");
-    if (chooseServer || voice || call || incoming || process.argv.includes("--side-chat")) {
-      if (incoming || call) {
+    const editing = process.argv.includes("--routine-edit");
+    if (
+      chooseServer ||
+      voice ||
+      call ||
+      incoming ||
+      editing ||
+      process.argv.includes("--side-chat")
+    ) {
+      if (editing) {
+        pointer = true;
+        await verifyRoutineEdit(access, apiUrl, headers, botId);
+      } else if (incoming || call) {
         pointer = true;
         if (incoming) await verifyIncomingCall(access);
         else await verifyLiveCall(access, () => frame, type);
@@ -180,6 +193,14 @@ export async function verify(
       return;
     }
     await wait("sign in", () => has("Sign in with demo account"));
+    if (process.argv.includes("--meetings")) {
+      const { verifyMeetings } = await import("./meetings.js");
+      await verifyMeetings(access, apiUrl, headers, botId, prisma);
+      send({ quit: true });
+      assert.equal((await exit)[0], 0);
+      await writeGallery(dir, screenshots);
+      return;
+    }
     if (mailbox) {
       await solo(apiUrl, headers, mailbox, {
         dir,
@@ -358,6 +379,7 @@ export async function verify(
     assert(frame.streams.some((key) => key.endsWith("/live")));
     if (!has("Dismiss checklist")) await wait("onboarding", () => has("Dismiss checklist"));
     await seedWorkspace(apiUrl, headers);
+    await rpc(apiUrl, headers, "preferences/update", { timezone: "America/New_York" });
     await shot("00-start");
     await click("Dismiss checklist", () => !has("Dismiss checklist"));
     await shot("02-empty");
@@ -403,19 +425,7 @@ export async function verify(
       await click("Close templates", () => !has("Close templates"));
       await newBot(suffix);
       await click("Cancel", () => !has("Create bot"));
-      await click("Chat details", () => has("Bot settings") && has("New routine") && has("Wake"));
-      await shot(`05-right${suffix}`);
-      await click("Shared with you", () => shown("No shared pages"));
-      await shot(`shared-pages${suffix}`);
-      await click("Back", () => has("Bot settings"));
-      await click("Bot settings", () => shown("Own computer"));
-      await shot(`06-bot-settings${suffix}`);
-      await click("Instructions", () => has("Back") && has("Save"));
-      await shot(`instructions${suffix}`);
-      await click("Back", () => has("More actions"));
-      await click("More actions", () => has("Export"));
-      await shot(`07-actions${suffix}`);
-      await click("Close panel", () => !has("Close panel"));
+      await verifyChatDetails(access, suffix, apiUrl, headers);
       await click("Account menu", () => has("Sign out"));
       await shot(`08-account${suffix}`);
       await verifyWorkspace(access, suffix);
@@ -886,14 +896,15 @@ export async function verify(
     steps.push({ expect() {}, response: { type: "text", text: "Here is the shorter headline." } });
     await type("Shorten that headline.");
     await click("Send", () => inChat("Here is the shorter headline.") && has("Send"));
-    const replies = await rpc<{ messages: { id: string; replyToMessageId?: string }[] }>(
-      apiUrl,
-      headers,
-      "threads/get",
-      { botId: author },
+    const { messages } = await rpc<{
+      messages: { id: string; replyToMessageId?: string; blocks: { text?: string }[] }[];
+    }>(apiUrl, headers, "threads/get", { botId: author });
+    const headline = messages.find((m) =>
+      m.blocks.some((b) => b.text?.includes("three headlines")),
     );
-    assert(replies.messages[0] && replies.messages[1]);
-    assert.equal(replies.messages[1].replyToMessageId, replies.messages[0].id);
+    const reply = messages.find((m) => m.blocks.some((b) => b.text === "Shorten that headline."));
+    assert(headline && reply);
+    assert.equal(reply.replyToMessageId, headline.id);
     await shot("27-reply");
     steps.push(
       {
@@ -958,25 +969,12 @@ export async function verify(
     ).find((bot) => bot.name === "Piper");
     assert.equal(changed?.color.toLowerCase(), "#00c972::shape_2");
     await click("Close panel", () => !has("Close panel"));
-    const createItem = async (label: string, field: string, value: string, submit: string) => {
-      await click("Create", () => has(label));
-      await click(label, () => has(submit));
-      send({ field, text: value });
-      await wait("item name", () => frame.name === value);
-    };
-    await createItem("New group chat", "group", "Briefing", "Create group");
-    await click("Add Scout to the group", () => has("Remove Scout from the group"));
-    await click("Add Writer to the group", () => has("Remove Writer from the group"));
-    await shot("19-create-group");
-    await click("Create group", () => has("Briefing") && has("Mention a bot") && frame.connected);
-    await shot("20-group-created");
-    await createItem("New section", "organization", "Ideas", "Create section");
-    await shot("21-create-section");
-    await click("Create section", () => has("Ideas") && !has("Create section"));
-    await createItem("New private space", "organization", "Playground", "Create space");
-    await shot("22-create-space");
-    await click("Create space", () => has("Playground") && shown("Create your first bot"));
-    await shot("23-space-created");
+    const { verifyOrganization } = await import("./organization.js");
+    await verifyOrganization(
+      access,
+      () => frame.name,
+      () => frame.connected,
+    );
     await click("Account menu", () => has("Sign out"));
     await click("Sign out", () => has("Sign in with demo account"));
     assert(!frame.streams.some((key) => key.endsWith("/live") || key.endsWith("/notices")));

@@ -75,6 +75,11 @@ export const fieldSources: Pick<Sources, "createList" | "saveListField"> = {
       const fields: CollectionField[] = previous
         ? list.fields.map((f) => (f.id === id ? parsed.data : f))
         : [...list.fields, parsed.data];
-      await rpc(store, "collections/update", { collectionId, fields }, { space });
+      await rpc(
+        store,
+        "collections/update",
+        { collectionId, fields, expectedUpdatedAt: version },
+        { space },
+      );
     }),
 };

@@ -177,7 +177,7 @@ notarization credentials. The iOS and web alpha still use their own build and di
 ## Run the macOS alpha
 
 Use an Apple silicon Mac with Xcode, Rust and Bun 1.4.2. See the
-[Exact prerequisites](https://github.com/expo/exact/blob/544f6e7719f2f892fa7c906f96f77b5b19501863/README.md#quick-start)
+[Exact prerequisites](https://github.com/expo/exact/blob/3e58ff7b77ab9af9619ffc8e4177615fccd1adbb/README.md#quick-start)
 for the SDKs and toolchain. The local demo API also needs Docker and Rakazo's Node and pnpm
 toolchain.
 
@@ -186,7 +186,7 @@ Set up Exact once. Use the tested revision below, since Exact is still changing 
 ```sh
 git clone --branch exact2-release https://github.com/expo/exact.git
 cd exact
-git checkout 544f6e7719f2f892fa7c906f96f77b5b19501863
+git checkout 3e58ff7b77ab9af9619ffc8e4177615fccd1adbb
 bun scripts/exact.mjs setup
 ```
 
@@ -237,3 +237,33 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
   reader’s limit.
 
 The feature map above tracks the remaining gaps by workflow.
+
+### Optional local server on Mac
+
+On Apple silicon with macOS 26 or later, a Mac build can include the same local
+server as the desktop app. Build Exact first, then package a new copy using the
+same signing identity. This requires the matching desktop release descriptor
+in `apps/desktop/build/server-bundle.json` and the signed arm64 Node 24 release.
+
+```sh
+EXACT_IDENTITY=- bash tools/bundle-local-host.sh "/absolute/path/Rakazo Exact.app" "/absolute/output/Rakazo Exact.app"
+```
+
+Choose **Host on this Mac** on the sign-in screen and confirm **Start server**.
+Sign out and choose **Stop server**, or quit Exact. An ordinary build without the companion
+still connects to existing servers. For a fixture-only check, run
+`bash tools/test-local-host.sh` and `bun exact.mjs test macos tests/local-host.test.contract`.
+
+### Point and Ask on Mac
+
+In a private bot chat, select **Point and Ask** beside the composer and drag
+over a region. Click the preview to review the selection, remove it, or send
+it with your question. No image is uploaded until you send. Under **Settings
+→ Point and Ask**, choose a keyboard shortcut, add a menu bar button, or turn
+on local dictation when available. Both shortcuts use the open private chat.
+
+This version shares one selected region per message. It does not stream the
+screen or grant a bot access to click or type on this Mac.
+
+![Review a screen region before sending](../../docs/screenshots/native/exact-region.png)
+![Point and Ask on Mac](../../docs/screenshots/native/exact-region-settings.png)

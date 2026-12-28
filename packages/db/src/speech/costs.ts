@@ -186,6 +186,14 @@ export async function admitSpeech(
 }
 
 /** How many seconds one live hold covers: the price's largest hold, the longest, and the funds. */
+/** The most one live hold covers at `price`; a shorter hold is all the credits allow. */
+export function largestLiveHoldSeconds(price: SpeechPrice, longestSeconds: number): number {
+  const rate = price.microsPerUnit;
+  return rate > 0
+    ? Math.min(longestSeconds, Math.floor(price.maxRequestMicros / rate))
+    : longestSeconds;
+}
+
 async function liveHoldSeconds(
   prisma: PrismaClient,
   billing: { organizationId: string; metered: boolean },
@@ -194,8 +202,7 @@ async function liveHoldSeconds(
   longestSeconds: number,
 ) {
   const rate = price.microsPerUnit;
-  const largest =
-    rate > 0 ? Math.min(longestSeconds, Math.floor(price.maxRequestMicros / rate)) : longestSeconds;
+  const largest = largestLiveHoldSeconds(price, longestSeconds);
   if (!billing.metered || rate <= 0) return { largest, seconds: largest };
   const fundable = await fundableCreditMicros(prisma, "speech", billing.organizationId, userId);
   // A micro less, so rounding the reservation up never asks for more than there is.

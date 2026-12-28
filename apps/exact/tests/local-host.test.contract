@@ -1,0 +1,31 @@
+// The Exact agent substitutes a local companion and all requests stay in fixtures.
+size 1100x800
+fail fetch "http://127.0.0.1"
+answer fetch "http://127.0.0.1:45173/api/auth/sign-in/email" with 401 {"message": "Invalid email or password"}
+
+test "Local hosting requires confirmation, creates an account privately, and returns to server selection" on macos
+  clock data
+  tap "host-confirm"
+  expect tree missing "password"
+  tap "host-back"
+  expect tree has "server"
+  tap "host-confirm"
+  tap "host-start"
+  clock data
+  expect tree has "host-stop"
+  expect tree missing "server"
+  tap "to-sign-up"
+  type "name" "Demo"
+  type "email" "demo@example.test"
+  type "password" "fixture-only"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "host-registered"
+  type "password" "fixture-only"
+  tap "sign-in-submit"
+  clock data
+  expect text "sign-in-error" == "Invalid email or password"
+  tap "host-stop"
+  clock data
+  expect tree missing "host-stop"
+  expect tree has "server"

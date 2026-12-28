@@ -19,6 +19,7 @@ import { ClientError } from "@rakazo/core";
 import type { PrismaClient, SpeechPrice, ThreadEvents } from "@rakazo/db";
 import {
   admitLiveSpeech,
+  largestLiveHoldSeconds,
   longestHoldSeconds,
   recordLiveSpeechProgress,
   renewLiveSpeech,
@@ -209,9 +210,11 @@ export async function openInAppRealtime(
         getLogger().info("live voice fallback connected", { primary: providerId, provider: id });
       const opened = { provider: id, session, account: accountOf(backup) };
       if (!hold || !pricing) return opened;
-      return meteredSession(deps, actor, opened, hold, pricing, () =>
-        request.onEvent({ type: "closed", error: "Call duration limit reached." }),
-      );
+      return meteredSession(deps, actor, opened, hold, pricing, {
+        end: () => request.onEvent({ type: "closed", error: "Call duration limit reached." }),
+        timeLimit: (endsAt) =>
+          request.onEvent(endsAt ? { type: "time_limit", endsAt } : { type: "time_limit" }),
+      });
     }
     throw lastError;
   });
@@ -229,8 +232,9 @@ const PROGRESS_INTERVAL_MS = 60_000;
 
 /**
  * A deployment-paid session limited to the time its holds cover. Shortly before they run out it
- * reserves again; when nothing more can be funded, `end` closes the call at the limit. Closing
- * settles the exact duration.
+ * reserves again; when nothing more can be funded, `end` closes the call at the limit. While the
+ * credits, not the longest hold, set where it ends, `timeLimit` tells the caller. Closing settles
+ * the exact duration.
  */
 function meteredSession(
   deps: VoiceDeps,
@@ -238,13 +242,25 @@ function meteredSession(
   opened: OpenedLiveVoice,
   hold: { id: string; seconds: number },
   pricing: SpeechPrice,
-  end: () => void,
+  { end, timeLimit }: { end: () => void; timeLimit: (endsAt?: string) => void },
 ): OpenedLiveVoice {
   const { session } = opened;
   const startedAt = Date.now();
   let limitSeconds = hold.seconds;
   let segment = 0;
   let exhausted = false;
+  let limited = false;
+  // A hold shorter than the longest one took all the credits allow: the call ends there.
+  const showLimit = (finalHold: boolean) => {
+    if (finalHold) {
+      limited = true;
+      timeLimit(new Date(startedAt + limitSeconds * 1000).toISOString());
+    } else if (limited) {
+      limited = false;
+      timeLimit();
+    }
+  };
+  showLimit(hold.seconds < largestLiveHoldSeconds(pricing, longestLiveSeconds()));
   let settled = false;
   let renewing: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -264,6 +280,7 @@ function meteredSession(
       segment += 1;
       limitSeconds += seconds;
     } else exhausted = true;
+    showLimit(exhausted || (seconds ?? 0) < largestLiveHoldSeconds(pricing, longestLiveSeconds()));
   };
   const schedule = () => {
     if (settled) return;

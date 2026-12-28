@@ -115,7 +115,6 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "BrowserSyncConnection",
   "BrowserSyncSite",
   "BillingAuditEvent",
-  "ComputerAllowanceGrant",
   "MediaCharge",
   "PushRegistration",
   "CallPushDevice",

@@ -26,6 +26,7 @@ fi
 mkdir -p "$bundle/MacOS" "$bundle/Resources"
 (cd "$root" && pnpm exec tsx "$assets" "$bundle/Resources")
 cp Info.plist "$bundle/"
+(cd "$root" && pnpm exec tsx packages/i18n/scripts/blood-meetings.mts "$bundle/Resources")
 speech="$root/apps/desktop/native/speech"
 helper="$bundle/MacOS/rakazo-speech"
 xcrun swiftc -O -swift-version 5 "$speech"/*.swift \
@@ -42,6 +43,7 @@ xcrun swiftc -O -swift-version 5 "${audio_sources[@]}" "$audio/main.swift" \
   -o "$bundle/MacOS/rakazo-live-audio"
 codesign --force --sign - "$bundle/MacOS/rakazo-live-audio"
 bash "$root/apps/blood-bot/bundle-node.sh" "$bundle"
+(cd "$root" && pnpm exec esbuild packages/core/scripts/blood-bot-routine-time.mts --bundle --platform=node --target=node24 --outfile="$bundle/Resources/routine-time.cjs")
 node "$root/apps/desktop/scripts/build-native-call.mjs" "$bundle/Resources/live-call.cjs"
 # An ordinary client can build without a release descriptor. Never keep an old
 # host or its fixture in a later build that does not ship hosting.

@@ -6,6 +6,8 @@ export interface WebSearchCapabilities {
   native?: boolean;
   /** True when search works without a hosted search vendor or API key. */
   keyless?: boolean;
+  /** The most one search costs the deployment, in USD; absent when it pays nothing for search. */
+  searchCostUsd?: number;
 }
 
 export interface WebFetchCapabilities {
@@ -18,6 +20,8 @@ export interface WebSearchRequest {
   query: string;
   maxResults?: number;
   signal?: AbortSignal;
+  /** Called with what the search cost the deployment, in USD, by a provider that charged for it. */
+  reportCostUsd?: (usd: number) => void;
 }
 
 export interface WebSearchHit {

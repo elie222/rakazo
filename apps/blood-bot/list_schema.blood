@@ -1,0 +1,156 @@
+namespace bloodbot
+
+priv struct ListEditor {
+    page:str="", name:str="", status:bool=true, required:bool=false, kind:str="text"
+    original:std.json.Value=.Null, choices:Vec<str>=[], more:str="", pending:str=""
+}
+
+priv fn list_writable(list:std.json.Value)->bool {
+    !field(list,"id").is_empty() && field(list,"kind")!="calendar" && get(list,"archivedAt").is_null()
+}
+
+priv fn list_kind_name(policy:std.json.Value,kind:str)->str {
+    let types=get(policy,"types")
+    for i in 0..types.len() {
+        let item=types.at(i) ?? .Null
+        if field(item,"id")==kind {return field(item,"name")}
+    }
+    ""
+}
+
+priv fn list_has_options(f:ListEditor)->bool {
+    (f.kind=="select" || f.kind=="multi_select") && (f.original.is_null() || !f.choices.is_empty())
+}
+
+priv fn list_input(mut b:AppBrowser,key:str,value:str) {
+    if !b.editor.pending.is_empty() || (b.editor.page!="new" && b.editor.page!="edit") {return}
+    if key=="list-line:name" {b.editor.name=value.clone();return}
+    if !list_has_options(b.editor) {return}
+    if key=="list-line:more" {b.editor.more=value.clone();return}
+    let i=std.num.parse_u64(std.text.strip_prefix(key,"list-line:") ?? "") ?? {return}
+    if i<b.editor.choices.len() {b.editor.choices[i]=value.clone()}
+}
+
+// Replace a property without rebuilding hidden relation data, IDs, or option colors.
+priv fn list_set(item:std.json.Value,key:str,value:std.json.Value)->std.json.Value {
+    let out=std.json.object()
+    if item is .Object {keys,values} {
+        for i in 0..keys.len() {if keys.get(i)!=key {out.push(keys.get(i),values.get(i))}}
+    }
+    out.push(key,value)
+    out.finish()
+}
+
+priv fn list_id(mut s:State)->str {
+    s.serial+=1
+    let ms=if s.wall>0 {(s.wall/1000000).to_u64()} else {0u64}
+    std.Uuid.v7_from(ms & 0xffffffffffff,s.serial & 0xfff,s.now & std.uuid.LOW_BITS).text()
+}
+
+priv fn list_patch(mut s:State)->std.json.Value {
+    let f=s.browser.editor.clone()
+    let policy=get(s.browser.app,"lists")
+    let fields=get(s.browser.selected,"fields")
+    let id=field(f.original,"id")
+    let name=f.name.trim()
+    if name.is_empty() || std.text.char_count(name)>(get(policy,"maxField").as_u64() ?? 0) {
+        s.error="Enter a valid field name."
+        return .Null
+    }
+    if list_kind_name(policy,f.kind).is_empty() {s.error="Choose a field type.";return .Null}
+    let edited=f.original.clone()
+    if f.original.is_null() {
+        if fields.len()>=(get(policy,"maxFields").as_u64() ?? 0) {s.error="This list has no room for more fields.";return .Null}
+        edited=list_set(.Null,"id",.Str {value:list_id(mut s)})
+        edited=list_set(edited,"type",.Str {value:f.kind.clone()})
+    }
+    edited=list_set(edited,"name",.Str {value:name.clone()})
+    edited=list_set(edited,"required",.Bool {value:f.required})
+    if list_has_options(f) {
+        let labels=f.choices.clone()
+        for part in f.more.split(",") {if !part.trim().is_empty() {labels.push(part.trim())}}
+        let limit=get(policy,"maxOptions").as_u64() ?? 0
+        if labels.is_empty() || labels.len()>limit {s.error="Use between 1 and $limit choices.";return .Null}
+        let options=std.buf.new<std.json.Value>()
+        let seen:Vec<str>=[]
+        for i in 0..labels.len() {
+            let label=labels[i].trim()
+            if label.is_empty() || std.text.char_count(label)>(get(policy,"maxChoice").as_u64() ?? 0) {
+                s.error="Enter a valid name for each choice."
+                return .Null
+            }
+            if seen.contains(label.lower()) {s.error="Give each choice a different name.";return .Null}
+            seen.push(label.lower())
+            let option=get(f.original,"options").at(i) ?? list_set(.Null,"id",.Str {value:list_id(mut s)})
+            std.buf.push(mut options,list_set(option,"label",.Str {value:label.clone()}))
+        }
+        edited=list_set(edited,"options",.List {items:move options})
+    }
+    let updated=std.buf.new<std.json.Value>()
+    for i in 0..fields.len() {
+        let column=fields.at(i) ?? .Null
+        if !id.is_empty() && field(column,"id")==id {std.buf.push(mut updated,edited.clone())}
+        else {
+            if field(column,"name").lower()==name.lower() {s.error="A field already has this name.";return .Null}
+            std.buf.push(mut updated,column)
+        }
+    }
+    if f.original.is_null() {std.buf.push(mut updated,move edited)}
+    .List {items:move updated}
+}
+
+priv fn list_request(mut s:State,operation:str,path:str,args:str) {
+    s.serial+=1
+    s.error=""
+    s.browser.editor.pending="list-$operation:${s.serial}"
+    rpc(mut s,s.browser.editor.pending,path,args)
+}
+
+priv fn list_save(mut s:State)->bool {
+    let policy=get(s.browser.app,"lists")
+    let f=s.browser.editor
+    if f.page=="new" {
+        let name=f.name.trim()
+        if name.is_empty() || std.text.char_count(name)>(get(policy,"maxName").as_u64() ?? 0) {
+            s.error="Enter a valid list name."
+            return true
+        }
+        let fields=get(policy,if f.status {"withStatus"} else {"basic"})
+        if fields.len()==0 {return false}
+        let args="\"name\":${quote(name)},\"fields\":${fields.encode()}"
+        list_request(mut s,"created","collections/create",args)
+        return true
+    }
+    if f.page!="edit" || !list_writable(s.browser.selected) {return false}
+    let args="\"collectionId\":${quote(field(s.browser.selected,"id"))}"
+    list_request(mut s,"checked","collections/get",args)
+    true
+}
+
+priv fn list_result(mut s:State,key:str,data:std.json.Value)->bool {
+    s.browser.editor.pending=""
+    let list=s.browser.selected
+    if !list_writable(data) || (!list.is_null() && field(list,"id")!=field(data,"id")) {
+        s.error="This list is no longer available."
+        return true
+    }
+    if key.starts_with("list-checked:") {
+        let version=field(list,"updatedAt")
+        if version.is_empty() || field(data,"updatedAt")!=version || get(data,"fields")!=get(list,"fields") {
+            s.browser.selected=data.clone()
+            s.browser.editor=ListEditor {page:"fields"}
+            s.error="The list changed. Review the latest fields before editing."
+            return true
+        }
+        let args="\"collectionId\":${quote(field(list,"id"))},\"expectedUpdatedAt\":${quote(version)}"
+        let fields=list_patch(mut s)
+        if !fields.is_null() {list_request(mut s,"updated","collections/update","$args,\"fields\":${fields.encode()}")}
+        return true
+    }
+    s.browser.selected=data.clone()
+    s.browser.editor=if key.starts_with("list-created:") {ListEditor {}} else {ListEditor {page:"fields"}}
+    s.browser.rows=.Null
+    s.error=""
+    read_workspace(mut s)
+    true
+}
