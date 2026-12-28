@@ -92,11 +92,24 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
  * The share lock holds off a stop until the caller commits, so a stop that lands meanwhile still
  * sees the call settled.
  */
-export async function placingRunStopped(
+async function placingRunStopped(
   tx: Pick<PrismaClient, "$queryRaw">,
   runId: string,
 ): Promise<boolean> {
   const [run] = await tx.$queryRaw<{ status: string }[]>`
     SELECT status FROM runs WHERE id = ${runId} FOR SHARE`;
   return run?.status === "cancelled";
+}
+
+/** Whether the run that placed a call was stopped, read under the same share lock. */
+export function callRunStopped(prisma: PrismaClient, callId: string): Promise<boolean> {
+  return runAsSystem("check the run that placed a call", () =>
+    prisma.$transaction(async (tx) => {
+      const call = await tx.phoneCall.findUnique({
+        where: { id: callId },
+        select: { runId: true },
+      });
+      return Boolean(call && (await placingRunStopped(tx, call.runId)));
+    }),
+  );
 }

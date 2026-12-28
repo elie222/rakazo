@@ -1,4 +1,7 @@
-use SettingsPage, SettingsSection, SettingsButton, SettingsError, NavRow from "../ui/settings.contract"
+use Page from "../shapes.contract"
+use Created from "../bots/shapes.contract"
+use ListRecords from "./list-records.contract"
+use SettingsPage, SettingsSection, SettingsButton, SettingsError, NavRow, SettingsRow, SwitchRow from "../ui/settings.contract"
 
 shape WorkspaceApp
   id: string
@@ -7,32 +10,52 @@ shape WorkspaceApp
 
 shape WorkspaceRow
   id: string
-  mailbox: string
   title: string
   detail: string
-
-shape WorkspaceDetail
-  id: string
-  title: string
-  body: string
 
 component WorkspaceView
   props
     spaceId: string
     selected: string
     apps: WorkspaceApp[]
-    timeZone: string
     revision: number
+  resource page = exactPage() as shape Page
   state picked = ""
-  state mailbox = ""
   state scope = ""
   derive key = `${spaceId}:${selected}`
   derive id = scope == key ? picked : ""
-  resource rows = workspaceRows(spaceId, selected, timeZone) with revision as shape WorkspaceRow[] else empty()
-  action show(rowId: string, mailboxId: string)
+  resource rows = workspaceRows(spaceId, selected) with revision as shape WorkspaceRow[] else empty()
+  state creating = ""
+  state name = ""
+  state withStatus = true
+  state submitted = false
+  mutation created as shape Created refreshes rows then afterCreate
+  derive busy = pending(created)
+  derive open = creating == key
+  derive error = match created { case some(r) => r.error, case none => "" }
+  action begin
+    creating = key
+    name = ""
+    withStatus = true
+    submitted = false
+  action cancel
+    creating = ""
+  action setName(value: string)
+    name = value
+  action setStatus(on: bool)
+    withStatus = on
+  action create
+    if open and not busy and name.trim() != ""
+      submitted = true
+      send created = createList(spaceId, name.trim(), withStatus)
+  action afterCreate
+    let newId = match created { case some(r) => r.id, case none => "" }
+    if open and newId != ""
+      cancel()
+      show(newId)
+  action show(rowId: string)
     scope = key
     picked = rowId
-    mailbox = mailboxId
   action closeDetail
     picked = ""
   action retry
@@ -43,56 +66,34 @@ component WorkspaceView
     SettingsPage(inset=16, testId="workspace-view")
       row align-items="center" gap=8
         if id != ""
-          SettingsButton(label=(selected == "mail" ? "Inbox" : "All lists"), kind="secondary", enabled=true, press=closeDetail, testId="workspace-close")
-        else if selected == "calendar"
-          text "Next 30 days" font-weight=500
-        else if selected == "mail"
-          text "Inbox" font-weight=500
+          SettingsButton(label="All lists", kind="secondary", enabled=true, press=closeDetail, testId="workspace-close")
+        else if selected == "collections" and current(rows) and not open
+          SettingsButton(label="New list", kind="primary", enabled=(not busy), press=begin, testId="list-new")
         box flex=1
         for app in apps key=app.id
           SettingsButton(label="Open in browser", kind="secondary", enabled=true, press=openWeb(app.url), testId="workspace-browser")
-      if id != ""
-        WorkspaceDetails(spaceId=spaceId, selected=selected, id=id, mailbox=mailbox, revision=revision)
+      if id != "" and selected == "collections"
+        ListRecords(spaceId=spaceId, listId=id, revision=revision, changed=retry)
+      else if open
+        SettingsSection(title="New list")
+          SettingsRow(label="Name", first=true)
+            input value=name input=setName aria-label="List name" placeholder="Contacts, deals, projects" disabled=busy testId="list-name"
+              flex=1 min-width=0 background-color="transparent" color="foreground" border="none"
+          SwitchRow(label="Include status field", first=false, checked=withStatus, enabled=(not busy), native=(page.platform == "ios"),
+            toggle=setStatus, testId="list-status")
+        if submitted and error != "" and not busy
+          SettingsError(message=error, testId="list-error")
+        row justify-content="end" gap=8
+          SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId="list-cancel")
+          SettingsButton(label="Create", kind="primary", enabled=(not busy and name.trim() != ""), press=create, testId="list-create")
       else if pending(rows) and not current(rows)
         progress aria-label="Loading"
       else if failed(rows)
         SettingsError(message="Could not load items.", testId="workspace-error")
         SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="workspace-retry")
       else if rows.length == 0
-        text (selected == "calendar" ? "No upcoming events." : selected == "mail" ? "Your inbox is empty." : "No lists yet.") color="muted-foreground" role="status"
+        text "No lists yet." color="muted-foreground" role="status"
       else
         SettingsSection(title="")
           for item, i in rows key=item.id
-            if selected == "calendar"
-              column padding="10px 16px" gap=4
-                text item.title testId=`workspace-event-${item.id}`
-                text item.detail color="muted-foreground" font="-exact-subheadline"
-            else
-              NavRow(title=item.title, detail=item.detail, first=(i == 0), press=show(item.id, item.mailbox), testId=`workspace-row-${item.id}`)
-
-component WorkspaceDetails
-  props
-    spaceId: string
-    selected: string
-    id: string
-    mailbox: string
-    revision: number
-  resource details = workspaceDetails(spaceId, selected, id, mailbox) with revision as shape WorkspaceDetail[] else empty()
-  action retry
-    refresh details
-  view
-    column gap=12
-      if pending(details) and not current(details)
-        progress aria-label="Loading"
-      else if failed(details)
-        SettingsError(message="Could not load details.", testId="details-error")
-        SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="details-retry")
-      else if details.length == 0
-        text "No items yet." color="muted-foreground" role="status"
-      else
-        for item in details key=item.id
-          if item.body == ""
-            text item.title padding="0 16px"
-          else
-            SettingsSection(title=item.title)
-              text item.body white-space="pre-wrap" overflow-wrap="break-word" padding="12px 16px" testId=`workspace-detail-${item.id}`
+            NavRow(title=item.title, detail=item.detail, first=(i == 0), press=show(item.id), testId=`workspace-row-${item.id}`)

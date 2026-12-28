@@ -23,7 +23,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { rpc } from "../../lib/query/rpc";
 import { AccountMenu } from "../account/AccountMenu";
 import { InfoTooltip } from "../InfoTooltip";
-import { ByokIntervalToggle, ByokTierSelect } from "./PlanControls";
+import { ByokIntervalToggle } from "./PlanControls";
 
 /** A checked line on a plan, with more about it behind an info button when it needs it. */
 type PlanFeature = string | { text: string; info: { label: string; text: string } };
@@ -131,8 +131,7 @@ export function CreditChoice({
   const trialDays = status.trialDays;
   const [chosenInterval, setByokInterval] = useState(initialInterval);
   const tiers = status.byokTiers ?? [];
-  const [chosenTier, setTier] = useState(initialTier);
-  const tier = tiers.some((candidate) => candidate.tier === chosenTier) ? chosenTier : "standard";
+  const tier = tiers.some((candidate) => candidate.tier === initialTier) ? initialTier : "standard";
   const offer = tiers.find((candidate) => candidate.tier === tier);
   const monthlyCents = offer?.monthlyPriceCents ?? status.byokPriceCents;
   const annualCents = offer ? offer.annualPriceCents : status.byokAnnualPriceCents;
@@ -223,7 +222,7 @@ export function CreditChoice({
     <Trans>Subscribe</Trans>
   );
 
-  const cardsLayout = status.paywallLayout === "cards" && tiers.length > 1;
+  const cardsLayout = tiers.length > 1;
   const standardOffer = tiers.find((candidate) => candidate.tier === "standard");
   const toggleMonthlyCents = standardOffer?.monthlyPriceCents ?? monthlyCents;
   const toggleAnnualCents = standardOffer?.annualPriceCents ?? annualCents;
@@ -344,39 +343,19 @@ export function CreditChoice({
             ) : null
           }
           price={
-            tiers.length > 1 ? (
-              <div className="flex flex-col gap-1.5">
-                <ByokTierSelect
-                  wide
-                  tiers={tiers}
+            <div className="flex min-h-12 items-center">
+              {monthlyCents ? (
+                <PlanPrice
+                  monthlyCents={monthlyCents}
+                  annualCents={annualCents ?? null}
                   interval={interval}
-                  value={tier}
-                  disabled={pending}
-                  onChange={(next) => setTier(next.tier)}
                 />
-                {interval === "year" && annualCents ? (
-                  <p className="text-label text-muted-foreground">
-                    <Trans>
-                      Billed {formatBillingAmount(annualCents, "usd", i18n.locale)} yearly
-                    </Trans>
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <div className="flex min-h-12 items-center">
-                {monthlyCents ? (
-                  <PlanPrice
-                    monthlyCents={monthlyCents}
-                    annualCents={annualCents ?? null}
-                    interval={interval}
-                  />
-                ) : (
-                  <p className="text-display font-medium tracking-tight">
-                    <Trans>Free</Trans>
-                  </p>
-                )}
-              </div>
-            )
+              ) : (
+                <p className="text-display font-medium tracking-tight">
+                  <Trans>Free</Trans>
+                </p>
+              )}
+            </div>
           }
           features={pickerFeatures}
           action={

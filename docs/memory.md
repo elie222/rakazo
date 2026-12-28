@@ -68,7 +68,19 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   document text storage for extraction. If the endpoint returns 404 or 405, Rakazo falls back to
   per-turn saves.
 
-  Turns are delivered right after a reply commits, with Graphile Worker backing up failed
+  **Live thoughts** is optional with **Use Sessions**. In the bot owner’s direct chat,
+  Rakazo sends the request to the bot’s own bank as the turn starts, followed by the names
+  and outcomes of up to 32 completed tools. The session keeps them even if the run stops.
+  Live updates skip resumed runs and scripts. They exclude arguments, images, credential
+  tools, meeting transcripts and script inspections. **Include tool excerpts** separately
+  allows up to 1,200 characters of text per result. Rakazo masks known secrets and
+  credential fields before clipping, but excerpts can still contain private information.
+
+  The Pi runtime adds available suggestions as untrusted memory after a tool batch.
+  It never waits for a suggestion and ignores suggestions from earlier requests. **Recall automatically** controls the separate initial search.
+  Live thoughts defaults to on with Sessions. Tool excerpts default to off. Other runtimes continue to use ordinary conversation saves.
+
+  Finished turns are delivered right after a reply commits, with Graphile Worker backing up failed
   deliveries up to 16 times. Clearing the chat, changing its memory scope, switching between
   per-turn and session storage, or replacing the connection stops pending retries. If the provider
   refuses credentials, retries stop.

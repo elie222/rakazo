@@ -11,7 +11,7 @@ priv fn message_action(mut s:State,key:str,data:std.json.Value)->bool {
     if s.bot.is_empty() {return false}
     if key=="show-pins" {
         s.menu="pins"
-        rpc(mut s,"message-pins","threads/pins",target(s))
+        rpc(mut s,"message-pins","threads/pins",thread_target(s))
         return true
     }
     if key=="message-pins" {s.pins=data.clone();return true}
@@ -29,7 +29,7 @@ priv fn message_action(mut s:State,key:str,data:std.json.Value)->bool {
         return false
     }
     if key=="pin-saved" || (key=="notices" && field(data,"type")=="messagePins" && !s.pins.is_null()) {
-        rpc(mut s,"message-pins","threads/pins",target(s))
+        rpc(mut s,"message-pins","threads/pins",thread_target(s))
         return key=="pin-saved"
     }
     if key=="open-chat-web" && s.cloud {
@@ -42,7 +42,7 @@ priv fn message_action(mut s:State,key:str,data:std.json.Value)->bool {
     }
     if s.selected.is_empty() {return false}
     if key=="react" {s.reacting= !s.reacting;return true}
-    let args="${target(s)},\"messageId\":${quote(s.selected)}"
+    let args="${thread_target(s)},\"messageId\":${quote(s.selected)}"
     if key=="pin-message" && !s.pins.is_null() {
         let pin= !message_pinned(s.pins,s.selected)
         rpc(mut s,"pin-saved","threads/setPin","$args,\"pinned\":$pin")

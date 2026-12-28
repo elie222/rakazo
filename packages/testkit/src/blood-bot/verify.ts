@@ -16,22 +16,13 @@ import { rpc } from "../screenshots/ios-screenshot-seed.js";
 import { verifyRegistration, verifyServer } from "./access.js";
 import { measureReopens, sampleClient } from "./benchmark.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
-import { saveFrame, writeGallery } from "./screenshots.js";
+import { verifyDictation } from "./dictation.js";
+import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
+import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
+import { verifyLiveCall, verifyVoice } from "./voice.js";
 import { verifyWorkspace } from "./workspace.js";
 
-interface Frame {
-  rail: number;
-  connected: boolean;
-  name: string;
-  sequence: number;
-  transcript: string[];
-
-  labels: string[];
-  buttons: string[];
-  draft: string;
-  streams: string[];
-}
 const first =
   "The trail starts at the north entrance. Follow the river for two miles, then turn left at the stone bridge.";
 const last = "Pack water, a light jacket and a map. The ridge trail gets windy in the afternoon.";
@@ -50,9 +41,8 @@ export async function verify(
   await mkdir(dir, { recursive: true });
   const fixture = resolve(dir, "packing-list.txt");
   await writeFile(fixture, "Water, map, light jacket.\n");
-  const scout = (await rpc<{ id: string; name: string }[]>(apiUrl, headers, "bots/list")).find(
-    (bot) => bot.name === "Scout",
-  );
+  const bots = await rpc<{ id: string; name: string }[]>(apiUrl, headers, "bots/list");
+  const scout = bots.find((bot) => bot.name === "Scout");
   assert(scout || mailbox || showcase);
   const botId = scout?.id ?? "";
   const snapshot = () =>
@@ -107,18 +97,7 @@ export async function verify(
   let dimensions = [0, 0];
   const screenshots: string[] = [];
   const samples: Record<string, number> = {};
-  let frame: Frame = {
-    connected: false,
-    rail: 0,
-    name: "",
-    sequence: 0,
-    transcript: [],
-
-    labels: [],
-    buttons: [],
-    draft: "",
-    streams: [],
-  };
+  let frame = emptyFrame();
   const has = (label: string) => frame.buttons.includes(label);
   const shown = (text: string) => frame.labels.some((value) => value.includes(text));
   const inChat = (text: string) => frame.transcript.some((value) => value.includes(text));
@@ -174,9 +153,28 @@ export async function verify(
   try {
     console.log("Evidence", dir);
     const access = { click, has, shown, shot, send, wait };
-    if (chooseServer) {
-      const writerReady = () => frame.connected && inChat("three headlines");
-      await verifyServer(access, proxy.url, headers, writerReady);
+    const voice = process.argv.includes("--voice");
+    const call = process.argv.includes("--live-call") || process.argv.includes("--turn-call");
+    if (chooseServer || voice || call || process.argv.includes("--side-chat")) {
+      if (call) {
+        const enterDraft = async () => {
+          pointer = true;
+          await type("Unsent draft");
+        };
+        await verifyLiveCall(access, () => frame, enterDraft);
+      } else if (chooseServer) {
+        const writerReady = () => frame.connected && inChat("three headlines");
+        await verifyServer(access, proxy.url, headers, writerReady);
+      } else if (voice) {
+        await verifyVoice(access, apiUrl, headers);
+      } else {
+        const writer = bots.find((bot) => bot.name === "Writer");
+        assert(writer);
+        await verifySideChat({ ...access, type, inChat, frame: () => frame }, steps, () =>
+          import("./question.js").then(({ seedQuestion }) => seedQuestion(prisma, writer.id)),
+        );
+        assertComplete();
+      }
       send({ quit: true });
       assert.equal((await exit)[0], 0);
       await writeGallery(dir, screenshots);
@@ -366,6 +364,7 @@ export async function verify(
     await shot("02-empty");
     await click("Writer", () => inChat("three headlines") && frame.connected);
     pointer = true;
+    await verifyDictation(access, type, () => frame);
     const newBot = async (suffix: string) => {
       await click("Create", () => has("New bot"));
       await shot(`02-create${suffix}`);
@@ -420,7 +419,7 @@ export async function verify(
       await click("Close panel", () => !has("Close panel"));
       await click("Account menu", () => has("Sign out"));
       await shot(`08-account${suffix}`);
-      await verifyWorkspace({ click, has, shown, shot }, suffix);
+      await verifyWorkspace(access, suffix);
       await click("Account menu", () => has("Sign out"));
       await click("Settings", () => has("Close settings") && shown("demo@example.test"));
       await shot(`09-settings${suffix}`);

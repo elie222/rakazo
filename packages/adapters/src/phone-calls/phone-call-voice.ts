@@ -34,6 +34,23 @@ export function phoneVoiceFailure(error: unknown): string {
   return "Could not check the voice connection. Try again later.";
 }
 
+/** Checks the caller's voice connection before a number is bought; a refusal is returned. */
+export async function phoneVoiceRefusal(
+  checkVoice: (owner: PhoneCallActor, signal: AbortSignal) => Promise<void>,
+  owner: PhoneCallActor,
+  signal: AbortSignal,
+): Promise<{ error: string } | undefined> {
+  signal.throwIfAborted();
+  try {
+    await checkVoice({ userId: owner.userId, spaceId: owner.spaceId }, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    return { error: phoneVoiceFailure(error) };
+  }
+  signal.throwIfAborted();
+  return undefined;
+}
+
 /** Only after approval, verify separately gated realtime access without sending caller data. */
 export function checkPhoneVoice(
   prisma: PrismaClient,

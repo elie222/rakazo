@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./composer-slash": {
+      "types": "./src/composer/composer-slash.ts",
+      "development": "./src/composer/composer-slash.ts",
+      "default": "./src/composer/composer-slash.ts"
+    },
     "./illustrated-avatar": {
       "types": "./src/avatars/illustrated-avatar.ts",
       "development": "./src/avatars/illustrated-avatar.ts",
@@ -450,6 +455,11 @@
       "types": "./src/node/sandbox-command.ts",
       "development": "./src/node/sandbox-command.ts",
       "default": "./src/node/sandbox-command.ts"
+    },
+    "./node/desktop-stack-lock": {
+      "types": "./src/node/desktop-stack-lock.ts",
+      "development": "./src/node/desktop-stack-lock.ts",
+      "default": "./src/node/desktop-stack-lock.ts"
     },
     "./node/desktop-stack-identity": {
       "types": "./src/node/desktop-stack-identity.ts",

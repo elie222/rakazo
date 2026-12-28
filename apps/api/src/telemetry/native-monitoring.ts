@@ -11,10 +11,13 @@ import {
 
 const decompress = promisify(gunzip);
 const MAX_BYTES = 1024 * 1024;
+const MAX_ITEMS = 20;
+const UPDATE_FAILURES = new Set<unknown>(["signature", "other", "install-on-quit"]);
+const MICROPHONE_SOURCES = new Set<unknown>(["call-audio", "live-capture", "dictation"]);
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
-function object(value: unknown): Record<string, unknown> {
+export function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
@@ -42,10 +45,10 @@ function safeFrame(value: unknown): Record<string, unknown> {
   return result;
 }
 
-/** Reconstruct an allowlist rather than trusting arbitrary native SDK context or attachments. */
+/** Reconstruct an allowlist rather than trusting arbitrary SDK context, tags or attachments. */
 export function sanitizeNativeEvent(
   value: unknown,
-  surface: "mobile" | "desktop",
+  surface: "mobile" | "desktop" | "web",
 ): Record<string, unknown> {
   const input = object(value);
   const event: Record<string, unknown> = {
@@ -95,6 +98,8 @@ export function sanitizeNativeEvent(
     (tags.screen === "other" || AnalyticsScreen.safeParse(tags.screen).success)
   )
     safeTags.screen = tags.screen as string;
+  if (surface === "mobile" && MICROPHONE_SOURCES.has(tags.source))
+    safeTags.source = tags.source as string;
   if (surface === "desktop") {
     const name = tags["process.name"];
     const exitCode = tags["process.exit_code"];
@@ -115,6 +120,11 @@ export function sanitizeNativeEvent(
       safeTags["renderer.uptime_min"] = uptime;
     if (typeof memory === "string" && /^\d{1,6}(,\d{1,6}){0,9}$/.test(memory))
       safeTags["renderer.memory_mb"] = memory;
+    if (UPDATE_FAILURES.has(tags["update.failure"]))
+      safeTags["update.failure"] = tags["update.failure"] as string;
+    const channel = tags["ipc.channel"];
+    if (typeof channel === "string" && /^(macApps|desktop(\.[a-zA-Z]{1,24}){2,3})$/.test(channel))
+      safeTags["ipc.channel"] = channel;
   }
   for (const key of [...CORRELATION_TAG_KEYS, "operation"]) {
     const value = tags[key];
@@ -148,7 +158,10 @@ export function sanitizeNativeEvent(
     };
   // Native code records breadcrumbs the app's own filter never sees.
   if (surface === "mobile") event.breadcrumbs = input.breadcrumbs;
-  if (!event.message && !event.exception) event.message = `${surface} native process crashed`;
+  const pageUrl = object(input.request).url;
+  if (surface === "web" && typeof pageUrl === "string") event.request = { url: pageUrl };
+  if (surface !== "web" && !event.message && !event.exception)
+    event.message = `${surface} native process crashed`;
   // Never attribute a cached crash from an earlier native session to the current signed-in user.
   const userId = object(input.user).id;
   return sanitizeMonitoringEvent(
@@ -161,7 +174,63 @@ export function sanitizeNativeEvent(
   );
 }
 
-/** Parse Sentry's length-delimited envelope bytes; skip attachments without decoding their contents. */
+interface EnvelopeItem {
+  header: Record<string, unknown>;
+  payload: unknown;
+}
+
+/**
+ * Rebuild Sentry's length-delimited envelope from only the item types that have a sanitizer; the
+ * rest, such as attachments, are skipped without decoding their contents.
+ */
+export function rebuildEnvelope(
+  data: Uint8Array,
+  safeHeader: (header: Record<string, unknown>) => Record<string, unknown>,
+  sanitizers: Record<string, (payload: unknown) => EnvelopeItem | undefined>,
+): Uint8Array | undefined {
+  let offset = 0;
+  const line = () => {
+    const start = offset;
+    while (offset < data.length && data[offset] !== 10) offset++;
+    const value = data.subarray(start, offset);
+    if (offset < data.length) offset++;
+    return value;
+  };
+  const json = (bytes: Uint8Array): unknown => JSON.parse(decoder.decode(bytes));
+  const output = [JSON.stringify(safeHeader(object(json(line()))))];
+  let kept = 0;
+  while (offset < data.length) {
+    const header = object(json(line()));
+    let payload: Uint8Array;
+    if (header.length !== undefined) {
+      if (
+        !Number.isSafeInteger(header.length) ||
+        (header.length as number) < 0 ||
+        (header.length as number) > data.length - offset
+      )
+        throw new Error("Invalid envelope length");
+      const start = offset;
+      offset += header.length as number;
+      payload = data.subarray(start, offset);
+      if (offset < data.length && data[offset++] !== 10)
+        throw new Error("Invalid envelope boundary");
+    } else {
+      payload = line();
+    }
+    const type = header.type;
+    if (typeof type !== "string" || !Object.hasOwn(sanitizers, type)) continue;
+    if (++kept > MAX_ITEMS) throw new Error("Too many envelope items");
+    const item = sanitizers[type]!(json(payload));
+    if (!item) continue;
+    const body = JSON.stringify(item.payload);
+    output.push(
+      JSON.stringify({ type, ...item.header, length: encoder.encode(body).length }),
+      body,
+    );
+  }
+  return output.length > 1 ? encoder.encode(`${output.join("\n")}\n`) : undefined;
+}
+
 export async function sanitizeNativeEnvelope(
   bytes: Uint8Array,
   encoding: string | undefined,
@@ -173,42 +242,13 @@ export async function sanitizeNativeEnvelope(
   const data =
     encoding === "gzip" ? await decompress(bytes, { maxOutputLength: MAX_BYTES }) : bytes;
   if (data.length > MAX_BYTES) throw new Error("Envelope too large");
-  let offset = 0;
-  const line = () => {
-    const start = offset;
-    while (offset < data.length && data[offset] !== 10) offset++;
-    const value = decoder.decode(data.subarray(start, offset));
-    if (offset < data.length) offset++;
-    return value;
-  };
-  object(JSON.parse(line()));
-  const output = [JSON.stringify({ dsn: target.dsn })];
-  let events = 0;
-  while (offset < data.length) {
-    const header = object(JSON.parse(line()));
-    const start = offset;
-    let payload: Uint8Array;
-    if (header.length !== undefined) {
-      if (
-        !Number.isSafeInteger(header.length) ||
-        (header.length as number) < 0 ||
-        (header.length as number) > data.length - offset
-      )
-        throw new Error("Invalid envelope length");
-      offset += header.length as number;
-      payload = data.subarray(start, offset);
-      if (offset < data.length && data[offset++] !== 10)
-        throw new Error("Invalid envelope boundary");
-    } else {
-      payload = encoder.encode(line());
-    }
-    if (header.type !== "event") continue;
-    if (++events > 20) throw new Error("Too many envelope events");
-    const sanitized = sanitizeNativeEvent(JSON.parse(decoder.decode(payload)), surface);
-    if (target.environment) sanitized.environment = scrubMonitoringText(target.environment);
-    const event = JSON.stringify(sanitized);
-    output.push(JSON.stringify({ type: "event", length: encoder.encode(event).length }), event);
-  }
-  if (!events) throw new Error("No error events");
-  return encoder.encode(output.join("\n") + "\n");
+  const envelope = rebuildEnvelope(data, () => ({ dsn: target.dsn }), {
+    event: (payload) => {
+      const event = sanitizeNativeEvent(payload, surface);
+      if (target.environment) event.environment = scrubMonitoringText(target.environment);
+      return { header: {}, payload: event };
+    },
+  });
+  if (!envelope) throw new Error("No error events");
+  return envelope;
 }

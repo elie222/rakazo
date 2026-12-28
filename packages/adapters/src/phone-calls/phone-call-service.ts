@@ -9,6 +9,7 @@ import type {
 import {
   phoneCallHangupJob,
   phoneCallHangupJobKey,
+  phoneCallHoldJob,
   phoneCallRecoverJob,
   phoneCallRecoverJobKey,
   phoneCallWakeJob,
@@ -21,21 +22,19 @@ import type {
   PhoneCallStatus,
   PhoneCallTranscript,
 } from "@rakazo/contracts";
-import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
-import {
-  abortableDelay,
-  ClientError,
-  callableNumber,
-  deadlineSignal,
-  displayPhoneNumber,
-  sliceWellFormed,
-} from "@rakazo/core";
+import { abortableDelay, ClientError, deadlineSignal, sliceWellFormed } from "@rakazo/core";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertLeaseHeld,
   createThreadMessageInTransaction,
+  holdSession,
+  minuteKindHourMicros,
   runAsSystem,
+  runAsTenant,
+  sessionStartFunded,
+  sessionTimeLeft,
+  settleSession,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -52,7 +51,6 @@ import {
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { callIdFor, hashToken } from "./phone-call-identity.js";
-import { activeRun, phoneLineFor, runTakenOver } from "./phone-call-lines.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
   ENDED_BY,
@@ -66,8 +64,10 @@ import {
   renewPhoneCallRecovery,
   settleLateHangup,
 } from "./phone-call-recovery.js";
-import { phoneVoiceFailure } from "./phone-call-voice.js";
-import { createCallWake, placingRunStopped } from "./phone-call-wakes.js";
+import type { PlaceCallInput } from "./phone-call-request.js";
+import { phoneVoiceRefusal } from "./phone-call-voice.js";
+import { callRunStopped, createCallWake } from "./phone-call-wakes.js";
+import { activeRun, runTakenOver, userPhoneLine } from "./phone-lines.js";
 
 const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
 
@@ -84,7 +84,11 @@ export const PHONE_LINE_INBOUND_MESSAGE =
 type MediaHolder = { stopped?: AbortSignal; lease: HeldLease };
 
 const RING_SECONDS = 45;
-const MAX_FACTS = 12;
+/** A call is placed only when this much of it can be funded. */
+const START_MIN_SECONDS = 2 * 60;
+const CREDITS_REFUSAL = "Not enough credits for a call. Add credits in Billing.";
+/** End reasons a request to end the call sets before the provider confirms it. */
+const REQUESTED_ENDS = new Set(["ended_by_user", "failed", "completed", "time_limit"]);
 
 /** Topic a call's holder listens on for new user lines and hang-ups; the payload names nothing. */
 export const phoneCallTopic = phoneCallLeaseKey;
@@ -112,20 +116,6 @@ export interface PhoneCallServiceDeps {
   spaceIds?: ReadonlySet<string>;
 }
 
-export const PlaceCallInput = z.object({
-  to: z.string().trim().min(1).max(40),
-  name: z.string().trim().min(1).max(80),
-  goal: z.string().trim().min(1).max(600),
-  facts: z.array(PhoneCallFactSchema).max(MAX_FACTS).default([]),
-  /** A language name, such as "Spanish": it goes into the call agent's instructions. */
-  language: z
-    .string()
-    .trim()
-    .regex(/^[\p{L} -]{2,35}$/u)
-    .optional(),
-});
-export type PlaceCallInput = z.infer<typeof PlaceCallInput>;
-
 /** Who acts on a call from its card: its owner, in the Space it belongs to. */
 export type PhoneCallActor = { userId: string; spaceId: string };
 
@@ -136,36 +126,6 @@ export type PlaceCallRun = {
   botId: string;
   threadId: string;
 };
-
-/** The approved request, normalized: what the approval card shows is exactly what is called. */
-export function canonicalPlaceCall(args: unknown): PlaceCallInput | { error: string } {
-  const parsed = PlaceCallInput.safeParse(args);
-  if (!parsed.success) {
-    return { error: "place_call needs to, name, goal, and at most 12 facts as {label, value}." };
-  }
-  const number = callableNumber(parsed.data.to);
-  if ("error" in number) return number;
-  return { ...parsed.data, to: number.number };
-}
-
-/** Lines for the approval card: who is called, what for, and what it may say. */
-export function placeCallCardSummary(
-  input: PlaceCallInput,
-  maxCallMinutes: number,
-  newLine: boolean,
-) {
-  return {
-    title: `Call ${input.name} at ${displayPhoneNumber(input.to)}?`,
-    lines: [
-      `Goal: ${input.goal}`,
-      ...(input.language ? [`Speaks ${input.language}`] : []),
-      ...input.facts.map((fact) => `May share ${fact.label}: ${fact.value}`),
-      "Says it is an AI assistant calling for you. The call is transcribed.",
-      `Hangs up after ${maxCallMinutes} minutes at most.`,
-      ...(newLine ? ["Sets up a phone number for your calls."] : []),
-    ],
-  };
-}
 
 /**
  * Phone calls a bot places for its user: placing them, following their status, ending them and
@@ -185,6 +145,14 @@ export class PhoneCallService {
 
   get telephony(): TelephonyProvider {
     return this.deps.telephony;
+  }
+
+  /** What an hour of a call costs on the credit ledger; zero where calls are not charged. */
+  private hourMicros() {
+    return minuteKindHourMicros(
+      "telephony",
+      this.deps.telephony.describe().capabilities.minuteCostUsd,
+    );
   }
 
   streamUrl(): string {
@@ -231,16 +199,18 @@ export class PhoneCallService {
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
     if (refused) return refused;
-    signal.throwIfAborted();
-    try {
-      await this.deps.checkVoice({ userId: run.userId, spaceId: run.spaceId }, signal);
-    } catch (error) {
-      signal.throwIfAborted();
-      return { error: phoneVoiceFailure(error) };
-    }
-    signal.throwIfAborted();
+    const funded = await sessionStartFunded(
+      this.deps.prisma,
+      "telephony",
+      run,
+      this.hourMicros(),
+      START_MIN_SECONDS,
+    );
+    if (!funded) return { error: CREDITS_REFUSAL };
+    const voiceRefused = await phoneVoiceRefusal(this.deps.checkVoice, run, signal);
+    if (voiceRefused) return voiceRefused;
     const lease = runLeaseFor(executor, run.id);
-    const line = await phoneLineFor(this.deps, run, lease, signal, this.inboundUrl());
+    const line = await userPhoneLine(this.deps, run, lease, signal, this.inboundUrl());
     if ("error" in line) return line;
     const token = randomBytes(32).toString("base64url");
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
@@ -330,6 +300,13 @@ export class PhoneCallService {
         created.firstResponse ? run.id : undefined,
       ),
     );
+    // Ringing is held too, but only the answered call is charged.
+    const time = await holdSession(this.deps.prisma, "telephony", callId, this.hourMicros());
+    if (time?.usedUp) {
+      await this.finish(callId, { reason: "failed", wake: false });
+      return { error: CREDITS_REFUSAL };
+    }
+    if (time) await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
     let placed: { externalId: string };
     try {
       if (!(await activeRun(this.deps.prisma, run, lease)) || signal.aborted) {
@@ -608,8 +585,8 @@ export class PhoneCallService {
         const cut = input.reason === "completed" && (durationSeconds ?? 0) >= call.maxSeconds - 5;
         const requested = call.userHangupPending ? "ended_by_user" : call.endReason;
         const reason =
-          requested === "ended_by_user" || requested === "failed" || requested === "completed"
-            ? requested
+          requested && REQUESTED_ENDS.has(requested)
+            ? (requested as PhoneCallEndReason)
             : cut
               ? "time_limit"
               : input.reason;
@@ -655,6 +632,7 @@ export class PhoneCallService {
     );
     if (!result) return;
     if ("recheck" in result) return this.recover(callId);
+    await settleSession(this.deps.prisma, "telephony", callId);
     const { card, call } = result;
     if (card)
       void bestEffort(
@@ -666,25 +644,17 @@ export class PhoneCallService {
       await abortableDelay(PHONE_MEDIA_TAIL_MS);
       await this.wakeAfterMedia(callId, call.threadId);
     }
-    if (result.wakeId) await wakeRun(this.deps.jobs, result.wakeId);
+    if (result.wakeId) await this.wakeCallRun(call, result.wakeId);
   }
 
   /** The run that placed the call was stopped, so the call must not go on. */
-  async runStopped(callId: string): Promise<boolean> {
-    return runAsSystem("check the run that placed a call", () =>
-      this.deps.prisma.$transaction(async (tx) => {
-        const call = await tx.phoneCall.findUnique({
-          where: { id: callId },
-          select: { runId: true },
-        });
-        return Boolean(call && (await placingRunStopped(tx, call.runId)));
-      }),
-    );
+  runStopped(callId: string): Promise<boolean> {
+    return callRunStopped(this.deps.prisma, callId);
   }
 
   /** The media holder calls this after flushing and releasing its lease. Recovery covers a crash. */
   async wakeAfterMedia(callId: string, threadId: string): Promise<void> {
-    const wakeId = await runAsSystem("wake after the call transcript is complete", () =>
+    const wake = await runAsSystem("wake after the call transcript is complete", () =>
       this.deps.prisma.$transaction(async (tx) => {
         // Serialize with a callback that saw the lease but has not committed yet.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
@@ -716,10 +686,17 @@ export class PhoneCallService {
         });
         if (!claimed.count) return;
         await this.deps.jobs.cancelIn(tx, phoneCallWakeJobKey(callId));
-        return createCallWake(tx, call, call.endReason);
+        const wakeId = await createCallWake(tx, call, call.endReason);
+        return wakeId ? { wakeId, spaceId: call.spaceId, userId: call.userId } : undefined;
       }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
-    if (wakeId) await wakeRun(this.deps.jobs, wakeId);
+    if (wake) await this.wakeCallRun(wake, wake.wakeId);
+  }
+
+  private wakeCallRun(tenant: { spaceId: string; userId: string }, runId: string) {
+    return runAsTenant({ spaceId: tenant.spaceId, userId: tenant.userId }, () =>
+      wakeRun(this.deps.jobs, runId),
+    );
   }
 
   /** Tells the process holding the call to re-read it. */
@@ -882,6 +859,39 @@ export class PhoneCallService {
   }
 
   /**
+   * Renews a live call's credit hold near its end, or ends the call at its time limit when nothing
+   * more can be funded. An ended call is charged its exact answered time.
+   */
+  async checkHold(callId: string): Promise<void> {
+    const call = await runAsSystem("find a call to check its credit hold", () =>
+      this.deps.prisma.phoneCall.findUnique({
+        where: { id: callId },
+        select: { status: true, externalId: true },
+      }),
+    );
+    if (!call) return;
+    if (call.status === "ended") {
+      await settleSession(this.deps.prisma, "telephony", callId);
+      return;
+    }
+    const time = await sessionTimeLeft(this.deps.prisma, "telephony", callId, this.hourMicros());
+    if (!time) return;
+    if (!time.usedUp) {
+      await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+      return;
+    }
+    // Recorded first, so a status callback racing the hangup keeps the reason.
+    await runAsSystem("end a call at its credit limit", () =>
+      this.deps.prisma.phoneCall.updateMany({
+        where: { id: callId, status: { not: "ended" }, endReason: null },
+        data: { endReason: "time_limit" },
+      }),
+    );
+    if (call.externalId) await hangUpProviderCall(this.deps.telephony, call.externalId);
+    await this.finish(callId, { reason: "time_limit", unplaced: !call.externalId });
+  }
+
+  /**
    * Gives a call whose holder stopped renewing to a live process, or settles it if the provider
    * says it is over. The token rotates, so the old holder's stream cannot come back.
    */
@@ -907,11 +917,14 @@ export class PhoneCallService {
     }
     // A hangup is still pending, including a call whose voice setup failed.
     const reason = call.userHangupPending ? "ended_by_user" : call.endReason;
-    if (reason === "ended_by_user" || reason === "completed" || reason === "failed") {
+    if (reason && REQUESTED_ENDS.has(reason)) {
       if (call.externalId) {
         await hangUpProviderCall(this.deps.telephony, call.externalId);
       }
-      await this.finish(callId, { reason, unplaced: !call.externalId });
+      await this.finish(callId, {
+        reason: reason as PhoneCallEndReason,
+        unplaced: !call.externalId,
+      });
       return;
     }
     // A previous release may have rolled back its hangup while this job was queued.

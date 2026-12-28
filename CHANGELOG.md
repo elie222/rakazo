@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-28
+
+### Security
+
+- Withdrawing an AI sharing decision now cancels its pending approvals, including prompts open on other devices. Each member, Space and recipient keeps a single decision.
+- **Self-host:** The pinned Caddy image moves to 2.11.9 and PostgreSQL 18 to 18.7. Both fix published vulnerabilities, and 18.7 also fixes two bugs that can corrupt the GIN indexes message search uses.
+- **Self-host:** The API now filters web error reports itself before forwarding them to your collector, as it already does for desktop and mobile reports.
+
+### Added
+
+- **Primary bot:** New accounts start with one private Rakazo chat. In Permissions you can choose a private bot as your primary bot and turn on **Proactive suggestions**, which allow up to four background checks a day for things worth interrupting you about. Suggestions stay off until you turn them on.
+- Team-chat rooms have an **Others can use** setting: **This room only** (the default), **Bot knowledge**, or **Knowledge & apps**. It lets a dedicated channel use the bot's knowledge or connected apps without reaching its computer, profile or vault.
+- **Dashboard** in Labs collects pending approval, choice, connection and question cards from every bot in the Space, each shown with the messages that led up to it.
+- **Exact and Blood Bot (experimental Mac clients):** Both can now connect to a server you already run, manage lists, calendar events and mail, open private side chats, and manage paired phones. Blood Bot also adds dictation, read-aloud, realtime calls, account registration and password recovery, and can start the local server on a Mac. See [self-hosted clients](docs/self-host-clients.md).
+
+### Changed
+
+- Hosted image and video generation and hosted speech now spend the plan's included credits and then bought credits, instead of using their own separate allowances. Each charge is held before the provider runs and settled at the real cost. See [unified billing](docs/unified-billing.md).
+- **Web and Desktop:** Launching the app, switching chats and clearing unread chats are faster, especially on slow connections. Unread chats in other Spaces load in the background.
+- HTTP, restock and MCP routine watches slow their retries during long outages and go back to their normal schedule after a successful check.
+- Google MCP sign-in can be cancelled and retried from the setup form. The setup links now include Google's one-step personal setup. When Google returns a 403, you get links to the Google Cloud APIs to turn on instead of raw output.
+- When a fallback model also fails after the main model kept returning empty replies, the error now shows both failures.
+
+### Fixed
+
+- **Windows:** The desktop app no longer closes right away when you reopen it after quitting, while an update installs in the background, or after repeated GPU crashes.
+- **macOS:** The desktop app no longer crashes after **Check connection** on a server behind an access proxy.
+- With ChatGPT as the voice provider, **Read aloud** and Live control in Point and Ask are hidden, since ChatGPT can do neither. Voice settings list all of ChatGPT's call voices. **Mobile:** You can answer a bot's call in automatic language mode.
+- Bots no longer echo internal page IDs and versions above their replies after editing a page.
+- Images can be sent directly to an approved hosted model whose connection supports image input.
+- Bots can save pages with data sources even when one of the run's protected values matches text in Rakazo's page viewer.
+- A bot that repeats the same focus action on an unchanged screen is now stopped like other repeated screen actions.
+- When a reply names several new bots, a bot whose name is part of a longer name (such as "Planner" and "Planner Lead") now links correctly.
+- Two concurrent page or list pins can no longer take the same position or go over the pin limit.
+- A Boat computer whose create reply was lost is recovered instead of a second machine being allocated.
+- After a live voice or phone call, the bot's follow-up run starts right away instead of waiting for the backup retry.
+- **Self-host:** Scheduled and manual `main` image builds no longer move the `latest` tag. Only stable releases do.
+- **Self-host:** The web server retries a refused API connection up to three times before returning 502, which reduces failures while API processes restart.
+- **Self-host:** On Kubernetes, a bot computer on a node that disappears now starts on another node with its last saved files. See [Kubernetes](docs/self-host-kubernetes.md).
+
+### Self-host upgrade notes
+
+- A deployment with billing configured (Stripe, an app store or the billing emulator) must set `BILLING_CONFIGURATION` on the API and workers, or the API refuses to start. Separate media and speech allowances in the configuration are ignored. See [self-host billing](docs/self-host-billing.md).
+
 ## [0.46.0] - 2026-12-27
 
 ### Security

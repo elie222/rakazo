@@ -149,7 +149,8 @@ describe("dispatchTool audit outcomes", () => {
 
   it("still sends a place-name search to the provider after location sharing", async () => {
     const search = vi.fn(async () => []);
-    const ctx = { ...dispatchContext(false), providers: { web: { search } } };
+    const web = { search, describe: () => ({ id: "free", capabilities: {} }) };
+    const ctx = { ...dispatchContext(false), providers: { web } };
     Object.assign(ctx.state, { locationSecrets: locationSecrets("45.500") });
     const query = "weather in Montreal";
     await applyTool(ctx as never, "web_search", { query }, "call-1");
@@ -277,14 +278,18 @@ describe("dispatchTool audit outcomes", () => {
     });
     vi.mocked(gateToolCall).mockClear();
 
+    const onConnectorToolResolved = vi.fn();
     await applyTool(
       ctx as never,
       "installed_execute_tool",
       { id: "read_email", arguments: { id: "mail-1" } },
       "call-1",
+      undefined,
+      { onConnectorToolResolved },
     );
 
     const name = "installed__install-1__read_email";
+    expect(onConnectorToolResolved).toHaveBeenCalledWith(name);
     expect(vi.mocked(gateToolCall).mock.calls[0]?.[1]).toMatchObject({
       name,
       connectorCall: { tool: "read_email", route: tool.route },

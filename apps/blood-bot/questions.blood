@@ -77,7 +77,7 @@ priv fn question_action(mut s:State,key:str) -> bool {
             }
             let _=s.questions.saving.insert(id.clone())
             s.error=""
-            rpc(mut s,"tool-saved:$id","threads/answerToolQuestion","${target(s)},\"messageId\":${quote(id)},$answer")
+            rpc(mut s,"tool-saved:$id","threads/answerToolQuestion","${thread_target(s)},\"messageId\":${quote(id)},$answer")
             return true
         }
     }

@@ -5,9 +5,13 @@ import {
   ApprovalModeSchema,
   BOT_COLOR_LIST,
   BUILTIN_TOOL_NAMES,
+  INCLUDED_VOICE,
   isUserComputerToolName,
   MAIL_FOLDERS,
   MESSAGE_REACTIONS,
+  voiceConnectionForm,
+  voiceConnectionInput,
+  voiceProviderSelection,
 } from "@rakazo/contracts";
 import type { WorkspaceAppId } from "@rakazo/contracts/labs";
 import { WORKSPACE_APPS } from "@rakazo/contracts/labs";
@@ -27,6 +31,8 @@ import {
   shippedBotAvatarShapePath,
 } from "../src/avatars/bot-avatar-shapes.ts";
 import { illustratedAvatar } from "../src/avatars/illustrated-avatar.ts";
+import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
+import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
 import { humanizeToolName } from "../src/integrations/app-catalog.ts";
 import {
   awayModeChoices,
@@ -36,6 +42,75 @@ import {
 } from "../src/runs/action-approval.ts";
 
 await writeFile(`${process.argv[2]}/reactions.json`, JSON.stringify(MESSAGE_REACTIONS));
+
+// Blood can reuse an existing connection without asking for a secret. Evaluate
+// the shared form for each combination of capabilities sent by the catalog.
+const connect = new Map<string, { withoutKey: boolean; withSpeechConnection: boolean }>();
+for (const keyless of [false, true]) {
+  for (const serverEndpoint of [false, true]) {
+    for (const modelConnectionOnly of [false, true]) {
+      const form = (speechConnectionId?: string) =>
+        voiceConnectionForm({
+          entry: {
+            id: "provider",
+            keyless,
+            serverEndpoint,
+            modelConnectionOnly,
+            speechConnections: [{ id: "saved", label: "Saved" }],
+          },
+          credential: undefined,
+          apiKey: "",
+          baseUrl: "",
+          speechConnectionId,
+        });
+      connect.set(`${keyless}:${serverEndpoint}:${modelConnectionOnly}`, {
+        withoutKey: form().canConnect,
+        withSpeechConnection: serverEndpoint && form("saved").canConnect,
+      });
+    }
+  }
+}
+const { apiKey, transcriptionEnabled } = voiceConnectionInput(
+  { id: "provider", name: "", description: "", transcribe: false, serverEndpoint: true },
+  {
+    apiKey: "",
+    speechConnectionId: "saved",
+    baseUrl: "",
+    ttsModel: "",
+    sttModel: "",
+    speechModel: "",
+    sttApiKey: "",
+    sttBaseUrl: "",
+    transcriptionEnabled: true,
+    transcriptionVocabulary: undefined,
+  },
+  new Set(),
+  "",
+);
+const includedSelection = voiceProviderSelection(
+  INCLUDED_VOICE,
+  {
+    included: "available",
+    configured: false,
+    ready: false,
+    transcribe: false,
+    provider: null,
+    voiceId: "",
+  },
+  undefined,
+  "account",
+);
+await writeFile(
+  `${process.argv[2]}/voice.json`,
+  JSON.stringify({
+    callNoncePrefix: CALL_CLIENT_NONCE_PREFIX,
+    endpointSilenceMs: ENDPOINT_SILENCE_MS,
+    includedProvider: INCLUDED_VOICE,
+    includedSelection,
+    connect: Object.fromEntries(connect),
+    speechConnection: { apiKey, transcriptionEnabled },
+  }),
+);
 
 const appNames = {
   collections: "Lists",

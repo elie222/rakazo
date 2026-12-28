@@ -8,6 +8,7 @@ import {
   terminatingReplyText,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { isRunningShellCommand } from "../../computers/sandbox/shell-command-stream.js";
 import {
   midTaskMessageFromPrompt,
   midTaskMessagePrompt,
@@ -17,6 +18,8 @@ import {
   isAnsweredOnResumeResult,
 } from "../../runs/turn/answered-on-resume.js";
 import { runToolCallIds } from "../../runs/turn/tool-call-ids.js";
+import { toolCompletionOutcome } from "../../runs/turn/tool-completion-audit.js";
+import { toolResultRequiresFreshRead } from "../../runs/turn/tool-step-calls.js";
 import {
   restoreTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
@@ -521,4 +524,40 @@ export async function preparePiTurn(
       return restoringCalls;
     },
   };
+}
+
+export function appendLiveMemory(
+  host: ToolHost,
+  results: Extract<Message, { role: "toolResult" }>[],
+) {
+  const live = host.request.liveMemory;
+  if (live) {
+    live.afterTools(
+      results.flatMap((result) => {
+        const name = host.liveToolNames?.get(result.toolCallId);
+        if (
+          !name ||
+          isRunningShellCommand(result.details) ||
+          toolResultRequiresFreshRead(name, result)
+        )
+          return [];
+        return [
+          {
+            id: result.toolCallId,
+            name,
+            failed: result.isError || toolCompletionOutcome({ result }) === "failed",
+            text: () =>
+              result.content
+                .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                .join("\n"),
+          },
+        ];
+      }),
+    );
+    host.liveToolNames?.clear();
+    // Append only to the new result, before it becomes part of signed history.
+    const last = results.at(-1);
+    const note = live.take();
+    if (last && note) last.content = [...last.content, { type: "text", text: note }];
+  }
 }

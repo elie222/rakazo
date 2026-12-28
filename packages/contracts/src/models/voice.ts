@@ -36,6 +36,8 @@ export const VoiceCatalogEntrySchema = z.object({
   modelSignIn: z.string().optional(),
   /** The provider can list its voices for one language, so the picker may offer a filter. */
   languages: z.boolean().optional(),
+  /** The provider distinguishes provider-standard voices from community uploads and can filter to standard ones. */
+  standardVoices: z.boolean().optional(),
   /** The provider lists its speech models, so the model field can suggest them. */
   speechModels: z.boolean().optional(),
   /** The speech model used when the connection leaves the override blank. */
@@ -66,6 +68,8 @@ export const VoiceInfoSchema = z.object({
   id: z.string(),
   label: z.string(),
   description: z.string().optional(),
+  author: z.string().optional(),
+  standard: z.boolean().optional(),
 });
 export type VoiceInfo = z.infer<typeof VoiceInfoSchema>;
 

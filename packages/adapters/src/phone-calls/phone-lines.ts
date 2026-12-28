@@ -38,7 +38,7 @@ export function activeRun(client: Pick<PrismaClient, "run">, run: PlaceCallRun, 
 }
 
 /** The user's line, bought on their first call. */
-export async function phoneLineFor(
+export async function userPhoneLine(
   deps: Pick<PhoneCallServiceDeps, "prisma" | "telephony" | "providerId" | "limits">,
   run: PlaceCallRun,
   lease: RunLease,

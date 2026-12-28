@@ -230,7 +230,10 @@ priv fn popup(mut v:ui.View<Msg>,s:State,t:Theme) {
     v.key(.Escape,ui.Mods {},click("dismiss","Dismiss menu"))
     let menu=v.open_col("menu",ui.Box {w:.Fixed(if plus {320.0} else {296.0}),pad:ui.Insets.all(6.0),gap:4.0,style:v.style(ui.Style {shadow_blur:10.0,shadow_alpha:0.16,shadow_dy:3.0,radius:13.0,bg:.Some(t.bg),border_w:1.0,border:.Some(t.line)})})
     v.on_click(click("inside",""))
-    if pins {pinned_messages(mut v,s,t)}
+    if s.menu=="host-quit" {
+        menu_entry(mut v,t,"host-stop","Stop server and sign out","stop.circle")
+        menu_entry(mut v,t,"dismiss","Cancel","xmark")
+    } else if pins {pinned_messages(mut v,s,t)}
     else if chat || s.menu=="archived" {chat_menu_view(mut v,s,t)}
     else if plus {
         v.field("query","Search",s.menu_query,spec(mut v,t),|move x:str| {Msg {key:"menu-query",label:move x}})
@@ -273,6 +276,7 @@ priv fn popup(mut v:ui.View<Msg>,s:State,t:Theme) {
         menu_entry(mut v,t,"settings","Settings","gearshape")
         menu_entry(mut v,t,"theme","Switch appearance",if s.dark {"sun.max"} else {"moon"})
         v.rect("line",ui.Box {h:.Fixed(1.0),style:fill(mut v,t.line,0.0)})
+        if s.host.phase=="running" {menu_entry(mut v,t,"host-quit","Stop local server…","stop.circle")}
         menu_entry(mut v,t,"logout","Sign out","rectangle.portrait.and.arrow.right")
         v.end(move account)
     }
@@ -284,7 +288,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     let window=v.open_stack("window",ui.Box {h:.Fill})
     let root = v.open_row("root", ui.Box { h: .Fill, style: fill(mut v, t.bg, 0.0) })
     v.key(.Escape, ui.Mods {}, click("dismiss", "Dismiss"))
-    window_shortcuts(mut v,s)
+    if s.call.session==0 {window_shortcuts(mut v,s)}
     if !s.signed { login(mut v, s, t) }
     else {
         if rail_visible(s,v.width()) { rail(mut v, s, t) }
@@ -311,6 +315,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     if s.organize.mode=="space" || s.organize.mode=="section" {organize_view(mut v,s,t)}
     if s.creating {create_dialog(mut v,s,t)}
     if !s.settings.section.is_empty() {settings_view(mut v,s,t)}
+    if s.call.session!=0 {call_view(mut v,s,t)}
     v.end(move window)
 }
 
@@ -356,6 +361,15 @@ priv fn stamp(iso: str, today: std.time.Date, long: bool) -> str needs { std.sys
 priv fn update_dates(mut s: State) needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let today = (std.time.local(now) ?? std.time.utc(now)).date
+    if s.browser.form.active {
+        let fields=get(s.browser.selected,"fields")
+        for i in 0..s.browser.form.cells.len() {
+            let cell=s.browser.form.cells[i]
+            if cell.dirty || cell.text.len()<=10 || field(fields.at(i) ?? .Null,"type")!="date" {continue}
+            let ts=std.time.parse_rfc3339(cell.text) ?? {continue}
+            s.browser.form.cells[i].text=std.time.format_date((std.time.local(ts) ?? std.time.utc(ts)).date)
+        }
+    }
     if field(s.browser.app,"id")=="calendar" {
         let start=std.time.Timestamp {ns:s.browser.start}
         let end=std.time.Timestamp {ns:s.browser.start+CALENDAR_SPAN}

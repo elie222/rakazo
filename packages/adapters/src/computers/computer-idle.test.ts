@@ -19,10 +19,8 @@ import {
   WorkspaceSaveFailedError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { SANDBOX_HOURLY_COST_MICROS } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { billingConfiguration } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -56,11 +54,6 @@ import { EXECUTION_LEASE_MS } from "./computer-lifecycle.js";
 import { stopRunningComputers } from "./computer-shutdown.js";
 import { SandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
-
-/** Hours Standard's computer allowance lasts at the default rate. */
-const ALLOWANCE_HOURS =
-  (billingConfiguration()!.plans.standard.computerAllowanceCents * 10_000) /
-  SANDBOX_HOURLY_COST_MICROS;
 
 describe("sandbox idle", () => {
   beforeEach(() => {
@@ -1266,23 +1259,6 @@ describe("sandbox idle", () => {
     },
   );
 
-  it("stops on shutdown without the allowance note when the allowance is spent", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(Date.now() - 60_000),
-      computerHours: ALLOWANCE_HOURS,
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id, "shutdown");
-
-    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
-    expect(harness.computer.state).toBe("suspended");
-    expect(harness.prisma.computerRun.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ endReason: "stopped" }) }),
-    );
-    expect(harness.prisma.message.create).not.toHaveBeenCalled();
-  });
-
   it("stops waiting for a save that outlasts the shutdown limit and leaves its computer up", async () => {
     const harness = idleHarness();
     harness.home.commit.mockReturnValue(deferred<string>().promise);
@@ -2104,138 +2080,6 @@ describe("maximum active lifetime", () => {
   });
 });
 
-describe("monthly computer allowance", () => {
-  const now = new Date("2026-01-20T12:00:00.000Z").getTime();
-
-  beforeEach(() => {
-    vi.stubEnv("SANDBOX_IDLE_MS", undefined);
-    vi.stubEnv("COMPUTER_MAX_ACTIVE_MS", undefined);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    vi.unstubAllEnvs();
-  });
-
-  it("does not renew a viewer's billed computer after the allowance is spent", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now),
-      computerHours: ALLOWANCE_HOURS,
-    });
-    await touchRunningComputer(harness.deps, harness.computer);
-    expect(harness.sandbox.keepAlive).not.toHaveBeenCalled();
-    expect(harness.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ availableAt: new Date(now) }),
-    );
-  });
-
-  it("saves and stops a computer once the month's allowance is spent, and says so once", async () => {
-    // $5 at the default $0.20 an hour.
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now - 60_000),
-      backgroundWorkProbeCode: 0,
-      computerHours: ALLOWANCE_HOURS,
-    });
-    Object.assign(harness.computer, { awakeUntil: new Date(now + 3600000) });
-    harness.prisma.run.findFirst.mockResolvedValue({ id: "executing" });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.prisma.$queryRaw).toHaveBeenCalled();
-    expect(harness.home.commit).toHaveBeenCalledOnce();
-    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
-    expect(harness.computer.state).toBe("suspended");
-    expect(harness.prisma.computerRun.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ endReason: "allowance" }) }),
-    );
-    expect(harness.prisma.message.create).toHaveBeenCalledOnce();
-    expect(harness.prisma.message.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          role: "system",
-          blocks: [
-            {
-              kind: "meta",
-              text: "No computer hours left. The computer was saved and stopped.",
-            },
-          ],
-        }),
-      }),
-    );
-  });
-
-  it("keeps a busy computer running while allowance is left", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now - 60_000),
-      backgroundWorkProbeCode: 0,
-      computerHours: ALLOWANCE_HOURS - 0.5,
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.sandbox.stop).not.toHaveBeenCalled();
-    expect(harness.computer.state).toBe("running");
-  });
-
-  it("stops a computer whose allowance is spent even while a person is in control", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now - 60_000),
-      computerHours: ALLOWANCE_HOURS,
-    });
-    Object.assign(harness.computer, {
-      controlHolder: "user",
-      controlLeaseId: "lease",
-      controlLeaseExpiresAt: new Date(now + 60_000),
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
-    expect(harness.computer).toMatchObject({ state: "suspended", controlHolder: "none" });
-    // Control ends through the shared helper, which drafts a recording made under it.
-    expect(harness.deps.events.draftRecordingsOfLease).toHaveBeenCalledWith({
-      spaceId: harness.computer.spaceId,
-      leaseId: "lease",
-    });
-  });
-
-  it("stops a computer whose allowance is spent even while a coding agent works", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now - 60_000),
-      codingAgent: "codex",
-      computerHours: ALLOWANCE_HOURS,
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
-    expect(harness.computer.state).toBe("suspended");
-  });
-
-  it("never limits a computer that does not bill while running", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: false,
-      runningSince: new Date(now - 60_000),
-      backgroundWorkProbeCode: 0,
-      computerHours: 500,
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.prisma.$queryRaw).not.toHaveBeenCalled();
-    expect(harness.sandbox.stop).not.toHaveBeenCalled();
-  });
-});
-
 describe("background work launch and probe", () => {
   const children: ReturnType<typeof spawn>[] = [];
   const markers = new Set<string>();
@@ -2664,7 +2508,6 @@ function idleHarness(
     takeoverSinceSave?: boolean;
     runningAtProvider?: boolean;
     /** Hours an own-key organization's computers ran this month; unset leaves billing off. */
-    computerHours?: number;
   } = {},
 ) {
   const backgroundWorkProbeCodes = [...(options.backgroundWorkProbeCodes ?? [])];
@@ -2689,14 +2532,13 @@ function idleHarness(
   const notices = new Map<string, { id: string }>();
   const prisma = {
     $transaction: async <T>(work: (tx: unknown) => Promise<T>): Promise<T> => work(prisma),
-    $queryRaw: vi.fn(async () => [{ kind: "e2b", hours: options.computerHours ?? 0 }]),
+    $queryRaw: vi.fn(async () => []),
     deploymentSettings: {
-      findUnique: vi.fn(async () => ({ modelCreditsEnabled: options.computerHours !== undefined })),
+      findUnique: vi.fn(async () => ({ modelCreditsEnabled: false })),
     },
     organization: {
       findUnique: vi.fn(async () => ({ modelCredits: { mode: "byok" }, billing: null })),
     },
-    computerAllowanceGrant: { aggregate: vi.fn(async () => ({ _sum: { amountCents: null } })) },
     space: { findUnique: vi.fn(async () => ({ organizationId: "organization" })) },
     thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 1, nextEventSeq: 1 }) },
     message: {
@@ -2751,7 +2593,11 @@ function idleHarness(
     },
     computerExecutionLease: { findMany: vi.fn().mockResolvedValue([]) },
     agentHome: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    computerRun: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    computerRun: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     $executeRaw: vi.fn().mockResolvedValue(1),
     bot: {
       findMany: vi.fn().mockResolvedValue([{ id: "bot", thread: { id: "thread" } }]),

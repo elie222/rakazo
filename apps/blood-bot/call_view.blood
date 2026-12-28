@@ -1,0 +1,63 @@
+namespace bloodbot
+
+priv fn call_label(c:LiveCall)->str {
+    if c.stage=="offer" {return "Turn-based call"}
+    if c.stage=="prompt" {return if c.turn.selected {"Data sharing"} else {"Voice sharing"}}
+    if c.turn.hanging {return "Ending call…"}
+    if c.stage=="setup" {return "Set up a live voice provider to make calls."}
+    if c.stage=="device" {return "Waiting for microphone…"}
+    if c.stage=="ending" {return "Ending call…"}
+    if (c.stage!="live" && c.stage!="turn") || c.phase=="opening" {return "Connecting…"}
+    if c.away {return "Reconnecting…"}
+    if c.phase=="thinking" {return "Thinking…"}
+    if c.phase=="speaking" {return "Speaking"}
+    if c.muted {return "Microphone muted"}
+    "Listening…"
+}
+
+priv fn call_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let shade=v.open_col("call",ui.Box {h:.Fill,align:.Center,justify:.Center,style:v.style(ui.Style {overlay:true,blocks_input:true,frost:0.4,bg:.Some(ui.Color.srgb(0,0,0,0.5))})})
+    let panel=v.open_col("panel",ui.Box {w:.Fixed(408.0),align:.Center,gap:14.0,pad:ui.Insets.all(24.0),style:v.style(ui.Style {radius:22.0,bg:.Some(t.bg),border:.Some(t.line),border_w:1.0})})
+    avatar(mut v,s,s.index,60.0)
+    text(mut v,"name",elide(mut v,s.title,350.0,22.0),22.0,2,t.ink)
+    text(mut v,"status",call_label(s.call),14.0,0,t.muted)
+    let stage=s.call.stage.clone()
+    if stage=="offer" {
+        inspector_text(mut v,t,"about","Mac dictation may send audio to Apple. When you pause, Blood Bot sends your words to this chat and reads the reply aloud.")
+        button(mut v,t,"call-turn","Start turn-based call",true)
+    }
+    if stage=="prompt" {
+        let details=v.open_scroll("details",ui.Box {h:.Fixed(108.0),gap:8.0})
+        text(mut v,"provider",elide(mut v,field(s.call.recipient,"name"),348.0,15.0),15.0,1,t.ink)
+        inspector_text(mut v,t,"disclosure",field(s.call.recipient,"detail"))
+        v.end(move details)
+        button(mut v,t,"call-allow",if s.call.turn.selected {"Allow sharing"} else {"Allow voice sharing"},true)
+        if get(s.call.recipient,"optional").as_bool() ?? false {button(mut v,t,"call-skip","Skip this provider",false)}
+    }
+    if stage=="setup" {button(mut v,t,"call-setup","Voice settings",true)}
+    if stage=="live" || stage=="ending" || stage=="turn" {
+        let interactive=stage=="live" || (stage=="turn" && s.call.phase=="listening")
+        let caption=v.open_scroll("caption",ui.Box {h:.Fixed(94.0),gap:6.0})
+        if !s.call.caption.is_empty() {
+            text(mut v,"speaker",if s.call.speaker=="user" {"You"} else {elide(mut v,s.title,345.0,13.0)},13.0,1,t.muted)
+            inspector_text(mut v,t,"words",s.call.caption)
+        }
+        v.end(move caption)
+        if interactive {
+            let entry=v.open_row("entry",ui.Box {align:.Center,gap:6.0})
+            v.field("text","Type a message",s.call.text,spec(mut v,t),|move x:str| {Msg {key:"call-text",label:move x}})
+            if !s.call.text.trim().is_empty() && !s.call.away && s.call.text.len()<=4000 {
+                v.on_key(.Enter,ui.Mods {},click("call-send","Send to call"))
+                icon(mut v,t,"call-send","Send to call","arrow.up",true)
+            }
+            v.end(move entry)
+            if s.call.text.len()>4000 {text(mut v,"limit","Shorten your message to send it.",13.0,0,t.muted)}
+        }
+        let actions=v.open_row("actions",ui.Box {gap:10.0})
+        if (stage=="live" || stage=="turn") && !s.call.turn.hanging {button(mut v,t,"call-mute",if s.call.muted {"Unmute"} else {"Mute"},false)}
+        button(mut v,t,"call-end","End call",true)
+        v.end(move actions)
+    } else {button(mut v,t,"call-end","Cancel",false)}
+    v.end(move panel)
+    v.end(move shade)
+}
