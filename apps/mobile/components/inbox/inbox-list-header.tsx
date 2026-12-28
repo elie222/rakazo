@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ComponentProps } from "react";
 import { Pressable, Text } from "react-native";
 import { useThemedStyles } from "../../lib/native/native";
+import { AnnouncementsRow } from "./announcements-row";
 import { ActivitySection } from "./inbox-activity";
 import { createInboxStyles } from "./inbox-styles";
 import { OnboardingChecklist } from "./onboarding-checklist";
@@ -45,6 +46,7 @@ export function InboxListHeader({
           <Text style={styles.spaceTitle}>{t`Try again.`}</Text>
         </Pressable>
       ) : null}
+      <AnnouncementsRow />
       {showPins ? <PinnedPagesSection enabled /> : null}
       {onboarding ? <OnboardingChecklist {...onboarding} /> : null}
       {activity ? <ActivitySection {...activity} /> : null}

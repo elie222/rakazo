@@ -124,6 +124,9 @@ const CollectionsPage = lazyComponent(() =>
 const MailPage = lazyComponent(() =>
   import("./pages/space/Mail").then((module) => module.MailPage),
 );
+const AnnouncementsPage = lazyComponent(() =>
+  import("./pages/Announcements").then((module) => module.AnnouncementsPage),
+);
 const AdminDefaultsPage = lazyComponent(() =>
   import("./pages/auth/AdminDefaultsPage").then((module) => module.AdminDefaultsPage),
 );
@@ -566,6 +569,9 @@ function SessionApp() {
                 <Route element={<WorkspaceAppRailLayout />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
+                  <Route element={<CallLayout />}>
+                    <Route path="/app/announcements" element={<AnnouncementsPage />} />
+                  </Route>
                   <Route path="/app/:botId" element={<ShellPage />} />
                   {dashboardEnabled ? (
                     <Route path="/app/dashboard" element={<DashboardPage />} />

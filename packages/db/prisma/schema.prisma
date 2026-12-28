@@ -45,6 +45,8 @@ model User {
   pageReaderStates PageReaderState[]
   pageApps         PageApp[]
   sidebarPins      SidebarPin[]
+  announcements    Announcement[]
+  announcementRead AnnouncementRead?
   createdCollections Collection[] @relation("CollectionCreatedByUser")
   createdCollectionRecords CollectionRecord[] @relation("CollectionRecordCreatedByUser")
   id                          String                       @id
@@ -1291,6 +1293,28 @@ model UserModelCredential {
   @@unique([id, userId])
   @@index([userId, provider, updatedAt])
   @@map("user_model_credentials")
+}
+
+/// A deployment-wide notice every signed-in user can read. Only server admins write them.
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  pinned    Boolean  @default(false)
+  authorId  String?
+  author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([pinned, createdAt])
+  @@map("announcements")
+}
+
+/// When this user last opened the announcements channel.
+model AnnouncementRead {
+  userId     String   @id
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt DateTime
+  @@map("announcement_reads")
 }
 
 model FeedbackReport {

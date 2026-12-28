@@ -53,6 +53,7 @@ import type { ChatMenuState } from "../chat/chat-context-menu";
 import { CreateOrganizationDialog, InviteDialog } from "../organization-dialogs";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
+import { SidebarAnnouncements } from "./sidebar-announcements";
 import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
 import { SidebarPins } from "./sidebar-pins";
@@ -373,6 +374,11 @@ export function ShellSidebar({
               </Suspense>
             ) : (
               <>
+                <SidebarAnnouncements
+                  mini={mini}
+                  onNavigate={navigate}
+                  onCloseMobileSidebar={() => setMobileOpen(false)}
+                />
                 {pins ? (
                   <SidebarPins
                     rpc={pins.rpc}

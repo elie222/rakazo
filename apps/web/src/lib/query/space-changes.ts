@@ -18,6 +18,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   browserSync: [["browserSync", "status"]],
   deploymentModel: [],
+  announcements: [["announcements", "list"]],
   botTemplates: [
     ["bots", "templates"],
     ["bots", "templateSharing"],

@@ -1,5 +1,11 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import {
+  AnnouncementFeedSchema,
+  AnnouncementSchema,
+  AnnouncementUpdateInput,
+  AnnouncementWriteInput,
+} from "../announcements/announcements.js";
 import { ApiKeyNameSchema, ApiKeySchema, CreatedApiKeySchema } from "../bot-access/bot-access.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { FEEDBACK_DESCRIPTION_MAX_LENGTH, FEEDBACK_KINDS } from "../bots/builtin-tools.js";
@@ -202,6 +208,14 @@ export const accountRpc = {
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
+  },
+  /** Deployment-wide notices every signed-in user can read, newest first, pinned ahead of the rest. */
+  announcements: {
+    list: oc.output(AnnouncementFeedSchema),
+    markRead: oc.output(z.object({ ok: z.literal(true) })),
+    create: oc.input(AnnouncementWriteInput).output(AnnouncementSchema),
+    update: oc.input(AnnouncementUpdateInput).output(AnnouncementSchema),
+    remove: oc.input(z.strictObject({ id: Id })).output(z.object({ ok: z.literal(true) })),
   },
   export: {
     bot: oc.input(botId).output(ExportManifestSchema),
