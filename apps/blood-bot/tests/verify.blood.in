@@ -61,6 +61,7 @@ priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
         }
         else if field(data,"field")=="origin" {ui.key("window").child("root").child("servers").child("form").child("origin")}
         else if field(data,"field").starts_with("account-") {ui.key("window").child("root").child("login").child("form").child(std.text.strip_prefix(field(data,"field"),"account-") ?? "")}
+        else if field(data,"field")=="call" {ui.key("window").child("call").child("panel").child("entry").child("text")}
         else if field(data,"field")=="remote" {ui.key("window").child("root").child("chat").child("work").child("remote-controls").child("input")}
         else if field(data,"field")=="group" {ui.key("window").child("root").child("organize").child("name")}
         else if field(data,"field")=="organization" {ui.key("window").child("organize-shade").child("dialog").child("content").child("name")}
@@ -147,5 +148,33 @@ priv fn driver_speech(mut s:State,mut speech:Vec<SpeechChild>)->bool needs {std.
 }
 
 priv fn driver_reading(mut s:State,mut speakers:Vec<Speaker>)->bool needs {std.sys.Fs,std.sys.Process} {
+    false
+}
+
+// Keep the disposable UI runner silent, even if a developer has a configured microphone.
+priv fn driver_call_rpc(mut s:State,path:str,args:str) {
+    let value=if path=="voice/status" {r#"{"json":{"ready":true,"realtime":true}}"#}
+    else if path=="aiConsent/status" && s.call.phase!="granted" {
+        r#"{"json":{"scope":"test","version":"1","recipients":[{"use":"voice","key":"test","name":"Demo Voice","allowed":false,"detail":"Receives your microphone audio and messages to respond during the call."}]}}"#
+    } else {r#"{"json":{"scope":"test","version":"1","recipients":[]}}"#}
+    if path=="aiConsent/allow" {s.call.phase="granted"}
+    s.pending.push(Event {action:"${s.generation}/${s.call.request}",value,status:200})
+}
+
+priv fn driver_call(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str)->bool needs {std.sys.Process,std.sys.Fs} {
+    if call_tick(mut s) {return true}
+    if s.call.stage=="device" {
+        let _=call_device(mut s,"ready")
+        let _=call_event(mut s,r#"{"type":"ready","callId":"demo","provider":"demo"}"#)
+        return call_event(mut s,r#"{"type":"transcript","speaker":"bot","text":"I found two trails near the lake. How far would you like to walk?"}"#)
+    }
+    if s.call.stage!="live" {return false}
+    s.call.device.clear()
+    let outgoing=std.mem.take(mut s.call.bridge)
+    for line in outgoing {
+        if field(std.json.Value.parse(line) ?? .Null,"type")=="text" {
+            return call_event(mut s,r#"{"type":"transcript","speaker":"bot","text":"The lakeside loop is three miles, with a picnic spot halfway around."}"#)
+        }
+    }
     false
 }

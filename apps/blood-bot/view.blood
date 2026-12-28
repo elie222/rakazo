@@ -284,7 +284,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     let window=v.open_stack("window",ui.Box {h:.Fill})
     let root = v.open_row("root", ui.Box { h: .Fill, style: fill(mut v, t.bg, 0.0) })
     v.key(.Escape, ui.Mods {}, click("dismiss", "Dismiss"))
-    window_shortcuts(mut v,s)
+    if s.call.session==0 {window_shortcuts(mut v,s)}
     if !s.signed { login(mut v, s, t) }
     else {
         if rail_visible(s,v.width()) { rail(mut v, s, t) }
@@ -311,6 +311,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     if s.organize.mode=="space" || s.organize.mode=="section" {organize_view(mut v,s,t)}
     if s.creating {create_dialog(mut v,s,t)}
     if !s.settings.section.is_empty() {settings_view(mut v,s,t)}
+    if s.call.session!=0 {call_view(mut v,s,t)}
     v.end(move window)
 }
 

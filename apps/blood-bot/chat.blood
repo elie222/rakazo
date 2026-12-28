@@ -229,6 +229,7 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
     }
     if !s.side.id.is_empty() {icon(mut v,t,"side-back","Back to main chat","arrow.left",false)}
     else if !side_anchor(s,"").is_empty() {icon(mut v,t,"side-start","Start side chat","bubble.left.and.bubble.right",false)}
+    if call_target(s) && !s.dictation.active && s.reading.id.is_empty() {icon(mut v,t,"call-start","Start call","phone",false)}
     if !s.inspector.open && width>450.0 {icon(mut v,t,"show-pins","Pinned messages","pin",false)}
     if s.members.len()==0 && !s.inspector.open {glass_icon(mut v,s,t,"computer","Open computer","desktopcomputer")}
     v.end(move actions)

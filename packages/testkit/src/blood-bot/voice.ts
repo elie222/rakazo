@@ -63,3 +63,34 @@ export async function verifyVoice(
   );
   assert.deepEqual(await saved(), []);
 }
+
+export async function verifyLiveCall(
+  { wait, has, shot, click, shown, send }: AccessDriver,
+  frame: () => { draft: string; connected: boolean },
+  enterDraft: () => Promise<void>,
+) {
+  await wait("sign in", () => has("Sign in with demo account"));
+  await click("Sign in with demo account", () => has("Scout") && frame().connected);
+  await click("Scout", () => shown("Message Scout") && frame().connected);
+  await enterDraft();
+  await click("Start call", () => has("Allow voice sharing"));
+  await shot("call-permission");
+  await click("Cancel", () => !has("Allow voice sharing"));
+  for (const appearance of ["light", "dark"]) {
+    if (appearance === "dark") {
+      await click("Account menu", () => has("Switch appearance"));
+      await click("Switch appearance", () => !has("Sign out"));
+    }
+    await click("Start call", () => has("Allow voice sharing"));
+    await click("Allow voice sharing", () => has("Mute") && shown("two trails"));
+    await shot(`call-listening-${appearance}`);
+    await click("Mute", () => has("Unmute"));
+    send({ field: "call", text: "About three miles." });
+    await wait("call input", () => has("Send to call"));
+    await click("Send to call", () => shown("picnic spot"));
+    await shot(`call-muted-${appearance}`);
+    await click("Unmute", () => has("Mute"));
+    await click("End call", () => !has("End call"));
+    assert.equal(frame().draft, "Unsent draft");
+  }
+}
