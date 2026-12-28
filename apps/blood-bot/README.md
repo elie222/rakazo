@@ -75,6 +75,10 @@ In a one-on-one chat, choose **Start side chat** in the header to ask a separate
 
 Open **Chat details → Meetings** for a bot with meeting access or saved transcripts. Paste a meeting link to send the bot. **Share transcript with Space** starts off. A saved transcript can be shared or deleted after confirmation.
 
+Connect a calendar in Rakazo on the web, then open **Upcoming meetings** in Blood. Choose one meeting or a recurring series, skip individual dates, or stop joining a series. Calendar joins share transcripts with the Space. Automatic joining and disconnecting the calendar require confirmation.
+
+![Choosing a date or series](../../docs/screenshots/native/blood-meeting-options.png)
+![A skipped date](../../docs/screenshots/native/blood-meeting-skipped-dark.png)
 ![A meeting transcript with speaker times](../../docs/screenshots/native/blood-meeting-transcript.png)
 
 ## Account access

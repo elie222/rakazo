@@ -50,6 +50,13 @@ Object.assign(process.env, {
   WAKEUP_DRIVER: "memory",
   CLOUD_AGENT_PROVIDER: "emulator",
   RAKAZO_LIVE_MODEL_CATALOG: "off",
+  ...(process.argv.includes("--meetings")
+    ? {
+        MEETING_PROVIDER: "emulator",
+        MEETING_SIGNING_KEY: "test-meeting-signing-key-test-32chars",
+        MEETING_PUBLIC_ORIGIN: "",
+      }
+    : {}),
   PAYMENT_WALLET_PROVIDER: "emulator",
   LOG_LEVEL: "warn",
   SIGNUPS_ENABLED: "true",
