@@ -215,3 +215,22 @@ export default function Deals() {
   await expect(page.getByRole("radio", { name: /Anyone with the link/ })).toBeDisabled();
   await captureScreenshot(page, testInfo, "page-list-board");
 });
+
+test("a phone-width browser opens Lists from the account menu", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signup(page, `phone-lists-${Date.now()}@rakazo.test`, "password12", "List Keeper");
+  await completeOnboarding(page);
+  await rpc<Collection>(page, "collections/create", {
+    name: "Deals",
+    fields: [{ id: "name", name: "Name", type: "text", primary: true, required: true }],
+  });
+  await page.reload();
+
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByTestId("bots-sidebar").getByTestId("user-menu-trigger").click();
+  await expect(page.getByRole("button", { name: "Artifacts", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "account-menu-lists-phone");
+  await page.getByRole("button", { name: "Lists", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/collections/);
+  await expect(page.getByText("Deals", { exact: true }).first()).toBeVisible();
+});
