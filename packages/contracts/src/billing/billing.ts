@@ -119,8 +119,6 @@ export const BillingStatusSchema = z.object({
     .optional(),
   /** True when the organization is on a unified AI-included plan (usage/credits UI instead of raw dollars). */
   unifiedPlan: z.literal(true).optional(),
-  /** Paywall layout experiment variant for new subscribers. */
-  paywallLayout: z.enum(["picker", "cards"]).optional(),
   /** The server accepts a quoted amount and checks it before changing a monthly plan. */
   canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),
