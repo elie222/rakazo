@@ -212,6 +212,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let core = http.ClientReactorCore.open(cfg) ?? { return 4 }
     let hosts=Vec.new_linear<std.sys.IoChild>()
     let speakers=Vec.new_linear<Speaker>()
+    let times=Vec.new_linear<TimeJob>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
     let web=Vec.new_linear<CloudCall>()
@@ -267,6 +268,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
             changed=true
         }
         if s.dictation.active && !s.reading.id.is_empty() {s.reading=Reading {};changed=true}
+        if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
@@ -343,6 +345,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     for reader in move readers { let _ = core.submit_close(move reader.body, true, std.sys.Clock.now()) }
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
+    for job in move times {job.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
     for call in move web {call.child.abort()}

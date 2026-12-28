@@ -55,6 +55,11 @@ Choose **Repeat** for hourly, daily, weekday, Monday, monthly or interval schedu
 ![Choosing a schedule](../../docs/screenshots/native/blood-routine-options.png)
 ![Creating a paused routine](../../docs/screenshots/native/blood-routine-paused.png)
 
+To reschedule a paused one-time routine that has never run, open it, enter a future date and time in its original time zone and choose **Schedule run**. For a recurring schedule or watch, edit **Ends on** or choose **Remove end date**, then save. Changing the end date leaves paused routines paused.
+
+![One-time scheduling](../../docs/screenshots/native/blood-routine-rearm.png)
+![Recurring end date](../../docs/screenshots/native/blood-routine-end.png)
+
 ## Side chats
 
 In a one-on-one chat, choose **Start side chat** in the header to ask a separate question about the latest message, or send `/btw` followed by your question. To ask about an earlier message, click it and choose **Start side chat here**. **Back to main chat** returns to the original conversation. Reopen the side chat under its starting message. If you leave before sending, **Continue side chat draft** brings back your question during the same session.
@@ -105,6 +110,7 @@ Choose **Sign in with demo account**. The launcher starts a temporary database a
 - `pnpm blood-bot:verify --live-call` exercises consent, captions, mute and text in light and dark modes with simulated audio and call events.
 - `pnpm blood-bot:verify --turn-call` checks two consecutive calls, dictated turns, playback and draft recovery with scripted audio.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
+- `pnpm blood-bot:verify --routine-edit` checks one-time scheduling and changing or clearing a recurring end date with disposable routines.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.
