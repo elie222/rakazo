@@ -150,6 +150,10 @@ answers, messages copied into a connected chat app, and the [audit log](./self-h
 which has its own retention. Deleted history cannot be restored from the app; [backups](./self-host-backups.md)
 keep it for their own retention.
 
+Whatever this setting says, the stored requests and results of a bot's tool calls are cleared about an
+hour after the run that made them ends. Only an image or video job keeps its prompt, until the bot or
+its Space is deleted.
+
 ## Database roles
 
 Rakazo uses two Postgres logins:

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { APP_USAGE_TODAY } from "@rakazo/contracts";
 import {
   asSystem,
+  clearEndedRunEffects,
   createDb,
   createThreadEvents,
   LocalKeyProvider,
@@ -169,6 +170,23 @@ describe.skipIf(!url)("paired phone invocations", () => {
       await system.deviceInvocation.findUniqueOrThrow({ where: { id: recorded.id } }),
     ).toMatchObject({ phase: "succeeded", result: USAGE });
     expect(jobs.cancelIn).toHaveBeenCalled();
+  });
+
+  it("drops the phone's copy of the answer once the run is over", async () => {
+    const mine = await phone();
+    const { effectId, answer } = await invoke(mine.id);
+    const recorded = await invocation(effectId);
+    await claimDeviceWork(db.prisma, mine);
+    await submitDeviceResult(deps, mine, recorded.id, USAGE);
+    await answer;
+    await system.run.update({
+      where: { id: recorded.runId },
+      data: { status: "completed", updatedAt: new Date("2024-06-01T00:00:00.000Z") },
+    });
+    await clearEndedRunEffects(db.prisma, new Date("2024-06-02T00:00:00.000Z"));
+
+    expect(await effect(effectId)).toMatchObject({ status: "completed", result: null });
+    expect(await system.deviceInvocation.findUnique({ where: { id: recorded.id } })).toBeNull();
   });
 
   it("ignores a repeated or malformed answer", async () => {

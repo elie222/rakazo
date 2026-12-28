@@ -84,6 +84,7 @@ export * from "./pages/page-reader-state.js";
 export * from "./pages/sidebar-pins.js";
 export * from "./runs/cancel-runs.js";
 export * from "./runs/chat-holding-runs.js";
+export * from "./runs/ended-run-effects.js";
 export * from "./runs/expire-stuck-run.js";
 export * from "./runs/lease-signals.js";
 export * from "./runs/other-members-runs.js";

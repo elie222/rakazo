@@ -1,7 +1,8 @@
 # Content encryption at rest
 
 Rakazo encrypts user content before it reaches PostgreSQL or the artifact
-directory, so a copied database dump, backup or disk does not reveal it.
+directory, so a copied database dump, backup or disk does not reveal it, except
+for the plaintext listed below the table.
 
 ## What is encrypted
 
@@ -25,6 +26,13 @@ directory, so a copied database dump, backup or disk does not reveal it.
 Ticket comments, agent skills, taught skill playbooks and recordings, and bot
 instruction history still use plaintext. Names and other metadata also stay
 readable, including routine prompts, memory paths, timestamps, ids and statuses.
+
+The requests and results of tool calls (connected apps, MCP servers, custom APIs,
+shell commands and writes) are stored in plaintext too, in `external_effects` and,
+for a paired phone, `device_invocations`, while their run is working or waiting for
+someone. They are cleared about an hour after the run ends, so a copy of the
+database can reveal those of current and just-ended runs. Image and video jobs keep their prompt until the bot or its Space
+is deleted. A backup taken earlier keeps what it held.
 
 ## Turning it off
 

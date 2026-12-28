@@ -27,6 +27,7 @@ import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   chatHistoryRetentionDays,
+  clearEndedRunEffects,
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
@@ -561,6 +562,11 @@ export function createRunReconciler(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),
       { intervalMs: 60_000 },
+    ),
+    reconcileEndedRunEffects: createRetentionPruner(
+      "tool_payload",
+      (now) => clearEndedRunEffects(prisma, now),
+      { intervalMs: 10 * 60_000 },
     ),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs, events: deps.events }),
     reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
