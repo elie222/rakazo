@@ -42,6 +42,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     build: {
       sourcemap: true,
+      // Keep `:dir(rtl)`/`:dir(ltr)` intact instead of LightningCSS lowering them to `:lang(...)`.
+      cssTarget: ["chrome120", "edge120", "firefox120", "safari16.4"],
       rolldownOptions: {
         ...(e2ePreview
           ? {
