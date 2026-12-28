@@ -8,6 +8,7 @@ import {
   Prisma,
   RECONCILED_ESTIMATE_COST_SOURCE,
   readJsonColumn,
+  reconcileComputerHold,
   reconcileSpeechHold,
   recordCreditReceipt,
   recordUsage,
@@ -236,7 +237,9 @@ export function createModelCreditReconciler(deps: {
               ? () => reconcileMediaHold(prisma, callId.slice("media:".length), now)
               : call.kind === "speech" && callId?.startsWith("speech:")
                 ? () => reconcileSpeechHold(prisma, callId.split(":")[1]!, now)
-                : undefined;
+                : call.kind === "computer" && callId?.startsWith("computer:")
+                  ? () => reconcileComputerHold(prisma, callId, now)
+                  : undefined;
           if (reconcileHold) {
             let retryAt: Date | null;
             try {

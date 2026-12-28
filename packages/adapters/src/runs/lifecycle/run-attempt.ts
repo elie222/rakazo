@@ -27,7 +27,7 @@ import {
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { runComputerTarget } from "../../computers/member-computers.js";
-import { sandboxAllowanceUsedUp } from "../../computers/sandbox/sandbox-allowance.js";
+import { billedComputerTimeLeft } from "../../computers/sandbox/sandbox-billing.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -421,7 +421,8 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
   const renewProvider = async (ref: ComputerRef) => {
-    if (await sandboxAllowanceUsedUp(deps, { ...ref, spaceId: run.spaceId })) return;
+    // Out of credit, the computer is left to stop on its own check.
+    if ((await billedComputerTimeLeft(deps, ref))?.usedUp) return;
     if (
       lease.valid &&
       !lease.completed &&
