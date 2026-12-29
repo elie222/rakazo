@@ -325,6 +325,7 @@ export async function persistMessageInTransaction(
     lease,
     payload: {
       messageId: message.id,
+      seq: message.seq,
       role,
       blocks,
       callId: callIdFromClientNonce(clientNonce),

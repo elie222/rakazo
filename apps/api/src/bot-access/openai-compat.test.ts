@@ -113,6 +113,7 @@ describe("OpenAI-compatible chat", () => {
     expect(unsentText("", "Hello")).toBe("Hello");
     expect(unsentText("Hello", "Hello\n\nworld")).toBe("\n\nworld");
     expect(unsentText("Done.\n\nShall I post it?", "Done.\n\nPosted it.")).toBe("\n\nPosted it.");
+    expect(unsentText("Result 😀", "Result 😃")).toBe("\n\n😃");
     expect(unsentText("Hello there", "Hello")).toBe("");
   });
 
@@ -121,7 +122,16 @@ describe("OpenAI-compatible chat", () => {
       modelList([{ id: "bot-1", name: "Scout", space: { id: "space-1", name: "Home" } }]),
     ).toEqual({
       object: "list",
-      data: [{ id: "bot-1", object: "model", created: 0, owned_by: "Home", name: "Scout" }],
+      data: [
+        {
+          id: "bot-1",
+          object: "model",
+          created: 0,
+          owned_by: "Home",
+          name: "Scout",
+          avatar: "/api/v1/bot-avatars/space-1/bot-1",
+        },
+      ],
     });
     expect(openAiError(401, "Invalid API key")).toEqual({
       error: {

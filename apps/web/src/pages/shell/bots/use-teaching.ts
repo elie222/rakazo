@@ -15,6 +15,7 @@ export function useTeaching({
   rpc,
   queries,
   thread,
+  activeId,
   activeBotId,
   refreshThreadRef,
   closeComputer,
@@ -22,11 +23,13 @@ export function useTeaching({
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: ReturnType<typeof spaceQueries>;
   thread: ReturnType<typeof useThreadState>;
+  activeId: string | undefined;
   activeBotId: RefObject<string | undefined>;
   refreshThreadRef: RefObject<(botId: string) => Promise<unknown>>;
   closeComputer: () => void;
 }) {
-  const [teachBusy, setTeachBusy] = useState(false);
+  const [stopping, setStopping] = useState<string[]>([]);
+  const teachBusy = activeId !== undefined && stopping.includes(activeId);
   const stopTeaching = useCallback(async () => {
     const id = activeBotId.current;
     if (!id || teachBusy) return;
@@ -34,14 +37,15 @@ export function useTeaching({
       (skill) => skill.status === "recording" && thread.taughtSkillsBotId === id,
     );
     if (!recording) return;
-    setTeachBusy(true);
+    setStopping((ids) => [...ids, id]);
     try {
       await settleTeachComputerInput(id);
       await rpc.skills.stop({ skillId: recording.id });
+      if (activeBotId.current !== id) return;
       await refreshThreadRef.current(id);
-      closeComputer();
+      if (activeBotId.current === id) closeComputer();
     } finally {
-      setTeachBusy(false);
+      setStopping((ids) => ids.filter((pending) => pending !== id));
     }
   }, [teachBusy, thread.taughtSkills, thread.taughtSkillsBotId]);
   // Teach chrome needs skills applied before this resolves — refreshThread only

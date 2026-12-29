@@ -26,7 +26,10 @@ describe("windowsFileName", () => {
     expect(windowsFileName('Q3 <deals> "now"? *|')).toBe("Q3 -deals- -now-- --");
     expect(windowsFileName("Notes...")).toBe("Notes");
     expect(windowsFileName("con")).toBe("con_");
-    expect(windowsFileName("CON.txt")).toBe("CON.txt_");
+    expect(windowsFileName("CON.txt")).toBe("CON_.txt");
+    expect(windowsFileName("Lpt3.log.bak")).toBe("Lpt3_.log.bak");
+    expect(windowsFileName("NUL .txt")).toBe("NUL_ .txt");
+    expect(windowsFileName("COM¹")).toBe("COM¹_");
     expect(windowsFileName("...")).toBe("Page");
   });
 });

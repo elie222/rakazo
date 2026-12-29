@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { COLLECTION_NAME_MAX_LENGTH, defaultCollectionFields } from "@rakazo/contracts";
+import { localDateKey } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { FormModalSheet } from "../../components/native/form-modal-sheet";
@@ -17,7 +18,6 @@ import {
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
 import { isValidCalendarDay } from "../calendar/calendar-event-draft";
-import { dayOfLocalDate } from "../native/calendar-day";
 import { rpcQuery, useSave } from "../query/query";
 import {
   buildRecordSubmitValues,
@@ -250,7 +250,7 @@ export function RecordSheet({
             key={field.id}
             accessibilityRole="button"
             disabled={busy}
-            onPress={() => setFieldValue(field.id, dayOfLocalDate(new Date()))}
+            onPress={() => setFieldValue(field.id, localDateKey(new Date()))}
             title={field.name}
             value={t`Set date`}
           />,

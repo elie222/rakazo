@@ -1,15 +1,6 @@
 import { CalendarOperation, CalendarResults, isReminderOperation } from "@rakazo/contracts";
-import { desktopLocale, t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import {
-  accountLabel,
-  cut,
-  helperFailure,
-  ok,
-  oneLine,
-  previewField,
-  UNAVAILABLE,
-} from "./mac-apps.js";
+import { cut, helperFailure, ok, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
 const ReminderListInfo = CalendarResults.list_reminders.shape.lists.element;
 const ReminderInfo = CalendarResults.list_reminders.shape.reminders.unwrap().element;
@@ -21,19 +12,13 @@ const withCut = (entry: unknown, ...keys: string[]) => {
 
 /** Lists in the Mac's Reminders app. */
 export const remindersHandler: MacAppHandler = {
-  async prepare(input, { helper, confirm }) {
+  async prepare(input, { helper }) {
     const parsed = CalendarOperation.safeParse(input);
     if (!parsed.success) return UNAVAILABLE;
     const operation = parsed.data;
     if (!isReminderOperation(operation)) return { status: "unsupported" };
 
     const { list } = operation.input;
-    if (!list) {
-      if (
-        !(await confirm({ title: t("Share reminder list names?"), detail: "", action: t("Allow") }))
-      )
-        return { status: "cancelled" };
-    }
     const access = await helper("access");
     if (!access.ok) return helperFailure(access);
     const listed = await helper("lists");
@@ -55,14 +40,6 @@ export const remindersHandler: MacAppHandler = {
     const target = { accountId: list.accountId, listId: list.listId };
 
     if (operation.action === "list_reminders") {
-      if (
-        !(await confirm({
-          title: t("Read reminders?"),
-          detail: accountLabel(info),
-          action: t("Allow"),
-        }))
-      )
-        return { status: "cancelled" };
       return {
         perform: async () => {
           const reminders = await helper("reminders", { target });
@@ -85,24 +62,6 @@ export const remindersHandler: MacAppHandler = {
     if (!info.writable) return { status: "denied" };
     if (operation.action === "create_reminder") {
       const { title, notes, due } = operation.input;
-      const when =
-        due &&
-        new Intl.DateTimeFormat(desktopLocale(), {
-          dateStyle: "medium",
-          timeStyle: "long",
-          timeZone: due.timeZone,
-        }).format(new Date(due.at));
-      const detail = [
-        previewField(title),
-        accountLabel(info),
-        when,
-        due?.timeZone,
-        previewField(notes),
-      ]
-        .filter(Boolean)
-        .join("\n");
-      if (!(await confirm({ title: t("Add reminder?"), detail, action: t("Add") })))
-        return { status: "cancelled" };
       return {
         perform: async () => {
           const saved = await helper("create-reminder", { target, title, notes, due });
@@ -130,14 +89,6 @@ export const remindersHandler: MacAppHandler = {
     )
       return UNAVAILABLE;
     const { title } = reminder;
-    if (
-      !(await confirm({
-        title: t("Complete reminder?"),
-        detail: `${oneLine(title)}\n${accountLabel(info)}`,
-        action: t("Complete"),
-      }))
-    )
-      return { status: "cancelled" };
     return {
       perform: async () => {
         const done = await helper("complete-reminder", {

@@ -18,6 +18,12 @@ export function messagingRequests(input: {
     // A deleted bot leaves its identity behind with no name.
     identities.find(match)?.botName || undefined;
   return {
+    joinedChannels: input.channels.filter((channel) => channel.status === "approved"),
+    otherConnections: input.connections.filter(
+      (connection) =>
+        connection.status === "approved" ||
+        (connection.status === "pending" && !connection.incoming),
+    ),
     invites: input.channels
       .filter((channel) => channel.status === "invited")
       .map((channel) => ({

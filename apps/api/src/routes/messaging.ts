@@ -18,13 +18,13 @@ import {
   spaceIsShared,
 } from "@rakazo/db";
 import { ZodError } from "zod";
-import { isVerifiedAdmin } from "../auth/admins.js";
+import { adminSelect, isVerifiedAdmin } from "../auth/admins.js";
 import type { RouterContext } from "./context.js";
 
 async function canManageMessaging(deps: RouterContext["deps"], userId: string) {
   const user = await deps.prisma.user.findUnique({
     where: { id: userId },
-    select: { email: true, emailVerified: true, canManageMessaging: true },
+    select: { ...adminSelect, canManageMessaging: true },
   });
   return (
     isVerifiedAdmin(deps.env.adminEmails ?? [], user) ||
@@ -185,7 +185,13 @@ export function messagingRoutes(ctx: RouterContext) {
           ...(canManageDeployment && { canManageDeployment }),
           ...(setupApps.length && { setupApps }),
           identities: await Promise.all(
-            identities.map((identity) => messagingIdentityDto(deps.prisma, userId, identity)),
+            identities.map(async (identity) => ({
+              ...(await messagingIdentityDto(deps.prisma, userId, identity)),
+              ...((await deps.messagingDelivery?.allowsUnsolicitedDirect?.(identity.provider)) ===
+              false
+                ? { replyOnly: true }
+                : {}),
+            })),
           ),
           ...(bots && {
             linkableBots: bots
@@ -560,7 +566,10 @@ export function messagingRoutes(ctx: RouterContext) {
             .map((provider) => {
               const entry = loaded.get(provider);
               const webhookUrl = deploymentWebhookUrl(deps.messagingWebhookOrigin, provider);
-              const descriptor = deploymentMessagingDescriptor(provider);
+              const descriptor = deploymentMessagingDescriptor(
+                provider,
+                entry && entry.state !== "absent" ? entry.summary.details : undefined,
+              );
               if (entry && entry.state !== "absent") {
                 return {
                   provider,
@@ -633,7 +642,7 @@ export function messagingRoutes(ctx: RouterContext) {
           await deps.messaging?.resolveProviders?.();
           return {
             provider: summary.provider,
-            ...deploymentMessagingDescriptor(summary.provider),
+            ...deploymentMessagingDescriptor(summary.provider, summary.details),
             configured: true,
             enabled: summary.enabled,
             source: "database" as const,
@@ -661,7 +670,7 @@ export function messagingRoutes(ctx: RouterContext) {
           await deps.messaging?.resolveProviders?.();
           return {
             provider: summary.provider,
-            ...deploymentMessagingDescriptor(summary.provider),
+            ...deploymentMessagingDescriptor(summary.provider, summary.details),
             configured: true,
             enabled: summary.enabled,
             source: "database" as const,

@@ -155,12 +155,13 @@ const MCP_OAUTH_FLOW_PARAMS = new Set([
 /**
  * Extra parameters for the authorization request, in query-string form. Some
  * providers need them to issue a refresh token, e.g. Google's
- * `access_type=offline&prompt=consent`.
+ * `access_type=offline&prompt=consent`. A blank `resource=` leaves that parameter out, for
+ * servers that refuse the advertised one; no other value may replace it.
  */
 export function parseMcpOAuthAuthorizationParams(value: string): Record<string, string> {
   const params: Record<string, string> = {};
   for (const [key, entry] of new URLSearchParams(value.trim().replace(/^\?/, ""))) {
-    if (MCP_OAUTH_FLOW_PARAMS.has(key))
+    if (MCP_OAUTH_FLOW_PARAMS.has(key) && !(key === "resource" && !entry))
       throw new Error(`${key} is set by the OAuth flow and cannot be an extra parameter`);
     params[key] = entry;
   }
@@ -179,6 +180,8 @@ export type McpDeviceFlow = z.infer<typeof McpDeviceFlowSchema>;
 export const McpSourcePresetSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** Connector kind installed by this preset. Omitted means `"mcp"`. */
+  kind: z.enum(["mcp", "api"]).optional(),
   /** Short plain-language summary shown on the preset row and connect view. */
   description: z.string().optional(),
   /** Bundled icon (e.g. inline SVG data URI) so built-in presets need no external fetch. */

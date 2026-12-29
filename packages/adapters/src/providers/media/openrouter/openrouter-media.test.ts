@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { GENERATED_VIDEO_MAX_BYTES } from "../../../media/media-generation-provider.js";
 import { OpenRouterMediaGenerationProvider } from "./openrouter-media.js";
 import { clearOpenRouterMediaModelsForTest } from "./openrouter-media-models.js";
 
@@ -150,6 +151,18 @@ describe("OpenRouter media generation", () => {
     });
     expect(fetch.mock.calls[0]![0]).toBe("https://openrouter.ai/api/v1/videos/job-1");
   });
+  it("downloads a 30-second clip larger than a chat upload", async () => {
+    const bytes = new Uint8Array(ATTACHMENT_MAX_BYTES + 1);
+    const { provider } = setup(
+      both,
+      json({ id: "clip", status: "pending" }),
+      json({ id: "clip", status: "completed" }),
+      mp4(bytes),
+    );
+    const job = await provider.generateVideo({ prompt: "waves", durationSeconds: 30 }, context);
+    const result = await provider.pollVideo(job.id, context);
+    expect(result.status === "completed" && result.output.bytes.length).toBe(bytes.length);
+  });
   it("downloads a finished video from the job's content endpoint", async () => {
     const { fetch, provider } = setup(
       both,
@@ -200,8 +213,8 @@ describe("OpenRouter media generation", () => {
   it.each([
     ["a file that is not an MP4", mp4("<html>", "text/html"), "provider_failure"],
     [
-      "a video over the attachment limit",
-      mp4(new Uint8Array(ATTACHMENT_MAX_BYTES + 1)),
+      "a video over the generated video limit",
+      mp4(new Uint8Array(GENERATED_VIDEO_MAX_BYTES + 1)),
       "output_limit",
     ],
   ])("rejects %s", async (_case, download, code) => {

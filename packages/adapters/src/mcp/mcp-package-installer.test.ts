@@ -5,7 +5,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { deferred } from "@rakazo/core/test-async";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   defaultMcpPackagesRoot,
   ensureMcpPackage,
@@ -136,18 +136,27 @@ setTimeout(() => {
 `;
 
 describe("ensureMcpPackage", () => {
+  let sharedBinDir: string;
   let work: string;
   let root: string;
   let npm: string;
   let log: string;
 
+  beforeAll(async () => {
+    sharedBinDir = await mkdtemp(join(tmpdir(), "rakazo-mcp-installer-bin-"));
+    npm = join(sharedBinDir, "fake-npm");
+    await writeFile(npm, FAKE_NPM);
+    await chmod(npm, 0o755);
+  });
+
+  afterAll(async () => {
+    await rm(sharedBinDir, { recursive: true, force: true });
+  });
+
   beforeEach(async () => {
     work = await mkdtemp(join(tmpdir(), "rakazo-mcp-installer-"));
     root = join(work, "packages");
-    npm = join(work, "fake-npm");
     log = join(work, "npm.log");
-    await writeFile(npm, FAKE_NPM);
-    await chmod(npm, 0o755);
   });
 
   afterEach(async () => {

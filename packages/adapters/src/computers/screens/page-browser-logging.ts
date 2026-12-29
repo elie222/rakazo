@@ -12,6 +12,7 @@ type Failed = {
   dialog?: unknown;
   fallback?: unknown;
   uncertain?: unknown;
+  runner?: unknown;
   browserHealth?: unknown;
 };
 
@@ -33,6 +34,44 @@ function healthFields(computer: ComputerRef, value: unknown) {
     "computer.memory.available_bytes": data.memoryAvailableBytes,
     "computer.memory.total_bytes": data.memoryTotalBytes,
   };
+}
+
+const browserCrash = z.object({
+  status: z
+    .enum([
+      "crashed",
+      "killed",
+      "abnormal",
+      "oom",
+      "oom killed",
+      "evicted for memory",
+      "failed to launch",
+      "unknown",
+    ])
+    .catch("unknown"),
+  errorCode: z.int32(),
+  version: z
+    .string()
+    .regex(/^\d{1,4}(?:\.\d{1,6}){3}$/)
+    .optional()
+    .catch(undefined),
+});
+
+export function logBrowserCrash(
+  computer: ComputerRef,
+  request: PageBrowserCommand,
+  context: AdapterContext,
+  result: { browserCrash?: unknown; browserHealth?: unknown },
+) {
+  const { data } = browserCrash.safeParse(result.browserCrash);
+  if (!data) return;
+  getLogger().warn("computer.browser_crashed", {
+    ...browserFields(computer, request, context),
+    ...healthFields(computer, result.browserHealth),
+    "browser.crash.status": data.status,
+    "browser.crash.error_code": data.errorCode,
+    "browser.version": data.version,
+  });
 }
 
 const HEALTH_WINDOW_MS = 60_000;
@@ -77,13 +116,29 @@ const KNOWN_FAILURES: [prefix: string, kind: string][] = [
   // The page browser closes an alert itself, so its result names no open dialog.
   ["The page showed an alert", "dialog"],
   ["The page opened tabs that were closed, and this tab could not be read again", "reread_failed"],
+  ["browser_run timed out after ", "script_timeout"],
+  ["Playwright runner is unavailable:", "runner_unavailable"],
+  ["This page looks like a checkout or payment page.", "purchase_blocked"],
 ];
+
+function browserRunErrorKind(error: string): string | undefined {
+  if (/AttributeError:\s+page\.\w+\s+is not exposed in browser_run/.test(error)) {
+    return "disallowed_api";
+  }
+  if (/playwright\._impl\._errors\.TimeoutError|\bTimeoutError:/.test(error)) {
+    return "playwright_timeout";
+  }
+  if (/\b(?:SyntaxError|IndentationError|TabError):/.test(error)) return "syntax_error";
+  if (/\b(?:ModuleNotFoundError|ImportError):/.test(error)) return "missing_module";
+  if (/playwright\._impl\._errors\.Error:/.test(error)) return "playwright_error";
+  return undefined;
+}
 
 /**
  * Why a page browser call failed, as one of a few kinds. The error's own words can quote the
  * page, so only the kind is logged.
  */
-export function pageBrowserFailureKind(result: Failed) {
+export function pageBrowserFailureKind(result: Failed, command?: PageBrowserCommand["command"]) {
   const error = typeof result.error === "string" ? result.error : "";
   if (typeof result.dialog === "string") return "dialog";
   if (/^All (\d+ )?Team Computer screens are in use/.test(error)) return "screen_busy";
@@ -91,6 +146,11 @@ export function pageBrowserFailureKind(result: Failed) {
   if (known) return known[1];
   // The page browser hit an error it could not settle, such as losing the browser's debug connection.
   if (result.fallback === "computer_act") return "page_error";
+  if (command === "run") {
+    const runKind = browserRunErrorKind(error);
+    if (runKind) return runKind;
+    if (result.uncertain === true) return "script_error";
+  }
   // A step stopped where its effect is unknown, such as a card field that may not have cleared.
   if (result.uncertain === true) return "uncertain";
   // Settled: nothing on the page changed, such as a missing element.
@@ -103,9 +163,14 @@ export function logPageBrowserFailure(
   context: AdapterContext,
   result: Failed,
 ) {
+  const runner =
+    request.command === "run" && (result.runner === "preinstalled" || result.runner === "uv")
+      ? { "browser.run.runner": result.runner }
+      : undefined;
   getLogger().info("computer.page_browser_failed", {
     ...browserFields(computer, request, context),
-    "browser.failure": pageBrowserFailureKind(result),
+    "browser.failure": pageBrowserFailureKind(result, request.command),
+    ...runner,
     ...healthFields(computer, result.browserHealth),
   });
 }

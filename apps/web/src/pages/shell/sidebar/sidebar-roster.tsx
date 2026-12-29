@@ -2,6 +2,7 @@ import { i18n } from "@lingui/core";
 import { plural, t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@rakazo/contracts";
+
 import { formatShortHistoryDate, inboxFilterPicker } from "@rakazo/core";
 import type { RosterDropAction, RosterDropTarget } from "@rakazo/core/bot-sections";
 import {
@@ -20,16 +21,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@rakazo/ui-web";
-import {
-  ChevronDown,
-  CircleAlert,
-  Globe,
-  Lock,
-  Pencil,
-  Settings,
-  Trash2,
-  Users,
-} from "lucide-react";
+import { ChevronDown, CircleAlert, Globe, Pencil, Settings, Trash2 } from "lucide-react";
+import { useRef } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { useChatPreload } from "../../../lib/chat/preload-chats";
 import {
@@ -41,9 +34,11 @@ import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-d
 import type { ChatTarget } from "../../../lib/query/query";
 import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
+import { useEventListener } from "../../../lib/use-event-listener";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
+import { SidebarSpace } from "./sidebar-space";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import type { useSidebarView } from "./use-sidebar-view";
 
@@ -76,6 +71,7 @@ export function SidebarRoster({
   reorderRosterBot,
   activeSnapshot,
   mini = false,
+  searching = false,
 }: {
   inbox: ReturnType<typeof useSidebarView>["inbox"];
   setFilter: (value: string | null) => void;
@@ -121,6 +117,7 @@ export function SidebarRoster({
   ) => void;
   activeSnapshot: ThreadSnapshot | null;
   mini?: boolean;
+  searching?: boolean;
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
@@ -129,17 +126,60 @@ export function SidebarRoster({
   const queries = useSpaceQueries();
   const rpc = useSpaceRpc();
   const currentSpaceId = bootstrapMe?.spaceId ?? null;
-  const preloadTargets = currentSpaceId
-    ? sidebarGroups.flatMap((group) =>
-        group.bots.flatMap((item): ChatTarget[] => {
-          if (item.chat.spaceId !== currentSpaceId) return [];
-          if (item.kind === "bot") {
-            return !inGroup && active?.id === item.chat.id ? [] : [{ botId: item.chat.id }];
-          }
-          return inGroup && activeGroup?.id === item.chat.id ? [] : [{ groupId: item.chat.id }];
-        }),
-      )
-    : [];
+  const pointerOpenedRef = useRef<{ key: string; target: EventTarget } | null>(null);
+  const clearPointerOpened = () => {
+    pointerOpenedRef.current = null;
+  };
+  useEventListener(window, "pointerup", (event) => {
+    const pending = pointerOpenedRef.current;
+    if (!pending) return;
+    if (
+      !(pending.target instanceof Node) ||
+      !(event.target instanceof Node) ||
+      !pending.target.contains(event.target)
+    ) {
+      pointerOpenedRef.current = null;
+    }
+  });
+  useEventListener(window, "pointercancel", clearPointerOpened);
+  useEventListener(window, "dragstart", clearPointerOpened);
+  useEventListener(window, "blur", clearPointerOpened);
+  const currentSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> =
+    [];
+  const crossSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> = [];
+  const otherPreloadTargets: ChatTarget[] = [];
+  if (currentSpaceId) {
+    for (const group of sidebarGroups) {
+      for (const item of group.bots) {
+        const isCurrentSpace = item.chat.spaceId === currentSpaceId;
+        const isCurrent =
+          isCurrentSpace &&
+          (item.kind === "bot"
+            ? !inGroup && active?.id === item.chat.id
+            : inGroup && activeGroup?.id === item.chat.id);
+        if (isCurrent) continue;
+        const target: ChatTarget =
+          item.kind === "bot" ? { botId: item.chat.id } : { groupId: item.chat.id };
+        if (item.chat.unread) {
+          const entry = {
+            target,
+            spaceId: item.chat.spaceId,
+            stamp: `${item.chat.updatedAt ?? ""}:${item.chat.preview ?? ""}`,
+          };
+          if (isCurrentSpace) currentSpaceUnreadTargets.push(entry);
+          else if (crossSpaceUnreadTargets.length < 6) crossSpaceUnreadTargets.push(entry);
+        } else if (isCurrentSpace) {
+          otherPreloadTargets.push(target);
+        }
+      }
+    }
+  }
+  const unreadPreloadTargets = [...currentSpaceUnreadTargets, ...crossSpaceUnreadTargets];
+  // Warm current-Space unread chats first, then remaining sidebar chats in rendered order.
+  const preloadTargets: ChatTarget[] = [
+    ...currentSpaceUnreadTargets.map((entry) => entry.target),
+    ...otherPreloadTargets,
+  ];
   const onPrefetchChat = useChatPreload({
     ready: Boolean(activeSnapshot),
     userId: userId ?? undefined,
@@ -147,21 +187,13 @@ export function SidebarRoster({
     queries,
     rpc,
     targets: preloadTargets,
+    unreadTargets: unreadPreloadTargets,
   });
-  return (
+  const renderGroups = (groups: typeof sidebarGroups) => (
     <>
-      {!mini && inbox.options.length > 1 ? (
-        <OptionSelect
-          size="sm"
-          aria-label={t`Filter by organization`}
-          className="w-full"
-          options={picker.options}
-          value={picker.current.value}
-          onValueChange={(value) => setFilter(picker.organizationId(value))}
-        />
-      ) : null}
-      {sidebarGroups.map((group, groupIndex) => {
-        const collapsed = Boolean(group.title) && collapsedSidebarSections.has(group.key);
+      {groups.map((group, groupIndex) => {
+        const title = group.showLock ? group.subtitle : group.title;
+        const collapsed = !searching && Boolean(title) && collapsedSidebarSections.has(group.key);
         const canReorderGroup = !inbox.labels.size || group.key !== "recent";
         const spaceGroupBotIds = (spaceId: string) =>
           canReorderGroup
@@ -169,9 +201,8 @@ export function SidebarRoster({
                 entry.kind === "bot" && entry.chat.spaceId === spaceId ? [entry.chat.id] : [],
               )
             : [];
-        const settingsLabel = group.canOpenSpaceSettings
-          ? t`Settings for ${group.spaceName}`
-          : null;
+        const settingsLabel =
+          !group.showLock && group.canOpenSpaceSettings ? t`Settings for ${group.spaceName}` : null;
         const chatCount = collapsed ? group.bots.length : 0;
         const tiles = group.tiles && !mini;
         const headerDropTarget: RosterDropTarget | null =
@@ -192,12 +223,12 @@ export function SidebarRoster({
             key={group.key}
             open={mini || !collapsed}
             onOpenChange={() => {
-              if (!mini) toggleSidebarSection(group.key);
+              if (!mini && !searching) toggleSidebarSection(group.key);
             }}
             data-sidebar-group={group.key}
             className={`flex flex-col gap-0.5 ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
           >
-            {!mini && group.title ? (
+            {!mini && title ? (
               // biome-ignore lint/a11y/useSemanticElements: groups sidebar controls, not form fields; Move to remains the keyboard alternative.
               <div
                 role="group"
@@ -229,13 +260,8 @@ export function SidebarRoster({
               >
                 <ContextMenu disabled={!section}>
                   <ContextMenuTrigger
-                    render={group.emptySpaceId ? <button type="button" /> : <CollapsibleTrigger />}
+                    render={<CollapsibleTrigger />}
                     className="col-start-1 row-start-1 flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-start text-body-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-                    onClick={() => {
-                      if (group.emptySpaceId) {
-                        openSpaceChat(group.emptySpaceId, "/onboarding");
-                      }
-                    }}
                     onContextMenu={section ? (event) => event.currentTarget.focus() : undefined}
                     aria-description={
                       chatCount > 0
@@ -243,49 +269,31 @@ export function SidebarRoster({
                         : undefined
                     }
                     aria-label={
-                      (group.emptySpaceId
-                        ? t`Open ${headerName(group)}`
-                        : collapsed
-                          ? t`Expand ${headerName(group)}`
-                          : t`Collapse ${headerName(group)}`) +
-                      // The button's own name is what is read, so the globe's meaning joins it.
-                      (group.hasGuests ? `, ${t`Shared with guests`}` : "")
+                      (collapsed ? t`Expand ${title}` : t`Collapse ${title}`) +
+                      (!group.showLock && group.hasGuests ? `, ${t`Shared with guests`}` : "")
                     }
                   >
                     <span
                       className={`flex min-w-0 items-center gap-1.5 truncate ${settingsLabel ? "pe-7" : ""}`}
                     >
                       {/* People from outside the organization are marked even in a lone Space. */}
-                      {group.hasGuests ? (
+                      {!group.showLock && group.hasGuests ? (
                         <Globe size={11} strokeWidth={2} aria-hidden="true" />
-                      ) : group.showLock ? (
-                        group.shared ? (
-                          <Users size={11} strokeWidth={2} aria-hidden="true" />
-                        ) : (
-                          <Lock size={11} strokeWidth={2} aria-hidden="true" />
-                        )
                       ) : null}
-                      <span className="truncate">{group.title}</span>
-                      {group.subtitle ? (
-                        <span className="ms-0.5 truncate text-muted-foreground">
-                          {group.subtitle}
+                      <span className="truncate">{title}</span>
+                    </span>
+                    <span aria-hidden="true" className="grid shrink-0 place-items-center">
+                      {chatCount > 0 ? (
+                        <span className="col-start-1 row-start-1 hidden tabular-nums group-hover/header:invisible group-has-focus-visible/header:invisible [@media(hover:hover)_and_(pointer:fine)]:block">
+                          {chatCount}
                         </span>
                       ) : null}
+                      <ChevronDown
+                        size={14}
+                        strokeWidth={1.8}
+                        className={`col-start-1 row-start-1 group-hover/header:visible group-has-focus-visible/header:visible motion-safe:transition-transform [@media(hover:hover)_and_(pointer:fine)]:invisible ${collapsed ? "-rotate-90 rtl:rotate-90" : ""}`}
+                      />
                     </span>
-                    {group.emptySpaceId ? null : (
-                      <span aria-hidden="true" className="grid shrink-0 place-items-center">
-                        {chatCount > 0 ? (
-                          <span className="col-start-1 row-start-1 hidden tabular-nums group-hover/header:invisible group-has-focus-visible/header:invisible [@media(hover:hover)_and_(pointer:fine)]:block">
-                            {chatCount}
-                          </span>
-                        ) : null}
-                        <ChevronDown
-                          size={14}
-                          strokeWidth={1.8}
-                          className={`col-start-1 row-start-1 group-hover/header:visible group-has-focus-visible/header:visible motion-safe:transition-transform [@media(hover:hover)_and_(pointer:fine)]:invisible ${collapsed ? "-rotate-90 rtl:rotate-90" : ""}`}
-                        />
-                      </span>
-                    )}
                   </ContextMenuTrigger>
                   {section ? (
                     <ContextMenuContent
@@ -313,7 +321,7 @@ export function SidebarRoster({
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      className={`col-start-1 row-start-1 self-center justify-self-end text-muted-foreground group-hover/header:pointer-events-auto group-hover/header:opacity-100 group-has-focus-visible/header:pointer-events-auto group-has-focus-visible/header:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 ${group.emptySpaceId ? "me-1" : "me-7"}`}
+                      className={`col-start-1 row-start-1 self-center justify-self-end text-muted-foreground group-hover/header:pointer-events-auto group-hover/header:opacity-100 group-has-focus-visible/header:pointer-events-auto group-has-focus-visible/header:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 me-7`}
                       aria-label={settingsLabel}
                       onClick={() => openSpaceSettings(group.spaceId)}
                     >
@@ -325,7 +333,9 @@ export function SidebarRoster({
             ) : null}
             <CollapsibleContent
               className={
-                tiles ? "grid grid-cols-3 gap-x-1 gap-y-2 pt-1 pb-2" : "flex flex-col gap-0.5"
+                tiles
+                  ? "flex flex-wrap justify-center gap-x-1 gap-y-2 pt-1 pb-2"
+                  : "flex flex-col gap-0.5"
               }
             >
               {group.bots.map((item) => {
@@ -346,12 +356,15 @@ export function SidebarRoster({
                       ? t`Error`
                       : compactRosterStatusLabel(item.chat.status)
                     : null;
+                const accessibleStatusLabel = compactStatusLabel ?? workStatusLabel;
                 const previewLine =
-                  workStatusLabel ??
-                  (item.kind === "bot"
-                    ? item.chat.preview || (item.chat.status !== "idle" ? item.chat.status : "")
+                  item.kind === "bot"
+                    ? item.chat.preview ||
+                      compactRosterStatusLabel(item.chat.status) ||
+                      workStatusLabel ||
+                      ""
                     : item.chat.preview ||
-                      item.chat.members.map((member) => member.name).join(", "));
+                      item.chat.members.map((member) => member.name).join(", ");
                 const rosterLine = compact ? compactStatusLabel : previewLine;
                 const rowDropTarget: RosterDropTarget | null =
                   item.kind === "bot"
@@ -378,6 +391,7 @@ export function SidebarRoster({
                 const avatar =
                   item.kind === "bot" ? (
                     <BotAvatar
+                      isPrimary={item.chat.isPrimary}
                       avatarSet={item.chat.avatarSet}
                       color={item.chat.color}
                       identity={item.chat.id}
@@ -402,7 +416,7 @@ export function SidebarRoster({
                       mini || tiles
                         ? [
                             item.chat.unread ? `roster-unread-${item.kind}-${item.chat.id}` : null,
-                            compactStatusLabel
+                            accessibleStatusLabel
                               ? `roster-status-${item.kind}-${item.chat.id}`
                               : null,
                           ]
@@ -467,16 +481,37 @@ export function SidebarRoster({
                                 : { groupId: item.chat.id },
                             )
                     }
-                    onMouseDown={
+                    onPointerDown={
                       selected
                         ? undefined
-                        : () =>
+                        : (event) => {
+                            if (
+                              event.pointerType === "mouse" &&
+                              event.button === 0 &&
+                              !event.metaKey &&
+                              !event.ctrlKey &&
+                              !event.shiftKey &&
+                              !event.altKey &&
+                              item.chat.spaceId === currentSpaceId
+                            ) {
+                              const path =
+                                item.kind === "bot"
+                                  ? `/app/${item.chat.id}`
+                                  : `/app/g/${item.chat.id}`;
+                              pointerOpenedRef.current = {
+                                key: `${item.chat.spaceId}:${path}`,
+                                target: event.currentTarget,
+                              };
+                              openSpaceChat(item.chat.spaceId, path);
+                              return;
+                            }
                             onPrefetchChat?.(
                               item.chat.spaceId,
                               item.kind === "bot"
                                 ? { botId: item.chat.id }
                                 : { groupId: item.chat.id },
-                            )
+                            );
+                          }
                     }
                     onFocus={
                       selected
@@ -489,11 +524,14 @@ export function SidebarRoster({
                                 : { groupId: item.chat.id },
                             )
                     }
-                    onClick={() => {
-                      openSpaceChat(
-                        item.chat.spaceId,
-                        item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`,
-                      );
+                    onClick={(event) => {
+                      const path =
+                        item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`;
+                      const key = `${item.chat.spaceId}:${path}`;
+                      const suppressed = event.detail > 0 && pointerOpenedRef.current?.key === key;
+                      pointerOpenedRef.current = null;
+                      if (suppressed) return;
+                      openSpaceChat(item.chat.spaceId, path);
                     }}
                     // Focus the row so closing the menu returns focus here.
                     onContextMenu={(event) => event.currentTarget.focus()}
@@ -517,15 +555,15 @@ export function SidebarRoster({
                         {rowError ? (
                           <span
                             aria-hidden="true"
-                            className="absolute -end-0.5 bottom-0 size-2 rounded-full bg-destructive ring-2 ring-sidebar"
+                            className={`absolute bottom-0 size-2 rounded-full bg-destructive ring-2 ring-sidebar ${item.chat.isPrimary ? "-left-0.5" : "-end-0.5"}`}
                           />
                         ) : null}
-                        {compactStatusLabel ? (
+                        {accessibleStatusLabel ? (
                           <span
                             className="sr-only"
                             id={`roster-status-${item.kind}-${item.chat.id}`}
                           >
-                            {compactStatusLabel}
+                            {accessibleStatusLabel}
                           </span>
                         ) : null}
                         {item.chat.unread ? (
@@ -589,6 +627,9 @@ export function SidebarRoster({
                                 <Trans> (unread)</Trans>
                               </span>
                             ) : null}
+                            {workStatusLabel && (compact || previewLine !== workStatusLabel) ? (
+                              <span className="sr-only"> {workStatusLabel}</span>
+                            ) : null}
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
                             {item.woke ? (
@@ -629,9 +670,7 @@ export function SidebarRoster({
                               className={`mt-0.5 flex items-center gap-1 text-label ${
                                 rowError
                                   ? "font-medium text-destructive"
-                                  : workStatusLabel
-                                    ? "font-semibold text-status-working"
-                                    : "font-medium text-foreground/75"
+                                  : "font-medium text-foreground/75"
                               }`}
                             >
                               {rowError ? <CircleAlert size={12} aria-hidden="true" /> : null}
@@ -641,13 +680,11 @@ export function SidebarRoster({
                         ) : (
                           <div
                             dir="auto"
-                            data-roster-preview={!workStatusLabel ? "true" : undefined}
+                            data-roster-preview="true"
                             className={`mt-1 truncate text-label ${
-                              workStatusLabel
-                                ? "font-semibold text-status-working"
-                                : item.chat.unread
-                                  ? "font-medium text-foreground/75"
-                                  : "text-muted-foreground"
+                              item.chat.unread
+                                ? "font-medium text-foreground/75"
+                                : "text-muted-foreground"
                             }`}
                           >
                             {rosterLine}
@@ -660,7 +697,7 @@ export function SidebarRoster({
                 return (
                   <div
                     key={`${item.kind}:${item.chat.id}`}
-                    className="group/row relative"
+                    className={`group/row relative ${tiles ? "min-w-0 max-w-24 flex-[1_1_4rem]" : ""}`}
                     style={{
                       opacity: item.kind === "bot" && draggedBotId === item.chat.id ? 0.55 : 1,
                     }}
@@ -678,6 +715,7 @@ export function SidebarRoster({
                             <span className="flex min-w-0 items-center gap-2">
                               {item.kind === "bot" ? (
                                 <BotAvatar
+                                  isPrimary={item.chat.isPrimary}
                                   avatarSet={item.chat.avatarSet}
                                   color={item.chat.color}
                                   identity={item.chat.id}
@@ -700,11 +738,9 @@ export function SidebarRoster({
                                 className={`line-clamp-2 text-body-sm ${
                                   rowError
                                     ? "text-destructive"
-                                    : workStatusLabel
-                                      ? "font-medium text-status-working"
-                                      : compactStatusLabel
-                                        ? "font-medium text-foreground"
-                                        : "text-muted-foreground"
+                                    : compactStatusLabel
+                                      ? "font-medium text-foreground"
+                                      : "text-muted-foreground"
                                 }`}
                               >
                                 {compactStatusLabel ?? previewLine}
@@ -725,11 +761,55 @@ export function SidebarRoster({
       })}
     </>
   );
-}
+  const combined = (group: (typeof sidebarGroups)[number]) =>
+    inbox.labels.size > 0 && (group.key === "recent" || group.key === "pinned");
+  const grouped = !mini && sidebarGroups.some((group) => group.showLock && !combined(group));
 
-/** A space section header's name as one phrase, for accessible labels. */
-function headerName(group: { title?: string | null; subtitle?: string }): string {
-  return group.subtitle ? `${group.title}, ${group.subtitle}` : (group.title ?? "");
+  const spaceGroups = new Map<string, typeof sidebarGroups>();
+  for (const group of sidebarGroups) {
+    if (!grouped || combined(group)) continue;
+    const groups = spaceGroups.get(group.spaceId);
+    if (groups) groups.push(group);
+    else spaceGroups.set(group.spaceId, [group]);
+  }
+  return (
+    <>
+      {!mini && inbox.options.length > 1 ? (
+        <OptionSelect
+          size="sm"
+          aria-label={t`Filter by organization`}
+          className="w-full"
+          options={picker.options}
+          value={picker.current.value}
+          onValueChange={(value) => setFilter(picker.organizationId(value))}
+        />
+      ) : null}
+      {renderGroups(grouped ? sidebarGroups.filter(combined) : sidebarGroups)}
+      {[...spaceGroups].map(([spaceId, groups]) => {
+        const first = groups[0]!;
+        const key = `space:${spaceId}`;
+        const collapsed = !searching && collapsedSidebarSections.has(key);
+        return (
+          <SidebarSpace
+            key={spaceId}
+            spaceId={spaceId}
+            name={first.spaceName}
+            hasGuests={groups.some((group) => group.hasGuests)}
+            shared={first.shared}
+            empty={Boolean(first.emptySpaceId)}
+            collapsed={collapsed}
+            onToggle={() => {
+              if (!searching) toggleSidebarSection(key);
+            }}
+            onOpen={() => openSpaceChat(spaceId, "/onboarding")}
+            onSettings={() => openSpaceSettings(spaceId)}
+          >
+            {renderGroups(groups)}
+          </SidebarSpace>
+        );
+      })}
+    </>
+  );
 }
 
 export function formatRosterTime(isoDate?: string | null, now = new Date()): string {

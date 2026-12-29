@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MessageBlock } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 const rpcMock = vi.hoisted(() => ({
+  me: vi.fn(),
   trustedLinkSites: { list: vi.fn(), trust: vi.fn(), remove: vi.fn() },
 }));
 vi.mock("../../lib/query/rpc", () => ({

@@ -131,7 +131,8 @@ export function ActivityList({
     ));
   const unreadCount = filtersOn ? 0 : sections.unreadGroups.length + sections.unreadBots.length;
   const hasAnyRuns = activeRuns.length > 0 || recentRuns.length > 0;
-  const hasVisibleRuns = filteredActive.length > 0 || filteredRecent.length > 0;
+  const hasVisibleRuns =
+    sections.attention.length > 0 || sections.working.length > 0 || recentRows.length > 0;
   const noMatches = !hasVisibleRuns && (filters.status !== "all" || (filtersOn && hasAnyRuns));
 
   return (
@@ -149,7 +150,7 @@ export function ActivityList({
         </div>
       ) : null}
 
-      {loading && !hasAnyRuns ? (
+      {loading && !hasVisibleRuns ? (
         <p className="px-2.5 py-2 text-body-sm text-muted-foreground/80">
           <Spinner aria-label={t`Loading activity…`} />
         </p>
@@ -157,7 +158,7 @@ export function ActivityList({
         <p className="px-2.5 py-2 text-body-sm text-muted-foreground/80" role="status">
           <Trans>No runs match these filters.</Trans>
         </p>
-      ) : !error && !hasAnyRuns && unreadCount === 0 ? (
+      ) : !error && !hasVisibleRuns && unreadCount === 0 ? (
         <p className="px-2.5 py-2 text-body-sm text-muted-foreground/80" role="status">
           <Trans>No runs yet</Trans>
         </p>

@@ -22,6 +22,11 @@ export const SNOOZE_LABELS = {
   nextWeek: msg`Next week`,
 } as const satisfies Record<SnoozePreset, MessageDescriptor>;
 
+export type InboxSwipeActions = {
+  leading?: InboxRowAction;
+  trailing: readonly InboxRowAction[];
+};
+
 /** Swipe right toggles read state; swipe left offers Archive outermost, then Pin, and a full swipe archives. */
 export function inboxRowActions(chat: { unread?: boolean; pinned?: boolean }): {
   leading: InboxRowAction;
@@ -34,7 +39,7 @@ export function inboxRowActions(chat: { unread?: boolean; pinned?: boolean }): {
 }
 
 /** Every row action, as offered to screen readers. */
-export function inboxRowActionList(chat: { unread?: boolean; pinned?: boolean }) {
+export function inboxRowActionList(chat: { unread?: boolean; pinned?: boolean }): InboxRowAction[] {
   const { leading, trailing } = inboxRowActions(chat);
   return [leading, ...trailing];
 }
@@ -68,33 +73,4 @@ export function applyUnreadOverrides<T extends { id: string; unread?: boolean }>
     const unread = overrides.get(unreadOverrideKey(kind, chat.id));
     return unread === undefined || unread === chat.unread ? chat : { ...chat, unread };
   });
-}
-
-/**
- * Sends one request per key at a time. A value chosen while one is in flight waits and only
- * the latest choice is sent next, so overlapping swipes can't reach the server out of order.
- * `settled` runs synchronously once nothing is left to send, or after a failure.
- */
-export function createLatestQueue<T>() {
-  const latest = new Map<string, T>();
-  return async function send(
-    key: string,
-    value: T,
-    request: (value: T) => Promise<void>,
-    settled: () => void,
-  ): Promise<void> {
-    const running = latest.has(key);
-    latest.set(key, value);
-    if (running) return;
-    try {
-      for (;;) {
-        const next = latest.get(key) as T;
-        await request(next);
-        if (latest.get(key) === next) return;
-      }
-    } finally {
-      latest.delete(key);
-      settled();
-    }
-  };
 }

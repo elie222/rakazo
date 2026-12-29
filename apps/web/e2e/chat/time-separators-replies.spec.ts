@@ -7,9 +7,7 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("a short reply thread shows one time separator and navigates to its parent", async ({
-  page,
-}, testInfo) => {
+test("a reply opens its thread and keeps the regular composer", async ({ page }, testInfo) => {
   await signup(page, `time-replies-${Date.now()}@rakazo.test`, "password12", "Reply Tester");
   await completeOnboarding(page);
   const botId = activeBotId(page);
@@ -27,6 +25,13 @@ test("a short reply thread shows one time separator and navigates to its parent"
     .filter({ hasText: "Let's review the release notes." })
     .first();
   await expect(parent).toBeVisible();
+  // Escape stops a working bot before it dismisses a reply, so let the run finish.
+  await expect(transcript.getByText("done. i handled: let's review", { exact: false })).toBeVisible(
+    {
+      timeout: 30_000,
+    },
+  );
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await parent.hover();
   await parent.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.getByTestId("reply-chip")).toContainText("Let's review the release notes.");
@@ -45,7 +50,7 @@ test("a short reply thread shows one time separator and navigates to its parent"
     .filter({ hasText: "OK" })
     .first();
   const quote = reply.getByTestId("reply-parent-preview");
-  await expect(quote).toHaveText("↩ You: Let's review the release notes.");
+  await expect(quote).toHaveText("You: Let's review the release notes.");
   // A quote wider than its bubble must not pull the user bubble off the right edge.
   const quoteBox = (await quote.boundingBox())!;
   const bubbleBox = (await reply.getByTestId("message-user-bubble").boundingBox())!;
@@ -53,8 +58,15 @@ test("a short reply thread shows one time separator and navigates to its parent"
   expect(bubbleBox.x + bubbleBox.width).toBeCloseTo(quoteBox.x + quoteBox.width, 0);
   await expect(transcript.getByTestId("time-separator")).toHaveCount(1);
   await expect(transcript.getByTestId("time-separator")).toContainText("Today");
-  await quote.click();
-  await expect(parent).toBeInViewport();
   await page.mouse.move(0, 0);
   await captureScreenshot(page, testInfo, "time-separator-sent-reply");
+  await quote.click();
+  const header = page.getByTestId("chat-header");
+  await expect(header.getByText("Thread", { exact: true })).toBeVisible();
+  await expect(parent).toBeInViewport();
+  await expect(transcript.getByTestId("reply-parent-preview")).toHaveCount(0);
+  await expect(composer).toBeVisible();
+  await captureScreenshot(page, testInfo, "message-focused-replies");
+  await header.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(quote).toBeVisible();
 });

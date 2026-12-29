@@ -21,6 +21,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
+  MAX_SIDEBAR_PINS,
   PAGE_APP_API_PATH,
   PAGE_APP_TOKEN_PREFIX,
   SHARED_PAGE_PATH_PREFIX,
@@ -36,10 +37,6 @@ import { createModelConnectionFixtureFetch } from "../model-connection-fixture.j
 import { asSystem } from "../system-db.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
-
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describePages = hasDb ? describe : describe.skip;
@@ -140,6 +137,80 @@ describePages("pages", () => {
     });
     return effect?.result as Record<string, unknown> | undefined;
   };
+
+  it("copies only a visible bot reply into a private page with a revocable link", async () => {
+    const owner = await signup(app, `reply-page-${stamp}@example.test`, "Owner");
+    const bot = await createBot(app, owner, "Charts");
+    const other = await createBot(app, owner, "Other");
+    const thread = await db().thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const user = await db().message.create({
+      data: {
+        threadId: thread.id,
+        seq: 901,
+        role: "user",
+        blocks: [{ kind: "text", text: "private prompt" }],
+      },
+    });
+    const reply = await db().message.create({
+      data: {
+        threadId: thread.id,
+        seq: 902,
+        role: "bot",
+        botId: bot.id,
+        replyToMessageId: user.id,
+        blocks: [
+          { kind: "text", text: "Quarterly results" },
+          {
+            kind: "chart",
+            name: "sales",
+            spec: {
+              title: "Sales",
+              marks: [{ type: "barY", options: { x: "quarter", y: "sales" } }],
+            },
+            data: [{ quarter: "Q1", sales: 120 }],
+          },
+          {
+            kind: "file",
+            name: "private.csv",
+            mimeType: "text/csv",
+            size: 20,
+            artifactId: "private-file",
+          },
+          { kind: "text", text: '</script><script>alert("injected")</script>' },
+        ],
+      },
+    });
+    const route = "threads/createReplyPage";
+    for (const input of [
+      { botId: bot.id, messageId: user.id },
+      { botId: other.id, messageId: reply.id },
+    ]) {
+      expect((await raw(app, owner, route, input)).status).toBe(404);
+    }
+    const { pageId } = await rpc<{ pageId: string }>(app, owner, route, {
+      botId: bot.id,
+      messageId: reply.id,
+    });
+    const page = await rpc<PageDetail>(app, owner, "pages/get", { pageId, link: true });
+    expect(page).toMatchObject({
+      visibility: "private",
+      shareUrl: null,
+      botId: null,
+      groupId: null,
+    });
+    expect(page.code).toContain("Quarterly results");
+    expect(page.code).toContain("barY");
+    expect(page.code).toContain("Q1");
+    expect(page.code).not.toMatch(/private prompt|private-file|private.csv|<script>/);
+    const { shareUrl } = await rpc<{ shareUrl: string }>(app, owner, "pages/setVisibility", {
+      pageId,
+      visibility: "link",
+    });
+    const open = () => app.request(`${SHARED_PAGE_PATH_PREFIX}${shareUrl.slice(-43)}`);
+    expect((await open()).status).toBe(200);
+    await rpc(app, owner, "pages/setVisibility", { pageId, visibility: "private" });
+    expect((await open()).status).toBe(404);
+  });
 
   it("serves a page's pictures only to readers of a version that shows them", async () => {
     const reviewerEmail = `picture-reviewer-${stamp}@example.test`;
@@ -306,8 +377,8 @@ describePages("pages", () => {
       ...input,
       email: unknownEmail,
     });
-    expect(pendingGrant).toEqual({ id: expect.any(String), email: reviewerEmail });
-    expect(unknown).toEqual({ id: expect.any(String), email: unknownEmail });
+    expect(pendingGrant).toEqual({ id: expect.any(String), email: reviewerEmail, access: "view" });
+    expect(unknown).toEqual({ id: expect.any(String), email: unknownEmail, access: "view" });
     expect(await rpc(app, owner, "pageReviews/grants", input)).toEqual([pendingGrant, unknown]);
     expect((await raw(app, reviewer, "pageReviews/get", input)).status).toBe(404);
     await db().user.update({ where: { id: reviewerId }, data: { emailVerified: true } });
@@ -613,7 +684,7 @@ describePages("pages", () => {
     await rpc(app, owner, "aiConsent/revoke", { key: null });
     expect((await ask(owner)).status).toBe(403);
     await allow(reviewer);
-    const stored = await db().aiDataConsent.findFirstOrThrow({ where: { userId: reviewerId } });
+    const stored = await db().aiDataDecision.findFirstOrThrow({ where: { userId: reviewerId } });
     expect(stored.spaceId).not.toBe(
       (await db().page.findUniqueOrThrow({ where: { id: pageId } })).spaceId,
     );
@@ -902,6 +973,75 @@ describePages("pages", () => {
     ).toBe(400);
   });
 
+  it("shows the owner's bot the comments still open on the current version", async () => {
+    const reviewerEmail = `commenter-${stamp}@example.test`;
+    const owner = await signup(app, `commented-${stamp}@example.test`, "Author");
+    const reviewer = await signup(app, reviewerEmail, "Reviewer");
+    const bot = await createBot(app, owner, "Launch bot");
+    const savePage = async (args: Record<string, unknown>) => {
+      await sendAndWait(app, owner, bot.id, {
+        text: `call save_page with ${JSON.stringify(args)}`,
+      });
+      return (await lastResult(bot.id)) as { pageId: string };
+    };
+    const { pageId } = await savePage({ title: "Launch", source: page("Launch") });
+    await rpc(app, owner, "pages/setVisibility", { pageId, visibility: "people" });
+    await db().user.update({
+      where: { id: (await me(app, reviewer)).id },
+      data: { emailVerified: true },
+    });
+    await rpc(app, owner, "pageReviews/grant", { pageId, email: reviewerEmail });
+    const comment = (as: string, body: string) =>
+      rpc<{ id: string }>(app, as, "pageReviews/comment", {
+        pageId,
+        submissionId: randomUUID(),
+        version: 1,
+        section: "Launch",
+        sectionOccurrence: 0,
+        body,
+      });
+    const done = await comment(reviewer, "Fix the typo");
+    await comment(reviewer, "Add the date");
+    await comment(owner, "Shorten this");
+    await rpc(app, owner, "pageReviews/resolve", { pageId, commentId: done.id, resolved: true });
+
+    const open = { section: "Launch", sectionOccurrence: 1 };
+    expect(await savePage({ pageId })).toMatchObject({
+      openComments: [
+        { ...open, text: "Add the date", byOwner: false },
+        { ...open, text: "Shorten this", byOwner: true },
+      ],
+    });
+    // Saving a shared page would wait for approval.
+    await rpc(app, owner, "pages/setVisibility", { pageId, visibility: "private" });
+    await savePage({ pageId, source: page("Launch on Monday") });
+    expect(await savePage({ pageId })).not.toHaveProperty("openComments");
+  });
+
+  it("rolls back a page save when the requested sidebar pin would exceed capacity", async () => {
+    const cookie = await signup(app, `page-capacity-${stamp}@rakazo.test`, "Page Owner");
+    const bot = await createBot(app, cookie, "Builder");
+    const scope = await db().bot.findUniqueOrThrow({
+      where: { id: bot.id },
+      select: { spaceId: true, userId: true },
+    });
+    const pages = await db().page.createManyAndReturn({
+      data: Array.from({ length: MAX_SIDEBAR_PINS }, (_, i) => ({ ...scope, title: String(i) })),
+      select: { id: true },
+    });
+    await db().sidebarPin.createMany({
+      data: pages.map(({ id }, i) => ({ ...scope, pageId: id, position: i + 1 })),
+    });
+    await sendAndWait(app, cookie, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Overflow", source: page("Overflow"), pin: true })}`,
+    });
+    expect(await db().page.count({ where: scope })).toBe(MAX_SIDEBAR_PINS);
+    expect(await db().sidebarPin.count({ where: scope })).toBe(MAX_SIDEBAR_PINS);
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringContaining("sidebar pins"),
+    });
+  });
+
   it("saves, edits and guards pages through the bot's save_page", async () => {
     const cookie = await signup(app, `pages-${stamp}@rakazo.test`, "Page Owner");
     const bot = await createBot(app, cookie, "Reporter");
@@ -918,10 +1058,14 @@ describePages("pages", () => {
     ]);
     expect(await db().page.count({ where: { userId: (await me(app, cookie)).id } })).toBe(0);
 
-    await save({ title: "Weekly KPIs", source: page("First") });
+    await save({ title: "Weekly KPIs", source: page("First"), pin: true });
     const created = (await lastResult(bot.id)) as { pageId: string; version: number };
     expect(created).toMatchObject({ version: 1, title: "Weekly KPIs" });
     const { pageId } = created;
+
+    expect(await db().sidebarPin.count({ where: { pageId } })).toBe(1);
+    await save({ pageId, pin: false });
+    expect(await db().sidebarPin.count({ where: { pageId } })).toBe(0);
 
     // Edits apply together into one version, or not at all.
     await save({
@@ -1491,7 +1635,7 @@ describePages("pages", () => {
     ]);
   });
 
-  it("ends a member's shared pages with their account, and any link whose sealed token is gone", async () => {
+  it("ends a member's shared pages while they are out of the Space, with their account, and any link whose sealed token is gone", async () => {
     const ownerCookie = await signup(app, `pages-host-${stamp}@rakazo.test`, "Space Host");
     const host = await rpc<{ userId: string; spaceId: string }>(app, ownerCookie, "me");
     const space = await db().space.findUniqueOrThrow({
@@ -1533,6 +1677,18 @@ describePages("pages", () => {
     const read = (token: string) => app.request(`${SHARED_PAGE_PATH_PREFIX}${token}`);
     const leavers = await sharedBy(leaver.userId, "Leaver's page");
     const hosts = await sharedBy(host.userId, "Host's page");
+    expect((await read(leavers.token)).status).toBe(200);
+
+    // Nobody left in the Space could turn the link off, so it closes while its owner is out.
+    const membership = await db().spaceMember.findFirstOrThrow({
+      where: { spaceId: host.spaceId, userId: leaver.userId },
+    });
+    await db().spaceMember.delete({ where: { id: membership.id } });
+    expect((await read(leavers.token)).status).toBe(404);
+    await db().spaceMember.create({ data: membership });
+    await db().user.update({ where: { id: leaver.userId }, data: { deactivatedAt: new Date() } });
+    expect((await read(leavers.token)).status).toBe(404);
+    await db().user.update({ where: { id: leaver.userId }, data: { deactivatedAt: null } });
     expect((await read(leavers.token)).status).toBe(200);
 
     const deleted = await app.request("/api/auth/delete-user", {

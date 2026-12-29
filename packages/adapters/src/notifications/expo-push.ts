@@ -62,7 +62,13 @@ export function expoPushData(
     deliveryId,
     ...(spaceId ? { spaceId } : {}),
     ...(message.groupId ? { groupId: message.groupId } : {}),
+    ...(message.attention === false ? { attention: false } : {}),
   };
+}
+
+/** Leaves ids, kind and badge: what a device needs to open, replace and count the alert. */
+function withoutPreview(message: NotificationMessage): NotificationMessage {
+  return { ...message, title: "New message", body: "", sender: undefined };
 }
 
 /** Android devices with native call support render data-only pushes themselves. */
@@ -191,6 +197,8 @@ export type ExpoPushOptions = {
   jobs?: JobPublisher;
   /** Sent as a bearer token when the Expo project enforces enhanced push security. */
   accessToken?: string;
+  /** False keeps message text, names and pictures from the push services. */
+  previews?: boolean;
   retryDelaysMs?: readonly number[];
 };
 
@@ -201,6 +209,7 @@ export class ExpoPushProvider implements NotificationProvider {
   private readonly notificationSounds?: ExpoPushOptions["notificationSounds"];
   private readonly jobs?: JobPublisher;
   private readonly accessToken?: string;
+  private readonly previews: boolean;
   private readonly retryDelaysMs: readonly number[];
 
   constructor(
@@ -213,6 +222,7 @@ export class ExpoPushProvider implements NotificationProvider {
     this.notificationSounds = options.notificationSounds;
     this.jobs = options.jobs;
     this.accessToken = options.accessToken?.trim() || undefined;
+    this.previews = options.previews ?? true;
     this.retryDelaysMs = options.retryDelaysMs ?? EXPO_PUSH_RETRY_DELAYS_MS;
   }
 
@@ -242,7 +252,9 @@ export class ExpoPushProvider implements NotificationProvider {
     await this.deliver(message, context);
   }
 
-  async incomingCall(userId: string, call: IncomingCallPush): Promise<void> {
+  async incomingCall(userId: string, incoming: IncomingCallPush): Promise<void> {
+    // The apps show this name themselves when a call comes without one.
+    const call = this.previews ? incoming : { ...incoming, botName: "Rakazo" };
     const devices = (await this.tokens.devices?.(userId)) ?? [];
     await Promise.allSettled(
       devices.map(async (device) => {
@@ -266,7 +278,7 @@ export class ExpoPushProvider implements NotificationProvider {
         let invalidExpo = false;
         try {
           if (device.platform === "ios" && device.voipToken && this.voip) {
-            const result = await this.voip.send(device.voipToken, call);
+            const result = await this.voip.send(device.voipToken, call, device.voipAppId);
             if (result === "sent") return;
             invalidVoip = result === "invalid";
           }
@@ -345,10 +357,10 @@ export class ExpoPushProvider implements NotificationProvider {
    * One device failing does not hold back the others; it is retried only when no
    * device took the push, so a retry never repeats it on a device that already has it.
    */
-  async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
-    const urgent = chatAlertNeedsAttention(message.kind);
+  async deliver(alert: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
+    const message = this.previews ? alert : withoutPreview(alert);
+    const urgent = chatAlertNeedsAttention(message.kind) && message.attention !== false;
     const sound =
-      urgent &&
       (await bestEffort(
         "read notification sound preference",
         this.notificationSounds?.(context.userId),
@@ -365,7 +377,7 @@ export class ExpoPushProvider implements NotificationProvider {
     urgent: boolean,
     sound: boolean,
   ): Promise<ExpoPushDelivery> {
-    const registrations = await this.deliverableTokens(context.userId);
+    const registrations = await this.deliverableTokens(context.userId, message.skipPhonePush);
     return deliveryResult(
       registrations.map((registration) =>
         this.deliverTo(registration, message, context, urgent, sound),
@@ -535,8 +547,13 @@ export class ExpoPushProvider implements NotificationProvider {
    * row is removed. Tokens are read again after the lookups so a sign-out or
    * handover during that wait is not sent.
    */
-  private async deliverableTokens(userId: string): Promise<PushRecord[]> {
+  private async deliverableTokens(
+    userId: string,
+    skip?: NotificationMessage["skipPhonePush"],
+  ): Promise<PushRecord[]> {
     const saved = await this.tokens.list(userId);
+    if (saved.length && skip && (await bestEffort("check phone push read state", skip())))
+      return [];
     const live = await Promise.all(
       saved.map(async ({ sessionId }) => {
         if (!sessionId) return true;

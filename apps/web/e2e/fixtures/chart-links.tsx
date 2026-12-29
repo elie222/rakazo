@@ -2,7 +2,7 @@ import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { createRoot } from "react-dom/client";
 import { ChartBlockView } from "../../src/pages/shell/chat/message-cards";
-import { bubbleFrameWidth } from "../../src/pages/shell/chat/transcript";
+import { messageFrame } from "../../src/pages/shell/chat/message-frame";
 import "../../src/styles.css";
 
 const params = new URLSearchParams(location.search);
@@ -16,7 +16,7 @@ createRoot(document.getElementById("root")!).render(
         <div className="relative flex justify-start">
           <div
             data-testid="message-bubble-frame"
-            className={`relative w-fit min-w-0 ${bubbleFrameWidth("bot")}`}
+            className={messageFrame({ role: "bot", blocks: [] }, false)}
           >
             <div className="relative flex flex-col gap-2">
               <div className="flex justify-start">

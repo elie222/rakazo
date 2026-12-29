@@ -52,7 +52,7 @@ export function useHoldToTalk({
   }, [onText]);
   /** Dictation reported listening for this recording, so a later idle means it ended. */
   const started = useRef(false);
-  const gesture = useRef<{ startY: number; startedAt: number } | null>(null);
+  const gesture = useRef<{ pointerId: number; startY: number; startedAt: number } | null>(null);
 
   const showNotice = useCallback((text: string) => setNotice({ text }), []);
 
@@ -65,6 +65,7 @@ export function useHoldToTalk({
         setTranscribing(snapshot.status === "transcribing");
         if (snapshot.status !== "idle" || !started.current) return;
         started.current = false;
+        gesture.current = null;
         recordingRef.current = null;
         setRecording(null);
         setTranscribing(false);
@@ -155,12 +156,22 @@ export function useHoldToTalk({
         if (disabled || event.button !== 0 || recordingRef.current) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture?.(event.pointerId);
-        gesture.current = { startY: event.clientY, startedAt: Date.now() };
+        gesture.current = {
+          pointerId: event.pointerId,
+          startY: event.clientY,
+          startedAt: Date.now(),
+        };
         start(false);
       },
       onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
         const hold = gesture.current;
-        if (!hold || !recordingRef.current || recordingRef.current.locked) return;
+        if (
+          !hold ||
+          hold.pointerId !== event.pointerId ||
+          !recordingRef.current ||
+          recordingRef.current.locked
+        )
+          return;
         const travel = Math.max(0, hold.startY - event.clientY);
         if (travel >= LOCK_DISTANCE_PX) {
           lock();
@@ -168,11 +179,12 @@ export function useHoldToTalk({
         }
         setLift(travel);
       },
-      onPointerUp: () => {
+      onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
         const hold = gesture.current;
+        if (!hold || hold.pointerId !== event.pointerId) return;
         gesture.current = null;
         setLift(0);
-        if (!hold || !recordingRef.current || recordingRef.current.locked) return;
+        if (!recordingRef.current || recordingRef.current.locked) return;
         if (Date.now() - hold.startedAt < TAP_MS) {
           cancel();
           showNotice(hint);
@@ -180,8 +192,8 @@ export function useHoldToTalk({
         }
         submit();
       },
-      onPointerCancel: () => {
-        if (!gesture.current) return;
+      onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
+        if (!gesture.current || gesture.current.pointerId !== event.pointerId) return;
         gesture.current = null;
         if (!recordingRef.current?.locked) cancel();
       },

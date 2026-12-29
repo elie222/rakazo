@@ -36,8 +36,8 @@ describe("mcpOutgoingDraft via mcpToolFields", () => {
     expect(fields.outgoingDraft).toEqual({
       kind: "email",
       source: "Gmail",
-      keys: { to: "to", subject: "subject", body: "body" },
-      defaults: { cc: [], bcc: [], attachments: [] },
+      keys: { to: "to", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
+      defaults: { attachments: [] },
       preservedKeys: ["replyThreadId", "replyToMessageId", "includeSignature"],
     });
   });

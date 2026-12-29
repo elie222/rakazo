@@ -105,7 +105,7 @@ export default function PagesScreen() {
     }
   };
   const row = (page: PageSummary) => {
-    const sharing = pageSharingLabel(page.visibility);
+    const sharing = pageSharingLabel(page.visibility, page.spaceWide);
     const updated = formatActivityRelativeTime(page.updatedAt);
     return (
       <LongPressMenu
@@ -121,7 +121,7 @@ export default function PagesScreen() {
             : []),
           {
             id: "pin",
-            title: page.pinned ? t`Unpin` : t`Pin`,
+            title: page.pinned ? t`Unpin from chat list` : t`Pin to chat list`,
             image: page.pinned ? "pin.slash" : "pin",
           },
           { id: "delete", title: t`Delete`, image: "trash", attributes: { destructive: true } },
@@ -146,7 +146,11 @@ export default function PagesScreen() {
   const rest = listed.items.filter((page) => !page.pinned);
   const displayedProblem = problem ?? (listed.paginationFailed ? t`Could not load pages.` : null);
   return (
-    <ScrollView style={sideInsets} contentInsetAdjustmentBehavior="automatic">
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       {displayedProblem ? (
         <Text accessibilityRole="alert" style={[styles.problem, { color: tokens.destructive }]}>
           {displayedProblem}
@@ -171,6 +175,7 @@ export default function PagesScreen() {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  content: { paddingVertical: 16, gap: 16 },
   message: { fontSize: 15, textAlign: "center" },
   problem: { paddingHorizontal: 20, paddingTop: 12, fontSize: 13 },
 });

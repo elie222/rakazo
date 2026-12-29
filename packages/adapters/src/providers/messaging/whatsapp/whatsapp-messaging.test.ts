@@ -285,3 +285,28 @@ describe("WhatsApp inbound file downloads", () => {
     });
   });
 });
+
+describe("WHATSAPP_API_URL", () => {
+  it.each([
+    ["", "https://graph.facebook.com"],
+    ["  ", "https://graph.facebook.com"],
+    [" https://graph.example.test/proxy ", "https://graph.example.test/proxy"],
+  ])("uses the expected Graph base for %j", async (value, base) => {
+    const graph = lookup();
+    await downloader({ WHATSAPP_API_URL: value }).downloadMedia("media-1", serves(1));
+    const [lookupUrl] = graph.mock.calls[0]!;
+    expect(lookupUrl.replace(/\/v[\d.]+\/media-1$/, "")).toBe(base);
+  });
+
+  it.each([
+    "http://graph.example.test",
+    "graph.example.test",
+    "https://user:pass@graph.example.test",
+    "https://graph.example.test?token=x",
+    "https://graph.example.test#frag",
+    "https://graph.example.test?",
+    "https://graph.example.test#",
+  ])("refuses %s before sending the access token", (value) => {
+    expect(() => downloader({ WHATSAPP_API_URL: value })).toThrow(/WHATSAPP_API_URL/);
+  });
+});

@@ -133,6 +133,66 @@ describe("buildApprovalAskBlock", () => {
     expect(block).toHaveProperty("detail", expect.not.stringContaining("private-name"));
   });
 
+  it("offers editable draft for built-in send_email with new recipients and respects once-only policy", () => {
+    const emailPreview = {
+      blocked: ["copy@example.test"],
+      to: ["owner@example.test"],
+      cc: ["copy@example.test"],
+      subject: "Report",
+      text: "Done",
+    };
+    const args = {
+      to: ["owner@example.test"],
+      cc: ["copy@example.test"],
+      subject: "Report",
+      text: "Done",
+    };
+    const fallbackCard = (onceOnly: boolean) =>
+      buildApprovalAskBlock("effect", "send_email", args, [], { emailPreview, onceOnly });
+    expect(fallbackCard(false)).toMatchObject({
+      emailRecipients: emailPreview.blocked,
+      emailEnvelope: { to: emailPreview.to, cc: emailPreview.cc },
+      actions: [
+        { id: "allow" },
+        { id: "always", label: "Allow recipients for this bot" },
+        { id: "deny" },
+      ],
+    });
+    expect(fallbackCard(true)).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+
+    const draftCard = (onceOnly: boolean) =>
+      buildApprovalAskBlock("effect", "send_email", args, [], {
+        emailPreview,
+        onceOnly,
+        allowOutgoingDraft: true,
+      });
+    expect(draftCard(false)).toMatchObject({
+      emailRecipients: emailPreview.blocked,
+      outgoingDraft: {
+        source: "Email",
+        keys: { to: "to", cc: "cc", subject: "subject", body: "text" },
+        values: {
+          kind: "email",
+          to: "owner@example.test",
+          cc: "copy@example.test",
+          subject: "Report",
+          body: "Done",
+        },
+      },
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "always", label: "Allow recipients for this bot" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
+    expect(draftCard(true)).toMatchObject({
+      outgoingDraft: expect.objectContaining({ source: "Email" }),
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
+  });
   it("previews a subject-only email with the recipient alias", () => {
     const outgoingDraft = {
       kind: "email" as const,
@@ -159,12 +219,12 @@ describe("buildApprovalAskBlock", () => {
     ).not.toHaveProperty("outgoingDraft");
   });
 
-  it("previews array-recipient Gmail MCP replies and falls back on hidden fields", () => {
+  it("previews array-recipient, cc, and omitted-subject Gmail MCP replies and falls back on hidden fields", () => {
     const outgoingDraft = {
       kind: "email" as const,
       source: "Gmail",
-      keys: { to: "to", subject: "subject", body: "body" },
-      defaults: { cc: [] as const, bcc: [] as const, attachments: [] as const },
+      keys: { to: "to", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
+      defaults: { attachments: [] as const },
       preservedKeys: ["replyThreadId", "includeSignature"],
     };
     const options = { outgoingDraft, allowOutgoingDraft: true };
@@ -173,10 +233,10 @@ describe("buildApprovalAskBlock", () => {
         "effect",
         "mcp__gmail__send_message",
         {
-          to: ["sam@example.test"],
+          to: ["sam@example.test", "alex@example.test"],
+          cc: ["copy@example.test"],
           subject: "Re: Intro",
           body: "Book here",
-          cc: [],
           bcc: [],
           attachments: [],
           replyThreadId: "thread-42",
@@ -188,20 +248,37 @@ describe("buildApprovalAskBlock", () => {
     ).toMatchObject({
       outgoingDraft: {
         source: "Gmail",
-        keys: { to: "to", subject: "subject", body: "body" },
+        keys: { to: "to", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
         values: {
           kind: "email",
-          to: "sam@example.test",
+          to: "sam@example.test, alex@example.test",
+          cc: "copy@example.test",
           subject: "Re: Intro",
           body: "Book here",
         },
       },
     });
-    // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
+    // Omitted subject on a reply still produces an editable draft.
+    expect(
+      buildApprovalAskBlock(
+        "effect",
+        "mcp__gmail__send_message",
+        { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
+        [],
+        options,
+      ),
+    ).toMatchObject({
+      outgoingDraft: {
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          subject: "",
+          body: "Book here",
+        },
+      },
+    });
+    // draftId or htmlBody stay on the full card so uneditable content isn't hidden.
     for (const extra of [
-      { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
-      { to: ["a@example.test", "b@example.test"], subject: "Hi", body: "Hello" },
-      { to: ["a@example.test"], cc: ["b@example.test"], subject: "Hi", body: "Hello" },
       { to: ["a@example.test"], subject: "Hi", body: "Hello", draftId: "draft-1" },
       { to: ["a@example.test"], subject: "Hi", body: "Hello", htmlBody: "<p>Hi</p>" },
     ]) {
@@ -384,17 +461,11 @@ describe("bot management approval cards", () => {
       detail: "Members: Scout, Writer\nPrompt: use [redacted]",
       detailFormat: toolName === "set_child_instructions" ? "code" : "text",
       status: "pending",
-      actions:
-        toolName === "set_child_instructions"
-          ? [
-              { id: "allow", label: "Apply now" },
-              { id: "deny", label: "Deny" },
-            ]
-          : [
-              { id: "allow", label: "Allow once" },
-              { id: "always", label: "Always allow this tool" },
-              { id: "deny", label: "Deny" },
-            ],
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "always", label: "Always allow this tool" },
+        { id: "deny", label: "Deny" },
+      ],
     });
   });
 
@@ -406,7 +477,7 @@ describe("bot management approval cards", () => {
     });
     if (block.kind !== "ask") throw new Error("expected ask block");
     expect(block.detail).toBe(lines.join("\n"));
-    expect(block.actions?.map((action) => action.id)).toEqual(["allow", "deny"]);
+    expect(block.actions?.map((action) => action.id)).toEqual(["allow", "always", "deny"]);
     expect(approvalDetailLength("set_child_instructions")).toBeGreaterThanOrEqual(
       lines.join("\n").length,
     );
@@ -458,7 +529,7 @@ describe("bot management approval cards", () => {
   });
 
   it("never offers always allow on a tool that needs explicit approval", () => {
-    for (const toolName of ["set_child_instructions", "mcp__demo__resume", "resume"]) {
+    for (const toolName of ["suggest_approval_rule", "mcp__demo__resume", "resume"]) {
       const block = buildApprovalAskBlock("effect-1", toolName, { bot_id: "bot-a" }, []);
       if (block.kind !== "ask") throw new Error("expected ask block");
       expect(
@@ -638,6 +709,11 @@ describe("approval card arguments", () => {
     ["createIssue", "Create issue"],
     ["mcp__tasklog__add_task", "Tasklog add task"],
     ["installed__srv_fastmail__read_email", "Read email"],
+    ["github_check_starred__7709252c948b25bf", "Github check starred"],
+    [
+      "account_7709252c948b25bf__github_list_repositories_for_the_authenticated_user",
+      "Github list repositories for the authenticated user",
+    ],
   ])("reads the tool name %s as words", (name, words) => {
     expect(readableToolName(name)).toBe(words);
   });
@@ -822,4 +898,23 @@ describe("approval card arguments", () => {
       "Web fetch",
     );
   });
+});
+
+it("marks hidden characters on the card without changing what runs", () => {
+  const args = { command: "echo \u202Etxt\u200B\u001b\r \t👩\u200D💻 \u200F\r\nok" };
+  const sent = { ...args };
+  expect(buildApprovalAskBlock("effect", "user_computer_shell", args, [])).toMatchObject({
+    detail: "Command: echo \\u{202e}txt\\u{200b}\\u{1b}\\u{d} \t👩\u200D💻 \u200F\r\nok",
+  });
+  expect(args).toEqual(sent);
+});
+
+it("keeps a typed escape distinct from a marked hidden character", () => {
+  const detail = (command: string) => {
+    const block = buildApprovalAskBlock("effect", "user_computer_shell", { command }, []);
+    return block.kind === "ask" ? block.detail : undefined;
+  };
+  expect(detail("echo \u202E")).toBe("Command: echo \\u{202e}");
+  expect(detail("echo \\u{202e}")).toBe("Command: echo \\u{5c}u{202e}");
+  expect(detail("echo \\\u202E")).toBe("Command: echo \\\\u{202e}");
 });

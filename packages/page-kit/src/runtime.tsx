@@ -15,6 +15,7 @@ import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
 import { setPageImages } from "./kit/media.js";
 import { startPageState } from "./kit/page-state.js";
+import { installSelectionComment } from "./kit/selection-comment.js";
 import { PAGE_STYLES } from "./kit/styles.js";
 
 /** What the host's boot script passes to `RakazoPage.mount`; `code` comes from `pageViewerCode`. */
@@ -25,6 +26,7 @@ type PageBoot = {
   lang?: string;
   images?: Record<string, string>;
   review?: boolean;
+  commentLabel?: string;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
   state?: unknown;
@@ -135,11 +137,22 @@ function reportHeight(host: HTMLElement) {
 }
 
 /** Count same-name headings before filtering visibility so a reveal keeps their anchors stable. */
-function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: number) {
+function reportSections(
+  host: HTMLElement,
+  {
+    review,
+    reviewAnchor: anchor,
+    reviewAnchorOccurrence: anchorOccurrence,
+    commentLabel,
+  }: PageBoot,
+) {
+  const targets = new Map<Element, PageSectionAnchor>();
+  if (commentLabel) installSelectionComment(host, commentLabel, targets);
   let previous = "";
   let destination = anchor;
   let scheduled = false;
   const report = () => {
+    targets.clear();
     const headings = [...host.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")].slice(0, 80);
     const occurrences = new Map<string, number>();
     const anchors: PageSectionAnchor[] = [];
@@ -151,7 +164,9 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
       if (!heading.getClientRects().length) continue;
       const { visibility } = getComputedStyle(heading);
       if (visibility === "hidden" || visibility === "collapse") continue;
-      anchors.push({ section, sectionOccurrence });
+      const target = { section, sectionOccurrence };
+      targets.set(heading, target);
+      anchors.push(target);
       if (
         section === destination &&
         (anchorOccurrence === undefined || anchorOccurrence === sectionOccurrence)
@@ -163,6 +178,7 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
     const next = JSON.stringify(anchors);
     if (next === previous) return;
     previous = next;
+    if (!review) return;
     // Older clients read the label list; newer clients use the paired anchors.
     window.parent?.postMessage(
       { type: "rakazo-page:sections", sections: anchors.map(({ section }) => section), anchors },
@@ -190,7 +206,7 @@ function mount(boot: PageBoot) {
   const host =
     document.getElementById("root") ?? document.body.appendChild(document.createElement("div"));
   reportHeight(host);
-  if (boot.review) reportSections(host, boot.reviewAnchor, boot.reviewAnchorOccurrence);
+  if (boot.review || boot.commentLabel) reportSections(host, boot);
   startPageState(boot.state);
   const root = createRoot(host);
   let Page: ComponentType;

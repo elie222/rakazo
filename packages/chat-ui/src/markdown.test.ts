@@ -227,10 +227,29 @@ describe("markdownLinkNeedsPrompt", () => {
     expect(markdownLinkNeedsPrompt("https://bob.github.io/a", origin, trusted)).toBe(true);
   });
 
+  it("opens every web link without asking once the reader turned the prompt off", () => {
+    expect(markdownLinkNeedsPrompt("https://example.org/a", origin, "all")).toBe(false);
+    expect(markdownLinkNeedsPrompt("https://example.com@evil.test/a", origin, "all")).toBe(false);
+    // Turning the prompt off never lets an unsafe scheme through.
+    expect(sanitizeMarkdownUrl("javascript:alert(1)")).toBeUndefined();
+  });
+
   it("leaves links that never ask unchanged", () => {
     expect(markdownLinkNeedsPrompt("https://app.example.test/threads/1", origin, [])).toBe(false);
     expect(markdownLinkNeedsPrompt("mailto:hello@example.test", origin, [])).toBe(false);
     expect(markdownLinkNeedsPrompt("/threads/1", origin, [])).toBe(false);
+  });
+
+  it("rejects protocol-relative and slash-backslash URLs as relative and requires confirmation", () => {
+    expect(sanitizeMarkdownUrl("/\t/evil.example/a", true)).toBeUndefined();
+    expect(markdownLinkNeedsPrompt("/\n/evil.example/a", origin)).toBe(true);
+    expect(markdownLinkNeedsPrompt("/\\www.example.com/a", origin, ["example.com"])).toBe(false);
+    expect(sanitizeMarkdownUrl("//evil.example/a", true)).toBeUndefined();
+    expect(sanitizeMarkdownUrl("/\\evil.example/a", true)).toBeUndefined();
+    expect(sanitizeMarkdownUrl("/threads/1", true)).toBe("/threads/1");
+    expect(markdownLinkRequiresConfirmation("/\\evil.example/a", origin)).toBe(true);
+    expect(markdownLinkRequiresConfirmation("\\\\evil.example/a", origin)).toBe(true);
+    expect(markdownLinkNeedsPrompt("/\\evil.example/a", origin, [])).toBe(true);
   });
 });
 
@@ -393,6 +412,20 @@ describe("withMentions", () => {
       "Done.",
     ]);
     expect(withMentions(["- first step"], [planner])).toEqual([`${added}\n\n- first step`]);
+  });
+
+  it("does not link a bot inside another mentioned bot's longer name", () => {
+    const lead = { id: "bot-2", name: "Planner Lead" };
+    const trip = { id: "bot-3", name: "Trip Planner" };
+    const leadLink = "[Planner Lead](rakazo-mention:bot-2)";
+    const tripLink = "[Trip Planner](rakazo-mention:bot-3)";
+    const text = "Planner Lead and Trip Planner are ready. Ask Planner Lead or Planner.";
+    const linked = `${leadLink} and ${tripLink} are ready. Ask Planner Lead or ${link}.`;
+    expect(withMentions([text], [planner, lead, trip])).toEqual([linked]);
+    expect(withMentions([text], [trip, lead, planner])).toEqual([linked]);
+    expect(withMentions(["Planner Lead is ready."], [planner, lead])).toEqual([
+      `${added} ${leadLink} is ready.`,
+    ]);
   });
 
   it("leaves code, links, and longer words alone", () => {

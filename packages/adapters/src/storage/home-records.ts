@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import type { ComputerBackup } from "@rakazo/contracts";
+import { ComputerHomeInventorySchema } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
 import type {
   ContentKeyRing,
@@ -14,6 +16,7 @@ import {
   ciphertextKeyId,
   decryptText,
   encryptText,
+  readJsonColumn,
   runAsSystem,
 } from "@rakazo/db";
 import type { CacheWork, HomeCacheState } from "./home-cache-lock.js";
@@ -39,11 +42,19 @@ export interface StoredHome {
   storageId: string;
   /** The current revision, or null before the first save. */
   revision: string | null;
+  inventory?: (ComputerBackup & { revision: string }) | null;
   key: DataKey;
   restoreId: string | null;
 }
 
+export type ExportClaim = {
+  state: "suspending";
+  providerRef?: string;
+  updatedAt: { gte: Date; lt: Date };
+};
+
 export type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
+
 type HomePublication = {
   /** Keep a competing import as a restorable version without changing the current revision. */
   recoveryOf?: string;
@@ -69,6 +80,8 @@ export interface AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    inventory?: ComputerBackup,
+    claim?: ExportClaim,
   ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
@@ -109,6 +122,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           homeStorageId: true,
           homeStorageKey: true,
           homeStorageRevision: true,
+          homeInventory: true,
           homeRestoreId: true,
           homeRevisionAt: true,
           updatedAt: true,
@@ -179,6 +193,12 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     return {
       storageId: row.homeStorageId,
       revision: row.homeStorageRevision,
+      inventory: readJsonColumn(
+        ComputerHomeInventorySchema.nullable(),
+        row.homeInventory,
+        { table: "computers", column: "homeInventory", id: row.id },
+        { fallback: null },
+      ),
       restoreId: row.homeRestoreId,
       key: await this.unwrap({
         ...row,
@@ -192,18 +212,13 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     const row = await this.row(homeKey);
     if (!row) return undefined;
     if (!row.homeStorageId) {
-      const storageId = randomBytes(16).toString("hex");
-      const wrapped = encryptText(
-        await this.ring.current(row.spaceId),
-        keyLocation(row.id, storageId),
-        randomBytes(32).toString("base64"),
-      );
+      const { key, wrapped } = createHomeKey(row.id, await this.ring.current(row.spaceId));
       // Two first saves can race; the loser uses the winner's key.
       await this.updateKeepingClaim(
         "create an agent home's storage key",
         homeKey,
         { homeStorageId: null },
-        { homeStorageId: storageId, homeStorageKey: wrapped, homeStorageRevision: null },
+        { homeStorageId: key.id, homeStorageKey: wrapped, homeStorageRevision: null },
       );
     }
     return this.load(homeKey);
@@ -215,6 +230,8 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    inventory?: ComputerBackup,
+    claim?: ExportClaim,
   ) {
     const checkpoint = publication?.checkpoint;
     // Prisma can expire a transaction while a filesystem rename is still running.
@@ -244,11 +261,16 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       {
         homeStorageId: storageId,
         homeStorageRevision: from,
+        // updateKeepingClaim also compares the latest row stamp. Keep the original
+        // claim in AND so a retry cannot adopt a newer suspension on the same disk.
+        ...(claim && { AND: [claim] }),
         ...(publication && { homeRestoreId: publication.restoreId }),
         ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
       },
       {
         homeStorageRevision: publication?.recoveryOf ? from : to,
+        ...(inventory &&
+          !publication?.recoveryOf && { homeInventory: { ...inventory, revision: to } }),
         ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
       },
       async (tx, before) => {
@@ -325,4 +347,13 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
 
 function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
+}
+
+export function createHomeKey(computerId: string, spaceKey: DataKey) {
+  const id = randomBytes(16).toString("hex");
+  const key = randomBytes(32);
+  return {
+    key: { id, spaceId: spaceKey.spaceId, version: 1, key },
+    wrapped: encryptText(spaceKey, keyLocation(computerId, id), key.toString("base64")),
+  };
 }

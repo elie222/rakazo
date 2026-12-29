@@ -188,7 +188,7 @@ export function CollectionsPage() {
             ? bot.conversationMode === "private"
             : bot.conversationMode !== "private",
         )}
-        prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
+        prompt={t`Add records to the "${activeCollection.name}" list: `}
       />
     </>
   ) : null;
@@ -219,7 +219,7 @@ export function CollectionsPage() {
   }, [activeCollection?.id]);
 
   useEffect(() => {
-    if (recordParam && recordParamApplies) setSelectedRecordId(recordParam);
+    setSelectedRecordId(recordParamApplies ? recordParam : null);
   }, [recordParam, recordParamApplies]);
 
   function clearSelectedRecord() {
@@ -303,7 +303,7 @@ export function CollectionsPage() {
                       variant="ghost"
                       size="sm"
                       className="app-no-drag -ms-2 max-w-full min-w-0 shrink gap-1 px-2 text-body-lg font-medium text-foreground"
-                      aria-label={t`CRM list: ${activeCollection.name}`}
+                      aria-label={t`List: ${activeCollection.name}`}
                     />
                   }
                 >
@@ -338,7 +338,7 @@ export function CollectionsPage() {
             </SectionHeading>
           ) : (
             <SectionHeading as="h2" variant="title" className="truncate">
-              <Trans>CRM</Trans>
+              <Trans>Lists</Trans>
             </SectionHeading>
           )}
         </div>
@@ -448,7 +448,7 @@ export function CollectionsPage() {
                 <Table2 aria-hidden="true" />
               </EmptyMedia>
               <EmptyTitle>
-                <Trans>No CRM lists yet</Trans>
+                <Trans>No lists yet</Trans>
               </EmptyTitle>
             </EmptyHeader>
             <EmptyContent className="flex-row flex-wrap justify-center gap-2">
@@ -456,7 +456,7 @@ export function CollectionsPage() {
                 <Plus data-icon="inline-start" aria-hidden="true" />
                 <Trans>New list</Trans>
               </Button>
-              <AskBotButton bots={bots} prompt={t`Create a CRM list for `} />
+              <AskBotButton bots={bots} prompt={t`Create a list for `} />
             </EmptyContent>
           </Empty>
         ) : (
@@ -547,7 +547,7 @@ export function CollectionsPage() {
           open={confirmDeleteCollection}
           onCancel={() => setConfirmDeleteCollection(false)}
           title={<Trans>Delete list?</Trans>}
-          description={<Trans>This removes the list and its records from CRM.</Trans>}
+          description={<Trans>This removes the list and its records.</Trans>}
           confirmLabel={<Trans>Delete</Trans>}
           busy={deleteCollection.pending}
           onConfirm={() => deleteCollection.run(activeCollection.id)}
@@ -568,6 +568,7 @@ export function CollectionsPage() {
               `/app/collections/${encodeURIComponent(targetCollectionId)}?record=${encodeURIComponent(targetRecordId)}`,
             );
             if (targetCollectionId === activeCollection.id) {
+              if (!records.some((item) => item.id === targetRecordId)) setSearch("");
               setSelectedRecordId(targetRecordId);
             }
           }}

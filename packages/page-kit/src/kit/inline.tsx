@@ -86,6 +86,9 @@ export function inlineMarkup(text: string): ReactNode[] {
         emit(index, close + 1, <em>{inlineMarkup(inner)}</em>);
         index = close;
       }
+    } else if (char === "*" && !boundary(index - 1) && text[index + 1] === "*") {
+      // An in-word pair cannot start emphasis at its second star.
+      index += 1;
     } else if (char === "*" && boundary(index - 1)) {
       const strong = text[index + 1] === "*";
       const marker = strong ? "**" : "*";

@@ -288,7 +288,11 @@ export function usePluginConnections({
     uninstallSave.run(item);
   }
   function clearDraft(id: string) {
-    setLabelDrafts(({ [id]: _draft, ...rest }) => rest);
+    setLabelDrafts((current) => {
+      if (current[id] !== labelDrafts[id]) return current;
+      const { [id]: _draft, ...rest } = current;
+      return rest;
+    });
   }
   function renameAccount(row: Connection) {
     const displayName = (labelDrafts[row.id] ?? row.displayName).trim();

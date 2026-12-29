@@ -297,6 +297,36 @@ describe("bounded context selection", () => {
     expect(new Set(starts).size).toBeLessThanOrEqual(5);
     expect(starts.every((start) => /[05]$/.test(start))).toBe(true);
   });
+  it("snaps forward to the next anchor when the previous anchor exceeds the earlier budget", () => {
+    // Anchors at 0 and 12 with ~220-token messages: backward extension to 0 exceeds earlier.tokens
+    // (1_200), so selection must snap forward to 12 instead of leaving a shifting non-anchor start.
+    const body = "detail ".repeat(80);
+    const starts: string[] = [];
+    for (let length = 16; length <= 20; length += 1) {
+      const history = Array.from({ length }, (_, index) => user(`exchange ${index} ${body}`));
+      const kept = selectContext(history, {
+        budget,
+        strategy: "retrieval",
+        recentExchanges: 2,
+        earlier: {
+          before: length - 1,
+          tokens: 1_200,
+          anchor: (message) => /^exchange (0|12) /.test(String(message.content)),
+        },
+      }).messages;
+      expect(kept).toEqual(history.slice(-kept.length));
+      // Must never drop the required recent 2 exchanges.
+      expect(kept.length).toBeGreaterThanOrEqual(2);
+      starts.push(String(kept[0]!.content).split(" ").slice(0, 2).join(" "));
+    }
+    expect(starts).toEqual([
+      "exchange 12",
+      "exchange 12",
+      "exchange 12",
+      "exchange 12",
+      "exchange 12",
+    ]);
+  });
   it("retains a warm useful prefix when budget allows, cold selection performs no summary work", () => {
     const history = Array.from({ length: 20 }, (_, index) => user(`exchange ${index}`));
     expect(
@@ -515,6 +545,37 @@ describe("bounded context selection", () => {
     const read = JSON.stringify(selected.messages[2]!.content);
     expect(read).toContain("Earlier result shortened after you read it");
     expect(read).not.toContain("unavailable");
+  });
+  it("cuts an unread secret_request body to its start and moves nextOffset past what is kept", () => {
+    const text = "a".repeat(4_000) + "b".repeat(4_000);
+    const page = { status: 200, body: text, offset: 500, totalChars: 9_000, truncated: true };
+    const shorten = (result: object, args?: object) =>
+      JSON.parse(
+        shortenToolResultText(JSON.stringify(result), 2_000, {
+          name: "secret_request",
+          arguments: args,
+        }),
+      );
+    const cut = shorten({ ...page, nextOffset: 8_500 });
+    expect(text.startsWith(cut.body)).toBe(true);
+    expect(cut.nextOffset).toBe(500 + cut.body.length);
+    // Loaded by find_tool, it runs as use_tool and is cut the same way.
+    expect(
+      JSON.parse(
+        shortenToolResultText(JSON.stringify({ ...page, nextOffset: 8_500 }), 2_000, {
+          name: "use_tool",
+          arguments: { name: "secret_request", arguments: {} },
+        }),
+      ),
+    ).toEqual(cut);
+    // The last page, cut, still says where its unread end starts.
+    expect(shorten(page).nextOffset).toBe(500 + shorten(page).body.length);
+    // A whole response becomes its first page; a POST one cannot be read on.
+    const whole = { status: 200, body: { items: [text] }, truncated: false };
+    const first = shorten(whole);
+    expect(JSON.stringify(whole.body).startsWith(first.body)).toBe(true);
+    expect(first).toMatchObject({ offset: 0, nextOffset: first.body.length, truncated: true });
+    expect(shorten(whole, { method: "POST" })).not.toHaveProperty("nextOffset");
   });
   it("keeps history snapshot topic and outcome within whole Unicode characters", () => {
     const payload = {

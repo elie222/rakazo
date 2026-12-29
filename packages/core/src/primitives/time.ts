@@ -137,6 +137,16 @@ function zoneOffset(instant: number, zone: string): number {
   return wall - instant;
 }
 
+/** `instant` as `timezone` reads it, with the offset it applies then: "2026-12-15T11:00:00-06:00". */
+export function offsetDateTime(instant: Date, timezone: string): string {
+  const zone = validTimezoneOrUtc(timezone);
+  const minutes = Math.round(zoneOffset(instant.getTime(), zone) / 60_000);
+  const size = Math.abs(minutes);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const fraction = instant.getUTCMilliseconds() ? instant.toISOString().slice(19, 23) : "";
+  return `${wallClock(instant, zone)}${fraction}${minutes < 0 ? "-" : "+"}${pad(Math.floor(size / 60))}:${pad(size % 60)}`;
+}
+
 /** The zone's wall-clock reading of `instant`, as the UTC timestamp that shows the same fields. */
 export function wallTime(instant: number, zone: string): number {
   return instant + zoneOffset(instant, zone);

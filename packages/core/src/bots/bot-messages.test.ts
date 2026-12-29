@@ -364,7 +364,7 @@ describe("group members roster", () => {
     expect(context).toContain("Researcher (id: b_1): Investigates source-backed questions");
     expect(context).toContain("Investigates source-backed questions");
     expect(context).toContain("Analyst (id: b_2)");
-    expect(context).toContain("handoff_to_bot");
+    expect(context).toContain("message_group");
     expect(context).toContain("One bot owns each stage.");
     expect(context).toContain("You are Researcher (id: b_1)");
     expect(context).toContain("hand the result back to the bot that handed it to you");
@@ -518,17 +518,18 @@ describe("inbound wake prompt", () => {
 
   const quietNote = "The user may not see your written reply.";
 
-  it("tells a fresh request's or question's recipient the user does not see its written answer", () => {
-    expect(prompt).toContain("automatically returned to Researcher");
-    expect(prompt).toContain(quietNote);
+  const requesterTells = "Your final reply goes to Researcher, who reports to the user.";
+
+  it("leaves telling the user about a fresh request or question to the bot that asked", () => {
+    expect(prompt).toContain(requesterTells);
+    expect(prompt).toContain("message_user");
     expect(prompt).toContain("ask_user");
-    expect(prompt).toContain("A file attached to your reply also keeps it visible.");
     const question = buildBotMessageWakePrompt({
       from: bots[0]!,
       text: "Which repo?",
       intent: "question",
     });
-    expect(question).toContain(quietNote);
+    expect(question).toContain(requesterTells);
   });
 
   it("keeps a request or question that replies to the recipient's own message shown", () => {
@@ -539,14 +540,14 @@ describe("inbound wake prompt", () => {
         intent,
         inReplyTo: "request",
       });
-      expect(wake).not.toContain(quietNote);
+      expect(wake).not.toContain(requesterTells);
     }
     const crossSpace = buildBotMessageWakePrompt({
       from: bots[0]!,
       text: "Check the logs.",
       alwaysShown: true,
     });
-    expect(crossSpace).not.toContain(quietNote);
+    expect(crossSpace).not.toContain(requesterTells);
   });
 
   it("has a result or status for the recipient's own request relayed to the user", () => {
@@ -557,31 +558,30 @@ describe("inbound wake prompt", () => {
         intent,
         inReplyTo: "request",
       });
-      expect(wake).toContain("Relay it to the user now");
-      expect(wake).toContain("Do not stay silent and do not merely acknowledge it.");
+      expect(wake).toContain("The user has not seen it.");
+      expect(wake).toContain("Tell them what they need from it");
       expect(wake).not.toContain("NO_RESPONSE");
       expect(wake).not.toContain(quietNote);
 
-      const quietOptIn = buildBotMessageWakePrompt({
+      const alreadyMessaged = buildBotMessageWakePrompt({
         from: bots[0]!,
         text: "PR #12 is open.",
         intent,
         inReplyTo: "request",
-        allowSilentRequestReply: true,
+        senderMessagedUser: true,
       });
-      expect(quietOptIn).toContain("Relay it to the user now");
-      expect(quietOptIn).toContain("reply exactly NO_RESPONSE with no tool calls");
-      expect(quietOptIn).not.toContain(quietNote);
+      expect(alreadyMessaged).toContain("Researcher already messaged the user in its own chat");
+      expect(alreadyMessaged).toContain("reply exactly NO_RESPONSE");
+      expect(alreadyMessaged).not.toContain(quietNote);
 
       const unverified = buildBotMessageWakePrompt({
         from: bots[0]!,
         text: "PR #12 is open.",
         intent,
         alwaysShown: true,
-        allowSilentRequestReply: true,
+        senderMessagedUser: true,
       });
-      expect(unverified).toContain("Relay it to the user now");
-      expect(unverified).toContain("Do not stay silent and do not merely acknowledge it.");
+      expect(unverified).toContain("The user has not seen it.");
       expect(unverified).not.toContain("NO_RESPONSE");
     }
   });
@@ -614,8 +614,7 @@ describe("inbound wake prompt", () => {
         intent,
         inReplyTo: "message",
       });
-      expect(wake).toContain(quietNote);
-      expect(wake).toContain("automatically returned to Researcher");
+      expect(wake).toContain(requesterTells);
     }
   });
 });

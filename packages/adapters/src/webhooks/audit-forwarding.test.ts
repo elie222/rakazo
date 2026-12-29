@@ -98,7 +98,10 @@ describe("audit event forwarding", () => {
     let now = T0;
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockImplementationOnce(async () => {
+        now = new Date(now.getTime() + 8_000);
+        return new Response(null, { status: 503 });
+      })
       .mockRejectedValueOnce(new TypeError("fetch failed"))
       .mockResolvedValue(new Response(null, { status: 200 }));
     const forward = createAuditEventForwarder(
@@ -109,12 +112,12 @@ describe("audit event forwarding", () => {
 
     await forward();
     expect(db.state).toMatchObject({ lastEventId: null, failures: 1 });
-    expect(db.state.nextAttemptAt).toEqual(new Date(T0.getTime() + 30_000));
+    expect(db.state.nextAttemptAt).toEqual(new Date(now.getTime() + 30_000));
 
     await forward();
     expect(fetch).toHaveBeenCalledTimes(1);
 
-    now = new Date(T0.getTime() + 30_000);
+    now = new Date(now.getTime() + 30_000);
     await forward();
     expect(db.state).toMatchObject({ lastEventId: null, failures: 2 });
     expect(db.state.nextAttemptAt).toEqual(new Date(now.getTime() + 60_000));

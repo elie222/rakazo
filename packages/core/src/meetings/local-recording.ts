@@ -253,6 +253,7 @@ export class LocalRecording {
           break;
         const end = Math.min(this.cursor + this.captionBlocks, this.sizes.length);
         let result = await this.store.text(id, this.cursor);
+        if (this.closed) return;
         if (result === undefined) {
           if (!allowRequest) break;
           const length = this.sizes.slice(this.cursor, end).reduce((sum, n) => sum + n, 0);
@@ -261,6 +262,7 @@ export class LocalRecording {
           let offset = 44;
           for (let i = this.cursor; i < end; i++) {
             const block = await this.store.read(id, i);
+            if (this.closed) return;
             if (block.length !== this.sizes[i]) throw new Error("Incomplete recording");
             wav.set(block, offset);
             offset += block.length;

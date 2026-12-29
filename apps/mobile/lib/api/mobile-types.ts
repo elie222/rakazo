@@ -40,10 +40,16 @@ export type MobileBot = Pick<
   | "crossSpaceCommunication"
   | "dailyCheckIns"
   | "meetingsEnabled"
+  | "meetingVoiceAvailable"
+  | "speakInInternalMeetings"
+  | "speakInExternalMeetings"
 > &
   Partial<
     Pick<
       Bot,
+      | "isPrimary"
+      | "canBePrimary"
+      | "proactiveEnabled"
       | "conversationMode"
       | "parentBotId"
       | "spaceId"
@@ -57,6 +63,7 @@ export type MobileBot = Pick<
 export type MobileBotSection = BotSection;
 export type MobileMe = Pick<
   Me,
+  | "serverAdminSetup"
   | "userId"
   | "name"
   | "email"
@@ -67,6 +74,7 @@ export type MobileMe = Pick<
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
+  | "starterCredits"
   | "isDeploymentOwner"
   | "needsSignupSurvey"
   | "billingEnabled"
@@ -95,7 +103,7 @@ export type MobileGroup = Pick<
   | "updatedAt"
   | "members"
 > &
-  Partial<Pick<Group, "spaceId" | "snoozedUntil">>;
+  Partial<Pick<Group, "spaceId" | "snoozedUntil" | "canDelete">>;
 export type MobileSpace = Space;
 export type MobileSpaceNavigation = SpaceNavigation;
 /**

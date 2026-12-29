@@ -49,8 +49,18 @@ export function useComposerModel(
   const catalog = useScreenQuery(rpcQuery("models/list"), catalogRead).data;
   const credentials = useScreenQuery(rpcQuery("models/credentials"), catalogRead).data;
   // A model the Space locks is not the chat's to change.
-  const locked = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get"), catalogRead).data).model;
-  if (locked || !enabled || !botId || !bot || !me || !catalog || !credentials) return undefined;
+  const policy = useScreenQuery(rpcQuery("spacePolicy/get"), catalogRead).data;
+  if (
+    !policy ||
+    memberLimits(policy).model ||
+    !enabled ||
+    !botId ||
+    !bot ||
+    !me ||
+    !catalog ||
+    !credentials
+  )
+    return undefined;
   const chip = composerModelChip(bot, me, catalog, credentials);
   if (!chip) return undefined;
   return {

@@ -7,6 +7,7 @@ import {
   DEFAULT_WHEN_TO_USE,
   playbookHowToCheck,
 } from "./teach-playbook.prompt.js";
+import { isTypedCharacter } from "./teach-recording.js";
 
 export type TeachRecordingEvent = {
   at: string;
@@ -80,10 +81,6 @@ function redactSensitiveText(text: string): string {
   const trimmed = text.trim();
   if (/password|secret|token|api[_-]?key/i.test(trimmed)) return REDACTED_INPUT;
   return text;
-}
-
-function isTypedCharacter(key: string): boolean {
-  return key.length === 1;
 }
 
 export function buildPlaybookFromRecording(

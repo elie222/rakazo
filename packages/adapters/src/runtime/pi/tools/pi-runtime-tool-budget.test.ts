@@ -2,6 +2,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
+import { approvalPausedToolResult } from "../../../approvals/approval-effect.js";
 import type { ToolHost } from "./pi-runtime-tools.js";
 import { releaseToolCallBudget, toAgentTools, toolCallBudgetFor } from "./pi-runtime-tools.js";
 
@@ -84,7 +85,7 @@ describe("tool-call budget", () => {
     expect(abortTurn).toHaveBeenCalled();
   });
 
-  it("warns from the count left once a parallel batch has taken its slots", async () => {
+  it("reports zero calls left when a parallel batch exceeds the limit", async () => {
     const host = hostWithLimit(3, vi.fn());
     const gate = deferred();
     host.request.executeTool = vi.fn(async () => {
@@ -93,9 +94,42 @@ describe("tool-call budget", () => {
     });
     const tool = toAgentTools([connector], host).find((each) => each.name === connector.name)!;
     const batch = Promise.all(["a", "b", "c"].map((id) => tool.execute(id, {})));
+    const refused = await tool.execute("extra", {});
+    expect(texts(refused.content)).toContain("Reply now");
     gate.resolve();
     for (const result of await batch)
       expect(texts(result.content)).toContain("0 of 3 tool calls left");
+  });
+
+  it("counts an approved call once when the same process resumes it at the limit", async () => {
+    const runId = "resume-at-limit";
+    vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "3");
+    try {
+      const first = hostWithLimit(3, vi.fn());
+      first.toolCallBudget = toolCallBudgetFor(runId, 2);
+      first.request.executeTool = async () => approvalPausedToolResult();
+      let savedCount = 0;
+      first.captureCheckpoint = async () => {
+        savedCount = first.toolCallBudget.count;
+      };
+      const pending = toAgentTools([connector], first).find(
+        (each) => each.name === connector.name,
+      )!;
+      await pending.execute("pending", {});
+      expect(first.pausePending).toBe(true);
+      releaseToolCallBudget(runId, true);
+
+      const resumed = hostWithLimit(3, vi.fn());
+      resumed.toolCallBudget = toolCallBudgetFor(runId, savedCount);
+      const tool = toAgentTools([connector], resumed).find((each) => each.name === connector.name)!;
+      await tool.execute("pending", {});
+      expect(resumed.request.executeTool).toHaveBeenCalledOnce();
+      expect((await tool.execute("another", {})).details).toMatchObject({ skipped: true });
+      expect(resumed.request.executeTool).toHaveBeenCalledOnce();
+    } finally {
+      releaseToolCallBudget(runId, false);
+      vi.unstubAllEnvs();
+    }
   });
 
   it("gives a resumed turn already past its limit no second refusal window", async () => {

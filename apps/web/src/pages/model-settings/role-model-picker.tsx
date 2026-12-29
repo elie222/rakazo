@@ -36,8 +36,10 @@ export function rolePickerTrigger(label: string, sub?: string, leading?: ReactNo
       className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       {leading}
-      <span className="truncate text-body-lg text-foreground">{label}</span>
-      {sub ? <span className="truncate text-body-sm text-muted-foreground">{sub}</span> : null}
+      <span className="min-w-0 wrap-anywhere text-body-lg text-foreground">{label}</span>
+      {sub ? (
+        <span className="min-w-0 wrap-anywhere text-body-sm text-muted-foreground">{sub}</span>
+      ) : null}
     </button>
   );
 }
@@ -244,7 +246,7 @@ export function RoleModelPicker({
                       close();
                     }}
                   >
-                    <span className="min-w-0 truncate">{option.label}</span>
+                    <span className="min-w-0 wrap-anywhere">{option.label}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>

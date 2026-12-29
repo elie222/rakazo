@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { MessageBlock } from "@rakazo/contracts";
-import { buildPlotParts, interactivePlotSpec } from "./plot-spec.js";
+import { drawFramedPlot } from "./plot-spec.js";
 
 function showChart() {
   const element = document.getElementById("plot");
@@ -21,30 +21,7 @@ function showChart() {
     width = nextWidth;
     height = nextHeight;
     try {
-      const parts = buildPlotParts(interactivePlotSpec(spec), data, document, {
-        width,
-        height,
-      });
-      const svg = parts.svg as SVGSVGElement;
-      svg.style.setProperty("--plot-background", "Canvas");
-      const swatches = parts.swatches.map(({ label, color }) => {
-        const item = document.createElement("li");
-        const swatch = document.createElement("span");
-        swatch.style.backgroundColor = color;
-        item.append(swatch, label);
-        return item;
-      });
-      // A chart frame has no link confirmation UI. Keep its marks in the frame.
-      for (const link of parts.plotted.querySelectorAll("a")) {
-        link.removeAttribute("href");
-        link.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
-      }
-      title.textContent = parts.title ?? "";
-      title.hidden = !parts.title;
-      legend.replaceChildren(...swatches);
-      legend.hidden = swatches.length === 0;
-      element.removeAttribute("role");
-      element.replaceChildren(parts.plotted);
+      drawFramedPlot({ element, title, legend }, spec, data, width, height);
     } catch (error) {
       console.error("Could not render chart", error);
       element.setAttribute("role", "alert");

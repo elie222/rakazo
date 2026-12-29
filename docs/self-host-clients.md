@@ -19,6 +19,7 @@ app's **Server → Headers** with a dedicated access-proxy credential. See
 for the configuration and checks; an entry key does not replace the Rakazo account login.
 
 Native apps need a setting on the server before they can use its [passkeys](./self-host-accounts.md#passkeys).
+An Android app you build under your own package also needs `PASSKEY_ANDROID_PACKAGE`.
 
 ## Connecting a phone on the same network
 
@@ -112,6 +113,24 @@ EXPO_ACCESS_TOKEN=replace-with-your-expo-access-token
 Leave it unset when enhanced security is off. A missing or revoked token fails the push with an
 error that names `EXPO_ACCESS_TOKEN`; the token itself is never logged.
 
+### What a push contains
+
+A push alert carries a title with the bot's or group's name, up to 180 characters of the message,
+and on phones the bot's picture. Expo and then Apple or Google can read it. To keep that content
+on your server, set this for both the API and worker and restart them:
+
+```env
+PUSH_PREVIEWS_ENABLED=false
+```
+
+- Phone alerts, and alerts for a closed Mac app, say only "New message". A tap still opens the chat.
+- An incoming call shows "Rakazo" in place of the bot's name until the app is open.
+- The iOS work card shows "Bot" in place of each name, without the current step.
+
+The push services still receive the device's push token, the time, the kind of alert (such as
+finished, question or failed), the unread count, and the ids of the chat, bot, group, Space, message
+and run. Alerts in an open web or desktop app come from your own server and keep their text.
+
 ### Mobile incoming calls
 
 Incoming calls ring in the mobile app while it is open. Registered devices also receive an
@@ -127,13 +146,17 @@ Keys**, create a key with **Apple Push Notifications service (APNs)** enabled fo
 and download its `.p8` file. Configure these server secrets through your deployment's
 normal environment/secret manager:
 
-| Setting                 | Value                                                                              |
-| ----------------------- | ---------------------------------------------------------------------------------- |
-| `APNS_VOIP_KEY_ID`      | `<APNS_KEY_ID>`                                                                    |
-| `APNS_VOIP_TEAM_ID`     | `<APPLE_TEAM_ID>`                                                                  |
-| `APNS_VOIP_PRIVATE_KEY` | Contents of the `.p8` file; literal `\n` escapes are accepted                      |
-| `APNS_VOIP_ENVIRONMENT` | `sandbox` for development signing, `production` for TestFlight/App Store (default) |
-| `APNS_VOIP_BUNDLE_ID`   | Your iOS bundle identifier; defaults to `com.rakazo.app`                           |
+| Setting                           | Value                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `APNS_VOIP_KEY_ID`                | `<APNS_KEY_ID>`                                                                                                                            |
+| `APNS_VOIP_TEAM_ID`               | `<APPLE_TEAM_ID>`                                                                                                                          |
+| `APNS_VOIP_PRIVATE_KEY`           | Contents of the `.p8` file; literal `\n` escapes are accepted                                                                              |
+| `APNS_VOIP_ENVIRONMENT`           | `sandbox` for development signing, `production` for TestFlight/App Store (default)                                                         |
+| `APNS_VOIP_BUNDLE_ID`             | Your iOS bundle identifier; defaults to `com.rakazo.app`                                                                                   |
+| `APNS_VOIP_ADDITIONAL_BUNDLE_IDS` | Comma-separated additional bundle identifiers for call pushes. Defaults to `com.rakazo.exact`. An empty value disables additional bundles. |
+
+The APNs key must allow call pushes to each bundle you use. Sign the Exact iPhone build with
+an APNs-enabled provisioning profile. Its call push grant enables the VoIP background mode.
 
 Live Activities use the same APNs credentials for work-card updates. Self-hosters using the
 App Store build do not get Live Activities: sending updates requires APNs credentials authorized
@@ -157,6 +180,9 @@ second push that stops the ring. iOS stops ringing through the open app; a VoIP 
 again, so a backgrounded iPhone rings until the call expires. Declining from the lock screen uses the authenticated decline endpoint.
 Its session is kept in the device keychain with access after first unlock, on that device
 only, so a locked phone can reject the call; sign-out clears it and revokes delivery.
+With a live voice provider, answering on a locked iPhone starts the conversation without
+unlocking it, so the app's saved session and settings are also readable after the first
+unlock. Turn-based calls start once the app is open.
 Payloads contain only the call ID, bot ID/name, and expiry, never message content or credentials.
 
 Verify locked-screen delivery, answering, declining, token rotation, and multiple-device

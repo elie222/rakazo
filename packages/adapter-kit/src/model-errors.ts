@@ -178,8 +178,9 @@ export function isRetryableProviderUnavailable(error: unknown): boolean {
       text,
     );
   }
+  // A gateway answers 424 when the provider behind it failed.
   if (
-    [408, 429].some((status) => statuses.has(status)) ||
+    [408, 424, 429].some((status) => statuses.has(status)) ||
     [...statuses].some((status) => status >= 500 && status < 600)
   )
     return true;

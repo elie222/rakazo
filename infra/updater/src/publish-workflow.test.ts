@@ -36,6 +36,7 @@ const workflow = parse(workflowText) as {
   on: Record<string, { branches?: string[]; tags?: string[] } | null>;
   jobs: {
     validate: WorkflowJob;
+    check: WorkflowJob;
     build: WorkflowJob;
     "build-depot": WorkflowJob;
     publish: WorkflowJob;
@@ -93,12 +94,32 @@ describe("server image publish workflow", () => {
 
   it("builds on Depot only when the repository names a project, and never for pull requests", () => {
     const depot = workflow.jobs["build-depot"];
-    expect(depot.if).toBe("github.event_name != 'pull_request' && vars.DEPOT_PROJECT_ID != ''");
+    expect(depot.needs).toEqual(["check"]);
+    expect(depot.if).toContain("github.event_name != 'pull_request'");
+    expect(depot.if).toContain("needs.check.outputs.should_build == 'true'");
+    expect(depot.if).toContain("vars.DEPOT_PROJECT_ID != ''");
     expect(workflow.jobs.build.if).toContain("github.event_name != 'pull_request'");
+    expect(workflow.jobs.build.if).toContain("needs.check.outputs.should_build == 'true'");
     expect(workflow.jobs.build.if).toContain("vars.DEPOT_PROJECT_ID == ''");
     expect(depot.permissions?.["id-token"]).toBe("write");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal workflow expression
     expect(workflowText).toContain("project: ${{ vars.DEPOT_PROJECT_ID }}");
+  });
+
+  it("names a non-release tag for every multi-platform Depot build", () => {
+    // Depot builds each platform on its own machine, then buildx pushes the merged index to the
+    // output name. Without a tag there, buildx fills in :latest and moves it to unreleased code.
+    const outputs = [...Object.values(workflow.jobs), ...Object.values(ci.jobs)]
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => step.uses?.startsWith("depot/build-push-action@"))
+      .filter((step) => String(step.with?.platforms).includes(","))
+      .map((step) => String(step.with?.outputs));
+    expect(outputs).toHaveLength(1);
+    for (const output of outputs) {
+      expect(output).toMatch(/,name=[^,]+:unchecked,/);
+    }
+    // The checked publication alone applies the tags people and the updater install from.
+    expect(publisherText).not.toContain("unchecked");
   });
 
   it("rebuilds on GitHub's runners when a Depot build fails", () => {
@@ -113,7 +134,7 @@ describe("server image publish workflow", () => {
     }
     expect(Object.keys(depot.outputs ?? {}).sort()).toEqual(["app", "computer", "updater"]);
     const fallback = workflow.jobs.build;
-    expect(fallback.needs).toEqual(["build-depot"]);
+    expect(fallback.needs).toEqual(["check", "build-depot"]);
     expect(fallback.if).toContain("!cancelled()");
     expect(fallback.if).toContain("contains(needs.build-depot.outputs.*, 'failed')");
   });
@@ -144,7 +165,8 @@ describe("server image publish workflow", () => {
   it("gates production on tests and the scanned AMD64 app independently of multi-arch publication", () => {
     expect(workflow.on.push).toEqual({ tags: ["v*"] });
     expect(workflow.on).toHaveProperty("workflow_dispatch");
-    expect(workflow.on.schedule).toEqual([{ cron: expect.stringMatching(/^\d+ \d+ \* \* \*$/) }]);
+    expect(workflow.on.schedule).toEqual([{ cron: "37 */2 * * *" }]);
+    expect(workflow.jobs.check.if).toBe("github.event_name != 'pull_request'");
     expect(workflow.concurrency.group).toContain("github.ref == 'refs/heads/main'");
     const production = ci.jobs["production-image"];
     expect(production?.if).toContain("github.event_name == 'push'");
@@ -180,6 +202,12 @@ describe("server image publish workflow", () => {
       expect(job?.concurrency?.queue).toBe("max");
       expect(job?.concurrency?.["cancel-in-progress"]).toBe(false);
     }
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(workflow.jobs["build-depot"].concurrency?.group).toBe(
+      "publish-image-${{ matrix.name }}",
+    );
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(workflow.jobs.publish.concurrency?.group).toBe("publish-image-${{ matrix.name }}");
   });
 
   it("sends the tested commit to the production launcher even when main moves", () => {

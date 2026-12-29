@@ -4,7 +4,7 @@ import { desktopBridge } from "../platform/desktop";
 
 export type SsoResult = {
   data: { url?: string } | null;
-  error: { message?: string; code?: string } | null;
+  error: { message?: string; code?: string; status?: number } | null;
 };
 export type Begin = (
   disableRedirect: boolean,

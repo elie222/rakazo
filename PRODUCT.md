@@ -110,10 +110,16 @@ A run nobody is watching (a routine, webhook, ticket or another bot) still posts
 Every mode is shaped by two lists of exact tools or sites, Allow and Block, which grow from approval cards and settings rather than from guessed categories.
 The deployment picks the default approval mode, so a self-hosted server works without any model and a hosted one can default to Auto.
 
+## Billing
+
+Every paid action, from a chat reply to an image, a call or computer time, is charged to the organization's one credit balance at the provider's cost times a multiple the deployment sets for that kind, so one balance, one usage view and member budgets cover all of it.
+Each plan's included credits carry a monthly limit per kind, so a trial is spread across several things instead of spent on one, while bought credits pay for any kind.
+Actions of unknown length, such as calls, meeting bots and computers, show how long the balance allows before they start, count down near the end, and end cleanly at the limit.
+
 ## Deployment administration and host access
 
 App accounts never administer the server.
 Signup order, email address, and workspace ownership do not grant deployment privileges or billing exemptions.
-The only admins are verified accounts the operator lists in `RAKAZO_ADMIN_EMAILS`; nothing in the app can add one, and they can only review plugin submissions and shared bots, add stdio MCP servers, and give capped credits or free own-key months, never change the server or read other accounts.
+Only the operator can grant server admin access to a verified account through the server CLI or `RAKAZO_ADMIN_EMAILS`. Settings explains how to request access. Server admins can review plugin submissions and shared bots, add stdio MCP servers, manage server defaults and chat apps, and grant capped credits or free own-key months. The role grants no access to other accounts’ private data.
 Operators configure the server through environment variables and manage updates, logs, and shared credentials through deployment tooling.
 Desktop host access is a separate local capability that requires native confirmation, is restricted to the app-managed local instance, and can be revoked locally.

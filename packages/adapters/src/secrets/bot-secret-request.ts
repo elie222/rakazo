@@ -1,6 +1,6 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { commandVariableName, isPrivateNetworkHost, SecretHttpRequest } from "@rakazo/contracts";
-import { withAbort } from "@rakazo/core";
+import { sliceWellFormed, withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { combineSignals, redactConnectorPayload } from "../integrations/connector-safety.js";
@@ -12,6 +12,7 @@ import {
   RemoteRequestSentError,
 } from "../mcp/remote-mcp.js";
 import { isEgressRefused } from "../network/network-address.js";
+import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import { readBodyCapped } from "../web/web-ssrf.js";
 import {
   allowPrivateHttpSecretOrigins,
@@ -19,6 +20,10 @@ import {
   normalizeSecretDestination,
   UNUSABLE_CREDENTIAL,
 } from "./bot-secret-destination.js";
+import {
+  SECRET_PAGE_GET_ONLY_NOTE,
+  SECRET_PAGE_READ_ON_NOTE,
+} from "./bot-secret-request.prompt.js";
 import type { BotSecretScope, VaultItemUse } from "./vault/vault-access.js";
 import { usableVaultFields } from "./vault/vault-access.js";
 import { apiKeyRedactionForms } from "./vault/vault-redaction.js";
@@ -214,8 +219,13 @@ export async function requestWithBotSecret(input: {
   allowPrivateEndpoint?: boolean;
   registerRedactions?: (values: string[]) => void;
   recordUse?: (item: VaultItemUse, site: string) => Promise<void>;
+  /** Writes the redacted body to a file on the bot's computer; absent when the run can't. */
+  saveFile?: (path: string, text: string) => Promise<void>;
 }): Promise<unknown> {
   const request = SecretHttpRequest.parse(input.request);
+  if (request.saveTo !== undefined && !input.saveFile) {
+    return { error: "saveTo needs this bot's computer and write_file; nothing was sent." };
+  }
   const row = await input.prisma.vaultCredential.findFirst({
     where: { ...(await usableVaultFields(input.prisma, input.scope)), name: request.name },
   });
@@ -228,6 +238,10 @@ export async function requestWithBotSecret(input: {
     return {
       error: `${UNUSABLE_CREDENTIAL}. Command variables are only available to shell commands, as $${commandVariableName(destination.name)}.`,
     };
+  }
+  // Reading on sends the request again, which only a GET can do without repeating its effect.
+  if (request.offset > 0 && request.method !== "GET") {
+    return { error: "Only a GET response can be read on with offset; nothing was sent." };
   }
   const url = new URL(request.url);
   if (url.origin !== destination.origin || url.username || url.password || url.hash) {
@@ -296,18 +310,61 @@ export async function requestWithBotSecret(input: {
     } catch {
       /* Plain text responses are supported. */
     }
-    // Redact before truncating, so an output boundary cannot expose part of a value.
-    const safe = JSON.stringify(redactConnectorPayload(body, redactions));
+    // Redact before cutting, so a page boundary cannot expose part of a value.
+    const redacted = redactConnectorPayload(body, redactions);
     const paging = redactConnectorPayload(
       responsePaging(response.headers, url.href, redactions),
       redactions,
     ) as Record<string, unknown>;
-    return {
-      status: response.status,
-      ...paging,
-      body: safe.length > 20_000 ? safe.slice(0, 20_000) : JSON.parse(safe),
-      truncated: safe.length > 20_000,
+    const safe = typeof redacted === "string" ? redacted : JSON.stringify(redacted);
+    if (request.saveTo !== undefined) {
+      const saved = await input.saveFile!(request.saveTo, safe).then(
+        () => true,
+        () => false,
+      );
+      return saved
+        ? { status: response.status, ...paging, savedTo: request.saveTo, totalChars: safe.length }
+        : {
+            status: response.status,
+            error: "The request was sent, but its response could not be saved to that path.",
+          };
+    }
+    const whole = { status: response.status, ...paging, body: redacted, truncated: false };
+    if (
+      request.offset === 0 &&
+      safe.length <= request.maxChars &&
+      JSON.stringify(whole).length <= TOOL_RESULT_TEXT_LIMIT
+    )
+      return whole;
+    const rest = safe.slice(request.offset);
+    const pageOf = (length: number) => {
+      const page = sliceWellFormed(rest, length);
+      const end = request.offset + page.length;
+      const truncated = end < safe.length;
+      return {
+        status: response.status,
+        ...paging,
+        body: page,
+        offset: request.offset,
+        totalChars: safe.length,
+        truncated,
+        ...(truncated
+          ? request.method === "GET"
+            ? { nextOffset: end, note: SECRET_PAGE_READ_ON_NOTE }
+            : { note: SECRET_PAGE_GET_ONLY_NOTE }
+          : {}),
+      };
     };
+    // The longest page whose whole result, escapes included, the runtime passes on uncut, so
+    // nextOffset follows exactly the text the model received.
+    let low = 0;
+    let high = Math.min(request.maxChars, rest.length);
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (JSON.stringify(pageOf(middle)).length <= TOOL_RESULT_TEXT_LIMIT) low = middle;
+      else high = middle - 1;
+    }
+    return pageOf(low);
   } catch (error) {
     // Sent and cut off, redirected, or cancelled or timed out while out: the key may have
     // reached the site.

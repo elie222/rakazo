@@ -50,7 +50,8 @@ export async function wakeMessageRoutines(
     threadId: target.threadId,
   };
   const candidates = await findInboundRoutines(deps.prisma, inboundTarget, {
-    messageProvider: event.provider,
+    kind: "chat",
+    provider: event.provider,
   });
   // A message no routine asks for gets the bot's normal reply, as when it has no routine. What
   // was said in a voice message counts as its text.
@@ -108,7 +109,7 @@ export async function wakeMessageRoutines(
           ? {
               claim: async (tx: Prisma.TransactionClient) => {
                 const claimed = await tx.externalMessage.updateMany({
-                  where: { id: externalMessageId, status: "deferred" },
+                  where: { id: externalMessageId, status: "deferred", kind: event.kind },
                   data: { status: "ignored", engagementReason: "message_routine_wake" },
                 });
                 if (claimed.count !== 1) return false;

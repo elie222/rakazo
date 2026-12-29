@@ -12,6 +12,7 @@ import { createAttachmentAudioPlayer } from "../messages/attachment-audio";
 import { promptAiConsent } from "../settings/ai-consent";
 import { setVoiceForBot } from "./bot-voices";
 import { DEVICE_VOICE_KEY, saveDeviceVoiceEnabled } from "./device-voice";
+import { HostedSession, startHostedSpeechSession } from "./hosted-session";
 import {
   activateVoiceAudio,
   createSpeechOwner,
@@ -503,6 +504,7 @@ describe("hosted voice playback controls", () => {
     const voices: (string | undefined)[] = [];
     vi.mocked(Speech.speak).mockImplementation((_text, options) => {
       voices.push(options?.voice);
+      options?.onStart?.();
       options?.onDone?.();
     });
     vi.mocked(Speech.getAvailableVoicesAsync).mockResolvedValue(
@@ -515,13 +517,19 @@ describe("hosted voice playback controls", () => {
     );
     await setVoiceForBot("bot-1", "voice-ada");
     const owner = createSpeechOwner();
+    const first = vi.fn();
+    const second = vi.fn();
     try {
-      await expect(queueSpeech("Booked.", { botId: "bot-1", owner })).resolves.toBe(true);
+      await expect(
+        queueSpeech("Booked.", { botId: "bot-1", owner, onPlaybackStart: first }),
+      ).resolves.toBe(true);
 
       await setVoiceForBot("bot-1", "voice-grace");
-      await expect(queueSpeech("The hotel is close.", { botId: "bot-1", owner })).resolves.toBe(
-        true,
-      );
+      await expect(
+        queueSpeech("The hotel is close.", { botId: "bot-1", owner, onPlaybackStart: second }),
+      ).resolves.toBe(true);
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledOnce();
       expect(voices).toEqual(["voice-ada", "voice-grace"]);
     } finally {
       storedFiles.clear();
@@ -1288,9 +1296,14 @@ describe("call audio", () => {
       const { player, report } = reportingPlayer((report) =>
         report({ playing: true, currentTime: 0, duration: 130 }),
       );
-      const played = playSpeechClip(new Uint8Array([1, 2, 3]));
+      const started = vi.fn();
+      const session = new HostedSession(startHostedSpeechSession(), started);
+      const played = playSpeechClip(new Uint8Array([1, 2, 3]), session);
       await vi.advanceTimersByTimeAsync(500);
+      expect(started).not.toHaveBeenCalled();
       report({ playing: true, currentTime: 0.5, duration: 130 });
+      report({ playing: true, currentTime: 0.6, duration: 130 });
+      expect(started).toHaveBeenCalledOnce();
       // 130 seconds of audio at double speed still needs 65.
       await vi.advanceTimersByTimeAsync(70_000);
       expect(player.release).not.toHaveBeenCalled();

@@ -425,8 +425,11 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect((await app.request(avatarPath)).status).toBe(200);
     const cached = { headers: { "if-none-match": `"${version}"` } };
     expect((await app.request(avatarPath, cached)).status).toBe(304);
+    const smallPath = `${BOT_AVATAR_FILE_PATH}/${spaceA}/${restrictedA}/small`;
+    expect((await app.request(smallPath)).headers.get("content-type")).toBe("image/jpeg");
     currentUser = carol;
     expect((await app.request(avatarPath, cached)).status).toBe(404);
+    expect((await app.request(smallPath)).status).toBe(404);
 
     // Seed message, artifact, routine, and public task on restrictedA.
     await system.$transaction((tx) =>
@@ -510,18 +513,28 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       ),
     ).rejects.toBeInstanceOf(IsolationError);
 
-    // Revocation: create a task owned by bob on restrictedA, verify bob can read it, then revoke bob -> null.
-    const task = await system.task.create({
-      data: {
-        id: `task-${suffix}`,
-        spaceId: spaceA,
-        botId: restrictedA,
-        threadId: threadA,
-        userId: bob,
-        prompt: "hi",
-        status: "completed",
-      },
+    await expect(as(carol).artifacts.removeMany({ artifactIds: [artifact.id] })).resolves.toEqual({
+      readOnlyIds: [],
     });
+    await expect(
+      as(bob).artifacts.removeMany({
+        artifactIds: [artifact.id, botlessArtifact.id, botlessArtifact.id],
+      }),
+    ).resolves.toEqual({ readOnlyIds: [artifact.id] });
+    expect(await system.artifact.findUnique({ where: { id: artifact.id } })).not.toBeNull();
+    expect(await system.artifact.findUnique({ where: { id: botlessArtifact.id } })).toBeNull();
+
+    // Revocation: create a task owned by bob on restrictedA, verify bob can read it, then revoke bob -> null.
+    const task = {
+      id: `task-${suffix}`,
+      spaceId: spaceA,
+      botId: restrictedA,
+      threadId: threadA,
+      userId: bob,
+      prompt: "hi",
+      status: "completed",
+    };
+    await system.run.create({ data: { ...task, taskId: task.id, trigger: "user" } });
     const beforeRevoke = await runAsTenant(actor(bob), () =>
       readPublicTask(db, { taskId: task.id, userId: bob, spaceId: spaceA }),
     );

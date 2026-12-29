@@ -8,6 +8,7 @@ import {
   browseMcpPresets,
   buildFeaturedConnectorTiles,
   CONNECTION_CATALOG_PAGE_SIZE,
+  canShareWithOrganization,
   catalogItemAccounts,
   catalogItemKey,
   catalogWithOrganizationConnections,
@@ -25,8 +26,7 @@ import {
 import { pluginCategoryLabel } from "@rakazo/i18n/plugin-catalog";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { AddCustomForm, AddCustomMenu } from "../../components/integrations/add-custom-integration";
 import {
   ConnectedApps,
@@ -46,6 +46,8 @@ import { useConnectionActions } from "../../components/integrations/use-connecti
 import { useCustomSourceForm } from "../../components/integrations/use-custom-source-form";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeMenuPicker } from "../../components/native/native-menu-picker";
+import { SpaceAvailabilityPicker } from "../../components/settings/space-availability";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { selectedSpaceId } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
@@ -58,6 +60,7 @@ import {
   installedPluginParams,
   managedPluginParams,
 } from "../../lib/integrations/plugin-marketplace";
+import { useContentBottomInset } from "../../lib/layout/content-bottom-inset";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { useThemedStyles } from "../../lib/native/native";
 import { useHeaderSearch, useScreenHeader } from "../../lib/navigation/screen-header";
@@ -68,6 +71,7 @@ import { activeOrganization, useOrganizations } from "../../lib/spaces/organizat
 
 export default function Integrations() {
   const sideInsets = useSideInsets();
+  const contentBottomInset = useContentBottomInset();
   const router = useRouter();
   // A merged brand's plugin page sends people back here to manage the app's accounts.
   const { app: appToOpen } = useLocalSearchParams<{ app?: string }>();
@@ -106,9 +110,10 @@ export default function Integrations() {
       return listRead.queryFn(context);
     },
   };
-  const organizationName = connectionSharingOrganization(
-    activeOrganization(useOrganizations().data),
-  );
+  const organization = activeOrganization(useOrganizations().data);
+  const organizationName = connectionSharingOrganization(organization);
+  const accessRead = rpcQuery("mcp/servers/spaceAccess");
+  const access = useScreenQuery(accessRead, { enabled: canShareWithOrganization(organization) });
   const serversRead = rpcQuery("mcp/servers/list");
   const installsRead = rpcQuery("capabilities/list");
   const presetsRead = rpcQuery("capabilities/sourcePresets");
@@ -425,9 +430,9 @@ export default function Integrations() {
     placeholder: t`Search apps`,
     shown: !adding,
     onChange: (value) => {
+      setQuery(value);
       if (value === query) return;
       closeDetail();
-      setQuery(value);
       setVisibleCount(CONNECTION_CATALOG_PAGE_SIZE);
       setPluginCount(PLUGIN_PAGE_SIZE);
     },
@@ -445,10 +450,13 @@ export default function Integrations() {
   });
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
+    <View style={styles.screen}>
       <ScrollView
         style={sideInsets}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: contentBottomInset + (Platform.OS === "ios" ? 76 : 20) },
+        ]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
@@ -500,6 +508,22 @@ export default function Integrations() {
                 onRetry={retry}
               />
             ) : null}
+            {!detailItem && !filtering && serversQuery.data
+              ? access.data?.servers
+                  .filter((item) => !serverIds.has(item.id))
+                  .map((item) => (
+                    <View key={item.id} style={styles.catalogStack}>
+                      <Text style={styles.sectionTitle}>{item.name}</Text>
+                      <SpaceAvailabilityPicker
+                        kind="mcpServer"
+                        id={item.id}
+                        availability={item.availability}
+                        options={access.data?.spaces}
+                        stale={[serversRead.queryKey, accessRead.queryKey]}
+                      />
+                    </View>
+                  ))
+              : null}
             {!detailItem && savedServerMatches.length ? (
               <View testID="connected-apps" style={styles.catalogStack}>
                 {savedServerMatches.map((server) => (
@@ -593,7 +617,12 @@ export default function Integrations() {
                           label={t`Connect`}
                           accessibilityLabel={t`Connect ${ph({ name: preset.name })}`}
                           onPress={() =>
-                            startAdding({ id: preset.id, label: preset.name, kind: "mcp", preset })
+                            startAdding({
+                              id: preset.id,
+                              label: preset.name,
+                              kind: preset.kind ?? "mcp",
+                              preset,
+                            })
                           }
                           prominence="secondary"
                         />
@@ -643,7 +672,7 @@ export default function Integrations() {
                 ) : null}
 
                 {noMatch && category ? (
-                  <Text style={styles.secondary}>{t`No apps match your search.`}</Text>
+                  <EmptyState message={t`No apps match your search.`} />
                 ) : null}
                 {catalogsReady && directReady ? (
                   <IntegrationCatalogSearch
@@ -668,42 +697,46 @@ export default function Integrations() {
                   />
                 ) : null}
 
-                <PluginSection
-                  pluginsState={pluginsState}
-                  catalogReady={catalogReady}
-                  onRetry={refresh}
-                  filtering={filtering}
-                  pluginMatches={pluginMatches}
-                  brandMatches={brandMatches}
-                  pluginCount={pluginCount}
-                  onShowMore={() => setPluginCount((count) => count + PLUGIN_PAGE_SIZE)}
-                  plugins={plugins}
-                  categories={categories}
-                  categoryLabel={pluginCategoryLabel}
-                  onViewCategory={(name) => {
-                    setCategory(name);
-                    setPluginCount(PLUGIN_PAGE_SIZE);
-                  }}
-                  installedSources={installedSources}
-                  columns={catalogColumns}
-                  onOpenPlugin={openPlugin}
-                  renderAppTile={(item) => renderCatalogTile(item, item.name)}
-                />
-                {pluginsState !== "loading" ? (
-                  <NativeActionButton
-                    fill={false}
-                    label={t`Submit a plugin`}
-                    onPress={() => void openExternalUrl(SUBMIT_PLUGIN_URL)}
-                    prominence="quiet"
-                    size="compact"
-                    variant="text"
-                  />
+                {catalogReady || catalogError ? (
+                  <>
+                    <PluginSection
+                      pluginsState={pluginsState}
+                      catalogReady={catalogReady}
+                      onRetry={refresh}
+                      filtering={filtering}
+                      pluginMatches={pluginMatches}
+                      brandMatches={brandMatches}
+                      pluginCount={pluginCount}
+                      onShowMore={() => setPluginCount((count) => count + PLUGIN_PAGE_SIZE)}
+                      plugins={plugins}
+                      categories={categories}
+                      categoryLabel={pluginCategoryLabel}
+                      onViewCategory={(name) => {
+                        setCategory(name);
+                        setPluginCount(PLUGIN_PAGE_SIZE);
+                      }}
+                      installedSources={installedSources}
+                      columns={catalogColumns}
+                      onOpenPlugin={openPlugin}
+                      renderAppTile={(item) => renderCatalogTile(item, item.name)}
+                    />
+                    {pluginsState !== "loading" ? (
+                      <NativeActionButton
+                        fill={false}
+                        label={t`Submit a plugin`}
+                        onPress={() => void openExternalUrl(SUBMIT_PLUGIN_URL)}
+                        prominence="quiet"
+                        size="compact"
+                        variant="text"
+                      />
+                    ) : null}
+                  </>
                 ) : null}
               </>
             )}
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

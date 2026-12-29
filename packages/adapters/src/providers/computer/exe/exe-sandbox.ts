@@ -157,8 +157,8 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     request: ScreenRequest,
     context: AdapterContext,
   ) {
-    const session = await super.connectScreen(computer, request, context);
-    return { ...session, headers: await this.proxyHeaders(computer, context) };
+    const headers = await this.proxyHeaders(computer, context);
+    return { ...(await super.connectScreen(computer, request, context)), headers };
   }
 
   override async connectTerminal(
@@ -166,8 +166,8 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     request: TerminalRequest,
     context: AdapterContext,
   ) {
-    const session = await super.connectTerminal(computer, request, context);
-    return { ...session, headers: await this.proxyHeaders(computer, context) };
+    const headers = await this.proxyHeaders(computer, context);
+    return { ...(await super.connectTerminal(computer, request, context)), headers };
   }
 
   /** exe.dev's proxy serves the VM's ports over HTTPS and lets in only the account's tokens. */
@@ -361,11 +361,12 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     const name = vmName(computer);
     const window = Math.floor(Date.now() / 1000 / SCREEN_TOKEN_WINDOW_SECONDS);
     const expiresAt = (window + 3) * SCREEN_TOKEN_WINDOW_SECONDS;
-    const token = await this.client.vmToken(
-      name,
-      expiresAt,
-      deadlineSignal(REQUEST_TIMEOUT_MS, context.signal),
-    );
+    const token = await this.client
+      .vmToken(name, expiresAt, deadlineSignal(REQUEST_TIMEOUT_MS, context.signal))
+      .catch(async (error: unknown) => {
+        context.signal.throwIfAborted();
+        throw await this.goneOr(name, error);
+      });
     return { "X-Exedev-Authorization": `Bearer ${token}` };
   }
 

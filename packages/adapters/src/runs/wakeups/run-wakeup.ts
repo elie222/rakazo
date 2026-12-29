@@ -6,16 +6,20 @@ import type {
   JobQueueOrder,
   JobTransaction,
   JobWorkerHost,
+  OnJobScheduled,
   QueuedAhead,
   RealtimeFanout,
 } from "@rakazo/adapter-kit";
 import { dispatchBackgroundJob } from "@rakazo/adapter-kit";
-import type { DatabaseOutage, Prisma, PrismaClient } from "@rakazo/db";
+import type { DatabaseOutage, Prisma, PrismaClient, ReadCacheSnapshot } from "@rakazo/db";
 import {
   databaseOutage,
   endTakeoverWaits,
   isTooManyDatabaseConnections,
   runAsSystem,
+  runAsTenant,
+  snapshotReadCache,
+  withReadCacheSeed,
 } from "@rakazo/db";
 import { getLogger, runCorrelatedJob } from "@rakazo/logging";
 import type { Pool } from "pg";
@@ -29,9 +33,13 @@ const INTERACTIVE_QUEUE_WARNING_MS = 30_000;
  * How long a stopping process lets the runs it is executing end their turn before it hands them
  * back. A turn cut mid-way repeats its model call and tool call on the next process, and most
  * turns end within a few minutes. Far inside the worker's stop_grace_period in Compose, and the
- * longest a deploy waits for a replaced worker's runs.
+ * time a deploy waits for a replaced worker before starting the next replica.
  */
 export const RUN_DRAIN_MS = 5 * 60_000;
+
+// A final export, upload and verification can take much longer than the model turn.
+// This deadline also starts at shutdown, inside the job and container stop budgets.
+export const CHECKPOINT_DRAIN_MS = 30 * 60_000;
 
 /**
  * The signal a draining process's runs stop on. It aborts `limitMs` after `stopping` does, so a
@@ -55,6 +63,23 @@ export function drainRuns(
   if (stopping.aborted) begin();
   else stopping.addEventListener("abort", begin, { once: true });
   return { signal: interrupt.signal, end };
+}
+
+/** Both deadlines start when claims stop. A forced shutdown ends both immediately. */
+export function drainRunAttempts(stoppingSignal: AbortSignal, enabled = true) {
+  const turns = drainRuns(stoppingSignal, enabled ? RUN_DRAIN_MS : 0);
+  const checkpoints = drainRuns(stoppingSignal, enabled ? CHECKPOINT_DRAIN_MS : 0);
+  return {
+    signals: {
+      stoppingSignal,
+      shutdownSignal: turns.signal,
+      checkpointShutdownSignal: checkpoints.signal,
+    },
+    end() {
+      turns.end();
+      checkpoints.end();
+    },
+  };
 }
 
 /**
@@ -86,10 +111,10 @@ export class RunStarter {
   }
 
   /** Starts a run created or woken in this process, or hands it to another process. */
-  start(runId: string, at?: Date): void {
+  start(runId: string, at?: Date, tenant?: { spaceId: string; userId: string }): void {
     const delay = at ? at.getTime() - Date.now() : 0;
     if (delay <= 0) {
-      void this.begin(runId, true);
+      void this.begin(runId, true, tenant, snapshotReadCache());
       return;
     }
     // Recovery starts a future run on time if this process is leaving.
@@ -97,7 +122,7 @@ export class RunStarter {
     clearTimeout(this.timers.get(runId));
     const timer = setTimeout(() => {
       this.timers.delete(runId);
-      void this.begin(runId, true);
+      void this.begin(runId, true, tenant);
     }, delay);
     timer.unref?.();
     this.timers.set(runId, timer);
@@ -127,7 +152,12 @@ export class RunStarter {
     });
   }
 
-  private async begin(runId: string, local: boolean): Promise<void> {
+  private async begin(
+    runId: string,
+    local: boolean,
+    tenant?: { spaceId: string; userId: string },
+    readCache?: ReadCacheSnapshot,
+  ): Promise<void> {
     if (this.inFlight.has(runId)) {
       if (local) this.dueAgain.add(runId);
       return;
@@ -138,6 +168,15 @@ export class RunStarter {
       return;
     }
     this.inFlight.add(runId);
+    // A failure before claim reaches both dispatch cleanup and the admission catch.
+    // Only the first may release this slot, which a successor can take immediately.
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      this.inFlight.delete(runId);
+      if (this.dueAgain.delete(runId)) void this.begin(runId, true, tenant);
+    };
     let admitted = false;
     try {
       admitted = await this.executions.execute(
@@ -145,30 +184,27 @@ export class RunStarter {
           runCorrelatedJob({
             name: "run.continue",
             payload: { runId },
-            run: () =>
-              runAsSystem("run dispatch", () =>
-                dispatchBackgroundJob(handlers, "run.continue", { runId }, execution).finally(() =>
-                  this.finished(runId),
-                ),
-              ),
+            run: () => {
+              const dispatch = () =>
+                dispatchBackgroundJob(handlers, "run.continue", { runId }, execution).finally(
+                  finish,
+                );
+              const scoped = () => withReadCacheSeed(readCache, dispatch);
+              return tenant ? runAsTenant(tenant, scoped) : runAsSystem("run dispatch", scoped);
+            },
           }),
         { waitForCapacity: false },
       );
     } catch {
       // The durable run remains discoverable. Lease expiry handles failures
       // after a claim; the normal executor handles bounded setup retries.
-      this.finished(runId);
+      finish();
       return;
     }
     if (admitted) return;
     this.inFlight.delete(runId);
     this.dueAgain.delete(runId);
     if (local) this.handOff(runId);
-  }
-
-  private finished(runId: string): void {
-    this.inFlight.delete(runId);
-    if (this.dueAgain.delete(runId)) void this.begin(runId, true);
   }
 }
 
@@ -180,19 +216,32 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
     private readonly starter: RunStarter,
   ) {}
 
-  async enqueue(job: BackgroundJob): Promise<void> {
-    if (job.name !== "run.continue") return this.background.enqueue(job);
+  async enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void> {
+    if (job.name !== "run.continue") return this.background.enqueue(job, onScheduled);
     // Only stamp wakeAt on queued runs; unanswered waiting_input / waiting_takeover rows must
     // transition to queued (or carry their own retry wakeAt) before resuming.
-    await this.prisma.run.updateMany({
-      where: {
-        id: job.payload.runId,
-        status: "queued",
-        ...(job.keepExisting ? { wakeAt: null } : {}),
-      },
-      data: { wakeAt: job.availableAt ?? new Date() },
-    });
-    this.starter.start(job.payload.runId, job.availableAt);
+    const where = {
+      id: job.payload.runId,
+      status: "queued" as const,
+      OR: [{ checkpoint: null }, { checkpoint: { not: "quota" } }],
+      ...(job.keepExisting ? { wakeAt: null } : {}),
+    };
+    const data = { wakeAt: job.availableAt ?? new Date() };
+    let tenant: { spaceId: string; userId: string } | undefined;
+    if (
+      typeof this.prisma.run.updateManyAndReturn === "function" &&
+      typeof this.prisma.$connect === "function"
+    ) {
+      const updated = await this.prisma.run.updateManyAndReturn({
+        where,
+        data,
+        select: { spaceId: true, userId: true },
+      });
+      if (updated[0]) tenant = { spaceId: updated[0].spaceId, userId: updated[0].userId };
+    } else {
+      await this.prisma.run.updateMany({ where, data });
+    }
+    this.starter.start(job.payload.runId, job.availableAt, tenant);
   }
 
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
@@ -281,9 +330,11 @@ export class RunWorkerHost implements JobWorkerHost {
     this.eventLoopDelay.enable();
     try {
       // A release before handoffs carried a run id notifies with an empty payload.
-      this.unsubscribe = await this.realtime.subscribe(RUN_READY_TOPIC, (runId) =>
+      const unsubscribe = await this.realtime.subscribe(RUN_READY_TOPIC, (runId) =>
         runId ? this.starter.take(runId) : this.wake(),
       );
+      if (this.stopping) return unsubscribe();
+      this.unsubscribe = unsubscribe;
     } catch (error) {
       this.stopping = true;
       this.eventLoopDelay.disable();

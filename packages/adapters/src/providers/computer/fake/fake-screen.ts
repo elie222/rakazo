@@ -54,7 +54,8 @@ export class FakeScreenServer {
   }
 
   private start() {
-    this.listening ??= new Promise<number>((resolve, reject) => {
+    if (this.listening) return this.listening;
+    const listening = new Promise<number>((resolve, reject) => {
       const server = http.createServer((req, res) => {
         const pathname = req.url?.split("?")[0];
         if (pathname !== "/embed.html" || (req.method !== "GET" && req.method !== "HEAD")) {
@@ -74,6 +75,10 @@ export class FakeScreenServer {
       });
       this.server = server;
     });
-    return this.listening;
+    this.listening = listening;
+    void listening.catch(() => {
+      if (this.listening === listening) this.close();
+    });
+    return listening;
   }
 }

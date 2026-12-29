@@ -1,6 +1,11 @@
-import { approvalEffectStatusSources } from "@rakazo/core";
+import {
+  approvalEffectStatusSources,
+  isApprovalAskBlock,
+  isPendingTakeoverComputer,
+  takeoverComputerSettledState,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { readMessageBlocks } from "../threads/message-blocks.js";
+import { changeMessageBlocks, readMessageBlocks } from "../threads/message-blocks.js";
 import { clearRunTurnCheckpoints } from "./run-turn-checkpoint.js";
 
 /** A secret card's answer waits under this kind until the resumed run reads it once. */
@@ -88,6 +93,38 @@ export async function clearEndedRunState(
       },
       data: { status: "denied" },
     });
+  }
+  // Settle unanswered ask and tool_question blocks on disk so ended/timed-out runs never leave
+  // stale pending cards in chat or Dashboard.
+  for (const message of messages) {
+    const changed = changeMessageBlocks(message, (block) => {
+      if (
+        block.kind === "ask" &&
+        block.status !== "answered" &&
+        !block.expired &&
+        !block.dismissed
+      ) {
+        return {
+          ...block,
+          status: "answered",
+          expired: true,
+          ...(isApprovalAskBlock(block) ? { answer: "deny" } : {}),
+        };
+      }
+      if (block.kind === "tool_question" && block.status === "pending") {
+        return { ...block, status: "expired" };
+      }
+      if (isPendingTakeoverComputer(block)) {
+        return { ...block, state: takeoverComputerSettledState("expired") };
+      }
+      return block;
+    });
+    if (changed && message.id) {
+      await prisma.message.update({
+        where: { id: message.id },
+        data: { blocks: changed.stored },
+      });
+    }
   }
   const runs = await prisma.run.findMany({
     where: { id: { in: [...runIds] } },

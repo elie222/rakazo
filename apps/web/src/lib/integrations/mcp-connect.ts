@@ -3,7 +3,7 @@ import { MCP_SIGNIN_WINDOW_PREFIX } from "@rakazo/contracts";
 import { MCP_OAUTH_CALLBACK_PATH } from "../auth/sign-in-next";
 import { desktopBridge } from "../platform/desktop";
 import type { RpcClient } from "../query/rpc";
-import { createSpaceRpc, rpc, selectedSpaceId } from "../query/rpc";
+import { createSpaceRpc, selectedSpaceId } from "../query/rpc";
 import { MCP_OAUTH_CHANNEL } from "./mcp-oauth-channel";
 
 export { MCP_OAUTH_CHANNEL } from "./mcp-oauth-channel";
@@ -50,7 +50,7 @@ function desktopBrowserClient(): "desktop" | undefined {
 export async function connectMcpOauth(
   serverId: string,
   /** The Space the sign-in is for; unset follows the selected one. */
-  spaceId?: string | null,
+  spaceId: string | null = selectedSpaceId(),
   card?: RpcInput<"mcp/oauth/begin">["card"],
   options?: {
     botId?: string;
@@ -59,7 +59,7 @@ export async function connectMcpOauth(
     onSlow?: () => void;
   },
 ): Promise<McpOauthResult> {
-  const client = spaceId === undefined ? rpc : createSpaceRpc(spaceId);
+  const client = createSpaceRpc(spaceId);
   const started = await client.mcp.oauth.begin({
     serverId,
     expectedEndpoint: options?.expectedEndpoint,
@@ -87,8 +87,8 @@ export async function connectMcpEndpoint(input: {
   signal?: AbortSignal;
   onSlow?: () => void;
 }): Promise<McpOauthResult> {
-  const { spaceId, signal, onSlow, onServer, ...rest } = input;
-  const client = spaceId === undefined ? rpc : createSpaceRpc(spaceId);
+  const { spaceId = selectedSpaceId(), signal, onSlow, onServer, ...rest } = input;
+  const client = createSpaceRpc(spaceId);
   const result = await client.mcp.servers.connect({
     ...rest,
     client: desktopBrowserClient(),
@@ -99,14 +99,14 @@ export async function connectMcpEndpoint(input: {
   if (result.setupRequired) return "cancelled";
   const { server, signIn: started } = result;
   if (started.status !== "authorization_required") return started.status;
-  return await signIn(server.id, started, client, spaceId ?? selectedSpaceId(), { signal, onSlow });
+  return await signIn(server.id, started, client, spaceId, { signal, onSlow });
 }
 
 async function signIn(
   serverId: string,
   started: { sessionId: string; authorizationUrl: string },
-  client: RpcClient = rpc,
-  spaceId: string | null = selectedSpaceId(),
+  client: RpcClient,
+  spaceId: string | null,
   options?: { signal?: AbortSignal; onSlow?: () => void },
 ): Promise<McpOauthResult> {
   const browser = desktopBridge()?.mcpBrowser;
@@ -192,8 +192,8 @@ async function signInInSystemBrowser(
 async function signInInPopup(
   serverId: string,
   started: { sessionId: string; authorizationUrl: string },
-  client: RpcClient = rpc,
-  spaceId: string | null = selectedSpaceId(),
+  client: RpcClient,
+  spaceId: string | null,
   signal?: AbortSignal,
 ): Promise<McpOauthResult> {
   if (signal?.aborted) return "cancelled";

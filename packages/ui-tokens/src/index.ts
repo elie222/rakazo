@@ -1,3 +1,11 @@
+export const proactiveStar = {
+  viewBox: "0 0 24 24",
+  path: "M12 2 15 8.4 22 9.4 17 14.4 18.2 21.5 12 18.2 5.8 21.5 7 14.4 2 9.4 9 8.4Z",
+  fill: "#FFD428",
+  stroke: "#D9AB00",
+  size: (avatarSize: number) => Math.max(11, Math.round(avatarSize * 0.43)),
+} as const;
+
 export const APPEARANCE_PREFERENCES = ["system", "light", "dark"] as const;
 
 export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
@@ -407,6 +415,20 @@ export const pageKitPalette = {
     tipShadow: "rgba(0,0,0,.18)",
     dotShadow: "#00000059",
   },
+} as const;
+
+/** Default chart marks for Pages, chat and exported plots. */
+export const chartStyle = {
+  series: [
+    pageKitPalette.light.c1,
+    pageKitPalette.light.c2,
+    pageKitPalette.light.c3,
+    pageKitPalette.light.c4,
+    pageKitPalette.light.c5,
+  ],
+  lineWidth: 2,
+  columnRadius: 6,
+  tickSize: 12,
 } as const;
 
 /** The ink of a drawn bot's eyes, the same on every body colour and in both themes. */

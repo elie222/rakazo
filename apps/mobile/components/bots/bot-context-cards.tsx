@@ -33,6 +33,7 @@ export function BotContextCards({
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const [allWork, setAllWork] = useState(false);
+  const [expandedWork, setExpandedWork] = useState<string | null>(null);
   const isPrivate = conversationMode === "private";
   // Read again on return, so an edited or deleted note shows its saved state.
   const workRead = rpcQuery("scratchpad/list", { botId });
@@ -166,21 +167,41 @@ export function BotContextCards({
                     color={tokens.mutedForeground}
                   />
                 </Pressable>
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={{
-                      color: item.status === "parked" ? tokens.mutedForeground : tokens.foreground,
-                      fontSize: 14,
-                    }}
-                  >
-                    {item.title}
-                  </Text>
-                  {item.notes ? (
-                    <Text style={{ color: tokens.mutedForeground, fontSize: 12, marginTop: 4 }}>
-                      {item.notes}
+                <Pressable
+                  style={{ flex: 1, flexDirection: "row", alignItems: "flex-start", gap: 4 }}
+                  disabled={!item.notes}
+                  accessibilityRole={item.notes ? "button" : undefined}
+                  accessibilityState={
+                    item.notes ? { expanded: expandedWork === item.id } : undefined
+                  }
+                  onPress={() => setExpandedWork(expandedWork === item.id ? null : item.id)}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      numberOfLines={item.notes && expandedWork !== item.id ? 2 : undefined}
+                      style={{
+                        color:
+                          item.status === "parked" ? tokens.mutedForeground : tokens.foreground,
+                        fontSize: 14,
+                      }}
+                    >
+                      {item.title}
                     </Text>
+                    {item.notes && expandedWork === item.id ? (
+                      <Text style={{ color: tokens.mutedForeground, fontSize: 12, marginTop: 4 }}>
+                        {item.notes}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {item.notes ? (
+                    <NativeSymbol
+                      ios={expandedWork === item.id ? "chevron.up" : "chevron.down"}
+                      android={expandedWork === item.id ? "chevron-up" : "chevron-down"}
+                      size={14}
+                      color={tokens.mutedForeground}
+                    />
                   ) : null}
-                </View>
+                </Pressable>
                 {item.status === "parked" ? (
                   <Pressable
                     accessibilityLabel={`${t`Reopen`} ${item.title}`}

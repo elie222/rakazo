@@ -396,17 +396,13 @@ export async function removeUnusedComputerNetwork(name: string, computerId?: str
   });
 }
 
-// Every computer network holds a subnet from Docker's address pools, which run
-// out after a few dozen networks, so a stopped computer gives its network back.
-// It is reconnected when it resumes, and screen peers rejoin lazily.
+// Caller holds the bot lifecycle lock so a provision cannot resume the computer
+// while we return its subnet to Docker. Resume reconnects it on demand.
 export async function reclaimComputerNetwork(container: Docker.Container, botId: string) {
-  // The bot lock keeps a provision from resuming the computer meanwhile.
-  await withBotLifecycleLock(botId, async () => {
-    const name = computerNetworkNameFor(botId);
-    const computer = await container.inspect();
-    if (computer.State.Running || !(await inspectNetworkIfPresent(name))) return;
-    await removeUnusedComputerNetwork(name, computer.Id);
-  });
+  const name = computerNetworkNameFor(botId);
+  const computer = await container.inspect();
+  if (computer.State.Running || !(await inspectNetworkIfPresent(name))) return;
+  await removeUnusedComputerNetwork(name, computer.Id);
 }
 
 export async function ensureBotNetwork(botId: string, owner: string) {
@@ -434,29 +430,41 @@ export async function ensureBotNetwork(botId: string, owner: string) {
   });
 }
 
+// Docker's default-pool allocator races when two networks are created at once,
+// even when pools still have room. Serialize creates across bots in this supervisor.
+const computerNetworkCreateLocks = new Map<string, Promise<unknown>>();
+
 // Docker's default address pools hold about 31 networks for the whole host. Once other
 // projects or computers have used them up, the computer network takes a subnet the
 // supervisor picks from SANDBOX_COMPUTER_SUBNETS.
 async function createComputerNetwork(options: (subnet?: string) => Docker.NetworkCreateOptions) {
-  try {
-    return await docker.createNetwork(options());
-  } catch (error) {
-    if (!isAddressPoolExhausted(error)) throw error;
-  }
-  // A concurrent provision can take the same subnet first; Docker refuses the overlap
-  // and the next try picks again.
-  return retry(
-    async () => {
-      const networks = await docker.listNetworks();
-      const used = networks.flatMap(
-        (network) => network.IPAM?.Config?.flatMap((config) => config.Subnet ?? []) ?? [],
-      );
-      const subnet = freeComputerSubnet(computerSubnets, used);
-      if (!subnet) throw new Error(ADDRESS_POOL_EXHAUSTED_MESSAGE);
-      return docker.createNetwork(options(subnet));
-    },
-    { attempts: 5, delayMs: 0, retryable: (error) => /overlap/i.test(String(error)) },
-  );
+  return withKeyedLock(computerNetworkCreateLocks, "computer-network", async () => {
+    try {
+      // Another process on the host can still race the allocator; retry that overlap
+      // instead of treating it as pool exhaustion.
+      return await retry(() => docker.createNetwork(options()), {
+        attempts: 5,
+        delayMs: 0,
+        retryable: (error) => /pool overlaps/i.test(String(error)),
+      });
+    } catch (error) {
+      if (!isAddressPoolExhausted(error)) throw error;
+    }
+    // A concurrent provision can take the same subnet first; Docker refuses the overlap
+    // and the next try picks again.
+    return retry(
+      async () => {
+        const networks = await docker.listNetworks();
+        const used = networks.flatMap(
+          (network) => network.IPAM?.Config?.flatMap((config) => config.Subnet ?? []) ?? [],
+        );
+        const subnet = freeComputerSubnet(computerSubnets, used);
+        if (!subnet) throw new Error(ADDRESS_POOL_EXHAUSTED_MESSAGE);
+        return docker.createNetwork(options(subnet));
+      },
+      { attempts: 5, delayMs: 0, retryable: (error) => /overlap/i.test(String(error)) },
+    );
+  });
 }
 
 // A network created before SANDBOX_COMPUTER_EGRESS=restricted has a generic br-*

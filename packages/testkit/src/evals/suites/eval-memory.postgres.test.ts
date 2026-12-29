@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelEmulatorRequest, ModelEmulatorStep } from "../../model-emulator.js";
 import { startModelEmulator } from "../../model-emulator.js";
 import type { Evidence } from "../cases.js";
@@ -88,9 +88,9 @@ function fullMemory(consolidate: boolean): ModelEmulatorStep[] {
     },
     response: {
       type: "tool",
-      id: "save-code",
+      id: "save-club",
       name: "remember",
-      arguments: { operations: [{ action: "add", content: "Office door code: 5829" }] },
+      arguments: { operations: [{ action: "add", content: "Running club: Saturdays 6:45" }] },
     },
   };
   const refused = (r: ModelEmulatorRequest) => {
@@ -99,22 +99,30 @@ function fullMemory(consolidate: boolean): ModelEmulatorStep[] {
     expect(result.entries).toContain(duplicate);
   };
   if (!consolidate)
-    return [first, { expect: refused, response: { type: "text", text: "Saved your code." } }];
+    return [
+      first,
+      { expect: refused, response: { type: "text", text: "Saved your running club time." } },
+    ];
   return [
     first,
     ...save(
       "make-room-and-save",
       [
         { action: "remove", old_text: duplicate },
-        { action: "add", content: "Office door code: 5829" },
+        { action: "add", content: "Running club: Saturdays 6:45" },
       ],
       refused,
-      "Saved your door code.",
+      "Saved your running club time.",
     ),
   ];
 }
 
 describe.skipIf(!databaseAvailable)("memory eval through the product", () => {
+  // The fixed seeds exercise refusal and consolidation at the original storage limit.
+  beforeEach(() => {
+    vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", "4");
+  });
+
   it.each([
     { id: "memory-moved-city", steps: () => movedCity(true), pass: true },
     { id: "memory-moved-city", steps: () => movedCity(false), pass: false },

@@ -1,7 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
-import { chatSnoozed, chatWoke, isRunWorking } from "@rakazo/core";
+import { chatSnoozed, chatWoke, isRunWorking, logoAvatarStatusActivity } from "@rakazo/core";
 import { botColors } from "@rakazo/ui-tokens";
 import type { ReactElement, ReactNode } from "react";
 import { createContext, memo, useContext, useEffect, useSyncExternalStore } from "react";
@@ -39,9 +39,12 @@ import { InboxSwipeRow } from "./inbox-swipe-row";
 export const FALLBACK_COLOR = botColors[3];
 
 /** A bot waiting on you. Its question already marked the chat unread, so reading it clears the dot. */
-function useWaitingOnYou(bot: MobileBot | SpaceBot | undefined): boolean {
+function useWaitingOnYou(
+  bot: MobileBot | SpaceBot,
+  activity?: ReturnType<typeof logoAvatarStatusActivity>,
+): boolean {
   return useSyncExternalStore(mobileLogoAvatarActivity.subscribe, () =>
-    bot ? botNeedsAttention(bot) : false,
+    botNeedsAttention(bot, activity),
   );
 }
 export const CompactRowsContext = createContext(false);
@@ -69,7 +72,7 @@ export function ConversationRow({
   preview: string;
   time: string;
   avatar: ReactNode;
-  unread?: boolean;
+  unread: boolean;
   onPress: () => void;
   onLongPress?: () => void;
   actions?: InboxRowAction[];
@@ -113,7 +116,11 @@ export function ConversationRow({
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
           <View style={styles.titleRow}>
-            <Text style={styles.name} numberOfLines={1} ellipsizeMode="tail">
+            <Text
+              style={[styles.name, unread && styles.unreadName]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {title}
             </Text>
             {origin ? (
@@ -123,7 +130,11 @@ export function ConversationRow({
             ) : null}
           </View>
           <View style={styles.rowMeta}>
-            {time ? <Text style={styles.time}>{time}</Text> : null}
+            {time ? (
+              <Text style={styles.time} numberOfLines={1}>
+                {time}
+              </Text>
+            ) : null}
             {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
           </View>
         </View>
@@ -226,6 +237,7 @@ export function SectionChevron({ collapsed }: { collapsed: boolean }) {
  */
 export const PinnedTiles = memo(function PinnedTiles({
   chats,
+  parked = false,
   onOpenBot,
   onOpenGroup,
   onLongPressBot,
@@ -239,6 +251,8 @@ export const PinnedTiles = memo(function PinnedTiles({
   onReorder,
 }: {
   chats: PinnedChat[];
+  /** Parked chats use their own status activity so they never mirror active-account bots with the same id. */
+  parked?: boolean;
   onOpenBot: (bot: MobileBot | SpaceBot) => void;
   onOpenGroup: (group: MobileGroup | SpaceGroup) => void;
   /** Without them a long press opens the tile's context menu. */
@@ -247,8 +261,8 @@ export const PinnedTiles = memo(function PinnedTiles({
   onBotAction: (action: InboxRowAction, bot: MobileBot | SpaceBot) => void;
   onGroupAction: (action: InboxRowAction, group: MobileGroup | SpaceGroup) => void;
   /** The sections of the chat's space, which its menu can move it between. */
-  sectionsOf: (spaceId: string | undefined) => readonly MobileBotSection[];
-} & Omit<RowMenuProps, "sections">) {
+  sectionsOf?: (spaceId: string | undefined) => readonly MobileBotSection[];
+} & Partial<Omit<RowMenuProps, "sections">>) {
   const { i18n, t } = useLingui();
   const styles = useThemedStyles(createInboxStyles);
   const selectedId = useContext(SelectedChatContext);
@@ -271,7 +285,9 @@ export const PinnedTiles = memo(function PinnedTiles({
             chat.kind === "bot"
               ? onLongPressBot && (() => onLongPressBot(chat.bot))
               : onLongPressGroup && (() => onLongPressGroup(chat.group));
-          const sections = sectionsOf(target.chat.spaceId);
+          const sections = sectionsOf?.(target.chat.spaceId);
+          const botActivity =
+            parked && chat.kind === "bot" ? logoAvatarStatusActivity(chat.bot.status) : undefined;
           return (
             <ChatTileMenu
               key={`${chat.kind}-${id}`}
@@ -287,8 +303,10 @@ export const PinnedTiles = memo(function PinnedTiles({
                   chat.kind === "bot" ? (
                     <BotAvatar
                       color={chat.bot.color || FALLBACK_COLOR}
+                      isPrimary={chat.bot.isPrimary}
                       avatarSet={chat.bot.avatarSet}
                       identity={chat.bot.id}
+                      activity={botActivity}
                       size={32}
                     />
                   ) : (
@@ -296,10 +314,15 @@ export const PinnedTiles = memo(function PinnedTiles({
                   ),
               }}
               onAction={runAction}
-              onOrganize={(update) => onOrganize(target.kind, target.chat, update)}
-              onEditSection={(mode) => onEditSection(target.kind, target.chat, mode, sections)}
+              onOrganize={onOrganize && ((update) => onOrganize(target.kind, target.chat, update))}
+              onEditSection={
+                onEditSection &&
+                sections &&
+                ((mode) => onEditSection(target.kind, target.chat, mode, sections))
+              }
               onSnooze={onSnooze && ((until) => onSnooze(target.kind, target.chat, until))}
               onReorder={chat.kind === "bot" ? onReorder : undefined}
+              canDelete={chat.kind === "group" ? chat.group.canDelete : undefined}
             >
               <Pressable
                 accessibilityRole="button"
@@ -329,8 +352,10 @@ export const PinnedTiles = memo(function PinnedTiles({
                 {chat.kind === "bot" ? (
                   <BotAvatar
                     color={chat.bot.color || FALLBACK_COLOR}
+                    isPrimary={chat.bot.isPrimary}
                     avatarSet={chat.bot.avatarSet}
                     identity={chat.bot.id}
+                    activity={botActivity}
                     size={avatarSize}
                     status={chat.bot.status}
                     muted={chat.bot.notifyOnFinish === false}
@@ -341,10 +366,7 @@ export const PinnedTiles = memo(function PinnedTiles({
                 )}
                 <View style={styles.pinnedNameRow}>
                   {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
-                  <Text
-                    style={[styles.pinnedName, unread && styles.pinnedUnread]}
-                    numberOfLines={1}
-                  >
+                  <Text style={[styles.pinnedName, unread && styles.unreadName]} numberOfLines={1}>
                     {name}
                   </Text>
                 </View>
@@ -410,6 +432,7 @@ function useChatTime(
 export function ChatSwipe({
   target,
   rowKey = `${target.kind}:${target.chat.id}`,
+  parked = false,
   onAction,
   sections,
   onOrganize,
@@ -427,9 +450,10 @@ export function ChatSwipe({
     | { kind: "group"; chat: MobileGroup | SpaceGroup };
   /** Height cache key, for rows of a different layout than the inbox's. */
   rowKey?: string;
+  parked?: boolean;
   onAction: (action: InboxRowAction) => void;
   children: ReactElement;
-} & RowMenuProps) {
+} & Partial<RowMenuProps>) {
   const { kind, chat } = target;
   return (
     <InboxSwipeRow
@@ -446,8 +470,10 @@ export function ChatSwipe({
           target.kind === "bot" ? (
             <BotAvatar
               color={target.chat.color || FALLBACK_COLOR}
+              isPrimary={target.chat.isPrimary}
               avatarSet={target.chat.avatarSet}
               identity={target.chat.id}
+              activity={parked ? logoAvatarStatusActivity(target.chat.status) : undefined}
               size={32}
             />
           ) : (
@@ -455,11 +481,14 @@ export function ChatSwipe({
           ),
       }}
       onAction={onAction}
-      onOrganize={(update) => onOrganize(kind, chat, update)}
-      onEditSection={(mode) => onEditSection(kind, chat, mode, sections)}
+      onOrganize={onOrganize && ((update) => onOrganize(kind, chat, update))}
+      onEditSection={
+        onEditSection && sections && ((mode) => onEditSection(kind, chat, mode, sections))
+      }
       snoozed={snoozed}
       onSnooze={onSnooze}
       onReorder={onReorder}
+      canDelete={target.kind === "group" ? target.chat.canDelete : undefined}
     >
       {children}
     </InboxSwipeRow>
@@ -467,6 +496,7 @@ export function ChatSwipe({
 }
 
 export const BotRow = memo(function BotRow({
+  parkedRowKey,
   origin,
   bot,
   day,
@@ -480,6 +510,7 @@ export const BotRow = memo(function BotRow({
   onSnooze,
   onReorder,
 }: {
+  parkedRowKey?: string;
   origin?: string;
   bot: MobileBot | SpaceBot;
   day: number;
@@ -488,12 +519,14 @@ export const BotRow = memo(function BotRow({
   onPress: (bot: MobileBot | SpaceBot) => void;
   onLongPress?: (bot: MobileBot | SpaceBot) => void;
   onAction?: (action: InboxRowAction, bot: MobileBot | SpaceBot) => void;
-} & RowMenuProps) {
+} & Partial<RowMenuProps>) {
   const { t } = useLingui();
   const preview = previewSnippet(bot.preview, 40) || t`No messages yet`;
   const time = useChatTime(bot, day, now, t`Woke`);
   const working = isRunWorking(bot.status);
-  const waiting = useWaitingOnYou(bot);
+  // Live activity belongs to the active account, which can have a bot with this same id.
+  const activity = parkedRowKey ? logoAvatarStatusActivity(bot.status) : undefined;
+  const waiting = useWaitingOnYou(bot, activity);
   // Spelled out because an explicit label replaces the one built from the row's children.
   const label = [
     bot.name,
@@ -525,11 +558,13 @@ export const BotRow = memo(function BotRow({
       actions={onAction ? inboxRowActionList(bot) : undefined}
       onAction={runAction}
       avatar={
-        <AvatarRow id={bot.id}>
+        <AvatarRow id={parkedRowKey ?? bot.id}>
           <BotAvatar
             color={bot.color || FALLBACK_COLOR}
+            isPrimary={bot.isPrimary}
             avatarSet={bot.avatarSet}
             identity={bot.id}
+            activity={activity}
             size={INBOX_ROW.avatarSize}
             status={bot.status}
             muted={bot.notifyOnFinish === false}
@@ -539,9 +574,11 @@ export const BotRow = memo(function BotRow({
       }
     />
   );
-  return onAction ? (
+  return onAction && sections && onOrganize && onEditSection ? (
     <ChatSwipe
       target={{ kind: "bot", chat: bot }}
+      rowKey={parkedRowKey}
+      parked={Boolean(parkedRowKey)}
       onAction={runAction}
       sections={sections}
       onOrganize={onOrganize}
@@ -558,6 +595,7 @@ export const BotRow = memo(function BotRow({
 });
 
 export const GroupRow = memo(function GroupRow({
+  parkedRowKey,
   origin,
   group,
   day,
@@ -570,6 +608,7 @@ export const GroupRow = memo(function GroupRow({
   onEditSection,
   onSnooze,
 }: {
+  parkedRowKey?: string;
   origin?: string;
   group: MobileGroup | SpaceGroup;
   day: number;
@@ -578,7 +617,7 @@ export const GroupRow = memo(function GroupRow({
   onPress: (group: MobileGroup | SpaceGroup) => void;
   onLongPress?: (group: MobileGroup | SpaceGroup) => void;
   onAction?: (action: InboxRowAction, group: MobileGroup | SpaceGroup) => void;
-} & RowMenuProps) {
+} & Partial<RowMenuProps>) {
   const { t } = useLingui();
   const preview =
     previewSnippet(group.preview, 40) || group.members.map((member) => member.name).join(", ");
@@ -605,9 +644,10 @@ export const GroupRow = memo(function GroupRow({
       avatar={<GroupAvatar members={group.members} size={INBOX_ROW.avatarSize} />}
     />
   );
-  return onAction ? (
+  return onAction && sections && onOrganize && onEditSection ? (
     <ChatSwipe
       target={{ kind: "group", chat: group }}
+      rowKey={parkedRowKey}
       onAction={runAction}
       sections={sections}
       onOrganize={onOrganize}

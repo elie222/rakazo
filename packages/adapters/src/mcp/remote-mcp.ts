@@ -50,6 +50,7 @@ import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { limitRemoteMcpPayload } from "./mcp-result-limit.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import { McpConnectWaiters } from "./sessions/mcp-connect-waiters.js";
 import { remoteMcpSessionKey } from "./sessions/mcp-session-fingerprint.js";
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
@@ -110,6 +111,8 @@ export interface RemoteMcpOptions extends RemoteTransportDependencies, RemoteUrl
   elicitation?: boolean;
   /** Who a call's questions go to; without an `ask` they are declined. */
   asker?: McpCallAsker;
+  /** Receives a call's result as the server sent it, before the returned copy is trimmed. */
+  onResult?: (result: unknown) => void;
 }
 
 /** A reusable Streamable HTTP session failed below the protocol: the guarded
@@ -208,7 +211,7 @@ export async function callRemoteMcpTool(
     options,
     (client, signal, router) => {
       const dispatch = () =>
-        callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult);
+        callMcpTool(client, signal, router, options, toolName, args, projectResult);
       return options.authorizeTool ? options.authorizeTool(toolName).then(dispatch) : dispatch();
     },
     // A long call keeps its own clock, which leaves out the time a person spends answering.
@@ -235,10 +238,9 @@ async function callMcpTool(
   client: Client,
   signal: AbortSignal | undefined,
   router: McpElicitationRouter | undefined,
-  asker: McpCallAsker | undefined,
+  { asker, onResult, longToolCalls: long }: RemoteMcpOptions,
   toolName: string,
   args: Record<string, unknown>,
-  long: boolean,
   projectResult?: (result: unknown) => unknown,
 ): Promise<unknown> {
   const result =
@@ -253,6 +255,7 @@ async function callMcpTool(
           signal,
           timeout: MCP_TIMEOUT_MS,
         });
+  onResult?.(result);
   const isError = result.isError === true;
   const envelope = {
     content: withoutDuplicatedStructuredText(result.content, result.structuredContent, isError),
@@ -382,7 +385,10 @@ export class RemoteMcpSessionCache {
   private closed = false;
   // Keep only live calls. A run may end before signing, connecting or a replay finishes.
   private readonly calls = new Set<{ runId?: string; ended: boolean }>();
-  private readonly connecting = new Map<string, Promise<ScopedMcpSession>>();
+  private readonly connecting = new Map<
+    string,
+    { promise: Promise<ScopedMcpSession>; waiters: McpConnectWaiters }
+  >();
   /** Keep dropped sessions visible to shutdown through their last response and teardown. */
   private readonly retiring = new Set<ScopedMcpSession>();
   private reaper?: ReturnType<typeof setInterval>;
@@ -479,7 +485,7 @@ export class RemoteMcpSessionCache {
     this.closed = true;
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
-    await Promise.allSettled([...this.connecting.values()]);
+    await Promise.allSettled([...this.connecting.values()].map(({ promise }) => promise));
     const sessions = [...this.sessions.values(), ...this.retiring];
     await Promise.allSettled(sessions.map((session) => this.drop(session)));
   }
@@ -516,19 +522,16 @@ export class RemoteMcpSessionCache {
     if (existing) this.sessions.delete(key);
     let pending = this.connecting.get(key);
     if (!pending) {
-      pending = this.connectSession(key, options)
-        .then((session) => {
-          this.sessions.set(key, session);
-          session.lastUsedAt = this.now();
-          return session;
-        })
-        .finally(() => {
-          if (this.connecting.get(key) === pending) this.connecting.delete(key);
-        });
+      const waiters = new McpConnectWaiters();
+      const promise = this.connectSession(key, { ...options, signal: waiters.signal }).finally(() =>
+        this.connecting.delete(key),
+      );
+      pending = { promise, waiters };
       this.connecting.set(key, pending);
       this.startReaper();
     }
-    return pending;
+    const { promise, waiters } = pending;
+    return waiters.wait(promise, options.signal, () => this.sessionFor(key, options));
   }
 
   private async connectSession(key: string, options: RemoteMcpOptions): Promise<ScopedMcpSession> {
@@ -556,10 +559,13 @@ export class RemoteMcpSessionCache {
     try {
       await client.connect(transport, { signal: options.signal, timeout: MCP_TIMEOUT_MS });
       await discover(options.signal);
+      options.signal?.throwIfAborted();
     } catch (error) {
       await closeMcpSession(session).catch(() => undefined);
       throw error;
     }
+    this.sessions.set(key, session);
+    session.lastUsedAt = this.now();
     return session;
   }
 

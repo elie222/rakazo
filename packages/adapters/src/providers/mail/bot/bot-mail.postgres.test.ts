@@ -1,6 +1,14 @@
 import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, bootstrapUserSpace, createDb, runAsTenant } from "@rakazo/db";
+import {
+  asSystem,
+  bootstrapUserSpace,
+  botEmailApprovalRecipients,
+  createDb,
+  reserveBotEmailSend,
+  runAsTenant,
+  updateBotRecipients,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BotMailProvider, resolveInboundThread } from "./index.js";
 
@@ -54,6 +62,46 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
     await db.pool.end();
   });
 
+  it("keeps approvals specific to the send or mailbox, including CC and revocation", async () => {
+    const owner = await signup("Sender");
+    const { bot } = await createBotWithEmail(owner, "First");
+    const second = await createBotWithEmail(owner, "Second");
+    const scope = { ...owner, botId: bot.id };
+    const to = "first@example.test",
+      cc = "copy@example.test";
+    const send = { ...scope, recipients: [to, cc] };
+    const change = (allow: boolean) =>
+      runAsTenant(owner, () =>
+        prisma.$transaction((tx) => updateBotRecipients(tx, scope, [to], allow)),
+      );
+    await change(true);
+    expect(await botEmailApprovalRecipients(prisma, send)).toEqual([cc]);
+    expect(await reserveBotEmailSend(prisma, { ...send, approvedRecipients: [cc] })).toHaveProperty(
+      "id",
+    );
+    expect(await reserveBotEmailSend(prisma, send)).toEqual({
+      blocked: [cc],
+      ownerApprovals: true,
+    });
+    expect(await reserveBotEmailSend(prisma, { ...send, botId: second.bot.id })).toEqual({
+      blocked: [to, cc],
+      ownerApprovals: true,
+    });
+    await change(false);
+    expect(await reserveBotEmailSend(prisma, send)).toEqual({
+      blocked: [to, cc],
+      ownerApprovals: true,
+    });
+    await system.user.update({
+      where: { id: owner.userId },
+      data: { botEmailOwnerApprovals: false },
+    });
+    await expect(change(true)).rejects.toThrow("disabled");
+    expect(await reserveBotEmailSend(prisma, send)).toEqual({
+      blocked: [to, cc],
+      ownerApprovals: false,
+    });
+  });
   it("has the partial active-inbox index on bot_email_messages", async () => {
     const indexes = await system.$queryRaw<Array<{ indexname: string; indexdef: string }>>`
       SELECT indexname, indexdef

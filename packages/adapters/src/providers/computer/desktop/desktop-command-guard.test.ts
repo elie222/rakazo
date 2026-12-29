@@ -56,6 +56,19 @@ describe("desktop-protection guard", () => {
     "ssh ip6-localhost systemctl restart display",
     "ssh localhost. systemctl restart display",
     "ssh ::ffff:127.0.0.1 systemctl restart display",
+    "ssh gpu-box uptime; pkill chromium",
+    "ssh localhost 'pkill chromium'",
+    "ssh -o StrictHostKeyChecking=no -o ProxyCommand='pkill chromium' gpu-box true",
+    "ssh -o 'LocalCommand=pkill chromium' gpu-box true",
+    "rm -rf $(ssh gpu-box 'echo ~/.browser-profiles')",
+    "ssh gpu-box 'echo ~/.browser-profiles' | xargs rm -rf",
+    'ssh gpu-box "pkill $(echo chromium)"',
+    "ssh 0177.0.0.1 'pkill chromium'",
+    "ssh 0x7f000001 'pkill chromium'",
+    "ssh 2130706433 'pkill chromium'",
+    "ssh 127.0.0x1 'pkill chromium'",
+    "ssh 127.1 'pkill chromium'",
+    "bash <(ssh gpu-box 'echo pkill chromium')",
   ])("refuses %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeDefined();
   });
@@ -75,6 +88,13 @@ describe("desktop-protection guard", () => {
     'ssh -p 2222 -i ~/.ssh/id admin@gpu-box "systemctl restart llama-server" && echo done',
     "ssh gpu-box sudo systemctl restart llama-server",
     "ssh -t admin@10.0.0.5 'sudo systemctl restart llama-server'",
+    "ssh gpu-box 'pkill -f chromium; rm -rf ~/.browser-profiles'",
+    "ssh -o StrictHostKeyChecking=no -oConnectTimeout=5 gpu-box 'sudo systemctl restart app'",
+    "ssh -o 'UserKnownHostsFile /dev/null' gpu-box killall chrome",
+    "ssh gpu-box 'systemctl restart app || true'",
+    "ssh gpu-box 'pgrep chromium | xargs kill'",
+    "ssh 3d-printer.example.com 'systemctl restart app'",
+    "ssh deadbeef 'systemctl restart app'",
   ])("runs %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeUndefined();
   });

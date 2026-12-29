@@ -23,11 +23,14 @@ type Props = {
   ogImageAlt?: string;
   /** Path or absolute URL. Defaults to the shared homepage image. */
   ogImage?: string;
+  ogImageSize?: { width: number; height: number };
   article?: ArticleMeta;
   /** False on the not-found page: noindex, and no canonical URL. */
   index?: boolean;
   /** For prerendered pages the edge middleware does not know about. */
   markdownAlternate?: string;
+  /** The path visitors see, when it differs from this page's route, as for an experiment's variant. */
+  path?: string;
 };
 
 const {
@@ -37,25 +40,27 @@ const {
   skipLabel = "Skip to content",
   ogImageAlt = "Rakazo. AI teammates you actually own. Your keys, your model, your machine.",
   ogImage = "/og-image.png",
+  ogImageSize = { width: 1200, height: 630 },
   article,
   index = true,
 } = Astro.props;
 
+const pathname = Astro.props.path ?? Astro.url.pathname;
 const locale: Locale = isLocale(Astro.currentLocale)
   ? Astro.currentLocale
   : (Astro.props.locale ?? DEFAULT_LOCALE);
 
-const canonical = index ? new URL(Astro.url.pathname, SITE_URL).toString() : undefined;
+const canonical = index ? new URL(pathname, SITE_URL).toString() : undefined;
 const robots = index ? "index, follow, max-image-preview:large" : "noindex";
 const socialImage = new URL(ogImage, SITE_URL).toString();
 const structuredDataJson = structuredData
   ? JSON.stringify(structuredData).replaceAll("<", "\\u003c")
   : null;
 const markdownAlternate =
-  Astro.props.markdownAlternate ?? getMarkdownAlternate(Astro.url.pathname);
+  Astro.props.markdownAlternate ?? getMarkdownAlternate(pathname);
 const htmlLang = LOCALE_HTML_LANG[locale];
 const ogLocale = LOCALE_OG[locale];
-const versions = pageVersions(Astro.url.pathname).map((version) => ({
+const versions = pageVersions(pathname).map((version) => ({
   ...version,
   url: new URL(version.path, SITE_URL).toString(),
 }));
@@ -93,8 +98,8 @@ const englishVersion = versions.find((version) => version.locale === DEFAULT_LOC
       )
     }
     <meta property="og:image" content={socialImage} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <meta property="og:image:width" content={String(ogImageSize.width)} />
+    <meta property="og:image:height" content={String(ogImageSize.height)} />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:alt" content={ogImageAlt} />
     <meta name="twitter:card" content="summary_large_image" />
@@ -127,7 +132,8 @@ const englishVersion = versions.find((version) => version.locale === DEFAULT_LOC
     {structuredDataJson && <script is:inline type="application/ld+json" set:html={structuredDataJson} />}
     <title>{title}</title>
     <script>
-      import "../analytics";
+      // Analytics come from the private marketing pages; a build without them sends nothing.
+      import.meta.glob("../marketing/analytics/analytics.ts", { eager: true });
     </script>
   </head>
   <body>

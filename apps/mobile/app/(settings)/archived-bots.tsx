@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, ScrollView, Text, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { ArchivedBotList } from "../../components/inbox/archived-bot-list";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { captureApiRequestContext, rpc } from "../../lib/api/api";
@@ -28,10 +29,14 @@ import { addToSearchInbox, searchInboxSession } from "../../lib/search/search-in
 import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
 
 export default function ArchivedBots() {
+  const { organizationId } = useLocalSearchParams<{ organizationId?: string }>();
+  return <OrganizationArchive key={organizationId} organizationId={organizationId} />;
+}
+
+function OrganizationArchive({ organizationId }: { organizationId?: string }) {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
-  const { organizationId } = useLocalSearchParams<{ organizationId?: string }>();
   const beginDelete = useConfirmationGuard();
   const tokens = useMobileTokens();
   const headerInset = useFloatingHeaderInset();
@@ -275,7 +280,7 @@ export default function ArchivedBots() {
       >
         {failure ??
           (bots ? (
-            <Text style={{ color: tokens.mutedForeground }}>{t`No archived chats`}</Text>
+            <EmptyState message={t`No archived chats`} />
           ) : (
             <LoadingIndicator color={tokens.foreground} />
           ))}

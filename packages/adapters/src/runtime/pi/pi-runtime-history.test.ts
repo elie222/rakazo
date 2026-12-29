@@ -403,6 +403,33 @@ describe("replaying an earlier reply's tool steps", () => {
     );
   const text = (value: string) => [{ type: "text", text: value }];
 
+  it("summarizes script activity once and preserves adjacent direct calls", () => {
+    const reply = {
+      ...toolReply,
+      segments: [
+        {
+          steps: [
+            { label: "Inbox", tool: "inbox", count: 1, calls: [{ viaCodeMode: true as const }] },
+            {
+              label: "Shell",
+              tool: "shell",
+              count: 2,
+              calls: [{ viaCodeMode: true as const }, shell("pwd", "/home")],
+            },
+          ],
+        },
+        { text: "Done." },
+      ],
+    };
+    const replay = shape(toHistory([history[0]!, reply], "Next question.", undefined, OFFERED));
+    expect(replay).toHaveLength(4);
+    expect(replay[1]).toEqual([
+      { type: "text", text: expect.stringContaining("Code Mode") },
+      { call: "shell", arguments: { command: "pwd" } },
+    ]);
+    expect(JSON.stringify(replay[2])).toContain("/home");
+  });
+
   it("replays stored calls with their arguments and the start of what they returned", () => {
     const messages = toHistory(history, "Next question.", undefined, OFFERED);
     expect(shape(messages)).toEqual([
@@ -528,7 +555,7 @@ describe("replaying an earlier reply's tool steps", () => {
     expect(second).toMatchObject({ isError: true, content: [{ text: "timed out" }] });
   });
 
-  it("replays each call to a tool reached through use_tool as a use_tool call, and marks only its failed calls", () => {
+  it("replays each call to a tool reached through use_tool as a use_tool call under its current name, and marks only its failed calls", () => {
     const reply = {
       ...toolReply,
       segments: [
@@ -557,13 +584,13 @@ describe("replaying an earlier reply's tool steps", () => {
       "",
       undefined,
       new Set(["find_tool", "use_tool"]),
-      new Set(["list_fleet"]),
+      new Set(["list_bots"]),
     );
     expect(
       call?.role === "assistant" && call.content.filter((part) => part.type === "toolCall"),
     ).toMatchObject([
-      { name: "use_tool", arguments: { name: "list_fleet", arguments: { bot_id: "b1" } } },
-      { name: "use_tool", arguments: { name: "list_fleet", arguments: { bot_id: "b2" } } },
+      { name: "use_tool", arguments: { name: "list_bots", arguments: { bot_id: "b1" } } },
+      { name: "use_tool", arguments: { name: "list_bots", arguments: { bot_id: "b2" } } },
     ]);
     // Exact text: a result the bot can still reach carries no unavailable note.
     expect(first).toMatchObject({

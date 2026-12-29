@@ -1,6 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useCountdown, useNow } from "@rakazo/chat-ui/hooks";
 import { accountDisplay } from "@rakazo/core";
+import { timeLimitLine } from "@rakazo/i18n/billing";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { AudioModule } from "expo-audio";
@@ -13,8 +15,8 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
-import type { CallPhase } from "../../lib/calls/call-session";
 import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
+import type { CallPhase } from "../../lib/calls/call-state";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { getVoicePlaybackState, subscribeVoicePlayback } from "../../lib/voice/voice";
@@ -22,6 +24,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { GlassIconButton } from "../native/glass-icon-button";
 import { GlassSurface } from "../native/glass-surface";
 import type { NativeSymbol } from "../native/native-symbol";
+import { AccountInitial } from "../ui/account-initial";
 import { SpeechRateButton } from "../voice/speech-rate-button";
 import { showsVoicePlayerBar } from "./voice-player-bar";
 
@@ -49,6 +52,13 @@ export function CallCard() {
   const serviceStartedFor = useRef<string | null>(null);
   const startSeq = useRef(0);
   const onCall = Boolean(call);
+  const countdown = useCountdown(call?.endsAt);
+  // Keeps the time left current until the countdown takes over.
+  const now = useNow(call?.endsAt && countdown === null ? 30_000 : null);
+  const timeLimit = timeLimitLine(
+    countdown,
+    call?.endsAt ? Math.max(0, (Date.parse(call.endsAt) - now) / 1000) : undefined,
+  );
   const me = useQuery({ ...accountRpcQuery("me"), enabled: onCall }, queryClient).data;
   const initial = me ? (accountDisplay(me, t`You`).initial ?? "") : "";
   // A crash inside the call UI unmounts this card without ending the call, so the
@@ -142,11 +152,32 @@ export function CallCard() {
             {call.botName}
           </Text>
         </Pressable>
-        <Waveform phase={call.phase} />
-        <View style={[styles.initial, { backgroundColor: tokens.muted }]}>
-          <Text style={[styles.initialText, { color: tokens.mutedForeground }]}>{initial}</Text>
-        </View>
+        {call.reconnecting ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            numberOfLines={1}
+            style={[styles.reconnecting, { color: tokens.mutedForeground }]}
+          >
+            {t`Reconnecting…`}
+          </Text>
+        ) : (
+          <Waveform phase={call.phase} />
+        )}
+        <AccountInitial initial={initial} />
       </View>
+      {timeLimit ? (
+        <Text
+          accessibilityRole={countdown === null ? "text" : "timer"}
+          style={[
+            styles.timeLimit,
+            { color: countdown === null ? tokens.mutedForeground : tokens.warning },
+          ]}
+        >
+          {timeLimit}
+        </Text>
+      ) : null}
       <View style={styles.actions}>
         <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
         <RoundButton
@@ -322,14 +353,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 3,
   },
-  initial: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  initialText: { fontSize: 13, fontWeight: "600" },
+  reconnecting: { ...typeScale.secondary, flex: 1, textAlign: "center" },
+  timeLimit: { ...typeScale.secondary, textAlign: "center", fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", justifyContent: "center", gap: 12, marginTop: 12 },
   buttonFallback: { borderWidth: StyleSheet.hairlineWidth },
   transcript: { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 5 },

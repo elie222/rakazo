@@ -1,4 +1,5 @@
 import { SandboxFileTooLargeError, SandboxProviderAccountError } from "@rakazo/adapter-kit";
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { productTextLines } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
@@ -144,7 +145,7 @@ describe("read_file with a suspended computer", () => {
 });
 
 describe("attach_file with a path it cannot read", () => {
-  const attach = (path: string, mode = "personal") =>
+  const attach = (path: string, mode = "personal", readError: Error = new Error("missing")) =>
     fileTools.attach_file!(
       {
         bot: { id: "bot-1" },
@@ -157,7 +158,7 @@ describe("attach_file with a path it cannot read", () => {
           events: { append: async () => undefined },
           sandbox: {
             readFile: async () => {
-              throw new Error("missing");
+              throw readError;
             },
           },
         },
@@ -175,6 +176,13 @@ describe("attach_file with a path it cannot read", () => {
   it("says a missing relative path starts at the bot's own home", async () => {
     await expect(attach("out/report.pdf", "team")).resolves.toMatchObject({
       error: expect.stringContaining("starts at your home (bots/bot-1)"),
+    });
+  });
+
+  it("names the size limit for a file too large to attach", async () => {
+    const tooLarge = new SandboxFileTooLargeError(ATTACHMENT_MAX_BYTES);
+    await expect(attach("out/clip.mp4", "personal", tooLarge)).resolves.toMatchObject({
+      error: expect.stringContaining("the limit is 10 MB"),
     });
   });
 });
@@ -270,9 +278,25 @@ describe("show_products", () => {
     });
   });
 
+  it("keeps linked stays without photos and drops listings with neither", async () => {
+    const stay = {
+      title: "Park Hotel",
+      isHotel: true,
+      href: "https://stay.example.test/park",
+      images: [],
+      variant: "May 12–15, two guests",
+    };
+    expect(await show([stay, { ...stay, href: "javascript:void(0)" }])).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [stay],
+    });
+  });
+
   it("refuses products when none is left with a safe photo", async () => {
     const result = await show([
       { title: "Kettle", images: ["http://shop.example.test/kettle.png"] },
+      { title: "Lamp", images: ["https://169.254.169.254/photo"] },
       { title: "Mug", images: ["https://user@shop.example.test/mug.png"] },
     ]);
     expect(result).toEqual({ error: expect.stringContaining("No product can be shown") });
@@ -340,6 +364,28 @@ describe("show_products", () => {
       });
     },
   );
+
+  it("keeps an ordered item's order page, and leaves out one that holds a secret", async () => {
+    const orderHref = "https://shop.example.test/orders/7";
+    const href = "https://shop.example.test/kettle";
+    await show(
+      [
+        { title: "Mug", orderHref, images },
+        { title: "Kettle", href, orderHref: `${orderHref}?t=synthetic-secret-value`, images },
+        { title: "Pot", href, orderHref: "http://shop.example.test/orders/8", images },
+      ],
+      ["synthetic-secret-value"],
+    );
+    // An item already ordered must not offer to be bought again once its order page is dropped.
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [
+        { title: "Mug", orderHref, images },
+        { title: "Kettle", images },
+        { title: "Pot", images },
+      ],
+    });
+  });
 
   it("keeps a URL with a malformed escape that holds no secret", async () => {
     const href = "https://shop.example.test/100%/mug";

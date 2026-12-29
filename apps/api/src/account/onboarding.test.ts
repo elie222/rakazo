@@ -1,7 +1,13 @@
 import type * as db from "@rakazo/db";
 import { appendEventInTransaction } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { chooseFocus, dismissFocus, markAppConnected, promptFocus } from "./onboarding.js";
+import {
+  chooseFocus,
+  dismissFocus,
+  managedAppCatalog,
+  markAppConnected,
+  promptFocus,
+} from "./onboarding.js";
 
 const posted = vi.hoisted(() => [] as Array<{ blocks: unknown[]; markUnread?: boolean }>);
 vi.mock("@rakazo/db", async (original) => ({
@@ -21,7 +27,6 @@ function fixture(catalog: unknown[]) {
   posted.length = 0;
   const tx = {
     $executeRaw: vi.fn(),
-    task: { create: vi.fn(async () => ({ id: "follow-up-task" })) },
     run: {
       findMany: vi.fn(async (): Promise<ConnectionOrigin[]> => []),
       create: vi.fn(async () => ({ id: "follow-up-run" })),
@@ -411,7 +416,7 @@ it("starts one follow-up for the same user and chat when a bot's card connects",
       threadId: "thread",
       spaceId: actor.spaceId,
       userId: actor.userId,
-      taskId: "follow-up-task",
+      prompt: expect.any(String),
       trigger: "follow_up",
       status: "queued",
       clientNonce: "app-connected:requested-connection",
@@ -533,4 +538,18 @@ it("leaves another member's connection card pending", async () => {
   await complete();
   expect(tx.message.update).not.toHaveBeenCalled();
   expect(tx.run.create).not.toHaveBeenCalled();
+});
+
+it("clears the timeout timer once managedAppCatalog settles", async () => {
+  vi.useFakeTimers();
+  try {
+    const { deps, actor } = fixture([
+      { connectorId: "pipedream", slug: "slack", name: "Slack", connected: false, logo: null },
+    ]);
+    const items = await managedAppCatalog(deps.connectors, actor, "op-1", "bot", 15_000);
+    expect(items).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

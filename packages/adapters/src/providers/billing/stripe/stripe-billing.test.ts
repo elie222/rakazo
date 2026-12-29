@@ -475,6 +475,19 @@ describe("Stripe billing HTTP boundary", () => {
       ok: true,
     },
     {
+      name: "caps a Retry-After HTTP date at the same limit as seconds",
+      failures: [
+        {
+          status: 429,
+          message: "slow",
+          headers: { "Retry-After": "Thu, 01 Jan 2099 00:00:00 GMT" },
+        },
+      ],
+      attempts: 2,
+      sleeps: [5000],
+      ok: true,
+    },
+    {
       name: "honours Retry-After, capped",
       failures: [
         { status: 429, message: "slow", headers: { "Retry-After": "2" } },

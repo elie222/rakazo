@@ -57,7 +57,7 @@ export async function findPostableGroup(
 
 /**
  * Posts a message into a group as the bot's own message. It starts no member: a bot's message in a
- * group never wakes the others, and handoff_to_bot is how a bot asks one to act. Replaying the same
+ * group never wakes the others, and message_group with bot_id is how a bot asks one to act. Replaying the same
  * delivery key returns the first post.
  */
 export async function postToGroup(
@@ -124,7 +124,7 @@ export async function postToGroup(
         threadId,
         botId: run.botId,
         type: "thread.message.created",
-        payload: { messageId: message.id, role: "bot", blocks },
+        payload: { messageId: message.id, seq: message.seq, role: "bot", blocks },
       });
       await touchGroupUpdatedAt(tx, group.id);
       return { messageId: message.id, threadId, eventSeq: event.seq };

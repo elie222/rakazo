@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -12,16 +12,20 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-rou
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let account = deferred<unknown>();
-const billing = vi.hoisted(() => ({ showPlans: vi.fn() }));
+const billing = vi.hoisted(() => ({
+  status: { canManage: true, creditPurchasesEnabled: true, balanceUsd: 0 },
+}));
 
 vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => billing }));
 
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
+    analytics: { starterCreditRecovery: vi.fn(async () => ({ attempt: 2 })) },
     onboarding: { firstBot: vi.fn() },
     billing: {
       selectFunding: vi.fn(async () => ({ ok: true })),
-      status: vi.fn(async () => ({ funding: null })),
+      purchaseCredits: vi.fn(async () => ({ url: "https://checkout.example.test/" })),
+      status: vi.fn(),
     },
     me: vi.fn(() => {
       account = deferred();
@@ -29,6 +33,7 @@ vi.mock("../../lib/query/rpc", () => {
     }),
     models: {
       connect: vi.fn(),
+      beginOAuth: vi.fn(() => new Promise(() => {})),
       list: vi.fn(async () => [
         {
           provider: "openai-compatible",
@@ -205,7 +210,12 @@ it("connects a model once when Continue is clicked again while the first connect
     ),
   );
   await act(async () =>
-    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+    account.resolve({
+      needsModel: false,
+      starterCredits: true,
+      needsSignupSurvey: false,
+      billingEnabled: true,
+    }),
   );
   const button = (text: string) =>
     [...document.querySelectorAll("button")].find((each) => each.textContent === text)!;
@@ -218,6 +228,17 @@ it("connects a model once when Continue is clicked again while the first connect
   await act(async () => button("Continue").click());
   await act(async () => button("Continue").click());
   expect(rpc.models.connect).toHaveBeenCalledOnce();
+  expect(button("Try with Rakazo credits")).toBeUndefined();
+  await act(async () => connect.reject(new Error("Key refused")));
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+  await act(async () => button("Try with Rakazo credits").click());
+  expect(vi.mocked(rpc.analytics.starterCreditRecovery).mock.calls).toEqual([
+    [{ step: "shown", surface: "web" }],
+    [{ step: "clicked", attempt: 2 }],
+  ]);
+  expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+  expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
+  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
 });
 
 it("offers a retry when the model list fails to load", async () => {
@@ -246,7 +267,54 @@ it("offers a retry when the model list fails to load", async () => {
   expect(button("Try again")).toBeUndefined();
 });
 
-it("offers the plans when included AI is chosen with no credits on the account", async () => {
+it("uses starter credits without switching plans or opening checkout", async () => {
+  vi.clearAllMocks();
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({
+      needsModel: false,
+      starterCredits: true,
+      needsSignupSurvey: false,
+      billingEnabled: true,
+    }),
+  );
+  for (const label of ["Rakazo credits", "Continue"])
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === label)!
+        .click(),
+    );
+  expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+  expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
+  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+});
+
+it.each([
+  [0, 0],
+  [5, 5],
+  [0, 5],
+  [5, 0],
+])("checks the balance again before checkout ($%i to $%i)", async (balance, current) => {
+  vi.mocked(rpc.billing.status, { partial: true }).mockResolvedValueOnce({
+    ...billing.status,
+    balanceUsd: current,
+    funding: current ? "credits" : "byok",
+    access: true,
+    hasCustomer: true,
+    state: "trialing",
+  });
+  billing.status.balanceUsd = balance;
+  vi.clearAllMocks();
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });
   const root = mountRoot();
@@ -264,17 +332,31 @@ it("offers the plans when included AI is chosen with no credits on the account",
   );
   await act(async () =>
     [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === "AI included with Rakazo")!
+      .find((button) => button.textContent === "Rakazo credits")!
       .click(),
   );
+  expect(Boolean(document.querySelector('[aria-label="Monthly plan"]'))).toBe(!balance);
+  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
   await act(async () =>
     [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === "Continue")!
+      .find((button) => button.textContent === (balance ? "Continue" : "Subscribe"))!
       .click(),
   );
   expect(rpc.billing.selectFunding).toHaveBeenCalledWith({ funding: "credits", surface: "web" });
-  expect(billing.showPlans).toHaveBeenCalledOnce();
-  expect(assign).not.toHaveBeenCalled();
+  if (current) {
+    expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledWith("/onboarding");
+  } else if (balance) {
+    expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+    expect(document.querySelector('[aria-label="Monthly plan"]')).not.toBeNull();
+  } else {
+    expect(rpc.billing.purchaseCredits).toHaveBeenCalledWith({
+      monthly: true,
+      amountCents: expect.any(Number),
+    });
+    expect(assign).toHaveBeenCalledWith("https://checkout.example.test/");
+  }
 });
 
 it.each([
@@ -399,4 +481,38 @@ it("cleans up the account session before the browser globals are torn down", asy
     vi.stubGlobal("window", browserWindow);
   }
   expect(removeListener).toHaveBeenCalledWith("storage", expect.any(Function));
+});
+
+it("starts a subscription sign-in from its own choice", async () => {
+  vi.mocked(rpc.models.list).mockResolvedValueOnce([
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      id: "claude-haiku-5-5",
+      label: "Claude Haiku 5.5",
+      billing: "",
+      signIn: "auth-url",
+      oauthLabel: "Sign in with Claude",
+      recommended: true,
+    },
+  ] as never);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = mountRoot(host);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const signIn = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Sign in with Claude",
+  )!;
+  await act(async () => signIn.click());
+  expect(rpc.models.beginOAuth).toHaveBeenCalledTimes(1);
 });

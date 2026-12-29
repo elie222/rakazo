@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { LabFeature } from "@rakazo/contracts";
+import { labCopy } from "@rakazo/i18n/workspace-apps";
 import { useEffect, useRef, useState } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { useEventListener } from "../../lib/use-event-listener";
 import type { SettingsSection } from "../shell/shell-overlay-url";
-import { useLabCopy } from "./LabsSettingsPanel";
 import type { SettingsNavItem } from "./settings-nav";
 
 type Result = { item: SettingsNavItem; label?: string; keywords?: string[] };
@@ -14,10 +15,11 @@ export function useSettingsSearch(
   labs: readonly LabFeature[],
   local: boolean,
   section: SettingsSection,
+  showServerAdmin: boolean,
 ) {
   const { t } = useLingui();
   const desktop = desktopBridge();
-  const copy = useLabCopy();
+  const copy = labCopy();
   const sections: Result[] = items.map((item) => ({ item, keywords: item.keywords }));
   const results = sections.flatMap(({ item, keywords }) => {
     const rows: Result[] = [{ item, keywords }];
@@ -25,15 +27,7 @@ export function useSettingsSearch(
     switch (item.id) {
       case "general":
         add(t`Account`, t`Name`, t`Email`);
-        if (desktop?.pointAskSettings)
-          add(
-            t`Point and Ask`,
-            t`Point Ask`,
-            t`Keyboard shortcut`,
-            t`Live control`,
-            t`Menu bar`,
-            t`Tray`,
-          );
+        if (showServerAdmin) add(t`Server admin`, t`Set up admin`);
         add(t`Appearance`, t`Theme`, t`Dark mode`);
         add(t`Sidebar density`, t`Compact`, t`Comfortable`);
         if (desktop?.appIcon) add(t`App icon`);
@@ -43,10 +37,11 @@ export function useSettingsSearch(
         add(t`Chat`);
         add(t`Send with Enter`);
         add(t`Model picker in chat`);
+        add(t`Short replies in new chats`, t`Short texts`);
         add(t`Stream replies`);
         add(t`Show tool activity and thinking`);
         add(t`Load web images automatically`);
-        if (desktop) add(t`Notifications`, t`Sound for alerts that need attention`);
+        if (desktop) add(t`Notifications`, t`Notification sounds`);
         add(t`Security`, t`Password`, t`Passkeys`);
         add(t`Data`, t`Import`, t`Export`);
         break;
@@ -82,9 +77,14 @@ export function useSettingsSearch(
   const searchInput = useRef<HTMLInputElement>(null);
   const [jump, setJump] = useState<{ id: SettingsSection; label?: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEventListener(jump ? document : null, "focusin", () => setJump(null));
   useEffect(() => {
     const body = scrollRef.current;
     if (!jump || jump.id !== section || !body) return;
+    if (active) {
+      setJump(null);
+      return;
+    }
     body.scrollTop = 0;
     if (!jump.label) {
       setJump(null);
@@ -92,13 +92,14 @@ export function useSettingsSearch(
     }
     const reveal = () => {
       const label = Array.from(body.querySelectorAll<HTMLElement>("[data-setting-label]")).find(
-        (element) => element.textContent?.trim() === jump.label,
+        (element) =>
+          element.dataset.settingLabel === jump.label || element.textContent?.trim() === jump.label,
       );
       const target = label?.closest<HTMLElement>('[data-slot="settings-row"],section');
       if (!target) return false;
       target.scrollIntoView?.({ block: "center" });
       target
-        .querySelector<HTMLElement>("button:not(:disabled),input:not(:disabled)")
+        .querySelector<HTMLElement>("button:not(:disabled),input:not(:disabled),a[href]")
         ?.focus({ preventScroll: true });
       setJump(null);
       return true;
@@ -110,7 +111,7 @@ export function useSettingsSearch(
     });
     observer.observe(body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [jump, section]);
+  }, [active, jump, section]);
 
   function select(id: SettingsSection, label?: string) {
     setJump(active ? { id, label } : null);

@@ -3,7 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type * as Database from "@rakazo/db";
-import { admitSpeech, remainingSpeechAllowance, settleSpeech } from "@rakazo/db";
+import { admitLiveSpeech, admitSpeech, fundableSpeechMicros, settleSpeech } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openInAppRealtime } from "../calls/app-live-voice.js";
@@ -20,13 +20,18 @@ import {
   transcribeVoice,
   voiceContext,
 } from "../calls/voice.js";
-import { deploymentVoiceFromEnv } from "./deployment-config.js";
+import {
+  deploymentVoiceFromEnv,
+  MAX_DEPLOYMENT_LIVE_SECONDS,
+  MIN_DEPLOYMENT_LIVE_SECONDS,
+} from "./deployment-config.js";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Database>()),
   admitSpeech: vi.fn(async () => "speech-call"),
   settleSpeech: vi.fn(async () => {}),
-  remainingSpeechAllowance: vi.fn(async () => 1000000n),
+  admitLiveSpeech: vi.fn(async () => ({ id: "speech-call", seconds: 10 })),
+  fundableSpeechMicros: vi.fn(async () => 1000000),
 }));
 
 const price = {
@@ -58,7 +63,7 @@ function deps(override = false, cred: unknown = null) {
     secrets: { load: vi.fn() },
   } as unknown as VoiceDeps;
 }
-beforeEach(() => vi.mocked(remainingSpeechAllowance).mockResolvedValue(1000000n));
+beforeEach(() => vi.mocked(fundableSpeechMicros).mockResolvedValue(1000000));
 
 describe("deployment speech default", () => {
   it("is optional and rejects unsafe pricing without disclosing input", () => {
@@ -252,9 +257,9 @@ describe("deployment speech default", () => {
     }
   });
   it("does not advertise or choose included speech once the plan's allowance is spent", async () => {
-    for (const remaining of [0n, -5n]) {
+    for (const remaining of [0, -5]) {
       const d = deps();
-      vi.mocked(remainingSpeechAllowance).mockResolvedValue(remaining);
+      vi.mocked(fundableSpeechMicros).mockResolvedValue(remaining);
       expect(await effectiveVoiceStatus(d, actor)).toMatchObject({
         ready: false,
         configured: false,
@@ -267,7 +272,7 @@ describe("deployment speech default", () => {
     async (operation) => {
       const d = deps();
       d.env!.deploymentVoice!.pricing[operation].maxRequestMicros = 10;
-      vi.mocked(remainingSpeechAllowance).mockResolvedValue(50n);
+      vi.mocked(fundableSpeechMicros).mockResolvedValue(50);
       const status = await effectiveVoiceStatus(d, actor);
       expect(status.included).toBe("active");
       expect(status.realtime).toBe(false);
@@ -426,10 +431,10 @@ describe("deployment speech default", () => {
         run({ $queryRaw: async () => [{ locked: 1 }], userVoicePreference: { updateMany } }),
     });
     const selection = { scope: "account", useIncluded: true } as const;
-    vi.mocked(remainingSpeechAllowance).mockResolvedValueOnce(0n);
+    vi.mocked(fundableSpeechMicros).mockResolvedValueOnce(0);
     await expect(selectVoice(d, actor, selection)).rejects.toThrow("Included voice is unavailable");
     expect(updateMany).not.toHaveBeenCalled();
-    vi.mocked(remainingSpeechAllowance).mockResolvedValueOnce(1000000n).mockResolvedValue(0n);
+    vi.mocked(fundableSpeechMicros).mockResolvedValueOnce(1000000).mockResolvedValue(0);
     await expect(selectVoice(d, actor, selection)).resolves.toMatchObject({
       included: "active",
       ready: true,
@@ -455,7 +460,7 @@ describe("deployment speech default", () => {
       voiceId: "explicit",
       included: "available",
     });
-    vi.mocked(remainingSpeechAllowance).mockRejectedValueOnce(new Error("allowance unavailable"));
+    vi.mocked(fundableSpeechMicros).mockRejectedValueOnce(new Error("allowance unavailable"));
     const personal = await effectiveVoiceStatus(d, actor, "account");
     expect(personal.voiceId).toBe("explicit");
     expect(personal.included).toBeUndefined();
@@ -526,7 +531,7 @@ describe("automatic included voice-note consent", () => {
       const findMany = vi.fn(async () =>
         consent === "missing" ? [] : [{ recipientKey: recipient.key }],
       );
-      Object.assign(d.prisma, { aiDataConsent: { findMany } });
+      Object.assign(d.prisma, { aiDataDecision: { findMany } });
       const transcribe = vi.fn(async () => ({ text: "Synthetic transcript" }));
       const create = vi
         .spyOn(adapters, "createVoiceProvider")
@@ -542,6 +547,7 @@ describe("automatic included voice-note consent", () => {
           userId: actor.userId,
           spaceId: actor.spaceId,
           version: AI_DISCLOSURE_VERSION,
+          decision: "ALLOWED",
           recipientKey: {
             in: [
               adapters.aiRecipient({
@@ -576,7 +582,7 @@ describe("included Google transcription accounting", () => {
     );
     const recipient = adapters.aiRecipient({ provider: "google", use: "voice" })!;
     Object.assign(d.prisma, {
-      aiDataConsent: { findMany: async () => [{ recipientKey: recipient.key }] },
+      aiDataDecision: { findMany: async () => [{ recipientKey: recipient.key }] },
     });
     vi.stubGlobal("fetch", async () =>
       Response.json({
@@ -648,7 +654,7 @@ describe("interactive included speech consent", () => {
         const findMany = vi.fn(async () =>
           consent === "missing" ? [] : [{ recipientKey: recipient.key }],
         );
-        Object.assign(d.prisma, { aiDataConsent: { findMany } });
+        Object.assign(d.prisma, { aiDataDecision: { findMany } });
         const synthesize = vi.fn(async () => ({
           mimeType: "audio/mpeg",
           bytes: new Uint8Array([1]),
@@ -680,6 +686,7 @@ describe("interactive included speech consent", () => {
             userId: actor.userId,
             spaceId: actor.spaceId,
             version: AI_DISCLOSURE_VERSION,
+            decision: "ALLOWED",
             recipientKey: {
               in: [
                 adapters.aiRecipient({
@@ -699,6 +706,15 @@ describe("interactive included speech consent", () => {
 });
 
 describe("included live calls", () => {
+  const compatible = {
+    ...config,
+    pricing: {
+      ...config.pricing,
+      live: { ...price, model: "local/live", unit: "seconds", microsPerUnit: 90 },
+    },
+    provider: "openai-compatible",
+    connection: { ...config.connection, baseUrl: "https://speech.example.test/v1" },
+  };
   const backup = {
     provider: "openai",
     connection: { plaintext: "fake-backup-key" },
@@ -717,7 +733,7 @@ describe("included live calls", () => {
       }),
     );
     Object.assign(d.prisma, {
-      aiDataConsent: {
+      aiDataDecision: {
         findMany: async () =>
           approved.map((provider) => ({
             recipientKey: adapters.aiRecipient({ provider, use: "voice" })!.key,
@@ -730,10 +746,130 @@ describe("included live calls", () => {
       .mockReturnValue({ openRealtimeSession: open } as unknown as ReturnType<
         typeof adapters.createVoiceProvider
       >);
-    vi.mocked(admitSpeech).mockClear();
+    vi.mocked(admitLiveSpeech).mockClear();
     vi.mocked(settleSpeech).mockClear();
     return { d, open, create };
   }
+  it("dispatches the priced Google call model without inheriting the default rate", async () => {
+    const { d, open } = setup();
+    const model = "gemini-live-duplex-1";
+    const connection = { ...primary.connection, realtimeModel: model };
+    const live = { ...backup.pricing, model, maxRequestMicros: 60000 };
+    const deployment = { ...primary, connection, pricing: { ...primary.pricing, live } };
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify(deployment));
+    const result = await openInAppRealtime(d, actor, request);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ model }), expect.anything());
+    expect(admitLiveSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      actor,
+      "google",
+      live,
+      MAX_DEPLOYMENT_LIVE_SECONDS,
+      MIN_DEPLOYMENT_LIVE_SECONDS,
+    );
+    await result.session.close();
+    const screen = await openInAppRealtime(d, actor, {
+      ...request,
+      tools: [{ name: "screen", description: "View", parameters: {} }],
+    });
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ model: undefined }),
+      expect.anything(),
+    );
+    expect(admitLiveSpeech).toHaveBeenLastCalledWith(
+      d.prisma,
+      actor,
+      "google",
+      {
+        ...live,
+        ...adapters.defaultLiveRate("google"),
+      },
+      MAX_DEPLOYMENT_LIVE_SECONDS,
+      MIN_DEPLOYMENT_LIVE_SECONDS,
+    );
+    await screen.session.close();
+    expect(
+      deploymentVoiceFromEnv(JSON.stringify({ ...primary, connection }))?.pricing.live,
+    ).toBeUndefined();
+    expect(() =>
+      deploymentVoiceFromEnv(
+        JSON.stringify({
+          ...deployment,
+          connection: { ...connection, realtimeModel: "unknown" },
+          pricing: { ...primary.pricing, live: { ...live, model: "unknown" } },
+        }),
+      ),
+    ).toThrow();
+  });
+
+  it("opts only the included compatible connection into live calls and charges its live model", async () => {
+    const d = deps();
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({ ...compatible, pricing: config.pricing }),
+    );
+    expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(false);
+    const connection = { ...compatible.connection, realtimeModel: "local/live" };
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({ ...compatible, connection, pricing: config.pricing }),
+    );
+    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({ ready: true, realtime: false });
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify({ ...compatible, connection }));
+    expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(true);
+    const findMany = vi.fn().mockResolvedValue([]);
+    Object.assign(d.prisma, { aiDataDecision: { findMany } });
+    vi.mocked(admitLiveSpeech).mockClear();
+    await expect(openInAppRealtime(d, actor, request)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(admitLiveSpeech).not.toHaveBeenCalled();
+    const recipient = adapters.aiRecipient({
+      provider: compatible.provider,
+      use: "voice",
+      baseUrl: connection.baseUrl,
+    })!;
+    findMany.mockResolvedValue([{ recipientKey: recipient.key }]);
+    const open = vi.fn().mockResolvedValue({ close: vi.fn() });
+    const create = vi
+      .spyOn(adapters, "createVoiceProvider")
+      .mockReturnValue({ openRealtimeSession: open } as never);
+    const result = await openInAppRealtime(d, actor, request);
+    expect(create).toHaveBeenCalledWith(
+      compatible.provider,
+      expect.objectContaining({ realtimeModel: "local/live" }),
+    );
+    expect(admitLiveSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      actor,
+      compatible.provider,
+      {
+        ...compatible.pricing.live,
+        model: "local/live",
+      },
+      MAX_DEPLOYMENT_LIVE_SECONDS,
+      MIN_DEPLOYMENT_LIVE_SECONDS,
+    );
+    await result.session.close();
+    expect(settleSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      "speech-call",
+      expect.objectContaining({ model: "local/live", unit: "seconds" }),
+    );
+  });
+
+  it("rejects unsupported realtime overrides, malformed models and non-second pricing", () => {
+    const connection = { ...compatible.connection, realtimeModel: "local/live" };
+    for (const invalid of [
+      {
+        ...config,
+        provider: "openai",
+        connection: { ...config.connection, realtimeModel: "local/live" },
+      },
+      { ...compatible, connection: { ...connection, realtimeModel: "bad model" } },
+      { ...compatible, connection, pricing: { synthesize: price, transcribe: price } },
+    ]) {
+      expect(() => deploymentVoiceFromEnv(JSON.stringify(invalid))).toThrow(
+        "Invalid DEPLOYMENT_VOICE",
+      );
+    }
+  });
   it("rejects duplicate, unsupported or unmeterable backups without exposing keys", () => {
     for (const invalid of [
       { provider: "google" },
@@ -748,9 +884,34 @@ describe("included live calls", () => {
       ).toThrow(/^Invalid DEPLOYMENT_VOICE connection or pricing policy$/);
     }
   });
+  it("reserves a live rate independently of transcription and settles reported usage once", async () => {
+    const { d, open } = setup();
+    const liveRate = adapters.defaultLiveRate("google")!;
+    const live = { model: liveRate.model, estimatedMicros: 987 };
+    open.mockResolvedValueOnce({ close: vi.fn(), liveUsage: () => live });
+    const result = await openInAppRealtime(d, actor, request);
+    expect(admitLiveSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      actor,
+      "google",
+      expect.objectContaining(liveRate),
+      MAX_DEPLOYMENT_LIVE_SECONDS,
+      MIN_DEPLOYMENT_LIVE_SECONDS,
+    );
+    await result.session.close();
+    await result.session.close();
+    expect(settleSpeech).toHaveBeenCalledExactlyOnceWith(
+      d.prisma,
+      "speech-call",
+      expect.objectContaining({ live, model: live.model }),
+    );
+  });
   it("uses the next connection and its own duration and rate on provider throttling", async () => {
     const { d, open, create } = setup();
-    vi.mocked(admitSpeech).mockResolvedValueOnce("00000000-0000-4000-8000-000000000001");
+    vi.mocked(admitLiveSpeech).mockResolvedValueOnce({
+      id: "00000000-0000-4000-8000-000000000001",
+      seconds: 10,
+    });
     open.mockRejectedValueOnce(new adapters.VoiceProviderRefusedError("busy", 429));
     const result = await openInAppRealtime(d, actor, request);
     expect(create.mock.calls.map(([id]) => id)).toEqual(["google", "openai"]);
@@ -759,21 +920,22 @@ describe("included live calls", () => {
       voiceId: "marin",
       model: "live-model",
     });
-    expect(result).toMatchObject({ provider: "openai", maxDurationSeconds: 10 });
+    expect(result).toMatchObject({ provider: "openai" });
     expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "00000000-0000-4000-8000-000000000001", {
-      model: price.model,
+      model: adapters.defaultLiveRate("google")!.model,
       unit: "seconds",
       units: 0,
     });
     expect(vi.mocked(settleSpeech).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(admitSpeech).mock.invocationCallOrder[1]!,
+      vi.mocked(admitLiveSpeech).mock.invocationCallOrder[1]!,
     );
-    expect(admitSpeech).toHaveBeenLastCalledWith(
+    expect(admitLiveSpeech).toHaveBeenLastCalledWith(
       d.prisma,
       actor,
       "openai",
-      "transcribe",
       backup.pricing,
+      MAX_DEPLOYMENT_LIVE_SECONDS,
+      MIN_DEPLOYMENT_LIVE_SECONDS,
     );
     await result.session.close();
     await result.session.close();
@@ -796,7 +958,7 @@ describe("included live calls", () => {
         }),
       },
       secret: { findFirst: async () => ({ id: "own-secret", ciphertext: "sealed" }) },
-      aiDataConsent: { findFirst: async () => ({ recipientKey: "openai" }) },
+      aiDataDecision: { findFirst: async () => ({ recipientKey: "openai" }) },
     });
     vi.mocked(d.secrets.load).mockResolvedValue("fake-own-key");
     const refusal = new adapters.VoiceProviderUnavailableError("busy");
@@ -809,7 +971,20 @@ describe("included live calls", () => {
       model: "gpt-live",
       voiceId: "halo",
     });
-    expect(admitSpeech).not.toHaveBeenCalled();
+    expect(admitLiveSpeech).not.toHaveBeenCalled();
+  });
+  it("takes a call back only on the service it began on", async () => {
+    const { d, open, create } = setup();
+    open.mockRejectedValueOnce(new adapters.VoiceProviderUnavailableError());
+    const { account } = await openInAppRealtime(d, actor, request);
+    create.mockClear();
+    await openInAppRealtime(d, actor, request, account);
+    expect(create.mock.calls.map(([id]) => id)).toEqual(["openai"]);
+    d.env!.deploymentVoice!.liveFallbacks = [];
+    await expect(openInAppRealtime(d, actor, request, account)).rejects.toThrow(
+      "Your voice settings changed during the call.",
+    );
+    expect(create).toHaveBeenCalledOnce();
   });
   it("lets a metered session hand work over", async () => {
     const { d, open } = setup();
@@ -822,21 +997,21 @@ describe("included live calls", () => {
     expect((await openInAppRealtime(d, actor, request)).provider).toBe("xai");
     expect(settleSpeech).not.toHaveBeenCalled();
     expect(create.mock.calls.map(([id]) => id)).toEqual(["google", "xai"]);
-    expect(vi.mocked(admitSpeech).mock.calls.map((call) => call[2])).toEqual(["google", "xai"]);
+    expect(vi.mocked(admitLiveSpeech).mock.calls.map((call) => call[2])).toEqual(["google", "xai"]);
   });
   it("releases only a cancellation before dispatch", async () => {
     const { d, open } = setup();
     const controller = new AbortController();
-    vi.mocked(admitSpeech).mockImplementationOnce(async () => {
+    vi.mocked(admitLiveSpeech).mockImplementationOnce(async () => {
       controller.abort();
-      return "00000000-0000-4000-8000-000000000002";
+      return { id: "00000000-0000-4000-8000-000000000002", seconds: 10 };
     });
     await expect(
       openInAppRealtime(d, actor, { ...request, signal: controller.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(open).not.toHaveBeenCalled();
     expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "00000000-0000-4000-8000-000000000002", {
-      model: price.model,
+      model: adapters.defaultLiveRate("google")!.model,
       unit: "seconds",
       units: 0,
     });
@@ -854,7 +1029,7 @@ describe("included live calls", () => {
       openInAppRealtime(d, actor, { ...request, signal: controller.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(settleSpeech).toHaveBeenCalledTimes(1);
-    vi.mocked(admitSpeech).mockRejectedValueOnce(new Error("allowance"));
+    vi.mocked(admitLiveSpeech).mockRejectedValueOnce(new Error("allowance"));
     await expect(openInAppRealtime(d, actor, request)).rejects.toThrow("allowance");
     expect(open).toHaveBeenCalledTimes(2);
   });

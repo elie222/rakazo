@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GoogleVoiceProvider } from "./google-voice.js";
+import { GoogleVoiceProvider, googleVoice } from "./google-voice.js";
 
 const context: AdapterContext = {
   operationId: "test-operation",
@@ -12,6 +12,30 @@ const context: AdapterContext = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("Google Gemini call models", () => {
+  it("offers Gemini 4 Live and Gemini 3.8 Live without dropping the existing models", () => {
+    expect(googleVoice.catalog.realtimeModels).toEqual([
+      {
+        id: "gemini-2.5-flash-native-audio-preview-12-2025",
+        label: "Gemini 2.5 Flash Native Audio",
+      },
+      { id: "gemini-4-live", label: "Gemini 4 Live" },
+      { id: "gemini-3.8-live", label: "Gemini 3.8 Live" },
+      { id: "gemini-live-1", label: "Gemini Live 1" },
+      { id: "gemini-live-duplex-1", label: "Gemini Live Duplex 1" },
+    ]);
+    expect(() =>
+      googleVoice.validateConnection?.({ plaintext: "test", realtimeModel: "gemini-4-live" }, {}),
+    ).not.toThrow();
+    expect(() =>
+      googleVoice.validateConnection?.({ plaintext: "test", realtimeModel: "gemini-3.8-live" }, {}),
+    ).not.toThrow();
+    expect(() =>
+      googleVoice.validateConnection?.({ plaintext: "test", realtimeModel: "unknown" }, {}),
+    ).toThrow("Unknown Gemini Live model");
+  });
 });
 
 describe("Google Gemini model listing", () => {
@@ -60,4 +84,29 @@ describe("Google Gemini model listing", () => {
       { id: "gemini-3.1-flash-tts-preview", label: "Gemini 3.1 Flash TTS Preview" },
     ]);
   });
+});
+
+it("speaks a reply whose audio is longer than an ordinary JSON answer", async () => {
+  const pcm = Buffer.alloc(60 * 24_000 * 2, 1);
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { inlineData: { mimeType: "audio/L16;rate=24000", data: pcm.toString("base64") } },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+
+  const clip = await new GoogleVoiceProvider().synthesize(
+    { apiKey: "test-key", text: "A long reply.", voiceId: "Aoede" },
+    context,
+  );
+
+  expect(clip.mimeType).toBe("audio/wav");
+  expect(clip.bytes.byteLength).toBeGreaterThan(pcm.byteLength);
 });

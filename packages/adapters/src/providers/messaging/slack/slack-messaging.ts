@@ -23,9 +23,11 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   direct: true,
   groups: true,
   receipt: "reaction",
+  files: true,
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
+  customSenderName: true,
 };
 
 /**
@@ -60,6 +62,9 @@ export const slackMessaging = defineMessagingPlatform({
     let loaded: SlackAdapter | undefined;
     // Set while a post should also show in the channel; the adapter has no option for it.
     const broadcastReply = new AsyncLocalStorage<boolean>();
+    // The bot name a post shows; the adapter has no option for it either.
+    const postingAs = new AsyncLocalStorage<string>();
+    let nameRefusedUntil = 0;
     const adapter = lazyChatAdapter("slack", async () => {
       const { createSlackAdapter } = await import("@chat-adapter/slack");
       const slack = createSlackAdapter(config);
@@ -67,10 +72,20 @@ export const slackMessaging = defineMessagingPlatform({
       const { chat } = (slack as unknown as { _client: Pick<SlackAdapter["client"], "chat"> })
         ._client;
       const postMessage = chat.postMessage.bind(chat);
-      chat.postMessage = ((args: Parameters<typeof postMessage>[0]) =>
-        postMessage(
-          broadcastReply.getStore() ? ({ ...args, reply_broadcast: true } as typeof args) : args,
-        )) as typeof chat.postMessage;
+      chat.postMessage = (async (args: Parameters<typeof postMessage>[0]) => {
+        const plain = broadcastReply.getStore()
+          ? ({ ...args, reply_broadcast: true } as typeof args)
+          : args;
+        const username = postingAs.getStore();
+        if (!username || Date.now() < nameRefusedUntil) return postMessage(plain);
+        return postMessage({ ...plain, username } as typeof args).catch((error: unknown) => {
+          // A workspace connected before `chat:write.customize` was requested refuses the name,
+          // not the message. Reconnecting may keep the same token, so it is tried again hourly.
+          if (slackPlatformError(error) !== "missing_scope") throw error;
+          nameRefusedUntil = Date.now() + 60 * 60_000;
+          return postMessage(plain);
+        });
+      }) as typeof chat.postMessage;
       boundInboundMarkdown(slack);
       // Slack's reactions.add fails with already_reacted when a replayed inbound reacts twice.
       const addReaction = slack.addReaction.bind(slack);
@@ -108,6 +123,7 @@ export const slackMessaging = defineMessagingPlatform({
       isPermanentSendError: (error) =>
         error instanceof SlackRequestError ||
         SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
+      postAs: (botName, post) => postingAs.run(botName, post),
       postBroadcast: async (threadId, message) => {
         const slack = slackClient();
         if (!slack.decodeThreadId(threadId).threadTs)
@@ -186,10 +202,11 @@ export const slackOutbound: MessagingOutbound = {
 };
 
 /**
- * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead, or the
- * message is not one it may delete.
+ * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead or lacks a
+ * scope (such as `files:write` for a reply's file), or the message is not one it may delete.
  */
 const SLACK_PERMANENT_ERRORS = new Set([
+  "missing_scope",
   "channel_not_found",
   "not_in_channel",
   "is_archived",
@@ -237,6 +254,9 @@ export function enrichSlackTeamRoom(
   const threadTs = stringField(event, "thread_ts");
   const channel = stringField(event, "channel");
   const enrichment: Partial<MessagingInboundMessage> = {};
+  // Keep Slack's full revision timestamp. The SDK's Date drops sub-millisecond digits.
+  const revision = stringField(asRecord(event.edited) ?? {}, "ts");
+  if (base.editId && revision) enrichment.editId = revision;
   if (teamId) enrichment.workspaceId = teamId;
   if (channel) enrichment.conversationKey = channel;
   if (botId) enrichment.senderIsBot = true;

@@ -1,7 +1,10 @@
+import type { AnalyticsEvent } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem } from "../database/row-security.js";
+import { captureRunAnalytics } from "../threads/run-analytics.js";
+import { trialTerms } from "./billing-configuration.js";
 import {
   claimFirstGrantSpend,
   grantModelCredit,
@@ -11,9 +14,16 @@ import {
 import {
   creditAccount,
   reconcileCreditPurchase,
-  reserveModelCredits,
-  settleModelCredits,
+  reserveCredits,
+  settleCredits,
 } from "./model-credits.js";
+import {
+  rememberStarterCreditFailure,
+  trackStarterCreditRecovery,
+} from "./starter-credit-recovery.js";
+
+/** The trial's included credit, in micros. */
+const GRANT = BigInt(trialTerms()!.includedCreditCents) * 10_000n;
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 dbTests("model credit grant", () => {
@@ -82,17 +92,17 @@ dbTests("model credit grant", () => {
       "granted",
     ]);
     expect(await grantModelCredit(prisma, target)).toBe("already-granted");
-    expect(await balance(target.organizationId)).toBe(2_000_000n);
+    expect(await balance(target.organizationId)).toBe(GRANT);
     const id = modelCreditGrantId(target.organizationId);
     expect(await prisma.modelCreditLot.findUnique({ where: { id } })).toMatchObject({
-      amountMicros: 2_000_000n,
-      availableMicros: 2_000_000n,
+      amountMicros: GRANT,
+      availableMicros: GRANT,
       expiresAt: null,
     });
     const journal = await prisma.billingAuditEvent.findMany({
       where: { organizationId: target.organizationId, kind: "grant" },
     });
-    expect(journal).toEqual([expect.objectContaining({ amountMicros: 2_000_000n })]);
+    expect(journal).toEqual([expect.objectContaining({ amountMicros: GRANT })]);
     expect(
       (await prisma.user.findUnique({ where: { id: target.ownerUserId } }))?.modelCreditGrantedAt,
     ).toBeInstanceOf(Date);
@@ -124,7 +134,7 @@ dbTests("model credit grant", () => {
       },
     });
     expect(await grantModelCredit(prisma, { ...target, ownerUserId: next })).toBe("ineligible");
-    expect(await balance(target.organizationId)).toBe(2_000_000n);
+    expect(await balance(target.organizationId)).toBe(GRANT);
   });
 
   it.each([
@@ -153,18 +163,81 @@ dbTests("model credit grant", () => {
     expect(await grantModelCredit(prisma, demoted)).toBe("ineligible");
   });
 
+  it("attributes one completed starter-funded reply to a matching recovery click", async () => {
+    const target = await ownKeyPlan("recovery");
+    await grantModelCredit(prisma, target);
+    const { ownerUserId: userId, organizationId } = target;
+    const spaceId = organizationId;
+    await prisma.space.create({ data: { id: spaceId, organizationId, name: "Test" } });
+    const { id: botId } = await prisma.bot.create({
+      data: { spaceId, userId, name: "Bot", color: "blue" },
+    });
+    const { id: threadId } = await prisma.thread.create({ data: { spaceId, userId, botId } });
+    const refs = { spaceId, userId, botId, threadId };
+    const events: AnalyticsEvent[] = [];
+    const analytics = {
+      capture: (_: string, event: AnalyticsEvent) => events.push(event),
+      setPersonProperties() {},
+      async flush() {},
+    };
+    const failure = {
+      method: "api_key",
+      provider: "openai",
+      surface: "ios",
+      errorKind: "auth",
+      attempt: 2,
+    } as const;
+    await prisma.user.update({ where: { id: userId }, data: { modelConnectStarts: 2 } });
+    await rememberStarterCreditFailure(prisma, userId, failure);
+    const show = () =>
+      trackStarterCreditRecovery(prisma, analytics, userId, { step: "shown", surface: "ios" });
+    const click = (attempt: number) =>
+      trackStarterCreditRecovery(prisma, analytics, userId, { step: "clicked", attempt });
+    expect(await click(2)).toBeNull();
+    expect(await Promise.all([show(), show()])).toEqual([2, 2]);
+    expect(await click(1)).toBeNull();
+    await click(2);
+    const { id: runId } = await prisma.run.create({
+      data: {
+        ...refs,
+        prompt: "hello",
+        status: "completed",
+        completedAt: new Date(),
+        trigger: "user",
+      },
+    });
+    const complete = () => captureRunAnalytics(prisma, analytics, runId, "run.completed");
+    await prisma.message.create({
+      data: { runId, threadId, botId, seq: 1, role: "bot", blocks: [{ kind: "text", text: "Hi" }] },
+    });
+    const reservation = await reserveCredits(prisma, "model", organizationId, 0.05, {
+      userId,
+      spaceId,
+      runId,
+    });
+    expect(events.filter((e) => e.name.startsWith("starter_"))).toEqual([
+      { name: "starter_credits_recovery_shown", ...failure },
+      { name: "starter_credits_recovery_clicked", ...failure },
+    ]);
+    await settleCredits(prisma, reservation, 0.01);
+    await Promise.all([complete(), complete()]);
+    expect(events.filter((e) => e.name === "starter_credits_recovery_succeeded")).toEqual([
+      { name: "starter_credits_recovery_succeeded", ...failure },
+    ]);
+  });
+
   it("records the grant's first spend once, when a call draws on it", async () => {
     const target = await ownKeyPlan("spend");
     await grantModelCredit(prisma, target);
     expect(await claimFirstGrantSpend(prisma, target.organizationId)).toBe(false);
-    const reservation = await reserveModelCredits(prisma, target.organizationId, 0.05);
-    await settleModelCredits(prisma, reservation, 0.05);
+    const reservation = await reserveCredits(prisma, "model", target.organizationId, 0.05);
+    await settleCredits(prisma, reservation, 0.05);
     const claims = await Promise.all([
       claimFirstGrantSpend(prisma, target.organizationId),
       claimFirstGrantSpend(prisma, target.organizationId),
     ]);
     expect(claims.sort()).toEqual([false, true]);
-    expect(await balance(target.organizationId)).toBe(1_950_000n);
+    expect(await balance(target.organizationId)).toBe(GRANT - 50_000n);
   });
 
   it("finds a grant only while some of it is left, not other credit an own-key plan kept", async () => {
@@ -178,7 +251,7 @@ dbTests("model credit grant", () => {
     expect(await holdsUnspentCreditGrant(prisma, target.organizationId)).toBe(true);
     await prisma.modelCreditLot.update({
       where: { id: modelCreditGrantId(target.organizationId) },
-      data: { availableMicros: 0n, usedMicros: 2_000_000n },
+      data: { availableMicros: 0n, usedMicros: GRANT },
     });
     expect(await holdsUnspentCreditGrant(prisma, target.organizationId)).toBe(false);
   });

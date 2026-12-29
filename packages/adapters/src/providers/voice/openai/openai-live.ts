@@ -6,7 +6,11 @@ import type {
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import { ClientError, newClientId } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { OPENAI_LIVE_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
+import {
+  OPENAI_LIVE_1_1_VOICES,
+  OPENAI_LIVE_VOICES,
+  openAIVoice,
+} from "../../../voice/openai-voices.js";
 import type { RealtimeSocketHandle } from "../../../voice/realtime-ws.js";
 import {
   openAiErrorStatus,
@@ -14,24 +18,33 @@ import {
   realtimeAudioFormatSpec,
 } from "../../../voice/realtime-ws.js";
 import { voiceAccountIssue } from "../../../voice/voice-http.js";
-import { hasWords, LiveTranscript } from "./live-transcript.js";
+import { CHATGPT_LIVE_CHOICE } from "./chatgpt-live.js";
+import { LiveConversation, textPieces } from "./live-conversation.js";
 
-/** The saved choice, which stays the same when the model version moves on. */
-export const OPENAI_LIVE_CHOICE = "gpt-live";
-export const OPENAI_LIVE_MODEL = "gpt-live-1.1";
+/** By saved choice. `gpt-live` is the newest version, so it moves on when OpenAI releases one. */
+export const OPENAI_LIVE_MODELS = [
+  { id: "gpt-live", label: "GPT Live 1.2", model: "gpt-live-1.2", voices: OPENAI_LIVE_VOICES },
+  {
+    id: "gpt-live-1.1",
+    label: "GPT Live 1.1",
+    model: "gpt-live-1.1",
+    voices: OPENAI_LIVE_1_1_VOICES,
+  },
+];
+type OpenAILiveModel = (typeof OPENAI_LIVE_MODELS)[number];
+
+export function openAILiveModel(choice: string | undefined): OpenAILiveModel | undefined {
+  const known = OPENAI_LIVE_MODELS.find(({ id }) => id === choice);
+  if (known) return known;
+  if (choice && choice !== CHATGPT_LIVE_CHOICE && choice.startsWith("gpt-live")) {
+    return { id: choice, label: choice, model: choice, voices: OPENAI_LIVE_VOICES };
+  }
+  return undefined;
+}
 const LIVE_URL = "wss://api.openai.com/v1/live/sessions";
 
-const BYTES_PER_100_MS = 4_800;
-const SILENCE = Buffer.alloc(BYTES_PER_100_MS).toString("base64");
+const SILENCE = Buffer.alloc(4_800).toString("base64");
 const SILENCE_AFTER_MS = 200;
-/** RMS of a PCM16 chunk above which the model is speaking; its stream never pauses. */
-const LOUD = 250;
-/** Keeps the pauses inside a sentence. */
-const HANGOVER_MS = 400;
-/** The caller's last words can be transcribed just after the delegation they caused. */
-const LATE_WORDS_MS = 250;
-const MISSING_WORDS_MS = 1_000;
-const CLOSE_GRACE_MS = 3_000;
 
 interface LiveServerEvent {
   type?: string;
@@ -44,20 +57,12 @@ interface LiveServerEvent {
   error?: { type?: string; code?: string; message?: string };
 }
 
-function isLoud(pcm: Buffer): boolean {
-  const samples = pcm.length >> 1;
-  if (!samples) return false;
-  let sum = 0;
-  for (let i = 0; i < samples; i++) sum += pcm.readInt16LE(i * 2) ** 2;
-  return Math.sqrt(sum / samples) > LOUD;
-}
-
-function startRefusal(error: LiveServerEvent["error"]): string | Error {
+function startRefusal(error: LiveServerEvent["error"], label: string): string | Error {
   const { code } = error ?? {};
   if (code === "invalid_model" || code === "model_not_found") {
     return new VoiceAccountError(
       undefined,
-      "This OpenAI account has no access to GPT Live. Choose GPT Realtime in Voice settings, or use another key.",
+      `This OpenAI account has no access to ${label}. Choose another call model in Voice settings, or use another key.`,
     );
   }
   const issue = voiceAccountIssue(429, { error });
@@ -65,18 +70,12 @@ function startRefusal(error: LiveServerEvent["error"]): string | Error {
   return "The voice service refused the call.";
 }
 
-/** Why the service ended a session nobody here closed. */
-function endReason(reason: string | undefined): string {
-  if (reason === "expired") return "The call reached the longest time the voice service allows.";
-  if (reason === "content") return "The voice service ended the call because of its content rules.";
-  return "The voice service ended the call.";
-}
-
 /**
  * Opens a GPT Live session (PCM16 24 kHz, in-app calls). The model holds the conversation and
  * hands everything else over with `delegation` events; it takes no function tools.
  */
 export function openOpenAILiveSession(
+  { label, model, voices }: OpenAILiveModel,
   request: RealtimeVoiceSessionRequest,
   context: AdapterContext,
   /** Tests point this at a local server. */
@@ -89,80 +88,27 @@ export function openOpenAILiveSession(
     );
   }
   const log = getLogger();
-  const transcript = new LiveTranscript((speaker, text, relayed) =>
-    onEvent({ type: "transcript", speaker, text, ...(relayed ? { relayed } : {}) }),
-  );
+  let socket: RealtimeSocketHandle | undefined;
+  const conversation = new LiveConversation(onEvent, {
+    onCaption: request.onCaption,
+    onFirstWords: () => {
+      for (const content of textPieces(request.initialHistory ?? "")) {
+        socket?.send({ type: "session.thinking.append", delegation_id: null, content });
+      }
+    },
+  });
 
   let started = false;
-  let closing: Promise<void> | undefined;
-  let endedBecause: string | undefined;
   let silenceTimer: ReturnType<typeof setInterval> | undefined;
   let lastInputAt = 0;
-  let lastLoudAt = Number.NEGATIVE_INFINITY;
-  let heldQuiet: string | undefined;
-  let confirmClosed!: () => void;
-  const sessionClosed = new Promise<void>((resolve) => {
-    confirmClosed = resolve;
-  });
-  /** Delegations waiting for the words that caused them to finish arriving. */
-  let waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
-  let lastWordAt = Number.NEGATIVE_INFINITY;
-  let wordsSinceDelegation = false;
   /** Results the model has yet to read, by the event that carried them. */
   const spokenResults = new Set<string>();
-
-  const releaseDelegations = () => {
-    const ready = waiting;
-    waiting = [];
-    transcript.finish("party");
-    wordsSinceDelegation = false;
-    for (const { callId, timer } of ready) {
-      clearTimeout(timer);
-      onEvent({ type: "delegation", callId });
-    }
-  };
-  const waitForWords = (callId: string) => {
-    const settled = lastWordAt + LATE_WORDS_MS - Date.now();
-    const delay = wordsSinceDelegation ? Math.max(0, settled) : MISSING_WORDS_MS;
-    waiting.push({ callId, timer: setTimeout(releaseDelegations, delay) });
-  };
-  const hearWords = (delta: string, at: number) => {
-    transcript.add("party", delta, at);
-    if (hasWords(delta)) onEvent({ type: "party_speaking" });
-    lastWordAt = Date.now();
-    wordsSinceDelegation = true;
-    for (const entry of waiting) {
-      clearTimeout(entry.timer);
-      entry.timer = setTimeout(releaseDelegations, LATE_WORDS_MS);
-    }
-  };
-
-  const play = (payload: string) => {
-    const now = Date.now();
-    if (isLoud(Buffer.from(payload, "base64"))) {
-      // The chunk before the first loud one holds the soft start of the word.
-      if (heldQuiet) onEvent({ type: "audio", payload: heldQuiet });
-      lastLoudAt = now;
-      transcript.agentAudible();
-    } else if (now - lastLoudAt > HANGOVER_MS) {
-      heldQuiet = payload;
-      return;
-    }
-    heldQuiet = undefined;
-    onEvent({ type: "audio", payload });
-  };
-
-  const stop = () => {
-    clearInterval(silenceTimer);
-    for (const { timer } of waiting) clearTimeout(timer);
-    waiting = [];
-    transcript.finishAll();
-  };
 
   const onServerEvent = (event: LiveServerEvent, handle: RealtimeSocketHandle) => {
     switch (event.type) {
       case "session.started":
         started = true;
+        socket = handle;
         // The model expects a microphone that never pauses; a muted or stalled client sends nothing.
         silenceTimer = setInterval(() => {
           if (Date.now() - lastInputAt < SILENCE_AFTER_MS) return;
@@ -174,25 +120,24 @@ export function openOpenAILiveSession(
         handle.markOpened();
         return;
       case "session.output_audio.delta":
-        if (event.delta && !closing) play(event.delta);
+        if (event.delta) conversation.play(Buffer.from(event.delta, "base64"));
         return;
       case "session.input_transcript.delta":
-        if (event.delta && !closing) hearWords(event.delta, event.start_ms ?? 0);
+        conversation.heard(event.delta, event.start_ms);
         return;
       case "session.output_transcript.delta":
-        if (event.delta && !closing) transcript.add("agent", event.delta, event.start_ms ?? 0);
+        conversation.said(event.delta, event.start_ms);
         return;
       case "session.delegation.created":
-        if (event.delegation?.id && !closing) waitForWords(event.delegation.id);
+        conversation.delegated(event.delegation?.id);
         return;
       case "session.commentary.appended":
         if (event.client_event_id && spokenResults.delete(event.client_event_id)) {
-          transcript.relayFrom(event.start_ms ?? Number.POSITIVE_INFINITY);
+          conversation.readResult(event.start_ms);
         }
         return;
       case "session.closed":
-        if (!closing) endedBecause = endReason(event.reason);
-        confirmClosed();
+        conversation.serviceClosed(event.reason);
         void handle.close();
         return;
       case "error":
@@ -201,7 +146,7 @@ export function openOpenAILiveSession(
           errorCode: event.error?.code,
         });
         if (!started) {
-          handle.failBeforeOpen(startRefusal(event.error), openAiErrorStatus(event.error));
+          handle.failBeforeOpen(startRefusal(event.error, label), openAiErrorStatus(event.error));
         }
         return;
     }
@@ -217,7 +162,7 @@ export function openOpenAILiveSession(
         handle.send({
           type: "session.start",
           session: {
-            model: OPENAI_LIVE_MODEL,
+            model,
             instructions: delegation.instructions,
             ...(delegation.context
               ? {
@@ -232,7 +177,7 @@ export function openOpenAILiveSession(
               : {}),
             audio: {
               format: realtimeAudioFormatSpec(request.audioFormat),
-              output: { voice: openAIVoice(request.voiceId, OPENAI_LIVE_VOICES) },
+              output: { voice: openAIVoice(request.voiceId, voices) },
             },
             delegation: { type: "client", acknowledgement_delay_ms: 800 },
           },
@@ -248,10 +193,8 @@ export function openOpenAILiveSession(
         onServerEvent(event, handle);
       },
       onClose: (closedOnPurpose, error) => {
-        confirmClosed();
-        stop();
-        const reason = endedBecause ?? (closedOnPurpose ? undefined : error);
-        onEvent(reason ? { type: "closed", error: reason } : { type: "closed" });
+        clearInterval(silenceTimer);
+        conversation.ended(closedOnPurpose ? undefined : error);
       },
     },
     context,
@@ -259,6 +202,7 @@ export function openOpenAILiveSession(
       delegates: true,
       appendAudio: (audio) => {
         lastInputAt = Date.now();
+        conversation.callerAudio(Buffer.from(audio, "base64"));
         return handle.send({ type: "session.input_audio.append", audio }, { dropIfBackedUp: true });
       },
       instruct: (text) =>
@@ -274,15 +218,11 @@ export function openOpenAILiveSession(
         });
       },
       close: () => {
-        closing ??= (async () => {
-          stop();
-          handle.send({ type: "session.close" });
-          const timer = setTimeout(confirmClosed, CLOSE_GRACE_MS);
-          await sessionClosed;
-          clearTimeout(timer);
-          await handle.close();
-        })();
-        return closing;
+        clearInterval(silenceTimer);
+        return conversation.close({
+          finish: () => handle.send({ type: "session.close" }),
+          drop: () => handle.close(),
+        });
       },
     }),
   );

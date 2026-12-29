@@ -4,48 +4,10 @@ import {
   GraphileJobPublisher,
   registeredDeploymentMessagingCodecs,
 } from "@rakazo/adapters";
-import { isMessagingEmail } from "@rakazo/core";
-import { recordSecurityEvent } from "@rakazo/db";
-import { adminAccountTarget, findAdminAccountByTarget } from "./account-target.js";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
 
 const MAX_STDIN_BYTES = 64 * 1024;
-
-export const messagingAccessCommand: AdminCommand = {
-  path: ["messaging", "access"],
-  usage: "<grant|revoke> <email|userId>",
-  flags: [],
-  parse: ([action, rawTarget, ...extra]) => {
-    const target = adminAccountTarget(rawTarget);
-    if (!target || extra.length || (action !== "grant" && action !== "revoke")) return null;
-    return async ({ prisma, env }) => {
-      const user = await findAdminAccountByTarget(prisma, target);
-      const grant = action === "grant";
-      if (grant && isMessagingEmail(user.email))
-        throw new AdminCommandError("Choose an account with a verified email");
-      const result = await prisma.user.updateMany({
-        where: { id: user.id, ...(grant && { email: user.email, emailVerified: true }) },
-        data: { canManageMessaging: grant },
-      });
-      if (!result.count) throw new AdminCommandError("Account unavailable or email unverified");
-      await recordSecurityEvent({
-        type: "deployment.settings.changed",
-        userId: user.id,
-        metadata: { by: "operator", changed: "canManageMessaging", action },
-      });
-      const admin = env.adminEmails.includes(user.email.toLowerCase());
-      return {
-        text: grant
-          ? "Messaging access granted. Reload Settings → Messaging."
-          : admin
-            ? "Messaging grant removed. Server admins retain access."
-            : "Messaging access revoked.",
-        json: { userId: user.id, granted: grant, admin },
-      };
-    };
-  },
-};
 
 export const messagingStatusCommand: AdminCommand = {
   path: ["messaging", "status"],

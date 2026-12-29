@@ -146,6 +146,7 @@ export async function runThreadSubscription(options: {
       })();
     }
     let retryMs = 250;
+    let subscribeAfter = 0;
     while (!isStopped()) {
       const attempt = new AbortController();
       activeAttempt = attempt;
@@ -153,6 +154,12 @@ export async function runThreadSubscription(options: {
       const failed = onFailure(attempt.signal);
       let opened = false;
       try {
+        // Snapshot recovery can interrupt a reconnect wait, but the server's limit still applies.
+        const remaining = subscribeAfter - Date.now();
+        if (remaining > 0) {
+          await abortableDelay(remaining, attempt.signal);
+          if (attempt.signal.aborted) continue;
+        }
         const events = await untilAborted(
           options.subscribe(cursor, attempt.signal),
           attempt.signal,
@@ -220,6 +227,7 @@ export async function runThreadSubscription(options: {
         }
       } catch (error) {
         // Reconnect from the last durable event after a transient failure.
+        subscribeAfter = Date.now() + retryDelayMs(error, 0);
         await failed(error);
       } finally {
         attempt.abort();

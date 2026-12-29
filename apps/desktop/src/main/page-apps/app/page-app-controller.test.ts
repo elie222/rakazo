@@ -65,6 +65,66 @@ describe("a page app's question", () => {
   });
 });
 
+describe("a page app's lists", () => {
+  it("reads and changes them for the frame shown, and says when they change", async () => {
+    const read = { name: "Deals", fields: [], records: [], nextCursor: null, can: [] };
+    const changed = deferred();
+    const api = {
+      view: async () => view,
+      runtime: async () => "",
+      readList: vi.fn(async () => read),
+      writeList: vi.fn(async () => {
+        throw new PageAppRequestError(400, '"Amount" must be a number');
+      }),
+      async *changes() {
+        yield "page";
+        await changed.promise;
+        yield "lists";
+        await new Promise(() => {});
+      },
+    } as unknown as PageAppApi;
+    const pushSource = vi.fn();
+    const show = vi.fn();
+    const controller = createPageAppController(api, {
+      name: "Deals",
+      theme: () => "light",
+      surface: () => "#ffffff",
+      show,
+      confirmAbility: async () => false,
+      notify: vi.fn(),
+      openLink: vi.fn(),
+      copy: () => true,
+      visible: () => true,
+      pushSource,
+      removed: vi.fn(),
+      viewed: vi.fn(),
+    });
+    controller.start();
+    await vi.waitFor(() => expect(show).toHaveBeenCalled());
+    const { frame, gestureKey } = controller.screen() as { frame: string; gestureKey: string };
+    const list = { type: "rakazo-page:list", source: "deals" };
+    expect(await controller.message({ ...list, id: "1", read: {} }, frame)).toMatchObject({
+      ok: true,
+      result: read,
+    });
+    const change = { kind: "delete", recordId: "r1" };
+    // Nobody has used the page yet, so it may not change anything.
+    await controller.message({ ...list, id: "2", change }, frame);
+    expect(api.writeList).not.toHaveBeenCalled();
+    const gesture = `${gestureKey}:1`;
+    expect(await controller.message({ ...list, id: "3", change, gesture }, frame)).toMatchObject({
+      ok: false,
+      error: '"Amount" must be a number',
+    });
+    pushSource.mockClear();
+    changed.resolve();
+    await vi.waitFor(() =>
+      expect(pushSource).toHaveBeenCalledWith(frame, { type: "rakazo-page:lists-changed" }),
+    );
+    controller.stop();
+  });
+});
+
 describe("a page app's live source", () => {
   const asOf = "2026-10-31T12:00:00.000Z";
 

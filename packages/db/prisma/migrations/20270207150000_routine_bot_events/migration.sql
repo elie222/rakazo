@@ -1,0 +1,1 @@
+ALTER TABLE "routines" ADD COLUMN "spaceEvents" JSONB NOT NULL DEFAULT '[]';

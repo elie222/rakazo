@@ -144,7 +144,10 @@ async function signInThroughBrowser(
       return callback.href;
     };
     const result = await Promise.race([begin(true, callbackURL), cancellation, timeout]);
-    if (result.error) return result;
+    if (result.error) {
+      if (result.error.status === 429) outcome = "desktop_sso_rate_limited";
+      return result;
+    }
     const target = authorizationTarget(result);
     // The app's own reason for not opening the browser is for the person, unlike the way Electron
     // wraps it for the renderer.
@@ -163,6 +166,13 @@ async function signInThroughBrowser(
       timeout,
     ]);
     if (!sso.onCallback) void report("desktop_sso_callback_received");
+    if (
+      returnedOutcome === "desktop_sso_return_failed" &&
+      page.searchParams.get("error") === "account_not_linked"
+    ) {
+      finish("desktop_sso_account_not_linked");
+      return { data: null, error: { code: "account_not_linked" } };
+    }
     finish(returnedOutcome);
     window.location.assign(page.href);
     return result;

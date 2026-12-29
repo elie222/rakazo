@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -58,20 +59,21 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
       events: { notify: vi.fn(async () => undefined), publishSpaceChange: vi.fn() },
     };
     let at = Date.now() - 60 * 60_000;
-    const record = async (status: "completed" | "failed" | "cancelled", error?: string) => {
-      const task = await system.task.create({
-        data: { ...identity, prompt: "fixture", status: "completed" },
-      });
+    const record = async (
+      status: "completed" | "failed" | "cancelled",
+      error?: string,
+      createdAt?: Date,
+    ) => {
       at += 60_000;
       await system.run.create({
         data: {
           ...identity,
           routineId: routine.id,
-          taskId: task.id,
+          prompt: "fixture",
           trigger: "routine",
           status,
           error: error ?? null,
-          createdAt: new Date(at),
+          createdAt: createdAt ?? new Date(at),
         },
       });
     };
@@ -152,6 +154,21 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
     expect(await pauseMessages()).toBe(2);
   });
 
+  it("reports a failed test after an unmarked pause without reviving earlier errors", async () => {
+    const { routine, record } = await fixture();
+    const off = await system.routine.update({
+      where: { id: routine.id },
+      data: { active: false, failurePausedAt: new Date(), failurePaused: false },
+    });
+    const errors = () => failurePausedRunErrors(system, [off]);
+    await record("failed", TIMEOUT, new Date(off.updatedAt.getTime() - 1));
+    expect(await errors()).toEqual(new Map());
+    await record("failed", TIMEOUT, new Date(off.updatedAt.getTime() + 1));
+    expect((await errors()).has(off.id)).toBe(true);
+    await record("completed", undefined, new Date(off.updatedAt.getTime() + 2));
+    expect(await errors()).toEqual(new Map());
+  });
+
   it("stops reading as paused by failures once turned back on", async () => {
     const { routine, fail } = await fixture();
     for (let index = 0; index < ROUTINE_FAILURE_PAUSE_AFTER; index += 1) await fail();
@@ -162,5 +179,16 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
     await system.routine.update({ where: { id: routine.id }, data: { active: true } });
     await system.routine.update({ where: { id: routine.id }, data: { active: false } });
     expect(await lastRunErrors()).toEqual(new Map());
+  });
+
+  it("pauses on the first failure when the model sign-in expired", async () => {
+    const { deps, fail, read, pauseMessages } = await fixture();
+    await fail(MODEL_SIGN_IN_EXPIRED_ERROR);
+    expect(await read()).toEqual({ active: false, nextRunAt: null });
+    expect(deps.events.publishSpaceChange).toHaveBeenCalledTimes(1);
+    expect(await pauseMessages()).toBe(1);
+
+    await fail(MODEL_SIGN_IN_EXPIRED_ERROR);
+    expect(await pauseMessages()).toBe(1);
   });
 });

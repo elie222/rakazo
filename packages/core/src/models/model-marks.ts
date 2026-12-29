@@ -1,3 +1,5 @@
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+
 /**
  * Model makers' marks, drawn beside a model's name in the maker's brand color, or the text color for
  * a maker whose mark is black. Simple Icons artwork (CC0),
@@ -117,13 +119,14 @@ export function modelMark(model: {
   modelId?: string | null;
   modelLabel?: string | null;
 }): ModelMark | undefined {
+  const label = model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : model.modelLabel;
   const names = [
     model.modelId?.includes("/") ? model.modelId.split("/")[0] : undefined,
-    model.modelLabel?.match(/^([^:]+): /)?.[1],
+    label?.match(/^([^:]+): /)?.[1],
     leadingToken(model.modelId),
     leadingWord(model.modelId),
-    leadingToken(model.modelLabel),
-    leadingWord(model.modelLabel),
+    leadingToken(label),
+    leadingWord(label),
     model.provider,
   ];
   for (const name of names) {

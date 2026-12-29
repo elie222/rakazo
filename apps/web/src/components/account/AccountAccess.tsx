@@ -12,6 +12,7 @@ import { runSessionSsoFlow } from "../../lib/auth/sso-flow";
 import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { useSave } from "../../lib/query/query";
 import { authErrorText } from "../../lib/query/user-error";
+import { AccountStoreCancelNotice } from "../billing/StoreCancelNotice";
 import { Notice } from "../Notice";
 import { SettingsRow } from "../settings/SettingsRows";
 
@@ -114,6 +115,7 @@ export function DeleteAccountForm({
               <Trans>This permanently deletes your account and data.</Trans>
             </p>
           </div>
+          <AccountStoreCancelNotice />
           {!security ? (
             <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>
               <Trans>Retry</Trans>

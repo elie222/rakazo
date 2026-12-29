@@ -1,18 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { APPROVAL_RULES_CHANGED } from "@rakazo/contracts";
 import type { AppPermissionTool, AppToolPermissionChange } from "@rakazo/core";
-import {
-  appToolLabel,
-  appToolPermissionChoices,
-  appToolPermissionRequest,
-  appToolRules,
-  groupAppPermissionTools,
-} from "@rakazo/core";
+import { appToolPermissions } from "@rakazo/i18n/approval-action";
 import { Disclosure, OptionSelect, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Notice } from "../../components/Notice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorCode, errorText } from "../../lib/query/user-error";
+import { errorText } from "../../lib/query/user-error";
 
 export function ToolPermissions({
   tools,
@@ -27,44 +20,21 @@ export function ToolPermissions({
   const queries = useSpaceQueries();
   const permissions = useQuery(queries.approvalRules.effective.queryOptions({ input: {} }));
   const snapshot = permissions.data;
-  const rules = appToolRules(snapshot?.rules ?? []);
+  const { options, groups, compactTools, toolInfo, save, onFailed } = appToolPermissions(
+    permissions,
+    tools,
+    slug,
+  );
   const change = useSave({
-    save: async (selection: AppToolPermissionChange, rpc) => {
-      if (!snapshot) return;
-      const request = appToolPermissionRequest(selection, rules, snapshot.target);
-      if (request?.kind === "remove") await rpc.approvalRules.remove(request.input);
-      if (request?.kind === "set") await rpc.approvalRules.set(request.input);
-    },
+    save: (selection: AppToolPermissionChange, rpc) => save(selection, rpc.approvalRules),
     stale: [queries.approvalRules.effective.key(), queries.approvalRules.list.key()],
     failed: t`Could not save permission`,
-    onFailed: (error) => {
-      if (errorCode(error) === APPROVAL_RULES_CHANGED) return permissions.refetch();
-    },
+    onFailed,
   });
   const loadError = permissions.error;
   const disabled = !snapshot || permissions.isFetching || Boolean(loadError) || change.pending;
-  const mode = snapshot?.mode;
-  const labels = {
-    default: t`Default`,
-    always_allow: t`Allow`,
-    require_approval: t`Ask`,
-    deny: t`Block`,
-  };
-  const options = appToolPermissionChoices(mode).map(({ permission, disabled }) => ({
-    value: permission,
-    label: labels[permission],
-    disabled,
-  }));
-  const { reads, other } = groupAppPermissionTools(tools);
-  const groups = [
-    { key: "reads", title: t`Reads`, tools: reads },
-    { key: "other", title: t`Other actions`, tools: other },
-  ].filter((group) => group.tools.length > 0);
-
   const renderTool = (tool: AppPermissionTool) => {
-    const key = tool.approvalKey;
-    const label = appToolLabel(tool.name, slug);
-    const description = tool.description !== tool.name ? tool.description : undefined;
+    const { key, label, description, value } = toolInfo(tool);
     return (
       <li
         key={key ?? tool.name}
@@ -88,7 +58,7 @@ export function ToolPermissions({
             size="sm"
             className={compact ? "w-28 shrink-0" : "w-32 shrink-0"}
             aria-label={label}
-            value={rules.get(key.toLowerCase())?.effect ?? "default"}
+            value={value}
             options={options}
             disabled={disabled}
             onValueChange={(permission) => change.run({ key, permission })}
@@ -110,13 +80,13 @@ export function ToolPermissions({
           </p>
         </>
       ) : null}
-      {mode === "never" ? (
+      {snapshot?.mode === "never" ? (
         <p className="text-body-sm text-muted-foreground">
           <Trans>Only Block rules apply in Never ask.</Trans>
         </p>
       ) : null}
       {compact ? (
-        <ul className="divide-y divide-border">{[...other, ...reads].map(renderTool)}</ul>
+        <ul className="divide-y divide-border">{compactTools.map(renderTool)}</ul>
       ) : (
         <div className="divide-y divide-border rounded-xl border border-border">
           {groups.map((group) => (

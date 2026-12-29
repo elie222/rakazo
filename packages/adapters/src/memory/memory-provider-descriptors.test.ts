@@ -51,6 +51,7 @@ describe("memory provider descriptors", () => {
       "honcho",
       "hindsight",
       "mnemoverse",
+      "caura",
     ]);
     expect(descriptors.map((entry) => entry.displayName)).toEqual([
       "Supermemory",
@@ -58,6 +59,7 @@ describe("memory provider descriptors", () => {
       "Honcho",
       "Hindsight",
       "Mnemoverse",
+      "Caura",
     ]);
   });
 
@@ -69,12 +71,20 @@ describe("memory provider descriptors", () => {
         : undefined;
       if (field.visibleWhen) {
         expect(controller, field.key).toBeDefined();
-        expect(controller?.visibleWhen, field.key).toBeUndefined();
+        const path = new Set([field.key]);
+        for (let parent = controller; parent; ) {
+          expect(path.has(parent.key), field.key).toBe(false);
+          path.add(parent.key);
+          const next = parent.visibleWhen?.key;
+          parent = entry.fields.find((candidate) => candidate.key === next);
+        }
       }
       if (field.visibleWhen?.equals !== undefined) {
-        expect(controller?.options?.map((option) => option.value)).toContain(
-          field.visibleWhen.equals,
-        );
+        expect(
+          controller?.kind === "toggle"
+            ? ["true", "false"]
+            : controller?.options?.map((option) => option.value),
+        ).toContain(field.visibleWhen.equals);
       }
       if (field.kind === "select") {
         expect(field.options?.map((option) => option.value)).toContain(field.default);
@@ -289,11 +299,19 @@ describe("memory provider descriptors", () => {
     expect(isReservedHonchoPeerId("user-alex")).toBe(false);
     expect(connecting.ready()).toBe(true);
     expect(connecting.sends()).toEqual({
-      settings: { mode: "cloud", workspaceId: "team-notes", userPeerId: "user-alex" },
+      settings: {
+        mode: "cloud",
+        indexNotes: "false",
+        workspaceId: "team-notes",
+        userPeerId: "user-alex",
+      },
       credentials: { apiKey: "hch-test-key" },
     });
     // Clearing the workspace takes the peer with it.
-    expect(connecting.fill({ workspaceId: "" }).sends().settings).toEqual({ mode: "cloud" });
+    expect(connecting.fill({ workspaceId: "" }).sends().settings).toEqual({
+      mode: "cloud",
+      indexNotes: "false",
+    });
 
     connecting.fill({ mode: "local" });
     expect(connecting.shown("apiKey")?.placeholder).toBeUndefined();
@@ -350,6 +368,7 @@ describe("memory provider descriptors", () => {
         baseUrl: "http://10.0.0.8:8888",
         recallBanks: "notes,journal",
         retainConversations: "true",
+        useSessions: "false",
         autoRecall: "true",
         recallBudget: "mid",
         recallFacts: "false",
@@ -357,6 +376,12 @@ describe("memory provider descriptors", () => {
       },
       credentials: {},
     });
+
+    connecting.fill({ useSessions: "true", liveThoughts: "true", toolExcerpts: "true" });
+    expect(connecting.sends().settings.toolExcerpts).toBe("true");
+    connecting.fill({ retainConversations: "false" });
+    expect(connecting.shown("toolExcerpts")).toBeUndefined();
+    expect(connecting.sends().settings).not.toHaveProperty("liveThoughts");
 
     const saved = { recallBanks: "other-app,notes", retainConversations: "false" };
     const editing = form("hindsight", saved);

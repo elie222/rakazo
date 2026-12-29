@@ -45,6 +45,7 @@ const replyMetadata = new Set([
 
 /** Internal, versioned transcript; never a client event payload. */
 export interface TurnCheckpoint {
+  cacheProof?: { count: number; digest: string; startedAt: number };
   version: 1;
   /** Credential-free role state; absent on legacy checkpoints. */
   computerMode?: ComputerModeCheckpoint;
@@ -56,6 +57,8 @@ export interface TurnCheckpoint {
   pendingToolCallId: string;
   messages: Message[];
   historyMessageIds?: string[];
+  /** The source first, then only messages represented by this turn, excluding prior history. */
+  turnMessageIds?: string[];
   /** Connector tool IDs shown by find_tool and the connector that owns each one. */
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */
@@ -66,10 +69,12 @@ export interface TurnCheckpoint {
   toolCallCount?: number;
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
-  routineItemsEnabled?: true;
-  routineItemNotes?: unknown;
+  pendingWorkspaceSave?: string;
+  quotaContinuation?: { text: string };
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
   executionMode?: "parallel" | "sequential";
+  /** True when the turn ran with deferred connector discovery (no direct connector tools). */
+  deferredDiscovery?: true;
 }
 
 export function serializeTurnCheckpoint(
@@ -201,4 +206,29 @@ export function unresolvedTurnCheckpointCalls(messages: Message[]): ToolCall[] {
     }
   }
   return [...pending.values()];
+}
+
+/**
+ * Whether a saved turn checkpoint may have paused on or previously called a direct connector tool
+ * rather than built-in or deferred catalog tools.
+ */
+export function checkpointNeedsDirectConnectorTools(
+  blob: string | undefined,
+  builtinToolNames: ReadonlySet<string>,
+): boolean {
+  if (!blob) return false;
+  try {
+    const parsed = JSON.parse(blob) as Partial<TurnCheckpoint>;
+    if (parsed.deferredDiscovery === true) return false;
+    if (!Array.isArray(parsed.messages)) return true;
+    for (const message of parsed.messages) {
+      if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+      for (const block of message.content) {
+        if (block?.type === "toolCall" && !builtinToolNames.has(block.name)) return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
 }

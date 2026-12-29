@@ -14,6 +14,14 @@ export const CHAT_APP_ASK_NOTE = "(Answer in the app.)";
  */
 export function chatAppAskText(block: MessageBlock, appUrl?: string): string | undefined {
   if (block.kind !== "ask" || block.status === "answered") return undefined;
+  const draft = block.outgoingDraft;
+  if (draft) {
+    const recipient = draft.values.kind === "post" ? undefined : `To: ${draft.values.to}`;
+    const note = appUrl ? `Answer in the app: ${appUrl}` : CHAT_APP_ASK_NOTE;
+    return [`${draft.source} draft`, recipient, draft.values.body.trim(), note]
+      .filter(Boolean)
+      .join("\n\n");
+  }
   const lines = isQuestionAskBlock(block)
     ? [
         block.detail?.trim(),

@@ -51,3 +51,18 @@ export function isApprovalAccepted(
     block.actions?.find((action) => action.id === answer)?.outcome !== "cancelled"
   );
 }
+
+// Keep a readable subject and body in the plain-text fallback for older clients.
+export function emailApprovalContent(detail: string, expanded: boolean) {
+  const separator = detail.indexOf("\n\n");
+  const subject = separator < 0 ? "" : detail.slice(0, separator);
+  const body = separator < 0 ? detail : detail.slice(separator + 2);
+  const preview = body
+    .split("\n", 9)
+    .slice(0, 8)
+    .join("\n")
+    .slice(0, 600)
+    .replace(/[\uD800-\uDBFF]$/, "");
+  const long = preview.length < body.length;
+  return { subject, body: long && !expanded ? preview.trimEnd() + "…" : body, long };
+}

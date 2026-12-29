@@ -21,12 +21,11 @@ import {
 import type { BillingCancellationReason, ByokTier } from "@rakazo/contracts";
 import {
   BILLING_CANCELLATION_REASONS,
-  BYOK_TIERS,
   ByokTierSchema,
   HeldCreditAmountSchema,
   ModelCreditAmountSchema,
 } from "@rakazo/contracts";
-import { readBoundedJsonResponse } from "@rakazo/core";
+import { parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
@@ -402,7 +401,8 @@ export class StripeBillingProvider implements BillingProvider {
       amountCents,
       tier === "standard"
         ? "Rakazo own-key plan"
-        : `Rakazo own-key plan (${BYOK_TIERS[tier].name})`,
+        : // The tier id, not the deployment's plan name, so a renamed plan keeps its invoice line.
+          `Rakazo own-key plan (${tier.charAt(0).toUpperCase()}${tier.slice(1)})`,
       interval,
     );
   }
@@ -999,8 +999,7 @@ function shouldRetry(response: Response): boolean {
 }
 
 function retryDelayMs(response: Response, attempt: number): number {
-  const retryAfter = Number(response.headers.get("retry-after"));
-  const delay = retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** attempt;
+  const delay = parseRetryAfter(response.headers.get("retry-after")) || 500 * 2 ** attempt;
   return Math.min(delay, MAX_RETRY_DELAY_MS);
 }
 

@@ -29,12 +29,9 @@ export function useLeaveDeletedChat() {
           const spaceId = recoveryContext.headers["x-rakazo-space-id"];
           if (!spaceId || selectedSpaceId() !== spaceId) return;
           const options = { requestContext: recoveryContext, skipSpaceAuthRecovery: true };
-          const [groups, archived] = await Promise.all([
-            rpc("groups/list", {}, options),
-            rpc("groups/listArchived", {}, options),
-          ]);
-          if (selectedSpaceId() !== spaceId) return;
-          if ([...groups, ...archived].some((group) => group.id === groupId)) return;
+          // A restore between separate active and archived reads can hide a live group.
+          const exists = await rpc("groups/exists", { groupId }, options);
+          if (selectedSpaceId() !== spaceId || exists !== false) return;
           if (
             recoveryContext.sessionGeneration !== undefined &&
             recoveryContext.sessionGeneration !== currentSessionGeneration()

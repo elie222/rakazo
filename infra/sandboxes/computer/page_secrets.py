@@ -83,7 +83,10 @@ def discover_ws_url(port: int) -> str:
         data = resp.read(1024 * 1024 + 1)
     if len(data) > 1024 * 1024:
         raise RuntimeError("CDP discovery response too large")
-    ws = json.loads(data.decode("utf-8")).get("webSocketDebuggerUrl")
+    return local_ws_url(port, json.loads(data.decode("utf-8")).get("webSocketDebuggerUrl"))
+
+
+def local_ws_url(port: int, ws: Any) -> str:
     if not isinstance(ws, str) or not ws:
         raise RuntimeError("CDP version endpoint missing webSocketDebuggerUrl")
     parsed = urlsplit(ws)
@@ -110,10 +113,10 @@ class CdpClient:
         self._discard = 0
         self._discarded_reply: int | None = None
 
-    def connect(self) -> None:
+    def connect(self, timeout_s: float = 10) -> None:
         parts = urlsplit(self._ws_url)
         host, port = parts.hostname or "127.0.0.1", parts.port or 80
-        sock = socket.create_connection((host, port), timeout=10)
+        sock = socket.create_connection((host, port), timeout=timeout_s)
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         sock.sendall((f"GET {parts.path or '/'} HTTP/1.1\r\nHost: {parts.netloc}\r\nUpgrade: websocket\r\n"
                       f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")

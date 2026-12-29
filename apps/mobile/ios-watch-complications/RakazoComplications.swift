@@ -3,7 +3,8 @@ import ImageIO
 import SwiftUI
 import WidgetKit
 
-/// A watch face complication for one bot: a tap opens its chat and starts listening.
+/// A watch face complication for one bot: a tap opens its chat and starts listening. Without a bot
+/// it opens the app.
 @main
 struct ChatComplication: Widget {
   var body: some WidgetConfiguration {
@@ -53,13 +54,15 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
     Timeline(entries: [entry(for: configuration, in: context)], policy: .never)
   }
 
-  /// The watch face editor offers one complication per bot; picking one makes it the main bot.
+  /// The watch face editor offers the app, then one complication per bot; picking one makes it the
+  /// main bot.
   func recommendations() -> [AppIntentRecommendation<ChatComplicationIntent>] {
-    WatchShelf.load().map { chat in
-      AppIntentRecommendation(
-        intent: ChatComplicationIntent(bot: ChatEntity(chat: chat)),
-        description: chat.space.map { "\(chat.name) · \($0)" } ?? chat.name)
-    }
+    [AppIntentRecommendation(intent: ChatComplicationIntent(), description: "Open App")]
+      + WatchShelf.load().map { chat in
+        AppIntentRecommendation(
+          intent: ChatComplicationIntent(bot: ChatEntity(chat: chat)),
+          description: chat.space.map { "\(chat.name) · \($0)" } ?? chat.name)
+      }
   }
 
   /// The latest name and picture, and nothing once the bot is gone or the account signed out.
@@ -106,13 +109,23 @@ struct ChatComplicationView: View {
   @ViewBuilder private var content: some View {
     switch family {
     case .accessoryInline:
-      Label(chat?.name ?? "Rakazo", systemImage: "mic.fill")
+      Label {
+        Text(chat?.name ?? "Rakazo")
+      } icon: {
+        if chat == nil, let mark = UIImage(named: "RakazoMark") {
+          Image(uiImage: mark.drawn(at: 20)).renderingMode(.template)
+        } else {
+          Image(systemName: "mic.fill")
+        }
+      }
     case .accessoryRectangular:
       HStack(spacing: 8) {
         ChatComplicationAvatar(chat: chat, image: image).frame(width: 36, height: 36)
         VStack(alignment: .leading, spacing: 2) {
           Text(chat?.name ?? "Rakazo").font(.headline).lineLimit(1).widgetAccentable()
-          Image(systemName: "mic.fill").font(.footnote).foregroundStyle(.secondary)
+          if chat != nil {
+            Image(systemName: "mic.fill").font(.footnote).foregroundStyle(.secondary)
+          }
         }
         Spacer(minLength: 0)
       }
@@ -128,6 +141,7 @@ struct ChatComplicationView: View {
 private struct ChatComplicationAvatar: View {
   let chat: WatchShelfChat?
   let image: UIImage?
+  @Environment(\.widgetFamily) private var family
   @Environment(\.widgetRenderingMode) private var renderingMode
 
   /// Tinted faces draw a picture by its opacity, so an opaque one shows as a solid disc of the tint.
@@ -144,23 +158,41 @@ private struct ChatComplicationAvatar: View {
     if let image {
       picture(Image(uiImage: image).resizable())
         .clipShape(Circle())
-    } else {
+    } else if let chat {
       ZStack {
-        if renderingMode == .fullColor, let color = chat?.color.flatMap(Color.init(hex:)) {
+        if renderingMode == .fullColor, let color = chat.color.flatMap(Color.init(hex:)) {
           Circle().fill(color)
         } else {
           AccessoryWidgetBackground().clipShape(Circle())
         }
-        if let chat {
-          Text(chat.name.prefix(1).uppercased())
-            .font(.system(size: 20, weight: .semibold, design: .rounded))
-            .minimumScaleFactor(0.5)
-            .widgetAccentable()
-        } else {
-          Image(systemName: "mic.fill").font(.system(size: 18, weight: .semibold)).widgetAccentable()
-        }
+        Text(chat.name.prefix(1).uppercased())
+          .font(.system(size: 20, weight: .semibold, design: .rounded))
+          .minimumScaleFactor(0.5)
+          .widgetAccentable()
       }
+    } else if renderingMode == .fullColor, let icon = UIImage(named: "RakazoIcon") {
+      Image(uiImage: fitted(icon)).resizable().scaledToFit().clipShape(Circle())
+    } else if let mark = UIImage(named: "RakazoMark") {
+      ZStack {
+        AccessoryWidgetBackground()
+        Image(uiImage: fitted(mark)).resizable().scaledToFit().widgetAccentable()
+      }
+      .clipShape(Circle())
     }
+  }
+
+  private func fitted(_ image: UIImage) -> UIImage {
+    family == .accessoryCorner ? image.drawn(at: 30) : image
   }
 }
 
+private extension UIImage {
+  /// The system leaves a complication empty when its picture has many more pixels than its place.
+  func drawn(at side: CGFloat) -> UIImage {
+    let size = CGSize(width: side, height: side)
+    UIGraphicsBeginImageContextWithOptions(size, false, 0)
+    defer { UIGraphicsEndImageContext() }
+    draw(in: CGRect(origin: .zero, size: size))
+    return UIGraphicsGetImageFromCurrentImageContext() ?? self
+  }
+}

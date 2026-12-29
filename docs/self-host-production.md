@@ -164,7 +164,7 @@ only after its tests pass and the AMD64 app image passes its credential scan and
 On x86_64 the launcher tries `<RAKAZO_DEPLOY_IMAGE>:cloud-amd64-<commit>` first. If that pull fails,
 it tries the same commit's multi-architecture tag, `<RAKAZO_DEPLOY_IMAGE>:sha-<commit>`, within the
 same timeout. Rollbacks that need to pull the previous revision follow the same order.
-Other architectures use only the multi-architecture tag. It is published for releases, nightly
+Other architectures use only the multi-architecture tag. It is published for releases, scheduled
 snapshots and manual image builds, so other commits may require a local build on those hosts.
 `RAKAZO_DEPLOY_IMAGE` defaults to `ghcr.io/<owner>/<repo>/app` for the GitHub repository the
 checkout tracks, so a fork pulls what its own CI published. If the pull fails or takes longer than
@@ -201,6 +201,9 @@ transaction. Once the index is absent, use `migrate resolve --rolled-back <migra
 for the failed record and rerun the deploy. Never mark an invalid index applied.
 
 ## Docker computers on the production stack
+
+Use this override only for a personal, single-user install. For shared or production instances,
+keep bot computers off the application host and [choose a remote provider](./self-host-sandbox-providers.md#quick-pick).
 
 Layer `infra/compose/docker-compose.prod.docker.yml` after the base file in every Compose
 invocation to run bot computers as local Docker containers instead of a remote provider:

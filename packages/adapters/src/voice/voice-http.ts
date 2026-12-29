@@ -12,6 +12,9 @@ import { readBodyCapped } from "../web/web-ssrf.js";
 
 export const MAX_SPEAK_CHARS = 2000;
 export const MAX_VOICE_JSON_BYTES = 1024 * 1024;
+/** A JSON reply that carries a whole clip as base64, which is a third longer than its bytes. */
+export const MAX_VOICE_AUDIO_JSON_BYTES =
+  Math.ceil(MAX_VOICE_AUDIO_BYTES / 3) * 4 + MAX_VOICE_JSON_BYTES;
 const VOICE_RESPONSE_TOO_LARGE = "Voice response is too large.";
 
 /** Header-safe speech model id. A connection override wins over the deployment default. */
@@ -65,11 +68,11 @@ export async function readVoiceText(res: Response): Promise<string | null> {
 
 export async function readVoiceJson(
   res: Response,
-  options: { requireValid?: boolean; rawOnInvalid?: boolean } = {},
+  options: { requireValid?: boolean; rawOnInvalid?: boolean; maxBytes?: number } = {},
 ): Promise<unknown> {
   let bytes: Uint8Array;
   try {
-    bytes = await readVoiceBytes(res, MAX_VOICE_JSON_BYTES);
+    bytes = await readVoiceBytes(res, options.maxBytes ?? MAX_VOICE_JSON_BYTES);
   } catch (error) {
     if (error instanceof ResponseTooLargeError) throw error;
     if (options.requireValid) throw new Error("Voice provider response could not be read.");
@@ -216,7 +219,8 @@ export function voiceRequestError(
   // The provider's own text stays in the cause: a server error can carry its internals.
   if (status >= 500)
     return new VoiceProviderUnavailableError(undefined, { cause: new Error(message) });
-  return new VoiceProviderRefusedError(message, status, reasonCode(rawBody));
+  // Only the display-safe response may contribute a reason to logs.
+  return new VoiceProviderRefusedError(message, status, reasonCode(body));
 }
 
 /** The provider refused a request it could not serve, such as a voice the chosen model lacks. */
@@ -248,6 +252,7 @@ export async function verifyVoiceHttpGet(options: {
 }): Promise<VoiceVerifyResult> {
   try {
     const res = await fetch(options.url, {
+      redirect: "error",
       headers: options.headers,
       signal: deadlineSignal(20_000, options.signal),
     });

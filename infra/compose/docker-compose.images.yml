@@ -8,6 +8,14 @@
 # Optional: set e2b / daytona / boat plus the matching API key for remote computers.
 name: rakazo
 
+# Bounded container logs: Docker's default driver never rotates, so they would fill the disk.
+# Same driver and limits as docker-compose.prod.yml.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 # What the api and worker both read. Each service adds the keys only it reads, so a process
 # only sees what it uses instead of the whole .env. A key with no value is passed through
 # when .env (or the shell) sets it and left unset otherwise. Keep in sync with the code:
@@ -18,6 +26,7 @@ x-app-environment: &app-environment # Runtime
   DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
   REALTIME_DATABASE_URL:
   DB_POOL_MAX:
+  DB_POOL_IDLE_MS:
   DATA_DIR: /data
   ENCRYPTION_KEY:
   ENCRYPTION_MASTER_KEYS:
@@ -42,6 +51,8 @@ x-app-environment: &app-environment # Runtime
   OBJECT_STORAGE_CERTIFICATE:
   OBJECT_STORAGE_FEDERATED_TOKEN_FILE:
   HOME_STORAGE:
+  HOME_STORAGE_COMPRESSION:
+  HOME_STORAGE_INCREMENTAL:
   REMOTE_DISK_PROVIDER:
   REMOTE_DISK_API_KEY:
   REMOTE_DISK_REGION:
@@ -55,11 +66,13 @@ x-app-environment: &app-environment # Runtime
   MAX_ATTACHMENTS_PER_MESSAGE:
   WORKSPACE_SAVE_MAX_GB:
   RAKAZO_UPDATE_RESTART_SUPERVISOR:
-  TICKET_BOARD_ENABLED:
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
   RAKAZO_BOT_MEMORY_MAX_KB:
+  RAKAZO_EMBEDDING_MODEL:
+  RAKAZO_EMBEDDING_BASE_URL:
+  RAKAZO_EMBEDDING_API_KEY:
   RAKAZO_MAX_PARALLEL_SUBAGENTS:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
@@ -80,11 +93,13 @@ x-app-environment: &app-environment # Runtime
   EMAIL_COPY_DIR: ${EMAIL_COPY_DIR:-/app/email-copy}
   RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP:
   EXPO_ACCESS_TOKEN:
+  PUSH_PREVIEWS_ENABLED:
   APNS_VOIP_KEY_ID:
   APNS_VOIP_TEAM_ID:
   APNS_VOIP_PRIVATE_KEY:
   APNS_VOIP_ENVIRONMENT:
   APNS_VOIP_BUNDLE_ID:
+  APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
   # Secret storage
   SECRET_STORE: ${SECRET_STORE:-encrypted}
   INFISICAL_URL: ${INFISICAL_URL:-}
@@ -119,6 +134,7 @@ x-app-environment: &app-environment # Runtime
   OTEL_SERVICE_NAME:
   OTEL_CAPTURE_CONTENT:
   EXPERIMENTS:
+  BROWSER_SYNC_ENABLED:
   ANALYTICS_PROVIDER:
   ANALYTICS_HOST:
   ANALYTICS_KEY:
@@ -134,10 +150,12 @@ x-app-environment: &app-environment # Runtime
   TYPESAFE_API_KEY:
   MAX_TOOL_CALLS_PER_TURN:
   CODE_MODE_DENO:
+  CODE_MODE_BOT_IDS:
   MODEL_STREAM_MAX_RETRIES:
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
   MODEL_CREDIT_OFFERINGS:
+  BILLING_CONFIGURATION:
   MODEL_STREAM_IDLE_TIMEOUT_MS:
   RAKAZO_LOCAL_MODELS:
   RAKAZO_LOCAL_MODELS_URL:
@@ -147,6 +165,7 @@ x-app-environment: &app-environment # Runtime
   RAKAZO_LOCAL_VISION_MODELS:
   RAKAZO_LOCAL_REASONING_MODELS:
   RAKAZO_LOCAL_CONTEXT_WINDOW:
+  RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES:
   RAKAZO_LOCAL_MAX_TOKENS:
   RAKAZO_LOCAL_TOKENS_PER_MINUTE:
   RAKAZO_LOCAL_PROMPT_CACHE:
@@ -265,6 +284,11 @@ x-app-environment: &app-environment # Runtime
   GOOGLE_CLOUD_PROJECT:
   GCLOUD_PROJECT:
   GOOGLE_CLOUD_LOCATION:
+  GMAIL_OAUTH_CLIENT_ID:
+  GMAIL_OAUTH_CLIENT_SECRET:
+  GMAIL_PUBSUB_TOPIC:
+  GMAIL_PUBSUB_AUDIENCE:
+  GMAIL_PUBSUB_SERVICE_ACCOUNT:
   # Computers and cloud agents
   SANDBOX_PROVIDER: ${SANDBOX_PROVIDER:-docker}
   SANDBOX_SUPERVISOR_URL: http://supervisor:7091
@@ -335,14 +359,21 @@ x-app-environment: &app-environment # Runtime
   WEB_PROVIDER:
   WEB_SEARCH_API_KEY:
   WEB_SEARCH_URL:
+  WEB_SEARCH_COST_USD:
   KEENABLE_API_KEY:
   PARALLEL_API_KEY:
   COMPOSIO_API_KEY:
+  COMPOSIO_WEBHOOK_SECRET:
   PLUGIN_GITHUB_TOKEN:
   PIPEDREAM_CLIENT_ID:
   PIPEDREAM_CLIENT_SECRET:
   PIPEDREAM_PROJECT_ID:
   PIPEDREAM_ENVIRONMENT:
+  PIPEDREAM_WEBHOOK_SECRET:
+  GITHUB_APP_SLUG:
+  GITHUB_APP_CLIENT_ID:
+  GITHUB_APP_CLIENT_SECRET:
+  GITHUB_APP_WEBHOOK_SECRET:
   DIGITALOCEAN_ACTION_GATEWAY_TOKEN:
   MCP_STDIO_ENABLED:
   MCP_STDIO_ALLOWED_COMMANDS:
@@ -379,6 +410,7 @@ x-app-environment: &app-environment # Runtime
   TELEGRAM_BOT_TOKEN:
   TELEGRAM_WEBHOOK_SECRET_TOKEN:
   TELEGRAM_GROUPS:
+  TELEGRAM_BUSINESS_MODE:
   LARK_APP_ID:
   LARK_APP_SECRET:
   LARK_VERIFICATION_TOKEN:
@@ -413,6 +445,7 @@ services:
     # Optional Hub override; unset keeps the digest-pinned official image.
     image: ${POSTGRES_IMAGE:-postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5}
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     pids_limit: 512
@@ -444,6 +477,7 @@ services:
     command: ["true"]
     network_mode: none
     restart: "no"
+    logging: *logging
 
   data-init:
     # Optional Hub override; unset keeps busybox:1.
@@ -470,6 +504,7 @@ services:
       ]
     network_mode: none
     restart: "no"
+    logging: *logging
     volumes:
       - appdata:/data
 
@@ -478,6 +513,7 @@ services:
   supervisor:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     command: ["pnpm", "--filter", "@rakazo/sandbox-supervisor", "start"]
     init: true
     user: root
@@ -548,6 +584,7 @@ services:
     working_dir: /app/apps/api
     command: ["pnpm", "db:deploy"]
     restart: "no"
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -557,6 +594,9 @@ services:
     environment:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
       DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
+      # Set by the updater and deploy script to the running release's migrations. No default: an
+      # empty value would hold back every deferred migration.
+      RAKAZO_DEPLOYED_MIGRATIONS:
     networks:
       - data
     depends_on:
@@ -566,6 +606,7 @@ services:
   api:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     # Node runs directly, not through pnpm: pnpm does not pass SIGTERM on, so a stop would kill the
     # process before its graceful shutdown finishes in-flight requests and jobs.
     working_dir: /app/apps/api
@@ -594,9 +635,11 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:5173}
       RAKAZO_EXTRA_AUTH_ORIGINS:
       AUTH_PASSWORD_ENABLED: ${AUTH_PASSWORD_ENABLED:-true}
+      AUTH_SOCIAL_ENABLED: ${AUTH_SOCIAL_ENABLED:-}
       AUTH_BREACHED_PASSWORD_CHECK_ENABLED: ${AUTH_BREACHED_PASSWORD_CHECK_ENABLED:-false}
       PASSKEY_APPLE_APP_IDS:
       PASSKEY_ANDROID_CERT_SHA256:
+      PASSKEY_ANDROID_PACKAGE:
       COMPUTER_SETTINGS_ENABLED:
       # Proxies whose X-Forwarded-For is believed. Unset trusts this stack's own networks: the web
       # proxy and a reverse proxy on the host. See docs/self-host-production.md#client-addresses.
@@ -623,18 +666,23 @@ services:
       SIGNUPS_ENABLED:
       RAKAZO_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
+      BLOCK_DISPOSABLE_EMAILS:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
       RAKAZO_DESKTOP_STACK_TOKEN: ${RAKAZO_DESKTOP_STACK_TOKEN:-}
       RAKAZO_DESKTOP_PHONE_PAIRING: ${RAKAZO_DESKTOP_PHONE_PAIRING:-}
       RAKAZO_GIT_SHA:
+      RELEASE_CHECK_ENABLED:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
+      STORE_BILLING_CONFIG:
+      APP_STORE_BILLING_CONFIG:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
       DUB_API_KEY:
       CRISP_WEBSITE_ID:
+      PLUGIN_REGISTRIES_ENABLED:
       PLUGIN_SHARE_CARDS_URL:
       TEAM_CHAT_BOT_ID:
       SLACK_RAKAZO_BOT_ID:
@@ -680,6 +728,7 @@ services:
   worker:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     # Directly, not through pnpm, so a stop reaches it (see the api command).
     working_dir: /app/apps/worker
     # Busy runs allocate fast; a larger young generation cuts the garbage collection that otherwise
@@ -726,6 +775,7 @@ services:
   web:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     # Directly, not through pnpm, so a stop reaches it (see the api command).
     working_dir: /app/apps/web
     command: ["node_modules/.bin/vite", "preview", "--host", "0.0.0.0", "--port", "5173"]
@@ -771,6 +821,7 @@ services:
     image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
     profiles: [tailscale-ingress]
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:
@@ -796,6 +847,7 @@ services:
     image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
     profiles: [tailscale]
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:
@@ -821,6 +873,7 @@ services:
     profiles: [updater]
     image: ${RAKAZO_UPDATER_IMAGE:-ghcr.io/elie222/rakazo/updater}:${RAKAZO_UPDATER_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     # Allow a 10-minute pull, 90-minute recreate and 90-minute recovery, plus checks.
     stop_grace_period: 4h
     init: true

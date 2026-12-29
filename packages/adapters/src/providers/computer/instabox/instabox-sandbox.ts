@@ -156,7 +156,11 @@ export function instaboxSdk(
   machines?: UnreferencedMachineRecords,
 ): RemoteDesktopSdk {
   let loaded: Promise<InstaboxApi> | undefined;
-  const api = () => (loaded ??= load());
+  const api = () =>
+    (loaded ??= load().catch((error: unknown) => {
+      loaded = undefined;
+      throw error;
+    }));
   const reach = async (id: string, resume: boolean) => {
     try {
       return await (await api()).connect(id, resume);

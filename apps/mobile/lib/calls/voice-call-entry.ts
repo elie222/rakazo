@@ -1,9 +1,14 @@
 import { displayName } from "@rakazo/core";
-export type VoiceCallStatus = { ready: boolean; transcribe: boolean; realtime?: boolean };
+export type VoiceCallStatus = {
+  ready: boolean;
+  transcribe: boolean;
+  realtime?: boolean;
+  realtimeOnly?: boolean;
+};
 
 export type VoiceCallPlan =
   | { kind: "device"; transcribe: boolean }
-  | { kind: "provider"; transcribe: boolean; realtime?: boolean }
+  | { kind: "provider"; transcribe: boolean; realtime?: boolean; realtimeOnly?: boolean }
   | { kind: "settings" }
   | { kind: "dictation" };
 
@@ -45,14 +50,15 @@ export async function resolveVoiceCallPlan(
   if (deviceVoiceEnabled) {
     return status.transcribe ? { kind: "device", transcribe: true } : { kind: "dictation" };
   }
-  if (autoLanguage && !status.transcribe) return { kind: "dictation" };
+  if (autoLanguage && !status.transcribe && !status.realtime) return { kind: "dictation" };
   if (!status.ready) return { kind: "settings" };
-  if (!status.transcribe && !(await deps.dictationAvailable())) return { kind: "dictation" };
+  if (!status.transcribe && !status.realtime && !(await deps.dictationAvailable()))
+    return { kind: "dictation" };
 
   return {
     kind: "provider",
     transcribe: status.transcribe,
-    ...(status.realtime ? { realtime: true } : {}),
+    ...(status.realtime ? { realtime: true, realtimeOnly: status.realtimeOnly } : {}),
   };
 }
 

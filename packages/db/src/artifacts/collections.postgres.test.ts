@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ListCollectionRecordsInput } from "@rakazo/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import type { PrismaClient } from "../database/client.js";
@@ -8,6 +9,7 @@ import {
   createWorkspaceCalendarEntry,
   listWorkspaceCalendarRange,
 } from "./calendar.js";
+import { type CollectionSummaryInput, summarizeCollection } from "./collection-reads.js";
 import {
   archiveCollectionRecord,
   createCollection,
@@ -15,6 +17,7 @@ import {
   listCollectionRecords,
   listCollections,
   saveCollectionRecord,
+  updateCollection,
 } from "./collections.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -62,6 +65,34 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
       await system.organization.deleteMany({ where: { id: id.spaceId } });
       await system.user.deleteMany({ where: { id: id.userId } });
     }
+  });
+
+  it("accepts only one field edit based on the same list version", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const list = await runAsTenant(actor, () =>
+      createCollection(prisma, actor, {
+        name: "Projects",
+        fields: [{ id: "title", name: "Title", type: "text", primary: true }],
+      }),
+    );
+    const edit = (name: string) =>
+      runAsTenant(actor, () =>
+        updateCollection(prisma, actor, {
+          collectionId: list.id,
+          expectedUpdatedAt: list.updatedAt,
+          fields: [{ id: "title", name, type: "text", primary: true }],
+        }),
+      );
+    const results = await Promise.allSettled([edit("Project"), edit("Task")]);
+    const wins = results.filter((result) => result.status === "fulfilled");
+    expect(wins).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")?.reason).toMatchObject({
+      code: "CONFLICT",
+    });
+    const renamed = await runAsTenant(actor, () =>
+      updateCollection(prisma, actor, { collectionId: list.id, name: "Work" }),
+    );
+    expect(renamed.fields).toEqual(wins[0]?.value.fields);
   });
 
   it("enforces RLS across all 5 tables and isolates tenants", async () => {
@@ -236,6 +267,30 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     expect(revived.archivedAt).toBeNull();
     expect(revived.values.name).toBe("Admiral Grace Hopper");
 
+    const second = await runAsTenant(ownerActor, () =>
+      saveCollectionRecord(prisma, ownerActor, {
+        collectionId: people.id,
+        values: { name: "Another contact" },
+        relations: { org: [org.id] },
+      }),
+    );
+    const page = (offset: number) =>
+      runAsTenant(ownerActor, () =>
+        listCollectionRecordRelations(prisma, ownerActor, orgs.id, org.id, { limit: 1, offset }),
+      );
+    const firstPage = await page(0);
+    const secondPage = await page(1);
+    expect(firstPage).toHaveLength(1);
+    expect(secondPage).toHaveLength(1);
+    expect([firstPage[0]!.recordId, secondPage[0]!.recordId].sort()).toEqual(
+      [person.id, second.id].sort(),
+    );
+    expect(await page(2)).toEqual([]);
+    await runAsTenant(ownerActor, () =>
+      archiveCollectionRecord(prisma, ownerActor, people.id, firstPage[0]!.recordId, true),
+    );
+    expect(await page(0)).toEqual(secondPage);
+
     // Deleting the target record cascades the relation row.
     await system.collectionRecord.delete({ where: { id: org.id } });
     expect(
@@ -243,6 +298,86 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
         listCollectionRecordRelations(prisma, ownerActor, people.id, person.id),
       ),
     ).toEqual([]);
+  });
+
+  it("scopes a record lookup to its visible list, search and archive filters", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const other = { spaceId: outsider.spaceId, userId: outsider.userId };
+    const createList = (name: string) =>
+      runAsTenant(actor, () =>
+        createCollection(prisma, actor, {
+          name,
+          fields: [{ id: "title", name: "Title", type: "text", primary: true }],
+        }),
+      );
+    const { id: collectionId } = await createList("Tasks");
+    const wrongList = await createList("Projects");
+    const save = (title: string) =>
+      runAsTenant(actor, () =>
+        saveCollectionRecord(prisma, actor, { collectionId, values: { title } }),
+      );
+    const { id: recordId } = await save("Draft");
+    await save("Publish");
+    const input = ListCollectionRecordsInput.parse({ collectionId, recordId });
+    const read = (filters: ListCollectionRecordsInput) =>
+      runAsTenant(actor, () => listCollectionRecords(prisma, actor, filters));
+
+    expect(await read(input)).toMatchObject([{ id: recordId }]);
+    expect(await read({ ...input, query: "Publish" })).toEqual([]);
+    expect(await read({ ...input, collectionId: wrongList.id })).toEqual([]);
+    const { id: accentedId } = await save("Résumé".normalize("NFD"));
+    expect(
+      await read(ListCollectionRecordsInput.parse({ collectionId, query: "résumé" })),
+    ).toMatchObject([{ id: accentedId }]);
+    await expect(
+      runAsTenant(other, () => listCollectionRecords(prisma, other, input)),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    await runAsTenant(actor, () =>
+      archiveCollectionRecord(prisma, actor, collectionId, recordId, true),
+    );
+    expect(await read(input)).toEqual([]);
+    expect(await read({ ...input, includeArchived: true })).toMatchObject([
+      { id: recordId, archivedAt: expect.any(String) },
+    ]);
+  });
+
+  it("totals a whole list by group and period, past what one read holds", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const { id: collectionId } = await runAsTenant(actor, () =>
+      createCollection(prisma, actor, {
+        name: "Expenses",
+        fields: [
+          { id: "title", name: "What", type: "text", primary: true },
+          { id: "amount", name: "Amount", type: "number" },
+          { id: "date", name: "Date", type: "date" },
+        ],
+      }),
+    );
+    await system.collectionRecord.createMany({
+      data: Array.from({ length: 700 }, (_, index) => ({
+        spaceId: owner.spaceId,
+        collectionId,
+        values: {
+          title: `Row ${index}`,
+          amount: 0.1,
+          date: index < 100 ? "2026-01-31" : "2026-02-01",
+        },
+      })),
+    });
+    const summary = (input: CollectionSummaryInput) =>
+      runAsTenant(actor, () => summarizeCollection(prisma, actor, collectionId, input));
+    expect(await summary({ numberField: "amount", groupBy: "date" })).toMatchObject({
+      count: 700,
+      sum: 70,
+      groups: [
+        { group: "2026-02", count: 600, sum: 60 },
+        { group: "2026-01", count: 100, sum: 10 },
+      ],
+    });
+    expect(
+      await summary({ numberField: "amount", dateField: "date", to: "2026-01-31" }),
+    ).toMatchObject({ count: 100, sum: 10 });
   });
 
   it("projects dated records and calendar entries into calendar range", async () => {

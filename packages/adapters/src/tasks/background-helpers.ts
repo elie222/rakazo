@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import { canonicalPiProviderId, MCP_APP_MIME_TYPE, ThinkingLevelSchema } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
@@ -12,6 +12,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
+  businessChatMember,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   loadRunSourceAttachmentMessages,
@@ -35,6 +36,7 @@ import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-r
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
+  HELPER_MODEL_OVERRIDE_UNAVAILABLE,
   helperPrompt,
   resultPrompt,
   SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -58,6 +60,12 @@ type HelperBlock = Extract<MessageBlock, { kind: "subagent" }>;
 /** Delegation has one behavior in every conversation, without recursive result chains. */
 export function backgroundHelpersAllowed(turn: { trigger: string }): boolean {
   return turn.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(turn.trigger);
+}
+
+/** A run that cannot start helpers is not offered them, and only one that talks can stop them. */
+export function helperToolAllowed(tool: string, trigger: string): boolean {
+  if (tool === "run_subagent") return backgroundHelpersAllowed({ trigger });
+  return tool !== "stop_subagent" || isConversationalRun(trigger);
 }
 
 /** A catalog provider id, including the stored Azure alias. Display labels are not ids. */
@@ -108,6 +116,7 @@ export async function startBackgroundHelper(
     instructions: string;
     modelProvider: string;
     modelId: string;
+    thinkingLevel?: string;
     executionId: string;
     effectKey: string;
   },
@@ -118,8 +127,18 @@ export async function startBackgroundHelper(
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
   }
+  if (
+    ctx.source?.nonOwnerMessagingRun &&
+    (input.modelProvider || input.modelId || input.thinkingLevel)
+  ) {
+    return { error: HELPER_MODEL_OVERRIDE_UNAVAILABLE };
+  }
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
     return { error: "model_provider and model_id must both be set" };
+  }
+  const { thinkingLevel } = input;
+  if (thinkingLevel && !ThinkingLevelSchema.safeParse(thinkingLevel).success) {
+    return { error: `thinking_level must be one of: ${ThinkingLevelSchema.options.join(", ")}` };
   }
   // An inherited parent pin is already stored and is not checked again.
   let modelProvider = input.modelProvider || (run.modelPinned ? run.modelProvider : "");
@@ -131,7 +150,12 @@ export async function startBackgroundHelper(
     modelId = resolved.model;
   }
   const clientNonce = `background-helper:${input.effectKey}`;
-  const started = { ok: true as const, name: input.name, note: startedNote(input.name) };
+  const started = (id: string | null) => ({
+    ok: true as const,
+    ...(id ? { id } : {}),
+    name: input.name,
+    note: startedNote(input.name),
+  });
   const card: HelperBlock = {
     kind: "subagent",
     agentId: input.executionId,
@@ -148,10 +172,11 @@ export async function startBackgroundHelper(
     // The cap belongs to the bot, including starts in different conversations. A helper waiting
     // on a question does no work and may wait for days, so it takes no place.
     await tx.$queryRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
-    if (
-      await tx.run.findFirst({ where: { spaceId: run.spaceId, clientNonce }, select: { id: true } })
-    )
-      return null;
+    const earlier = await tx.run.findFirst({
+      where: { spaceId: run.spaceId, clientNonce },
+      select: { sourceMessageId: true },
+    });
+    if (earlier) return { cardId: earlier.sourceMessageId, helperRunId: undefined };
     const running = await tx.run.count({
       where: {
         botId: bot.id,
@@ -189,22 +214,12 @@ export async function startBackgroundHelper(
       },
       select: { id: true },
     });
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: bot.id,
-        threadId: helperThread.id,
-        userId: run.userId,
-        prompt: helperPrompt(input),
-        status: "queued",
-      },
-    });
     const helperRun = await tx.run.create({
       data: {
         spaceId: run.spaceId,
         botId: bot.id,
         threadId: helperThread.id,
-        taskId: task.id,
+        prompt: helperPrompt(input),
         userId: run.userId,
         status: "queued",
         trigger: BACKGROUND_HELPER_TRIGGER,
@@ -212,6 +227,7 @@ export async function startBackgroundHelper(
         delegatedFromRunId: runId,
         clientNonce,
         ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
       },
       select: { id: true },
     });
@@ -246,17 +262,18 @@ export async function startBackgroundHelper(
         payload: { messageId: input.id, role: "user", blocks: attachments },
       });
     }
-    return { eventSeq: event.seq, helperRunId: helperRun.id };
+    return { cardId: message.id, eventSeq: event.seq, helperRunId: helperRun.id };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (committed === "full") {
     return {
       error: backgroundHelperLimitNote(maxParallelSubagents()),
     };
   }
-  if (!committed) return started;
-  await deps.events.notify(thread.id, committed.eventSeq);
-  await wakeRun(deps.jobs, committed.helperRunId);
-  return started;
+  if (committed.helperRunId) {
+    await deps.events.notify(thread.id, committed.eventSeq);
+    await wakeRun(deps.jobs, committed.helperRunId);
+  }
+  return started(committed.cardId);
 }
 
 /**
@@ -304,6 +321,7 @@ export async function returnHelperOutcome(
           select: {
             groupId: true,
             memberUserId: true,
+            externalConversation: { select: { workspaceId: true, userId: true } },
             group: {
               select: {
                 archivedAt: true,
@@ -349,28 +367,35 @@ export async function returnHelperOutcome(
       outcome.status === "stopped"
         ? STOPPED_HELPER_RESULT
         : helperResultText(outcome.text.trim() || "done.", undefined, RESULT_LIMIT);
-    const settled: HelperBlock = {
-      ...helper,
-      status: outcome.status === "completed" ? "completed" : "failed",
-      progress: undefined,
-      result,
+    const settle = async (
+      detail?: Pick<HelperBlock, "activity" | "filesMessageId">,
+      wakeRunId?: string,
+    ) => {
+      const settled: HelperBlock = {
+        ...helper,
+        status: outcome.status === "completed" ? "completed" : "failed",
+        ...detail,
+        progress: undefined,
+        result,
+      };
+      const next = changeMessageBlocks(card, (block) => (block === helper ? settled : block));
+      if (!next) return null;
+      const nextBlocks = next.blocks;
+      await tx.message.update({ where: { id: card.id }, data: { blocks: next.stored } });
+      const event = await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        type: "thread.message.updated",
+        payload: { messageId: card.id, role: "bot", blocks: nextBlocks },
+      });
+      return { threadId: card.threadId, eventSeq: event.seq, wakeRunId };
     };
-    const next = changeMessageBlocks(card, (block) => (block === helper ? settled : block));
-    if (!next) return null;
-    const nextBlocks = next.blocks;
-    await tx.message.update({ where: { id: card.id }, data: { blocks: next.stored } });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: run.spaceId,
-      threadId: card.threadId,
-      botId: run.botId,
-      type: "thread.message.updated",
-      payload: { messageId: card.id, role: "bot", blocks: nextBlocks },
-    });
     if (
       outcome.status === "stopped" ||
       (card.thread?.group && (card.thread.group.archivedAt || !card.thread.group.members.length))
     )
-      return { threadId: card.threadId, eventSeq: event.seq };
+      return settle();
     // Like the cloud-agent wake: only for a person still in the space and a bot still active
     // there. In a shared space that bot may be another member's; the turn runs as this person.
     const [member, bot] = await Promise.all([
@@ -383,23 +408,13 @@ export async function returnHelperOutcome(
         select: { id: true },
       }),
     ]);
-    if (!member || !bot) return { threadId: card.threadId, eventSeq: event.seq };
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: run.botId,
-        threadId: card.threadId,
-        userId: run.userId,
-        prompt: resultPrompt(helper.name, outcome.status, result),
-        status: "queued",
-      },
-    });
+    if (!member || !bot) return settle();
     const wake = await tx.run.create({
       data: {
         spaceId: run.spaceId,
         botId: run.botId,
         threadId: card.threadId,
-        taskId: task.id,
+        prompt: resultPrompt(helper.name, outcome.status, result),
         userId: run.userId,
         status: "queued",
         trigger: HELPER_RESULT_TRIGGER,
@@ -408,22 +423,41 @@ export async function returnHelperOutcome(
       },
       select: { id: true },
     });
+    // The last model turn may already have started when the user replied.
+    // Let this helper's result turn take any reply the helper missed.
+    await tx.steeringMessage.updateMany({
+      where: {
+        runId: run.id,
+        message: { threadId: card.threadId, replyToMessageId: card.id },
+        ...(outcome.status === "completed" ? { claimedAt: null } : {}),
+      },
+      data: { runId: wake.id, claimedAt: null },
+    });
     // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
       where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
+    const output = replies.flatMap((reply) => storedMessageBlocks(reply));
+    // Only public action labels and counts, never notes, tool arguments or private text.
+    const activity = output.flatMap((block) =>
+      block.kind === "steps" ? block.steps.map(({ label, count }) => ({ label, count })) : [],
+    );
     const attachments = await shownInParentChat(
       tx,
       run,
       {
         groupId: card.thread?.groupId ?? null,
         memberUserId: card.thread?.memberUserId ?? null,
+        appMemberUserId:
+          card.thread?.memberUserId ??
+          businessChatMember(card.thread?.externalConversation) ??
+          null,
       },
-      replies.flatMap((reply) => storedMessageBlocks(reply)),
+      output,
     );
-    let eventSeq = event.seq;
+    let filesMessageId: string | undefined;
     if (attachments.length) {
       const attached = await createThreadMessageInTransaction(tx, {
         threadId: card.threadId,
@@ -432,18 +466,21 @@ export async function returnHelperOutcome(
         runId: wake.id,
         blocks: attachments,
       });
-      eventSeq = (
-        await appendEventInTransaction(tx, {
-          spaceId: run.spaceId,
-          threadId: card.threadId,
-          botId: run.botId,
-          runId: wake.id,
-          type: "thread.message.created",
-          payload: { messageId: attached.id, role: "bot", blocks: attachments },
-        })
-      ).seq;
+      if (attachments.some((block) => block.kind === "file" || block.kind === "image"))
+        filesMessageId = attached.id;
+      await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        runId: wake.id,
+        type: "thread.message.created",
+        payload: { messageId: attached.id, role: "bot", blocks: attachments },
+      });
     }
-    return { threadId: card.threadId, eventSeq, wakeRunId: wake.id };
+    return settle(
+      { ...(activity.length ? { activity } : {}), ...(filesMessageId ? { filesMessageId } : {}) },
+      wake.id,
+    );
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);
@@ -472,10 +509,10 @@ const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
 async function shownInParentChat(
   tx: Prisma.TransactionClient,
   run: { spaceId: string; botId: string; userId: string },
-  chat: { groupId: string | null; memberUserId: string | null },
+  chat: { groupId: string | null; memberUserId: string | null; appMemberUserId: string | null },
   blocks: MessageBlock[],
 ): Promise<ShownBlock[]> {
-  const { groupId, memberUserId } = chat;
+  const { groupId, memberUserId, appMemberUserId } = chat;
   const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
   // Each page keeps only its newest version's card, where that card came.
   const latest = new Map<string, ShownBlock & { kind: "page" }>();
@@ -497,7 +534,7 @@ async function shownInParentChat(
           spaceId: run.spaceId,
           botId: run.botId,
           groupId,
-          memberUserId,
+          memberUserId: appMemberUserId,
           mimeType: MCP_APP_MIME_TYPE,
         },
         select: { id: true },

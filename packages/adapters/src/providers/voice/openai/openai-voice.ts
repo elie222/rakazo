@@ -13,8 +13,9 @@ import type {
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
+import { CHATGPT_OAUTH_PROVIDER } from "../../../runtime/pi/models/pi-oauth.js";
 import {
-  OPENAI_LIVE_VOICES,
+  CHATGPT_LIVE_VOICES,
   OPENAI_REALTIME_VOICES,
   OPENAI_VOICES,
   openAISpeechVoice,
@@ -29,8 +30,9 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { OPENAI_LIVE_CHOICE, openOpenAILiveSession } from "./openai-live.js";
-import { openOpenAIRealtimeSession } from "./openai-realtime.js";
+import { CHATGPT_LIVE_CHOICE, openChatGptLiveSession } from "./chatgpt-live.js";
+import { OPENAI_LIVE_MODELS, openAILiveModel, openOpenAILiveSession } from "./openai-live.js";
+import { OPENAI_REALTIME_MODEL, openOpenAIRealtimeSession } from "./openai-realtime.js";
 
 const API = "https://api.openai.com/v1";
 const TTS_MODEL = "gpt-4o-mini-tts";
@@ -60,7 +62,9 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     _context: AdapterContext,
     options?: Parameters<VoiceProvider["listVoices"]>[2],
   ): Promise<VoiceInfo[]> {
-    if (options?.realtimeModel === OPENAI_LIVE_CHOICE) return OPENAI_LIVE_VOICES;
+    if (options?.realtimeModel === CHATGPT_LIVE_CHOICE) return CHATGPT_LIVE_VOICES;
+    const live = openAILiveModel(options?.realtimeModel);
+    if (live) return live.voices;
     return options?.realtime ? OPENAI_REALTIME_VOICES : OPENAI_VOICES;
   }
 
@@ -159,13 +163,21 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     request: RealtimeVoiceSessionRequest,
     context: AdapterContext,
   ): Promise<RealtimeVoiceSession> {
-    return request.model === OPENAI_LIVE_CHOICE
-      ? openOpenAILiveSession(request, context)
+    if (request.model === CHATGPT_LIVE_CHOICE) return openChatGptLiveSession(request, context);
+    const live = openAILiveModel(request.model);
+    return live
+      ? openOpenAILiveSession(live, request, context)
       : openOpenAIRealtimeSession(request, context);
   }
 }
 
 export const openaiVoice: VoiceProviderDefinition = {
+  liveRate: {
+    model: OPENAI_REALTIME_MODEL,
+    microsPerUnit: 1650,
+    source: "https://developers.openai.com/api/docs/pricing",
+    version: "2026-12-17",
+  },
   transcriptionUsageUnit: (model) => (model === "whisper-1" ? "seconds" : undefined),
   catalog: {
     name: "OpenAI",
@@ -176,7 +188,12 @@ export const openaiVoice: VoiceProviderDefinition = {
     realtime: true,
     realtimeModels: [
       { id: "gpt-realtime", label: "GPT Realtime" },
-      { id: OPENAI_LIVE_CHOICE, label: "GPT Live" },
+      ...OPENAI_LIVE_MODELS.map(({ id, label }) => ({ id, label })),
+      {
+        id: CHATGPT_LIVE_CHOICE,
+        label: "GPT Live (ChatGPT)",
+        modelProvider: CHATGPT_OAUTH_PROVIDER,
+      },
     ],
   },
   create: () => new OpenAIVoiceProvider(),

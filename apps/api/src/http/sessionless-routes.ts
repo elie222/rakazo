@@ -5,6 +5,8 @@
 export const INBOUND_DELIVERY_ROUTES = {
   "POST /api/v1/bots/:botId/webhook": "the bot's webhook secret as a bearer token",
   "POST /api/v1/bots/:botId/github": "a body signature made with the bot's webhook secret",
+  "POST /api/v1/triggers/webhook/:provider":
+    "the trigger provider's signature or push identity, verified by its adapter",
   "POST /api/meetings/calendar/webhook": "the calendar provider’s timestamped body signature",
   "POST /api/meetings/events": "the meeting provider’s timestamped body signature",
   "POST /api/v1/email/inbound": "the mail relay's shared secret as a bearer token",
@@ -12,6 +14,10 @@ export const INBOUND_DELIVERY_ROUTES = {
   "ALL /api/v1/messaging/webhook/:provider/:installationId":
     "the platform's signature, checked by its adapter",
   "POST /api/v1/phone/webhook": "the platform's signature, checked by its adapter",
+  "POST /api/v1/billing/store/webhook":
+    "the store push identity and audience, verified by its adapter",
+  "POST /api/v1/billing/store/app-store/webhook":
+    "the store signature and certificate chain, verified by its adapter",
   "POST /api/v1/billing/webhook": "the billing provider's signature, checked by its adapter",
   "POST /api/phone-calls/events": "the telephony provider's signature over the URL and body",
   "POST /api/phone-calls/inbound": "the telephony provider's signature over the URL and body",
@@ -28,6 +34,7 @@ export const INBOUND_DELIVERY_ROUTES = {
  */
 export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   ...INBOUND_DELIVERY_ROUTES,
+  "GET /api/v1/billing/plans": "public: plan prices and allowances for the pricing page",
   "GET /api/auth/capabilities": "public: sign-in options and whether first-account setup is open",
   "POST /api/auth/first-account":
     "the private operator-issued link, consumed when the first account is created",
@@ -43,6 +50,7 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/meetings/media": "public: static meeting camera page, no session data",
   "GET /api/meetings/media/tile.css": "public: static camera tile styles",
   "GET /api/meetings/media/mark.webp": "public: static camera tile mark",
+  "GET /api/meetings/media/font.woff": "public: static camera tile font",
   "GET /api/meetings/media/bridge.js": "public: static camera media bridge",
   "GET /api/meetings/media/audio-worklet.js": "public: static audio worklet",
   "GET /api/meetings/media/session": "a signed expiring bearer grant scoped to one meeting",

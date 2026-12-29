@@ -34,6 +34,19 @@ function fixture() {
   return { handle, source, desktop, pause };
 }
 
+async function runWithFakeTimers<T>(work: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  try {
+    const pending = work();
+    const settled = pending.catch(() => undefined);
+    await vi.runAllTimersAsync();
+    await settled;
+    return await pending;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe("Novita SDK translation", () => {
   it("safety-pauses an uncertain command start even when no handle was received", async () => {
     const { desktop, source, pause, handle } = fixture();
@@ -79,6 +92,22 @@ describe("Novita SDK translation", () => {
     expect(source.files.write).not.toHaveBeenCalled();
   });
 
+  it("retries novitaSdk lazy loading after a transient load failure", async () => {
+    const getInfo = vi.fn(async () => ({ state: "running" }));
+    let attempts = 0;
+    const sdk = novitaSdk("fake-key", undefined, async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("sdk load failed");
+      return {
+        sandbox: { getInfo },
+      } as unknown as NovitaApi;
+    });
+    const options = { apiKey: "fake-key", signal: new AbortController().signal };
+    await expect(sdk.isRunning!("box-1", options)).rejects.toThrow("sdk load failed");
+    await expect(sdk.isRunning!("box-1", options)).resolves.toBe(true);
+    expect(attempts).toBe(2);
+  });
+
   it("kills a command when canceled during execution and reports exit 130", async () => {
     const { desktop, handle } = fixture();
     const controller = new AbortController();
@@ -121,7 +150,7 @@ describe("Novita SDK translation", () => {
     });
     handle.kill.mockRejectedValue(new Error("kill unavailable"));
     await expect(
-      desktop.commands.run("long-command", { signal: controller.signal }),
+      runWithFakeTimers(() => desktop.commands.run("long-command", { signal: controller.signal })),
     ).rejects.toThrow("computer was paused");
   });
 
@@ -148,9 +177,13 @@ describe("Novita SDK translation", () => {
     const controller = new AbortController();
     handle.wait.mockImplementation(() => new Promise(() => undefined));
     handle.kill.mockRejectedValueOnce(new Error("temporary failure")).mockResolvedValueOnce(true);
-    const pending = desktop.commands.run("long-command", { signal: controller.signal });
-    controller.abort();
-    await expect(pending).resolves.toMatchObject({ exitCode: 130 });
+    await expect(
+      runWithFakeTimers(() => {
+        const pending = desktop.commands.run("long-command", { signal: controller.signal });
+        controller.abort();
+        return pending;
+      }),
+    ).resolves.toMatchObject({ exitCode: 130 });
     expect(handle.kill).toHaveBeenCalledTimes(2);
     expect(pause).not.toHaveBeenCalled();
   });
@@ -160,9 +193,13 @@ describe("Novita SDK translation", () => {
     const controller = new AbortController();
     handle.wait.mockImplementation(() => new Promise(() => undefined));
     handle.kill.mockRejectedValue(new Error("kill unavailable"));
-    const pending = desktop.commands.run("long-command", { signal: controller.signal });
-    controller.abort();
-    await expect(pending).rejects.toThrow("computer was paused");
+    await expect(
+      runWithFakeTimers(() => {
+        const pending = desktop.commands.run("long-command", { signal: controller.signal });
+        controller.abort();
+        return pending;
+      }),
+    ).rejects.toThrow("computer was paused");
     expect(handle.kill).toHaveBeenCalledTimes(3);
     expect(pause).toHaveBeenCalledOnce();
     expect(handle.disconnect).toHaveBeenCalledOnce();
@@ -178,7 +215,7 @@ describe("Novita SDK translation", () => {
     handle.kill.mockRejectedValue(new Error("kill unavailable"));
     pause.mockRejectedValue(new Error("pause unavailable"));
     await expect(
-      desktop.commands.run("long-command", { signal: controller.signal }),
+      runWithFakeTimers(() => desktop.commands.run("long-command", { signal: controller.signal })),
     ).rejects.toThrow("may still be running");
     expect(handle.kill).toHaveBeenCalledTimes(3);
     expect(pause).toHaveBeenCalledOnce();
@@ -217,7 +254,7 @@ describe("Novita stop confirmation", () => {
     const { client, sandbox } = control();
     sandbox.pause.mockResolvedValueOnce(false);
     sandbox.getInfo.mockResolvedValueOnce({ state: "running" });
-    await pauseNovitaComputer(client, "computer");
+    await runWithFakeTimers(() => pauseNovitaComputer(client, "computer"));
     expect(sandbox.pause).toHaveBeenCalledTimes(2);
     expect(sandbox.getInfo).toHaveBeenCalledTimes(2);
   });
@@ -225,7 +262,9 @@ describe("Novita stop confirmation", () => {
   it("fails after bounded retries without deleting saved data", async () => {
     const { client, sandbox } = control();
     sandbox.getInfo.mockResolvedValue({ state: "running" });
-    await expect(pauseNovitaComputer(client, "computer")).rejects.toThrow("may still be running");
+    await expect(runWithFakeTimers(() => pauseNovitaComputer(client, "computer"))).rejects.toThrow(
+      "may still be running",
+    );
     expect(sandbox.pause).toHaveBeenCalledTimes(3);
     expect(sandbox.kill).not.toHaveBeenCalled();
   });
@@ -286,9 +325,9 @@ describe("Novita rate limits", () => {
   it("reports a pause refused by rate limits on every attempt as a rate limit", async () => {
     const { api, sdk } = sdkWithApi();
     api.sandbox.pause.mockRejectedValue(new RateLimitError("429"));
-    const error = await sdk
-      .pause("computer", { apiKey: "test-novita-key" })
-      .catch((failure: unknown) => failure);
+    const error = await runWithFakeTimers(() =>
+      sdk.pause("computer", { apiKey: "test-novita-key" }),
+    ).catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(SandboxRateLimitError);
   });
 
@@ -296,7 +335,9 @@ describe("Novita rate limits", () => {
     const { api, sdk } = sdkWithApi();
     api.sandbox.kill.mockRejectedValue(new RateLimitError("429"));
     api.sandbox.getInfo.mockResolvedValue({ state: "paused" });
-    await expect(sdk.kill("computer", { apiKey: "test-novita-key" })).rejects.toMatchObject({
+    await expect(
+      runWithFakeTimers(() => sdk.kill("computer", { apiKey: "test-novita-key" })),
+    ).rejects.toMatchObject({
       name: "SandboxUnsafeStopError",
     });
   });
@@ -348,7 +389,9 @@ describe("Novita destruction confirmation", () => {
   it("retries deletion then pauses a computer whose deletion remains unconfirmed", async () => {
     const { client, sandbox } = control();
     sandbox.kill.mockRejectedValue(new Error("delete unavailable"));
-    await expect(destroyNovitaComputer(client, "computer")).rejects.toThrow("paused instead");
+    await expect(
+      runWithFakeTimers(() => destroyNovitaComputer(client, "computer")),
+    ).rejects.toThrow("paused instead");
     expect(sandbox.kill).toHaveBeenCalledTimes(3);
     expect(sandbox.pause).toHaveBeenCalledOnce();
   });

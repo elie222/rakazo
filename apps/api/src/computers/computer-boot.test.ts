@@ -5,6 +5,7 @@ import type * as Adapters from "@rakazo/adapters";
 import {
   ComputerBusyError,
   ComputerRecoveryRequiredError,
+  InMemoryRealtimeFanout,
   RemoteDiskAgentHomeStore,
   SandboxPausedError,
   screenLeaseIdForRun,
@@ -12,12 +13,12 @@ import {
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { PRIVATE_CHAT_COMPUTER_OFF, Prisma } from "@rakazo/db";
+import { computerLeaseTopic, PRIVATE_CHAT_COMPUTER_OFF, Prisma } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
-import { recordUnavailableSandbox } from "./computer-control.js";
+import { acquireBootLease, recordUnavailableSandbox } from "./computer-control.js";
 
 const lifecycle = vi.hoisted(() => ({
   realAcquire: undefined as typeof Adapters.acquireComputerExecutionLease | undefined,
@@ -171,6 +172,9 @@ describe("computer boot", () => {
     const computer = {
       id: "computer-1",
       homeKey: "home",
+      kind: "fake",
+      state: "running",
+      screenGeneration: 2,
       providerRef: "box",
       runningSince: new Date(),
       spaceId: actor.spaceId,
@@ -182,7 +186,9 @@ describe("computer boot", () => {
     expect(updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: computer.id,
+        kind: "fake",
         state: "running",
+        screenGeneration: 2,
         providerRef: "box",
         homeDiskMountTokenId: null,
         updatedAt: computer.updatedAt,
@@ -196,6 +202,52 @@ describe("computer boot", () => {
     });
     await recordUnavailableSandbox(deps, computer, error);
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a gone sandbox read while booting and fences running gone updates by screenGeneration", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const end = vi.fn();
+    const deps = routerDeps({
+      computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
+      $executeRaw: end,
+    } as unknown as PrismaClient);
+    const base = {
+      id: "computer-1",
+      homeKey: "home",
+      kind: "fake",
+      providerRef: "box",
+      screenGeneration: 3,
+      runningSince: new Date(),
+      spaceId: actor.spaceId,
+      controlLeaseId: null,
+      updatedAt: new Date(),
+    };
+
+    const gone = () => Object.assign(new Error("Sandbox gone"), { name: "SandboxNotFoundError" });
+
+    expect(await recordUnavailableSandbox(deps, { ...base, state: "booting" }, gone())).toBe(
+      "stale",
+    );
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
+
+    expect(await recordUnavailableSandbox(deps, { ...base, state: "running" }, gone())).toBe(
+      "stale",
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: base.id,
+        providerRef: "box",
+        kind: "fake",
+        state: "running",
+        screenGeneration: 3,
+        maintenanceId: null,
+      },
+      data: expect.objectContaining({
+        state: "stopped",
+      }),
+    });
+    expect(end).not.toHaveBeenCalled();
   });
 
   it("ends screen access on a mounted pause and keeps the lease for resume", async () => {
@@ -218,6 +270,9 @@ describe("computer boot", () => {
         {
           id: "computer-1",
           homeKey: "home",
+          kind: "fake",
+          state: "running",
+          screenGeneration: 1,
           providerRef: "box",
           updatedAt: new Date(),
           runningSince,
@@ -374,6 +429,56 @@ describe("computer boot", () => {
     );
     expect(lifecycle.acquireComputerExecutionLease).toHaveBeenCalledTimes(2);
     expect(lifecycle.provisionComputer).toHaveBeenCalledOnce();
+  });
+
+  it.for(["signal", "missed", "timeout"] as const)(
+    "waits for a slow manual wake with a %s outcome",
+    async (outcome, { onTestFinished }) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      lifecycle.acquireComputerExecutionLease.mockRejectedValue(new ComputerBusyError());
+      const lease = { runId: "boot:original", fence: 1, expiresAt: new Date(Date.now() + 60_000) };
+      const findUnique = vi.fn(async () => ({ ...lease }));
+      const prisma = { computerExecutionLease: { findUnique } } as unknown as PrismaClient;
+      const realtime = new InMemoryRealtimeFanout();
+      const result = acquireBootLease(
+        { prisma, realtime },
+        { computerId: "computer-1", botId: "bot-1", runId: "boot:second" },
+      );
+      await vi.advanceTimersByTimeAsync(6500);
+      if (outcome === "timeout") {
+        const rejected = expect(result).rejects.toBeInstanceOf(ComputerBusyError);
+        await vi.advanceTimersByTimeAsync(24000);
+        await rejected;
+      } else {
+        lease.expiresAt = new Date(0);
+        if (outcome === "signal") await realtime.publish(computerLeaseTopic("computer-1"), "");
+        else await vi.advanceTimersByTimeAsync(1000);
+        await expect(result).resolves.toBe("joined");
+      }
+      expect(lifecycle.acquireComputerExecutionLease).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("does not follow a replacement lease when a manual wake loses ownership", async () => {
+    lifecycle.acquireComputerExecutionLease.mockRejectedValue(new ComputerBusyError());
+    const lease = { runId: "boot:original", fence: 1, expiresAt: new Date(Date.now() + 60_000) };
+    const prisma = {
+      spaceMember: { count: vi.fn(async () => 1) },
+      bot: { findFirst: vi.fn().mockResolvedValue(stoppedBot) },
+      computerExecutionLease: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce(lease)
+          .mockResolvedValue({ ...lease, fence: 2, expiresAt: new Date(0) }),
+      },
+    } as unknown as PrismaClient;
+
+    expect((await boot(prisma))?.status).toBe(409);
+    expect(lifecycle.provisionComputer).not.toHaveBeenCalled();
+    expect(lifecycle.releaseComputerExecutionLease).not.toHaveBeenCalled();
   });
 
   it("still refuses a boot while the run is going", async () => {

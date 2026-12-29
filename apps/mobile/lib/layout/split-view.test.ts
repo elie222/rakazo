@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./fold-regions", () => ({ useFoldRegions: () => [] }));
 
-vi.mock("react-native", () => ({ useWindowDimensions: () => ({ width: 0, height: 0 }) }));
+vi.mock("react-native", () => ({
+  I18nManager: { isRTL: false },
+  useWindowDimensions: () => ({ width: 0, height: 0 }),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 
 const { closesSplitPane, inboxPaneWidth, inboxPaneWidthDuringDrag, splitsWindow } = await import(
   "./split-view"
@@ -48,6 +54,13 @@ describe("split view", () => {
     expect(inboxPaneWidth(750, 320)).toBe(320);
     expect(inboxPaneWidth(750, 100)).toBe(240);
     expect(inboxPaneWidth(750, 600)).toBe(390);
+  });
+
+  it("gives the chat list its usual room beside a camera cutout on its edge", () => {
+    expect(inboxPaneWidth(956, null, 62)).toBe(362);
+    expect(inboxPaneWidth(956, 200, 62)).toBe(302);
+    expect(splitsWindow(678, 84)).toBe(false);
+    expect(splitsWindow(956, 62)).toBe(true);
   });
 
   it("moves the split divider with a physical drag in both layout directions", () => {

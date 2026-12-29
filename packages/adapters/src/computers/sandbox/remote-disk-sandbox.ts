@@ -10,6 +10,7 @@ import type {
   ProcessEvent,
   SandboxDestroyOptions,
   SandboxProvider,
+  SandboxStopOptions,
   SandboxStopResult,
   ScreenRequest,
   WorkspaceDirectoryRequest,
@@ -255,6 +256,10 @@ export class RemoteDiskSandbox implements SandboxProvider {
     return this.inner.hasMountedHome?.(computer, context) ?? false;
   }
 
+  async storageCap(computer: ComputerRef, context: AdapterContext) {
+    return this.inner.storageCap?.(computer, context);
+  }
+
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     await this.inner.prepare(computer, context);
     if (!canMountInGuest(computer.kind)) return;
@@ -431,7 +436,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
   async stop(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxStopOptions,
   ): Promise<SandboxStopResult> {
     const inGuest = canMountInGuest(computer.kind);
     const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;

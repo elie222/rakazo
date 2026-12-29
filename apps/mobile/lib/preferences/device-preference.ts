@@ -2,14 +2,16 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 
 export function createDevicePreference<T>({
   key,
+  initialValue,
   parse,
   serialize,
 }: {
   key: string;
+  initialValue?: T;
   parse: (raw: string | null) => T;
   serialize: (value: T) => string | null;
 }) {
-  let value = parse(null);
+  let value = initialValue ?? parse(null);
   let loaded = false;
   let loading: Promise<T> | undefined;
   let writes = Promise.resolve();

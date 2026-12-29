@@ -4,14 +4,12 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { devSandboxCleanupJob } from "@rakazo/adapter-kit";
+import { DEV_SANDBOX_IDLE_TTL_SECONDS, devSandboxCleanupJob } from "@rakazo/adapter-kit";
 import { DevSandboxSizeSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { recordComputerRunEnd, runAsSystem, withTransactionRetry } from "@rakazo/db";
-import {
-  DEV_SANDBOX_IDLE_TTL_SECONDS,
-  DEV_SANDBOX_PROVISION_TIMEOUT_MS,
-} from "./dev-sandbox-service.js";
+import { advisoryLock } from "../../locks/advisory-lock.js";
+import { DEV_SANDBOX_PROVISION_TIMEOUT_MS } from "./dev-sandbox-service.js";
 
 const CLEANUP_ATTEMPT_MS = 30_000;
 const BUSY_RESCHEDULE_MS = 5 * 60 * 1000;
@@ -163,9 +161,20 @@ export async function deleteDevSandboxMachine(
 }
 
 export async function deleteDevSandboxTemplateSnapshot(
-  deps: Pick<DevSandboxCleanupDeps, "sandbox">,
+  deps: Pick<DevSandboxCleanupDeps, "sandbox" | "prisma">,
   payload: DevSandboxTemplateTarget,
 ): Promise<void> {
   if (!deps.sandbox.deleteDevTemplate) return;
+  // A job already claimed by a worker can survive cancellation at publication.
+  const published = await runAsSystem("check dev template snapshot ownership", () =>
+    deps.prisma.$transaction(async (tx) => {
+      await advisoryLock(tx, "dev-template", payload.templateRef);
+      return tx.devSandboxTemplate.findUnique({
+        where: { kind_providerRef: { kind: payload.kind, providerRef: payload.templateRef } },
+        select: { id: true },
+      });
+    }),
+  );
+  if (published) return;
   await deps.sandbox.deleteDevTemplate(payload, AbortSignal.timeout(CLEANUP_ATTEMPT_MS));
 }

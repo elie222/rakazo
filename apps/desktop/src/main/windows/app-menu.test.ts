@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
   app: { name: "Rakazo", getPath: () => "unused" },
+  BrowserWindow: { getAllWindows: () => [] },
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
@@ -40,7 +41,6 @@ vi.mock("../this-computer/stop-local-stack.js", () => ({
   quitAndStopBotsItem: () => ({ visible: false }),
 }));
 vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
-vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
 
 function item(label: string, items = mocks.template): MenuItemConstructorOptions | undefined {
   for (const entry of items) {
@@ -303,7 +303,7 @@ it("waits for a pending stack stop before installing an update", async () => {
     percent: null,
     message: null,
   } as const;
-  const install = vi.fn(async () => ready);
+  const install = vi.fn(async () => ({ ...ready, phase: "installing" as const }));
   desktop.desktopUpdater = {
     state: () => ready,
     installedElsewhere: () => false,
@@ -315,6 +315,7 @@ it("waits for a pending stack stop before installing an update", async () => {
   stopped.resolve();
   await installing;
   expect(install).toHaveBeenCalledOnce();
+  expect(desktop.quitting).toBe(true);
 });
 
 it("clears the download progress from a window that stops being the app window", () => {
@@ -336,4 +337,6 @@ it("clears the download progress from a window that stops being the app window",
   publish({ phase: "downloading", percent: 60 });
   expect(first.setProgressBar).toHaveBeenLastCalledWith(-1);
   expect(second.setProgressBar).toHaveBeenLastCalledWith(0.6);
+  publish({ phase: "installing", percent: 100 });
+  expect(second.setProgressBar).toHaveBeenLastCalledWith(2);
 });

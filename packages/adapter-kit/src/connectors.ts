@@ -1,4 +1,5 @@
 import type { ConnectionCatalogItem } from "@rakazo/contracts";
+import type { AdapterContext, AdapterDescriptor } from "./types.js";
 
 export interface ConnectorTool {
   name: string;
@@ -14,6 +15,8 @@ export interface ConnectorTool {
   outgoingDraft?: OutgoingDraftDescriptor;
   /** Declared effect. `false` forces approval; `true` never relaxes the name-based gate. */
   readOnly?: boolean;
+  /** Set only by the registry for providers that vet tool effects. */
+  readOnlyVetted?: boolean;
   /** Set for adapter-owned tool-discovery / schema-lookup helpers that neither read nor change user data. */
   toolDiscovery?: boolean;
   /** Set when each call confirms a distinct underlying action and cannot be auto-reviewed or always allowed. */
@@ -36,8 +39,16 @@ export type OutgoingDraftDescriptor = {
 } & (
   | {
       kind: "email" | "message";
-      keys: { to: string; body: string; subject?: string };
+      keys: { to: string; body: string; subject?: string; cc?: string; bcc?: string };
       recipientAlias?: string;
+      /** True when the underlying tool accepts only one email in `keys.to`. */
+      singleRecipient?: true;
+      /** Extra sender limits enforced by both clients and the server before approving. */
+      limits?: {
+        requireBody?: true;
+        maxSubjectLength?: number;
+        maxRecipients?: number;
+      };
     }
   | {
       kind: "post";
@@ -77,6 +88,8 @@ export interface ConnectorRoute {
   connectionId?: string;
   /** Source label for lazy catalog name indexes. Never exposed as a model schema field. */
   catalogGroup?: string;
+  /** Return small argument schemas with search hits when discovery was deferred. */
+  inlineCatalogSchemas?: boolean;
   /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
   appResourceUri?: string;
 }
@@ -104,6 +117,11 @@ export interface ConnectorApp {
   html: string;
   csp: { connectDomains?: string[]; resourceDomains?: string[] };
   prefersBorder?: boolean;
+  /**
+   * The call's result as the server sent it. Text that only repeats the structured part is null
+   * until the card is built, because JSON escaping could hide a secret in it from redaction.
+   */
+  result: unknown;
 }
 
 export type ConnectorEvent =
@@ -117,6 +135,30 @@ export interface ConnectorCapabilities {
   discover: boolean;
   oauth: boolean;
   secretsBrokered: boolean;
+  vetsToolEffects?: boolean;
 }
 
 export type ConnectorCatalogItem = ConnectionCatalogItem;
+
+export interface ConnectorProvider {
+  describe(): AdapterDescriptor<ConnectorCapabilities>;
+  discoverTools(context: AdapterContext): Promise<ConnectorTool[]>;
+  /** Resolve a lazy catalog call to its authoritative authorized tool before approval. */
+  resolveCall?(
+    call: ConnectorCall,
+    context: AdapterContext,
+  ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined>;
+  execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent>;
+  /**
+   * The actions a batch call names (see ToolBatch) that this provider declares read-only. Read
+   * only from a provider whose descriptor sets `vetsToolEffects`.
+   */
+  declaredReads?(
+    call: ConnectorCall,
+    actions: readonly string[],
+    context: AdapterContext,
+  ): Promise<ReadonlySet<string>>;
+  /** Release run-scoped state (open sessions) of a run that ended for good on
+   * this worker. A run that ended elsewhere is bounded by the provider itself. */
+  endRun?(runId: string): void;
+}

@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import type * as db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { McpConnector } from "./mcp-connector.js";
 import {
   needsMcpReauthorization,
   postMcpReconnectCard,
@@ -78,6 +79,67 @@ beforeEach(() => {
 });
 
 describe("MCP reconnect card", () => {
+  it.each(["assigned", "shared", "same text"])(
+    "handles a cached discovery failure in a later chat: %s",
+    async (scenario) => {
+      const { deps } = fixture();
+      const target = { ...server, slug: "ledger", revision: 1, args: [], secretId: null };
+      const assignment = {
+        botId: "bot",
+        serverId: target.id,
+        server: target,
+        allowAllTools: false,
+        allowedTools: ["read"],
+      };
+      const shared = scenario === "shared";
+      Object.assign(deps.prisma, {
+        spacePolicy: { findUnique: async () => null },
+        botMcpServer: { findMany: async () => (shared ? [] : [assignment]) },
+        mcpServer: {
+          findMany: async () => (shared ? [target] : []),
+          updateMany: async () => ({ count: 1 }),
+        },
+      });
+      const error = new McpReauthorizationRequiredError(target.id);
+      const providerFor = vi
+        .fn()
+        .mockRejectedValue(scenario === "same text" ? new Error(error.message) : error);
+      const connector = new McpConnector(
+        deps.prisma,
+        {} as never,
+        { events: { ...deps.events, append: vi.fn() } },
+        { providerFor, defaultClientSecrets: () => [] } as never,
+      );
+      const context = {
+        operationId: "test",
+        traceId: "test",
+        botId: "bot",
+        userId: "member",
+        spaceId: "space",
+        signal: new AbortController().signal,
+      };
+      try {
+        // Discovery outside a run can start the backoff but has no chat for a card.
+        await connector.discoverTools(context);
+        expect(stored).toHaveLength(0);
+        const chat = { ...context, runId: "run" };
+        await connector.discoverTools(chat);
+        await connector.discoverTools(chat);
+        expect(providerFor).toHaveBeenCalledTimes(1);
+        if (scenario === "assigned") {
+          expect(stored).toMatchObject([
+            { blocks: [{ kind: "mcp_approval", serverId: target.id, needsOAuth: true }] },
+          ]);
+          expect(deps.prisma.$transaction).toHaveBeenCalledTimes(1);
+        } else {
+          expect(stored).toHaveLength(0);
+        }
+      } finally {
+        await connector.close();
+      }
+    },
+  );
+
   it("leaves the server's authorization card in the run's chat", async () => {
     const f = fixture();
     expect(await f.post()).toBe(true);
@@ -168,18 +230,12 @@ describe("MCP reconnect card", () => {
 });
 
 describe("reportExpiredMcpSignIn", () => {
-  const expired = new McpReauthorizationRequiredError("server");
   const live = { runId: "run", botId: "bot", signal: new AbortController().signal };
-  const report = (
-    deps: ReturnType<typeof fixture>["deps"],
-    context: Partial<typeof live> = {},
-    error: unknown = expired,
-  ) =>
+  const report = (deps: ReturnType<typeof fixture>["deps"], context: Partial<typeof live> = {}) =>
     reportExpiredMcpSignIn(
       { prisma: deps.prisma, events: deps.events },
       { ...live, ...context },
       server,
-      error,
     );
 
   it("leaves the card for an expired sign-in in a live run", async () => {
@@ -188,14 +244,13 @@ describe("reportExpiredMcpSignIn", () => {
     expect(stored).toHaveLength(1);
   });
 
-  it("leaves nothing outside a live run or for another failure", async () => {
+  it("leaves nothing outside a live run or without events", async () => {
     const f = fixture();
     const stopped = new AbortController();
     stopped.abort();
     await report(f.deps, { runId: "" });
     await report(f.deps, { signal: stopped.signal });
-    await report(f.deps, {}, new Error("fetch failed"));
-    await reportExpiredMcpSignIn({ prisma: f.deps.prisma }, live, server, expired);
+    await reportExpiredMcpSignIn({ prisma: f.deps.prisma }, live, server);
     expect(stored).toHaveLength(0);
   });
 

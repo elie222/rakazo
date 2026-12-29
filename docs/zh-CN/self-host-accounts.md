@@ -140,7 +140,7 @@ OIDC_AUTHORIZATION_PARAMS=
 
 Issuer 必须是 HTTPS，并与发现文档中的 issuer 完全一致。Rakazo 加载 `<issuer>/.well-known/openid-configuration`，用发现 JWKS 校验 ID token 的 issuer、audience 和 nonce，并使用带 PKCE 的授权码流程。额外 scope 可以用空格或逗号分隔；`openid email profile` 总是会请求。`OIDC_NAME` 是按钮标签，默认为 “SSO”。密钥只在 API 上保留；Compose 会清除 worker 的 OIDC 凭据。能力端点只暴露标签、发现可用性和已启用的登录方式。
 
-`OIDC_DISCOVERY_URL` 覆盖 Rakazo 加载的发现文档，用于把按客户端分发的公钥发布在非标准路径的提供商。它必须是 HTTPS，且该文档仍须把 `OIDC_ISSUER` 作为 issuer 上报，因此上面的 ID token 绑定规则不变。
+`OIDC_DISCOVERY_URL` 覆盖 Rakazo 加载的发现文档，用于把按客户端分发的公钥发布在非标准路径的提供商。它必须是 HTTPS，且该文档仍须把 `OIDC_ISSUER` 作为 issuer 上报。请仅配置信任的主机，因为它会提供登录端点和签名密钥。发现请求仅跟随同源重定向。如果提供商重定向到其他源，请直接配置最终 URL。
 
 在提供商处注册这个回调 URI（使用公开的 `BETTER_AUTH_URL` origin）：
 

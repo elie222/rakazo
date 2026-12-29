@@ -47,16 +47,13 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await prisma.task.create({
-        data: { spaceId, userId, botId: bot.id, threadId, prompt: "Send it", status: "running" },
-      });
       return prisma.run.create({
         data: {
           spaceId,
           userId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Send it",
           status: "running",
           trigger: "user",
           leaseOwner: "worker-1",

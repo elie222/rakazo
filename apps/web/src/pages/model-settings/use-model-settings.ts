@@ -13,6 +13,7 @@ import {
   connectionFormFields,
   connectionFormModelId,
   dataRetentionDirty,
+  daybreakDirty,
   modelConnectRequest,
   popularModelProvidersFirst,
   savedCompatibleModelIds,
@@ -85,6 +86,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     accountId,
     apiKey,
     apiProtocol,
+    sessionAffinity,
     applyFields,
     baseUrl,
     connectionErrorText,
@@ -113,6 +115,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setThinkingLevel,
     thinkingLevel,
     zeroDataRetention,
+    daybreak,
   } = form;
   const [codeCopied, copyText] = useCopyText();
   const [loading, setLoading] = useState(
@@ -121,6 +124,8 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       queryClient.getQueryData(credentialsQuery.queryKey) === undefined ||
       queryClient.getQueryData(meQuery.queryKey) === undefined,
   );
+  // A cached list paints at once but may predate a change, such as an expired sign-in.
+  const [refreshed, setRefreshed] = useState(false);
   const [pending, setPending] = useState<"connect" | "settings" | "disconnect" | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const refreshRevisionRef = useRef(0);
@@ -247,7 +252,10 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     }
     void refresh({ reuse: true })
       .catch((err: unknown) => setError(errorText(err, t`Could not load model settings`)))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setLoading(false);
+        setRefreshed(true);
+      });
     return () => {
       refreshRevisionRef.current += 1;
       modelProbe.invalidate();
@@ -327,12 +335,13 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     enabledModelIds,
     probeModels,
   );
-  // Saved-connection settings edited without a new key (gateway ids, data retention).
+  // Saved-connection settings edited without a new key (gateway ids, data retention, Daybreak).
   const settingsDirty =
     !isOpenAiCompatible &&
     Boolean(credential) &&
     ((needsRouting && modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential)) ||
-      (selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential)));
+      (selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential)) ||
+      daybreakDirty(daybreak, credential));
 
   /** Opens a connection (by id) or a new one (null) for the provider. */
   function chooseProvider(
@@ -380,6 +389,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
         enabledModelIds,
         baseUrl,
         apiProtocol,
+        sessionAffinity,
         headerRows,
         thinkingLevel,
         accountId,
@@ -387,6 +397,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
         projectId,
         region,
         zeroDataRetention,
+        daybreak,
       },
       selected,
       credential,
@@ -516,6 +527,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     handleClose,
     hostCredentialSource,
     loading,
+    refreshed,
     me,
     oauth,
     oauthPending,

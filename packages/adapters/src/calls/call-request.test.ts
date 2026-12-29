@@ -480,6 +480,7 @@ describe("requestUserCall security", () => {
       botId: run.botId,
       botName: "Caller",
       expiresAt: block.expiresAt,
+      spaceId: run.spaceId,
     });
     incomingCall.mockClear();
     await requestUserCall({ ...deps, notifications }, run, input);

@@ -144,16 +144,16 @@ async function readServer(
 
 function parseJsonRpcResponse(response: { headers: Headers; body: Uint8Array }): unknown {
   const body = new TextDecoder().decode(response.body);
-  if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+  if (!response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
     try {
       return JSON.parse(body);
     } catch {
       return undefined;
     }
   }
-  for (const block of body.split(/\r?\n\r?\n/)) {
+  for (const block of body.replace(/\r\n?/g, "\n").split("\n\n")) {
     const data = block
-      .split(/\r?\n/)
+      .split("\n")
       .filter((line) => line.startsWith("data:"))
       .map((line) => line.slice(line.startsWith("data: ") ? 6 : 5))
       .join("\n")

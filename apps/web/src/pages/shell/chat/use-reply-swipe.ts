@@ -1,8 +1,8 @@
 import { canSwipeToReply, createReplySwipe, REPLY_OFFSET } from "@rakazo/chat-ui/reply-swipe";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { isPendingSendMessage } from "@rakazo/core";
 import type { RefObject, TouchEvent } from "react";
-import { useMemo, useRef } from "react";
-import { isPendingSendMessage } from "../../../lib/composer/pending-send";
+import { useEffect, useMemo, useRef } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
 
 function ownsTouch(target: EventTarget, frame: HTMLElement) {
@@ -25,7 +25,12 @@ export function useReplySwipe(
   scrollRef: RefObject<HTMLDivElement | null>,
   onReply: (message: ThreadMessage) => void,
 ) {
-  const active = useRef<{ frame: HTMLDivElement; travel: number } | null>(null);
+  const active = useRef<{
+    frame: HTMLDivElement;
+    travel: number;
+    observer: MutationObserver;
+  } | null>(null);
+  useEffect(() => () => active.current?.observer.disconnect(), []);
   function showDistance(frame: HTMLDivElement, distance: number) {
     if (active.current?.frame !== frame) return;
     frame.style.translate = distance
@@ -35,6 +40,7 @@ export function useReplySwipe(
   }
   const swipe = useMemo(createReplySwipe, []);
   function reset() {
+    active.current?.observer.disconnect();
     swipe.cancel();
     if (active.current) showDistance(active.current.frame, 0);
     active.current = null;
@@ -57,7 +63,14 @@ export function useReplySwipe(
         }
         const frame = event.currentTarget;
         const edge = scrollRef.current?.getBoundingClientRect().right ?? window.innerWidth;
+        // A loaded photo can replace the touched filename. Its touchend then misses the frame.
+        const target = event.target;
+        const observer = new MutationObserver(() => {
+          if (target instanceof Node && !frame.contains(target)) reset();
+        });
+        observer.observe(frame, { childList: true, subtree: true });
         active.current = {
+          observer,
           frame,
           travel: Math.max(0, Math.min(REPLY_OFFSET, edge - frame.getBoundingClientRect().right)),
         };

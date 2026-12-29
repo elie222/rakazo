@@ -129,6 +129,8 @@ export function createComputerUpdates(client: {
     },
     /** Call when the app's live stream opens and on each change it signals. */
     signalled() {
+      // A wake preference changes status even when the list of maintenance jobs is unchanged.
+      emit();
       void refresh();
     },
     open(id: string | null) {

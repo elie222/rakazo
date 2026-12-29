@@ -10,11 +10,11 @@ import {
 import { attachmentExtensionForMimeType, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { ChatMovedError } from "@rakazo/db";
+import { privateMemberFor } from "./artifact-audience.js";
 import {
   createdArtifact,
   findClientArtifact,
   findReplayedArtifact,
-  privateMemberFor,
   storeOwnedArtifact,
 } from "./artifacts.js";
 

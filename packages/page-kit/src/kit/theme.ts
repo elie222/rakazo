@@ -110,6 +110,10 @@ const currentKind = (): Kind =>
     ? "light"
     : "dark";
 
+function clearPrintRequest() {
+  printRequested = false;
+}
+
 function subscribe(onChange: () => void) {
   const observer = new MutationObserver(onChange);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -117,10 +121,12 @@ function subscribe(onChange: () => void) {
   print?.addEventListener("change", onChange);
   const before = () => {
     printRequested = true;
+    // The last reader can unmount before the print dialog closes.
+    window.addEventListener("afterprint", clearPrintRequest, { once: true });
     onChange();
   };
   const after = () => {
-    printRequested = false;
+    clearPrintRequest();
     onChange();
   };
   window.addEventListener("beforeprint", before);

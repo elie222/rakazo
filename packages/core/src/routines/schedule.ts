@@ -87,6 +87,17 @@ export const ROUTINE_SCHEDULE_TIMES = [
   "9:00 PM",
 ] as const;
 
+/** The times of day a schedule offers: the standard ones, with its own in order among them. */
+export function routineScheduleTimes(current: string): string[] {
+  const times: string[] = [...ROUTINE_SCHEDULE_TIMES];
+  if (times.includes(current)) return times;
+  const minutes = (time: string) => {
+    const { hour, minute } = parseClock(time);
+    return hour * 60 + minute;
+  };
+  return [...times, current].sort((a, b) => minutes(a) - minutes(b));
+}
+
 export function routineScheduleUsesTime(frequency: CronFreq): boolean {
   return frequency !== "Every hour" && frequency !== "Interval" && frequency !== "Advanced";
 }
@@ -135,7 +146,7 @@ export function presetFromCron(cron: string): CronPreset {
     return { ...base, freq: "Advanced", cron: ONCE_ROUTINE_CRON };
   }
   const parts = trimmed.split(/\s+/);
-  if (parts.length < 5) {
+  if (parts.length !== 5) {
     return { ...base, freq: "Advanced", cron: trimmed };
   }
   const minute = parts[0] ?? "*";
@@ -147,9 +158,9 @@ export function presetFromCron(cron: string): CronPreset {
     return { ...base, freq: "Advanced", cron: trimmed };
   }
 
-  const minuteStep = stepValue(minute);
-  const hourStep = stepValue(hour);
-  const dayStep = stepValue(day);
+  const minuteStep = stepValue(minute, "minutes");
+  const hourStep = stepValue(hour, "hours");
+  const dayStep = stepValue(day, "days");
 
   if (minute === "0" && hour === "*" && day === "*" && dow === "*") {
     return { ...base, freq: "Every hour" };
@@ -352,9 +363,9 @@ function describeCronFields(cron: string, labels: CronLabels): string | null {
     return m >= 1 ? labels.hourAtMinute(m) : null;
   }
   // Only steps that divide the day repeat evenly; "*/5" restarts at midnight after four hours.
-  const step = stepValue(hour);
+  const step = stepValue(hour, "hours");
   if (step && day === "*" && dow === "*") {
-    return labels.hoursAtMinute && step >= 2 && step < 24 && 24 % step === 0 && m >= 1
+    return labels.hoursAtMinute && step >= 2 && 24 % step === 0 && m >= 1
       ? labels.hoursAtMinute(step, m)
       : null;
   }
@@ -480,7 +491,6 @@ export function unevenInterval(cron: string): CronPreset | undefined {
   if (
     cron.trim().split(/\s+/).length !== 5 ||
     preset.freq !== "Interval" ||
-    preset.n > CRON_INTERVAL_MAX[preset.unit] ||
     (preset.unit === "minutes" && 60 % preset.n === 0) ||
     (preset.unit === "hours" && 24 % preset.n === 0) ||
     (preset.unit === "days" && preset.n === 1)
@@ -626,11 +636,11 @@ function formatClock(hour: number, minute: number): string {
   return `${h12}:${String(minute).padStart(2, "0")} ${period}`;
 }
 
-function stepValue(expr: string): number | null {
+function stepValue(expr: string, unit: CronUnit): number | null {
   const match = /^\*\/(\d+)$/.exec(expr);
   if (!match) return null;
   const n = Number(match[1]);
-  return Number.isFinite(n) && n > 0 ? n : null;
+  return n > 0 && n <= CRON_INTERVAL_MAX[unit] ? n : null;
 }
 
 function isInt(expr: string): boolean {

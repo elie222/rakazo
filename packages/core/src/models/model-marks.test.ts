@@ -19,6 +19,12 @@ describe("modelMark", () => {
     );
   });
 
+  it("does not infer the maker from a custom server display name", () => {
+    expect(
+      modelMark({ provider: "openai-compatible", modelId: "local", modelLabel: "GPT: Chat" }),
+    ).toBeUndefined();
+  });
+
   it("has no mark for a maker it does not know", () => {
     expect(modelMark({ provider: "my-server", modelId: "local-model" })).toBeUndefined();
   });

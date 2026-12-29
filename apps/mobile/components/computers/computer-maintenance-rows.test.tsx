@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComputerStatus } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -51,7 +51,7 @@ vi.mock("../settings/settings-group", () => ({
 notifyManager.setScheduler((callback) => callback());
 
 function Rows() {
-  return createElement("div", null, ...useComputerMaintenanceRows("bot-fixture"));
+  return createElement("div", null, ...useComputerMaintenanceRows("bot-fixture", true));
 }
 
 describe("computer maintenance rows", () => {

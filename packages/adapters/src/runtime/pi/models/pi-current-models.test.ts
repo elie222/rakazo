@@ -37,6 +37,142 @@ describe("current model compatibility", () => {
     });
   });
 
+  it.each([
+    ["claude-opus-5-6", "Claude Opus 5.6", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
+    [
+      "claude-sonnet-5-6",
+      "Claude Sonnet 5.6",
+      { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    ],
+  ] as const)("offers %s through anthropic ahead of Pi's catalog", (id, name, cost) => {
+    const provider = "anthropic";
+    const entries = listPiCatalog().filter(
+      (entry) => entry.provider === provider && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      label: name,
+      images: true,
+      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+      recommended: false,
+    });
+    const model = modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id);
+    expect(model).toMatchObject({
+      id,
+      name,
+      api: "anthropic-messages",
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+      cost,
+      // Edited history must drop mismatched thinking, not fail the request.
+      compat: { forceAdaptiveThinking: true, supportsMidConvoEffort: true },
+    });
+  });
+
+  it.each([
+    [
+      "mistral-5-nano",
+      "Mistral 5 Nano",
+      { input: 0.105, output: 0.3, cacheRead: 0.0125, cacheWrite: 0 },
+    ],
+    [
+      "mistral-5-flash",
+      "Mistral 5 Flash",
+      { input: 0.21, output: 0.6, cacheRead: 0.025, cacheWrite: 0 },
+    ],
+  ] as const)("offers %s through mistral ahead of Pi's catalog", (id, name, cost) => {
+    const provider = "mistral";
+    const entries = listPiCatalog().filter(
+      (entry) => entry.provider === provider && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      label: name,
+      images: true,
+      reasoning: true,
+      thinkingLevels: ["low", "high", "max"],
+      contextWindow: 1_048_576,
+      maxTokens: 256_000,
+      recommended: false,
+    });
+    const model = modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id);
+    expect(model).toMatchObject({
+      id,
+      name,
+      api: "mistral-conversations",
+      provider,
+      baseUrl: "https://api.mistral.ai",
+      reasoning: true,
+      contextWindow: 1_048_576,
+      maxTokens: 256_000,
+      cost,
+    });
+    expect(model?.input).toContain("image");
+    expect(getSupportedThinkingLevels(model!)).toEqual(["low", "high", "max"]);
+  });
+
+  it.each([
+    [
+      "google",
+      "gemini-helium",
+      "Gemini Helium",
+      "google-generative-ai",
+      ["minimal", "low", "medium", "high"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+    [
+      "google-vertex",
+      "gemini-helium",
+      "Gemini Helium",
+      "google-vertex",
+      ["minimal", "low", "medium", "high"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+    [
+      "openrouter",
+      "google/gemini-helium",
+      "Google: Gemini Helium",
+      "openai-completions",
+      ["minimal", "low", "medium", "high", "xhigh"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+  ] as const)(
+    "offers %s/%s ahead of Pi's catalog",
+    (provider, id, name, api, thinkingLevels, maxTokens, cost) => {
+      const entries = listPiCatalog().filter(
+        (entry) => entry.provider === provider && entry.id === id,
+      );
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({
+        label: name,
+        images: true,
+        reasoning: true,
+        thinkingLevels,
+        contextWindow: 1_048_576,
+        maxTokens,
+        recommended: false,
+      });
+      const model = modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id);
+      expect(model).toMatchObject({
+        id,
+        name,
+        api,
+        provider,
+        reasoning: true,
+        contextWindow: 1_048_576,
+        maxTokens,
+        cost,
+      });
+      expect(model?.input).toContain("image");
+      expect(getSupportedThinkingLevels(model!)).toEqual(thinkingLevels);
+    },
+  );
+
   it("disables strict tools for Bedrock Haiku in India", () => {
     const provider = "amazon-bedrock";
     const id = "in.anthropic.claude-haiku-4-5-20251001-v1:0";

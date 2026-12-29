@@ -35,7 +35,12 @@
 		dynamic a api 3100 {
 			refresh 1s
 		}
-		lb_policy least_conn
+		# Live call state belongs to one process, even when the resume URL changes; other API
+		# requests stick to an API replica by space header so web, desktop, and mobile share
+		# warm in-process caches.
+		lb_policy query callId {
+			fallback header X-Rakazo-Space-Id
+		}
 		fail_duration 2s
 		import deploy_retry
 		header_up X-Forwarded-For {client_ip}

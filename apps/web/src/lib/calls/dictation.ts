@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import {
   combineTranscript,
+  ENDPOINT_SILENCE_MS,
   isAbortError,
   normalizedTranscript,
   recognitionLocaleTag,
@@ -40,12 +41,6 @@ interface SpeechRecognitionLike {
 }
 
 const IDLE: DictationSnapshot = { status: "idle", transcript: "" };
-/**
- * Quiet gap that ends an utterance, measured on the page. Chrome's own end-of-speech
- * fires on any pause, which cuts a caller off mid-sentence; a natural breath is well
- * under this, a finished turn is well over it.
- */
-const ENDPOINT_SILENCE_MS = 1200;
 const ENDPOINT_TICK_MS = 80;
 const SILENCE_RMS = 0.035;
 export const MAX_ENDPOINT_RECORDING_MS = 30_000;
@@ -263,6 +258,8 @@ export class Dictation {
   async listen(opts: {
     mode: DictationMode;
     callId?: string;
+    /** The Space whose voice provider transcribes; unset takes the one selected now. */
+    spaceId?: string | null;
     deviceLanguage?: string;
     transcribe?: boolean;
     autoLanguage?: boolean;
@@ -273,7 +270,7 @@ export class Dictation {
     this.requestCallId = opts.callId;
     this.deviceLanguage = opts.deviceLanguage;
     const mine = this.token;
-    const spaceId = selectedSpaceId();
+    const spaceId = opts.spaceId === undefined ? selectedSpaceId() : opts.spaceId;
     if (opts.autoLanguage && opts.transcribe === false) {
       this.set({
         ...IDLE,
@@ -385,7 +382,10 @@ export class Dictation {
         this.permissionDenied();
         return;
       }
-      this.set({ ...IDLE, error: code ? t`Dictation failed: ${code}` : t`Dictation failed.` });
+      this.endSession("cancel", {
+        ...IDLE,
+        error: code ? t`Dictation failed: ${code}` : t`Dictation failed.`,
+      });
     };
     rec.onend = () => {
       if (!live || this.token !== mine) return;

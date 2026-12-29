@@ -12,6 +12,7 @@ struct WatchShelfChat: Codable, Hashable, Identifiable {
   var avatar: Data?
   /// The bot's Space, named when the account has several.
   var space: String?
+  var spaceId: String?
   /// Names the bot's picture; a sharp copy for the face is saved under it.
   var picture: String?
 }

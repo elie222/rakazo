@@ -64,7 +64,7 @@ function context(signal: AbortSignal): AdapterContext {
 }
 
 /** Whether a value is sealed with a Space key rather than `ENCRYPTION_KEY`. */
-export const sealedWithSpaceKey = (value: string) => value.startsWith(CONTENT_PREFIX);
+const sealedWithSpaceKey = (value: string) => value.startsWith(CONTENT_PREFIX);
 
 /** The destination's keys, as import uses them and as export seals for them. */
 export class DestinationSeals {
@@ -133,6 +133,15 @@ export class SealTranslator {
     if (sealedWithSpaceKey(value)) return value;
     const plaintext = await this.source.secrets.load(value, { recordId, signal: this.signal });
     return (await this.destination.secrets.put(plaintext, context(this.signal), { recordId })).ref;
+  }
+
+  async openSpaceKey(row: Row) {
+    const context = keyContext(row);
+    return {
+      id: String(row.id),
+      ...context,
+      key: await this.source.spaceKeys.unwrap(wrapped(row), context),
+    };
   }
 
   /** The row's space key wrapped by the destination's active master key, checked both ways. */

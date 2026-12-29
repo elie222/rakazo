@@ -409,20 +409,26 @@ struct RakazoSession {
 
   /// Verify the account using this exact server and bearer before using a saved shortcut.
   func currentUserId() async throws -> String {
-    guard let url = URL(string: "\(apiBase)/api/auth/get-session") else {
-      throw MessageBotError.signedOut
-    }
-    var request = URLRequest(url: url, timeoutInterval: 5)
-    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-    request.setValue("rakazo://", forHTTPHeaderField: "origin")
-    request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
-    let (data, response) = try await Self.transport.data(for: request)
-    try checkResponse(response)
+    let (status, data) = try await get("/api/auth/get-session", timeout: 5)
+    guard (200..<300).contains(status) else { throw MessageBotError.server(nil) }
     // An expired bearer can answer 200 with no user; that is a sign-in prompt, not a retry.
     guard let userId = try? JSONDecoder().decode(SessionIdentity.self, from: data).user.id,
       !userId.isEmpty
     else { throw MessageBotError.signedOut }
     return userId
+  }
+
+  /// Reads one of the server's plain HTTP routes, answering its status and body.
+  func get(_ path: String, timeout: TimeInterval) async throws -> (Int, Data) {
+    guard let url = URL(string: "\(apiBase)\(path)") else { throw MessageBotError.signedOut }
+    var request = URLRequest(url: url, timeoutInterval: timeout)
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    request.setValue("rakazo://", forHTTPHeaderField: "origin")
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
+    let (data, response) = try await Self.transport.data(for: request)
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    if status == 401 { throw MessageBotError.signedOut }
+    return (status, data)
   }
 
   /// The app asks before AI first sees the user's data; an action from here cannot ask.

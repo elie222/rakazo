@@ -857,6 +857,11 @@ export const SecretHttpRequest = z
     contentType: z
       .enum(["application/json", "application/x-www-form-urlencoded", "text/plain"])
       .default("application/json"),
+    /** Characters of the response text to skip, to read on after a cut response. */
+    offset: z.number().int().min(0).max(5_000_000).default(0),
+    maxChars: z.number().int().min(100).max(10_000).default(8_000),
+    /** A file on the bot's computer to write the whole redacted body to, instead of returning it. */
+    saveTo: z.string().min(1).max(1024).optional(),
   })
   .refine(
     (request) => request.body === undefined || !["GET", "HEAD"].includes(request.method),

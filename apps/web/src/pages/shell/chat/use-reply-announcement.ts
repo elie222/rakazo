@@ -1,6 +1,11 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { ThreadMessage } from "@rakazo/contracts";
-import { isPeerReceiptBlocks, selectableMessageText, truncatedPlainText } from "@rakazo/core";
+import {
+  isDurableMessage,
+  isPeerReceiptBlocks,
+  selectableMessageText,
+  truncatedPlainText,
+} from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 
 const ANNOUNCED_CHARS = 200;
@@ -8,7 +13,7 @@ const REPEAT_GAP_MS = 100;
 
 /**
  * What a screen reader hears when a bot's reply lands at the end of the chat: the sender and the
- * start of the text. Only finished messages count (the live `progress:` message streams and is
+ * start of the text. Only finished messages count (live progress and helper rows are
  * never announced), and only ones newer than everything already shown, so the first load, earlier
  * history and your own messages stay quiet. The transcript is keyed by thread and mounts once the
  * thread has loaded, so its first render is the first load, even when the thread is empty.
@@ -22,11 +27,15 @@ export function useReplyAnnouncement(
   const nameOf = useRef(senderName);
   nameOf.current = senderName;
   useEffect(() => {
-    const finished = messages.filter((message) => !message.id.startsWith("progress:"));
+    const finished = messages.filter(isDurableMessage);
     const previous = shown.current;
     shown.current = {
       ids: new Set(finished.map((message) => message.id)),
-      lastSeq: finished.reduce((last, message) => Math.max(last, message.seq), 0),
+      // Jumping to older history can temporarily hide the latest page.
+      lastSeq: finished.reduce(
+        (last, message) => Math.max(last, message.seq),
+        previous?.lastSeq ?? -1,
+      ),
     };
     if (!previous) return;
     const reply = finished.findLast(

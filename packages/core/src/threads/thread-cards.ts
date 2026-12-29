@@ -4,11 +4,13 @@
  * run), answer its questions, act on its messages (copy, reply, react) and name a bot from its
  * composer the way every client does, without loading the rest of core.
  */
+
 export {
   artifactPreviewKind,
   canReactToThreadMessage,
   encodeCardSecret,
   encodeContactSecret,
+  isValidOutgoingDraftValues,
   LoginSecretValue,
   loginCardFields,
   MESSAGE_REACTIONS,
@@ -28,6 +30,13 @@ export {
 export { askOptionLetter, isQuestionAskBlock, isSecretAskBlock } from "../asks/ask-kind.js";
 export { separateAskAnswers } from "../asks/ask-replies.js";
 export {
+  SecretInputError,
+  secretAnswer,
+  secretDestination,
+  secretFields,
+  secretSubmitLabel,
+} from "../asks/protected-input.js";
+export {
   buildComposerMentionOptions,
   composerMentionQuery,
   filterComposerMentionTargets,
@@ -41,7 +50,7 @@ export {
   appOAuthRequest,
   MCP_PRESET_CONNECTOR_ID,
 } from "../integrations/app-connect.js";
-export { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
+export { CLOUD_STATUS, cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 export { secretAnswerRefusal, siteHost } from "../integrations/vault.js";
 export type { ArtifactDateFilter, CalendarDay } from "../messages/attachments.js";
 export {
@@ -51,6 +60,7 @@ export {
   matchesArtifactDateFilter,
   matchesArtifactQuery,
 } from "../messages/attachments.js";
+export { eventLine } from "../messages/chat-events.js";
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
@@ -67,11 +77,11 @@ export {
 export { copyableMessageText } from "../messages/message-text.js";
 export { canPinMessage, foldPeerReplies, jumpTargetId } from "../messages/message-visibility.js";
 export {
-  flatProductText,
   productLinkHref,
   productPhotos,
   productStoreName,
-} from "../messages/product-text.js";
+} from "../messages/product-card.js";
+export { flatProductText } from "../messages/product-text.js";
 export { peerExchangeLines } from "../peers/peer-exchanges.js";
 export { loadPeerHistory } from "../peers/peer-history.js";
 export { peerConversations } from "../peers/peer-messages.js";
@@ -79,7 +89,13 @@ export { formatFileSize } from "../primitives/format-file-size.js";
 export { formatCompactDuration } from "../routines/routine-runs.js";
 export { isApprovalAskBlock } from "../runs/action-approval.js";
 export { normalizeRunError } from "../runs/run-error.js";
-export { canRetryRun, helperCardState, isRunWorking } from "../runs/run-state.js";
+export {
+  canRetryRun,
+  HELPER_LABELS,
+  helperCardState,
+  isRunningHelperCard,
+  isRunWorking,
+} from "../runs/run-state.js";
 export {
   isPendingTakeoverComputer,
   takeoverComputerSettledState,

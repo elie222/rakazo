@@ -38,7 +38,10 @@ describe("updateVoiceSpeechModel", () => {
       spaceSettingOverride: {
         findUnique: vi.fn().mockResolvedValue(overridden ? { setting: "voice" } : null),
       },
-      secret: { findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "sealed" }) },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "sealed" }),
+        findMany: vi.fn().mockResolvedValue([{ id: "secret-1", ciphertext: "sealed" }]),
+      },
       userVoicePreference: table(),
       spaceVoicePreference: table(),
       $queryRaw: vi.fn().mockResolvedValue([{ locked: 1 }]),
@@ -267,11 +270,77 @@ describe("updateVoiceSpeechModel", () => {
         );
       });
 
-      it("refuses a model the provider does not offer", async () => {
+      it("saves a custom call model id and rejects invalid ids", async () => {
+        const { deps, account } = openai("marin");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
+          id: "cred-1",
+          provider: "openai",
+          secretId: "secret-1",
+        } as never);
+
+        await updateVoiceRealtimeModel(deps, actor, {
+          provider: "openai",
+          realtimeModel: "gpt-live-1.3",
+        });
+
+        expect(account.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({ update: { realtimeModel: "gpt-live-1.3" } }),
+        );
+
+        await expect(
+          updateVoiceRealtimeModel(deps, actor, {
+            provider: "openai",
+            realtimeModel: "bad model\nid",
+          }),
+        ).rejects.toThrow("That call model id is not valid.");
+      });
+
+      it("saves a model that runs on a ChatGPT sign-in only once there is one", async () => {
+        const { deps, account } = openai("marin");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
+          id: "cred-1",
+          provider: "openai",
+          secretId: "secret-1",
+        } as never);
+        const signIn = vi.spyOn(db, "findModelCredential").mockResolvedValue(null);
+        const choose = () =>
+          updateVoiceRealtimeModel(deps, actor, {
+            provider: "openai",
+            realtimeModel: "gpt-live-chatgpt",
+          });
+
+        await expect(choose()).rejects.toThrow("Connect OpenAI Codex in Models settings first.");
+        expect(account.upsert).not.toHaveBeenCalled();
+
+        signIn.mockResolvedValue({ id: "model-cred-1" } as never);
+        await choose();
+        expect(account.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            update: { realtimeModel: "gpt-live-chatgpt", voiceId: "cove" },
+          }),
+        );
+      });
+
+      it("still says which model connection it uses", async () => {
+        const { deps } = openai("marin");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue(null);
+        vi.mocked(deps.secrets.load).mockResolvedValue(
+          adapters.modelConnectionVoiceSecret("model-cred-1"),
+        );
+
+        await expect(
+          updateVoiceRealtimeModel(deps, actor, {
+            provider: "openai",
+            realtimeModel: "gpt-live-1.1",
+          }),
+        ).resolves.toMatchObject({ hasKey: false, modelCredentialId: "model-cred-1" });
+      });
+
+      it("refuses a call model on a provider that does not support live calls", async () => {
         const { deps, account } = openai("marin");
         await expect(
-          updateVoiceRealtimeModel(deps, actor, { provider: "openai", realtimeModel: "gpt-9" }),
-        ).rejects.toThrow("no such call model");
+          updateVoiceRealtimeModel(deps, actor, { provider: "elevenlabs", realtimeModel: "gpt-9" }),
+        ).rejects.toThrow("has no call model");
         expect(account.upsert).not.toHaveBeenCalled();
       });
     });

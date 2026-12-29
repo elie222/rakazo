@@ -8,6 +8,8 @@ import type {
 import { getLogger } from "@rakazo/logging";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
+import { DUPLEX_MODEL, openGoogleDuplex } from "./google-duplex.js";
+import { googleLiveMeter } from "./realtime-usage.js";
 
 export const GOOGLE_REALTIME_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
 const REALTIME_URL =
@@ -15,8 +17,11 @@ const REALTIME_URL =
 const DEFAULT_VOICE = "Aoede";
 const GEMINI_INPUT_RATE = 16_000;
 const GEMINI_OUTPUT_RATE = 24_000;
+// Current Live models ignore deprecated mediaChunks and need the dedicated audio field.
+const DEDICATED_AUDIO_MODELS = new Set(["models/gemini-4-live", "models/gemini-3.8-live"]);
 
 interface GeminiLiveServerMessage {
+  usageMetadata?: unknown;
   setupComplete?: Record<string, unknown>;
   serverContent?: {
     interrupted?: boolean;
@@ -70,6 +75,19 @@ export function openGoogleRealtimeSession(
   options: { url?: string } = {},
 ): Promise<RealtimeVoiceSession> {
   const model = normalizeModelName(request.model || GOOGLE_REALTIME_MODEL);
+  if (model === `models/${DUPLEX_MODEL}`) {
+    return openGoogleDuplex(
+      request,
+      context,
+      options.url,
+      (audio) => encodeInboundForGemini(audio, request.audioFormat ?? "pcmu_8k"),
+      (audio) => encodeOutboundFromGemini(audio, request.audioFormat ?? "pcmu_8k"),
+    );
+  }
+  const meter =
+    model === GOOGLE_REALTIME_MODEL || DEDICATED_AUDIO_MODELS.has(model)
+      ? googleLiveMeter(request.model || model)
+      : undefined;
   const url = new URL(options.url ?? REALTIME_URL);
   const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
   const log = getLogger();
@@ -78,6 +96,8 @@ export function openGoogleRealtimeSession(
   let partyTranscript = "";
   let interrupted = false;
   let awaitingCorrection = false;
+  // Gemini can answer the history turn itself. Microphone frames alone can be silence.
+  let awaitingCaller = !!request.initialHistory;
   let agentTranscript = "";
   let turn = 0;
 
@@ -110,6 +130,10 @@ export function openGoogleRealtimeSession(
       onOpen: (handle) => {
         const setup: Record<string, unknown> = {
           model,
+          ...(request.initialHistory
+            ? { historyConfig: { initialHistoryInClientContent: true } }
+            : {}),
+          realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 350 } },
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: {
@@ -146,7 +170,22 @@ export function openGoogleRealtimeSession(
           return;
         }
 
+        if (
+          msg.serverContent?.modelTurn?.parts?.length ||
+          msg.serverContent?.outputTranscription?.text ||
+          msg.toolCall?.functionCalls?.length
+        )
+          meter?.started(turn);
+        if (msg.usageMetadata !== undefined) meter?.record(msg.usageMetadata);
         if (msg.setupComplete !== undefined) {
+          if (request.initialHistory) {
+            handle.send({
+              clientContent: {
+                turns: [{ role: "user", parts: [{ text: request.initialHistory }] }],
+                turnComplete: true,
+              },
+            });
+          }
           handle.markOpened();
           return;
         }
@@ -167,6 +206,12 @@ export function openGoogleRealtimeSession(
           calls.get(id)?.controller?.abort();
           calls.delete(id);
         }
+        const content = msg.serverContent;
+        if (awaitingCaller && !content?.inputTranscription?.text?.trim()) {
+          if (content?.turnComplete) turn++;
+          return;
+        }
+        awaitingCaller = false;
         if (!awaitingCorrection && msg.toolCall?.functionCalls) {
           flushTranscript("party");
           for (const call of msg.toolCall.functionCalls) {
@@ -184,7 +229,6 @@ export function openGoogleRealtimeSession(
           }
         }
 
-        const content = msg.serverContent;
         if (!content) return;
 
         if (content.interrupted) {
@@ -197,6 +241,7 @@ export function openGoogleRealtimeSession(
           if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });
           if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
           partyTranscript += content.inputTranscription.text;
+          request.onCaption?.("party", partyTranscript);
         }
         // A typed correction fetches its window before sending the replacement turn.
         // Keep accepting microphone input, but discard playback from the superseded reply.
@@ -205,6 +250,7 @@ export function openGoogleRealtimeSession(
         if (content.outputTranscription?.text) {
           flushTranscript("party");
           agentTranscript += content.outputTranscription.text;
+          request.onCaption?.("agent", agentTranscript);
         }
         for (const part of content.modelTurn?.parts ?? []) {
           if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
@@ -230,17 +276,16 @@ export function openGoogleRealtimeSession(
     },
     context,
     (handle) => ({
+      historySeeded: !!request.initialHistory,
+      liveUsage: meter?.read,
       appendAudio: (payload, boundedReplay) => {
+        const audio = {
+          mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
+          data: encodeInboundForGemini(payload, format),
+        };
         return handle.send(
           {
-            realtimeInput: {
-              mediaChunks: [
-                {
-                  mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
-                  data: encodeInboundForGemini(payload, format),
-                },
-              ],
-            },
+            realtimeInput: DEDICATED_AUDIO_MODELS.has(model) ? { audio } : { mediaChunks: [audio] },
           },
           { dropIfBackedUp: !boundedReplay },
         );
@@ -249,19 +294,23 @@ export function openGoogleRealtimeSession(
       appendImage: (data) =>
         handle.send(
           { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
-          { dropIfBackedUp: true },
+          { dropIfBackedUp: "image" },
         ),
       interrupt: () => {
         awaitingCorrection = true;
         agentTranscript = "";
       },
       appendText: (text, respond) => {
-        if (respond) awaitingCorrection = false;
+        if (respond) {
+          awaitingCaller = false;
+          awaitingCorrection = false;
+        }
         return handle.send({
           clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
         });
       },
       instruct: (text) => {
+        awaitingCaller = false;
         handle.send({
           clientContent: {
             turns: [{ role: "user", parts: [{ text }] }],

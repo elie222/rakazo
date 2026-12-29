@@ -23,20 +23,21 @@ import {
   spacePaused,
   visibleBotWhere,
 } from "@rakazo/db";
+import { listedBotAvatar } from "../bots/bot-avatar-file.js";
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
 import { ownSentTask, TASK_EVENTS } from "../threads/thread-send.js";
 
 /** Live task streams and waits one key may hold open in one process. */
-export const MAX_OPEN_FOLLOWS_PER_KEY = 20;
+const MAX_OPEN_FOLLOWS_PER_KEY = 20;
 
 /** The person a request's API key acts for. */
 export type KeyCaller = { userId: string; email: string; keyId: string };
 export type BotCaller = KeyCaller | McpOAuthGrant;
 
 /** Why a request was refused before it reached a bot, answered as each surface's own error. */
-export class ApiKeyRefusal extends ClientError {
+class ApiKeyRefusal extends ClientError {
   constructor(
     kind: "UNAUTHORIZED" | "TOO_MANY_REQUESTS",
     message: string,
@@ -238,8 +239,8 @@ export function createBotAccess(deps: BotAccessDeps) {
   /** The task's Space as its owner's member, found by a narrow lookup that spans Spaces. */
   async function taskActor(caller: BotCaller, taskId: string) {
     const task = await runAsSystem("find the Space of an API caller's task", () =>
-      prisma.task.findFirst({
-        where: { id: taskId, userId: caller.userId },
+      prisma.run.findFirst({
+        where: { taskId, userId: caller.userId },
         select: { spaceId: true, botId: true },
       }),
     );
@@ -259,7 +260,7 @@ export function createBotAccess(deps: BotAccessDeps) {
 
   async function ownTaskId(
     actor: Actor,
-    sent: { threadId: string; clientNonce: string; taskId: string },
+    sent: { threadId: string; clientNonce: string; taskId?: string },
   ): Promise<{ taskId: string; seq: number | undefined }> {
     const own = await runAsTenant(actor, () => ownSentTask(prisma, actor, sent));
     if (!own)
@@ -437,6 +438,8 @@ export function createBotAccess(deps: BotAccessDeps) {
   return {
     assertCanFollow,
     authenticate,
+    avatar: (caller: BotCaller, spaceId: string, botId: string) =>
+      listedBotAvatar(prisma, caller.userId, spaceId, botId),
     listBots,
     resolveBot,
     createTask,

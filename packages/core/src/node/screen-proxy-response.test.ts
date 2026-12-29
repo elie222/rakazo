@@ -97,4 +97,18 @@ describe("screen proxy response isolation", () => {
     );
     expect(stripSensitiveHandshakeHeaders(Buffer.from("HTTP/1.1 101"))).toBeNull();
   });
+
+  it("ignores prototype-mutating upstream header names", () => {
+    const raw = {
+      ["__proto__"]: ["polluted"],
+      constructor: "bad",
+      prototype: "bad",
+      "content-type": "text/plain",
+    };
+    const headers = safeScreenProxyResponseHeaders(raw);
+    expect(Object.getPrototypeOf(headers)).toBe(Object.prototype);
+    expect(Object.hasOwn(headers, "constructor")).toBe(false);
+    expect(Object.hasOwn(headers, "prototype")).toBe(false);
+    expect(headers["content-type"]).toBe("text/plain");
+  });
 });

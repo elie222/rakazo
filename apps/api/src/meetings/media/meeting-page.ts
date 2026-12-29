@@ -1,6 +1,8 @@
 import { MEETING_MEDIA_PATH } from "@rakazo/adapters/meeting-media";
 import { MEETING_SAMPLE_RATE } from "./meeting-audio.js";
 
+const rakazoWordmark = `<svg class="wordmark" xmlns="http://www.w3.org/2000/svg" viewBox="56 -700 2837 706" fill="currentColor" role="img" aria-label="Rakazo"><path d="M56 0H165V-257C165 -336 195 -411 292 -411H339V-512H314C228 -512 188 -477 162 -435L151 -512H56ZM541.0 6C625.0 6 678.0 -30 710.0 -80V-78C710.0 -31 737.0 0 804.0 0H861.0V-94H839.0C816.0 -94 806.0 -101 806.0 -127V-332C806.0 -453 728.0 -518 592.0 -518C463.0 -518 377.0 -456 366.0 -356H472.0C480.0 -402 521.0 -431 587.0 -431C658.0 -431 699.0 -398 699.0 -339V-308H570.0C427.0 -308 351.0 -249 351.0 -144C351.0 -49 429.0 6 541.0 6ZM556.0 -78C497.0 -78 461.0 -105 461.0 -152C461.0 -203 498.0 -228 565.0 -228H699.0V-210C699.0 -131 646.0 -78 556.0 -78ZM903.0 0H1012.0V-130L1102.0 -224L1255.0 0H1382.0L1177.0 -305L1370.0 -512H1243.0L1012.0 -264V-700H903.0ZM1571.0 6C1655.0 6 1708.0 -30 1740.0 -80V-78C1740.0 -31 1767.0 0 1834.0 0H1891.0V-94H1869.0C1846.0 -94 1836.0 -101 1836.0 -127V-332C1836.0 -453 1758.0 -518 1622.0 -518C1493.0 -518 1407.0 -456 1396.0 -356H1502.0C1510.0 -402 1551.0 -431 1617.0 -431C1688.0 -431 1729.0 -398 1729.0 -339V-308H1600.0C1457.0 -308 1381.0 -249 1381.0 -144C1381.0 -49 1459.0 6 1571.0 6ZM1586.0 -78C1527.0 -78 1491.0 -105 1491.0 -152C1491.0 -203 1528.0 -228 1595.0 -228H1729.0V-210C1729.0 -131 1676.0 -78 1586.0 -78ZM1913.0 0H2357.0V-95H2058.0L2350.0 -435V-512H1919.0V-417H2205.0L1913.0 -77ZM2632.0 6C2788.0 6 2893.0 -99 2893.0 -256C2893.0 -412 2788.0 -518 2632.0 -518C2476.0 -518 2371.0 -412 2371.0 -256C2371.0 -99 2476.0 6 2632.0 6ZM2632.0 -86C2541.0 -86 2482.0 -157 2482.0 -256C2482.0 -355 2541.0 -426 2632.0 -426C2723.0 -426 2783.0 -355 2783.0 -256C2783.0 -157 2723.0 -86 2632.0 -86Z"/></svg>`;
+
 export const meetingPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -11,19 +13,29 @@ export const meetingPage = `<!doctype html>
 <script src="${MEETING_MEDIA_PATH}/bridge.js" defer></script>
 </head>
 <body>
+<img class="bg" src="${MEETING_MEDIA_PATH}/mark.webp" alt="">
 <main>
-  <img src="${MEETING_MEDIA_PATH}/mark.webp" alt="Rakazo" width="96" height="96">
+  ${rakazoWordmark}
   <h1></h1>
 </main>
 </body>
 </html>`;
 
 export const meetingTileStyles = `
-:root { color-scheme: dark; font: 1rem system-ui, sans-serif; }
-body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
-main { display: grid; justify-items: center; gap: 1.5rem; width: min(90vw, 42rem); text-align: center; }
-img { width: clamp(3rem, 15vw, 6rem); height: auto; }
-h1 { margin: 0; font-size: clamp(1.25rem, 5vw, 2.5rem); font-weight: 600; overflow-wrap: anywhere; }
+@font-face {
+  font-family: "Aeonik";
+  src: url("${MEETING_MEDIA_PATH}/font.woff") format("woff");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 500 1rem "Aeonik", system-ui, -apple-system, sans-serif; }
+body { margin: 0; height: 100dvh; position: relative; overflow: hidden; background: #000; color: #fff; }
+.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 72% center; display: block; }
+main { position: relative; z-index: 1; height: 100%; width: min(56vw, 40rem); padding: 0 8.5vw; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: clamp(0.65rem, 1.8vw, 1.35rem); background: linear-gradient(90deg, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.35) 68%, rgba(0, 0, 0, 0) 100%); }
+.wordmark { height: clamp(1rem, 2.8vw, 2.25rem); width: auto; color: rgba(255, 255, 255, 0.62); }
+h1 { margin: 0; font-size: clamp(1.75rem, 7.6vw, 5.5rem); font-weight: 500; line-height: 1.02; letter-spacing: -0.03em; overflow-wrap: anywhere; }
 h1:empty { display: none; }
 `;
 
@@ -184,7 +196,7 @@ async function start() {
   const response = await fetch(base + "/session", { headers, credentials: "omit" });
   if (!response.ok || closed) return;
   const session = await response.json();
-  document.querySelector("h1").textContent = session.botName + " · Rakazo";
+  document.querySelector("h1").textContent = session.botName;
   if (!session.voice) return;
 
   step = "microphone";

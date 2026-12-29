@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { chooseForSpace, listOwnItems } from "./name-claims.js";
@@ -102,4 +103,64 @@ describe("name-claims transactions", () => {
     expect(rlsQueries).toHaveLength(3);
     expect(tx.agentSkill.update).toHaveBeenCalledTimes(2);
   });
+});
+
+it("keeps both spaces when they choose the same skill concurrently", async () => {
+  const skill = {
+    id: "skill",
+    name: "notes",
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    allSpaces: false,
+  };
+  let availableIn: { spaceId: string }[] = [];
+  const locks = new Map<string, Promise<void>>();
+  const prisma = {
+    async $transaction(run: (tx: unknown) => Promise<void>) {
+      const held = new Set<string>();
+      const done = deferred();
+      try {
+        await run({
+          $queryRaw: async () => [],
+          async $executeRaw(_sql: TemplateStringsArray, key: string) {
+            if (held.has(key)) return;
+            held.add(key);
+            const previous = locks.get(key);
+            locks.set(key, done.promise);
+            await previous;
+          },
+          spaceMember: {
+            findMany: async () => [actor.spaceId, "b", "c"].map((spaceId) => ({ spaceId })),
+          },
+          agentSkill: {
+            findMany: async ({ where }: { where: { name?: unknown } }) =>
+              where.name ? [] : [{ ...skill, availableIn }],
+            findUniqueOrThrow: async () => skill,
+            update: async () => skill,
+          },
+          agentSkillSpace: {
+            deleteMany: async () => {
+              availableIn = [];
+            },
+            createMany: async ({ data }: { data: { spaceId: string }[] }) => {
+              availableIn = data;
+            },
+          },
+          mcpServer: { findMany: async () => [] },
+          capabilityInstall: { findMany: async () => [] },
+        });
+      } finally {
+        done.resolve();
+      }
+    },
+  } as unknown as PrismaClient;
+  await Promise.all(
+    ["b", "c"].map((spaceId) =>
+      chooseForSpace(prisma, actor, {
+        spaceId,
+        items: [{ kind: "skill", id: skill.id }],
+      }),
+    ),
+  );
+  expect(availableIn.map((row) => row.spaceId).sort()).toEqual(["b", "c"]);
 });

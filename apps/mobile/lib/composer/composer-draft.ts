@@ -221,8 +221,11 @@ export function writeComposerDraft(
       next.moveSync(file, { overwrite: true });
     }
     if (legacy) {
-      deleteLeftover(draftFile(drafts, legacy));
-      deleteLeftover(nextDraftFile(drafts, legacy));
+      // Keep the migration pending until clearing this thread cannot revive the old draft.
+      const old = draftFile(drafts, legacy);
+      const oldNext = nextDraftFile(drafts, legacy);
+      if (oldNext.exists) oldNext.delete();
+      if (old.exists) old.delete();
     }
     unsavedDrafts.delete(key);
     return true;

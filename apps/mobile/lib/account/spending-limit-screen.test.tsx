@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
@@ -165,7 +165,7 @@ it("sets a limit from the amount, then changes how often it resets, and removes 
   await act(async () => button("Amount").click());
   expect(mocks.prompt).toHaveBeenCalledWith(
     "Spending limit",
-    undefined,
+    "Monthly (USD)",
     expect.any(Array),
     "plain-text",
     "",

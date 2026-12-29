@@ -98,6 +98,28 @@ describe("desktop deep-link events", () => {
     desktop.currentTargetUrl = null;
   });
 
+  it("brings checkout back to the app without navigating the signed-in window", () => {
+    const events = listen();
+    const win = fakeWindow();
+    desktop.mainWindow = win;
+    expect(events.openUrl("rakazo://billing")).toHaveBeenCalled();
+    events.launch("rakazo://billing/");
+    expect(win.focus).toHaveBeenCalledTimes(2);
+    expect(win.webContents.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("reopens a closed window on checkout return without racing startup or an existing open", () => {
+    const events = listen();
+    events.openUrl("rakazo://billing");
+    expect(events.reopen).not.toHaveBeenCalled();
+    events.finishStartup();
+    events.openUrl("rakazo://billing");
+    expect(events.reopen).toHaveBeenCalledOnce();
+    events.isOpening.mockReturnValue(true);
+    events.openUrl("rakazo://billing/");
+    expect(events.reopen).toHaveBeenCalledOnce();
+  });
+
   it("opens a page only in the server window it belongs to", () => {
     const events = listen();
     events.finishStartup();
@@ -224,7 +246,7 @@ describe("desktop deep-link events", () => {
     desktop.mainWindow = win;
 
     events.launch("--regular-launch");
-    expect(events.openUrl("rakazo://billing")).not.toHaveBeenCalled();
+    expect(events.openUrl("rakazo://billing/unknown")).not.toHaveBeenCalled();
     expect(win.focus).toHaveBeenCalledOnce();
     expect(win.webContents.loadURL).not.toHaveBeenCalled();
   });
@@ -259,5 +281,35 @@ describe("desktop deep-link events", () => {
     onSsoLink.mockClear();
     app.emit("open-url", { preventDefault: vi.fn() }, "rakazo://app/bot-1");
     expect(onSsoLink).not.toHaveBeenCalled();
+  });
+
+  it("schedules a single relaunch with stripped one-shot args when a second launch arrives mid-quit, except during an update install", () => {
+    const relaunch = vi.fn();
+    const app = Object.assign(new EventEmitter(), { relaunch }) as unknown as EventEmitter &
+      Pick<App, "on" | "relaunch">;
+    const reopen = vi.fn();
+    registerDeepLinkHandlers(app, {
+      initialArgv: ["Rakazo.exe", "--point-ask", "rakazo://app/old-bot"],
+      isOpening: () => false,
+      reopen,
+      onClosedPageServer: vi.fn(),
+      onSsoLink: vi.fn(),
+    });
+    desktop.quitting = true;
+    desktop.installingUpdate = true;
+    try {
+      app.emit("second-instance", {}, ["Rakazo.exe"]);
+      expect(relaunch).not.toHaveBeenCalled();
+
+      desktop.installingUpdate = false;
+      app.emit("second-instance", {}, ["Rakazo.exe", "rakazo://app/new-bot"]);
+      app.emit("second-instance", {}, ["Rakazo.exe"]);
+      expect(relaunch).toHaveBeenCalledOnce();
+      expect(relaunch).toHaveBeenCalledWith({ args: ["rakazo://app/new-bot"] });
+      expect(reopen).not.toHaveBeenCalled();
+    } finally {
+      desktop.quitting = false;
+      desktop.installingUpdate = false;
+    }
   });
 });

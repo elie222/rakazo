@@ -19,9 +19,11 @@ import {
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
+  formatFileSize,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
+  productPhotoUrl,
   productTextLines,
   redactSecrets,
   selectableMessageText,
@@ -56,7 +58,8 @@ import {
   mediaVideoProviderForSource,
   readMediaJobSource,
 } from "../../media/media-sources.js";
-import { hostedMediaPrice } from "../../media/media-usage.js";
+import { hostedMediaBilling } from "../../media/media-usage.js";
+import { MEDIA_REFUSALS } from "../../media/media-usage.prompt.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
 import type { RunWorkspace } from "../../tools/workspace-file-tools.js";
@@ -70,6 +73,7 @@ import { conversationGroupId } from "../assembly/run-context.js";
 import {
   persistMessageInTransaction,
   publishMessage,
+  publishOrReplaceRunBlock,
   runLeaseFor,
 } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
@@ -371,12 +375,14 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
       return { error: MEDIA_UNAVAILABLE };
     const pictureIds = named ?? (await attachedPictureIds(ctx));
     if (!pictureIds.length) return { error: "No picture is attached to this message." };
-    const admitted = await hostedMediaPrice(deps.prisma, source, run.spaceId)?.(
+    const admitted = await hostedMediaBilling(deps.prisma, source, run)?.price(
       "image",
-      undefined,
       pictureIds.length,
     );
-    if (admitted && "error" in admitted) return { error: admitted.error };
+    if (admitted && "error" in admitted) {
+      if (admitted.error === MEDIA_REFUSALS.trial) await postTrialUpgradeCard(ctx);
+      return { error: admitted.error };
+    }
     try {
       images = named
         ? await namedSourceImages(ctx, call, named)
@@ -399,13 +405,15 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
     context,
     run,
     threadGeneration: thread.historyCompactionGeneration,
-    price: hostedMediaPrice(deps.prisma, source, run.spaceId),
+    billing: hostedMediaBilling(deps.prisma, source, run),
     ...mediaDelivery({ ...deps, artifacts: deps.artifacts }, run, {
       providerId: mediaGeneration.id,
       groupId: await artifactGroupId(ctx),
       operationId: executionId,
     }),
   });
+  if (result && "error" in result && result.error === MEDIA_REFUSALS.trial)
+    await postTrialUpgradeCard(ctx);
   // The run may end before the video does, so a background poll posts it when it is ready.
   if (
     result &&
@@ -416,6 +424,19 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
   )
     await scheduleMediaPoll(deps.jobs, result.jobId);
   return result;
+}
+
+async function postTrialUpgradeCard(ctx: RunContext) {
+  if (ctx.run.trigger === "routine") return;
+  await bestEffort(
+    "post trial upgrade card",
+    publishOrReplaceRunBlock(
+      ctx.deps,
+      ctx.run,
+      { kind: "trial_upgrade", feature: "media" },
+      (existing) => existing.kind === "trial_upgrade" && existing.feature === "media",
+    ),
+  );
 }
 
 async function generateMedia(ctx: RunContext, call: ToolCall) {
@@ -447,6 +468,30 @@ function percentDecodings(value: string): string[] {
 const MAX_PRODUCT_URL_LENGTH = 2_048;
 const INVISIBLE_TEXT = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 
+/** Writes a file on the bot's computer, as write_file does, and records it in its Activity. */
+export async function writeRunFile(
+  ctx: RunContext,
+  call: ToolCall,
+  filePath: string,
+  text: string,
+) {
+  const content = new TextEncoder().encode(text);
+  ctx.computer.checkpoint.markDirty();
+  try {
+    await ctx.deps.sandbox.writeFile(
+      await ctx.computer.get("tool", call.name),
+      { path: resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, filePath), content },
+      ctx.context,
+    );
+  } catch (error) {
+    await recordComputerAction(ctx, call, "write_file", filePath, {
+      error: error instanceof Error ? error.message : "could not write file",
+    });
+    throw error;
+  }
+  await recordComputerAction(ctx, call, "write_file", filePath, { bytes: content.byteLength });
+}
+
 /** Workspace files, attachments, plots and generated media. */
 export const fileTools: ToolHandlers = {
   async list_files(ctx, call) {
@@ -470,24 +515,8 @@ export const fileTools: ToolHandlers = {
     );
   },
   async write_file(ctx, call) {
-    const { deps, bot, context } = ctx;
-    const { name, args } = call;
-    const filePath = String(args.path ?? "notes/result.txt");
-    const content = new TextEncoder().encode(textContentArg(args.content, ""));
-    ctx.computer.checkpoint.markDirty();
-    try {
-      await deps.sandbox.writeFile(
-        await ctx.computer.get("tool", name),
-        { path: resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath), content },
-        context,
-      );
-    } catch (error) {
-      await recordComputerAction(ctx, call, "write_file", filePath, {
-        error: error instanceof Error ? error.message : "could not write file",
-      });
-      throw error;
-    }
-    await recordComputerAction(ctx, call, "write_file", filePath, { bytes: content.byteLength });
+    const filePath = String(call.args.path ?? "notes/result.txt");
+    await writeRunFile(ctx, call, filePath, textContentArg(call.args.content, ""));
     return call.finish({ ok: true, path: filePath });
   },
   generate_image: generateMedia,
@@ -523,22 +552,45 @@ export const fileTools: ToolHandlers = {
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews, inStock, variant }) => ({
-        title: clean(title),
-        price: clean(price),
-        badge: clean(badge),
-        store: clean(store),
-        href: safeUrl(href),
-        images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
-        rating: safeNumber(rating),
-        reviews: safeNumber(reviews),
+      ({
+        title,
+        price,
+        badge,
+        store,
+        href,
+        orderHref,
+        images,
+        isHotel,
+        rating,
+        reviews,
         inStock,
-        variant: clean(variant),
-      }),
+        variant,
+      }) => {
+        const order = safeUrl(orderHref);
+        return {
+          title: clean(title),
+          price: clean(price),
+          badge: clean(badge),
+          store: clean(store),
+          // Cards offer to buy a linked item with no order page, so an item already ordered whose
+          // order page is dropped loses its link too rather than offer a second purchase.
+          href: orderHref?.trim() && !order ? undefined : safeUrl(href),
+          orderHref: order,
+          isHotel,
+          images: [
+            ...new Set(images.filter(productPhotoUrl).flatMap((image) => safeUrl(image) ?? [])),
+          ],
+          rating: safeNumber(rating),
+          reviews: safeNumber(reviews),
+          inStock,
+          variant: clean(variant),
+        };
+      },
     );
-    // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),
+    // Drop items left without a safe listing or photo,
     // and any whose clean fields still join into a secret in the line text readers show.
     const usable = items.flatMap((item) => {
+      if (!item.href && !item.orderHref && !item.images.length) return [];
       const checked = ProductItemSchema.safeParse(item);
       return checked.success &&
         !containsSecret(productTextLines({ kind: "products", items: [checked.data] }), secrets)
@@ -550,7 +602,7 @@ export const fileTools: ToolHandlers = {
       return call.finish({
         error: usable.length
           ? z.prettifyError(checked.error)
-          : "No product can be shown: each needs a title and a photo at an https address.",
+          : "No product can be shown: each needs a title and an HTTPS link or photo.",
       });
     // Readers also join the items (one line each, or titles in a reply preview), which can form
     // a secret no single item holds.
@@ -686,19 +738,22 @@ export async function readWorkspaceFile(
   const { deps, bot, context } = ctx;
   if (ctx.computer.available === false) return { error: "no computer is configured for this bot" };
   if (!deps.artifacts) return { error: "artifact storage unavailable" };
+  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
   let bytes: Uint8Array;
   try {
     bytes = await deps.sandbox.readFile(
       await ctx.computer.get("tool", call.name),
       resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath),
       context,
-      { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
+      { maxBytes },
     );
   } catch (error) {
     if (isSandboxProviderOutage(error) || error instanceof SandboxProviderAccountError) {
       return { error: COMPUTER_UNREACHABLE };
     }
-    if (error instanceof SandboxFileTooLargeError) return { error: FILE_TOO_LARGE };
+    if (error instanceof SandboxFileTooLargeError) {
+      return { error: `${FILE_TOO_LARGE}; the limit is ${formatFileSize(maxBytes)}` };
+    }
     return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };

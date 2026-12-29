@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { BillingStatus } from "./billing.js";
-import { byokYearlySwitchSavings } from "./billing.js";
+import {
+  byokTierChangeOffered,
+  byokTrialRenewalOffered,
+  byokYearlySwitchSavings,
+} from "./billing.js";
 
 function status(overrides: Partial<BillingStatus> = {}): BillingStatus {
   return {
@@ -44,4 +48,22 @@ describe("switching the own-key plan to yearly", () => {
     expect(byokYearlySwitchSavings(status({ monthlyAmountCents: 3000 }))).toBeNull();
     expect(byokYearlySwitchSavings(status({ byokAnnualPriceCents: null }))).toBeNull();
   });
+});
+
+it("keeps store-managed plan changes and trial renewals in the store", () => {
+  const standard = {
+    tier: "standard",
+    name: "Standard",
+    monthlyPriceCents: 1500,
+    annualPriceCents: 14400,
+    computerSize: "standard",
+    computerHours: 10,
+  } as const;
+  const plan = status({ byokTiers: [standard, { ...standard, tier: "pro", name: "Pro" }] });
+  const trial = status({ ...plan, state: "trialing", cancelAtPeriodEnd: true });
+  expect(byokTierChangeOffered(plan)).toBe(true);
+  expect(byokTrialRenewalOffered(trial)).toBe(true);
+  expect(byokYearlySwitchSavings({ ...plan, storeManaged: true })).toBeNull();
+  expect(byokTierChangeOffered({ ...plan, storeManaged: true })).toBe(false);
+  expect(byokTrialRenewalOffered({ ...trial, storeManaged: true })).toBe(false);
 });

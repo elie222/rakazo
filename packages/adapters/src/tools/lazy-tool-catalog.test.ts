@@ -154,6 +154,25 @@ async function loadedDescription(entries: CatalogEntry[], id: string): Promise<u
 }
 
 describe("lazy tool catalog", () => {
+  it("shares a byte budget across search hits without hiding tools that need a separate load", () => {
+    const candidates = tools(3);
+    const schema = { description: "é".repeat(1200) };
+    candidates[0]!.inputSchema = schema;
+    candidates[1]!.inputSchema = schema;
+    const result = searchCatalog(
+      catalogEntries(candidates),
+      { query: "shared catalog" },
+      "compact",
+    );
+    if (!("tools" in result)) throw new Error("Expected tool hits");
+    expect(result.tools.map((hit) => hit.inputSchema)).toEqual([
+      schema,
+      undefined,
+      candidates[2]!.inputSchema,
+    ]);
+    expect(result.tools[1]?.id).toBe("source-1:tool-1");
+  });
+
   it("ranks callable tools for schema search when a higher hit is oversized", () => {
     const [oversized, callable] = tools(2);
     const entries = catalogEntries([
@@ -884,6 +903,27 @@ describe("lazy tool catalog", () => {
     expect(() => assertConnectorToolArgs(schema, { value: "ok" })).not.toThrow();
     expect(() => assertConnectorToolArgs(schema, { value: 1 })).toThrow(/invalid/i);
     expect(() => assertConnectorToolArgs(schema, {})).toThrow(/invalid/i);
+  });
+
+  it("matches patterns with Unicode escapes as the server that published them does", () => {
+    // As Zod-based MCP servers publish `z.string().regex(/^\p{L}+$/u)` and `z.string().emoji()`.
+    const schema = {
+      type: "object",
+      properties: {
+        name: { type: "string", pattern: "^[\\p{L} '-]+$" },
+        reaction: {
+          type: "string",
+          pattern: "^[\\p{Extended_Pictographic}\\p{Emoji_Component}]+$",
+        },
+        slug: { type: "string", pattern: "^[\\w-.]+$" },
+      },
+      patternProperties: { "^\\p{Lu}": { type: "number" } },
+    };
+    expect(() =>
+      assertConnectorToolArgs(schema, { name: "José Müller", reaction: "👍", slug: "a-b.c", Ä: 1 }),
+    ).not.toThrow();
+    expect(() => assertConnectorToolArgs(schema, { name: "p{L}" })).toThrow(/invalid/i);
+    expect(() => assertConnectorToolArgs(schema, { Ä: "one" })).toThrow(/invalid/i);
   });
 
   it("rejects schemas that combine patternProperties with additionalProperties false", () => {

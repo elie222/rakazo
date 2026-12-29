@@ -1,9 +1,11 @@
-import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
+import type { ConnectorTool, OutgoingDraftDescriptor, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
+  ALWAYS_ALLOW_COMMANDS_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
+  isValidOutgoingDraftValues,
   OutgoingDraft,
   TEAM_CHAT_RULES_MAX_LENGTH,
 } from "@rakazo/contracts";
@@ -12,6 +14,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
+  markHiddenCharacters,
   messagingProviderName,
   redactSecrets,
   SITE_SENDING_TOOLS,
@@ -20,10 +23,12 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
+import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
+import { REPLY_BUSINESS_CHAT } from "../messaging/team-chat/team-chat-tools.tool-definition.js";
 import {
-  USER_COMPUTER_SCREEN_TOOLS,
-  userComputerAppName,
-} from "../computers/host/user-computer-tools.js";
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BOT_EMAIL_SUBJECT_MAX_CHARS,
+} from "../providers/mail/bot/bot-mail-limits.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -66,25 +71,84 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
 }
 
 export type ApprovalCardOptions = {
+  emailPreview?: { blocked: string[]; to: string[]; cc: string[]; subject: string; text: string };
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
+  /** Consequential shell command keys eligible for a narrow `matchKind: "command"` rule. */
+  shellCommands?: string[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
 };
 
-export function buildApprovalAskBlock(
+// A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
+const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
+
+/** The card a person reads. Only its title and detail are marked, never the arguments that run. */
+export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
+  const block = approvalAskBlock(...input);
+  return {
+    ...block,
+    text: markCardText(block.text),
+    detail: block.detail && markCardText(block.detail),
+  };
+}
+
+function approvalAskBlock(
   effectId: string,
   toolName: string,
   args: Record<string, unknown>,
   secrets: string[],
   options?: ApprovalCardOptions,
-): MessageBlock {
+): Extract<MessageBlock, { kind: "ask" }> {
   const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
+  if (toolName === "send_email" && options?.emailPreview) {
+    const { blocked, to, cc, subject, text } = options.emailPreview;
+    const draft = options.allowOutgoingDraft
+      ? previewOutgoingDraft(SEND_EMAIL_OUTGOING_DRAFT, args, secrets, { subjectFallback: subject })
+      : undefined;
+    if (draft) {
+      const reviewReason = options.reviewReason?.trim();
+      return {
+        kind: "ask",
+        approvalEffectId: effectId,
+        text: draft.source,
+        outgoingDraft: draft,
+        emailRecipients: blocked,
+        detail: reviewReason
+          ? truncate(redactSecrets(reviewReason, secrets), MAX_APPROVAL_DETAIL_LENGTH)
+          : undefined,
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Send" },
+          ...(onceOnly ? [] : [{ id: "always", label: "Allow recipients for this bot" }]),
+          { id: "deny", label: "Discard" },
+        ],
+      };
+    }
+    return {
+      kind: "ask",
+      approvalEffectId: effectId,
+      status: "pending",
+      emailRecipients: blocked,
+      emailEnvelope: { to, cc },
+      text: `Send email to ${to.join(", ")}${cc.length ? ` (Cc: ${cc.join(", ")})` : ""}?`.replace(
+        new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
+        "\\$&",
+      ),
+      detailFormat: "text",
+      detail: `${subject}\n\n${text}`,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        ...(onceOnly ? [] : [{ id: "always", label: "Allow recipients for this bot" }]),
+        { id: "deny", label: "Deny" },
+      ],
+    };
+  }
   const draft = options?.allowOutgoingDraft
-    ? outgoingDraftForApproval(options, args, secrets)
+    ? outgoingDraftForApproval(toolName, options, args, secrets)
     : undefined;
   if (draft) {
     const reviewReason = options?.reviewReason?.trim();
@@ -203,47 +267,6 @@ export function buildApprovalAskBlock(
       ],
     };
   }
-  if (USER_COMPUTER_SCREEN_TOOLS.has(toolName)) {
-    const app = userComputerAppName(args.app).replace(
-      new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
-      "\\$&",
-    );
-    const steps = Array.isArray(args.actions) ? args.actions.map(screenActionLine) : [];
-    return {
-      kind: "ask",
-      approvalEffectId: effectId,
-      text: `Use ${app || "an app"} on your computer?`,
-      ...(steps.length
-        ? {
-            detail: truncate(redactSecrets(steps.join("\n"), secrets), MAX_APPROVAL_DETAIL_LENGTH),
-            detailFormat: "code" as const,
-          }
-        : {}),
-      status: "pending",
-      actions: [
-        { id: "allow", label: "Allow in this space" },
-        { id: "deny", label: "Deny" },
-      ],
-    };
-  }
-  if (toolName === "user_computer_shell") {
-    const cwd = typeof args.cwd === "string" && args.cwd.trim() ? `cd ${args.cwd.trim()}\n` : "";
-    return {
-      kind: "ask",
-      approvalEffectId: effectId,
-      text: "Run on your computer?",
-      detail: truncate(
-        redactSecrets(`${cwd}${String(args.command ?? "")}`, secrets),
-        MAX_APPROVAL_DETAIL_LENGTH,
-      ),
-      detailFormat: "code",
-      status: "pending",
-      actions: [
-        { id: "allow", label: "Allow in this space" },
-        { id: "deny", label: "Deny" },
-      ],
-    };
-  }
   const fetchSite = webFetchSite(toolName, args);
   const batch = options?.batch;
   const scope = batch?.approvalScope;
@@ -299,9 +322,13 @@ export function buildApprovalAskBlock(
                 id: "always",
                 label: fetchSite
                   ? `Always allow ${fetchSite}`
-                  : scopedActions.length > 1
-                    ? ALWAYS_ALLOW_BATCH_LABEL
-                    : "Always allow this tool",
+                  : options?.shellCommands?.length === 1
+                    ? `Always allow ${options.shellCommands[0]}`
+                    : options?.shellCommands && options.shellCommands.length > 1
+                      ? ALWAYS_ALLOW_COMMANDS_LABEL
+                      : scopedActions.length > 1
+                        ? ALWAYS_ALLOW_BATCH_LABEL
+                        : "Always allow this tool",
               },
               { id: "deny", label: "Deny" },
             ],
@@ -521,7 +548,7 @@ function argumentText(value: unknown): string {
  * `GMAIL_FETCH_EMAILS` reads "Gmail fetch emails" and `createIssue` reads "Create issue".
  */
 export function readableToolName(name: string): string {
-  const words = name
+  const words = unscopedConnectorToolName(name)
     // A connected server's tools carry our `mcp__` namespace, which means nothing to the reader.
     .replace(/^mcp__/, "")
     // An installed app's tools carry `installed__<installId>__`, whose id is no more readable.
@@ -623,38 +650,36 @@ export function truncate(value: string, maxLength: number): string {
   return value.length > maxLength ? `${sliceWellFormed(value, maxLength)}…` : value;
 }
 
-function screenActionLine(value: unknown): string {
-  const action = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
-  const at =
-    action.element !== undefined
-      ? ` [${String(action.element)}]`
-      : action.x !== undefined
-        ? ` ${String(action.x)},${String(action.y)}`
-        : "";
-  switch (action.kind) {
-    case "type":
-      return `type ${JSON.stringify(String(action.text ?? ""))}${at}`;
-    case "set":
-      return `set${at} to ${JSON.stringify(String(action.value ?? ""))}`;
-    case "key":
-      return `key ${[...(Array.isArray(action.modifiers) ? action.modifiers : []), action.key].join("+")}`;
-    case "scroll":
-      return `scroll ${String(action.direction ?? "")}${at}`;
-    case "menu":
-      return `menu ${(Array.isArray(action.path) ? action.path : []).join(" > ")}`;
-    case "wait":
-      return `wait ${String(action.ms ?? 0)}ms`;
-    default:
-      return `${String(action.kind ?? "action")}${at}`;
-  }
-}
+const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
+  kind: "email",
+  source: "Email",
+  keys: { to: "to", cc: "cc", subject: "subject", body: "text" },
+  preservedKeys: ["inReplyTo", "markdown"],
+  limits: {
+    requireBody: true,
+    maxSubjectLength: BOT_EMAIL_SUBJECT_MAX_CHARS,
+    maxRecipients: BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  },
+};
 
-function outgoingDraftForApproval(
+const REPLY_BUSINESS_CHAT_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
+  kind: "message",
+  source: "Telegram",
+  keys: { to: "to", body: "message" },
+  limits: { requireBody: true },
+};
+
+export function outgoingDraftForApproval(
+  toolName: string,
   options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
   args: Record<string, unknown>,
   secrets: string[],
 ) {
   if (options.outgoingDraft) return previewOutgoingDraft(options.outgoingDraft, args, secrets);
+  if (toolName === "send_email")
+    return previewOutgoingDraft(SEND_EMAIL_OUTGOING_DRAFT, args, secrets);
+  if (toolName === REPLY_BUSINESS_CHAT)
+    return previewOutgoingDraft(REPLY_BUSINESS_CHAT_OUTGOING_DRAFT, args, secrets);
   const batch = options.batch;
   if (!batch?.outgoingDrafts) return undefined;
   const { items, action, arguments: argumentKey } = batch;
@@ -688,16 +713,26 @@ function matchesDefault(expected: string | boolean | readonly [], value: unknown
   return value === expected;
 }
 
+function formatEmailRecipientField(raw: unknown): { ok: true; value?: string } | { ok: false } {
+  if (raw === undefined) return { ok: true };
+  if (typeof raw === "string") return { ok: true, value: raw };
+  if (Array.isArray(raw) && raw.every((item) => typeof item === "string")) {
+    return { ok: true, value: raw.join(", ") };
+  }
+  return { ok: false };
+}
+
 function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
+  extra?: { subjectFallback?: string },
 ) {
   const { kind, source, defaults = {} } = descriptor;
   const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
   const preserved = new Set(descriptor.preservedKeys ?? []);
-  // Attachments, extra recipients, formatting and other options stay on the full approval card.
+  // Attachments, HTML bodies and other options stay on the full approval card.
   if (
     Object.entries(args).some(([key, value]) => {
       if (editable.has(key)) return false;
@@ -715,16 +750,39 @@ function previewOutgoingDraft(
     })
   )
     return undefined;
-  const rawTo = keys.to ? args[keys.to] : undefined;
-  const to =
-    kind === "email" && Array.isArray(rawTo) && rawTo.length === 1 && typeof rawTo[0] === "string"
-      ? rawTo[0]
-      : rawTo;
+  let to: unknown;
+  let cc: string | undefined;
+  let bcc: string | undefined;
+  if (kind === "email") {
+    const parsedTo = keys.to ? formatEmailRecipientField(args[keys.to]) : { ok: false as const };
+    if (!parsedTo.ok || parsedTo.value === undefined) return undefined;
+    to = parsedTo.value;
+    if (keys.cc) {
+      const parsedCc = formatEmailRecipientField(args[keys.cc]);
+      if (!parsedCc.ok) return undefined;
+      if (parsedCc.value) cc = parsedCc.value;
+    }
+    if (keys.bcc) {
+      const parsedBcc = formatEmailRecipientField(args[keys.bcc]);
+      if (!parsedBcc.ok) return undefined;
+      if (parsedBcc.value) bcc = parsedBcc.value;
+    }
+  } else {
+    to = keys.to ? args[keys.to] : undefined;
+  }
+  const subject =
+    kind === "email" && keys.subject
+      ? Object.hasOwn(args, keys.subject)
+        ? args[keys.subject]
+        : (extra?.subjectFallback ?? "")
+      : undefined;
   const values = {
     kind,
     ...(keys.to ? { to } : {}),
+    ...(cc !== undefined ? { cc } : {}),
+    ...(bcc !== undefined ? { bcc } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
-    ...(keys.subject ? { subject: args[keys.subject] } : {}),
+    ...(keys.subject ? { subject } : {}),
     ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
   // A redacted preview must never stand in for the exact message the person reviews.
@@ -738,6 +796,16 @@ function previewOutgoingDraft(
     descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
       ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
       : undefined;
-  return OutgoingDraft.safeParse({ source, keys, values, ...(replyLink ? { replyLink } : {}) })
-    .data;
+  const singleRecipient =
+    descriptor.kind === "email" && descriptor.singleRecipient ? (true as const) : undefined;
+  const limits = descriptor.kind === "email" ? descriptor.limits : undefined;
+  const parsed = OutgoingDraft.safeParse({
+    source,
+    keys,
+    values,
+    ...(singleRecipient ? { singleRecipient } : {}),
+    ...(limits ? { limits } : {}),
+    ...(replyLink ? { replyLink } : {}),
+  }).data;
+  return parsed && isValidOutgoingDraftValues(parsed, parsed.values) ? parsed : undefined;
 }

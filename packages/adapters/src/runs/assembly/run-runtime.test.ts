@@ -63,7 +63,6 @@ describe("runRuntimeEnvFromProcess", () => {
       PIPEDREAM_CLIENT_SECRET: "secret",
       PIPEDREAM_PROJECT_ID: "project",
       PIPEDREAM_ENVIRONMENT: "production",
-      TICKET_BOARD_ENABLED: "true",
       PHONE_CALLS_ENABLED: "true",
       PHONE_CALL_RING_SECONDS: "30",
       MAX_UPLOAD_SIZE_MB: "20",
@@ -74,8 +73,20 @@ describe("runRuntimeEnvFromProcess", () => {
     },
     { NODE_ENV: "test", INBOUND_EMAIL_DOMAIN: "  ", PIPEDREAM_ENVIRONMENT: "staging" },
   ])("reads the values the worker read before (%#)", (source) => {
-    const { maxAttachmentsPerMessage: _, ...env } = runRuntimeEnvFromProcess(source);
+    const {
+      maxAttachmentsPerMessage: _,
+      browserSyncEnabled: __,
+      ...env
+    } = runRuntimeEnvFromProcess(source);
     expect(env).toEqual(previousWorkerValues(source));
+  });
+
+  it("reads BROWSER_SYNC_ENABLED with default false", () => {
+    expect(runRuntimeEnvFromProcess({ NODE_ENV: "test" }).browserSyncEnabled).toBe(false);
+    expect(
+      runRuntimeEnvFromProcess({ NODE_ENV: "test", BROWSER_SYNC_ENABLED: "true" })
+        .browserSyncEnabled,
+    ).toBe(true);
   });
 
   it("reads the configured attachment count for the worker", () => {

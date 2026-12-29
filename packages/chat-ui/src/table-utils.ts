@@ -34,8 +34,6 @@ export type ExtractedTable = {
 
 export type TableSortDirection = "asc" | "desc";
 
-export const TABLE_PAGE_SIZE = 10;
-
 /** First tr's header cells become columns; later trs become rows. */
 export function extractTable(node: HastNode | undefined): ExtractedTable | null {
   if (!node) return null;
@@ -120,6 +118,10 @@ function alignOf(cell: HastNode): TableAlign {
   return align === "left" || align === "center" || align === "right" ? align : null;
 }
 
+// Beyond $, € and £, only signs of currencies written with a decimal point. ₺, ₽ or ₫ amounts
+// often use "1.200" for 1200 and "12,50" for 12.5: text beats reading the wrong number.
+const CURRENCY_PERCENT_SPACE = /[$€£¥￥₹₩₱₪฿₦%\s]/g;
+
 /**
  * Numeric parse tolerant of thousands separators, currency, percent and
  * accounting-style "(123)" negatives. Empty/whitespace is not numeric.
@@ -130,7 +132,7 @@ export function parseNumericText(value: string): number | null {
   const negative = /^\(.*\)$/.test(trimmed);
   const cleaned = trimmed
     .replace(/^\((.*)\)$/, "$1")
-    .replace(/[$€£%\s]/g, "")
+    .replace(CURRENCY_PERCENT_SPACE, "")
     .replace(/\u2212/g, "-");
   if (!/^[+-]?((\d{1,3}(,\d{3})+|\d+)(\.\d+)?|\.\d+)$/.test(cleaned)) return null;
   const n = Number(cleaned.replace(/,/g, ""));
@@ -215,8 +217,8 @@ export function nextSort(
   return null;
 }
 
-// The .rk-table-cell-text max-width, so min-width never outgrows it.
-const MAX_WIDTH_CHARS = 60;
+// Longer cells wrap, so a prose column cannot squeeze the others to one word per line.
+const MAX_WIDTH_CHARS = 16;
 
 function isWideCodePoint(code: number): boolean {
   return (
@@ -253,7 +255,7 @@ export function columnMinWidths(columns: string[], rows: string[][]): Record<num
       const chars = cellDisplayWidth(row[i] ?? "");
       if (chars > maxChars) maxChars = chars;
     }
-    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 1.5rem)`;
+    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 1rem)`;
   });
   return widths;
 }

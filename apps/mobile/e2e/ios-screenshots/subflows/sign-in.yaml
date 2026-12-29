@@ -3,7 +3,7 @@ appId: com.rakazo.app
 - runFlow: launch-app.yaml
 - runFlow:
     when:
-      visible: "Sign up for Rakazo"
+      visible: "Create your account"
     commands:
       - tapOn: "Sign in"
 - extendedWaitUntil:
@@ -11,11 +11,10 @@ appId: com.rakazo.app
     timeout: 15000
 - tapOn: "Email"
 - inputText: ${RAKAZO_ACTIVE_EMAIL}
+- tapOn: "Sign in to Rakazo"
 - tapOn: "Password"
 - inputText: ${RAKAZO_SCREENSHOT_PASSWORD}
-# hideKeyboard fails on newer simulators; tapping the title dismisses the keyboard everywhere.
-- tapOn: "Sign in to Rakazo"
-- tapOn: "Sign in"
+- pressKey: Enter
 - tapOn:
     text: "Not Now"
     optional: true

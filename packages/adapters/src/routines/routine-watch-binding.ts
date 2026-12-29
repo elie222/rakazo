@@ -2,9 +2,10 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { WatchBinding } from "@rakazo/contracts";
 import { TRANSFERRED_WATCH_ROUTE, WatchBindingSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn, usableMcpServerIn } from "@rakazo/db";
+import { mcpServerIn, usableMcpServerIn } from "@rakazo/db";
 import { storedRoutineWatchState } from "./routine-mcp-watch.js";
 import type { RoutineWatchTarget } from "./routine-watch.js";
+import { RoutineWatchRetry } from "./routine-watch-errors.js";
 import { sha256 } from "./routine-watch-reading.js";
 
 export const TRANSFERRED_WATCH_ERROR =
@@ -34,6 +35,35 @@ export function watchRouteKey(route: ConnectorTool["route"]) {
 
 export class StaleWatch extends Error {}
 
+export function scheduledWatch(routine: RoutineWatchTarget, scheduledAt: Date) {
+  return {
+    id: routine.id,
+    spaceId: routine.spaceId,
+    botId: routine.botId,
+    userId: routine.userId,
+    active: true,
+    nextRunAt: scheduledAt,
+    watch: { equals: routine.watch as Prisma.InputJsonObject },
+  };
+}
+
+export async function requireCurrentWatch(
+  prisma: PrismaClient,
+  routine: RoutineWatchTarget,
+  scheduledAt?: Date,
+) {
+  if (!scheduledAt) return;
+  const current = await prisma.routine
+    .findUnique({
+      where: scheduledWatch(routine, scheduledAt),
+      select: { id: true },
+    })
+    .catch(() => {
+      throw new RoutineWatchRetry();
+    });
+  if (!current) throw new StaleWatch();
+}
+
 // Pin the first route before sending arguments, even if the process dies during the call.
 export async function pinWatchRoute(
   prisma: PrismaClient,
@@ -42,17 +72,14 @@ export async function pinWatchRoute(
   binding: WatchBinding,
 ) {
   const watch = routine.watch as Prisma.InputJsonObject;
+  const pinned = { ...watch, ...binding };
   const updated = await prisma.routine.updateMany({
-    where: {
-      id: routine.id,
-      userId: routine.userId,
-      active: true,
-      nextRunAt: scheduledAt,
-      watch: { equals: watch },
-    },
-    data: { watch: { ...watch, ...binding } },
+    where: scheduledWatch(routine, scheduledAt),
+    data: { watch: pinned },
   });
   if (!updated.count) throw new StaleWatch();
+  // Fence completion against the binding this check just committed.
+  routine.watch = pinned;
 }
 
 // A personal server wins slug collisions. If policy hides it, a saved name must
@@ -67,7 +94,7 @@ export async function blockedMcpWatch(
   const blocked = await prisma.mcpServer.findMany({
     where: {
       AND: [
-        personalOrOrganizationItemIn(routine),
+        mcpServerIn(routine),
         { OR: [{ allBots: true }, { assignments: { some: { botId, spaceId, userId } } }] },
       ],
       enabled: true,

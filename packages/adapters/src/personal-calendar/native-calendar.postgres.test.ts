@@ -95,14 +95,11 @@ describe.skipIf(!url)("native device execution", () => {
       nativeCalendarSessionId: nativeCalendarSessionId ?? undefined,
       nativeCalendarDeviceDigest: nativeCalendarSessionId ? digest : undefined,
     });
-    const task = await system.task.create({
-      data: { ...identity, prompt: "Calendar fixture", status: "running" },
-    });
     return system.run.create({
       data: {
         ...identity,
         sourceMessageId: source.id,
-        taskId: task.id,
+        prompt: "Calendar fixture",
         trigger,
         status: "running",
         leaseOwner: lease.owner,
@@ -169,10 +166,14 @@ describe.skipIf(!url)("native device execution", () => {
         ),
       ).toBe(false);
       const saved = { status: "ok", data: { id: "native-event", calendar } } as const;
-      // A previous API claimed without storing the new client's attempt ID.
-      const upgraded = { ...target, attemptId: randomUUID() };
-      expect(await inTenant(() => claimNativeCalendar(db.prisma, origin, upgraded))).toBeNull();
-      expect(await inTenant(() => finishNativeCalendar(deps, origin, upgraded, saved))).toBe(true);
+      const differentAttempt = { ...target, attemptId: randomUUID() };
+      expect(
+        await inTenant(() => claimNativeCalendar(db.prisma, origin, differentAttempt)),
+      ).toBeNull();
+      expect(
+        await inTenant(() => finishNativeCalendar(deps, origin, differentAttempt, saved)),
+      ).toBe(false);
+      expect(await inTenant(() => finishNativeCalendar(deps, origin, target, saved))).toBe(true);
       await expect(result).resolves.toEqual(saved);
       expect(await inTenant(() => finishNativeCalendar(deps, origin, target, saved))).toBe(false);
       expect(

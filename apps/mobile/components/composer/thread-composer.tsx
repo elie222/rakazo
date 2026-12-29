@@ -3,7 +3,7 @@ import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
+import type { AgentSkillCatalogEntry, ReplyQuoteInput } from "@rakazo/contracts";
 import type {
   buildComposerMentionOptions,
   ComposerMention,
@@ -47,8 +47,9 @@ import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
+import type { UserBubble } from "../../lib/messages/user-bubble";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
-import type { ComposerSnapshot, ReplyQuoteInput } from "../../lib/thread/send/thread-feedback";
+import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
 import { ComposerKeyboard } from "./composer-keyboard";
@@ -66,7 +67,9 @@ type NativeEdit = {
 };
 
 export type ThreadComposerHandle = {
-  snapshot: () => ComposerSnapshot;
+  dictationPending: boolean;
+  focus: () => void;
+  snapshot: (appendReply?: string) => ComposerSnapshot;
   reset: () => void;
   insert: (text: string) => void;
   /** A page's reply, added on the same line as the web composer does. */
@@ -100,11 +103,14 @@ type ThreadComposerProps = {
   attachFrom: (source: string) => void;
   send: () => Promise<void>;
   startVoiceCall: () => Promise<void>;
+  allowSideChat?: boolean;
   onSlashAction: (action: SlashActionId) => void;
   /** The composer holds no text: the last of it was deleted or sent. */
   onEmptied?: () => void;
   /** The chat's model, shown in the box when the person turned the model picker on. */
   model?: ComposerModel;
+  /** The bot's chat bubble colors; send and voice call actions match them, as on web. */
+  userBubble?: UserBubble;
 };
 
 export function ThreadComposer({
@@ -126,8 +132,10 @@ export function ThreadComposer({
   send,
   startVoiceCall,
   onSlashAction,
+  allowSideChat,
   onEmptied,
   model,
+  userBubble,
 }: ThreadComposerProps) {
   const tokens = useMobileTokens();
   // A mention is plain text in the link blue; it turns bold while a backspace has it selected.
@@ -167,7 +175,7 @@ export function ThreadComposer({
     bindingsRef.current = next;
     setMentionBindings(next);
   }
-  const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
+  const [selectedSkills, setSelectedSkills] = useState<AgentSkillCatalogEntry[]>([]);
   // Dictated words follow the text that was there when the mic opened. Once someone edits the
   // box meanwhile, later words are dropped instead of overwriting the edit.
   const dictatedBase = useRef<string | null>(null);
@@ -241,15 +249,24 @@ export function ThreadComposer({
       flushDraftSave();
     };
   }, []);
+  function withReply(text: string) {
+    const current = draftRef.current.trimEnd();
+    return current ? `${current} ${text}` : text;
+  }
   useImperativeHandle(ref, () => ({
-    snapshot: () => ({
-      promptText: serializeComposerPrompt(draft, selectedSkill),
-      mentions: composerMentionsForPrompt(draft, selectedSkill, mentionBindings),
-      skill: selectedSkill,
-      replyTargetId,
-      replyQuotes,
-      attachmentIds,
-    }),
+    dictationPending: recording || sendAfterDictation,
+    focus: () => inputRef.current?.focus(),
+    snapshot: (appendReply) => {
+      const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
+      return {
+        promptText: serializeComposerPrompt(text, selectedSkills),
+        mentions: composerMentionsForPrompt(text, selectedSkills, bindingsRef.current),
+        skills: selectedSkills,
+        replyTargetId,
+        replyQuotes,
+        attachmentIds,
+      };
+    },
     reset: () => {
       dictation.cancel();
       // Empty the native field as well. It measures its height from the text it last reported,
@@ -263,7 +280,7 @@ export function ThreadComposer({
       setSelection({ start: 0, end: 0 });
       setMentionQuery(null);
       setSlashQuery(null);
-      setSelectedSkill(null);
+      setSelectedSkills([]);
       updateBindings([]);
       selectMention(null);
       selectionHistory.current = [];
@@ -281,8 +298,7 @@ export function ThreadComposer({
     addReply: (text) => {
       setSlashQuery(null);
       setMentionQuery(null);
-      const current = draftRef.current;
-      draftRef.current = current.trim() ? `${current.trimEnd()} ${text}` : text;
+      draftRef.current = withReply(text);
       setDraft(draftRef.current);
       // Typing continues after the reply, not where the caret was left earlier.
       const end = draftRef.current.length;
@@ -305,11 +321,21 @@ export function ThreadComposer({
         return t`Settings: General`;
       case "settings-usage":
         return t`Settings: Usage`;
+      case "diagnose":
+        return t`Diagnose reply`;
+      case "side-chat":
+        return t`Side chat`;
     }
   }
   const { skills: slashSkillOptions, actions: slashActionOptions } =
     slashQuery !== null && mentionQuery === null
-      ? composerSlashOptions(slashQuery, agentSkills, (action) => slashActionLabel(action.id))
+      ? composerSlashOptions(
+          slashQuery,
+          agentSkills,
+          (action) => slashActionLabel(action.id),
+          selectedSkills,
+          allowSideChat ? [] : ["side-chat"],
+        )
       : { skills: [], actions: [] };
   const pickerScroll = useRef<ScrollViewInstance>(null);
   const pickerRowOffsets = useRef<number[]>([]);
@@ -319,10 +345,7 @@ export function ThreadComposer({
     pickerIndex === null ? null : clampMentionHighlightIndex(pickerIndex, optionCount);
 
   function updatePickerQueries(value: string, start: number, end = start) {
-    // One skill per message: a chosen skill keeps the slash menu closed.
-    const nextSlash = selectedSkill
-      ? null
-      : composerSlashQuery(value, start, end, bindingsRef.current);
+    const nextSlash = composerSlashQuery(value, start, end, bindingsRef.current);
     // A mention selected by a backspace is waiting to be deleted, not re-picked.
     const nextMention =
       selectedMentionRef.current !== null
@@ -438,7 +461,11 @@ export function ThreadComposer({
   }
 
   function insertSkill(skill: AgentSkillCatalogEntry) {
-    if (removeSlashQuery()) setSelectedSkill(skill);
+    if (removeSlashQuery()) setSelectedSkills((skills) => [...skills, skill]);
+  }
+
+  function removeSkill(skill: AgentSkillCatalogEntry) {
+    setSelectedSkills((skills) => skills.filter((selected) => selected.id !== skill.id));
   }
 
   function runSlashAction(action: SlashActionId) {
@@ -468,7 +495,7 @@ export function ThreadComposer({
 
   const canSend =
     Boolean(draft.trim()) ||
-    selectedSkill !== null ||
+    selectedSkills.length > 0 ||
     attachmentIds.length > 0 ||
     replyQuotes.length > 0;
   useEffect(() => {
@@ -518,6 +545,8 @@ export function ThreadComposer({
     }
   }
 
+  const actionBg = userBubble?.background ?? tokens.primary;
+  const actionFg = userBubble?.foreground ?? tokens.primaryForeground;
   const sendButton = (
     <Pressable
       accessibilityRole="button"
@@ -528,16 +557,11 @@ export function ThreadComposer({
       style={{ marginBottom: pillInset, opacity: sendBlocked ? 0.5 : 1 }}
     >
       <GlassSurface
-        tint={tokens.primary}
+        tint={actionBg}
         style={composerPillStyle}
-        fallbackStyle={{ backgroundColor: tokens.primary }}
+        fallbackStyle={{ backgroundColor: actionBg }}
       >
-        <NativeSymbol
-          ios="arrow.up"
-          android="arrow-up"
-          size={15}
-          color={tokens.primaryForeground}
-        />
+        <NativeSymbol ios="arrow.up" android="arrow-up" size={15} color={actionFg} />
       </GlassSurface>
     </Pressable>
   );
@@ -631,8 +655,8 @@ export function ThreadComposer({
               }}
             >
               <NativeSymbol
-                ios="gearshape"
-                android="settings-outline"
+                ios={action.id === "diagnose" ? "waveform.path.ecg" : "gearshape"}
+                android={action.id === "diagnose" ? "pulse-outline" : "settings-outline"}
                 size={16}
                 color={tokens.mutedForeground}
               />
@@ -703,8 +727,9 @@ export function ThreadComposer({
               gap: 6,
             }}
           >
-            {selectedSkill ? (
+            {selectedSkills.map((selectedSkill) => (
               <View
+                key={selectedSkill.id}
                 testID="skill-chip"
                 style={{
                   flexDirection: "row",
@@ -733,17 +758,7 @@ export function ThreadComposer({
                   accessibilityRole="button"
                   accessibilityLabel={t`Remove skill ${ph({ name: selectedSkill.name })}`}
                   hitSlop={8}
-                  onPress={() => {
-                    setSelectedSkill(null);
-                    setSlashQuery(
-                      composerSlashQuery(
-                        draftRef.current,
-                        nativeSelection.current.start,
-                        nativeSelection.current.end,
-                        bindingsRef.current,
-                      ),
-                    );
-                  }}
+                  onPress={() => removeSkill(selectedSkill)}
                 >
                   <NativeSymbol
                     ios="xmark"
@@ -753,7 +768,7 @@ export function ThreadComposer({
                   />
                 </Pressable>
               </View>
-            ) : null}
+            ))}
             <Pressable
               accessible={false}
               onLayout={(event) => {
@@ -774,7 +789,7 @@ export function ThreadComposer({
                 paddingVertical: 11,
               }}
             >
-              {!draft && !selectedSkill ? (
+              {!draft && selectedSkills.length === 0 ? (
                 <Text
                   numberOfLines={1}
                   importantForAccessibility="no"
@@ -853,12 +868,9 @@ export function ThreadComposer({
                 }}
                 accessibilityLabel={composerPrompt}
                 onKeyPress={(event) => {
-                  if (
-                    event.nativeEvent.key === "Backspace" &&
-                    draft.length === 0 &&
-                    selectedSkill !== null
-                  ) {
-                    setSelectedSkill(null);
+                  const lastSkill = selectedSkills.at(-1);
+                  if (event.nativeEvent.key === "Backspace" && draft.length === 0 && lastSkill) {
+                    removeSkill(lastSkill);
                   }
                 }}
                 keyboardAppearance={colorScheme}
@@ -956,15 +968,15 @@ export function ThreadComposer({
                   style={{ marginBottom: pillInset }}
                 >
                   <GlassSurface
-                    tint={tokens.primary}
+                    tint={actionBg}
                     style={composerPillStyle}
-                    fallbackStyle={{ backgroundColor: tokens.primary }}
+                    fallbackStyle={{ backgroundColor: actionBg }}
                   >
                     <NativeSymbol
                       ios="waveform"
                       android="pulse-outline"
                       size={15}
-                      color={tokens.primaryForeground}
+                      color={actionFg}
                     />
                   </GlassSurface>
                 </Pressable>

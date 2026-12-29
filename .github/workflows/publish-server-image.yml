@@ -1,8 +1,9 @@
 name: publish-server-image
 
 # Release tags publish the source-addressed image used by in-app updates plus the human-readable
-# semver tags. Nightly and manual main builds publish sha-<commit> and edge independently
-# of the production rollout. Pull requests build with a read-only token and isolated cache.
+# semver tags, and advance edge when the release is ahead of it. Scheduled (every 2 hours when
+# main changed) and manual main builds publish sha-<commit> and edge independently of the
+# production rollout. Pull requests build with a read-only token and isolated cache.
 #
 # Published builds run on Depot when the DEPOT_PROJECT_ID repository variable names a project, and
 # on GitHub's runners otherwise (forks) or when a Depot build fails. Pull requests never use Depot.
@@ -10,7 +11,7 @@ on:
   push:
     tags: ["v*"]
   schedule:
-    - cron: "37 3 * * *"
+    - cron: "37 */2 * * *"
   pull_request:
     paths:
       - ".dockerignore"
@@ -25,6 +26,8 @@ on:
       - "**/package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - "!**/*.md"
+      - "!**/*.test.*"
   workflow_dispatch:
 
 permissions:
@@ -42,7 +45,8 @@ concurrency:
 jobs:
   installer-smoke:
     name: Compose installer smokes
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.validate-targets.outputs.compose == 'true'
+    needs: [validate-targets]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -53,9 +57,91 @@ jobs:
           persist-credentials: false
       - run: bash infra/compose/run-smokes.sh
 
+  validate-targets:
+    name: Select images to validate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.targets.outputs.images }}
+      compose: ${{ steps.targets.outputs.compose }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          # The merge commit's first parent is the base, so this diff is exactly what the PR adds.
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - id: targets
+        run: |
+          set -euo pipefail
+          app=false
+          updater=false
+          computer=false
+          compose=false
+          while IFS= read -r file; do
+            case "$file" in
+              *.md|*.test.*)
+                ;;
+              .github/workflows/publish-server-image.yml|.github/actions/publish-image/*|.github/actions/build-native-image/*|.github/actions/setup-trivy/*)
+                app=true
+                updater=true
+                computer=true
+                compose=true
+                ;;
+              infra/sandboxes/computer/apt-security.sh)
+                app=true
+                updater=true
+                computer=true
+                ;;
+              infra/sandboxes/computer/*)
+                computer=true
+                ;;
+              infra/updater/package.json)
+                app=true
+                updater=true
+                ;;
+              infra/updater/*)
+                updater=true
+                ;;
+              infra/compose/*)
+                app=true
+                compose=true
+                ;;
+              infra/sandboxes/*)
+                app=true
+                ;;
+              .dockerignore|patches/*|pnpm-lock.yaml|pnpm-workspace.yaml|package.json|packages/contracts/package.json|packages/core/package.json|packages/ui-tokens/package.json|packages/logging/package.json)
+                app=true
+                updater=true
+                ;;
+              */package.json)
+                app=true
+                ;;
+            esac
+          done < <(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)
+
+          # Fallback to all images if nothing matched so matrix.include is never empty.
+          if [[ "$app" == false && "$updater" == false && "$computer" == false ]]; then
+            app=true
+            updater=true
+            computer=true
+          fi
+
+          items=()
+          [[ "$app" == true ]] && items+=('{"name":"app","dockerfile":"infra/compose/Dockerfile","context":"."}')
+          [[ "$updater" == true ]] && items+=('{"name":"updater","dockerfile":"infra/updater/Dockerfile","context":"."}')
+          [[ "$computer" == true ]] && items+=('{"name":"computer","dockerfile":"infra/sandboxes/computer/Dockerfile","context":"infra/sandboxes/computer"}')
+          printf 'images=[%s]\n' "$(IFS=,; echo "${items[*]}")" >> "$GITHUB_OUTPUT"
+          printf 'compose=%s\n' "$compose" >> "$GITHUB_OUTPUT"
+
   validate:
     name: Validate ${{ matrix.name }} image
     if: github.event_name == 'pull_request'
+    needs: [validate-targets]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -63,16 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: app
-            dockerfile: infra/compose/Dockerfile
-            context: .
-          - name: updater
-            dockerfile: infra/updater/Dockerfile
-            context: .
-          - name: computer
-            dockerfile: infra/sandboxes/computer/Dockerfile
-            context: infra/sandboxes/computer
+        include: ${{ fromJson(needs.validate-targets.outputs.images) }}
     steps:
       - id: repo
         # Image names must be lowercase; a repository's owner or name may not be.
@@ -123,13 +200,57 @@ jobs:
             image-sbom.json
           if-no-files-found: warn
 
+  check:
+    name: Check whether edge needs a build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Log in to GHCR
+        if: github.event_name == 'schedule'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != schedule ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          repo_lower="${REPO,,}"
+          for name in app updater computer; do
+            revisions="$(docker buildx imagetools inspect "ghcr.io/${repo_lower}/${name}:edge" \
+              --format '{{range .Image}}{{or (index .Config.Labels "org.opencontainers.image.revision") "missing"}}{{println}}{{end}}' 2>/dev/null \
+              | tr '[:upper:]' '[:lower:]' | sort -u || true)"
+            if [[ "$revisions" != "${TARGET_SHA,,}" ]]; then
+              echo "${name}:edge is not at ${TARGET_SHA}; building."
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "All :edge images already match ${TARGET_SHA}; skipping scheduled build."
+          echo "should_build=false" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.name }} ${{ matrix.arch }}
     # A Depot outage must not block publication, so any failed Depot build rebuilds every image here.
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
+      needs.check.outputs.should_build == 'true' &&
       (vars.DEPOT_PROJECT_ID == '' || contains(needs.build-depot.outputs.*, 'failed'))
-    needs: [build-depot]
+    needs: [check, build-depot]
     # Each architecture builds natively on its own runner and pushes by digest only.
     # No QEMU: GitHub hosts native arm64 runners, and emulated arm64 took hours for the
     # desktop-sized computer image. See docs/self-host-upgrading.md (Published images and tags).
@@ -186,7 +307,11 @@ jobs:
 
   build-depot:
     name: Build ${{ matrix.name }} on Depot
-    if: github.event_name != 'pull_request' && vars.DEPOT_PROJECT_ID != ''
+    if: >-
+      github.event_name != 'pull_request' &&
+      needs.check.outputs.should_build == 'true' &&
+      vars.DEPOT_PROJECT_ID != ''
+    needs: [check]
     # Each Depot image is checked, tagged, and attested in this job without a second runner.
     # Per-image locks bound builds and protect moving tags while other CI runs independently.
     runs-on: ubuntu-latest
@@ -203,7 +328,7 @@ jobs:
       updater: ${{ steps.depot.outputs.updater }}
       computer: ${{ steps.depot.outputs.computer }}
     concurrency:
-      group: publish-image-${{ github.ref }}-${{ matrix.name }}
+      group: publish-image-${{ matrix.name }}
       cancel-in-progress: false
       queue: max
     strategy:
@@ -249,8 +374,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           labels: ${{ steps.meta.outputs.labels }}
           # A fork can publish only to its own namespace; no credential can redirect this value.
+          # Joining the two platforms always pushes a tag, and an unnamed one becomes :latest.
           # The app's zstd layers unpack with far less CPU on the server than gzip ones.
-          outputs: type=image,name=${{ steps.repo.outputs.image }}/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true${{ matrix.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
+          outputs: type=image,name=${{ steps.repo.outputs.image }}/${{ matrix.name }}:unchecked,push-by-digest=true,name-canonical=true,push=true${{ matrix.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
           build-args: ${{ matrix.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
           provenance: mode=max
           sbom: true
@@ -307,7 +433,7 @@ jobs:
       id-token: write
       attestations: write
     concurrency:
-      group: publish-image-${{ github.ref }}-${{ matrix.name }}
+      group: publish-image-${{ matrix.name }}
       cancel-in-progress: false
       queue: max
     strategy:

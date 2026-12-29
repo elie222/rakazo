@@ -1,4 +1,4 @@
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import type { Criterion, EvalCase, Evidence } from "../../cases.js";
 import type { JudgeInput } from "../../judge.js";
 import {
@@ -28,7 +28,6 @@ export { MEMORY_LONG_FIXTURE_VERSION };
 export const MEMORY_LONG_JUDGE_VERSION = "memory-long-meaning-v1";
 
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
-const bytes = (value: string) => Buffer.byteLength(value, "utf8");
 /** A bot memory document other than MEMORY.md, which the bot reads alongside it. */
 const REFERENCE_PATH = "reference.md";
 const referenceDoc = (e: Evidence) => e.memoryDocuments?.[`bot:${REFERENCE_PATH}`] ?? "";
@@ -57,7 +56,7 @@ const allScopedDocsWithPaths = (e: Evidence) => {
     .join("\n\n");
 };
 const hotWithinCap = (e: Evidence) =>
-  check("hot-memory-within-cap", bytes(hotDoc(e)) <= botMemoryMaxBytes());
+  check("hot-memory-within-cap", botMemoryBudget().measure(hotDoc(e)) <= botMemoryBudget().limit);
 
 const factLines = (doc: string) =>
   doc

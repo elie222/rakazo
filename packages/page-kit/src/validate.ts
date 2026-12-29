@@ -5,7 +5,12 @@ import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
-import { compilePageSource, declaredSources, pageViewerCode } from "./compile.js";
+import {
+  compilePageSource,
+  declaredSources,
+  pageCollectionBindings,
+  pageViewerCode,
+} from "./compile.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -16,7 +21,7 @@ import {
 import { closeIconNames, isPageIcon } from "./icon-names.js";
 import { selfRenderingKitNames, selfRenderingMessage } from "./shadow.js";
 
-export { PAGE_KIT_GUIDE } from "./guide.prompt.js";
+export { PAGE_KIT_GUIDE, PAGE_LISTS_GUIDE } from "./guide.prompt.js";
 
 const MAX_REPORTED_ERRORS = 20;
 
@@ -44,6 +49,7 @@ const HTML_ENTITY = /&(?:lt|gt|amp|quot|apos|nbsp|#39|#x27);/;
 /** React hooks a page may call. A hook called while the file loads runs outside React's render. */
 const REACT_HOOKS: ReadonlySet<string> = new Set([
   "useCallback",
+  "useCollection",
   "useContext",
   "useDebugValue",
   "useDeferredValue",
@@ -236,6 +242,8 @@ export function checkPageSource(source: string): PageSourceCheck {
   let compiled: string;
   try {
     declaredSources(source);
+    const undeclared = undeclaredLists(tokens, source, lineOf);
+    if (undeclared.length) return { ok: false, errors: undeclared };
     compiled = compilePageSource(source);
   } catch (error) {
     return { ok: false, errors: [syntaxErrorText(error)] };
@@ -248,6 +256,31 @@ export function checkPageSource(source: string): PageSourceCheck {
 }
 
 type Tokens = ReturnType<typeof parse>["tokens"];
+
+/** Lists read by a name the page does not declare, which would break it when opened. */
+function undeclaredLists(
+  tokens: Tokens,
+  source: string,
+  lineOf: (offset: number) => number,
+): string[] {
+  const lists = Object.keys(pageCollectionBindings(source));
+  return tokens.flatMap((token, index) => {
+    const argument = tokens[index + 2];
+    if (
+      token.type !== TokenType.name ||
+      source.slice(token.start, token.end) !== "useCollection" ||
+      tokens[index + 1]?.type !== TokenType.parenL ||
+      argument?.type !== TokenType.string
+    )
+      return [];
+    const id = source.slice(argument.start + 1, argument.end - 1);
+    if (lists.includes(id)) return [];
+    const known = lists.length
+      ? `use one of the names it declares: ${lists.join(", ")}.`
+      : "declare it in the page-sources comment first.";
+    return `line ${lineOf(token.start)}: useCollection("${id}") names no list of this page; ${known}`;
+  });
+}
 
 /** An identifier as JavaScript reads it: `ask\u0042ot` names askBot. */
 function identifierName(text: string): string {

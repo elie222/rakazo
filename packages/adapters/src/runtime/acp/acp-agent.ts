@@ -24,6 +24,7 @@ export interface AcpAgentDescriptor {
    * `files` is a private folder for this turn only.
    */
   launch(input: {
+    cwd: string;
     files: string;
     instructions: string;
     toolServer: string;
