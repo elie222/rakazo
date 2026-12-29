@@ -60,7 +60,7 @@ async function updatePreferences(ctx: RunContext, call: ToolCall) {
     write && timezone === undefined
       ? await deps.prisma.user.update({ where, data, select })
       : await deps.prisma.user.findUniqueOrThrow({ where, select });
-  if (changesChat)
+  if (timezone !== undefined || changesChat)
     await deps.events.publishSpaceChange?.(
       accountPreferencesChangesScope(run.userId),
       "preferences",
