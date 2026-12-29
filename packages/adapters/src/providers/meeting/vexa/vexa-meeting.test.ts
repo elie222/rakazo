@@ -1,5 +1,6 @@
 import type { MeetingJoinRequest } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
+import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { configuredMeetingProviders } from "../../../meetings/meeting-provider.js";
 import {
@@ -32,6 +33,7 @@ describe("Vexa joins", () => {
       body: {
         meeting_url: input.meetingUrl,
         chat_notice: expect.stringContaining("capturing audio"),
+        chat_notice_first: true,
         transcribe_enabled: true,
         recording_enabled: false,
       },
@@ -108,6 +110,54 @@ it("does not stop a later bot in the same room when leaving a finished meeting",
   expect(emulator.rows.at(-1)?.status).toBe("stopping");
 });
 
+it("does not stop a bot that joins the room while an earlier meeting is being left", async () => {
+  const emulator = new VexaMeetingEmulator();
+  const held = new Map<string, Promise<void>>();
+  let contended = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    contended = resolve;
+  });
+  const provider = vexaProvider(emulator, async (room, signal, work) => {
+    const busy = held.get(room);
+    if (busy) {
+      contended();
+      await busy;
+    }
+    const run = work(signal);
+    held.set(
+      room,
+      run.then(
+        () => {},
+        () => {},
+      ),
+    );
+    return run.finally(() => held.delete(room));
+  });
+  const first = await provider.join(input, signal);
+  let second: ReturnType<typeof provider.join> | undefined;
+  emulator.beforeStop = async () => {
+    emulator.finish();
+    second = provider.join({ ...input, sessionId: "meeting-session-456" }, signal);
+    await Promise.race([second, waiting]);
+  };
+  await provider.leave(first.externalId, signal);
+  const { externalId } = await second!;
+  expect(await provider.get(externalId, signal)).toMatchObject({ status: "joining" });
+});
+
+it("reports a bot that left because its notice could not be posted as a failed join", async () => {
+  const { emulator, provider } = setup();
+  const { externalId } = await provider.join(input, signal);
+  const row = emulator.finish("completed", {
+    completion_reason: "stopped",
+    reason: "chat_notice_not_posted",
+  });
+  const failed = { status: "failed", error: "join" };
+  const { raw, headers } = signedVexaEvent("meeting.completed", row);
+  expect(provider.verifyWebhook(raw, headers)).toMatchObject(failed);
+  expect(await provider.requestTranscript(externalId, signal)).toMatchObject({ ready: false });
+});
+
 it.each([
   [{ completion_reason: "awaiting_admission_timeout" }, { status: "failed", error: "admission" }],
   [{ completion_reason: "join_failure" }, { status: "failed", error: "join" }],
@@ -146,7 +196,11 @@ describe("Vexa configuration", () => {
   };
 
   it("offers meetings without a calendar", async () => {
-    const { meeting, calendar } = await configuredMeetingProviders(env);
+    const { meeting, calendar } = await configuredMeetingProviders(
+      env,
+      undefined,
+      {} as PrismaClient,
+    );
     expect(meeting?.describe().id).toBe("vexa");
     expect(calendar).toBeUndefined();
   });

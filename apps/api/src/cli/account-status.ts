@@ -66,6 +66,7 @@ try {
           await configuredMeetingProviders(
             process.env,
             new PrismaMeetingCalendarAccounts(prisma, env.encryptionKey),
+            prisma,
           )
         ).calendar;
     const meetingCalendar =

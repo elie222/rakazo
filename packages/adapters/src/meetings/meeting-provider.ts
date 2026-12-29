@@ -3,12 +3,15 @@ import type {
   MeetingCalendarProvider,
   MeetingProvider,
 } from "@rakazo/adapter-kit";
+import type { PrismaClient } from "@rakazo/db";
 
 /** Select transports here; meeting and calendar services receive only their interfaces. */
 export async function configuredMeetingProviders(
   source = process.env,
   /** Sealed accounts of password sign-in calendars, required by `MEETING_CALENDAR_PROVIDER=caldav`. */
   calendarAccounts?: MeetingCalendarAccountStore,
+  /** Holds the room leases required by `MEETING_PROVIDER=vexa`. */
+  prisma?: PrismaClient,
 ): Promise<{
   meeting?: MeetingProvider;
   calendar?: MeetingCalendarProvider;
@@ -25,7 +28,7 @@ export async function configuredMeetingProviders(
   }
   if (provider === "vexa") {
     const { configuredVexaMeeting } = await import("../providers/meeting/vexa/configuration.js");
-    return { meeting: configuredVexaMeeting(source) };
+    return { meeting: configuredVexaMeeting(source, prisma) };
   }
   if (provider !== "recall") throw new Error("Unknown meeting provider");
   const { configuredRecallMeeting } = await import("../providers/meeting/recall/configuration.js");

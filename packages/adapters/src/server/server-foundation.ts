@@ -278,6 +278,7 @@ export async function createMeetingServices(input: {
   const { meeting: provider, calendar: calendarProvider } = await configuredMeetingProviders(
     process.env,
     accounts,
+    prisma,
   );
   const media = provider && configuredMeetingMedia();
   const meetings = new MeetingService({

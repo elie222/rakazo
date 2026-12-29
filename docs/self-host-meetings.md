@@ -54,6 +54,8 @@ The server configures audio-only capture and 24-hour provider retention. Once Ra
 | `MEETING_WEBHOOK_SECRET` | The signing secret from step 2.                                                            |
 | `MEETING_SPACE_IDS`      | As above.                                                                                  |
 
+The bot posts a capture notice in the meeting chat before it transcribes anything. If it cannot post there, it leaves and the join fails.
+
 Rakazo turns off Vexa's audio recording and deletes the meeting's transcript from Vexa once it is imported. If a webhook never arrives, the transcript is imported when you select **Leave meeting** or when the two-hour limit passes.
 
 ## Test without joining an external meeting

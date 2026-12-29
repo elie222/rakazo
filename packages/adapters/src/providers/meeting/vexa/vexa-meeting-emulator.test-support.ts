@@ -1,14 +1,19 @@
 import { createHmac } from "node:crypto";
+import type { WithVexaRoom } from "./vexa-meeting.js";
 import { VexaMeetingProvider } from "./vexa-meeting.js";
 
 const webhookSecret = "fake-vexa-webhook-secret";
 const NOW = "2026-11-19T18:00:00.123456Z";
 
-export function vexaProvider(emulator = new VexaMeetingEmulator()) {
+export function vexaProvider(
+  emulator = new VexaMeetingEmulator(),
+  withRoom: WithVexaRoom = (_room, signal, work) => work(signal),
+) {
   return new VexaMeetingProvider({
     baseUrl: "https://vexa.example.test/gateway/",
     apiKey: "fake-key",
     webhookSecret,
+    withRoom,
     fetch: emulator.fetch,
   });
 }
@@ -50,6 +55,9 @@ export class VexaMeetingEmulator {
     return row;
   }
 
+  /** Runs when a stop reaches Vexa, before it looks for the room's bot. */
+  beforeStop: (() => Promise<unknown>) | undefined;
+
   fetch: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const method = init?.method ?? "GET";
@@ -80,8 +88,15 @@ export class VexaMeetingEmulator {
     if (method === "POST" && path === "bots") return this.startBot(body.meeting_url);
     const [resource, ...rest] = path.split("/");
     if (resource === "bots") {
-      const row = this.open(rest[0]!, decodeURIComponent(rest[1]!));
-      if (!row) return reply(404);
+      await this.beforeStop?.();
+      const [platform, room] = [rest[0]!, decodeURIComponent(rest[1]!)];
+      const row = this.open(platform, room);
+      if (!row) {
+        const known = this.rows.some(
+          (other) => other.platform === platform && other.native_meeting_id === room,
+        );
+        return known ? reply(200, { status: "already_stopped" }) : reply(404);
+      }
       row.status = "stopping";
       return reply(200, { status: "stopping" });
     }

@@ -4,6 +4,7 @@ import { MeetingJoinRejected } from "@rakazo/adapter-kit";
 import type { MeetingTurn } from "@rakazo/contracts";
 import { cancelResponseBody, parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
+import { parseMeetingUrl } from "../../../meetings/meeting-link.js";
 
 const id = z.string().regex(/^\d+$/);
 const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
@@ -18,6 +19,7 @@ const meeting = z.object({
       metadata: z.object({ meetingSessionId: z.string().optional() }).nullish(),
       completion_reason: z.string().nullish(),
       failure_stage: z.string().nullish(),
+      reason: z.string().nullish(),
     })
     .nullish(),
 });
@@ -40,6 +42,13 @@ const MINUTE = 60_000;
 const SIGNATURE_TOLERANCE_MS = 5 * MINUTE;
 const MAX_TRANSCRIPT_BYTES = 8 * 1024 * 1024;
 
+/** Runs `work` while no other process claims or stops the same room. */
+export type WithVexaRoom = <T>(
+  room: string,
+  signal: AbortSignal,
+  work: (signal: AbortSignal) => Promise<T>,
+) => Promise<T>;
+
 export class VexaMeetingProvider implements MeetingProvider {
   constructor(
     private readonly config: {
@@ -47,6 +56,7 @@ export class VexaMeetingProvider implements MeetingProvider {
       baseUrl: string;
       apiKey: string;
       webhookSecret: string;
+      withRoom: WithVexaRoom;
       fetch?: typeof fetch;
     },
   ) {}
@@ -68,16 +78,17 @@ export class VexaMeetingProvider implements MeetingProvider {
    */
   async join(input: MeetingJoinRequest, signal: AbortSignal) {
     const plan = await this.plan(input.sessionId, signal);
-    await this.accepted(
-      await this.call(`meetings/${plan}`, signal, "PATCH", { meeting_url: input.meetingUrl }),
-      plan,
-      signal,
+    const room = roomKey(parseMeetingUrl(input.meetingUrl).key);
+    const claimed = await this.config.withRoom(room, signal, (held) =>
+      this.call(`meetings/${plan}`, held, "PATCH", { meeting_url: input.meetingUrl }),
     );
+    await this.accepted(claimed, plan, signal);
     const response = await this.accepted(
       await this.call("bots", signal, "POST", {
         meeting_url: input.meetingUrl,
         bot_name: input.botName.slice(0, 100),
         chat_notice: "Rakazo is capturing audio to create a meeting transcript.",
+        chat_notice_first: true,
         transcribe_enabled: true,
         recording_enabled: false,
         automatic_leave: {
@@ -122,9 +133,17 @@ export class VexaMeetingProvider implements MeetingProvider {
   }
 
   async leave(externalId: string, signal: AbortSignal) {
+    const found = await this.meeting(externalId, signal);
+    // Vexa stops bots by room, so no other session may claim this one between the check and the stop.
+    return this.config.withRoom(roomKey(found?.native_meeting_id ?? ""), signal, (held) =>
+      this.stop(externalId, held),
+    );
+  }
+
+  private async stop(externalId: string, signal: AbortSignal) {
     const current = await this.meeting(externalId, signal);
     if (!current) return { externalId, occurredAt: new Date(), status: "ended" as const };
-    // Vexa stops bots by room, so a finished meeting must not stop a later one on the same link.
+    // A finished meeting must not stop a later one on the same link.
     if (current.status === "completed" || current.status === "failed") return observe(current);
     const room = encodeURIComponent(current.native_meeting_id ?? "");
     const response = await this.call(`bots/${current.platform}/${room}`, signal, "DELETE");
@@ -288,6 +307,8 @@ function statusFor(
     case "stopping":
       return { status: "joined" };
     case "completed":
+      // Vexa left because it could not post the notice, and captured nothing.
+      if (data?.reason === "chat_notice_not_posted") return { status: "failed", error: "join" };
       return { status: "processing", recordingId };
     case "failed":
       // A bot lost during the call still leaves what it had transcribed.
@@ -300,6 +321,11 @@ function statusFor(
     default:
       return {};
   }
+}
+
+/** Our link key and Vexa's room ID differ only by a leading slash and case. */
+function roomKey(room: string) {
+  return room.replace(/^\//, "").toLowerCase();
 }
 
 function verifyVexaSignature(secret: string, body: string, headers: Headers) {
