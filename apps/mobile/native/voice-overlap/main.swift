@@ -5,12 +5,13 @@ let engine = AVAudioEngine()
 let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
 var timers: [(at: TimeInterval, run: () -> Void)] = []
 var clock: TimeInterval = 0
-var scheduled: [AVAudioPCMBuffer] = []
+var node: AVAudioPlayerNode?
 let player = LiveSpeechPlayer(
   format: format, queue: .main,
   device: .init(
     now: { clock }, after: { delay, run in timers.append((clock + delay, run)) },
-    schedule: { buffer, _ in scheduled.append(buffer) }))
+    schedule: { buffer, _ in node?.scheduleBuffer(buffer, completionHandler: nil) }))
+node = player.node
 engine.attach(player.node)
 engine.connect(player.node, to: engine.mainMixerNode, format: format)
 try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1200)
@@ -38,7 +39,6 @@ func largestStep(from first: Float, _ levels: [Float]) -> Float {
 }
 
 player.enqueue(Data(repeating: 64, count: 96000))
-scheduled.forEach { player.node.scheduleBuffer($0, completionHandler: nil) }
 let speech = Data(repeating: 12, count: 2400)
 let softer = Data(repeating: 4, count: 2400)
 let quietRoom = Data(repeating: 2, count: 2400)
