@@ -10,6 +10,10 @@ import { currentSessionGeneration } from "./session";
  */
 export type ServerSession = {
   token: string;
+  /** The phone and any pending pairing key stay with this exact login in SecureStore. */
+  phone?: string;
+  /** Present only if the login was restored but its phone could not be written. */
+  phoneNamespace?: string;
   spaceId: string;
   organizationSpaces: Record<string, string>;
 };
@@ -59,6 +63,8 @@ function parseServerSession(
         : {};
     return {
       token: value.token,
+      ...(typeof value.phone === "string" && { phone: value.phone }),
+      ...(typeof value.phoneNamespace === "string" && { phoneNamespace: value.phoneNamespace }),
       spaceId: typeof value.spaceId === "string" ? value.spaceId : "",
       organizationSpaces,
     };
@@ -216,13 +222,23 @@ export function loadParkedAccounts(): Promise<void> {
   return enqueue(readParkedAccounts);
 }
 
+async function readableParkedAccounts(): Promise<ParkedAccount[] | undefined> {
+  if (!readable) await readParkedAccounts();
+  return readable ? parked : undefined;
+}
+
+/** Unlike the menu, a restore needs to distinguish an unread list from an empty one. */
+export function parkedAccountsForRestore(): Promise<ParkedAccount[] | undefined> {
+  return enqueue(readableParkedAccounts);
+}
+
 /** Changes the list; only from a task `enqueue` runs. */
 async function writeParkedAccounts(
   update: (current: ParkedAccount[]) => ParkedAccount[],
 ): Promise<boolean> {
-  if (!readable) await readParkedAccounts();
-  if (!readable) return false;
-  const next = update(parked);
+  const current = await readableParkedAccounts();
+  if (!current) return false;
+  const next = update(current);
   try {
     if (next.length === 0) await SecureStore.deleteItemAsync(PARKED_ACCOUNTS_KEY);
     else await SecureStore.setItemAsync(PARKED_ACCOUNTS_KEY, JSON.stringify(next));
