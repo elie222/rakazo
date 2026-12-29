@@ -66,7 +66,7 @@ import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
-import { isHandoff, messageFrame, useTranscriptRows } from "./message-frame";
+import { isHandoff, messageFrame, stabilizeReactionMaps, useTranscriptRows } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
@@ -318,7 +318,15 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
+  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
+  const reactionView = useMemo(() => {
+    const view = projectMessageReactions(pageView.visibleMessages);
+    stabilizeReactionMaps(view.reactions, committedReactions.current);
+    return view;
+  }, [pageView]);
+  useLayoutEffect(() => {
+    committedReactions.current = reactionView.reactions;
+  }, [reactionView]);
   const pointPanel = use(PointPanelContext);
   const { separateAnswers, items, exchanges, separatorIds, unreadDividerId } = useTranscriptRows({
     visibleMessages: reactionView.visibleMessages,
@@ -329,27 +337,36 @@ export const Transcript = memo(function Transcript({
     olderCursor,
     meId,
   });
-  const inOwnRow = (message: ThreadMessage) =>
-    !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id);
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
   // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
-  const exchangeItems = pointPanel
-    ? items.filter((item) =>
-        (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
-          pointPanel.inExchange(message, pointPanel.since),
-        ),
-      )
-    : items.filter((item) => item.kind === "voiceChat" || inOwnRow(item.message));
-  const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
-  const continuedSenderIds = continuedSenderMessageIds(
-    shownItems,
-    separatorIds,
-    unreadDividerId,
-    (message) => !isHandoff(message),
+  const shownItems = useMemo(() => {
+    const exchangeItems = pointPanel
+      ? items.filter((item) =>
+          (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
+            pointPanel.inExchange(message, pointPanel.since),
+          ),
+        )
+      : items.filter(
+          (item) =>
+            item.kind === "voiceChat" ||
+            !exchanges.lineOf.has(item.message.id) ||
+            exchanges.lines.has(item.message.id),
+        );
+    return showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
+  }, [items, exchanges, pointPanel, showTail]);
+  const continuedSenderIds = useMemo(
+    () =>
+      continuedSenderMessageIds(
+        shownItems,
+        separatorIds,
+        unreadDividerId,
+        (message) => !isHandoff(message),
+      ),
+    [shownItems, separatorIds, unreadDividerId],
   );
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;

@@ -2,6 +2,7 @@ import type { AppBootstrap, LabFeature, Me } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, attachmentMaxBytes, parseLabs } from "@rakazo/contracts";
 import { displayIdentityResult } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
+import { hasSignedInBefore } from "./auth/returning-user";
 import { initialBootstrapTarget } from "./bootstrap-target";
 import { markOnce } from "./platform/performance";
 import { rpc, selectedSpaceId } from "./query/rpc";
@@ -45,6 +46,7 @@ reopenLastChat();
 const initialTarget = initialBootstrapTarget(
   window.location.pathname,
   Boolean(window.rakazoDesktop),
+  hasSignedInBefore(),
 );
 if (initialTarget) {
   const { botId, groupId } = initialTarget;

@@ -45,7 +45,9 @@ vi.mock("./pages/auth/Auth", async () => {
 vi.mock("./lib/auth/auth-capabilities", () => ({
   fetchAuthCapabilities: capability.fetchAuthCapabilities,
 }));
-vi.mock("./lib/calls/call-session", () => ({ syncCallIdentity: capability.syncCallIdentity }));
+vi.mock("./lib/calls/call-runtime-hooks", () => ({
+  syncCallIdentity: capability.syncCallIdentity,
+}));
 vi.mock("./lib/preferences/remote-images-preference", () => ({
   remoteImagesPreference: { use: () => false },
 }));

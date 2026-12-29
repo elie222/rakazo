@@ -255,6 +255,7 @@ function OrganicAvatar({
   color,
   identity,
   className,
+  isWorking,
   ...props
 }: {
   color: string;
@@ -267,10 +268,11 @@ function OrganicAvatar({
   return (
     <MascotAvatar
       {...props}
+      isWorking={isWorking}
       color={color}
       seed={seed}
       body={organicAvatarPath(seed)}
-      morph={organicAvatarPath(seed, 0.42)}
+      morph={isWorking ? organicAvatarPath(seed, 0.42) : undefined}
       viewBox={ORGANIC_AVATAR_VIEWBOX}
       eyes={ORGANIC_AVATAR_EYES}
       eyeTilt={organicAvatarEyeTilt(seed)}
@@ -280,7 +282,7 @@ function OrganicAvatar({
 }
 
 /** A body with bar eyes that moves while its bot works; the seed picks the motion. */
-function MascotAvatar({
+const MascotAvatar = memo(function MascotAvatar({
   color,
   seed,
   body,
@@ -374,7 +376,9 @@ function MascotAvatar({
               "--rakazo-mascot-path": `path("${body}")`,
               filter:
                 mode === "working"
-                  ? `drop-shadow(0 0 ${Math.round(size * 0.16 * unit)}px ${color})`
+                  ? isWorking
+                    ? `drop-shadow(0 0 ${Math.round(size * 0.16 * unit)}px ${color})`
+                    : undefined
                   : "drop-shadow(0 calc(2 * var(--rakazo-mascot-unit)) calc(3 * var(--rakazo-mascot-unit)) rgba(0,0,0,.34))",
             } as CSSProperties
           }
@@ -409,7 +413,7 @@ function MascotAvatar({
       </g>
     </svg>
   );
-}
+});
 
 function viewBoxWidth(viewBox: string): number {
   return Number(viewBox.split(" ")[2]);
