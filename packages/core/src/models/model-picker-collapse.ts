@@ -155,9 +155,17 @@ function compareNumbers(left: readonly number[], right: readonly number[]): numb
   return 0;
 }
 
+function sortVersion(id: string): number[] {
+  const { version, words } = parseModelRelease(id);
+  if (version.length) return version;
+  // Models like `gpt-4o` carry their major version with a letter suffix (`4o`), unlike sizes (`120b`).
+  const variant = words.find((word) => /^\d{1,2}o$/i.test(word));
+  return variant ? [Number(variant.slice(0, -1))] : [];
+}
+
 /** Models with a higher version in their id first; the catalog's order otherwise stays. */
 export function newestModelsFirst<T extends { id: string }>(models: readonly T[]): T[] {
-  const versions = new Map(models.map((model) => [model.id, parseModelRelease(model.id).version]));
+  const versions = new Map(models.map((model) => [model.id, sortVersion(model.id)]));
   return [...models].sort((left, right) => {
     const a = versions.get(left.id) ?? [];
     const b = versions.get(right.id) ?? [];
