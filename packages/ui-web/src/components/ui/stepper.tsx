@@ -53,7 +53,7 @@ function Stepper({
             {index < steps.length - 1 ? (
               <span
                 aria-hidden="true"
-                className="absolute top-9 bottom-1 left-[15.5px] w-px overflow-hidden bg-border"
+                className="absolute top-9 bottom-1 start-[15.5px] w-px overflow-hidden bg-border"
               >
                 <span
                   className={cn(
@@ -97,7 +97,7 @@ function Stepper({
                   )}
                 />
               </span>
-              <span className="flex min-w-0 flex-col gap-1 pt-1.5 pb-6 text-left">
+              <span className="flex min-w-0 flex-col gap-1 pt-1.5 pb-6 text-start">
                 <span
                   id={titleId}
                   className={cn(

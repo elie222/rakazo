@@ -278,7 +278,9 @@ export function SubscriptionGate({
         <Dialog open={plansOpen} onOpenChange={setPlansOpen}>
           <DialogContent
             aria-label={t`Choose how to use Rakazo`}
-            className="inset-0 top-0 left-0 block h-dvh max-h-none max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none"
+            // It fills the window, and macOS keeps its window buttons on the left in every
+            // language, so the close button stays on the right.
+            className="inset-0 top-0 left-0 block h-dvh max-h-none max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none rtl:*:data-[slot=dialog-close]:start-4.5 rtl:*:data-[slot=dialog-close]:end-auto"
           >
             <Suspense fallback={fallback}>
               <PaywallPage

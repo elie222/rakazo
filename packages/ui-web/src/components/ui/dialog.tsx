@@ -90,10 +90,8 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            // Centered on the title's first line, with the icon on the content's right edge.
-            render={
-              <Button variant="ghost" className="absolute top-4.5 right-4.5" size="icon-sm" />
-            }
+            // Centered on the title's first line, with the icon on the content's end edge.
+            render={<Button variant="ghost" className="absolute top-4.5 end-4.5" size="icon-sm" />}
           >
             <XIcon />
             <span className="sr-only">{labels.close}</span>

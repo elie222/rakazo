@@ -17,8 +17,9 @@ export function EmailCodeInput({
   onComplete: (value: string) => void;
 }) {
   const { t } = useLingui();
+  // A number reads left to right in every language.
   return (
-    <div className="flex w-full justify-center">
+    <div dir="ltr" className="flex w-full justify-center">
       <InputOTP
         aria-label={t({ message: "Code", context: "email sign-in" })}
         maxLength={EMAIL_CODE_LENGTH}
