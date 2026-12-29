@@ -38,6 +38,9 @@ async function postAuth(path: string, body?: Record<string, string>) {
 
 export const requestAccountDeletionCode = () => postAuth("/request-account-deletion");
 
+/** Ends every other session of this account; this one stays signed in. */
+export const signOutOtherDevices = () => postAuth("/revoke-other-sessions");
+
 /** Emails a confirmation code to an account without a password. */
 export const requestIdentityCode = () => postAuth("/request-identity-code");
 

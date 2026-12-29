@@ -42,7 +42,7 @@ export function useSettingsSearch(
         add(t`Show tool activity and thinking`);
         add(t`Load web images automatically`);
         if (desktop) add(t`Notifications`, t`Notification sounds`);
-        add(t`Security`, t`Password`, t`Passkeys`);
+        add(t`Security`, t`Password`, t`Passkeys`, t`Sign out other devices`);
         add(t`Data`, t`Import`, t`Export`);
         break;
       case "confirmations":
