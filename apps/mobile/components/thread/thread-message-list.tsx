@@ -86,20 +86,33 @@ export function ThreadMessageList({
     [helperViewport],
   );
   const listHandlers = showPinnedPage ? pinnedListHandlers : scroll.liveListHandlers;
-  const mediaHandlers = {
-    onLayout(event: Parameters<typeof listHandlers.onLayout>[0]) {
-      listHandlers.onLayout(event);
-      mediaViewport.requestRefresh();
-    },
-    onContentSizeChange(width: number, height: number) {
-      listHandlers.onContentSizeChange(width, height);
-      mediaViewport.requestRefresh();
-    },
-    onScroll(event: Parameters<typeof listHandlers.onScroll>[0]) {
-      listHandlers.onScroll(event);
-      mediaViewport.requestRefresh();
-    },
-  };
+  const mediaHandlers = useMemo(
+    () => ({
+      onLayout(event: Parameters<typeof listHandlers.onLayout>[0]) {
+        listHandlers.onLayout(event);
+        mediaViewport.requestRefresh();
+      },
+      onContentSizeChange(width: number, height: number) {
+        listHandlers.onContentSizeChange(width, height);
+        mediaViewport.requestRefresh();
+      },
+      onScroll(event: Parameters<typeof listHandlers.onScroll>[0]) {
+        listHandlers.onScroll(event);
+        mediaViewport.requestRefresh();
+      },
+    }),
+    [listHandlers, mediaViewport],
+  );
+  const listHeader = useMemo(
+    () => (
+      <View onLayout={() => scroll.performScroll(behavior.current.onLayout())}>
+        {errorNotice}
+        {failedSendBubbles}
+        {workingFooter}
+      </View>
+    ),
+    [scroll, behavior, errorNotice, failedSendBubbles, workingFooter],
+  );
   const listContentStyle = useMemo(
     () => ({
       paddingBottom: headerClearance.padding,
@@ -176,21 +189,14 @@ export function ThreadMessageList({
               {...scroll.liveListHandlers}
               {...mediaHandlers}
               ListFooterComponent={loadEarlierControl ?? undefined}
-              ListHeaderComponent={
-                <View onLayout={() => scroll.performScroll(behavior.current.onLayout())}>
-                  {errorNotice}
-                  {failedSendBubbles}
-                  {workingFooter}
-                </View>
-              }
+              ListHeaderComponent={listHeader}
               renderItem={renderItem}
               // A screenful of the newest messages draws first and the rest follow in small
               // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
               initialNumToRender={6}
               maxToRenderPerBatch={4}
-              // Keyboard animation resizes the iOS list on every frame. Keep three screens
-              // buffered on either side instead of laying out up to ten in each direction.
-              windowSize={Platform.OS === "ios" ? 7 : undefined}
+              // Keep three screens buffered on either side instead of React Native's default 21.
+              windowSize={7}
             />
           </ThreadScrollSurface>
         )}

@@ -425,15 +425,23 @@ async function recoverRotatedToken(): Promise<boolean> {
   // A session change in this launch owns the store; nothing is left to recover.
   if (sessionGeneration !== 0) return true;
   const generation = sessionGeneration;
+  let stored: string | null = null;
   let token: string | undefined;
   try {
-    const stored = await SecureStore.getItemAsync(SESSION_KEY);
+    stored = await SecureStore.getItemAsync(SESSION_KEY);
     // Only the token the change replaced is swapped; any other session ignores the record.
     token = stored ? await rotatedArtifactCacheToken(stored) : undefined;
   } catch {
     return generation !== sessionGeneration;
   }
-  if (!token || generation !== sessionGeneration) return true;
+  if (!token) {
+    // Seed the in-memory cache so the immediately following snapshotSessionToken skips a second read.
+    if (stored && generation === sessionGeneration && !sessionInvalidated) {
+      cachedSessionToken = { generation, value: stored };
+    }
+    return true;
+  }
+  if (generation !== sessionGeneration) return true;
   try {
     await saveRotatedToken(generation, token);
   } catch {
