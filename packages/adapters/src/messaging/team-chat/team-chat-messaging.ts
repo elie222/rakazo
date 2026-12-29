@@ -47,6 +47,12 @@ function looksLikeMention(content: string, channelName: string | null): boolean 
   return /(^|\s)@[\w.-]+/.test(content);
 }
 
+/** Telegram Business thread ids take the form `<provider>:biz:<connectionId>:<chatId>`. */
+export function isTelegramBusinessConversation(conversationId: string): boolean {
+  const parts = conversationId.split(":");
+  return parts.length === 4 && parts[1] === "biz";
+}
+
 /**
  * Chat SDK Slack thread ids are `slack:CHANNEL:threadTs`. Team-chat stores the
  * room conversation id separately from the in-channel reply thread, so outbound

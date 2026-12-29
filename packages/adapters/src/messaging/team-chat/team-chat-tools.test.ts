@@ -8,6 +8,7 @@ import {
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  REPLY_BUSINESS_CHAT,
 } from "./team-chat-tools.tool-definition.js";
 
 type Row = Record<string, unknown>;
@@ -784,5 +785,32 @@ describe(DELETE_TEAM_CHAT_MESSAGE, () => {
       await call(DELETE_TEAM_CHAT_MESSAGE, { message_id: "out-u2" }, { owner: false }),
     ).toEqual({ error: NOT_YOURS });
     expect(deleted).toEqual([]);
+  });
+});
+
+describe(REPLY_BUSINESS_CHAT, () => {
+  it("sends to a Telegram Business conversation and marks the run answered", async () => {
+    conversations[0]!.conversationId = "slack:biz:conn-1:222";
+    externalMessages[0]!.replyThreadId = null;
+    const state: { teamChatBroadcastSent?: boolean } = {};
+
+    const result = await call(
+      REPLY_BUSINESS_CHAT,
+      { to: "Bob", message: "Yes, 2pm works." },
+      { state },
+    );
+
+    expect(result).toEqual({ ok: true, message_id: expect.any(String) });
+    expect(state.teamChatBroadcastSent).toBe(true);
+    expect(sends.map(({ threadId, body }) => [threadId, body])).toEqual([
+      ["slack:biz:conn-1:222", "Yes, 2pm w"],
+      ["slack:biz:conn-1:222", "orks."],
+    ]);
+  });
+
+  it("refuses non-business conversations", async () => {
+    const result = await call(REPLY_BUSINESS_CHAT, { to: "Bob", message: "Hi" });
+    expect(result).toHaveProperty("error");
+    expect(sends).toEqual([]);
   });
 });

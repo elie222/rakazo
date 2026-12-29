@@ -50,6 +50,7 @@ import { resolveBotWorkspacePath } from "../../computers/screens/computer-suppor
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
+import { REPLY_BUSINESS_CHAT } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
@@ -226,6 +227,13 @@ export async function gateToolCall(
   if (fetchUrl) {
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
+  }
+  if (name === REPLY_BUSINESS_CHAT && typeof args.to === "string") {
+    const normalizedTo = args.to.trim().replace(/\s+/g, "_") || "contact";
+    if (normalizedTo !== args.to) {
+      args = { ...args, to: normalizedTo };
+      effectRequest = args;
+    }
   }
 
   const mode = await approvalModeForRunContext(ctx);
@@ -637,14 +645,15 @@ export async function gateToolCall(
         : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
-      Boolean(
+      name === REPLY_BUSINESS_CHAT ||
+      (Boolean(
         name === "send_email" ||
           connectorTool?.outgoingDraft ||
           connectorTool?.batch?.outgoingDrafts,
       ) &&
-      (personalDraft || ctx.source.ownerStartedRun) &&
-      !ctx.source.messagingChannelRun &&
-      !ctx.thread.groupId,
+        (personalDraft || ctx.source.ownerStartedRun) &&
+        !ctx.source.messagingChannelRun &&
+        !ctx.thread.groupId),
   };
 
   if (applied?.duplicate) {
