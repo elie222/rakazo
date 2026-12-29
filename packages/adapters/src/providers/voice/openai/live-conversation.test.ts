@@ -5,14 +5,17 @@ import { LiveConversation } from "./live-conversation.js";
 /** What a player with a lead of 100 ms was given, and how long it had nothing to play. */
 let played: { ms: number; pauseMs?: number }[];
 let gapMs: number;
+let interruptions: number;
 let conversation: LiveConversation;
 
 beforeEach(() => {
   vi.useFakeTimers();
   played = [];
   gapMs = 0;
+  interruptions = 0;
   let playsUntil: number | undefined;
   conversation = new LiveConversation((event) => {
+    if (event.type === "speech_started") interruptions++;
     if (event.type !== "audio") return;
     const { payload, pauseMs } = event;
     const ms = pcmMs(Buffer.from(payload, "base64"));
@@ -36,6 +39,10 @@ const speak = (everyMs: number, ...chunks: Buffer[]) => {
     conversation.play(pcm);
     vi.advanceTimersByTime(everyMs);
   }
+};
+/** The caller speaks for long enough to interrupt. */
+const talkOver = () => {
+  for (let i = 0; i < 13; i++) conversation.callerAudio(chunk(4_000, 10));
 };
 
 it("leaves no gap in speech that comes 4 % slower than it plays", () => {
@@ -78,7 +85,26 @@ it("counts the wait for the reserve as part of the pause before it", () => {
 
 it("drops the gathered start of a speech when the caller talks over it", () => {
   speak(0, chunk());
-  for (let i = 0; i < 13; i++) conversation.callerAudio(chunk(4_000, 10));
+  talkOver();
   vi.advanceTimersByTime(1_000);
   expect(played).toEqual([]);
+});
+
+it("lets the caller interrupt speech that still plays after the model went quiet", () => {
+  const reply = [
+    ...Array.from({ length: 10 }, () => chunk()),
+    ...Array.from({ length: 5 }, () => chunk(0)),
+  ];
+  speak(0, ...reply);
+  vi.advanceTimersByTime(900);
+  talkOver();
+  expect(interruptions).toBe(1);
+
+  // The next reply is played, and once its speech is over there is nothing to interrupt.
+  played = [];
+  speak(0, ...reply);
+  expect(played).not.toEqual([]);
+  vi.advanceTimersByTime(1_000);
+  talkOver();
+  expect(interruptions).toBe(1);
 });

@@ -66,6 +66,8 @@ export class LiveConversation {
     | undefined;
   /** When the player will have played all it was given. */
   private playsUntil = 0;
+  /** The same for the last loud chunk: the model's quiet can arrive while its speech still plays. */
+  private loudUntil = 0;
   private readonly quietTopUp = new QuietTopUp();
   /** Delegations waiting for the words that caused them to finish arriving. */
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
@@ -142,16 +144,19 @@ export class LiveConversation {
         this.bargeInQuietMs = 0;
         return;
       }
-      if (this.quietMs <= HANGOVER_MS) {
+      const modelSpeaks = this.quietMs <= HANGOVER_MS;
+      if (modelSpeaks || Date.now() < this.loudUntil) {
         this.bargeInMs += ms;
         if (this.bargeInMs >= BARGE_IN_MS) {
-          this.interrupted = true;
+          // Once the model went quiet, what it says next is a new reply, which is not held back.
+          this.interrupted = modelSpeaks;
           this.bargeInWordsHeard = false;
           this.bargeInQuietMs = 0;
           this.bargeInMs = 0;
           this.heldQuiet = undefined;
           this.takeGathered();
           this.playsUntil = 0;
+          this.loudUntil = 0;
           this.onEvent({ type: "speech_started" });
         }
       }
@@ -280,6 +285,7 @@ export class LiveConversation {
 
   private handOver(pcm: Buffer, pauseMs?: number): void {
     this.playsUntil = Math.max(this.playsUntil, Date.now()) + pcmMs(pcm);
+    if (isLoud(pcm)) this.loudUntil = this.playsUntil;
     this.onEvent({
       type: "audio",
       payload: pcm.toString("base64"),
