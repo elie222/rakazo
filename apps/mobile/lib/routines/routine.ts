@@ -119,7 +119,7 @@ export function deviceTimeZone(): string | undefined {
  */
 export function newRoutineTimeZone(
   accountZone: string | null | undefined,
-  deviceZone: string | undefined = deviceTimeZone(),
+  deviceZone: string | null | undefined = deviceTimeZone(),
 ): string {
-  return accountZone ?? deviceZone ?? "UTC";
+  return accountZone?.trim() || deviceZone?.trim() || "UTC";
 }

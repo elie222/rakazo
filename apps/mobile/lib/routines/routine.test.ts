@@ -142,6 +142,7 @@ describe("newRoutineTimeZone", () => {
   it("falls back to the device zone when the account has none", () => {
     expect(newRoutineTimeZone(null, "Asia/Tokyo")).toBe("Asia/Tokyo");
     expect(newRoutineTimeZone(undefined, "Asia/Tokyo")).toBe("Asia/Tokyo");
-    expect(newRoutineTimeZone(null, undefined)).toBe("UTC");
+    expect(newRoutineTimeZone("  ", "Asia/Tokyo")).toBe("Asia/Tokyo");
+    expect(newRoutineTimeZone(null, null)).toBe("UTC");
   });
 });
