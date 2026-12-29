@@ -1,5 +1,6 @@
 import type { MeetingJoinRequest } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { configuredMeetingProviders } from "../../../meetings/meeting-provider.js";
@@ -113,14 +114,11 @@ it("does not stop a later bot in the same room when leaving a finished meeting",
 it("does not stop a bot that joins the room while an earlier meeting is being left", async () => {
   const emulator = new VexaMeetingEmulator();
   const held = new Map<string, Promise<void>>();
-  let contended = () => {};
-  const waiting = new Promise<void>((resolve) => {
-    contended = resolve;
-  });
+  const contended = deferred();
   const provider = vexaProvider(emulator, async (room, signal, work) => {
     const busy = held.get(room);
     if (busy) {
-      contended();
+      contended.resolve();
       await busy;
     }
     const run = work(signal);
@@ -138,7 +136,7 @@ it("does not stop a bot that joins the room while an earlier meeting is being le
   emulator.beforeStop = async () => {
     emulator.finish();
     second = provider.join({ ...input, sessionId: "meeting-session-456" }, signal);
-    await Promise.race([second, waiting]);
+    await Promise.race([second, contended.promise]);
   };
   await provider.leave(first.externalId, signal);
   const { externalId } = await second!;
