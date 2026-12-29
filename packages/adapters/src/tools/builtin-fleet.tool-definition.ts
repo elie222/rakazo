@@ -150,6 +150,25 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "stop_teammate",
+    label: "Stopping a teammate",
+    description:
+      "Stop active jobs that you sent to a teammate with message_bot. Leaves work started by people, routines, or other bots untouched and sends no message to the teammate.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bot_id: {
+          type: "string",
+          description: "Teammate bot_id to stop jobs on.",
+        },
+        confirm_name: {
+          type: "string",
+          description: "Teammate display name when bot_id is not known.",
+        },
+      },
+    },
+  },
+  {
     name: "create_space",
     description:
       "Propose a new space in the current organization when the user asks for a separate data boundary. A space can contain many bots and groups, but its chats, files, memory, tools, and integrations stay isolated from other spaces. Creating the space is the whole action; do not create bots in it unless the user asks later.",

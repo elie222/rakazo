@@ -24,6 +24,7 @@ import {
 } from "../../computers/screens/computer-support.js";
 import { emitSpaceEvent } from "../../events/space-events.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { stopTeammateJob } from "../../messaging/stop-teammate.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -346,6 +347,24 @@ export const messagingTools: ToolHandlers = {
   },
   async stop_subagent(ctx, call) {
     return call.finish(await stopBackgroundHelper(ctx, String(call.args.id ?? "").trim()));
+  },
+  async stop_teammate(ctx, call) {
+    const result = await stopTeammateJob(
+      ctx.deps,
+      {
+        spaceId: ctx.run.spaceId,
+        threadId: ctx.run.threadId,
+        userId: ctx.run.userId,
+        sourceMessageId: ctx.run.sourceMessageId,
+      },
+      { id: ctx.bot.id, name: ctx.bot.name },
+      {
+        bot_id: call.args.bot_id ? String(call.args.bot_id) : undefined,
+        confirm_name: call.args.confirm_name ? String(call.args.confirm_name) : undefined,
+      },
+    );
+    if (!result.ok) return call.finish({ error: result.error });
+    return call.finish(result);
   },
   async message_user(ctx, call) {
     const { args } = call;
