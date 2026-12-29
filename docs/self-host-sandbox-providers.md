@@ -217,8 +217,9 @@ Some network plugins apply a pod's network policies a moment after it starts. Un
 reach what they block, such as a cloud's metadata address, and a connection it opens can outlast that
 moment. With `KUBERNETES_SANDBOX_NETWORK_CHECK` set, a computer runs nothing, not even a program saved in
 its home, until its policies let it reach the first port of that host and not the second. If that takes a
-minute, the computer does not start. Name a service that always answers on both ports. The cluster's DNS
-often does: `kube-dns.kube-system.svc.cluster.local:53:9153`. The computer image must be from a release
+minute, the computer does not start. Name a service that always answers on both ports, and whose own pods
+no network policy selects: some plugins close such a port before the new pod's policies apply. The cluster's
+DNS often fits: `kube-dns.kube-system.svc.cluster.local:53:9153`. The computer image must be from a release
 that has this setting; older images ignore it.
 
 When a node stops answering, Kubernetes removes its computers one minute after marking the node lost.
