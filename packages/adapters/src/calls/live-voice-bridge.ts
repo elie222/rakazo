@@ -562,6 +562,7 @@ export class LiveVoiceBridge {
                   answer(callId, said, false);
                   return;
                 }
+                const last = !runs?.follows(callId);
                 floor.speak({
                   say: () => {
                     delivery = delivery.then(async () => {
@@ -571,12 +572,13 @@ export class LiveVoiceBridge {
                       if (closed || !stillTrue()) return;
                       if (!delegations || news.kind !== "answer") {
                         answer(callId, said, true);
-                        return;
+                      } else {
+                        // Only now is it clear what the model has said itself meanwhile.
+                        const heard = delegations.heardSince(callId);
+                        const { resultFor } = LIVE_VOICE_DELEGATION_REPLIES;
+                        answer(callId, resultFor(news.request, said, heard), true, heard);
                       }
-                      // Only now is it clear what the model has said itself meanwhile.
-                      const heard = delegations.heardSince(callId);
-                      const { resultFor } = LIVE_VOICE_DELEGATION_REPLIES;
-                      answer(callId, resultFor(news.request, said, heard), true, heard);
+                      if (last) delegations?.settled(callId);
                     });
                   },
                   unprompted: !repliesToCaller(news),

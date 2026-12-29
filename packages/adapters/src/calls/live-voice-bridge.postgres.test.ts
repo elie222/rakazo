@@ -29,6 +29,7 @@ import { returnHelperOutcome, startBackgroundHelper } from "../tasks/background-
 import { endCallFromTool } from "./call-request.js";
 import { LIVE_VOICE_DELEGATION_REPLIES, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 import { LiveVoiceBridge } from "./live-voice-bridge.js";
+import { LiveVoiceDelegations } from "./live-voice-delegations.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 
@@ -651,6 +652,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
   });
 
   it("speaks the results of two subagents as each arrives, under what started them", async () => {
+    const settled = vi.spyOn(LiveVoiceDelegations.prototype, "settled");
     const { session, newestRun, finish, startHelper } = await connect({ delegates: true });
     session.hear("Sprawdź loty do Rzymu.");
     session.emit({ type: "delegation", callId: "d1" });
@@ -687,6 +689,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
         ]),
       LULL,
     );
+    // Not with the first words about each, since a result was still to come.
+    expect(settled.mock.calls).toEqual([["d2"], ["d1"]]);
   });
 
   it("speaks what the bot answers while it goes on with the work, and then the result", async () => {

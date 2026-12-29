@@ -3,6 +3,8 @@ import { LIVE_VOICE_DELEGATION_REPLIES } from "./live-voice.prompt.js";
 
 const MAX_PENDING_BYTES = 64 * 1024;
 const MAX_PENDING_LINES = 256;
+/** Some requests never get a result of their own, such as words that joined work under way. */
+const MAX_REQUESTS = 100;
 
 /** After a goodbye the model has this long to answer it before the call ends. */
 const GOODBYE_TIMEOUT_MS = 5_000;
@@ -79,6 +81,11 @@ export class LiveVoiceDelegations {
     return this.openLine === "heard" || this.linesHeard > Math.max(before, this.lostUntil);
   }
 
+  /** The last news about this request has been handed to the model. */
+  settled(callId: string): void {
+    this.heardBeforeRequest.delete(callId);
+  }
+
   heard(text: string): void {
     this.heardBefore = this.linesHeard;
     if (this.reply.length) this.flush();
@@ -152,6 +159,10 @@ export class LiveVoiceDelegations {
     }
     this.acknowledged = false;
     this.heardBeforeRequest.set(callId, this.heardBefore);
+    if (this.heardBeforeRequest.size > MAX_REQUESTS) {
+      const [oldest] = this.heardBeforeRequest.keys();
+      if (oldest !== undefined) this.heardBeforeRequest.delete(oldest);
+    }
     const sent = this.host.send(callId, words);
     this.flush();
     await sent;

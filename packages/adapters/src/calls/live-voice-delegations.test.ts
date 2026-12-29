@@ -186,6 +186,22 @@ it("does not count a line the caller interrupted or may have lost with the conne
   expect(call.heardSince("d1")).toBe(true);
 });
 
+it("forgets a request once its result is handed over, and the oldest of too many", async () => {
+  const ask = async (callId: string) => {
+    call.heard("Which day was it 11 days ago?");
+    await call.take(callId);
+  };
+  await ask("d0");
+  await ask("d1");
+  await ask("d2");
+  call.said("Friday.", false);
+  call.settled("d1");
+  const known = () => ["d0", "d1", "d2"].map((callId) => call.heardSince(callId));
+  expect(known()).toEqual([true, false, true]);
+  for (let i = 3; i < 102; i++) await ask(`d${i}`);
+  expect(known()).toEqual([false, false, true]);
+});
+
 it("keeps the last words when the call ends", async () => {
   call.heard("Sprawdź pogodę.");
   await call.take("d1");

@@ -85,10 +85,11 @@ export class LiveVoiceModel {
     this.give((session) => session.appendAudio(payload));
   }
 
-  instruct(text: string): void {
+  /** The model may stay silent on an `optional` one. */
+  instruct(text: string, optional = false): void {
     this.give((session) => {
       this.muted = false;
-      this.unsaid.push({ text, marked: false });
+      this.owe({ text, marked: false, optional });
       session.instruct(text);
     });
   }
@@ -101,14 +102,13 @@ export class LiveVoiceModel {
     const news = LIVE_VOICE_TOOL_REPLIES.laterNews(text);
     if (this.session && this.answerable.has(callId)) {
       if (speak) {
-        this.unsaid.push({ text: news, marked: this.session.delegates ?? false, optional });
-        this.awaitWords();
+        this.owe({ text: news, marked: this.session.delegates ?? false, optional });
       }
       // A tool call takes one answer, a delegation any number.
       if (!this.session.delegates) this.answerable.delete(callId);
       this.session.toolResult(callId, text, speak);
     } else if (speak) {
-      this.instruct(news);
+      this.instruct(news, optional);
     }
   }
 
@@ -121,11 +121,20 @@ export class LiveVoiceModel {
     return closing;
   }
 
+  private owe(entry: Unsaid): void {
+    if (entry.optional) entry.silentAt = Date.now() + SILENT_AFTER_MS;
+    this.unsaid.push(entry);
+  }
+
   /** Gives the model its time to begin on what is optional, or with `speaking` to finish it. */
   private awaitWords(speaking = false): void {
     this.dropSilent();
     const silentAt = speaking ? undefined : Date.now() + SILENT_AFTER_MS;
-    for (const entry of this.unsaid) if (entry.optional) entry.silentAt = silentAt;
+    // A model that begins only once it has to say something later has passed over what came before.
+    const passed = speaking ? this.unsaid.findLastIndex(({ optional }) => !optional) : -1;
+    for (const entry of this.unsaid.slice(passed + 1)) {
+      if (entry.optional) entry.silentAt = silentAt;
+    }
   }
 
   private dropSilent(): void {
@@ -192,8 +201,10 @@ export class LiveVoiceModel {
       this.note(`${event.speaker === "party" ? "User" : "You"}: ${event.text}`);
       this.lastSpeaker = event.speaker;
       if (event.speaker === "agent") {
-        const spoken = this.unsaid.findIndex(({ marked }) => !marked || event.relayed);
-        if (spoken >= 0) this.unsaid.splice(spoken, 1);
+        const { relayed } = event;
+        const due = this.unsaid.filter(({ marked }) => !marked || relayed);
+        const spoken = due.find(({ silentAt }) => silentAt === undefined) ?? due[0];
+        this.unsaid = this.unsaid.filter((entry) => entry !== spoken);
         this.awaitWords();
       }
     } else if (event.type === "delegation" || event.type === "tool_call") {
@@ -225,7 +236,7 @@ export class LiveVoiceModel {
     this.answerable.clear();
     this.muted = this.lastSpeaker === "agent";
     this.dropSilent();
-    for (const { text } of this.unsaid.splice(0)) this.instruct(text);
+    for (const { text, optional } of this.unsaid.splice(0)) this.instruct(text, optional);
     getLogger().warn("live voice session broke off; opening another");
     // It settles what the broken session cost.
     await bestEffort("live-voice.close-broken-session", broken.close());
