@@ -69,7 +69,13 @@ export function useComposerTriggers({
   const mentionListboxId = useId();
   const slashListboxId = useId();
 
-  const knownMentions = [...(mentionTargets ?? []), ...selectedMentions];
+  const knownMentions = useMemo(
+    () =>
+      selectedMentions.length
+        ? [...(mentionTargets ?? []), ...selectedMentions]
+        : (mentionTargets ?? []),
+    [mentionTargets, selectedMentions],
+  );
 
   function updatePickers(
     value: string,

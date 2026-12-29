@@ -230,7 +230,7 @@ export function useChatWakeTimer(chats: Iterable<{ snoozedUntil?: string | null 
   );
   const tick = useCallback(() => setNow(Date.now()), []);
   useTimeout(tick, wait, now);
-  return { now, tick };
+  return { now, tick, hasWake: next !== null };
 }
 
 /**
