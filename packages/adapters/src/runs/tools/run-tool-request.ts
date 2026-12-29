@@ -590,6 +590,12 @@ export async function prepareToolRequest(
       request.effectRequest = args;
     }
   }
+  // Creating a bot runs freely when the owner asks; SMS or RCS cannot prove it was the owner.
+  if (
+    name === "spawn_bot" &&
+    (ctx.source.senderUnverified || (await ctx.trust.receivedUnverifiedText()))
+  )
+    request.heldForApproval = true;
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
   if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
     const events = canonicalToolEvents(args.on);

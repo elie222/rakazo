@@ -461,6 +461,8 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     }
     while (this.authorizationPending) await this.authorizationPending;
     if (this.authorizationUrl) return;
+    // When the MCP server challenges, the SDK prefers the scopes that server names.
+    if (this.configuredScope) url.searchParams.set("scope", this.configuredScope);
     let authorizationUrl: URL;
     try {
       authorizationUrl = validateUrl(url, {
