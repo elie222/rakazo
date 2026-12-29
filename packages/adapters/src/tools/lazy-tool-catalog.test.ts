@@ -624,6 +624,38 @@ describe("lazy tool catalog", () => {
     expect(coerceToolArgs(schema, { ...args, slash: 1 })).toEqual({ ...args, slash: "1" });
   });
 
+  it("does not inject schema defaults for omitted optional properties", () => {
+    const schema = {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: { type: "string", enum: ["send", "forward", "draft"] },
+        to: { type: "string" },
+        include_attachments: { type: "boolean", default: true },
+        include_signature: { type: "boolean", default: false },
+        options: {
+          type: "object",
+          properties: {
+            priority: { type: "string", default: "normal" },
+          },
+        },
+        default: { type: "string" },
+      },
+    };
+
+    expect(parseConnectorToolArgs(schema, { action: "send", to: "a@example.com" })).toEqual({
+      action: "send",
+      to: "a@example.com",
+    });
+    expect(
+      parseConnectorToolArgs(schema, { action: "send", options: {}, default: "explicit" }),
+    ).toEqual({
+      action: "send",
+      options: {},
+      default: "explicit",
+    });
+  });
+
   it("leaves ref-shaped data in defaults untouched while hoisting refs", () => {
     const schema = {
       type: "object",
@@ -638,7 +670,6 @@ describe("lazy tool catalog", () => {
     expect(parseConnectorToolArgs(schema, { b: "x", default: "y" })).toEqual({
       b: "x",
       default: "y",
-      payload: { $ref: "#/properties/a" },
     });
     expect(() => parseConnectorToolArgs(schema, { default: 1 })).toThrow(/invalid/i);
   });
@@ -958,9 +989,9 @@ describe("lazy tool catalog", () => {
     };
 
     it.each([{ query: "a" }, { managerId: "a" }, { query: "a", managerEmail: "b" }])(
-      "accepts allowed filters and fills defaults: %j",
+      "accepts allowed filters without injecting defaults: %j",
       (args) => {
-        expect(parseConnectorToolArgs(filters, args)).toEqual({ ...args, limit: 25 });
+        expect(parseConnectorToolArgs(filters, args)).toEqual(args);
       },
     );
 
@@ -1022,7 +1053,6 @@ describe("lazy tool catalog", () => {
       };
       expect(parseConnectorToolArgs(schema, { not: "a" })).toEqual({
         not: "a",
-        mode: { not: "x" },
       });
       expect(() => parseConnectorToolArgs(schema, { not: 1 })).toThrow(/at not/);
       expect(() => parseConnectorToolArgs(schema, { blocked: 1 })).toThrow(/arguments are invalid/);
