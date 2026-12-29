@@ -529,6 +529,50 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "update_default_models",
+    description:
+      "Read or change the user's default main model, its thinking level, and ordered backup models. Omit all fields to read. Use update_bot for a single bot's own model.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        primary: {
+          type: "object",
+          description: "New default primary model.",
+          properties: {
+            provider: { type: "string" },
+            model: { type: "string" },
+            thinking_level: { type: ["string", "null"] },
+          },
+          required: ["provider", "model"],
+          additionalProperties: false,
+        },
+        thinking_level: {
+          type: ["string", "null"],
+          description: "Change the thinking level on the current primary model.",
+        },
+        backups: {
+          type: "array",
+          description: "Ordered backup models to try if the primary model fails.",
+          items: {
+            type: "object",
+            properties: {
+              provider: { type: "string" },
+              model: { type: "string" },
+              thinking_level: { type: ["string", "null"] },
+            },
+            required: ["provider", "model"],
+            additionalProperties: false,
+          },
+        },
+        clear_backups: {
+          type: "boolean",
+          description: "Remove all backup models when true.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "suggest_approval_rule",
     description:
       "Only when the user asks, propose one approval rule change for exactly one tool or site. Never use for research source preferences. Use find_tool to check unfamiliar names. For app catalog actions, direct the user to the app's permissions in Settings. Nothing changes until they approve the card. Ask them to review it.",

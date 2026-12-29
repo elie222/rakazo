@@ -177,6 +177,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "request_takeover",
   "update_bot",
   "update_preferences",
+  "update_default_models",
   "suggest_approval_rule",
   "diagnose",
   "feedback",
@@ -388,7 +389,10 @@ export function selectBuiltinToolsForRun(options: {
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
       (tool.name !== "diagnose" || (ownChatRun && options.trigger === "user")) &&
-      (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
+      (ownerStartedRun ||
+        (tool.name !== "update_preferences" &&
+          tool.name !== "update_default_models" &&
+          tool.name !== "feedback")) &&
       // Its card waits for the person talking to the bot; a routine or webhook has nobody to answer.
       ((ownerStartedRun && PERSON_TRIGGERS.has(options.trigger ?? "")) ||
         tool.name !== "suggest_approval_rule") &&

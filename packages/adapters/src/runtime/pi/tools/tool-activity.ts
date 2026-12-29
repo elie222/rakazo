@@ -166,6 +166,7 @@ const BUILTIN_TOOL_ACTIVITY: Record<BuiltinToolName, ActivityFormatter> = {
   message_group: "Messaging a group",
   emit_event: "Publishing an event",
   update_preferences: "Updating preferences",
+  update_default_models: "Updating default models",
   suggest_approval_rule: "Suggesting an approval rule",
   diagnose: "Running diagnostics",
   feedback: "Sending feedback",

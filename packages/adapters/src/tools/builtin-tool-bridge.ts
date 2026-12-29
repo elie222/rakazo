@@ -92,7 +92,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
       name === "respond_agent_connection" ||
       name === "message_group",
   ],
-  ["settings", (name) => name === "update_preferences"],
+  ["settings", (name) => name === "update_preferences" || name === "update_default_models"],
   ["tasks", (name) => name.startsWith("scratchpad_") || name === "task_catalog"],
   ["skills", (name) => name.startsWith("skill_")],
   ["collections", (name) => name.includes("collection")],
