@@ -19,6 +19,10 @@ export interface OidcConfig {
   allowSignupBypass: boolean;
   /** Read instead of `email_verified` when the ID token omits it, for IdPs that name it differently. */
   emailVerifiedClaim?: string;
+  /** Claim carrying the user's groups (defaults to `"groups"`). */
+  groupsClaim?: string;
+  /** When non-empty, only users belonging to at least one listed group may sign in via OIDC. */
+  allowedGroups?: string[];
   /** Fixed parameters added to every authorization request, such as a domain hint. */
   authorizationParams?: Record<string, string>;
 }
@@ -59,6 +63,34 @@ export function oidcEmailVerified(profile: Record<string, unknown>, fallbackClai
   return claim === true || (typeof claim === "string" && claim.toLowerCase() === "true");
 }
 
+/** Reads group names from the configured claim (string array or single non-empty string). */
+export function oidcGroups(profile: Record<string, unknown>, claim = "groups"): string[] {
+  const raw = profile[claim];
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((entry): entry is string => typeof entry === "string")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+/** True when no allowlist is configured or the user belongs to at least one allowed group. */
+export function oidcGroupAllowed(groups: readonly string[], allowedGroups?: readonly string[]) {
+  if (!allowedGroups || allowedGroups.length === 0) return true;
+  const member = new Set(groups);
+  return allowedGroups.some((group) => member.has(group));
+}
+
+/** True when any of the user's groups is listed in `adminGroups`. */
+export function oidcGroupIsAdmin(groups: readonly string[], adminGroups?: readonly string[]) {
+  if (!adminGroups || adminGroups.length === 0) return false;
+  const member = new Set(groups);
+  return adminGroups.some((group) => member.has(group));
+}
+
 /** Discovery never gates API startup. Failed attempts share exponential backoff. */
 export function oidcDiscovery(config: OidcConfig) {
   const generic = genericOAuth({
@@ -83,9 +115,20 @@ export function oidcDiscovery(config: OidcConfig) {
           return oidcAccountSubject(config.issuer, profile.sub);
         },
         requireIdTokenVerification: true,
-        mapProfileToUser: (profile) => ({
-          emailVerified: oidcEmailVerified(profile, config.emailVerifiedClaim),
-        }),
+        mapProfileToUser: (profile) => {
+          if (config.allowedGroups?.length) {
+            const groups = oidcGroups(profile, config.groupsClaim);
+            if (!oidcGroupAllowed(groups, config.allowedGroups)) {
+              throw new APIError("FORBIDDEN", {
+                code: "OIDC_GROUP_DENIED",
+                message: "Your account is not in an allowed group.",
+              });
+            }
+          }
+          return {
+            emailVerified: oidcEmailVerified(profile, config.emailVerifiedClaim),
+          };
+        },
       },
     ],
   });
