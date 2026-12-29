@@ -1,4 +1,4 @@
-import type { Prisma } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 
 const MAX_CACHED_MESSAGES = 4_000;
@@ -172,4 +172,48 @@ export function historyMessageCacheFor(prisma: unknown): HistoryMessageLru | und
     cachesByKeyRing.set(encryption.ring, cache);
   }
   return cache;
+}
+
+/**
+ * Keeps a reply's tool history only for runs of the same bot started by the same person: in a
+ * shared space another member's run of the bot sees the reply as everyone does, never what its
+ * tools read (an owner's inbox, say).
+ */
+export async function withOwnToolHistory<
+  M extends { runId: string | null; botId: string | null; toolHistory: string | null },
+>(
+  prisma: PrismaClient,
+  run: { botId: string; userId: string },
+  messages: M[],
+  preloadedRunOwners?: ReadonlyMap<string, string | null>,
+): Promise<M[]> {
+  const runIds = [...new Set(messages.flatMap((m) => (m.toolHistory && m.runId ? [m.runId] : [])))];
+  if (!runIds.length) return messages;
+  const cache = historyMessageCacheFor(prisma);
+  const owners = new Map<string, string>();
+  const missedRunIds: string[] = [];
+  for (const runId of runIds) {
+    if (preloadedRunOwners?.has(runId)) {
+      const preloaded = preloadedRunOwners.get(runId);
+      if (preloaded != null) owners.set(runId, preloaded);
+      continue;
+    }
+    const cachedOwner = cache?.getRunOwner(runId);
+    if (cachedOwner !== undefined) owners.set(runId, cachedOwner);
+    else missedRunIds.push(runId);
+  }
+  if (missedRunIds.length > 0) {
+    for (const row of await prisma.run.findMany({
+      where: { id: { in: missedRunIds } },
+      select: { id: true, userId: true },
+    })) {
+      owners.set(row.id, row.userId);
+      cache?.setRunOwner(row.id, row.userId);
+    }
+  }
+  return messages.map((m) =>
+    m.toolHistory && !(m.botId === run.botId && m.runId && owners.get(m.runId) === run.userId)
+      ? { ...m, toolHistory: null }
+      : m,
+  );
 }

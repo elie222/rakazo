@@ -222,6 +222,33 @@ suite("operator speech costs (PostgreSQL)", () => {
     }
   });
 
+  it.each([false, true])(
+    "records zero-priced live speech without holding credits (billing configured: %s)",
+    async (billing) => {
+      if (!billing) vi.stubEnv("BILLING_CONFIGURATION", undefined);
+      const free = { ...livePrice, microsPerUnit: 0 };
+      const { id, seconds } = await runAsTenant(actor, () =>
+        admitLiveSpeech(db.prisma, actor, "test-provider", free, 600, 60),
+      );
+      expect(seconds).toBe(600);
+      expect(await system.speechCost.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        state: "pending",
+        reservedMicros: 0n,
+        accountedMicros: 0n,
+      });
+      await runAsTenant(actor, () =>
+        settleSpeech(db.prisma, id, { model: free.model, unit: "seconds", units: 42 }),
+      );
+      expect(await system.speechCost.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        state: "estimated",
+        units: 42,
+        costMicros: 0n,
+      });
+      expect(await holds(id)).toEqual([]);
+      expect(await balance()).toBe(1_500_000n);
+    },
+  );
+
   it("limits a live session to what is funded, renews it and settles the exact duration", async () => {
     const { id, seconds } = await runAsTenant(actor, () =>
       admitLiveSpeech(db.prisma, actor, "test-provider", livePrice, 600, 60),
