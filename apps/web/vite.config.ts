@@ -41,7 +41,7 @@ export default defineConfig(({ command, mode }) => {
   const proxy = apiProxy(api, () => proxyHosts);
   return {
     build: {
-      sourcemap: true,
+      sourcemap: !e2ePreview,
       // Keep `:dir(rtl)`/`:dir(ltr)` intact instead of LightningCSS lowering them to `:lang(...)`.
       cssTarget: ["chrome120", "edge120", "firefox120", "safari16.4"],
       rolldownOptions: {

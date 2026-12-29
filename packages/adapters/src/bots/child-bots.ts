@@ -387,6 +387,7 @@ export async function archiveBot(
     ...activeRoutines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
   ]);
   await releaseTeamComputerScreen(deps, bot, dedicated?.id, context);
+  await stopBotBackgroundWork(deps, bot, context, { excludeRunId: options?.keepRunId });
   const currentDedicated = dedicated
     ? await deps.prisma.computer.findUnique({ where: { id: dedicated.id } })
     : null;
@@ -404,12 +405,8 @@ export async function archiveBot(
     await stopRunning(currentDedicated);
 
   async function stopRunning(computer: Computer) {
-    const reason = await checkpointAndStopComputer(
-      deps,
-      computer,
-      toComputerRef(computer),
-      context,
-    );
+    const ref = toComputerRef(computer);
+    const reason = await checkpointAndStopComputer(deps, computer, ref, context);
     const stopped = await deps.prisma.computer.updateMany({
       where: { id: computer.id, state: "running", providerRef: computer.providerRef },
       data: stoppedComputer({ machine: "kept", control: "keep" }),

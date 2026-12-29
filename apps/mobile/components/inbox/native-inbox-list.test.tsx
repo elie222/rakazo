@@ -53,6 +53,27 @@ vi.mock("@expo/ui/swift-ui", () => {
     HStack: box("HStack"),
     Host: box("Host"),
     List: box("List"),
+    Menu: ({
+      label,
+      children,
+      modifiers,
+      onPrimaryAction,
+    }: {
+      label?: ReactNode;
+      children?: ReactNode;
+      modifiers?: Modifier[];
+      onPrimaryAction?: () => void;
+    }) => (
+      <div
+        data-ui="Menu"
+        data-modifiers={(modifiers ?? []).map((modifier) => modifier.name).join(" ")}
+      >
+        <button type="button" data-ui="MenuLabel" onClick={onPrimaryAction}>
+          {label}
+        </button>
+        <div data-ui="MenuItems">{children}</div>
+      </div>
+    ),
     RNHostView: box("RNHostView"),
     Rectangle: box("Rectangle"),
     Spacer: box("Spacer"),
@@ -68,6 +89,7 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
   return {
     ...Object.fromEntries(
       [
+        "buttonStyle",
         "contentShape",
         "foregroundStyle",
         "frame",
@@ -77,6 +99,8 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
         "listRowSeparator",
         "listSectionMargins",
         "listStyle",
+        "menuIndicator",
+        "menuStyle",
         "onAppear",
         "onDisappear",
         "onGeometryChange",
@@ -99,8 +123,16 @@ vi.mock("react-native", () => ({
   },
   findNodeHandle: () => 1,
   StyleSheet: { create: (styles: unknown) => styles },
-  View: ({ children, style }: { children?: ReactNode; style?: { width?: number } }) => (
-    <div data-ui="View" data-width={style?.width}>
+  View: ({
+    children,
+    style,
+    pointerEvents,
+  }: {
+    children?: ReactNode;
+    style?: { width?: number };
+    pointerEvents?: string;
+  }) => (
+    <div data-ui="View" data-width={style?.width} data-pointer-events={pointerEvents}>
       {children}
     </div>
   ),
@@ -120,8 +152,11 @@ vi.mock("../../lib/native/native-list-scroll", () => ({
     return Promise.resolve(true);
   },
 }));
-vi.mock("./chat-menu-items.ios", () => ({ ChatMenuItems: () => null }));
-vi.mock("./inbox-chat-preview", () => ({ InboxChatPreview: () => null }));
+vi.mock("./chat-menu-items.ios", () => ({
+  ChatMenuItems: ({ onAction }: { onAction: (action: string) => void }) => (
+    <button type="button" data-ui="UnpinAction" onClick={() => onAction("unpin")} />
+  ),
+}));
 vi.mock("./unread-jump-overlay", () => ({
   UnreadJumpOverlay: (props: NonNullable<typeof swift.overlay>) => {
     swift.overlay = props;
@@ -221,36 +256,66 @@ it("puts chat rows in the list as rows and hosts every other row's content", () 
   act(() => root.unmount());
 });
 
-it("places pinned tile menus in the native list with only the tile content hosted in React Native", () => {
-  const action = vi.fn();
+it("gives each pinned tile its own native Menu inside the list without row-level ContextMenu", () => {
+  const firstOpen = vi.fn();
+  const secondOpen = vi.fn();
+  const firstAction = vi.fn();
+  const secondAction = vi.fn();
   const root = render([{ key: "pinned", swipe: true }], {
     renderItem: () => (
       <PinnedTileLayout
         renderTiles={(width) => [
           <ChatTileMenu
-            key="pinned-chat"
+            key="bot-1"
             pinned
             unread={false}
             sections={[]}
-            preview={{ title: "Pinned chat", avatar: <span /> }}
-            onAction={action}
-            onOrganize={action}
-            onEditSection={action}
+            onPress={firstOpen}
+            onAction={firstAction}
+            onOrganize={firstAction}
+            onEditSection={firstAction}
           >
-            <span data-tile-width={width} />
+            <span data-tile="first" data-tile-width={width} />
+          </ChatTileMenu>,
+          <ChatTileMenu
+            key="bot-2"
+            pinned
+            unread={false}
+            sections={[]}
+            onPress={secondOpen}
+            onAction={secondAction}
+            onOrganize={secondAction}
+            onEditSection={secondAction}
+          >
+            <span data-tile="second" data-tile-width={width} />
           </ChatTileMenu>,
         ]}
       />
     ),
   });
-  const menu = container.querySelector('[data-ui="ContextMenu"]')!;
-  expect(menu.closest('[data-ui="List"]')).not.toBeNull();
-  expect(menu.parentElement?.closest('[data-ui="RNHostView"], [data-ui="Host"]')).toBe(
-    menu.closest('[data-ui="List"]')?.closest('[data-ui="Host"]'),
-  );
-  expect(
-    menu.querySelector('[data-ui="Trigger"] [data-ui="RNHostView"] [data-tile-width="115"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[data-ui="ContextMenu"]')).toBeNull();
+  const menus = Array.from(container.querySelectorAll<HTMLElement>('[data-ui="Menu"]'));
+  expect(menus).toHaveLength(2);
+  for (const menu of menus) {
+    expect(menu.closest('[data-ui="List"]')).not.toBeNull();
+    expect(menu.parentElement?.closest('[data-ui="RNHostView"], [data-ui="Host"]')).toBe(
+      menu.closest('[data-ui="List"]')?.closest('[data-ui="Host"]'),
+    );
+    expect(menu.dataset.modifiers).toBe("menuStyle buttonStyle menuIndicator contentShape");
+    expect(
+      menu.querySelector(
+        '[data-ui="MenuLabel"] [data-ui="RNHostView"] [data-pointer-events="none"] [data-tile-width="115"]',
+      ),
+    ).not.toBeNull();
+  }
+  act(() => {
+    menus[1]?.querySelector<HTMLButtonElement>('[data-ui="MenuLabel"]')?.click();
+    menus[1]?.querySelector<HTMLButtonElement>('[data-ui="UnpinAction"]')?.click();
+  });
+  expect(firstOpen).not.toHaveBeenCalled();
+  expect(secondOpen).toHaveBeenCalledTimes(1);
+  expect(firstAction).not.toHaveBeenCalled();
+  expect(secondAction).toHaveBeenCalledWith("unpin");
   act(() => root.unmount());
 });
 

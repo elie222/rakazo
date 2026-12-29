@@ -1,6 +1,14 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { FetchError } from "@boatdev/sdk";
 import type {
   AgentHomeStore,
@@ -52,6 +60,7 @@ import {
 } from "./computer-idle.js";
 import { EXECUTION_LEASE_MS } from "./computer-lifecycle.js";
 import { stopRunningComputers } from "./computer-shutdown.js";
+import { BACKGROUND_WORK_MAX_AGE_SECONDS } from "./linux-background-holders.js";
 import { SandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
@@ -2139,6 +2148,102 @@ describe("background work launch and probe", () => {
       expect(existsSync(marker)).toBe(true);
       hold(2, "/usr/bin/sleep");
       expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "reaps Linux background holders with a deleted cwd or past the max lifetime while keeping healthy ones",
+    async () => {
+      const id = randomUUID();
+      const proc = `/tmp/rakazo-proc-${id}`;
+      const existingDir = `/tmp/rakazo-cwd-ok-${id}`;
+      const literalDeletedNameDir = `/tmp/rakazo-cwd-${id} (deleted)`;
+      const deletedCwdMarker = `/tmp/rakazo-background-${id}-run-deleted-cwd`;
+      const expiredMarker = `/tmp/rakazo-background-${id}-run-expired-marker`;
+      const expiredStatMarker = `/tmp/rakazo-background-${id}-run-expired-stat`;
+      const healthyMarker = `/tmp/rakazo-background-${id}-run-healthy`;
+      const literalNameMarker = `/tmp/rakazo-background-${id}-run-literal-name`;
+      for (const p of [
+        proc,
+        existingDir,
+        literalDeletedNameDir,
+        deletedCwdMarker,
+        expiredMarker,
+        expiredStatMarker,
+        healthyMarker,
+        literalNameMarker,
+      ]) {
+        markers.add(p);
+      }
+      mkdirSync(proc, { recursive: true });
+      mkdirSync(existingDir, { recursive: true });
+      mkdirSync(literalDeletedNameDir, { recursive: true });
+      for (const m of [
+        deletedCwdMarker,
+        expiredMarker,
+        expiredStatMarker,
+        healthyMarker,
+        literalNameMarker,
+      ]) {
+        writeFileSync(m, "");
+      }
+      const expiredTime = new Date(Date.now() - (BACKGROUND_WORK_MAX_AGE_SECONDS + 60) * 1000);
+      utimesSync(expiredMarker, expiredTime, expiredTime);
+
+      const spawnSleeper = () => {
+        const child = spawn("sleep", ["30"], { stdio: "ignore", detached: true });
+        children.push(child);
+        return child;
+      };
+      const deletedCwdChild = spawnSleeper();
+      const expiredMarkerChild = spawnSleeper();
+      const expiredStatChild = spawnSleeper();
+      const healthyChild = spawnSleeper();
+      const literalNameChild = spawnSleeper();
+
+      const register = (pid: number, marker: string, cwd: string, startTicks: number) => {
+        mkdirSync(`${proc}/${pid}/fd`, { recursive: true });
+        symlinkSync(marker, `${proc}/${pid}/fd/9`);
+        symlinkSync(cwd, `${proc}/${pid}/cwd`);
+        // 19 fields after ") ": state + 18 fields, then starttime (field 22).
+        writeFileSync(
+          `${proc}/${pid}/stat`,
+          `${pid} (sleep (bg)) S ${"0 ".repeat(18)}${startTicks} 0\n`,
+        );
+      };
+      const uptimeSeconds = BACKGROUND_WORK_MAX_AGE_SECONDS + 10_000;
+      writeFileSync(`${proc}/uptime`, `${uptimeSeconds}.00 0.00\n`);
+
+      register(
+        deletedCwdChild.pid!,
+        deletedCwdMarker,
+        `/tmp/gone-${id} (deleted)`,
+        uptimeSeconds * 100,
+      );
+      register(expiredMarkerChild.pid!, expiredMarker, existingDir, uptimeSeconds * 100);
+      register(expiredStatChild.pid!, expiredStatMarker, existingDir, 100);
+      register(healthyChild.pid!, healthyMarker, existingDir, uptimeSeconds * 100);
+      register(
+        literalNameChild.pid!,
+        literalNameMarker,
+        literalDeletedNameDir,
+        uptimeSeconds * 100,
+      );
+
+      const probe = BACKGROUND_WORK_PROBE.replaceAll("/proc", proc);
+      await probeBackgroundWork(id, "", probe);
+
+      await expect
+        .poll(() => deletedCwdChild.exitCode !== null || deletedCwdChild.signalCode !== null)
+        .toBe(true);
+      await expect
+        .poll(() => expiredMarkerChild.exitCode !== null || expiredMarkerChild.signalCode !== null)
+        .toBe(true);
+      await expect
+        .poll(() => expiredStatChild.exitCode !== null || expiredStatChild.signalCode !== null)
+        .toBe(true);
+      expect(healthyChild.kill(0)).toBe(true);
+      expect(literalNameChild.kill(0)).toBe(true);
     },
   );
 

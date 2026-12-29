@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { McpServerHealthUpdate, McpServerProbe } from "@rakazo/adapters";
 import {
   McpOAuthClientRequiredError,
+  McpOAuthUnsupportedAuthError,
   persistPreparedSecret,
   recordMcpServerHealth,
   wakeRun,
@@ -532,13 +533,18 @@ export function mcpRoutes(ctx: RouterContext) {
         userId: actor.userId,
       });
     } catch (error) {
-      if (error instanceof McpOAuthClientRequiredError)
+      if (
+        error instanceof McpOAuthClientRequiredError ||
+        error instanceof McpOAuthUnsupportedAuthError
+      ) {
         await recordMcpServerHealth(
           deps.prisma,
           input.serverId,
           { status: "error", message: error.message },
-          error.revision,
+          error instanceof McpOAuthClientRequiredError ? error.revision : server?.revision,
         );
+        signalCapabilitiesChange(deps.prisma, deps.events, actor.spaceId, server?.organizationId);
+      }
       throw error;
     }
   }

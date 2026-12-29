@@ -25,6 +25,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
+import { hasWords } from "../providers/voice/openai/live-transcript.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { LiveScreenDenied, liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
 import {
@@ -361,6 +362,7 @@ export class LiveVoiceBridge {
         floor.hold();
       },
       back: ({ catchUpMs, missedMs, replayMs, unheard, awaited }) => {
+        delegations?.disconnected();
         const missed = replayMs ? "replayed" : unheard === undefined ? "nothing" : "to tell";
         log.info("live voice device back", { missed, missedMs, catchUpMs });
         floor.release({ catchUpMs, replayMs });
@@ -539,8 +541,8 @@ export class LiveVoiceBridge {
         }
       };
 
-      const answer = (callId: string, text: string, speak: boolean) =>
-        model?.answer(callId, text, speak);
+      const answer = (callId: string, text: string, speak: boolean, optional = false) =>
+        model?.answer(callId, text, speak, optional);
       const hangUpAfterWords = (stillTrue: () => boolean) =>
         floor.speak({ say: () => void cleanup(), unprompted: true, stillTrue });
       // A reply can wait behind other speech long after the caller lost access.
@@ -554,23 +556,29 @@ export class LiveVoiceBridge {
               { threadId: setup.threadId, botId: setup.bot.id, voiceCallId: params.callId },
               (callId, news, stillTrue) => {
                 const said = liveVoiceNewsText(news);
-                const text =
-                  delegations && news.kind === "answer"
-                    ? LIVE_VOICE_DELEGATION_REPLIES.resultFor(news.request, said)
-                    : said;
                 // Not even silently: the model can decide to say what it only had to know.
                 if (delegations && repeatsLiveModel(news, delegations.acknowledged)) return;
                 if (news.kind === "joined") {
-                  answer(callId, text, false);
+                  answer(callId, said, false);
                   return;
                 }
+                const last = !runs?.follows(callId);
                 floor.speak({
                   say: () => {
                     delivery = delivery.then(async () => {
                       if (closed || !stillTrue()) return;
                       const denied = await refusal();
                       if (denied) return cleanup("Check the chat before continuing this call.");
-                      if (!closed && stillTrue()) answer(callId, text, true);
+                      if (closed || !stillTrue()) return;
+                      if (!delegations || news.kind !== "answer") {
+                        answer(callId, said, true);
+                      } else {
+                        // Only now is it clear what the model has said itself meanwhile.
+                        const heard = delegations.heardSince(callId);
+                        const { resultFor } = LIVE_VOICE_DELEGATION_REPLIES;
+                        answer(callId, resultFor(news.request, said, heard), true, heard);
+                      }
+                      if (last) delegations?.settled(callId);
                     });
                   },
                   unprompted: !repliesToCaller(news),
@@ -697,6 +705,7 @@ export class LiveVoiceBridge {
             screen?.begin();
             hasUserSpoken = true;
             floor.callerStarted();
+            delegations?.interrupted();
             cutOffSpeech();
             return;
           case "party_speaking":
@@ -747,12 +756,13 @@ export class LiveVoiceBridge {
       model = new LiveVoiceModel({
         request: {
           onCaption: (speaker, text) => {
-            if (!closed)
-              device.send({
-                type: "caption",
-                speaker: speaker === "party" ? "user" : "bot",
-                text: text.trim().slice(-4096),
-              });
+            if (closed) return;
+            if (speaker === "agent" && hasWords(text)) delegations?.saying();
+            device.send({
+              type: "caption",
+              speaker: speaker === "party" ? "user" : "bot",
+              text: text.trim().slice(-4096),
+            });
           },
           voiceId: setup?.voiceId,
           instructions:

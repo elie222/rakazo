@@ -102,6 +102,92 @@ it("gives a new session what the broken one had not said yet", async () => {
   expect(opened[1]!.got).toEqual([LIVE_VOICE_TOOL_REPLIES.laterNews("Untold.")]);
 });
 
+it("gives a new session an optional answer only while the model may still say it", async () => {
+  const renewedWith = async (before: (emit: Opened["emit"]) => void) => {
+    opened = [];
+    await model.open();
+    const { emit } = opened[0]!;
+    emit({ type: "transcript", speaker: "party", text: "Any news?" });
+    emit({ type: "delegation", callId: "d1" });
+    vi.advanceTimersByTime(60_000);
+    model.answer("d1", "Known.", true, true);
+    before(emit);
+    emit({ type: "closed", error: "lost", renewable: true });
+    await vi.advanceTimersByTimeAsync(0);
+    return opened[1]!.got;
+  };
+  const known = [LIVE_VOICE_TOOL_REPLIES.laterNews("Known.")];
+  expect(await renewedWith(() => vi.advanceTimersByTime(9_999))).toEqual(known);
+  opened[1]!.emit({ type: "transcript", speaker: "agent", text: "Known." });
+
+  expect(await renewedWith(() => vi.advanceTimersByTime(10_000))).toEqual([]);
+
+  // It has begun, so it is owed to its end however long that takes.
+  const speaking = await renewedWith((emit) => {
+    emit({ type: "audio", payload: "AAAA" });
+    vi.advanceTimersByTime(30_000);
+  });
+  expect(speaking).toEqual(known);
+  opened[1]!.emit({ type: "transcript", speaker: "agent", text: "Known." });
+
+  // What it said was something else, and then it stayed silent.
+  const other = await renewedWith((emit) => {
+    emit({ type: "audio", payload: "AAAA" });
+    emit({ type: "transcript", speaker: "agent", text: "One moment." });
+    vi.advanceTimersByTime(10_000);
+  });
+  expect(other).toEqual([]);
+});
+
+it("lets a model stay silent on an optional answer that reached it in a new session", async () => {
+  await model.open();
+  const lose = async () => {
+    opened.at(-1)!.emit({ type: "closed", error: "lost", renewable: true });
+    await vi.advanceTimersByTimeAsync(0);
+    return opened.at(-1)!.got;
+  };
+  const known = [LIVE_VOICE_TOOL_REPLIES.laterNews("Known.")];
+  opened[0]!.emit({ type: "delegation", callId: "d1" });
+  vi.advanceTimersByTime(60_000);
+  model.answer("d1", "Known.", true, true);
+  expect(await lose()).toEqual(known);
+  vi.advanceTimersByTime(10_000);
+  expect(await lose()).toEqual([]);
+
+  // This session cannot take it as the answer to a delegation of an earlier one.
+  model.answer("d1", "Known.", true, true);
+  expect(opened[2]!.got).toEqual(known);
+  vi.advanceTimersByTime(10_000);
+  expect(await lose()).toEqual([]);
+});
+
+it("takes a line for the answer the model had to give, not for one it passed over", async () => {
+  await model.open();
+  const { emit } = opened[0]!;
+  const audio = () => emit({ type: "audio", payload: "AAAA" });
+  const say = (text: string) => emit({ type: "transcript", speaker: "agent", text, relayed: true });
+  emit({ type: "delegation", callId: "d1" });
+  vi.advanceTimersByTime(60_000);
+  model.answer("d1", "Known.", true, true);
+  vi.advanceTimersByTime(3_000);
+  model.answer("d1", "New.", true);
+  audio();
+  say("New.");
+  vi.advanceTimersByTime(10_000);
+  expect(model.owesWords).toBe(false);
+
+  // It had begun on the optional one before it was given the other.
+  model.answer("d1", "Known.", true, true);
+  audio();
+  model.answer("d1", "New.", true);
+  audio();
+  say("Known, mostly.");
+  vi.advanceTimersByTime(10_000);
+  emit({ type: "closed", error: "lost", renewable: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(opened[1]!.got).toEqual([LIVE_VOICE_TOOL_REPLIES.laterNews("New.")]);
+});
+
 it("restores the second queued answer when the connection drops after the first", async () => {
   await model.open();
   vi.advanceTimersByTime(60_000);

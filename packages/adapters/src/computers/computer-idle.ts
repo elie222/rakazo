@@ -52,7 +52,10 @@ import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./co
 import { lostComputerDiskUpdate } from "./computer-recovery.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
-import { LINUX_BACKGROUND_HOLDERS } from "./linux-background-holders.js";
+import {
+  LINUX_BACKGROUND_HOLDERS,
+  REAP_STALE_LINUX_BACKGROUND_HOLDERS,
+} from "./linux-background-holders.js";
 import { computerTimeUsedUp } from "./sandbox/sandbox-billing.js";
 import {
   isSandboxDamagedError,
@@ -291,6 +294,7 @@ export const BACKGROUND_WORK_PROBE = [
   LINUX_BACKGROUND_HOLDERS,
   'markers=("$prefix"*)',
   "if [ -d /proc ]; then",
+  REAP_STALE_LINUX_BACKGROUND_HOLDERS,
   `  holders="$(linux_background_holders --sweep "\${markers[@]}")" || exit 2`,
   '  [ -n "$holders" ] && exit 0',
   "  idle",

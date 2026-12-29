@@ -21,8 +21,6 @@ function sidebarBotButton(page: Page, name: RegExp | string) {
   });
 }
 
-test.describe.configure({ mode: "serial" });
-
 test("takeover, routine, plugins, and export are reachable", async ({ page }, testInfo) => {
   const stamp = Date.now();
   await signup(page, `flow-${stamp}@rakazo.test`, "password12", "Flow");

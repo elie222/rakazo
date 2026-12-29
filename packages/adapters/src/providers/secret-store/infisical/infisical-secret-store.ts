@@ -10,7 +10,7 @@ import { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapte
 import { parseRetryAfter, readBoundedJsonResponse, retry } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { credentialDigest } from "../../../secrets/credential-digest.js";
-import { SecretChanges } from "../../../secrets/secret-changes.js";
+import { matchesSecretRef, SecretChanges } from "../../../secrets/secret-changes.js";
 
 export { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 
@@ -94,12 +94,37 @@ export class InfisicalSecretStore extends SecretChanges implements SecretStore {
     this.clearListeners();
   }
   /** Used by the composing store for cross-process invalidation. */
-  invalidate(ref: string): void {
-    for (const read of this.reads.get(ref) ?? []) read.invalidated = true;
-    this.dropCached(ref);
-    // The notification already reports this change; the next read establishes a new baseline.
-    this.lastSeen.delete(ref);
-    this.changed(ref);
+  invalidate(refOrDigest: string): boolean {
+    const matched = this.matchingRefs(refOrDigest);
+    if (matched.length === 0) {
+      if (!refOrDigest.startsWith(INFISICAL_REF_PREFIX)) return false;
+      this.changed(refOrDigest);
+      return true;
+    }
+    for (const ref of matched) {
+      for (const read of this.reads.get(ref) ?? []) read.invalidated = true;
+      this.dropCached(ref);
+      // The notification already reports this change; the next read establishes a new baseline.
+      this.lastSeen.delete(ref);
+      this.changed(ref);
+    }
+    return true;
+  }
+  private matchingRefs(refOrDigest: string): string[] {
+    if (refOrDigest.startsWith(INFISICAL_REF_PREFIX)) {
+      return this.reads.has(refOrDigest) ||
+        this.cache.has(refOrDigest) ||
+        this.lastSeen.has(refOrDigest)
+        ? [refOrDigest]
+        : [];
+    }
+    const matched = new Set<string>();
+    for (const map of [this.reads, this.cache, this.lastSeen]) {
+      for (const ref of map.keys()) {
+        if (matchesSecretRef(refOrDigest, ref)) matched.add(ref);
+      }
+    }
+    return [...matched];
   }
   private dropCached(ref: string): void {
     const entry = this.cache.get(ref);
