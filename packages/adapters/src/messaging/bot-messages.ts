@@ -265,13 +265,14 @@ export async function messageBot(
   // A tool call can be re-executed after a lease expiry, so a delivery has to be
   // replayable: without this the recipient is messaged twice and woken twice.
   const deliveryKey = input.deliveryKey ? `bot-message:${input.deliveryKey}` : undefined;
-  const replayed = () =>
+  const replayed = (requestRef?: string) =>
     ({
       ok: true as const,
       botId: target.id,
       name: target.name,
       delivered: message,
       replayed: true as const,
+      ...(requestRef ? { requestRef } : {}),
       note: `Already sent to ${target.name} in this turn; it was not sent again.`,
     }) as const;
 
@@ -302,6 +303,7 @@ export async function messageBot(
     | {
         ok: true;
         runId: string | undefined;
+        requestRef: string;
         queuedStatus: boolean;
         targetEventSeq: number;
         senderEventSeq: number;
@@ -313,6 +315,7 @@ export async function messageBot(
     | {
         ok: true;
         replayed: true;
+        requestRef?: string;
       };
   try {
     committed = await withTransactionRetry(() =>
@@ -327,9 +330,18 @@ export async function messageBot(
         if (deliveryKey) {
           const already = await tx.message.findUnique({
             where: { threadId_clientNonce: { threadId: targetThreadId, clientNonce: deliveryKey } },
-            select: { id: true },
+            select: { id: true, blocks: true },
           });
-          if (already) return { ok: true as const, replayed: true as const };
+          if (already) {
+            const received = storedMessageBlocks(already).find(
+              (block) => block.kind === "bot_message_received",
+            );
+            return {
+              ok: true as const,
+              replayed: true as const,
+              requestRef: received?.returnToMessageId,
+            };
+          }
         }
 
         const senderStillRunning = await tx.run.findFirst({
@@ -556,6 +568,7 @@ export async function messageBot(
         return {
           ok: true as const,
           runId: nextRunId,
+          requestRef: outbound.id,
           queuedStatus,
           targetEventSeq: inboundEvent.seq,
           senderEventSeq: outboundEvent.seq,
@@ -568,13 +581,18 @@ export async function messageBot(
     if (deliveryKey && isUniqueViolation(error)) {
       const winner = await deps.prisma.message.findUnique({
         where: { threadId_clientNonce: { threadId: targetThreadId, clientNonce: deliveryKey } },
-        select: { id: true },
+        select: { id: true, blocks: true },
       });
-      if (winner) return replayed();
+      if (winner) {
+        const received = storedMessageBlocks(winner).find(
+          (block) => block.kind === "bot_message_received",
+        );
+        return replayed(received?.returnToMessageId);
+      }
     }
     throw error;
   }
-  if ("replayed" in committed) return replayed();
+  if ("replayed" in committed) return replayed(committed.requestRef);
   if (!committed.ok) return committed;
 
   await deps.events.notify(targetThreadId, committed.targetEventSeq);
@@ -591,6 +609,7 @@ export async function messageBot(
     botId: target.id,
     name: target.name,
     delivered: message,
+    requestRef: committed.requestRef,
     note: botMessageDeliveryNote(target.name, committed.runId !== undefined),
   };
 }
