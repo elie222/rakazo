@@ -291,6 +291,7 @@ describe("MCP pre-registered OAuth client", () => {
         screenProxySecret: "fake-test-secret",
         sandboxProvider: "fake",
         mcpAllowPrivateEndpoint: isDeploymentOwner,
+        mcpShowStoredSecrets: true,
         mcpStdioEnabled: true,
         mcpStdioAllowedCommands: allowedCommands,
         adminEmails: ["owner@rakazo.test"],
@@ -309,6 +310,7 @@ describe("MCP pre-registered OAuth client", () => {
       server: () => server,
       secrets,
       prisma,
+      deps,
     };
   }
 
@@ -468,6 +470,25 @@ describe("MCP pre-registered OAuth client", () => {
     });
 
     expect(updated.headerKeys).toEqual([]);
+  });
+
+  it("reveals stored header values only when the deployment switch allows it", async () => {
+    const { client, deps } = harness();
+    const created = await client.mcp.servers.create({
+      transport: "streamable_http",
+      slug: "tracker",
+      name: "Tracker",
+      endpoint: "http://localhost:3100/mcp",
+      headers: { Authorization: "Bearer stored-header" },
+    });
+
+    await expect(client.mcp.servers.reveal({ id: created.id })).resolves.toEqual({
+      headers: { Authorization: "Bearer stored-header" },
+      secret: "",
+    });
+
+    deps.env.mcpShowStoredSecrets = false;
+    await expect(client.mcp.servers.reveal({ id: created.id })).rejects.toThrow();
   });
 
   it("stores no blank header credential when editing a server whose secret is gone", async () => {

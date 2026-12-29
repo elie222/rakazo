@@ -278,6 +278,10 @@ export const integrationsRpc = {
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Launch the server once (installing a stdio package if needed), list its tools, close it. */
       test: oc.input(z.object({ id: Id })).output(McpServerSchema),
+      /** Stored static header/token values for the edit form, only when the deployment allows it. */
+      reveal: oc
+        .input(z.object({ id: Id }))
+        .output(z.object({ headers: z.record(z.string(), z.string()), secret: z.string() })),
       /** The server's tools, listed as `test` does, to set each one's approval. */
       tools: oc.input(z.object({ id: Id })).output(z.array(AppPermissionToolSchema)),
       organizationTools: oc
