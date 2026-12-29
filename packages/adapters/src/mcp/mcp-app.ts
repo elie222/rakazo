@@ -1,7 +1,8 @@
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { ClientCapabilities, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectorApp } from "@rakazo/adapter-kit";
 import {
   MCP_APP_ARGUMENTS_MAX_BYTES,
+  MCP_APP_EXTENSION,
   MCP_APP_HTML_MAX_BYTES,
   MCP_APP_MIME_TYPE,
   MCP_APP_RESULT_MAX_BYTES,
@@ -9,6 +10,11 @@ import {
 import { isRecord, mcpAppCsp, redactSecrets } from "@rakazo/core";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import { isStructuredTextDuplicate } from "./mcp-structured-text.js";
+
+/** Told to every MCP server at initialize: this client shows apps (MCP Apps, SEP-1865). */
+export const MCP_APP_CLIENT_CAPABILITIES: ClientCapabilities = {
+  extensions: { [MCP_APP_EXTENSION]: { mimeTypes: [MCP_APP_MIME_TYPE] } },
+};
 
 type ToolUiMeta = { resourceUri?: unknown; visibility?: unknown };
 
