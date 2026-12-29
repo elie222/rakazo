@@ -596,9 +596,7 @@ it("isolates sender and MCP app name direction inside the label instead of flipp
       />,
     ),
   );
-  const appLabel = container.querySelector<HTMLElement>(
-    '[data-testid="mcp-app"] span[dir="auto"]',
-  );
+  const appLabel = container.querySelector<HTMLElement>('[data-testid="mcp-app"] span[dir="auto"]');
   expect(appLabel?.textContent).toBe("GitHub");
   expect(appLabel?.parentElement?.getAttribute("dir")).toBeNull();
   expect(appLabel?.parentElement?.querySelectorAll('span[dir="auto"]')).toHaveLength(1);
