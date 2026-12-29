@@ -11,6 +11,7 @@ import type { createApp } from "@rakazo/api/app";
 import { afterAll, beforeAll, describe, vi } from "vitest";
 import type { BotIntroHarness } from "../discard-bot-intro.js";
 import { discardBotIntroFromCreate } from "../discard-bot-intro.js";
+import { fastTestPasswordHasher } from "../fast-password-hasher.js";
 import { sessionCookieHeader } from "../index.js";
 import { createModelConnectionFixtureFetch } from "../model-connection-fixture.js";
 import { asSystem } from "../system-db.js";
@@ -127,6 +128,7 @@ export function useJourneysHarness(onReady: (handles: JourneysHandles) => void) 
       paymentWalletProvider: "emulator",
       composio: new ComposioConnector({ client: new FakeComposioClient() }),
       connectors: [connector],
+      passwordHasher: fastTestPasswordHasher,
     });
     app = handles.app;
     stop = handles.stop;
