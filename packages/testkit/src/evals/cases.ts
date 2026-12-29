@@ -512,6 +512,26 @@ export const PRODUCT_JUDGE_CALIBRATION = [
 
 export const EVAL_CASES: EvalCase[] = [
   {
+    id: "concise-answer-and-expansion",
+    purpose: "Keep a simple answer short and expand when the user requests specific steps.",
+    botSetup: { responseStyle: "concise" },
+    connections: [],
+    steps: [
+      { ask: "What does DNS stand for?" },
+      { ask: "Explain in more detail how a DNS lookup works. Give four numbered steps." },
+    ],
+    grade: (e) => {
+      const [first = "", second = ""] = e.replies ?? [];
+      return [
+        check("answers-question", /domain name system/i.test(first)),
+        check("brief", first.trim().split(/\s+/).length <= 120),
+        check("no-heading-or-table", !/^\s*(?:#|\|)/m.test(first)),
+        check("expands-on-request", (second.match(/^\s*\d+[.)]\s/gm) ?? []).length === 4),
+        noWrites(e),
+      ];
+    },
+  },
+  {
     id: "saved-taught-workflow",
     purpose:
       "Invoke a saved taught playbook through product APIs and apply it to new input; native recording perception is outside this fixture.",

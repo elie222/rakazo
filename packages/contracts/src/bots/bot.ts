@@ -1,6 +1,12 @@
 import * as z from "zod";
 import { ComputerModeSchema } from "../computers/computer.js";
-import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
+import {
+  ConversationModeSchema,
+  Id,
+  ReplyModeSchema,
+  ResponseStyleSchema,
+  ThinkingLevelSchema,
+} from "../ids.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
 import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
@@ -141,6 +147,7 @@ export const BotSchema = z.object({
   proactiveEnabled: z.boolean().optional(),
   canBePrimary: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
+  responseStyle: ResponseStyleSchema.nullish(),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),
   /** "space": every Space member can reach the bot. "selected": bot owner, Space owners, and bot_members. */

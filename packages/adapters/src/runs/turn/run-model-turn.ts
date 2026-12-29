@@ -30,6 +30,7 @@ import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/backgro
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
+import { responseStyle, responseStyleInstruction } from "../assembly/response-style.prompt.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
 import { handbackSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -43,6 +44,7 @@ import {
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   runReplyGuidance,
+  runReplyMode,
 } from "../assembly/run-replies.prompt.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { bindRunShutdown } from "../lifecycle/run-attempt.js";
@@ -198,6 +200,11 @@ function modelTurnRequest(
   const { takeoverResume } = hold.takeover;
   const { checkpointModelResolver } = turn.saved;
   const { agentEnvironmentInstruction, bot, thread } = turn.records;
+  // Only turns where a person is waiting for an answer use their preferred style.
+  const style =
+    runReplyMode(run.trigger, "messages") === "messages"
+      ? responseStyle(bot.responseStyle, thread.space?.responseStyle)
+      : "normal";
   const { context } = turn.connected;
   const { people, speakers } = turn.thread;
   const {
@@ -350,6 +357,7 @@ function modelTurnRequest(
     ...turnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
+        responseStyleInstruction(style),
         botEmail
           ? botEmailInstruction(botEmail, {
               // Only the tools this bot has: its owner may turn any of them off.
@@ -380,7 +388,7 @@ function modelTurnRequest(
       pluginLine,
       agentSkillsLine,
       taughtSkillsLine,
-      replyGuidance: runReplyGuidance(run.trigger, replyMode),
+      replyGuidance: runReplyGuidance(run.trigger, replyMode, style !== "normal"),
       // These runs get a narrow tool set, so guidance names only the tools they have.
       disabledBuiltinTools:
         isStrategicInitiativeRun(run) || run.trigger === BACKGROUND_HELPER_TRIGGER

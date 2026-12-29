@@ -97,6 +97,7 @@ const BotSetupSchema = z
     notifyOnFinish: z.boolean().optional(),
     autoSpeak: z.boolean().optional(),
     thinkingLevel: z.string().optional(),
+    responseStyle: z.enum(["concise", "normal", "detailed"]).optional(),
   })
   .strict();
 export type BotSetup = z.infer<typeof BotSetupSchema>;

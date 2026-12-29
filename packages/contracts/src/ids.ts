@@ -57,6 +57,9 @@ export function parseThinkingLevels(values: readonly unknown[]): ThinkingLevel[]
 }
 
 /** How a bot talks to people while it works: its written text, or only the messages it sends. */
+export const ResponseStyleSchema = z.enum(["concise", "normal", "detailed"]);
+export type ResponseStyle = z.infer<typeof ResponseStyleSchema>;
+
 export const ReplyModeSchema = z.enum(["chat", "messages"]);
 export type ReplyMode = z.infer<typeof ReplyModeSchema>;
 

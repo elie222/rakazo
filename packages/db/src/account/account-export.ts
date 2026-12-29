@@ -3,6 +3,7 @@ import {
   legacyRoutineFromSubscriptions,
   PageIconColorSchema,
   ReplyQuotesSchema,
+  ResponseStyleSchema,
   RoutineEventFilterSchema,
   RoutineSubscriptionsSchema,
 } from "@rakazo/contracts";
@@ -199,6 +200,7 @@ async function* spaceRecords(
       crossSpaceCommunication: bot.crossSpaceCommunication,
       dailyCheckIns: bot.dailyCheckIns,
       fleetManagement: bot.fleetManagement,
+      responseStyle: ResponseStyleSchema.safeParse(bot.responseStyle).data ?? null,
       replyMode: bot.replyMode === "messages" ? "messages" : "chat",
       conversationMode: conversationModeOf(bot),
       createdAt: iso(bot.createdAt),

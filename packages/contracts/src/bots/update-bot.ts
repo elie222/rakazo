@@ -1,5 +1,11 @@
 import * as z from "zod";
-import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
+import {
+  ConversationModeSchema,
+  Id,
+  ReplyModeSchema,
+  ResponseStyleSchema,
+  ThinkingLevelSchema,
+} from "../ids.js";
 import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
 import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
 import {
@@ -54,6 +60,7 @@ export const UpdateBotInput = z
     isPrimary: z.boolean().optional(),
     proactiveEnabled: z.boolean().optional(),
     fleetManagement: z.boolean().optional(),
+    responseStyle: ResponseStyleSchema.nullish(),
     replyMode: ReplyModeSchema.optional(),
     conversationMode: ConversationModeSchema.optional(),
     disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),

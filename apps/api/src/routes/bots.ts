@@ -51,7 +51,7 @@ import {
   vaultImportLogin,
   vaultImportOrigin,
 } from "@rakazo/contracts";
-import { ClientError, displayName } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   assertCanChangeBot,
@@ -88,7 +88,13 @@ import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
 import { botUpdateAccess } from "../bots/bot-update-access.js";
-import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
+import {
+  botUpdateData,
+  duplicateBotName,
+  expectedModelFor,
+  ownMuteWrite,
+  replySettingsChanged,
+} from "../bots/bot-update-data.js";
 import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
@@ -376,6 +382,7 @@ export function botsRoutes(ctx: RouterContext) {
           computerMode: source.computer?.scope === "dedicated" ? "dedicated" : "team",
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
+          responseStyle: source.responseStyle,
           replyMode: source.replyMode,
           conversationMode: conversationModeOf(source),
         });
@@ -506,10 +513,7 @@ export function botsRoutes(ctx: RouterContext) {
               input.proactiveEnabled !== undefined ||
               botProfileLabelsChanged({ ...input, avatarSet }) ||
               input.expectedSettings !== undefined ||
-              input.dailyCheckIns !== undefined ||
-              input.speakInInternalMeetings !== undefined ||
-              input.speakInExternalMeetings !== undefined ||
-              input.replyMode !== undefined ||
+              replySettingsChanged(input) ||
               modeChange,
             expectedInstructions: input.expectedInstructions,
             expectedModel,
@@ -991,9 +995,4 @@ export function botsRoutes(ctx: RouterContext) {
       }),
     },
   };
-}
-
-function duplicateBotName(name: string) {
-  const label = displayName(name, "");
-  return label ? `${label.slice(0, 75)} copy` : "";
 }

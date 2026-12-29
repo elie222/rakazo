@@ -14,6 +14,7 @@ import {
   FIRST_BOT_SPAWN_KEY,
   InstructionVersionSchema,
   initialBotMemory,
+  ResponseStyleSchema,
   resolveBotAvatarSet,
   storedDisabledBuiltinTools,
 } from "@rakazo/contracts";
@@ -125,6 +126,7 @@ function mapBot(
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
     fleetManagement?: boolean;
+    responseStyle?: string | null;
     replyMode?: string;
     disabledBuiltinTools?: string[];
     webhookSecretId?: string | null;
@@ -180,6 +182,7 @@ function mapBot(
     crossSpaceCommunication: bot.crossSpaceCommunication ?? true,
     dailyCheckIns: bot.dailyCheckIns ?? true,
     fleetManagement: bot.fleetManagement ?? true,
+    responseStyle: ResponseStyleSchema.safeParse(bot.responseStyle).data ?? null,
     replyMode: bot.replyMode === "messages" ? "messages" : "chat",
     // Preserve unknown slugs written by newer releases so rolling deploys never wipe settings.
     disabledBuiltinTools: storedDisabledBuiltinTools(bot.disabledBuiltinTools),
@@ -628,6 +631,7 @@ export function createRepos(
         notifyOnFinish: boolean;
         dailyCheckIns?: boolean;
         fleetManagement?: boolean;
+        responseStyle?: string | null;
         replyMode?: string;
         conversationMode?: ConversationMode;
         color?: string;
@@ -754,6 +758,7 @@ export function createRepos(
               notifyOnFinish: input.notifyOnFinish,
               dailyCheckIns: input.dailyCheckIns,
               fleetManagement: input.fleetManagement,
+              responseStyle: input.responseStyle ?? null,
               replyMode: input.replyMode ?? (owner?.shortReplies === false ? "chat" : "messages"),
               conversationMode: input.conversationMode,
               color: avatar.color,

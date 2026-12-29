@@ -6,6 +6,7 @@ import type {
   ConversationMode,
   ModelCatalogEntry,
   ReplyMode,
+  ResponseStyle,
   ThinkingLevel,
 } from "@rakazo/contracts";
 import {
@@ -36,6 +37,7 @@ import { ComputerHomeVersions } from "../../../components/computers/ComputerHome
 import { ComputerTimeLimit } from "../../../components/computers/ComputerTimeLimit";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
+import { ResponseStyleSelect } from "../../../components/ResponseStyleSelect";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -76,6 +78,24 @@ const ShareBotTemplateDialog = lazyOverlay(() =>
     (module) => module.ShareBotTemplateDialog,
   ),
 );
+
+type BotSavePatch = {
+  name?: string;
+  description?: string;
+  color?: string;
+  avatarSet?: BotAvatarSet;
+  notifyOnFinish?: boolean;
+  fleetManagement?: boolean;
+  crossSpaceCommunication?: boolean;
+  dailyCheckIns?: boolean;
+  isPrimary?: boolean;
+  proactiveEnabled?: boolean;
+  replyMode?: ReplyMode;
+  responseStyle?: ResponseStyle | null;
+  conversationMode?: ConversationMode;
+  disabledBuiltinTools?: string[];
+  baseDisabledBuiltinTools?: string[];
+};
 
 /** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
 function advancedValues(bot: Bot) {
@@ -130,6 +150,7 @@ export function BotSettings({
     isPrimary?: boolean;
     proactiveEnabled?: boolean;
     replyMode?: ReplyMode;
+    responseStyle?: ResponseStyle | null;
     conversationMode?: ConversationMode;
     voiceId?: string | null;
     modelProvider?: string | null;
@@ -266,21 +287,7 @@ export function BotSettings({
   const saveQueueRef = useRef(Promise.resolve());
   const executeSaveRef = useRef<
     (
-      patchOverrides?: {
-        name?: string;
-        description?: string;
-        color?: string;
-        avatarSet?: BotAvatarSet;
-        notifyOnFinish?: boolean;
-        fleetManagement?: boolean;
-        crossSpaceCommunication?: boolean;
-        dailyCheckIns?: boolean;
-        isPrimary?: boolean;
-        proactiveEnabled?: boolean;
-        replyMode?: ReplyMode;
-        disabledBuiltinTools?: string[];
-        baseDisabledBuiltinTools?: string[];
-      },
+      patchOverrides?: BotSavePatch,
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
   >(async () => undefined);
@@ -349,22 +356,7 @@ export function BotSettings({
     : undefined;
 
   async function executeSave(
-    patchOverrides?: {
-      name?: string;
-      description?: string;
-      color?: string;
-      avatarSet?: BotAvatarSet;
-      notifyOnFinish?: boolean;
-      fleetManagement?: boolean;
-      crossSpaceCommunication?: boolean;
-      dailyCheckIns?: boolean;
-      isPrimary?: boolean;
-      proactiveEnabled?: boolean;
-      replyMode?: ReplyMode;
-      conversationMode?: ConversationMode;
-      disabledBuiltinTools?: string[];
-      baseDisabledBuiltinTools?: string[];
-    },
+    patchOverrides?: BotSavePatch,
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
     // A newer toggle already queued owns the switch, so an older answer leaves it alone.
@@ -391,6 +383,10 @@ export function BotSettings({
       }
       if (patchOverrides?.fleetManagement !== undefined) {
         await onSave({ fleetManagement: patchOverrides.fleetManagement });
+        return;
+      }
+      if (patchOverrides?.responseStyle !== undefined) {
+        await onSave({ responseStyle: patchOverrides.responseStyle });
         return;
       }
       if (patchOverrides?.replyMode !== undefined) {
@@ -578,21 +574,7 @@ export function BotSettings({
     void enqueueSave({ disabledBuiltinTools: next });
   }
 
-  function enqueueSave(patchOverrides?: {
-    name?: string;
-    description?: string;
-    color?: string;
-    avatarSet?: BotAvatarSet;
-    notifyOnFinish?: boolean;
-    fleetManagement?: boolean;
-    crossSpaceCommunication?: boolean;
-    dailyCheckIns?: boolean;
-    isPrimary?: boolean;
-    proactiveEnabled?: boolean;
-    replyMode?: ReplyMode;
-    conversationMode?: ConversationMode;
-    disabledBuiltinTools?: string[];
-  }) {
+  function enqueueSave(patchOverrides?: BotSavePatch) {
     // Serialize full-object auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
     // queued work reads the latest field values, not a stale render closure.
@@ -877,6 +859,17 @@ export function BotSettings({
                   onVoiceIdChange={setVoiceId}
                 />
               ) : null}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-body">
+                  <Trans>Response style</Trans>
+                </span>
+                <ResponseStyleSelect
+                  scope="bot"
+                  value={bot.responseStyle ?? null}
+                  disabled={saving || !canEdit}
+                  onChange={(responseStyle) => void enqueueSave({ responseStyle })}
+                />
+              </div>
               <SwitchRow
                 id={`${ids}-brief-updates`}
                 label={<Trans>Reply in short texts</Trans>}

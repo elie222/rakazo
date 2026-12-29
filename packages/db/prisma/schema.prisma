@@ -1019,6 +1019,7 @@ model Space {
   /// The size this Space's computers start at, over their owners' own size. Null follows them.
   computerSize                String?
   computerBrowser             String?
+  responseStyle               String?
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]
@@ -1433,6 +1434,7 @@ model Bot {
   crossSpaceCommunication Boolean @default(true)
   dailyCheckIns Boolean @default(true)
   fleetManagement        Boolean @default(true)
+  responseStyle          String?
   replyMode              String  @default("chat")
   /// "shared": one chat every member sees. "private": each member gets their own chat and memory.
   conversationMode       String  @default("shared")

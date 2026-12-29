@@ -1,7 +1,7 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { ComputerBrowserSchema } from "../computers/computer.js";
-import { Id } from "../ids.js";
+import { Id, ResponseStyleSchema } from "../ids.js";
 import { organizationVaultRpc } from "../integrations/organization-vault.js";
 import { groupId } from "../rpc/inputs.js";
 import { SpaceSettingSchema } from "../settings-scope.js";
@@ -166,6 +166,10 @@ export const spacesRpc = {
   },
   /** Which account settings the bound Space overrides for the member. */
   spaceSettings: {
+    responseStyle: oc.output(ResponseStyleSchema),
+    setResponseStyle: oc
+      .input(z.object({ style: ResponseStyleSchema }))
+      .output(ResponseStyleSchema),
     browser: oc.output(
       z
         .object({

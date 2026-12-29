@@ -13,6 +13,7 @@ import { ExportBotsDialog } from "./ExportBotsDialog";
 import { SpaceBrowserSetting } from "./SpaceBrowserSetting";
 import { SpaceBrowserSyncSetting } from "./SpaceBrowserSyncSetting";
 import { SpacePolicySettings } from "./SpacePolicySettings";
+import { SpaceResponseStyle } from "./SpaceResponseStyle";
 import { SpaceSettingOverrides } from "./SpaceSettingOverrides";
 
 /**
@@ -118,6 +119,7 @@ export function SpaceSettingsPanel({
       <SpaceMembersSettings space={space} onLeft={onLeft} />
       {space.canRename ? <SpaceBrowserSetting /> : null}
       {space.canRename ? <SpaceBrowserSyncSetting /> : null}
+      {space.canRename ? <SpaceResponseStyle /> : null}
       <SpacePolicySettings spaceId={space.id} />
       <SpaceSettingOverrides
         hideUntilCustomized={lone}
