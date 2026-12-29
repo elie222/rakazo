@@ -208,6 +208,7 @@ async function runTurn(
   let failMessage = options.failMessageOnce;
   const prisma = {
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
+    organizationModelConnection: { findMany: async () => [] },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {

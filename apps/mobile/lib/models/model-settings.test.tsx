@@ -83,6 +83,7 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     organization: {
       connections: [] as { id: string; provider: string; modelId: string; label: string }[],
       selectedId: null as string | null,
+      defaultId: undefined as string | undefined,
       canManage: false,
     },
     /** Settings the Space keeps its own copy of. */
@@ -427,7 +428,12 @@ beforeEach(async () => {
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
   saved.firstConnection = false;
-  saved.organization = { connections: [], selectedId: null, canManage: false };
+  saved.organization = {
+    connections: [],
+    selectedId: null,
+    defaultId: undefined,
+    canManage: false,
+  };
   saved.overrides = [];
   saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
   delete params.spaceId;
@@ -1495,12 +1501,31 @@ it("runs the main model on an organization model until another model is picked",
   expect(saved.roleSettings.primary).toEqual(personal);
 });
 
+it("shows the organization model a member runs on without choosing it", async () => {
+  saved.roleSettings = { primary: null, backups: [] };
+  saved.organization = {
+    connections: [
+      { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+    ],
+    selectedId: null,
+    defaultId: "org-model",
+    canManage: false,
+  };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).toContain("Main modelSharedOrganization");
+  // Fallbacks and removal need a choice of the member's own first.
+  expect(container.textContent).not.toContain("Add fallback");
+});
+
 it("leaves organization models out of the account's list while the Space keeps its own", async () => {
   saved.organization = {
     connections: [
       { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
     ],
     selectedId: "org-model",
+    defaultId: undefined,
     canManage: false,
   };
   saved.overrides = ["models"];

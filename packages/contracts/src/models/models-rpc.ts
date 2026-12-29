@@ -57,6 +57,8 @@ export const modelsRpc = {
             OrganizationModelConnectionSchema.extend({ supportsImages: z.boolean().optional() }),
           ),
           selectedId: Id.nullable(),
+          /** The shared model that runs because the member chose none and the server has none. */
+          defaultId: Id.nullable().optional(),
           canManage: z.boolean(),
         }),
       ),

@@ -99,6 +99,7 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
       })),
     },
     user: { findUnique: vi.fn(async () => null), findMany: users },
+    organizationModelConnection: { findMany: async () => [] },
     spaceMember: {
       findUnique: vi.fn(async () => ({ id: "member-1" })),
       findMany: vi.fn(async () => [

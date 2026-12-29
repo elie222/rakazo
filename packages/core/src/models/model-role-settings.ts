@@ -235,14 +235,19 @@ export function organizationModelRoleState(
   scope: SettingsScope,
   overrides: RpcOutput<"spaceSettings/overrides"> | undefined,
   available: RpcOutput<"models/organizationConnections/available"> | undefined,
+  primary: ModelRoleChoice | null,
 ) {
   const applies =
     role === "main" && (scope === "space" || (overrides && !overrides.includes("models")));
   const connections = (applies ? available?.connections : undefined) ?? [];
-  const selectedId = (applies ? available?.selectedId : undefined) ?? null;
+  const chosenId = (applies ? available?.selectedId : undefined) ?? null;
+  const defaultId = (applies && !primary ? available?.defaultId : undefined) ?? null;
+  const selectedId = chosenId ?? defaultId;
   return {
     connections,
+    /** The shared model that runs, chosen by the member or not. */
     selectedId,
+    chosen: chosenId !== null,
     selected: connections.find((connection) => connection.id === selectedId),
     loading: role === "main" && (!available || (scope === "account" && !overrides)),
   };

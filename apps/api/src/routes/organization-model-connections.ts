@@ -1,4 +1,4 @@
-import { validateModelAuthAvailability } from "@rakazo/adapters";
+import { defaultOrganizationMainModel, validateModelAuthAvailability } from "@rakazo/adapters";
 import { ClientError } from "@rakazo/core";
 import {
   accountPreferencesChangesScope,
@@ -36,7 +36,7 @@ export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }
           where: membershipKey(actor),
           select: { organizationModelConnectionId: true },
         });
-        const [connections, managed] = membership
+        const [connections, managed, unchosen] = membership
           ? await Promise.all([
               deps.prisma.organizationModelConnection.findMany({
                 where: organizationModelConnectionIn(actor),
@@ -44,11 +44,13 @@ export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }
                 orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               }),
               managedOrganizationId(deps.prisma, actor),
+              defaultOrganizationMainModel(deps.prisma, actor),
             ])
-          : ([[], null] as const);
+          : ([[], null, null] as const);
         return {
           connections: [...connections],
           selectedId: membership?.organizationModelConnectionId ?? null,
+          defaultId: unchosen?.organizationConnectionId ?? null,
           canManage: managed !== null,
         };
       }),

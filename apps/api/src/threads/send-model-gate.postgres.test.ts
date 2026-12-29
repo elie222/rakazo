@@ -16,7 +16,7 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
-import { botsRunOwnModels } from "../routes/shared.js";
+import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -166,6 +166,26 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     await expectRefused(await send({ botId, text: "disconnected" }));
     // The accepted send and the two reactions; no refused send was saved.
     expect(await userMessages(thread.id)).toBe(3);
+  });
+
+  it("starts a member who chose no model on the one their organization shares", async () => {
+    await expectRefused(await send({ botId, text: "nothing shared" }));
+    await system.organizationModelConnection.create({
+      data: {
+        organizationId: actor.spaceId,
+        provider: "groq",
+        modelId: "shared-model",
+        label: "Team model",
+        secretId: "fixture",
+        ciphertext: "sealed",
+      },
+    });
+    expect((await send({ botId, text: "shared" })).status).toBe(200);
+    // Onboarding asks for a model only while this says one is needed.
+    expect(await runAsTenant(actor, () => modelSetup(deps, actor))).toMatchObject({
+      needsModel: false,
+      model: { provider: "groq", modelId: "shared-model" },
+    });
   });
 
   it("lets a bare stop end active work without a model, and refuses it when idle", async () => {

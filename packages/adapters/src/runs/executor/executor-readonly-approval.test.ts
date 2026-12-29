@@ -446,6 +446,7 @@ function fixture({
       count: vi.fn(async () => 0),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
+    organizationModelConnection: { findMany: async () => [] },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     spendingLimit: spending.client.spendingLimit,
     payment: spending.client.payment,

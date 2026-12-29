@@ -28,7 +28,8 @@ import {
   modelCreditOfferings,
 } from "../model-credits/offerings.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
-import { adminDeploymentModel } from "./deployment-model.js";
+import { adminDeploymentModel, resolveDeploymentModel } from "./deployment-model.js";
+import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { ConnectedModelResolution, ModelChoice, ModelCredential } from "./model-selection.js";
 import { findConnectedModelCredential } from "./model-selection.js";
@@ -204,12 +205,17 @@ export async function selectedOrganizationModelConnection(
 ) {
   if (!connectionId.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX)) return null;
   const id = connectionId.slice(ORGANIZATION_MODEL_CONNECTION_PREFIX.length);
-  return runAsSystem("authorize the selected organization model", () =>
-    prisma.organizationModelConnection.findFirst({
-      where: { id, provider, modelId, ...organizationModelConnectionIn(scope, id) },
-      select: { ciphertext: true, secretId: true, supportsImages: true },
-    }),
-  );
+  const find = (selectedId?: string) =>
+    runAsSystem("authorize the selected organization model", () =>
+      prisma.organizationModelConnection.findFirst({
+        where: { id, provider, modelId, ...organizationModelConnectionIn(scope, selectedId) },
+        select: { ciphertext: true, secretId: true, supportsImages: true },
+      }),
+    );
+  const selected = await find(id);
+  if (selected) return selected;
+  const unchosen = await defaultOrganizationMainModel(prisma, scope);
+  return unchosen?.organizationConnectionId === id ? find() : null;
 }
 
 /** The member's explicit organization selection, before checking connection access. */
@@ -246,6 +252,50 @@ export async function memberOrganizationMainModel(
   );
 }
 
+/**
+ * The organization's oldest shared model, for a member who chose no model where the server has
+ * none either. Resolved on each use rather than saved, so it is never mistaken for a choice.
+ */
+export async function defaultOrganizationMainModel(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string },
+): Promise<MemberMainModel | null> {
+  if (resolveDeploymentModel().configured) return null;
+  return cachedRead(
+    prisma,
+    `defaultOrganizationMainModel:${scope.spaceId}:${scope.userId}`,
+    async () => {
+      const membership = await prisma.spaceMember.findUnique({
+        where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
+        select: { organizationModelConnectionId: true },
+      });
+      if (!membership || membership.organizationModelConnectionId) return null;
+      const [own, settings] = await Promise.all([
+        appliedModelRole(prisma, scope, "main"),
+        prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
+      ]);
+      if (own.primary || own.backups.length || adminDeploymentModel(settings)) return null;
+      const shared = await runAsSystem("read the organization models a member can use", () =>
+        prisma.organizationModelConnection.findMany({
+          where: organizationModelConnectionIn(scope),
+          select: { id: true, provider: true, modelId: true },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        }),
+      );
+      const allowlist = modelProviderAllowlist();
+      const first = shared.find(({ provider }) => modelProviderAllowed(allowlist, provider));
+      return first
+        ? {
+            provider: first.provider,
+            modelId: first.modelId,
+            credential: null,
+            organizationConnectionId: first.id,
+          }
+        : null;
+    },
+  );
+}
+
 /** The member's main model and the connection that serves it, resolved as validation does. */
 export async function resolveMemberMainModel(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
@@ -270,7 +320,11 @@ export async function resolveMainModelSettings(
   if (organization) return { main: organization };
   const mainRole = await appliedModelRole(deps.prisma, scope, "main", requested);
   const { primary } = mainRole;
-  if (!primary) return { main: null, mainRole };
+  if (!primary) {
+    const main =
+      requested === "account" ? null : await defaultOrganizationMainModel(deps.prisma, scope);
+    return { main, mainRole };
+  }
   const credential = primary.creditOfferingId
     ? null
     : await findConnectedModelCredential(

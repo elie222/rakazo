@@ -165,6 +165,7 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
       findUnique: vi.fn(async () => null),
       findFirst: vi.fn(async () => null),
     },
+    organizationModelConnection: { findMany: async () => [] },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {

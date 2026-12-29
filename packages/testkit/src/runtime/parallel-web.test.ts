@@ -50,6 +50,7 @@ function executorFixture(
         (args: { select?: Record<string, boolean> }) => Promise<{ timezone: string } | null>
       >(async () => null),
     },
+    organizationModelConnection: { findMany: async () => [] },
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     spacePolicy: { findUnique: async () => null },
     run: {

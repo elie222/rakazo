@@ -1476,6 +1476,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
   };
   return {
     user: { findUnique: vi.fn(async () => null) },
+    organizationModelConnection: { findMany: async () => [] },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     run: {
       findUnique: vi.fn(async () => run),
@@ -3499,6 +3500,7 @@ describe("createRunExecutor", () => {
         $queryRaw: vi.fn(async () => []),
         space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
         user: { findUnique: vi.fn(async () => null) },
+        organizationModelConnection: { findMany: async () => [] },
         spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
         run: {
           findUnique: vi.fn(async () => run),

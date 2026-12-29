@@ -286,6 +286,20 @@ describe("shared role editor", () => {
     await vi.waitFor(() => expect(rows()).toEqual(["MiniOpenRouter"]));
     expect(api.organizationConnections.select).toHaveBeenCalledTimes(1);
   });
+  it("shows the organization model a member runs on without choosing it", async () => {
+    api.organizationConnections.available.mockResolvedValue({
+      connections: [{ id: "team", provider: "openrouter", modelId: "mini", label: "Team model" }],
+      selectedId: null,
+      defaultId: "team",
+      canManage: false,
+    });
+    await render();
+    await vi.waitFor(() =>
+      expect(trigger("Change Main model")?.textContent).toContain("Team model"),
+    );
+    // There is no choice to remove.
+    expect(trigger("Team model options")).toBeNull();
+  });
   it("shows the new main model after another session replaces the organization model", async () => {
     saved = { primary: pin(chat), backups: [] };
     await api.organizationConnections.select({ id: "team" });

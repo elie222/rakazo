@@ -93,6 +93,7 @@ export async function refreshOrganizationReads(): Promise<void> {
   });
   return refreshQueriesAfterSignal<QueryFilters>(queryClient, {
     predicate: ({ queryKey }) =>
+      queryKey.includes("me") ||
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||
       queryKey.includes("billing/status") ||
