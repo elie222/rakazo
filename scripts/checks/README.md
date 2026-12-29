@@ -46,7 +46,7 @@ The 1,000-line limit is stricter. Keep the `max-file-lines.mjs` rule name and it
 
 ## Compatibility shims
 
-Code kept only so the previous release keeps working during a deploy carries `compat-shim(after vX.Y.Z)` in a comment, naming the latest release in `CHANGELOG.md` when it was added. The shim ships in the next release; once a second one follows, nothing running needs it, and `compat-shims.test.mjs` fails until it is removed. That failure usually lands on the release pull request, which removes the shims it names.
+Code kept only so the previous release keeps working during a deploy carries `compat-shim(after vX.Y.Z)` in a comment, naming the latest release in `CHANGELOG.md` when it was added. The shim ships in the next release; once a second one follows, nothing running needs it, and `compat-shims.test.mjs` fails until it is removed. That failure usually lands on the release pull request, which removes the shims it names. Migrations are not scanned: an applied migration never changes, so a shim it creates is removed by a later migration, with the marker on the code that still relies on it.
 
 ## Pull request metadata
 

@@ -318,6 +318,17 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const onEmailError = emailErrorLogger("transactional email delivery failed");
   // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
   const mediaGeneration = createMediaGenerationProvider();
+  const scheduleLifecycleEmail =
+    lifecycleEmailKinds.length > 0
+      ? lifecycleEmailScheduler({
+          kinds: lifecycleEmailKinds,
+          prisma,
+          jobs,
+          webOrigin: env.webOrigin,
+          origin: env.authUrl,
+          secret: env.authSecret,
+        })
+      : undefined;
   const billing = billingProvider
     ? createBillingService({
         prisma,
@@ -332,17 +343,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         analytics,
         experiments,
         partnerProgram,
-        scheduleLifecycleEmail:
-          lifecycleEmailKinds.length > 0
-            ? lifecycleEmailScheduler({
-                kinds: lifecycleEmailKinds,
-                prisma,
-                jobs,
-                webOrigin: env.webOrigin,
-                origin: env.authUrl,
-                secret: env.authSecret,
-              })
-            : undefined,
+        scheduleLifecycleEmail,
       })
     : undefined;
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
@@ -374,6 +375,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     jobs,
     encryptionKey: env.encryptionKey,
     expoAccessToken: env.expoAccessToken,
+    pushPreviewsEnabled: env.pushPreviewsEnabled,
     apnsVoip: env.apnsVoip,
     notifications: notificationsOverride,
   });
@@ -445,6 +447,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
                 email,
                 origin: env.authUrl,
                 secret: env.authSecret,
+                schedule: scheduleLifecycleEmail,
                 onError: emailErrorLogger("welcome email delivery failed"),
               },
               userId,

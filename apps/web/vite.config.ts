@@ -34,6 +34,7 @@ export default defineConfig(({ command, mode }) => {
     createServiceLogger({ service: "rakazo-web" }),
   );
   const { api, allowedHosts, appPolicy, instanceTheme } = settings;
+  const e2ePreview = process.env.E2E_PREVIEW === "1";
   // Set by the server built from this config; reusing one config object for two servers would
   // leave the last one's list.
   let proxyHosts: readonly string[] | true = [];
@@ -41,7 +42,17 @@ export default defineConfig(({ command, mode }) => {
   return {
     build: {
       sourcemap: true,
+      // Keep `:dir(rtl)`/`:dir(ltr)` intact instead of LightningCSS lowering them to `:lang(...)`.
+      cssTarget: ["chrome120", "edge120", "firefox120", "safari16.4"],
       rolldownOptions: {
+        ...(e2ePreview
+          ? {
+              input: {
+                main: path.resolve(import.meta.dirname, "index.html"),
+                "mixed-arabic": path.resolve(import.meta.dirname, "e2e/fixtures/mixed-arabic.html"),
+              },
+            }
+          : {}),
         output: {
           codeSplitting: {
             // Shared chunks that build schemas run before the entry chunk's body, so the Zod

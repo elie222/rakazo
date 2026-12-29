@@ -204,7 +204,14 @@ function mcpFetch(
 
 describe("MCP connector session cache", () => {
   it("reads an app's view again when a request-mode server forgot the session", async () => {
-    const state = { failNext: false, initializations: 0 };
+    const callResult = {
+      content: [
+        { type: "text", text: '{"high":23}' },
+        { type: "text", text: "Sunny" },
+      ],
+      structuredContent: { high: 23 },
+    };
+    const state = { failNext: false, initializations: 0, callResult };
     const legacy = mcpFetch(state);
     let reads = 0;
     vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -247,7 +254,18 @@ describe("MCP connector session cache", () => {
         } as never,
       ))
         events.push(event);
-      expect(events).toMatchObject([{ type: "result" }, { type: "app" }]);
+      expect(events).toMatchObject([
+        { type: "result", data: { ...callResult, content: [{ type: "text", text: "Sunny" }] } },
+        {
+          type: "app",
+          app: {
+            result: {
+              content: [{ text: null }, { text: "Sunny" }],
+              structuredContent: { high: 23 },
+            },
+          },
+        },
+      ]);
       expect(state.initializations).toBe(2);
     } finally {
       await connector.close();

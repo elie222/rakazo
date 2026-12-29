@@ -26,7 +26,7 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
-import { isInlineImageBlock } from "../../lib/messages/inline-image";
+import { isInlineImageBlock, isInlineVideoBlock } from "../../lib/messages/inline-image";
 import { UserMentionsContext } from "../../lib/messages/message-mentions";
 import {
   askOptions,
@@ -684,8 +684,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     const splitCaption =
       message.role === "bot" && use(SplitReplyBubblesContext) && hasReplyBreak(caption);
     const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
-    const hasInlineImages = attachments.some(
-      (group) => group.kind === "pictures" || isInlineImageBlock(group.attachment),
+    const isInlineMediaBlock = (block: MessageBlock) =>
+      isInlineImageBlock(block) || isInlineVideoBlock(block);
+    const hasInlineMedia = attachments.some(
+      (group) => group.kind === "pictures" || isInlineMediaBlock(group.attachment),
     );
     const bubbleStyle = {
       maxWidth: "100%",
@@ -698,10 +700,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     const media = (
       <View
         onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
-        style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
+        style={hasInlineMedia ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
       >
         {!splitCaption && (speakerLabel || caption || quoteLines) ? (
-          <View style={hasInlineImages ? bubbleStyle : undefined}>
+          <View style={hasInlineMedia ? bubbleStyle : undefined}>
             {speakerLabel}
             {quoteLines}
             {caption ? (
@@ -730,7 +732,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             <View
               key={`${group.attachment.artifactId ?? group.attachment.name ?? group.attachment.kind}-${group.index}`}
               style={
-                hasInlineImages && !isInlineImageBlock(group.attachment) ? bubbleStyle : undefined
+                hasInlineMedia && !isInlineMediaBlock(group.attachment) ? bubbleStyle : undefined
               }
             >
               {group.attachment.kind === "image" ? (

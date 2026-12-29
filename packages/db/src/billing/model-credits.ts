@@ -39,6 +39,16 @@ export const MICROS_PER_DOLLAR = 1_000_000;
 /** A charge the reconciler settled from counted tokens once the provider could not report one. */
 export const RECONCILED_ESTIMATE_COST_SOURCE = "reconciled-estimate";
 
+function chargeMicros(costUsd: number, kind: string | null) {
+  const micros = costUsd * MICROS_PER_DOLLAR;
+  // A fixed search price and its multiplier can land just above a whole micro.
+  if (kind === "web_search") {
+    const whole = Math.round(micros);
+    if (whole > 0 && Math.abs(micros - whole) <= 2 * Number.EPSILON * micros) return BigInt(whole);
+  }
+  return BigInt(Math.ceil(micros));
+}
+
 export async function creditAccount(prisma: PrismaClient, organizationId: string) {
   if (
     typeof prisma.modelCreditAccount.findUnique === "function" &&
@@ -550,7 +560,7 @@ export async function reserveCredits(
   const limited = kindHasLimit(kind);
   if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0 || maxCostUsd > 10_000)
     throw new Error(MODEL_UNPRICED_FOR_CREDITS_ERROR);
-  const amountMicros = BigInt(Math.ceil(maxCostUsd * MICROS_PER_DOLLAR));
+  const amountMicros = chargeMicros(maxCostUsd, kind);
   const callId = attribution?.callId ?? randomUUID();
   const source = `call:${callId}`;
   const attempt = async (allowMissingAccountRetry: boolean): Promise<string> => {
@@ -814,7 +824,7 @@ export async function settleCreditsTx(
   await expireCreditLots(tx, scope.organizationId, now);
   const entry = await tx.billingEntry.findUnique({ where: { id: reservationId } });
   if (!entry || (!entry.pending && !reconcile)) return;
-  const amountMicros = -BigInt(Math.ceil(costUsd * MICROS_PER_DOLLAR));
+  const amountMicros = -chargeMicros(costUsd, entry.kind);
   if (!entry.pending && amountMicros === entry.amountMicros) return;
   let allocations = storedCreditAllocations(entry);
   const difference = amountMicros - entry.amountMicros;

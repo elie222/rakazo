@@ -9,7 +9,11 @@ import {
 } from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
-import { egressRefused, privateAddressReason } from "../network/network-address.js";
+import {
+  egressRefused,
+  privateAddressReason,
+  withPinnedDnsLookup,
+} from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 
@@ -226,12 +230,24 @@ export async function fetchSafeHttpRequest(
 }
 
 /**
- * A fetch for one long-lived client whose endpoint someone other than the operator chose: every
- * connection must reach a public address, checked as it opens, and redirects are refused.
+ * A fetch for one long-lived client. Every connection must reach a public address,
+ * checked as it opens, and redirects are refused.
  */
 export function createPublicOnlyFetch(
   resolve: ResolveHostname = defaultResolveHostname,
+  baseFetch?: typeof globalThis.fetch,
 ): typeof globalThis.fetch {
+  const fetch = fetchPairedWithDispatcher(baseFetch);
+  if (fetch !== dispatcherFetch) {
+    // An injected transport has no checked dispatcher. Pin the validated answers for it.
+    return (async (input: string | URL, init?: RequestInit) => {
+      const { hostname } = new URL(input);
+      const addresses = await resolvePublicHost(hostname, resolve, init?.signal ?? undefined);
+      return withPinnedDnsLookup(hostname, addresses, () =>
+        fetch(input, { ...init, redirect: "error" }),
+      );
+    }) as typeof globalThis.fetch;
+  }
   const dispatcher = createCheckedProxyDispatcher(resolve, assertPublicDestination);
   return ((input: string | URL, init?: RequestInit) => {
     const hostname = new URL(input).hostname.replace(/^\[|\]$/g, "");

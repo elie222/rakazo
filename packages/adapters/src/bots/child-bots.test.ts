@@ -857,6 +857,7 @@ describe("destroyBot", () => {
       const memoryProviders = {
         resolve: vi.fn(async () => ({
           provider: {
+            connectionIdentity: "connection-1",
             describe: () => ({ capabilities: { purgesByThread: true } }),
             purgeHistory,
           } as unknown as SemanticMemoryProvider,
@@ -866,6 +867,8 @@ describe("destroyBot", () => {
       const deleteGroups = vi.fn().mockResolvedValue({ count: 1 });
       const deleteMemberships = vi.fn().mockResolvedValue({ count: 1 });
       const cancel = vi.fn().mockResolvedValue(undefined);
+      const enqueue = vi.fn().mockResolvedValue(undefined);
+      const enqueueIn = vi.fn().mockResolvedValue(undefined);
       const releaseScreen = vi.fn().mockResolvedValue(undefined);
       // finished-run ended after the read, so the conditional cancel leaves it out.
       const cancelRuns = vi.fn().mockResolvedValue([{ id: "group-run" }]);
@@ -984,7 +987,7 @@ describe("destroyBot", () => {
           prisma,
           sandbox: { releaseScreen } as unknown as SandboxProvider,
           home: {} as AgentHomeStore,
-          jobs: { cancel } as unknown as JobPublisher,
+          jobs: { cancel, enqueue, enqueueIn } as unknown as JobPublisher,
           memoryProviders,
         },
         {
@@ -1059,10 +1062,28 @@ describe("destroyBot", () => {
           ? [
               { botId: "bot-1", threadId: "thread-2", generations: [8, 9] },
               { botId: "bot-1", threadId: "former-group-thread", generations: [10, 11] },
-              { botId: "bot-1", threadId: "direct-thread", generations: [6, 7] },
+              {
+                botId: "bot-1",
+                threadId: "direct-thread",
+                generations: [6, 7],
+                botDeleted: true,
+              },
             ]
           : []),
       ]);
+      // Recorded with the deletion, so a crash before the provider call still deletes the memory.
+      expect(enqueueIn.mock.calls.map(([, job]) => job.payload)).toEqual(
+        deleteMemories
+          ? [
+              expect.objectContaining({
+                threadId: "direct-thread",
+                generations: [6, 7],
+                connectionIdentity: "connection-1",
+                botDeleted: true,
+              }),
+            ]
+          : [],
+      );
       expect(directThread).toHaveBeenCalledTimes(deleteMemories ? 1 : 0);
       expect(purgeHistory.mock.invocationCallOrder[0]!).toBeGreaterThan(
         deleteGroups.mock.invocationCallOrder[0]!,

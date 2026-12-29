@@ -225,6 +225,11 @@ async function main() {
     jobs,
     encryptionKey: env.encryptionKey,
     expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
+    pushPreviewsEnabled: parseEnvFlag(
+      "PUSH_PREVIEWS_ENABLED",
+      process.env.PUSH_PREVIEWS_ENABLED,
+      true,
+    ),
     apnsVoip: apnsVoipConfig(process.env),
   });
   foundation.useWorkActivities(workActivities);
