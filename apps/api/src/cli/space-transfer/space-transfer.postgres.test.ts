@@ -884,19 +884,9 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     await source.connection.delete({ where: { id: kept.id } });
     // After the deferred drop, source deletion must still work without either table.
     expect((await remove(end.receipt!, false)).deleted).toBe(false);
-    // During rollout a legacy projection is local to the source and absent from the receipt.
-    await sourcePool.query(`CREATE TABLE ai_data_declines (
-      "spaceId" TEXT REFERENCES spaces(id), "userId" TEXT, "recipientKey" TEXT,
-      PRIMARY KEY ("userId","spaceId","recipientKey"),
-      FOREIGN KEY ("spaceId","userId") REFERENCES space_members("spaceId","userId")
-    )`);
-    await sourcePool.query(
-      'INSERT INTO ai_data_declines ("spaceId","userId","recipientKey") VALUES ($1,$2,$3)',
-      [seeded.defaultSpace, ids.a, "helper"],
-    );
     const preview = await remove(end.receipt!, false);
     expect(preview.deleted).toBe(false);
-    expect(preview.counts).toMatchObject({ space_invites: 1, ai_data_declines: 1 });
+    expect(preview.counts).toMatchObject({ space_invites: 1 });
     expect(await source.space.count({ where: { id: seeded.team } })).toBe(1);
 
     await remove(end.receipt!, true);

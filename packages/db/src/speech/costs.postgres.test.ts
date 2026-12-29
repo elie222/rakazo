@@ -307,27 +307,6 @@ suite("operator speech costs (PostgreSQL)", () => {
     expect(await balance()).toBe(1_180_000n);
   });
 
-  it("settles speech the previous release admitted against its allowance only where it was admitted", async () => {
-    // compat-shim(after v0.46.0): the previous release writes the row without a ledger hold.
-    const id = crypto.randomUUID();
-    await system.$executeRaw`
-      INSERT INTO speech_costs (id, "userId", "spaceId", "organizationId", provider, operation,
-        model, unit, "reservedMicros", "accountedMicros", "pricingSource", "pricingVersion",
-        "microsPerUnit")
-      VALUES (${id}, ${actor.userId}, ${actor.spaceId}, ${organizationId}, 'test-provider',
-        'synthesize', ${price.model}, ${price.unit}, 100000, 100000, ${price.source},
-        ${price.version}, ${price.microsPerUnit})`;
-    await runAsTenant(actor, () =>
-      settleSpeech(db.prisma, id, { model: price.model, unit: price.unit, units: 10 }),
-    );
-    expect(await system.speechCost.findUniqueOrThrow({ where: { id } })).toMatchObject({
-      state: "estimated",
-      accountedMicros: 20n,
-    });
-    expect(await holds(id)).toEqual([]);
-    expect(await balance()).toBe(1_500_000n);
-  });
-
   it("refuses direct tenant writes and other accounts' admission or settlement", async () => {
     const id = await admit();
     await runAsTenant(actor, async () => {
