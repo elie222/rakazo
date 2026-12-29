@@ -18,19 +18,38 @@ const MAX_BATCHES_PER_PASS = 10;
 const MAX_BACKOFF_MS = 60 * 60_000;
 const TIMEOUT_MS = 10_000;
 
+export interface ForwardingWebhook {
+  url: string;
+  authorization?: string;
+}
+
 export interface AuditLogConfig {
   retentionDays: number;
-  webhook?: { url: string; authorization?: string };
+  webhook?: ForwardingWebhook;
+}
+
+export function parseForwardingWebhook(
+  rawUrl: string | undefined,
+  rawAuthorization: string | undefined,
+  urlKey: string,
+): ForwardingWebhook | undefined {
+  const url = rawUrl?.trim();
+  const authorization = rawAuthorization?.trim();
+  if (!url) return undefined;
+  if (new URL(url).protocol !== "https:" && !isLoopback(new URL(url).hostname))
+    throw new Error(`${urlKey} must be an https URL`);
+  return { url, ...(authorization ? { authorization } : {}) };
 }
 
 export function auditLogConfig(env: NodeJS.ProcessEnv = process.env): AuditLogConfig {
-  const url = env.AUDIT_LOG_WEBHOOK_URL?.trim();
-  const authorization = env.AUDIT_LOG_WEBHOOK_AUTHORIZATION?.trim();
-  if (url && new URL(url).protocol !== "https:" && !isLoopback(new URL(url).hostname))
-    throw new Error("AUDIT_LOG_WEBHOOK_URL must be an https URL");
+  const webhook = parseForwardingWebhook(
+    env.AUDIT_LOG_WEBHOOK_URL,
+    env.AUDIT_LOG_WEBHOOK_AUTHORIZATION,
+    "AUDIT_LOG_WEBHOOK_URL",
+  );
   return {
     retentionDays: auditEventRetentionDays(env),
-    ...(url ? { webhook: { url, ...(authorization ? { authorization } : {}) } } : {}),
+    ...(webhook ? { webhook } : {}),
   };
 }
 
@@ -104,7 +123,7 @@ export function createAuditEventForwarder(
           take: BATCH_SIZE,
         });
         if (!rows.length) return;
-        const failure = await post(
+        const failure = await postNdjson(
           send,
           webhook,
           rows.map((row) => JSON.stringify(auditEventDto(row))),
@@ -144,9 +163,9 @@ export function createAuditEventForwarder(
 }
 
 /** The reason a post failed, or undefined when the receiver accepted it. */
-async function post(
+export async function postNdjson(
   send: typeof fetch,
-  webhook: NonNullable<AuditLogConfig["webhook"]>,
+  webhook: ForwardingWebhook,
   lines: string[],
 ): Promise<string | undefined> {
   try {
