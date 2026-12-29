@@ -588,7 +588,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       expect(session.toolResults).toEqual([
         {
           callId: "d1",
-          output: resultFor("Jaki dzień był 11 dni temu?", "To był piątek."),
+          output: resultFor("Jaki dzień był 11 dni temu?", "To był piątek.", true),
           respond: true,
         },
       ]),
@@ -664,6 +664,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const second = await newestRun(2);
     const bread = await startHelper(second.id, "Przepis na chleb");
     await finish(second.id, "Szukam przepisu.");
+    session.request.onCaption?.("agent", "Szu");
+    session.emit({ type: "speech_started" });
+    session.say("Szu");
+    session.emit({ type: "party_speaking" });
     const breadTurn = await bread.finish("recipe");
     await finish(breadTurn.id, "Mam przepis na chleb.\n\n- mąka\n- woda");
     const flightsTurn = await flights.finish("flights");
@@ -743,6 +747,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await setRun(helper.id, { status: "waiting_input" });
     const { needsApproval } = LIVE_VOICE_TOOL_REPLIES;
     await vi.waitFor(() => expect(spoken(session).at(-1)).toEqual(["d1", needsApproval]), LULL);
+    // The model is in the middle of a line when the result comes.
+    session.request.onCaption?.("agent", "Wysłane.");
     const turn = await helper.finish("sent");
     await finish(turn.id, "Mail do Ani wysłany.");
     await vi.waitFor(
@@ -750,7 +756,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
         expect(spoken(session).map(([, text]) => text)).toEqual([
           "Piszę maila.",
           needsApproval,
-          resultFor("Wyślij maila do Ani.", "Mail do Ani wysłany."),
+          resultFor("Wyślij maila do Ani.", "Mail do Ani wysłany.", true),
         ]),
       LULL,
     );
