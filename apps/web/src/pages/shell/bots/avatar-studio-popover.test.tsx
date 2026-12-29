@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { DEFAULT_BOT_AVATAR_COLOR } from "@rakazo/ui-web";

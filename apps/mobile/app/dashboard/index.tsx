@@ -311,6 +311,21 @@ function DashboardDetailView({
     },
   });
 
+  const dismissSave = useSave({
+    save: async (_: undefined, send) => {
+      await send("dashboard/dismiss", {
+        messageId: item.messageId,
+        blockIndex: item.blockIndex,
+      });
+    },
+    onSaved: () => {
+      void onAnswered();
+    },
+    onFailed: (error) => {
+      Alert.alert(t`Could not dismiss card`, errorText(error, t`Please try again.`));
+    },
+  });
+
   const answerAsk = (
     answer: CardAnswer["answer"],
     fields?: readonly LoginFieldInput[],
@@ -335,14 +350,29 @@ function DashboardDetailView({
             </Pressable>
           ),
           headerRight: () => (
-            <Pressable
-              onPress={onOpenChat}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={t`Open chat`}
-            >
-              <Text style={[styles.headerAction, { color: tokens.foreground }]}>{t`Chat`}</Text>
-            </Pressable>
+            <View style={styles.headerActions}>
+              {item.status === "pending" ? (
+                <Pressable
+                  onPress={() => dismissSave.run(undefined)}
+                  disabled={dismissSave.pending}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t`Dismiss`}
+                >
+                  <Text style={[styles.headerAction, { color: tokens.mutedForeground }]}>
+                    {t`Dismiss`}
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={onOpenChat}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t`Open chat`}
+              >
+                <Text style={[styles.headerAction, { color: tokens.foreground }]}>{t`Chat`}</Text>
+              </Pressable>
+            </View>
           ),
         }}
       />
@@ -430,15 +460,35 @@ function MobileDashboardCard({
   }
   if (block.kind === "mcp_approval") {
     return (
-      <McpApprovalCard botId={botId} threadId={threadId} messageId={messageId} block={block} />
+      <McpApprovalCard
+        botId={botId}
+        threadId={threadId}
+        messageId={messageId}
+        block={block}
+        onDone={onDone}
+      />
     );
   }
   if (block.kind === "app_connect") {
-    return <AppConnectCard botId={botId} threadId={threadId} messageId={messageId} block={block} />;
+    return (
+      <AppConnectCard
+        botId={botId}
+        threadId={threadId}
+        messageId={messageId}
+        block={block}
+        onDone={onDone}
+      />
+    );
   }
   if (block.kind === "tool_question") {
     return (
-      <ToolQuestionCard block={block} messageId={messageId} target={target} canAnswer={canAnswer} />
+      <ToolQuestionCard
+        block={block}
+        messageId={messageId}
+        target={target}
+        canAnswer={canAnswer}
+        onDone={onDone}
+      />
     );
   }
   if (block.kind !== "ask") return null;
@@ -552,6 +602,11 @@ const styles = StyleSheet.create({
   },
   meta: {
     ...typeScale.caption,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
   },
   headerAction: {
     ...typeScale.body,

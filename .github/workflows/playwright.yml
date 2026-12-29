@@ -142,6 +142,7 @@ jobs:
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
           E2E_PREVIEW: ${{ !inputs.nightly && '1' || '' }}
+          E2E_WORKERS: ${{ !inputs.nightly && '3' || '' }}
         run: pnpm test:e2e -- --shard="$SHARD"
       - name: Upload shard results
         if: always()

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ClientError } from "@rakazo/core";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../bots/bot-repository.js";
 import { assertCanRestoreLockedBot } from "../bots/member-threads.js";
 import { ComputerLimitError } from "../computers/computers.js";
@@ -74,10 +74,6 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
     actor = { ...owner, email: "groups@example.test", isDeploymentOwner: false };
   });
 
-  afterEach(() => {
-    delete process.env.SANDBOX_MAX_COMPUTERS_PER_USER;
-  });
-
   afterAll(async () => {
     if (prisma) {
       const system = asSystem(prisma, "test fixture cleanup");
@@ -134,7 +130,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
       await groups.archiveGroup(actor, pair.id);
       await archive([dee.id, eve.id]);
       // Cy uses one computer; Dee would take the second and Eve has no room left.
-      process.env.SANDBOX_MAX_COMPUTERS_PER_USER = "2";
+      vi.stubEnv("SANDBOX_MAX_COMPUTERS_PER_USER", "2");
 
       await expect(
         groups.restoreGroup(actor, pair.id, assertCanRestoreLockedBot),
@@ -145,7 +141,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
       ).not.toBeNull();
       expect(await archivedAt([live.id])).toEqual([false]);
 
-      process.env.SANDBOX_MAX_COMPUTERS_PER_USER = "3";
+      vi.stubEnv("SANDBOX_MAX_COMPUTERS_PER_USER", "3");
       await groups.restoreGroup(actor, pair.id, assertCanRestoreLockedBot);
       expect(await archivedAt([dee.id, eve.id])).toEqual([false, false]);
     }));

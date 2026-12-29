@@ -503,7 +503,7 @@ export const MessageView = memo(function MessageView({
             const count = peerExchange?.count ?? 1;
             const label =
               count > 1
-                ? t`${plural(count, { one: `# message with ${peer}`, other: `# messages with ${peer}` })}`
+                ? plural(count, { one: `# message with ${peer}`, other: `# messages with ${peer}` })
                 : sent
                   ? t`Messaged ${peer}`
                   : t`Message from ${peer}`;

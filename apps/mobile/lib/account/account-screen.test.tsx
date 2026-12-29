@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import "../bots/avatar-animation.test-support";
 import "../composer/composer-disk.test-support";

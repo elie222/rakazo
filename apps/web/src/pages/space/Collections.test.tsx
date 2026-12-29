@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Collection } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";

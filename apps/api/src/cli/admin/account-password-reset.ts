@@ -23,6 +23,7 @@ export type PasswordResetIO = {
 
 type PasswordResetContext = Pick<AdminContext, "prisma"> & {
   env?: Pick<AdminContext["env"], "passwordAuth" | "breachedPasswordCheck" | "encryptionKey">;
+  io?: PasswordResetIO;
 };
 
 const MAX_STDIN_BYTES = MAX_PASSWORD_LENGTH * 4 + 2;
@@ -35,7 +36,8 @@ export const accountPasswordResetCommand: AdminCommand = {
     const target = adminAccountTarget(rawTarget);
     if (!target || extra.length || (flags.stdin && flags.generate)) return null;
     const mode: PasswordResetMode = flags.generate ? "generate" : flags.stdin ? "stdin" : "prompt";
-    return (context) => resetAccountPassword(context, target, mode);
+    return (context) =>
+      resetAccountPassword(context, target, mode, (context as PasswordResetContext).io);
   },
 };
 

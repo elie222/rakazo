@@ -270,14 +270,13 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
 
   await editName("Atlas");
   await openBotSettings(page);
-  const editedDescription = "Builds durable, source-backed research briefs.";
-  await descriptionInput.fill(editedDescription);
-  // The earlier rename can finish while the description save is still queued.
+  await descriptionInput.fill("Builds durable, source-backed research briefs.");
+  // Saves queue up, so this one can still be waiting behind the name; reloading would drop it.
   const descriptionSaved = page.waitForResponse(
     (response) =>
       response.url().includes("/rpc/bots/update") &&
-      response.ok() &&
-      !!response.request().postData()?.includes(editedDescription),
+      Boolean(response.request().postData()?.includes("source-backed")) &&
+      response.ok(),
   );
   await descriptionInput.blur();
   await descriptionSaved;
@@ -290,7 +289,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(page.getByPlaceholder("Message Atlas")).toBeVisible();
   await openBotSettings(page);
   await expect(page.getByRole("button", { name: "Edit name", exact: true })).toHaveText("Atlas");
-  await expect(descriptionInput).toHaveValue(editedDescription);
+  await expect(descriptionInput).toHaveValue("Builds durable, source-backed research briefs.");
   await captureScreenshot(page, testInfo, "29-reloaded-bot-profile");
 
   // Long instructions scroll inside their box instead of stretching the narrow panel.

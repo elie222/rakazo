@@ -173,7 +173,7 @@ const openRouterImages: MediaModelList = {
   models: () => openRouterMediaModels("images"),
 };
 const openRouterVideo: MediaModelList = {
-  defaultModel: { id: "google/veo-3.1-lite", label: "Google: Veo 3.1 Lite" },
+  defaultModel: { id: "meta/muse-video-2", label: "Meta: Muse Video 2" },
   models: () => openRouterMediaModels("video"),
 };
 

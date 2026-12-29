@@ -159,8 +159,8 @@ async function main() {
     // Avoid unhandled rejection if migrations or API boot fail before we await shard discovery.
     balancedSpecsPromise.catch(() => undefined);
 
-    const [adapters, db] = await Promise.all([import("@rakazo/adapters"), import("@rakazo/db")]);
-    await migrateOrRestoreSchema(migrationUrl, db, adapters);
+    const db = await import("@rakazo/db");
+    await migrateOrRestoreSchema(migrationUrl, db);
     await db.provisionRuntimeRole(migrationUrl, databaseUrl);
 
     if (integration) {
@@ -217,6 +217,11 @@ async function main() {
       return;
     }
 
+    const [adapters, { createApp }, { serve }] = await Promise.all([
+      import("@rakazo/adapters"),
+      import("@rakazo/api/app"),
+      import("@hono/node-server"),
+    ]);
     const {
       ComposioConnector,
       FakeComposioClient,
@@ -228,10 +233,6 @@ async function main() {
       UserDeviceEmulator,
     } = adapters;
     const { drainUnscopedDatabaseAccess, runAsSystem } = db;
-    const [{ createApp }, { serve }] = await Promise.all([
-      import("@rakazo/api/app"),
-      import("@hono/node-server"),
-    ]);
     const thirdParties = new ThirdPartyConnectorEmulator();
     const marketplace = new PluginMarketplaceFixture(thirdParties.fetch);
     const pipedream = new PipedreamConnector(
@@ -419,11 +420,7 @@ async function waitForHealth(url: string, ms: number) {
   throw new Error(`API health check failed for ${url}: ${last}`);
 }
 
-async function migrateOrRestoreSchema(
-  migrationUrl: string,
-  db: typeof import("@rakazo/db"),
-  adapters: typeof import("@rakazo/adapters"),
-) {
+async function migrateOrRestoreSchema(migrationUrl: string, db: typeof import("@rakazo/db")) {
   const schemaCachePath = process.env.CI_POSTGRES_SCHEMA_CACHE?.trim();
   const containerName = process.env.CI_POSTGRES_CONTAINER?.trim();
   const parsed = new URL(migrationUrl);
@@ -478,6 +475,7 @@ async function migrateOrRestoreSchema(
     migrationUrl,
     dbPackageDir: path.resolve("packages/db"),
   });
+  const adapters = await import("@rakazo/adapters");
   await adapters.migrateJobQueue(migrationUrl);
 
   if (schemaCachePath && containerName) {

@@ -44,6 +44,7 @@ import {
   sameOAuthClient,
   summarize,
 } from "./mcp-oauth-material.js";
+import type { McpOAuthRequirements } from "./mcp-oauth-network.js";
 import {
   authorizeAtIssuer,
   inspectOAuthRequirements,
@@ -129,7 +130,7 @@ export class McpOAuthBroker {
   async inspectOAuthRequirements(
     endpoint: string,
     signal?: AbortSignal,
-  ): Promise<{ oauthClientRequired: boolean; authorizationServer: string | null }> {
+  ): Promise<McpOAuthRequirements> {
     return inspectOAuthRequirements(
       this.defaultClients,
       this.network,

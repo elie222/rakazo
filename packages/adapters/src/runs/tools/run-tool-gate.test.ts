@@ -435,3 +435,58 @@ describe("gateToolCall: shell cmd alias", () => {
     expect(plans).toEqual(["ask"]);
   });
 });
+
+describe("gateToolCall: reply_business_chat", () => {
+  beforeEach(() => {
+    plans.length = 0;
+  });
+
+  it("pauses for approval in default Ask mode and overrides spoofed `to` from the conversation", async () => {
+    const args = { to: "@boss", message: "Yes, 2pm works." };
+    const executionId = JSON.stringify(["pi-tool", "main", "call-biz"]);
+    const request: ToolRequest = {
+      name: "reply_business_chat",
+      args,
+      executionId,
+      connectorCall: { tool: "reply_business_chat", args, executionId, route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: "reply_business_chat",
+      fleetSummary: undefined,
+      heldForApproval: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: {
+        prisma: {
+          externalConversation: {
+            findFirst: vi.fn(async () => ({
+              externalKey: "222",
+              displayName: "Bob Smith",
+            })),
+          },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "messaging" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1", groupId: null, externalConversationId: "ext-conv-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: false, messagingChannelRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: { effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] } },
+      trust: {
+        loadApprovalRules: async () => [],
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    await expect(gateToolCall(ctx as never, request, undefined)).rejects.toThrow("asks the user");
+    expect(plans).toEqual(["ask"]);
+    expect(ctx.deps.prisma.externalConversation.findFirst).toHaveBeenCalledOnce();
+  });
+});

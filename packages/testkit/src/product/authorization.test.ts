@@ -41,10 +41,6 @@ type RpcPath<T, Prefix extends string = ""> = T extends { "~orpc": unknown }
     : never;
 type ProtectedRpcPath = Exclude<RpcPath<typeof appContract>, "health">;
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeWithDatabase = hasDb ? describe : describe.skip;
 let botIntroHarness: BotIntroHarness | undefined;
@@ -375,6 +371,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
       ["dashboard/list"],
+      ["dashboard/dismiss", { messageId: "missing-message", blockIndex: 0 }],
       ["feedback/submit", { kind: "feedback", description: "Test" }],
       ["apiKeys/list"],
       ["apiKeys/settingsPage"],
@@ -2785,7 +2782,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         providerRef: `space-deadline-provider-${stamp}`,
       },
     });
-    process.env.SPACE_TEARDOWN_TIMEOUT_MS = "50";
+    vi.stubEnv("SPACE_TEARDOWN_TIMEOUT_MS", "50");
     const destroy = vi
       .spyOn(handles.sandbox, "destroy")
       .mockImplementation(() => new Promise(() => undefined));
@@ -2809,7 +2806,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       expect(blockedCreate.status).toBe(409);
     } finally {
       destroy.mockRestore();
-      delete process.env.SPACE_TEARDOWN_TIMEOUT_MS;
       const lifecycle = await handles.prisma.space.findUnique({
         where: { id: space.id },
         select: { deletionClaimId: true },
