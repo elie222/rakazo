@@ -375,6 +375,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
       ["dashboard/list"],
+      ["dashboard/dismiss", { messageId: "missing-message", blockIndex: 0 }],
       ["feedback/submit", { kind: "feedback", description: "Test" }],
       ["apiKeys/list"],
       ["apiKeys/settingsPage"],

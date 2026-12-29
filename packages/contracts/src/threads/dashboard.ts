@@ -58,3 +58,15 @@ export const DashboardListOutputSchema = z.object({
   bots: z.array(z.object({ id: Id, name: z.string() })),
 });
 export type DashboardListOutput = z.infer<typeof DashboardListOutputSchema>;
+
+export const DashboardDismissInputSchema = z.object({
+  messageId: Id,
+  blockIndex: z.number().int().nonnegative(),
+});
+export type DashboardDismissInput = z.infer<typeof DashboardDismissInputSchema>;
+
+export const DashboardDismissOutputSchema = z.object({
+  ok: z.literal(true),
+  status: z.enum(["dismissed", "already_resolved"]),
+});
+export type DashboardDismissOutput = z.infer<typeof DashboardDismissOutputSchema>;
