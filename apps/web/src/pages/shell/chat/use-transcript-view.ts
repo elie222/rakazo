@@ -48,7 +48,7 @@ export function useTranscriptView({
     : snapshot?.botId === active?.id
       ? snapshot
       : null;
-  const currentRuns = activeThreadRuns(activeSnapshot);
+  const currentRuns = useMemo(() => activeThreadRuns(activeSnapshot), [activeSnapshot]);
   const answerableAskIds = useMemo(
     () => answerableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],

@@ -379,23 +379,18 @@ export async function loadTurnContext(
     Boolean(parts.records.conversationThread.groupId) &&
     run.trigger === "user" &&
     run.groupReplyOptional;
-  const allowSilentPeerMessage = botMessageAllowsSilence(
-    peerMessage?.intent,
-    peerMessage?.repliesToRequest,
-  );
+  // A teammate's update — a result, status or FYI — may always end without a reply. What it
+  // said stays in the peer exchange, so a silent bot must not turn that text into an
+  // owner-facing chat message. Requests and questions still need an answer.
+  const allowSilentPeerMessage = botMessageAllowsSilence(peerMessage?.intent);
   const allowSilentEmptyRun =
     allowSilentPeerMessage ||
     messagingChannelRun ||
     runAllowsSilentEmpty(run.trigger) ||
     (Boolean(parts.records.conversationThread.groupId) && run.trigger === "follow_up");
-  const emptyResponseText = peerMessage
-    ? peerMessage.intent === "result" ||
-      peerMessage.intent === "status" ||
-      peerMessage.intent === "question" ||
-      peerMessage.repliesToRequest
-      ? `Update from ${peerMessage.fromBotName}: ${peerMessage.text}`
-      : DELEGATED_EMPTY_NOTICE
-    : undefined;
+  // Never repeat another bot's message in the owner's chat; a request or question that has to
+  // return an answer gets a neutral notice instead of the peer's body.
+  const emptyResponseText = peerMessage ? DELEGATED_EMPTY_NOTICE : undefined;
   const capabilities = semanticMemory?.describe().capabilities;
   const recallsEachRun = capabilities?.recallEachRun === true;
   const compacted = thread.historyCompactedUpToSeq != null;

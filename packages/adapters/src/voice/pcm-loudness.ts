@@ -10,7 +10,8 @@ const KEEP = Math.exp((-2 * Math.PI * RUMBLE_HZ) / 24_000);
 const NOISE_CHUNKS = 500;
 const MIN_NOISE_CHUNKS = 50;
 
-function loudness(pcm: Buffer): number {
+/** RMS of a PCM16 chunk. */
+export function loudness(pcm: Buffer): number {
   const samples = pcm.length >> 1;
   if (!samples) return 0;
   let sum = 0;
