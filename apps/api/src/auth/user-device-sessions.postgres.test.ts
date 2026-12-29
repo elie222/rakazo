@@ -131,6 +131,80 @@ describe.skipIf(!databaseUrl)("paired computers end with the sign-in that paired
     return { id, token };
   }
 
+  it("accepts capability reports only under the same live Android pairing and sign-in", async () => {
+    const owner = await newAccount();
+    const cookie = await owner.signIn();
+    const pairPhone = async (pairingKey: string) => {
+      const res = await handles.app.request(USER_DEVICE_PAIR_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ name: "Phone", platform: "android", pairingKey }),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()) as { token: string; deviceId: string };
+    };
+    const rpc = async (session: string, procedure: string, json: object, status = 200) => {
+      const res = await handles.app.request(`/rpc/devices/${procedure}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: session, origin: webOrigin },
+        body: JSON.stringify({ json }),
+      });
+      expect(res.status).toBe(status);
+      return (await res.json()).json;
+    };
+    const phone = await pairPhone("a".repeat(64));
+    const deviceToken = phone.token;
+    const first = { paired: true, grants: [], capabilityObservedAt: null };
+    expect(await rpc(cookie, "phone", { deviceToken })).toEqual(first);
+    const observedAt = new Date().toISOString();
+    await rpc(
+      cookie,
+      "reportCapability",
+      {
+        deviceToken,
+        previousObservedAt: null,
+        capability: {
+          actionId: "app_usage.today",
+          actionVersion: 2,
+          support: "supported",
+          observedAt,
+        },
+      },
+      400,
+    );
+    const report = (
+      session: string,
+      token = deviceToken,
+      previousObservedAt: string | null = null,
+    ) =>
+      rpc(session, "reportCapability", {
+        deviceToken: token,
+        previousObservedAt,
+        capability: {
+          actionId: "app_usage.today",
+          actionVersion: 1,
+          support: "supported",
+          observedAt: previousObservedAt ? new Date().toISOString() : observedAt,
+        },
+      });
+    expect(await report(await owner.signIn())).toEqual({ accepted: false });
+    expect(await report(await (await newAccount()).signIn())).toEqual({ accepted: false });
+    expect(await report(cookie, (await pair(cookie)).token)).toEqual({ accepted: false });
+    expect(await report(cookie)).toEqual({ accepted: true });
+    expect(await rpc(cookie, "phone", { deviceToken })).toEqual({
+      ...first,
+      capabilityObservedAt: observedAt,
+    });
+    const removed = await handles.app.request(`${USER_DEVICE_PATH}/${phone.deviceId}`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect(removed.status).toBe(204);
+    const replacement = await pairPhone("b".repeat(64));
+    expect(await report(cookie, deviceToken, observedAt)).toEqual({ accepted: false });
+    expect(await rpc(cookie, "phone", { deviceToken: replacement.token })).toEqual(first);
+  });
+
   it("lists only the owner's computers among same-platform mixed devices", async () => {
     const owner = await newAccount();
     const cookie = await owner.signIn();

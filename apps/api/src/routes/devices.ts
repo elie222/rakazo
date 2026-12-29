@@ -2,6 +2,7 @@ import {
   claimDeviceWork,
   pairedPhone,
   phoneState,
+  reportPhoneCapability,
   setPhoneGrant,
   submitDeviceResult,
 } from "@rakazo/adapters";
@@ -20,6 +21,13 @@ export function devicesRoutes(ctx: RouterContext) {
       phone: authed.devices.phone.handler(async ({ context, input }) =>
         phoneState(deps.prisma, await phone(context, input.deviceToken)),
       ),
+      reportCapability: authed.devices.reportCapability.handler(async ({ context, input }) => ({
+        accepted: await reportPhoneCapability(
+          deps.prisma,
+          await phone(context, input.deviceToken),
+          input,
+        ),
+      })),
       grant: authed.devices.grant.handler(async ({ context, input }) =>
         setPhoneGrant(
           deps.prisma,
@@ -36,7 +44,13 @@ export function devicesRoutes(ctx: RouterContext) {
         const paired = await phone(context, input.deviceToken);
         return {
           accepted: paired
-            ? await submitDeviceResult(deps, paired, input.invocationId, input.result)
+            ? await submitDeviceResult(
+                deps,
+                paired,
+                input.invocationId,
+                input.result,
+                input.appUsageAccess,
+              )
             : false,
         };
       }),

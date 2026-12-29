@@ -69,10 +69,32 @@ export type DeviceWork = z.infer<typeof DeviceWorkSchema>;
 /** The paired device's credential, kept in the device's secure storage. */
 const deviceToken = z.string().min(1).max(256);
 
+const observationTime = z.iso.datetime({ precision: 3 });
+/** Only a definite Android usage-access check made during this read. */
+export const AppUsageAccess = z.strictObject({
+  allowed: z.boolean(),
+  observedAt: observationTime,
+});
+
+const PhoneCapability = z.strictObject({
+  actionId: z.literal(APP_USAGE_TODAY),
+  actionVersion: z.literal(DeviceActions[APP_USAGE_TODAY].version),
+  support: z.enum(["supported", "unknown"]),
+  observedAt: observationTime,
+});
+export const ReportPhoneCapabilityInput = z.strictObject({
+  deviceToken,
+  previousObservedAt: observationTime.nullable(),
+  capability: PhoneCapability,
+});
+export type ReportPhoneCapabilityInput = z.infer<typeof ReportPhoneCapabilityInput>;
+
 export const DevicePhoneSchema = z.object({
   /** False once the pairing is revoked or its sign-in ended; the phone pairs again. */
   paired: z.boolean(),
   grants: z.array(DeviceActionId),
+  /** Absent on older servers. Null means this pairing has never reported. */
+  capabilityObservedAt: observationTime.nullable().optional(),
 });
 export type DevicePhone = z.infer<typeof DevicePhoneSchema>;
 

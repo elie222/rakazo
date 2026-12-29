@@ -2,6 +2,8 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { deviceInvocationExpiryJob, deviceInvocationExpiryJobKey } from "@rakazo/adapter-kit";
 import type { DeviceActionId, DeviceWork } from "@rakazo/contracts";
 import {
+  APP_USAGE_TODAY,
+  AppUsageAccess,
   DEVICE_INVOCATION_WINDOW_MS,
   DeviceActionId as DeviceActionIds,
   DeviceActions,
@@ -208,7 +210,9 @@ const livePhone = (phone: PairedPhone) =>
 
 /** The database clock once the rows are locked; `now()` is fixed at the transaction's start. */
 async function lockedAt(tx: Prisma.TransactionClient): Promise<Date> {
-  const [row] = await tx.$queryRaw<{ at: Date }[]>`SELECT clock_timestamp() AS at`;
+  const [row] = await tx.$queryRaw<
+    { at: Date }[]
+  >`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS at`;
   return row!.at;
 }
 
@@ -235,7 +239,8 @@ export async function claimDeviceWork(
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
         JOIN user_devices d ON d.id = i."deviceId"
-        WHERE i."deviceId" = ${phone.id} AND i.phase = 'queued' AND i.deadline > now()
+        WHERE i."deviceId" = ${phone.id} AND i.phase = 'queued'
+          AND i.deadline > (now() AT TIME ZONE 'UTC')
           AND ${livePhone(phone)}
         ORDER BY i.deadline
         LIMIT ${MAX_CLAIMED}
@@ -287,20 +292,37 @@ export async function submitDeviceResult(
   phone: PairedPhone,
   invocationId: string,
   raw: unknown,
+  rawAccess?: unknown,
 ): Promise<boolean> {
+  const access =
+    rawAccess !== undefined && phone.platform === "android"
+      ? AppUsageAccess.safeParse(rawAccess).data
+      : undefined;
+  // Two replies on one phone must not both take a shared lock and try to upgrade it.
+  const locks = access
+    ? Prisma.sql`FOR NO KEY UPDATE OF d FOR SHARE OF g`
+    : Prisma.sql`FOR SHARE OF d, g`;
   const accepted = await runAsSystem("accept a paired phone's result", () =>
     deps.prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<
-        { effectId: string; action: string; actionVersion: number; phase: string; deadline: Date }[]
+        {
+          effectId: string;
+          action: string;
+          actionVersion: number;
+          phase: string;
+          deadline: Date;
+          claimedAt: Date;
+        }[]
       >`
-        SELECT i."effectId", i.action, i."actionVersion", i.phase, i.deadline
+        SELECT i."effectId", i.action, i."actionVersion", i.phase, i.deadline, i."updatedAt" AS "claimedAt"
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
         JOIN user_devices d ON d.id = i."deviceId"
         WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id} AND ${livePhone(phone)}
-        FOR UPDATE OF i
-        FOR SHARE OF d, g`;
-      if (row?.phase !== "claimed" || row.deadline <= (await lockedAt(tx))) return false;
+        FOR UPDATE OF i ${locks}`;
+      if (row?.phase !== "claimed") return false;
+      const now = await lockedAt(tx);
+      if (row.deadline <= now) return false;
       const action = DeviceActionIds.safeParse(row.action);
       if (!action.success || DeviceActions[action.data].version !== row.actionVersion) return false;
       const result = DeviceActions[action.data].result.safeParse(raw);
@@ -321,6 +343,32 @@ export async function submitDeviceResult(
           result: result.data as Prisma.InputJsonValue,
         },
       });
+      // Claim is the last update to a pending usage invocation. Clock skew may cost
+      // an observation, never the answer. Do not wait on session changes for optional data.
+      const sampledAt = access && Date.parse(access.observedAt);
+      if (
+        access &&
+        action.data === APP_USAGE_TODAY &&
+        row.actionVersion === 1 &&
+        result.data.status === (access.allowed ? "ok" : "permission_required") &&
+        sampledAt !== undefined &&
+        sampledAt >= row.claimedAt.getTime() &&
+        sampledAt <= now.getTime()
+      ) {
+        const at = Prisma.sql`(${access.observedAt}::timestamptz AT TIME ZONE 'UTC')`;
+        await tx.$executeRaw`
+          UPDATE user_devices d SET
+            "appUsageAccessAllowed" = ${access.allowed}, "appUsageAccessObservedAt" = ${at}
+          WHERE d.id = ${phone.id} AND d."userId" = ${phone.userId} AND d.platform = 'android'
+            AND (d."appUsageAccessObservedAt" IS NULL OR d."appUsageAccessObservedAt" < ${at})
+            AND EXISTS (
+              SELECT 1 FROM "session" s JOIN "user" u ON u.id = s."userId"
+              WHERE s.id = d."sessionId" AND s."userId" = d."userId"
+                AND s."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+                AND u."deactivatedAt" IS NULL AND NOT u."accountTeardownStarted"
+              FOR SHARE OF s, u SKIP LOCKED
+            )`;
+      }
       await deps.jobs.cancelIn(tx, deviceInvocationExpiryJobKey(invocationId));
       return true;
     }),

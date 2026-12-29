@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as SecureStore from "expo-secure-store";
+import { artifactCacheSession, matchesStoredLogin } from "../artifacts/artifact-cache-session";
+import { restoreParkedPhone, snapshotPhone } from "../devices/paired-phone";
 import { resumeLiveNotifications } from "../notifications/live-notifications";
 import type { PendingSignOut } from "./api";
 import {
@@ -57,6 +59,8 @@ import {
   holdSessionReads,
   restoreSessionToken,
   sessionSaveInProgress,
+  sessionSwitchInProgress,
+  settledSessionToken,
   snapshotSessionToken,
   snapshotStoredSessionToken,
 } from "./session";
@@ -131,6 +135,7 @@ export async function loadApiBase() {
   void flushPendingSignOut(true);
   return currentApiBase();
 }
+
 // A newer selection can finish persisting before an older write lands.
 async function reconcileSpaceWrite(written: string) {
   const live = rawSelectedSpaceId();
@@ -357,6 +362,7 @@ export function configureSessionEndHangUp(hangUp: (() => Promise<void>) | undefi
 type ClearedCredentials = {
   previousToken: string;
   previousSpace: string;
+  previousPhone?: string;
   /** A stored session the device stopped sending, recorded for revocation before it is discarded. */
   pendingSignOut: PendingSignOut | undefined;
   /** The session in use, kept for the previous server so switching back needs no sign-in. */
@@ -374,29 +380,28 @@ async function clearCredentialsForEndpointChange(
   previous: string,
   previousHeaders: Record<string, string>,
   forAccount: boolean,
+  previousToken: string,
+  phone: string | undefined,
 ): Promise<({ ok: true } & ClearedCredentials) | { ok: false; result: EndpointResult }> {
   const generation = currentSessionGeneration();
-  // A save still running reads as no session; its token may land before the clear.
-  const previousToken = sessionSaveInProgress()
-    ? ({ ok: false } as const)
-    : await snapshotSessionToken();
   // A failed save or wipe can leave a token stored that reads as no session. A restart would send
   // it again, so the switch revokes it, but keeps and restores only the session in use.
-  const revokedToken =
-    previousToken.ok && !previousToken.value ? await snapshotStoredSessionToken() : previousToken;
+  const revokedToken = previousToken
+    ? { ok: true, value: previousToken }
+    : await snapshotStoredSessionToken();
   // Read with the token: a session change after this stops the switch below.
   const account = currentSessionAccount(previous);
   // An unreadable session is not an empty one: clearing now could strand a live session
   // with no copy kept, so the switch stops before touching anything. An account switch lists the
   // session it keeps by its account, so one never reported would be kept with no way back to it.
-  if (!previousToken.ok || !revokedToken.ok || (forAccount && previousToken.value && !account)) {
+  if (!revokedToken.ok || (forAccount && previousToken && !account)) {
     return {
       ok: false,
       result: { ok: false, error: t`Could not save the previous server session` },
     };
   }
   let pendingSignOut: PendingSignOut | undefined;
-  if (!previousToken.value && revokedToken.value) {
+  if (!previousToken && revokedToken.value) {
     // Recorded before the old credentials are discarded, so a process kill cannot lose both —
     // but provisionally: a retry must not revoke a session a rolled-back switch still uses.
     pendingSignOut = {
@@ -415,13 +420,9 @@ async function clearCredentialsForEndpointChange(
     }
   }
   let parked = false;
-  // `restoredToken` is the session the device still has; until the clear, that is the recorded one.
-  const failed = async (restoredToken = revokedToken.value) => {
-    await settleRolledBack(
-      { previousToken: previousToken.value, pendingSignOut, parked, account },
-      previous,
-      restoredToken,
-    );
+  // Until the clear the device still holds the recorded session.
+  const failed = async (restored: RestoredLogin = { token: revokedToken.value }) => {
+    await settleRolledBack({ previousToken, pendingSignOut, parked, account }, previous, restored);
     return {
       ok: false as const,
       result: { ok: false as const, error: t`Could not clear the previous server session` },
@@ -432,10 +433,12 @@ async function clearCredentialsForEndpointChange(
   const previousSpace = await snapshotSpace();
   if (!previousSpace.ok) return failed();
   const kept: ServerSession = {
-    token: previousToken.value,
+    token: previousToken,
     spaceId: previousSpace.value,
     organizationSpaces: await loadOrganizationSpaces(),
+    phone,
   };
+  if (generation !== currentSessionGeneration()) return failed({ token: "" });
   if (kept.token) {
     parked = await parkSession(previous, previousHeaders, kept, account);
     // Without the kept copy the session would be lost, so the switch cannot proceed.
@@ -484,20 +487,21 @@ async function clearCredentialsForEndpointChange(
   if (currentSessionGeneration() !== generation + 1) {
     // The sign-in replaced the kept session on that server, so the kept copy is revoked.
     if (parked) await revokeServerSession(previous, previousHeaders, account?.userId);
-    return failed("");
+    return failed({ token: "" });
   }
   if (sessionCleared && spaceCleared) {
     return {
       ok: true,
-      previousToken: previousToken.value,
+      previousToken,
       previousSpace: previousSpace.value,
+      previousPhone: kept.phone,
       pendingSignOut,
       parked,
       account,
     };
   }
 
-  return failed(await restoreCredentials(previousToken.value, previousSpace.value));
+  return failed(await restoreCredentials(kept.token, kept.spaceId, kept.phone));
 }
 /**
  * Settles what a rolled-back switch set aside. The rollback restores only the session in use, and
@@ -508,14 +512,14 @@ async function clearCredentialsForEndpointChange(
 async function settleRolledBack(
   cleared: Pick<ClearedCredentials, "previousToken" | "pendingSignOut" | "parked" | "account">,
   previous: string,
-  restoredToken: string,
+  restored: RestoredLogin,
 ): Promise<void> {
   const record = cleared.pendingSignOut;
-  if (record && record.token === restoredToken) await removePendingSignOut(record);
-  if (!restoredToken || restoredToken !== cleared.previousToken) return;
+  if (record && record.token === restored.token) await removePendingSignOut(record);
+  if (!restored.token || restored.token !== cleared.previousToken) return;
   // The restored session is the same account, so a switch before `me` answers parks it as itself.
   if (cleared.account) noteSessionAccount(currentSessionGeneration(), previous, cleared.account);
-  if (cleared.parked) await forgetServerSession(previous, cleared.account?.userId);
+  if (cleared.parked) await releaseKeptLogin(previous, cleared.account?.userId, restored);
 }
 /** Rolls back an endpoint change that cleared credentials, settling what it set aside. */
 async function rollBackEndpointChange(
@@ -523,8 +527,12 @@ async function rollBackEndpointChange(
   previous: string,
 ): Promise<void> {
   if (!cleared) return;
-  const restoredToken = await restoreCredentials(cleared.previousToken, cleared.previousSpace);
-  await settleRolledBack(cleared, previous, restoredToken);
+  const restored = await restoreCredentials(
+    cleared.previousToken,
+    cleared.previousSpace,
+    cleared.previousPhone,
+  );
+  await settleRolledBack(cleared, previous, restored);
 }
 /**
  * Keeps an account's session for switching back. A different session kept for it before is
@@ -609,7 +617,7 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
   const listed = parkedAccounts().find(
     (entry) => entry.apiBase === apiBase && entry.userId === userId,
   );
-  const restoring = restoreCredentials(kept.value.token, kept.value.spaceId);
+  const restoring = restoreCredentials(kept.value.token, kept.value.spaceId, kept.value.phone);
   // The restore starts a new session generation before it first waits; a later save starts another.
   const generation = currentSessionGeneration();
   // Record the target identity before `restoreSessionToken` publishes readiness and remounts Home,
@@ -622,9 +630,28 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
   }
   const restored = await restoring;
   const organizations = JSON.stringify(kept.value.organizationSpaces);
-  if ((await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations)) && restored) {
-    await forgetServerSession(apiBase, userId);
+  const saved = await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations);
+  if (
+    (!restored.token || restored.pendingPhone) &&
+    kept.value.phone &&
+    generation === currentSessionGeneration()
+  ) {
+    // A pending restore can span more than one token replacement. Preserve the
+    // same opaque namespace as the unsent queue, without copying a new bearer.
+    const phoneNamespace = await bestEffort(
+      "keep the phone's login",
+      artifactCacheSession(kept.value.token),
+    );
+    if (phoneNamespace && generation === currentSessionGeneration() && (!userId || listed))
+      await saveServerSession(
+        apiBase,
+        listed?.headers ?? {},
+        { ...kept.value, phoneNamespace },
+        listed,
+      );
   }
+  if (saved && restored.token && generation === currentSessionGeneration())
+    await releaseKeptLogin(apiBase, userId, restored);
 }
 /**
  * Settles a session kept for the server the app opens on, at a switch or at launch after a switch
@@ -650,14 +677,24 @@ async function adoptServerSession(apiBase: string, account?: string | null): Pro
     if (userId) await forgetServerSession(apiBase, userId);
     return;
   }
+  const generation = currentSessionGeneration();
   const stored = await snapshotStoredSessionToken();
   if (!stored.ok) return;
   if (!stored.value) {
     await resumeServerSession(apiBase, userId);
     return;
   }
-  if (stored.value === kept.value.token) await forgetServerSession(apiBase, userId);
-  else if (!userId) await revokeServerSession(apiBase, serverHeaders(apiBase));
+  // A recovered replacement can already authorize requests while disk still names its predecessor.
+  const active = kept.value.phone ? await snapshotSessionToken() : stored;
+  if (!active.ok || !active.value) return;
+  const current = kept.value.phone
+    ? await matchesStoredLogin(active.value, kept.value.token, kept.value.phoneNamespace)
+    : stored.value === kept.value.token;
+  if (current === undefined || generation !== currentSessionGeneration()) return;
+  if (current) {
+    // The first phone read reconciles both copies. App startup needs only the login.
+    if (!kept.value.phone) await forgetServerSession(apiBase, userId);
+  } else if (!userId) await revokeServerSession(apiBase, serverHeaders(apiBase));
 }
 /**
  * Removes a server from the list and signs out of the session kept for it. False when either could
@@ -668,14 +705,49 @@ export async function forgetSavedServer(apiBase: string): Promise<boolean> {
   if (!(await revokeServerSessions(apiBase, headers))) return false;
   return removeSavedServer(apiBase);
 }
-/** Returns the restored token, or "" when it is kept only in memory and a restart would lose it. */
-async function restoreCredentials(previousToken: string, previousSpace: string): Promise<string> {
-  let persisted = !previousToken || (await restoreSessionToken(previousToken));
+type RestoredLogin = { token: string; pendingPhone?: Promise<boolean> };
+
+/** A slow phone write must neither delay sign-in nor discard a later switch's copy. */
+async function releaseKeptLogin(
+  apiBase: string,
+  userId: string | undefined,
+  restored: RestoredLogin,
+) {
+  if (!restored.pendingPhone) return forgetServerSession(apiBase, userId);
+  const account = currentSessionAccountGeneration();
+  void bestEffort(
+    "finish restoring this phone",
+    restored.pendingPhone.then(async (saved) => {
+      if (!saved) return;
+      await settledSessionToken();
+      if (account === currentSessionAccountGeneration() && !sessionSwitchInProgress())
+        await forgetServerSession(apiBase, userId);
+    }),
+  );
+}
+
+/** An empty token means only memory holds the login and a restart would lose it. */
+async function restoreCredentials(
+  previousToken: string,
+  previousSpace: string,
+  phone?: string,
+): Promise<RestoredLogin> {
+  const restoring = previousToken ? restoreSessionToken(previousToken) : true;
+  const generation = currentSessionGeneration();
+  let persisted = await restoring;
   if (!persisted) {
     // A clear that failed too may have left the token stored, where a restart still finds it.
     const stored = await snapshotStoredSessionToken();
     persisted = stored.ok && stored.value === previousToken;
   }
+  let saved = false;
+  const saving =
+    previousToken && phone && generation === currentSessionGeneration()
+      ? restoreParkedPhone(phone).then((ok) => {
+          saved = ok;
+          return ok;
+        })
+      : undefined;
   if (previousSpace) {
     setSelectedSpace(previousSpace);
     try {
@@ -690,7 +762,7 @@ async function restoreCredentials(previousToken: string, previousSpace: string):
       () => undefined,
     );
   }
-  return persisted ? previousToken : "";
+  return { token: persisted ? previousToken : "", pendingPhone: saved ? undefined : saving };
 }
 async function saveSpaceRollback(spaceId: string): Promise<boolean> {
   return writeStoredValue(
@@ -732,15 +804,40 @@ async function recoverSpaceRollback(apiBase: string) {
  */
 function changeEndpoint(
   url: string,
-  change: (previous: string, switching: boolean) => Promise<EndpointResult>,
+  change: (
+    previous: string,
+    switching: boolean,
+    headers: Record<string, string>,
+    cleared?: ClearedCredentials,
+  ) => Promise<EndpointResult>,
   switchingAccount = false,
 ): Promise<EndpointResult> {
   return queueEndpointChange(url, async (previous, switching) => {
     // An account switch on the same server ends the session in use just as a server switch does.
-    if (!switching && !switchingAccount) return change(previous, switching);
+    if (!switching && !switchingAccount)
+      return change(previous, switching, serverHeaders(previous));
     if (hangUpBeforeCredentialsCleared)
       await bestEffort("server switch call hang-up", hangUpBeforeCredentialsCleared());
-    return holdSessionReads(() => change(previous, switching));
+    // Keep chat on the current login while its phone is being read. Only hold reads
+    // across the actual credential change, never across an optional cache read.
+    const generation = currentSessionGeneration();
+    const login = sessionSaveInProgress() ? undefined : await snapshotSessionToken();
+    if (!login?.ok) return { ok: false, error: t`Could not save the previous server session` };
+    const phone = login.value ? await snapshotPhone(previous) : undefined;
+    if ((phone && !phone.ok) || generation !== currentSessionGeneration())
+      return { ok: false, error: t`Could not clear the previous server session` };
+    const headers = serverHeaders(previous);
+    return holdSessionReads(async () => {
+      const result = await clearCredentialsForEndpointChange(
+        previous,
+        headers,
+        switchingAccount,
+        login.value,
+        phone?.value,
+      );
+      if (!result.ok) return result.result;
+      return change(previous, switching, headers, result);
+    });
   });
 }
 /** Finishes a committed switch: the previous server stops notifying, the new one's session returns. */
@@ -794,18 +891,7 @@ export async function saveApiBase(
   }
   return changeEndpoint(
     parsed.url,
-    async (previous, switching) => {
-      const previousHeaders = serverHeaders(previous);
-      let cleared: ClearedCredentials | undefined;
-      if (switching || account !== undefined) {
-        const result = await clearCredentialsForEndpointChange(
-          previous,
-          previousHeaders,
-          account !== undefined,
-        );
-        if (!result.ok) return result.result;
-        cleared = result;
-      }
+    async (previous, switching, previousHeaders, cleared) => {
       if (!(await saveServerHeaders(parsed.url, headers))) {
         await rollBackEndpointChange(cleared, previous);
         return { ok: false, error: t`Could not save the server URL` };
@@ -830,18 +916,7 @@ export async function resetApiBase(account?: string | null): Promise<EndpointRes
   const url = defaultApiBase();
   return changeEndpoint(
     url,
-    async (previous, switching) => {
-      const previousHeaders = serverHeaders(previous);
-      let cleared: ClearedCredentials | undefined;
-      if (switching || account !== undefined) {
-        const result = await clearCredentialsForEndpointChange(
-          previous,
-          previousHeaders,
-          account !== undefined,
-        );
-        if (!result.ok) return result.result;
-        cleared = result;
-      }
+    async (previous, switching, previousHeaders, cleared) => {
       try {
         await SecureStore.deleteItemAsync(ENDPOINT_KEY);
       } catch {
