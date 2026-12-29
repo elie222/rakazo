@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ctrlDom } from "@ctrl/dom/vitest";
 import { lingui } from "@lingui/vite-plugin";
 import { defineConfig } from "vitest/config";
 import { partitionTestFiles } from "./scripts/vitest-project-paths.ts";
@@ -43,7 +44,7 @@ const processes: string[] = JSON.parse(
 // on their own fresh copy.
 const mutatesSharedState =
   /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
-const jsdomEnvironment = /@vitest-environment\s+jsdom\b/;
+const ctrlDomEnvironment = /@vitest-environment\s+ctrl-dom\b/;
 const anyVitestEnvironment = /@vitest-environment\b/;
 const mutatesDatabaseSchema =
   /\b(ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|CREATE\s+SCHEMA|DROP\s+SCHEMA|DROP\s+POLICY|CREATE\s+POLICY|CREATE\s+ROLE|ALTER\s+ROLE)\b|\b(GRANT|REVOKE)\s+(SELECT|INSERT|UPDATE|DELETE|USAGE|EXECUTE|ALL)\b/i;
@@ -63,14 +64,15 @@ const skippedSuites = [
 ];
 
 const copyTestDatabase = Boolean(process.env.COPY_TEST_DATABASE);
-const { isolated, sharedJsdom } = partitionTestFiles(
+const { isolated, isolatedDom, sharedDom } = partitionTestFiles(
   include.flatMap((pattern) => globSync(pattern, { cwd: root, exclude: skippedSuites })),
   processes,
   (file) => {
     const source = readFileSync(path.join(root, file), "utf8");
-    if (mutatesSharedState.test(source)) return "isolated";
+    const isCtrlDom = ctrlDomEnvironment.test(source);
+    if (mutatesSharedState.test(source)) return isCtrlDom ? "isolated-dom" : "isolated";
     if (copyTestDatabase && mutatesDatabaseSchema.test(source)) return "isolated";
-    if (jsdomEnvironment.test(source)) return "shared-jsdom";
+    if (isCtrlDom) return "shared-dom";
     if (anyVitestEnvironment.test(source)) return "isolated";
     return "shared";
   },
@@ -79,7 +81,10 @@ const { isolated, sharedJsdom } = partitionTestFiles(
 export default defineConfig({
   // Mobile imports its translation catalogs as `.po` files.
   // Some runs start outside the repo, so the config is named rather than searched for.
-  plugins: [lingui({ configPath: path.join(root, "lingui.config.ts") })],
+  plugins: [
+    ctrlDom({ testingLibrary: false }),
+    lingui({ configPath: path.join(root, "lingui.config.ts") }),
+  ],
   resolve: {
     alias: [
       {
@@ -161,9 +166,18 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          name: "shared-jsdom",
-          environment: "jsdom",
-          include: sharedJsdom,
+          name: "isolated-dom",
+          environment: "ctrl-dom",
+          pool: "vmForks",
+          include: isolatedDom,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "shared-dom",
+          environment: "ctrl-dom",
+          include: sharedDom,
           isolate: false,
         },
       },
@@ -172,7 +186,7 @@ export default defineConfig({
         test: {
           name: "shared",
           include,
-          exclude: [...processes, ...isolated, ...sharedJsdom, ...skippedSuites],
+          exclude: [...processes, ...isolated, ...isolatedDom, ...sharedDom, ...skippedSuites],
           isolate: false,
           ...(copyTestDatabase ? { env: { RAKAZO_REUSE_WORKER_DB: "1" } } : {}),
         },

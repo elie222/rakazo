@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComponentProps, ReactNode } from "react";
 import { act, createContext, Suspense, useContext } from "react";

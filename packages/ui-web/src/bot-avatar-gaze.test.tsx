@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ReactNode } from "react";
 import { act, useLayoutEffect } from "react";
 import type { Root } from "react-dom/client";
