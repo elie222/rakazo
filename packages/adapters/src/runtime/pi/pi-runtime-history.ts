@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { renamedBuiltinToolName } from "@rakazo/contracts";
 import { TOOL_STEP_CALLS_KEPT, toolStepOutcomeText } from "@rakazo/core";
 import {
   bounded,
@@ -81,7 +82,7 @@ const REPLAYED_NOTE_MAX_CHARS = 300;
 /** A provider-safe tool name, from the name the step stored. */
 /** The name the tool is offered under, so a replayed call matches the tool the model has. */
 function replayedToolName(tool: string): string {
-  return normalizeAgentToolName(tool.trim());
+  return normalizeAgentToolName(renamedBuiltinToolName(tool.trim()));
 }
 
 /** The steps a replay shows: every step that starts within the calls a reply keeps. */

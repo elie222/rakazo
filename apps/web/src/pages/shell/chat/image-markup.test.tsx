@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { IMAGE_MARKS_MAX } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
@@ -84,6 +84,7 @@ afterEach(() => {
 
 function pointer(type: string, x: number, y: number) {
   const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+  Object.assign(event, { pointerId: 1 });
   return act(async () => {
     overlay().dispatchEvent(event);
   });

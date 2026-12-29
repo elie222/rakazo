@@ -266,8 +266,10 @@ Anthropic's terms; see [Legal and compliance](https://code.claude.com/docs/en/le
 The CLI runs in an empty private temporary directory with an allowlisted environment. API keys and
 other server secrets, including `ANTHROPIC_API_KEY`, are never passed to it, so it always uses its
 own sign-in. `RAKAZO_CLAUDE_CODE_SETUP_TOKEN=1` adds only `CLAUDE_CODE_OAUTH_TOKEN`, which the CLI
-reads and Rakazo does not. Only the deployment model runs on Claude Code; it is not offered as a
-connection in **Settings → Models**.
+reads and Rakazo does not. When configured as the deployment model, every Anthropic catalog model
+is offered under Claude Code for main, fallback, approval, and per-bot pickers. On a personal local
+install running natively on this computer, **Claude Code (CLI)** can also be connected directly in
+**Settings → Models → Add provider**.
 
 ## OpenCode CLI
 
@@ -296,6 +298,9 @@ What it needs:
 The desktop app's **This computer** server is not covered yet: it has no setting for a
 deployment model, and it looks for commands only in a few standard folders, which do not include
 where OpenCode's own installer puts it. Run from a source checkout instead.
+
+On a personal local install running natively on this computer, connect **OpenCode (CLI)** in
+**Settings → Models → Add provider**, or set it as the deployment model:
 
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
@@ -403,6 +408,9 @@ $env:KIMI_CODE_HOME = "$HOME\.rakazo-kimi-code"; kimi login
 To use an API key instead, add a provider and model to `.rakazo-kimi-code/config.toml` as
 [Kimi Code's provider docs](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/providers.html)
 describe, with the key written in the file: the CLI gets no environment variables from Rakazo.
+
+Then connect **Kimi Code (CLI)** in **Settings → Models → Add provider**, or set it as the
+deployment model:
 
 ```env
 PI_DEFAULT_PROVIDER=kimi-code-cli

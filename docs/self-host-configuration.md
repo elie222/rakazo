@@ -121,6 +121,7 @@ callbacks.
 | ----------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `USER_DEVICES_ENABLED`        | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                        |
 | `PI_SESSION_RECORDING`        | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                              |
+| `PUSH_PREVIEWS_ENABLED`       | on               | `false` keeps message text, names and pictures out of phone and Mac pushes. Set it on the API and worker. See [what a push contains](./self-host-clients.md#what-a-push-contains).   |
 | `PRIVACY_POLICY_URL`          | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                        |
 | `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
 | `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
@@ -138,8 +139,9 @@ CHAT_HISTORY_RETENTION_DAYS=180
 About once an hour, one instance deletes the messages and the chat events older than that, oldest
 first, so each chat keeps an unbroken recent history. A chat with a bot run in progress, or a
 question or takeover waiting for an answer, is left alone until that finishes, and so is a message
-still queued behind a run. A saved summary of older messages is dropped with them. Unset or empty keeps
-everything. Any other value that is not a whole number from 1 to 36500 (`0` included) stops the worker,
+still queued behind a run. A message that a side chat started from stays, with everything after it,
+until the side chat's own messages have been deleted this way. A saved summary of older messages is
+dropped with them. Unset or empty keeps everything. Any other value that is not a whole number from 1 to 36500 (`0` included) stops the worker,
 and an API running its own jobs (`WAKEUP_DRIVER=memory`), from starting, so a typo never leaves
 history kept unnoticed. Chats already open in an app keep showing deleted messages until they
 reload.

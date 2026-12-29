@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { McpServerHealthUpdate, McpServerProbe } from "@rakazo/adapters";
 import {
   McpOAuthClientRequiredError,
+  McpOAuthUnsupportedAuthError,
   persistPreparedSecret,
   recordMcpServerHealth,
   wakeRun,
@@ -311,11 +312,13 @@ export function mcpRoutes(ctx: RouterContext) {
           ? { action: "store", material: {} }
           : built;
       const moves = mcpUpdateMoves(existing, existingMaterial, config, update, endpointChanged);
-      // Without the stored credential, a move or a new one would lose what it keeps; only
-      // clearing it can go ahead.
+      // Without the stored credential, a move, a header edit, or a new one would lose what it
+      // keeps; only clearing it can go ahead.
       if (
         loadFailure !== undefined &&
-        (endpointChanged || update.action === "store") &&
+        (endpointChanged ||
+          update.action === "store" ||
+          ("headers" in config && Object.keys(config.headers).length > 0)) &&
         !("clearCredential" in config && config.clearCredential)
       )
         throw loadFailure;
@@ -435,7 +438,7 @@ export function mcpRoutes(ctx: RouterContext) {
                           ? Object.fromEntries(
                               Object.entries(config.headers).filter(([, value]) => value),
                             )
-                          : config.headers,
+                          : (existingMaterial.headers ?? {}),
                     ).map((key) => [key, true]),
                   )
                 : {}) as Prisma.InputJsonValue,
@@ -530,13 +533,18 @@ export function mcpRoutes(ctx: RouterContext) {
         userId: actor.userId,
       });
     } catch (error) {
-      if (error instanceof McpOAuthClientRequiredError)
+      if (
+        error instanceof McpOAuthClientRequiredError ||
+        error instanceof McpOAuthUnsupportedAuthError
+      ) {
         await recordMcpServerHealth(
           deps.prisma,
           input.serverId,
           { status: "error", message: error.message },
-          error.revision,
+          error instanceof McpOAuthClientRequiredError ? error.revision : server?.revision,
         );
+        signalCapabilitiesChange(deps.prisma, deps.events, actor.spaceId, server?.organizationId);
+      }
       throw error;
     }
   }

@@ -18,6 +18,7 @@ import {
   liveActivityLine,
   locationSecrets,
   MODEL_RETRY_ACTIVITY,
+  needsThreadSnapshotAfterEvent,
   normalizeResponseStreamingPreference,
   noteLastToolStep,
   projectMessages,
@@ -1704,5 +1705,30 @@ describe("quota retry activity", () => {
     expect(second[0]).toMatchObject({
       quotaRetryAt: nextRetryAt,
     });
+  });
+});
+
+describe("needsThreadSnapshotAfterEvent", () => {
+  it("refreshes the snapshot when a video attachment arrives so pending video skeletons clear", () => {
+    expect(
+      needsThreadSnapshotAfterEvent({
+        type: "thread.message.created",
+        payload: {
+          seq: 5,
+          blocks: [{ kind: "file", artifactId: "a1", mimeType: "video/mp4", name: "clip.mp4" }],
+        },
+      }),
+    ).toBe(true);
+    expect(
+      needsThreadSnapshotAfterEvent({
+        type: "thread.message.created",
+        payload: {
+          seq: 6,
+          blocks: [
+            { kind: "file", artifactId: "a2", mimeType: "application/pdf", name: "doc.pdf" },
+          ],
+        },
+      }),
+    ).toBe(false);
   });
 });

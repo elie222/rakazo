@@ -20,7 +20,15 @@ and worker and restart both.
 | `brave`        | [Brave LLM Context](https://api-dashboard.search.brave.com/documentation/services/llm-context). Set `WEB_SEARCH_API_KEY` to a Brave key.                                             | Local Readability |
 | `exa`          | [Exa Search](https://exa.ai/docs/reference/search). Set `WEB_SEARCH_API_KEY` to an Exa key.                                                                                          | Local Readability |
 | `octen`        | [Octen Search](https://docs.octen.ai/introduction/getting-started/quickstart). Set `WEB_SEARCH_API_KEY` to an Octen key.                                                             | Local Readability |
+| `json`         | Set `WEB_SEARCH_URL` to the exact public HTTPS endpoint, `WEB_SEARCH_API_KEY` to a dedicated search key and `WEB_SEARCH_COST_USD` to the fixed cost per successful search.           | Local Readability |
 | `searxng`      | [SearXNG](https://docs.searxng.org/dev/search_api.html). Set `WEB_SEARCH_URL` to the instance's exact `/search` URL and enable the JSON response format in SearXNG.                  | Local Readability |
+
+Choose `json` only for an endpoint that accepts a Bearer-authenticated POST with
+`{"query":"example"}` and returns `{"results":[{"url":"https://example.com/"}]}` or
+`{"results":[]}`. Rakazo sends only the query, applies the result limit locally and refuses
+redirects. Leave credentials, query parameters and fragments out of the URL. Enter the cost
+in US dollars with up to six decimal places, including `0` for free searches. A valid empty
+answer counts as a successful search. Model connections never supply the key or endpoint.
 
 Use a comma-separated list to try backups in order. For example, set
 `WEB_PROVIDER=parallel,brave,keyless-http` and configure a Brave key in `WEB_SEARCH_API_KEY`.
@@ -28,7 +36,8 @@ Search moves to the next provider after rate limits, temporary HTTP errors, or p
 It also moves on when SearXNG finds nothing and reports that some of its engines failed.
 Page reading follows the configured readers in the same order, with local Readability available
 as a final fallback. Brave uses local Readability for page reading. Each list can include only
-one of Brave, Exa, or Octen because those providers use the same key setting.
+one of Brave, Exa, Octen or JSON because those providers use the same key setting.
+JSON and SearXNG also share one URL setting, so choose only one of them.
 
 Each attempted search service receives the query. Each attempted remote page reader receives
 the URL. A successful empty result ends the search, as do cancellation and permanent errors.
@@ -190,6 +199,13 @@ exact redirect URI shown in Rakazo, including the scheme and port. Even on mobil
 callback above. Enter the **App ID** as the client ID and leave the secret blank. For a server
 default, use issuer `https://www.facebook.com/ads` and server `https://mcp.facebook.com`.
 The issuer path matters because other Meta tools use different issuers.
+
+Rakazo names the MCP server in each sign-in request (the OAuth `resource` parameter), as the MCP
+specification requires. Some authorization servers take the target from the scopes and refuse a
+`resource` that differs from it, usually with `invalid_target`; Microsoft Entra ID shows
+`AADSTS9010010`. If the MCP server's operator cannot correct the address it advertises, add
+`resource=` with nothing after it to **Authorization parameters** to leave the parameter out.
+The scopes then decide which service the token is for, so check they belong to that MCP server.
 
 Some providers restrict access to approved clients. Check the provider's eligibility rules
 before creating an app. A registration endpoint alone does not guarantee that a provider

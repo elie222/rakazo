@@ -151,6 +151,27 @@ describe("exporting several bots", () => {
     );
   });
 
+  it("keeps a routine's end date in the file an import reads", async () => {
+    const prisma = botDb();
+    prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "routine", bytes: 1 }]);
+    const routine = {
+      name: "Watering",
+      prompt: "Plan the watering.",
+      crons: ["0 7 * * *"],
+      timezone: "Europe/Lisbon",
+    };
+    const endsAt = new Date("2030-09-30T22:59:59.999Z");
+    prisma.routine.findMany.mockResolvedValueOnce([{ ...routine, endsAt }] as never);
+    const manifest = await exportBotManifest(
+      { prisma: prisma as unknown as PrismaClient, home: homeOf() },
+      actor,
+      juniper as Parameters<typeof exportBotManifest>[2],
+    );
+    expect(readRakazoBotExport(JSON.stringify(manifest)).routines).toEqual([
+      { ...routine, endsAt: "2030-09-30T22:59:59.999Z" },
+    ]);
+  });
+
   it("does not open the workspace when the last routine read is cancelled", async () => {
     const controller = new AbortController();
     const prisma = botDb();

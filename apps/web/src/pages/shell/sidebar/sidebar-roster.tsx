@@ -541,7 +541,7 @@ export function SidebarRoster({
                         : mini
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
-                            ? "w-full min-h-11 gap-2 rounded-xl px-2.5 py-1.5"
+                            ? "w-full min-h-11 gap-2 rounded-xl px-2.5 py-1"
                             : "w-full gap-3 rounded-xl px-2.5 py-[10px]"
                     } text-start ${
                       selected || rosterDropKey === rowDropKey

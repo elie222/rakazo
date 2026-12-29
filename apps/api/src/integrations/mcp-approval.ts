@@ -438,6 +438,9 @@ export async function resolveMcpApprovalCards<T>(
     return { seqs: painted.seqs, value };
   });
   for (const event of committed.seqs) await deps.events.notify(event.threadId, event.seq);
+  if (committed.seqs.length > 0) {
+    await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
+  }
   return committed.value;
 }
 

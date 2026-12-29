@@ -258,9 +258,10 @@ it("emits speech_started and holds bot audio when the caller interrupts, then re
   await deliver(audio(loud));
   expect(events).toEqual([]);
 
-  // If no caller words arrive for 1.5 s of silence, resume playback.
-  for (let i = 0; i < 160; i++) session.appendAudio(quiet);
+  // If no caller words arrive for 1.5 s, resume playback. A muted caller sends no audio meanwhile.
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1_500);
   await deliver(audio(loud));
+  now.mockRestore();
   expect(events).toHaveLength(1);
   expect(events[0]?.type).toBe("audio");
   events.length = 0;

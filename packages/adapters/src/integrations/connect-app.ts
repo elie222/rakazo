@@ -292,7 +292,8 @@ export async function connectApp(
       for (const candidate of storedMessageBlocks(message)) {
         if (
           matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
-          candidate.organizationConnectionId === block.organizationConnectionId
+          candidate.organizationConnectionId === block.organizationConnectionId &&
+          candidate.status !== "dismissed"
         )
           return candidate.status;
       }

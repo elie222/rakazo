@@ -840,13 +840,14 @@ describe("Claude Code deployment", () => {
     expect(hostCredentialSource(CLAUDE_CODE_PROVIDER_ID)).toBe("CLI");
   });
 
-  it("registers the explicitly supplied model without rereading process settings", () => {
+  it("registers all Anthropic catalog models plus an explicit custom model without rereading process settings", () => {
     vi.stubEnv("PI_DEFAULT_PROVIDER", "openrouter");
-    expect(
-      claudeCodeProvider(builtinModels(), { modelId: MODEL_ID })
-        .getModels()
-        .map((card) => card.id),
-    ).toEqual([MODEL_ID]);
+    const ids = claudeCodeProvider(builtinModels(), { modelId: "claude-custom-preview" })
+      .getModels()
+      .map((card) => card.id);
+    expect(ids[0]).toBe("claude-custom-preview");
+    expect(ids).toContain(MODEL_ID);
+    expect(ids.length).toBeGreaterThan(2);
   });
 
   it("is never offered in the model catalog", () => {

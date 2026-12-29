@@ -13,14 +13,14 @@ On the web and in the Electron desktop app, expand **Settings** in the bot panel
   Duplicates do not inherit this setting from the source bot. Existing bots keep their setting;
   [**Import data**](./account.md) restores the exported setting.
 - It is checked again each time a tool is called, so turning it off takes effect immediately.
-- Subagents get none of the bot management tools, not even `list_fleet`.
+- Subagents get none of the bot management tools, not even `list_bots`.
 
 ## Which runs can use the bot management tools
 
 Only runs you started can use them: a message you sent in the app or from a chat app you linked, a
 follow-up to your message, the end of a call, or one of your routines. Runs started by another
 bot's message, someone else in a messaging channel, a spawn, tickets or a webhook cannot use the
-bot management tools, including `list_fleet`. `update_bot` remains available for changes to the
+bot management tools, including `list_bots`. `update_bot` remains available for changes to the
 calling bot, but cannot target another bot.
 
 In Ask and Auto, once a run receives a messaging channel or webhook message while working, every
@@ -30,7 +30,7 @@ A follow-up counts as yours only when its source message was written by you.
 
 ## Tools
 
-- `list_fleet`: lists active bots, groups and sections, and marks the bots the caller created. With
+- `list_bots`: lists active bots, groups and sections, and marks the bots the caller created. With
   `bot_id`, it instead returns only that bot's full instructions and current version.
 - `create_group`: creates a group from existing bots.
 - `update_group`: renames a group or adds and removes members.
@@ -40,7 +40,7 @@ A follow-up counts as yours only when its source message was written by you.
   notifications. It cannot change another bot's avatar image or instructions. Without `bot_id` it
   acts on the calling bot as before.
 - `set_child_instructions`: replaces another bot's instructions. The bot passes the version it read
-  with `list_fleet`.
+  with `list_bots`.
 - `set_child_bot_model`: sets or clears another bot's model and thinking level.
 - `create_child_routine`: schedules a prompt for another bot, or starts it on a webhook, Git event, chat message or email.
 - `archive_bot`: archives another bot after confirming its exact name. It cannot archive itself.
@@ -64,7 +64,7 @@ If the request cannot be shown whole on the card, it is refused instead of cut o
 instructions, model or thinking level change while the card waits, approving does not overwrite them;
 the bot has to ask again.
 
-By default, `list_fleet`, `organize_bot` and `update_bot` need no card. Space approval rules can
+By default, `list_bots`, `organize_bot` and `update_bot` need no card. Space approval rules can
 require one.
 
 ## What a bot cannot do
@@ -80,7 +80,7 @@ require one.
 
 - A group has 2 to 10 members.
 - Instructions are at most 20,000 characters.
-- `list_fleet` returns at most 200 bots and 100 groups, and says when the result is truncated.
+- `list_bots` returns at most 200 bots and 100 groups, and says when the result is truncated.
 - A bot writes at most one set of instructions per bot per run, and must pass the version it read.
   If that bot changed in the meantime, the edit is refused and the bot reads it again.
 
