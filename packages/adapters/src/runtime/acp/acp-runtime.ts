@@ -982,8 +982,9 @@ function toolResult(result: AgentToolResult<unknown>, finishedShells?: string): 
   }
   if (finishedShells) content.push({ type: "text", text: finishedShells });
   const details = result?.details as { error?: unknown; isError?: unknown } | undefined;
+  const isError = result?.isError === true || details?.error != null || details?.isError === true;
   return {
     content: content.length ? content : [{ type: "text", text: "ok" }],
-    ...(details?.error != null || details?.isError === true ? { isError: true } : {}),
+    ...(isError ? { isError: true } : {}),
   };
 }
