@@ -4,7 +4,7 @@ import { composerMentionSegments, mentionChipKey } from "@rakazo/core";
 import { BotAvatar, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Clock, Puzzle, User, X } from "lucide-react";
 import type { ComponentProps, ReactNode, Ref } from "react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { FALLBACK_BOT_COLOR } from "../chat/chat-shared";
 
 export function slashActionLabel(id: SlashActionId) {
@@ -134,13 +134,17 @@ export function ComposerMentionHighlights({
   targets: readonly ComposerMention[];
   className: string;
 }) {
-  const current = new Map(targets.map((target) => [mentionChipKey(target), target]));
+  const current = useMemo(
+    () =>
+      bindings.length ? new Map(targets.map((target) => [mentionChipKey(target), target])) : null,
+    [bindings.length, targets],
+  );
   return (
     <div ref={ref} inert aria-hidden translate="no" className={className}>
       {composerMentionSegments(text, bindings).map((segment, index) => {
         const binding = segment.binding;
         if (!binding) return <span key={index}>{segment.text}</span>;
-        const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
+        const mention = current?.get(mentionChipKey(binding.mention)) ?? binding.mention;
         return (
           <span
             key={index}

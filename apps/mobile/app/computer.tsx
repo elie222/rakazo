@@ -20,7 +20,6 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   Modal,
   Pressable,
@@ -104,6 +103,7 @@ export default function Computer() {
     bootComputer,
   } = useComputerBoot(botId);
   const [cleaningUp, setCleaningUp] = useState(false);
+  const [cleaningUpBackup, setCleaningUpBackup] = useState(false);
   const [screenError, setScreenError] = useState<string | null>(null);
   const [screenOriginError, setScreenOriginError] = useState(false);
   const [switchingCount, setSwitchingCount] = useState(0);
@@ -379,19 +379,28 @@ export default function Computer() {
     void rpc("computer/dismissDiskWarning", { botId: botId ?? "" }).catch(() => undefined);
   }
 
-  async function cleanUpDisk() {
-    setCleaningUp(true);
+  async function sendCleanup(
+    text: string,
+    setPending: (pending: boolean) => void,
+    onSent?: () => void,
+  ) {
+    setPending(true);
     try {
-      await rpc("threads/send", {
-        botId: botId ?? "",
-        text: t`Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need.`,
-      });
-      dismissDiskWarning();
+      await rpc("threads/send", { botId: botId ?? "", text });
+      onSent?.();
     } catch (err) {
       setError(errorText(err));
     } finally {
-      setCleaningUp(false);
+      setPending(false);
     }
+  }
+
+  function cleanUpDisk() {
+    return sendCleanup(
+      t`Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need.`,
+      setCleaningUp,
+      dismissDiskWarning,
+    );
   }
 
   async function releaseComputer(reason?: ComputerReleaseReason) {
@@ -616,12 +625,14 @@ export default function Computer() {
       </View>
       <ComputerTimeLimit status={computer} refresh={refresh} />
       {backup ? (
-        <View style={{ marginTop: 16, alignItems: "flex-start" }}>
+        <View style={{ marginTop: 16, alignItems: "flex-start", gap: 8 }}>
           <Text style={{ color: tokens.warning }}>{backup.summary}</Text>
+          <Text style={{ color: tokens.mutedForeground }}>{backup.start}</Text>
           <NativeActionButton
-            label={t`How to fix`}
-            prominence="plain"
-            onPress={() => Alert.alert(backup.summary, backup.start)}
+            label={t`Ask bot to clean up`}
+            prominence="secondary"
+            busy={cleaningUpBackup}
+            onPress={() => void sendCleanup(backup.prompt, setCleaningUpBackup)}
           />
         </View>
       ) : null}

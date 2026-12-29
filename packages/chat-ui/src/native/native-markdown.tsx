@@ -155,6 +155,18 @@ function nativeMarkdownStyle(
 
 const EMPTY_MENTION_COLORS = new Map<string, string>();
 
+function sameLinks(
+  a: readonly MarkdownLinkOccurrence[],
+  b: readonly MarkdownLinkOccurrence[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i]!.url !== b[i]!.url || a[i]!.label !== b[i]!.label) return false;
+  }
+  return true;
+}
+
 /** Bot Markdown drawn as native text, with the app's own views for code, diagrams and images. */
 export function NativeMarkdown({
   markdown,
@@ -176,6 +188,9 @@ export function NativeMarkdown({
   onOpenLink: (url: string) => void;
 }) {
   const [links, setLinks] = useState<readonly MarkdownLinkOccurrence[]>([]);
+  const handleLinksChange = useCallback((next: readonly MarkdownLinkOccurrence[]) => {
+    setLinks((prev) => (sameLinks(prev, next) ? prev : next));
+  }, []);
   const websiteLinks = useMemo(
     () => links.filter((link) => linkFaviconOrigin(link.url) !== undefined),
     [links],
@@ -319,7 +334,7 @@ export function NativeMarkdown({
       markdown={renderedMarkdown}
       markdownStyle={style}
       linkPillContent={pillContent}
-      onLinksChange={setLinks}
+      onLinksChange={handleLinksChange}
       onLinkPress={onLinkPress}
       renderers={renderers}
       resolveImageSource={resolveImageSource}

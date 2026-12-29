@@ -74,6 +74,28 @@ export function useThreadTranscript(
     () => snapshotMessages && threadWindowMessages(snapshotMessages, newerCursor),
     [snapshotMessages, newerCursor],
   );
+  // Split settled prefix from trailing `progress:` messages so 60Hz streaming tokens stay O(1)
+  // instead of re-running peer folding, mention/reaction projection, and retainMap diffs over all N rows.
+  const prevSettledRef = useRef<readonly MobileMessage[]>([]);
+  const { settled, streamingTail } = useMemo(() => {
+    const list = messages ?? [];
+    let splitAt = list.length;
+    while (splitAt > 0 && list[splitAt - 1]!.id.startsWith("progress:")) splitAt -= 1;
+    const prev = prevSettledRef.current;
+    let nextSettled: readonly MobileMessage[];
+    if (splitAt === list.length) {
+      nextSettled = list;
+    } else if (prev.length === splitAt && prev.every((item, index) => item === list[index])) {
+      nextSettled = prev;
+    } else {
+      nextSettled = list.slice(0, splitAt);
+    }
+    prevSettledRef.current = nextSettled;
+    return {
+      settled: nextSettled,
+      streamingTail: splitAt < list.length ? list.slice(splitAt) : [],
+    };
+  }, [messages]);
   const [dismissedChoiceQuestions, setDismissedChoiceQuestions] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());
@@ -84,16 +106,19 @@ export function useThreadTranscript(
     () =>
       shouldShowBotSenderName({
         isGroup: inGroup,
-        hasOtherPeople: (messages ?? []).some((message) => otherAuthor(message.author, userId)),
-        speakerBotIds: (messages ?? [])
-          .filter((message) => message.role === "bot")
-          .map((message) => message.botId),
+        hasOtherPeople: settled.some((message) => otherAuthor(message.author, userId)),
+        speakerBotIds: [
+          ...settled.filter((message) => message.role === "bot").map((message) => message.botId),
+          ...streamingTail
+            .filter((message) => message.role === "bot")
+            .map((message) => message.botId),
+        ],
       }),
-    [inGroup, messages, userId],
+    [inGroup, settled, streamingTail, userId],
   );
   const peerTranscript = useMemo(
-    () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
-    [messages],
+    () => foldPeerReplies(settled, { includePeerReceipts: true }),
+    [settled],
   );
   const prevReactionsRef = useRef<ReturnType<typeof projectMessageReactions>["reactions"]>(
     new Map(),
@@ -149,13 +174,23 @@ export function useThreadTranscript(
     prevExchangeLinesRef.current = lines;
     return lines === next.lines ? next : { ...next, lines };
   }, [peerTranscript, reactionView]);
-  const visibleMessages = useMemo(
+  const settledVisibleMessages = useMemo(
     () =>
       reactionView.visibleMessages.filter(
         (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
       ),
     [reactionView, exchanges],
   );
+  const visibleMessages = useMemo(() => {
+    if (!streamingTail.length) return settledVisibleMessages;
+    const visibleTail = streamingTail.filter(
+      (message) =>
+        hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
+    );
+    return visibleTail.length
+      ? [...settledVisibleMessages, ...visibleTail]
+      : settledVisibleMessages;
+  }, [settledVisibleMessages, streamingTail]);
 
   return {
     showBotSenderName,
