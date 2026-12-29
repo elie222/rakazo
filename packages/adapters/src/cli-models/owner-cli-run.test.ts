@@ -1,4 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { parseBackgroundJob } from "@rakazo/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -9,6 +10,7 @@ import {
 } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { messagingMessageClientNonce } from "../messaging/intake/message-nonce.js";
+import { settleInboundMessage } from "../messaging/intake/settle-inbound.js";
 import { pageRevisionAuthorized } from "../pages/page-revision.js";
 import { ownerCliRun } from "./owner-cli-run.js";
 
@@ -110,6 +112,62 @@ it("requires a verified sender even when direct messaging records the owner as a
   sourceMessage.clientNonce = messagingMessageClientNonce("chat", "event", true);
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });
+
+it.each([
+  { proof: {}, allowed: false },
+  { proof: { senderUnverified: true }, allowed: false },
+  { proof: { senderVerified: true }, allowed: true },
+])(
+  "checks owner CLI access on first delivery of a settle job with sender proof $proof",
+  async ({ proof, allowed }) => {
+    const identity = { id: "identity", spaceId: run.spaceId, botId: run.botId, userId: run.userId };
+    const sendUserMessage = vi.fn().mockResolvedValue({ runId: null });
+    const prisma = {
+      messagingIdentity: { findUnique: async () => identity },
+      user: { findUnique: async () => ({ deactivatedAt: null }) },
+      thread: {
+        findFirst: async () => ({ id: request.threadId, bot: { conversationMode: "shared" } }),
+      },
+      artifact: { findMany: async () => [] },
+      message: { findFirst: async () => null },
+      messagingOutbound: { findFirst: async () => null },
+      $transaction: async (work: (tx: object) => Promise<void>) => work({}),
+    } as unknown as PrismaClient;
+    const job = parseBackgroundJob("messaging.inbound_settle", {
+      identityId: identity.id,
+      spaceId: identity.spaceId,
+      botId: identity.botId,
+      provider: "chat",
+      handle: "event",
+      receivedAt: 1,
+      text: "hello",
+      attachments: [],
+      ...proof,
+    });
+    if (job.name !== "messaging.inbound_settle") throw new Error("Unexpected job");
+    await settleInboundMessage(
+      {
+        prisma,
+        events: { sendUserMessage },
+        jobs: { enqueue: vi.fn(), releaseFollowersIn: vi.fn() },
+        delivery: { record: vi.fn() },
+      },
+      job.payload,
+    );
+    expect(sendUserMessage).toHaveBeenCalledOnce();
+    const { clientNonce, trigger, threadId } = sendUserMessage.mock.calls[0]![0];
+    const origin = {
+      ...run,
+      status: "queued",
+      modelPinned: false,
+      trigger,
+      threadId,
+      sourceMessage: { ...run.sourceMessage, clientNonce },
+    };
+    const db = { run: { findFirst: async () => origin } } as unknown as PrismaClient;
+    expect(await ownerCliRun(db, request, run.userId)).toBe(allowed);
+  },
+);
 
 it("authorizes only a verified owner team-chat batch linked to this run", async () => {
   const provider = "team";

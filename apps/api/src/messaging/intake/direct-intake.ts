@@ -382,7 +382,9 @@ async function prepareDirectEvent(
       botId: ids.botId,
       receivedAt,
       text: await sealSettleText(deps.prisma, ids.spaceId, job, event.content),
-      ...(event.senderUnverified ? { senderUnverified: true as const } : {}),
+      ...(event.senderUnverified
+        ? { senderUnverified: true as const }
+        : { senderVerified: true as const }),
       attachments: attachments
         .slice(0, MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS)
         .map(({ name, mimeType, size }) => ({

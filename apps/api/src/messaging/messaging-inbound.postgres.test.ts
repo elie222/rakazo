@@ -31,6 +31,7 @@ const sentTo = (target: { spaceId: string; botId: string }) => ({
   spaceId: target.spaceId,
   botId: target.botId,
   receivedAt: Date.now(),
+  senderVerified: true as const,
 });
 
 const databaseUrl = process.env.DATABASE_URL;

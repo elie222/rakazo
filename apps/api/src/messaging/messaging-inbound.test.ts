@@ -1448,6 +1448,7 @@ describe("createMessagingInboundHandler DM routing", () => {
         spaceId: "ws-1",
         botId: "bot-1",
         receivedAt: expect.any(Number),
+        senderVerified: true,
         text: "",
         attachments: [{ name: "photo.jpg", mimeType: "image/jpeg", size: 42 }],
       },

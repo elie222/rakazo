@@ -277,8 +277,14 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
     // Already landed, from a message routine under its own nonce or from an earlier delivery in
     // the chat that was current then: a mode switch since moves the chat, not the message. A
     // delivery here under the message's nonce is the send's own replay.
-    const messageNonce = messagingMessageClientNonce(provider, handle, payload.senderUnverified);
+    // A job queued before sender verification may have landed under either earlier key.
+    // Recognize those deliveries without granting a new message the owner's authority.
+    const unverified = payload.senderVerified !== true || payload.senderUnverified === true;
+    const messageNonce = messagingMessageClientNonce(provider, handle, unverified);
     const replayNonces = messagingMessageReplayNonces(provider, handle, payload.senderUnverified);
+    if (!payload.senderVerified && !payload.senderUnverified) {
+      replayNonces.push(messagingMessageClientNonce(provider, handle));
+    }
     const landed = await deps.prisma.message.findFirst({
       where: {
         clientNonce: {
