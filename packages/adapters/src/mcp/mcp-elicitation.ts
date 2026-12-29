@@ -19,6 +19,7 @@ import {
 } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { MCP_APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
 import { ToleratedCallToolResultSchema } from "./mcp-output-schema.js";
 import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 
@@ -543,12 +544,14 @@ async function answerInputRequests(
 }
 
 /**
- * What this client tells MCP servers it can do. MCP Apps (`io.modelcontextprotocol/ui`) are not
- * advertised because the app host intentionally refuses `tools/call`; advertising it causes
- * servers to defer write tools to interactive forms that cannot be submitted here.
+ * What this client tells MCP servers it can do: show apps (MCP Apps, SEP-1865), and when asked
+ * for, take questions. Servers send the app cards and the card-only data in a result's `_meta`
+ * only to a client that says it shows apps. GitHub's server answers the capability by handing
+ * form-backed write tools to an app form this host cannot submit, so its requests ask it to keep
+ * those calls direct (`mcp-server-headers.ts`).
  */
 export function mcpClientCapabilities(elicitation: boolean): ClientCapabilities {
-  return elicitation ? { ...MCP_ELICITATION_CAPABILITIES } : {};
+  return { ...MCP_APP_CLIENT_CAPABILITIES, ...(elicitation ? MCP_ELICITATION_CAPABILITIES : {}) };
 }
 
 /** Aborts once every one of `signals` has; never, when there are none. `stop` drops its
