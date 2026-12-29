@@ -330,7 +330,7 @@ export function useThreadSync({
     markOnce("rk:renderer:thread-response");
     if (
       (group ? activeGroupId : activeBotId).current !== id ||
-      (!group && epoch !== historyEpoch.current) ||
+      epoch !== historyEpoch.current ||
       request !== generation.current
     ) {
       return snap;

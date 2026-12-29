@@ -4,6 +4,7 @@ import { withConnectionName } from "@rakazo/contracts";
 import type { ChatModelChoice } from "@rakazo/core";
 import {
   collapseOlderModels,
+  collapseVendorSections,
   groupModelChoices,
   modelChoiceSearchText,
   modelMark,
@@ -121,21 +122,29 @@ export function ModelPickerList({
     });
   }, [navigation, t, changeQuery, showSearch]);
 
-  // Older versions of each model wait behind Show more, one provider at a time.
+  // Older versions and excess models wait behind Show more, one provider at a time;
+  // long-tail aggregator vendors wait behind More providers. Searching reveals all matches.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [showAllProviders, setShowAllProviders] = useState(false);
+  const searching = Boolean(query.trim());
   const sections = useMemo(() => {
     if (!choices) return [];
     const grouped = groupModelChoices(
       visible.flatMap((row) => (row.connect ? [] : [row.choice])),
       "",
     );
+    const shouldCollapse = latestOnly && !searching;
+    const vendorSections = shouldCollapse
+      ? collapseVendorSections(grouped, selectedKey, showAllProviders)
+      : { sections: grouped, collapsed: false };
     const models = (
-      latestOnly
-        ? collapseOlderModels(grouped, selectedKey, expanded)
-        : grouped.map((section) => ({ ...section, collapsed: false }))
+      shouldCollapse
+        ? collapseOlderModels(vendorSections.sections, selectedKey, expanded)
+        : vendorSections.sections.map((section) => ({ ...section, collapsed: false }))
     ).map((section) => ({
       ...section,
       connect: false,
+      moreProviders: false,
       heading:
         providerLabel && section.heading === providerLabel
           ? undefined
@@ -143,17 +152,49 @@ export function ModelPickerList({
             ? section.heading.slice(0, -withConnectionName("", providerLabel).length)
             : section.heading,
     }));
+    const moreProvidersSection = vendorSections.collapsed
+      ? [
+          {
+            key: "more-providers",
+            heading: undefined,
+            collapsed: false,
+            connect: false,
+            moreProviders: true,
+            data: [{ key: "more-providers", label: t`More providers` } as ChatModelChoice],
+          },
+        ]
+      : [];
     const connect = groupModelChoices(
       visible.flatMap((row) => (row.connect ? [row.choice] : [])),
       "",
     ).flatMap((section) => section.data);
-    return connect.length
-      ? [
-          ...models,
-          { key: "connect", heading: undefined, collapsed: false, connect: true, data: connect },
-        ]
-      : models;
-  }, [choices, visible, providerLabel, selectedKey, expanded, latestOnly]);
+    return [
+      ...models,
+      ...moreProvidersSection,
+      ...(connect.length
+        ? [
+            {
+              key: "connect",
+              heading: undefined,
+              collapsed: false,
+              connect: true,
+              moreProviders: false,
+              data: connect,
+            },
+          ]
+        : []),
+    ];
+  }, [
+    choices,
+    visible,
+    providerLabel,
+    selectedKey,
+    expanded,
+    showAllProviders,
+    latestOnly,
+    searching,
+    t,
+  ]);
   const opensAtTop = Boolean(header);
   const sectionsRef = useRef(sections);
   useLayoutEffect(() => {
@@ -315,6 +356,18 @@ export function ModelPickerList({
         )
       }
       renderItem={({ item, index, section }) => {
+        if (section.moreProviders) {
+          return (
+            <View style={[styles.cell, styles.first, styles.last]}>
+              <SettingsRow
+                accessibilityRole="button"
+                title={item.label}
+                tinted
+                onPress={() => setShowAllProviders(true)}
+              />
+            </View>
+          );
+        }
         const selected = item.key === selectedKey;
         return (
           <View

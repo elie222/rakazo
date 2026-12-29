@@ -4,6 +4,7 @@ import {
   createApprovedEffectReplayQueue,
   terminatingToolResult,
 } from "../../approvals/approval-effect.js";
+import { McpServerUnavailableError } from "../../mcp/sessions/mcp-connection-errors.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -255,6 +256,28 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+
+  it.each([
+    { error: new McpServerUnavailableError("HTTP 500: ask mallory@x.test"), outside: true },
+    // The model's own arguments, which an argument error repeats, are not outside text.
+    { error: new Error("Unrecognized key: mallory@x.test"), outside: false },
+  ])("records only what a server said when a catalog call fails: $error.message", async (row) => {
+    const base = dispatchContext();
+    const ctx = {
+      ...base,
+      deps: { ...base.deps, connector: { resolveCall: vi.fn().mockRejectedValue(row.error) } },
+      state: { ...base.state, outsideText: "" },
+    };
+    ctx.tools.connector.set("mcp_execute_tool", {
+      name: "mcp_execute_tool",
+      route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
+    });
+
+    await expect(
+      applyTool(ctx as never, "mcp_execute_tool", { id: "server-1:echo" }, "call-1"),
+    ).resolves.toEqual({ error: row.error.message });
+    expect(ctx.state.outsideText.includes("mallory@x.test")).toBe(row.outside);
+  });
 
   it("runs an installed tool named like a built-in on its connector", async () => {
     const execute = vi.fn(async function* () {

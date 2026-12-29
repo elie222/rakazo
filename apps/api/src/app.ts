@@ -56,6 +56,7 @@ import {
   verifyModelServesAgents,
   withHostComputerScreen,
 } from "@rakazo/adapters";
+import type { AuthEnv } from "@rakazo/auth";
 import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
 import type { ModelCredential } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
@@ -186,6 +187,8 @@ type CreateAppOverrides = Partial<AppEnv> &
   AppTestOverrides & {
     composio?: ComposioProvider;
     pipedream?: ManagedConnectorProvider;
+    /** Test-only password hasher override; defaults to Better Auth's built-in scrypt. */
+    passwordHasher?: AuthEnv["passwordHasher"];
   };
 
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
@@ -211,6 +214,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     web,
     browser,
     cloudAgent: cloudAgentOverride,
+    passwordHasher,
     now,
     ...envOverrides
   } = overrides;
@@ -424,6 +428,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     partnerProgram,
     passwordAuth: env.passwordAuth,
+    passwordHasher,
     breachedPasswordCheck: env.breachedPasswordCheck,
     oidc: env.oidc,
     social: env.social,

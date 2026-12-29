@@ -150,6 +150,14 @@ type MessageRowProps = {
   selected: boolean;
 };
 
+const EMPTY_MENU: ReturnType<typeof buildMessageContextMenu> = [];
+const NOOP_MENU_ACTION = () => undefined;
+const EMPTY_ACTION_PROPS: MessageActionProps = {
+  onLongPress: undefined,
+  accessibilityActions: [],
+  onAccessibilityAction: () => undefined,
+};
+
 export const MessageRow = memo(function MessageRow({
   message,
   actions,
@@ -224,8 +232,12 @@ export const MessageRow = memo(function MessageRow({
   useEffect(() => {
     if (hasLike) setOptimisticLike(false);
   }, [hasLike]);
-  const displayedReactions = new Map(messageReactions);
-  if (optimisticLike && !hasLike) displayedReactions.set("👍", 1);
+  const displayedReactions = useMemo(() => {
+    if (!optimisticLike || hasLike) return messageReactions ?? new Map<string, number>();
+    const next = new Map(messageReactions);
+    next.set("👍", 1);
+    return next;
+  }, [messageReactions, optimisticLike, hasLike]);
   // A reply's quote comments show under its quotes, not again in its text.
   const ownMessage = useMemo(
     () =>
@@ -235,6 +247,7 @@ export const MessageRow = memo(function MessageRow({
     [message],
   );
 
+  const isStreaming = message.id.startsWith("progress:");
   const markdown = useUserMarkdown(message.role === "user" ? ownMessage.blocks : undefined);
   const { actionProps, menu, onMenuAction, likeMessage } = useMemo<{
     actionProps: MessageActionProps;
@@ -242,6 +255,14 @@ export const MessageRow = memo(function MessageRow({
     onMenuAction: (id: string) => void;
     likeMessage?: () => void;
   }>(() => {
+    if (isStreaming) {
+      return {
+        actionProps: EMPTY_ACTION_PROPS,
+        menu: EMPTY_MENU,
+        onMenuAction: NOOP_MENU_ACTION,
+        likeMessage: undefined,
+      };
+    }
     const messageText = selectableMessageText(message);
     const formatAction = markdown
       ? {
@@ -519,6 +540,7 @@ export const MessageRow = memo(function MessageRow({
       },
     };
   }, [
+    isStreaming,
     message,
     markdown,
     actions,

@@ -94,7 +94,10 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: process.env.E2E_PREVIEW === "1" ? "pnpm preview --strictPort" : "pnpm dev",
+    command:
+      process.env.E2E_PREVIEW === "1"
+        ? "./node_modules/.bin/vite preview --strictPort"
+        : "pnpm dev",
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

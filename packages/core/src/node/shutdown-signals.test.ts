@@ -6,7 +6,8 @@ const helper = new URL("./shutdown-signals.ts", import.meta.url).href;
 
 // Registered after ours, like Composio's telemetry or graphile-worker: clean up, then re-raise.
 const program = `
-import { stopOnShutdownSignals } from ${JSON.stringify(helper)};
+import { exitOnShutdownSignalsDuringStartup, stopOnShutdownSignals } from ${JSON.stringify(helper)};
+exitOnShutdownSignalsDuringStartup();
 let stopping = false;
 const alive = setInterval(() => {}, 1_000);
 stopOnShutdownSignals(() => {

@@ -26,6 +26,8 @@ on:
       - "**/package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - "!**/*.md"
+      - "!**/*.test.*"
   workflow_dispatch:
 
 permissions:
@@ -43,7 +45,8 @@ concurrency:
 jobs:
   installer-smoke:
     name: Compose installer smokes
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.validate-targets.outputs.compose == 'true'
+    needs: [validate-targets]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -63,6 +66,7 @@ jobs:
       contents: read
     outputs:
       images: ${{ steps.targets.outputs.images }}
+      compose: ${{ steps.targets.outputs.compose }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -77,9 +81,18 @@ jobs:
           app=false
           updater=false
           computer=false
+          compose=false
           while IFS= read -r file; do
             case "$file" in
-              .github/workflows/publish-server-image.yml|.github/actions/publish-image/*|.github/actions/build-native-image/*|.github/actions/setup-trivy/*|infra/sandboxes/computer/apt-security.sh)
+              *.md|*.test.*)
+                ;;
+              .github/workflows/publish-server-image.yml|.github/actions/publish-image/*|.github/actions/build-native-image/*|.github/actions/setup-trivy/*)
+                app=true
+                updater=true
+                computer=true
+                compose=true
+                ;;
+              infra/sandboxes/computer/apt-security.sh)
                 app=true
                 updater=true
                 computer=true
@@ -94,12 +107,19 @@ jobs:
               infra/updater/*)
                 updater=true
                 ;;
-              infra/compose/*|infra/sandboxes/*)
+              infra/compose/*)
+                app=true
+                compose=true
+                ;;
+              infra/sandboxes/*)
                 app=true
                 ;;
-              .dockerignore|patches/*|pnpm-lock.yaml|pnpm-workspace.yaml|*/package.json|package.json)
+              .dockerignore|patches/*|pnpm-lock.yaml|pnpm-workspace.yaml|package.json|packages/contracts/package.json|packages/core/package.json|packages/ui-tokens/package.json|packages/logging/package.json)
                 app=true
                 updater=true
+                ;;
+              */package.json)
+                app=true
                 ;;
             esac
           done < <(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)
@@ -116,6 +136,7 @@ jobs:
           [[ "$updater" == true ]] && items+=('{"name":"updater","dockerfile":"infra/updater/Dockerfile","context":"."}')
           [[ "$computer" == true ]] && items+=('{"name":"computer","dockerfile":"infra/sandboxes/computer/Dockerfile","context":"infra/sandboxes/computer"}')
           printf 'images=[%s]\n' "$(IFS=,; echo "${items[*]}")" >> "$GITHUB_OUTPUT"
+          printf 'compose=%s\n' "$compose" >> "$GITHUB_OUTPUT"
 
   validate:
     name: Validate ${{ matrix.name }} image

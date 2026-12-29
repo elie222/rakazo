@@ -26,10 +26,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       native: ${{ steps.areas.outputs.native }}
+      windows_package: ${{ steps.areas.outputs.windows_package }}
       compose: ${{ steps.areas.outputs.compose }}
       web: ${{ steps.areas.outputs.web }}
       e2e: ${{ steps.areas.outputs.e2e }}
       www: ${{ steps.areas.outputs.www }}
+      www_screenshots: ${{ steps.areas.outputs.www_screenshots }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -117,7 +119,7 @@ jobs:
   windows-desktop-package:
     name: Desktop package (Windows)
     needs: changes
-    if: needs.changes.outputs.native == 'true'
+    if: needs.changes.outputs.windows_package == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -221,7 +223,7 @@ jobs:
     with:
       upload_artifacts: true
       e2e: ${{ needs.changes.outputs.e2e }}
-      www: ${{ needs.changes.outputs.www }}
+      www: ${{ needs.changes.outputs.www_screenshots }}
 
   production-image:
     name: Build production app (amd64)
@@ -275,7 +277,9 @@ jobs:
           outputs: type=image,name=${{ steps.repo.outputs.image }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd
           build-args: GIT_SHA=${{ github.sha }}
           provenance: mode=max
-          sbom: true
+          # Release and edge images generate SBOMs in publish-server-image.yml and dependency-security.yml;
+          # skipping Syft on the cloud-amd64 hot deploy path saves ~1 min per main build.
+          sbom: false
       # infra/compose/Dockerfile runs check-image.sh / as its last root step before pushing, so
       # Depot builds do not need to pull the image back from GHCR to scan it again.
       - name: Warn when falling back to GitHub runner
