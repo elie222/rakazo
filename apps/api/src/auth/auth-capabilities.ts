@@ -40,6 +40,8 @@ export function mountAuthCapabilities(
       resetUrl:
         env.passwordAuth !== false && email ? new URL("/reset-password", env.webOrigin).href : null,
       emailCode: auth.emailCodeSignIn,
+      phonePairing:
+        env.passwordAuth !== false && env.desktopPhonePairing === true ? true : undefined,
       // Desktop admission can vary by request. Other deployments only need to signal closure.
       registrationOpen: env.desktopStackToken || !registrationOpen ? registrationOpen : undefined,
       firstAccountSetup: env.firstAccountSetup ? await setupAvailability.read() : undefined,

@@ -19,7 +19,6 @@ const meetingSummary = {
   platform: true,
   closedAt: true,
   status: true,
-  sharedArtifact: { select: { name: true } },
 } satisfies Prisma.MeetingSessionSelect;
 type MeetingChatThread = {
   id: string;
@@ -56,7 +55,9 @@ function completedMeetings(chat: MeetingChat): Prisma.MeetingSessionWhereInput {
 }
 
 export async function recentChatMeetings(
-  prisma: Pick<PrismaClient, "meetingSession">,
+  prisma: Pick<PrismaClient, "meetingSession"> & {
+    artifact?: Pick<PrismaClient["artifact"], "findMany">;
+  },
   chat: MeetingChat,
 ) {
   const latest = await prisma.meetingSession.findMany({
@@ -65,17 +66,39 @@ export async function recentChatMeetings(
     orderBy: meetingOrder,
     take: 5,
   });
-  if (latest.length < 5 || latest.some(({ status }) => status === "ready")) return latest;
-  const olderReady = await prisma.meetingSession.findFirst({
-    where: {
-      ...completedMeetings(chat),
-      status: "ready",
-      id: { notIn: latest.map(({ id }) => id) },
-    },
-    select: meetingSummary,
-    orderBy: meetingOrder,
-  });
-  return olderReady ? [...latest, olderReady] : latest;
+  let rows = latest;
+  if (latest.length >= 5 && !latest.some(({ status }) => status === "ready")) {
+    const olderReady = await prisma.meetingSession.findFirst({
+      where: {
+        ...completedMeetings(chat),
+        status: "ready",
+        id: { notIn: latest.map(({ id }) => id) },
+      },
+      select: meetingSummary,
+      orderBy: meetingOrder,
+    });
+    if (olderReady) rows = [...latest, olderReady];
+  }
+  const sessionIds = rows.map((row) => row.id);
+  const artifactsBySession =
+    sessionIds.length > 0 && prisma.artifact
+      ? new Map(
+          (
+            await prisma.artifact.findMany({
+              where: { meetingSessionId: { in: sessionIds } },
+              select: { meetingSessionId: true, name: true },
+            })
+          )
+            .filter((row): row is { meetingSessionId: string; name: string } =>
+              Boolean(row.meetingSessionId),
+            )
+            .map((row) => [row.meetingSessionId, { name: row.name }]),
+        )
+      : undefined;
+  return rows.map((row) => ({
+    ...row,
+    sharedArtifact: artifactsBySession?.get(row.id) ?? null,
+  }));
 }
 
 export async function listChatTranscripts(

@@ -52,7 +52,7 @@ const RECORD_CHUNK_BYTES = 64 * 1024;
 /** Files go to deflate in slices this size, so the archive limit is checked between them. */
 const FILE_SLICE_BYTES = 1024 * 1024;
 /** Keep file offsets and sizes within 32 bits. The ZIP64 footer extends only the entry count. */
-export const ACCOUNT_EXPORT_MAX_ARCHIVE_BYTES = 2 ** 32 - 64 * 1024 * 1024;
+const ACCOUNT_EXPORT_MAX_ARCHIVE_BYTES = 2 ** 32 - 64 * 1024 * 1024;
 
 /**
  * Streams a zip of `files` in order. Pull-based: the next file or chunk is read only when the
@@ -112,6 +112,7 @@ export function zipStream(
       }
       if (entry) {
         entry.push(new Uint8Array(0), true);
+        yield;
       } else {
         // Emit the empty deflate block without allocating a deflate window per empty entry.
         const empty: ZipInputFile = {
@@ -123,8 +124,8 @@ export function zipStream(
         };
         zip.add(empty);
         empty.ondata?.(null, EMPTY_DEFLATE_BLOCK, true);
+        if (outputBytes >= FILE_SLICE_BYTES) yield;
       }
-      yield;
     }
     zip.end();
   }
@@ -280,7 +281,7 @@ async function* iterate<T>(items: AsyncIterable<T>): AsyncGenerator<T> {
   yield* items;
 }
 
-export function accountExportFilename(now = new Date()): string {
+function accountExportFilename(now = new Date()): string {
   return `rakazo-export-${now.toISOString().slice(0, 10)}.zip`;
 }
 

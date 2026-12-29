@@ -1,4 +1,5 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { IncomingHttpHeaders } from "node:http";
 import { createServer, Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -460,7 +461,8 @@ describe("S3ObjectStorage outages", () => {
 });
 
 describe("S3ObjectStorage timeouts", () => {
-  const IDLE_MS = 1000;
+  const IDLE_MS = 150;
+  const BUSY_BYTES = 18;
   const slow = createServer((req, res) => {
     req.resume();
     const key = new URL(req.url ?? "/", "http://fake").pathname.split("/").slice(2).join("/");
@@ -476,26 +478,25 @@ describe("S3ObjectStorage timeouts", () => {
       return;
     }
     if (key === "large" || key === "late-headers") {
-      // The SDK arms its own socket timeout when headers take longer than 3 s.
       setTimeout(
         () => {
           res.writeHead(200, { "content-length": String(LARGE_BYTES) });
           res.end(Buffer.alloc(LARGE_BYTES, 1));
         },
-        key === "large" ? 0 : 3_500,
+        key === "large" ? 0 : 100,
       );
       return;
     }
-    // Busy but healthy: a byte every 100 ms, longer than the idle limit in total.
-    res.writeHead(200, { "content-length": "35" });
+    // Busy but healthy: a byte every 30 ms, longer than 3x the idle limit in total.
+    res.writeHead(200, { "content-length": String(BUSY_BYTES) });
     let sent = 0;
     const tick = setInterval(() => {
       res.write("x");
-      if (++sent === 35) {
+      if (++sent === BUSY_BYTES) {
         clearInterval(tick);
         res.end();
       }
-    }, 100);
+    }, 30);
     res.on("close", () => clearInterval(tick));
   });
   const LARGE_BYTES = 8 * 1024 * 1024;
@@ -583,17 +584,17 @@ describe("S3ObjectStorage timeouts", () => {
   });
 
   it("keeps a read whose headers were slow and whose reader then pauses", async () => {
-    // Headers after 3.5 s make the SDK arm a socket timeout of its own (here 6 s, armed for the
-    // 3 s left); the idle limit is longer than the wait for headers and shorter than the pause.
-    const late = slowClient({ ...objectStorageRequestHandler(4_000), socketTimeout: 6_000 });
-    await expect(read("late-headers", 5_000, late)).resolves.toBe(LARGE_BYTES);
+    // socketTimeout < 6 s makes @smithy/node-http-handler arm its own socket timeout immediately;
+    // the idle limit is longer than the wait for headers and shorter than the reader pause.
+    const late = slowClient({ ...objectStorageRequestHandler(250), socketTimeout: 400 });
+    await expect(read("late-headers", 600, late)).resolves.toBe(LARGE_BYTES);
   }, 20_000);
 
   it("does not fail a request for waiting on a busy socket pool", async () => {
-    // Fifty reads take every pooled socket for 3.5 s, over three idle periods; the next waits.
+    // Fifty reads take every pooled socket for ~540 ms, over three idle periods; the next waits.
     const busy = Array.from({ length: 50 }, (_, index) => read(`busy-${index}`));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await expect(read("queued")).resolves.toBe(35);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await expect(read("queued")).resolves.toBe(BUSY_BYTES);
     await expect(Promise.all(busy)).resolves.toHaveLength(50);
   });
 });
@@ -611,6 +612,55 @@ describe("objectStorageConfigFromEnv", () => {
     expect(() =>
       objectStorageConfigFromEnv({ OBJECT_STORAGE_BUCKET: "b", AWS_ACCESS_KEY_ID: "x" }),
     ).toThrow(/OBJECT_STORAGE_ACCESS_KEY_ID/);
+  });
+
+  it("signs with the named role, not credentials found in the environment", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "s3-role-"));
+    const calls: { headers: IncomingHttpHeaders; body: string }[] = [];
+    // Answers the token exchange (POST /) and then the listing.
+    const server = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      calls.push({ headers: req.headers, body });
+      res.end(
+        req.method === "POST"
+          ? `<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>temporary-id</AccessKeyId><SecretAccessKey>temporary-secret</SecretAccessKey><SessionToken>temporary-session</SessionToken><Expiration>${new Date(Date.now() + 3_600_000).toISOString()}</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`
+          : "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+      );
+    });
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const tokenFile = join(directory, "token");
+      await writeFile(tokenFile, "platform-token");
+      vi.stubEnv("AWS_ENDPOINT_URL_STS", address);
+      vi.stubEnv("AWS_ACCESS_KEY_ID", "someone-else");
+      vi.stubEnv("AWS_SECRET_ACCESS_KEY", "someone-else");
+      vi.stubEnv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/someone-else");
+      const env = {
+        OBJECT_STORAGE_BUCKET: "homes",
+        OBJECT_STORAGE_ENDPOINT: address,
+        OBJECT_STORAGE_PATH_STYLE: "true",
+        OBJECT_STORAGE_AUTH: "federated-identity",
+        OBJECT_STORAGE_CLIENT_ID: "arn:aws:iam::123456789012:role/storage",
+        OBJECT_STORAGE_FEDERATED_TOKEN_FILE: tokenFile,
+      };
+      const store = new S3ObjectStorage(objectStorageConfigFromEnv(env)!);
+      for await (const _ of store.list("")) void _;
+      for await (const _ of store.list("")) void _;
+
+      // One exchange serves both listings.
+      expect(calls).toHaveLength(3);
+      const exchange = new URLSearchParams(calls[0]!.body);
+      expect(exchange.get("RoleArn")).toBe(env.OBJECT_STORAGE_CLIENT_ID);
+      expect(exchange.get("WebIdentityToken")).toBe("platform-token");
+      expect(calls[1]!.headers.authorization).toContain("Credential=temporary-id/");
+      expect(calls[1]!.headers["x-amz-security-token"]).toBe("temporary-session");
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise((resolve) => server.close(resolve));
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("reads a generic S3-compatible connection", () => {

@@ -413,7 +413,7 @@ if [[ -n "${api_container}" ]]; then
   previous_app_image="$(sudo docker inspect --format '{{.Image}}' "${api_container}" 2>/dev/null || true)"
 fi
 
-rollback() {
+restore_revision() {
   trap - ERR
   echo "Deployment failed; restoring the previous revision ${previous_revision}." >&2
   git reset --hard "${previous_revision}"
@@ -425,6 +425,10 @@ rollback() {
   else
     use_revision_image "${previous_revision}" "${ROLLBACK_TIMEOUT}"
   fi
+}
+
+rollback() {
+  restore_revision
   roll_out
   apply_caddyfile "${target_revision}" "${previous_revision}"
   finish_draining || echo "Could not remove the replaced worker; the next deploy will." >&2
@@ -483,8 +487,12 @@ app_image="$(compose_app_image)"
 [[ -n "${app_image}" ]] || { echo "Could not find the api image in ${COMPOSE_FILE}." >&2; false; }
 use_revision_image "${target_revision}" "${BUILD_TIMEOUT}"
 # Probe the actual unpacked image before migrations or replacing any containers.
-timeout 30s sudo docker run --rm --network none --ulimit core=0 --entrypoint node "${app_image}" \
-  -e "require('./apps/api/node_modules/sharp')"
+if ! timeout 30s sudo docker run --rm --network none --ulimit core=0 --entrypoint bash "${app_image}" \
+  infra/compose/check-native-addons.sh; then
+  # Nothing has been replaced. Restore the checkout and image tag without restarting live services.
+  restore_revision
+  exit 1
+fi
 # A worker still draining from a deploy that stopped early runs code older than the previous
 # release, which these migrations need not support.
 finish_draining

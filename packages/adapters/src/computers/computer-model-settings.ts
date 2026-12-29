@@ -5,7 +5,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { appliedModelRole } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { PINNED_PROVIDER_NOT_CONNECTED } from "../models/model-selection.js";
-import { isTerminalModelSetupError } from "../runs/turn/run-model.js";
+import { isTerminalModelSetupError, modelSetupFailureReason } from "../runs/turn/run-model.js";
 import { restoreTurnCheckpoint } from "../runs/turn/turn-checkpoint.js";
 import { computerTarget } from "../runtime/pi/tools/pi-runtime-computer-mode.js";
 
@@ -15,6 +15,16 @@ type Resolve = (
   connectionId?: string,
   thinkingLevel?: string,
 ) => Promise<AgentRunModel>;
+
+function computerTargetFailureReason(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.message === "Computer model requires an explicitly authenticated configuration")
+      return "missing_auth";
+    if (error.message === "Computer model is unavailable") return "unknown_model";
+    if (error.message === "Computer model must support image input") return "no_image_input";
+  }
+  return "unsupported_target";
+}
 
 /**
  * The member's computer-use model: the first of their choices that computer mode can run.
@@ -33,7 +43,9 @@ export async function resolveComputerRunModel(
   // A paused turn pins both identities by connection, so a hosted main model cannot switch.
   if (!main.connectionId) return undefined;
   const { primary, backups } = await appliedModelRole(deps.prisma, scope, "computer");
-  for (const choice of primary ? [primary, ...backups] : []) {
+  const choices = primary ? [primary, ...backups] : [];
+  for (const [index, choice] of choices.entries()) {
+    let stage: "resolve" | "computer_target" = "resolve";
     try {
       const connectionId =
         modelRoleConnectionId(choice) ??
@@ -52,11 +64,18 @@ export async function resolveComputerRunModel(
         choice.thinkingLevel ?? undefined,
       );
       // The same check computer mode runs, so a model it would refuse never breaks the run.
+      stage = "computer_target";
       computerTarget(model);
       return model;
     } catch (error) {
       getLogger().warn("computer_model.unavailable", {
         "model.provider": choice.provider,
+        "model.id": choice.modelId,
+        role: index === 0 ? "primary" : "backup",
+        reason:
+          stage === "computer_target"
+            ? computerTargetFailureReason(error)
+            : modelSetupFailureReason(error),
         "error.message": error instanceof Error ? error.message : String(error),
       });
     }

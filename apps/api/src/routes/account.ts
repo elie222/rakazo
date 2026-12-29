@@ -3,7 +3,6 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
-  credentialProviderOriginsFor,
   deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
@@ -21,6 +20,7 @@ import {
   approvalModeFromPreference,
   approvalPreferenceFromMode,
   ClientError,
+  effectiveAwayMode,
   mergeDismissedChangelogIds,
   PRODUCT_CHANGELOG,
 } from "@rakazo/core";
@@ -53,6 +53,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { writeAiDecision } from "../account/ai-decisions.js";
 import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
 import { analyticsRoutes } from "../analytics/analytics-routes.js";
@@ -101,7 +102,11 @@ import {
   withHeartbeats,
 } from "./shared.js";
 
-const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
+const defaultAutoReviewPreference = {
+  enabled: true,
+  skipApprovals: false,
+  awayMode: null,
+};
 
 // Saving a voice key creates a new secret ID. A linked model can rotate independently.
 function catalogKey(
@@ -139,15 +144,9 @@ export function accountRoutes(ctx: RouterContext) {
         declineAiConsent(deps, context.actor, input),
       ),
       revoke: authed.aiConsent.revoke.handler(async ({ context, input }) => {
-        const where = {
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
-          recipientKey: input.key ?? undefined,
-        };
-        // Withdrawing starts over: every recipient is asked about again.
-        await deps.prisma.$transaction(async (tx) => {
-          await tx.aiDataConsent.deleteMany({ where });
-          await tx.aiDataDecline.deleteMany({ where });
+        await writeAiDecision(deps.prisma, context.actor, {
+          decision: "UNANSWERED",
+          key: input.key,
         });
         return aiConsentStatus(deps, context.actor);
       }),
@@ -226,8 +225,8 @@ export function accountRoutes(ctx: RouterContext) {
       checkout: authed.billing.checkout.handler(async ({ context, input }) =>
         requireBilling(deps).checkout(context.actor, input?.client, input?.interval, input?.tier),
       ),
-      startStorePurchase: authed.billing.startStorePurchase.handler(({ context }) =>
-        requireBilling(deps).startStorePurchase(context.actor),
+      startStorePurchase: authed.billing.startStorePurchase.handler(({ context, input }) =>
+        requireBilling(deps).startStorePurchase(context.actor, input?.replacePurchaseToken),
       ),
       accountDeletion: authed.billing.accountDeletion.handler(async ({ context }) => ({
         storeCancelRequired:
@@ -452,10 +451,13 @@ export function accountRoutes(ctx: RouterContext) {
           deps.prisma,
           context.actor,
         );
+        const pref = preference ?? defaultAutoReviewPreference;
+        const mode = approvalModeFromPreference(pref);
         return {
           target,
           rules: rules.map(approvalRuleDto),
-          mode: approvalModeFromPreference(preference ?? defaultAutoReviewPreference),
+          mode,
+          awayMode: effectiveAwayMode(mode, pref.awayMode),
         };
       }),
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
@@ -510,13 +512,26 @@ export function accountRoutes(ctx: RouterContext) {
         return loadAutoReviewSettings(deps, context.actor, input?.scope);
       }),
       set: authed.autoReview.set.handler(async ({ context, input }) => {
+        const update = {
+          ...(input.mode
+            ? approvalPreferenceFromMode(input.mode)
+            : {
+                ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+                ...(input.skipApprovals !== undefined
+                  ? { skipApprovals: input.skipApprovals }
+                  : {}),
+              }),
+          ...(input.awayMode !== undefined
+            ? { awayMode: input.awayMode }
+            : input.mode === "ask"
+              ? { awayMode: null }
+              : {}),
+        };
         await deps.prisma.$transaction((tx) =>
           saveAutoReviewPreference(
             tx,
             context.actor,
-            input.mode
-              ? approvalPreferenceFromMode(input.mode)
-              : { enabled: input.enabled, skipApprovals: input.skipApprovals },
+            update,
             defaultAutoReviewPreference,
             input.scope,
             input.expectedTarget,
@@ -562,10 +577,8 @@ export function accountRoutes(ctx: RouterContext) {
             "deviceWork",
             context.nativeSessionId && !context.desktopDevice ? deviceWorkScope(userId) : undefined,
           );
-          separate(
-            "vault",
-            credentialProviderOriginsFor(userId).length ? vaultChangesScope(userId) : undefined,
-          );
+          // A person can still disconnect a vault after a deployment disables its provider.
+          separate("vault", vaultChangesScope(userId));
           separate("preferences", accountPreferencesChangesScope(userId));
           scopes.get(accountPreferencesChangesScope(userId))?.add("memory");
           local.delete("deploymentModel");
@@ -584,9 +597,24 @@ export function accountRoutes(ctx: RouterContext) {
             }
           }
           if (input?.cursor !== undefined && deps.realtime?.changesSince) {
-            yield* guarded(resumeChanges(deps.realtime, scopes, userId, input.cursor, signal));
+            yield* guarded(
+              resumeChanges(deps.realtime, scopes, userId, input.cursor, signal, {
+                clientAttempt: input.resume?.attempt,
+                clientReason: input.resume?.reason,
+                spacePaused: Boolean(context.spacePaused),
+                rosterEnabled: Boolean(followRosterChanges),
+              }),
+            );
             return;
           }
+          getLogger().info("notifications.subscribe.opened", {
+            "notifications.mode": "legacy_full",
+            "notifications.reason": input?.cursor === undefined ? "no_cursor" : "no_replay_support",
+            "notifications.client_attempt": input?.resume?.attempt,
+            "notifications.client_reason": input?.resume?.reason,
+            "notifications.space_paused": Boolean(context.spacePaused),
+            "notifications.roster_enabled": Boolean(followRosterChanges),
+          });
           async function* follow(scope: string, kinds: Set<SpaceChangeKind>) {
             if (!followSpaceChanges) return;
             for await (const spaceChange of followSpaceChanges(scope, signal)) {
@@ -735,6 +763,7 @@ export function accountRoutes(ctx: RouterContext) {
           sttBaseUrl: input.sttBaseUrl,
           sttApiKey: input.sttApiKey,
           ttsModel: input.ttsModel,
+          transcriptionEnabled: input.transcriptionEnabled,
           sttModel: input.sttModel,
           transcriptionVocabulary: input.transcriptionVocabulary,
           scope: input.scope,
@@ -786,12 +815,21 @@ export function accountRoutes(ctx: RouterContext) {
         if (!row) return [];
         const { provider, speechModel, realtimeModel } = row.cred;
         const language = input.language?.trim().toLowerCase() || undefined;
+        const standardOnly = input.standardOnly === true;
         return withVoiceConnection(provider, row.linked, () =>
           voiceCatalogCache.get(
-            catalogKey(row, "voices", speechModel, realtimeModel, language),
+            catalogKey(
+              row,
+              "voices",
+              speechModel,
+              realtimeModel,
+              language,
+              standardOnly ? "standard" : undefined,
+            ),
             () =>
               listConnectionVoices(deps, context.actor, row, {
                 language: input.language,
+                standardOnly,
                 signal: AbortSignal.timeout(20_000),
               }),
           ),
@@ -856,7 +894,13 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
     findAutoReviewPreference(deps.prisma, actor, scope),
   ]);
   const stored = preference ?? defaultAutoReviewPreference;
-  const settings = { ...stored, mode: approvalModeFromPreference(stored) };
+  const mode = approvalModeFromPreference(stored);
+  const settings = {
+    enabled: stored.enabled,
+    skipApprovals: stored.skipApprovals,
+    mode,
+    awayMode: effectiveAwayMode(mode, stored.awayMode),
+  };
   const deploymentChecker = role.primarySource === "deployment" ? role.primary : null;
   const memberChoices = [
     ...(deploymentChecker || !role.primary ? [] : [role.primary]),

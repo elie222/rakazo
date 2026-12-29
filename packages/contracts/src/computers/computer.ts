@@ -86,6 +86,10 @@ export type ComputerBackup = z.infer<typeof ComputerBackupSchema>;
 export const ComputerStatusSchema = z.object({
   /** Omitted when a timed hold isn't available. Null means automatic sleep. */
   awakeUntil: IsoDate.nullable().optional(),
+  /** Where a credit-charged computer stops unless more credit is held; set while it runs. */
+  endsAt: IsoDate.optional(),
+  /** How long the credits allow a stopped computer; only when that is under an hour. */
+  availableSeconds: z.number().int().nonnegative().optional(),
   botId: Id,
   computerId: Id.optional(),
   mode: ComputerModeSchema,
@@ -123,6 +127,10 @@ export const ComputerStatusSchema = z.object({
   repairBlocked: z.boolean().optional(),
   /** Set only when force restart is not offered for this computer; absent when it is. */
   forceRestartUnavailable: z.boolean().optional(),
+  /** Whether the viewer may erase it. */
+  canErase: z.boolean().optional(),
+  /** Whether the viewer may take control of its screen, open its terminal or reset it. */
+  canControl: z.boolean().optional(),
   /** The viewer's own control lease, set only for the person holding it; closing hands it back. */
   controlLeaseId: Id.optional(),
 });

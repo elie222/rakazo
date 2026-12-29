@@ -1,7 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import { deferred } from "@rakazo/core/test-async";
 import * as SecureStore from "expo-secure-store";
-import { openAuthSessionAsync } from "expo-web-browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchMobileJson } from "../api/api";
 import {
@@ -14,6 +13,7 @@ import {
   saveSessionToken,
 } from "../api/session";
 import { continueWithSso } from "../auth/sso";
+import { openInAppAuthSession } from "../platform/browser-auth";
 import { clearLastBot, loadLastBotId, saveLastBotId } from "./last-bot";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
@@ -50,7 +50,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/api-server", () => ({
   clearSpace: async () => true,
 }));
-vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: vi.fn() }));
+vi.mock("../platform/browser-auth", () => ({ openInAppAuthSession: vi.fn() }));
 
 registerSessionDiskCache((sameAccount?: boolean) => {
   if (!sameAccount) return clearLastBot();
@@ -132,15 +132,20 @@ describe("last bot shortcut target", () => {
     selectedSpace.id = "shared-space";
     await saveLastBotId("researcher", "shared-space");
     vi.mocked(fetchMobileJson)
+      .mockResolvedValueOnce({
+        response: Response.json({}),
+        body: { verifier: "app-verifier", challenge: "app-challenge" },
+      })
       .mockResolvedValueOnce({ response: Response.json({}), body: { user: { id: "account-a" } } })
       .mockResolvedValueOnce({
         response: Response.json({}),
         body: { url: "https://identity.example.test/authorize?state=test-state" },
       })
+      .mockResolvedValueOnce({ response: Response.json({}), body: { token: "reauthed-session" } })
       .mockResolvedValueOnce({ response: Response.json({}), body: { user: { id: "account-a" } } });
-    vi.mocked(openAuthSessionAsync).mockResolvedValue({
+    vi.mocked(openInAppAuthSession).mockResolvedValue({
       type: "success",
-      url: `rakazo://account?cookie=${encodeURIComponent("better-auth.session_token=reauthed-session; Path=/; HttpOnly")}`,
+      url: "rakazo://account?code=one-time-code",
     });
     expect(await continueWithSso("reauthenticate")).toBe(true);
     expect(await loadLastBotId()).toBe("researcher");

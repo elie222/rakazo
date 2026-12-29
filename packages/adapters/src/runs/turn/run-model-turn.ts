@@ -5,6 +5,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   containsMeetingTranscript,
   isAppConnectionFollowUp,
+  isOwnerStartedRun,
   redactSecrets,
 } from "@rakazo/core";
 import {
@@ -17,9 +18,11 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
-import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
+import {
+  isPersonalCheckIn,
+  isStrategicInitiativeRun,
+} from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
-import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
 import { turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
@@ -28,12 +31,12 @@ import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
 import { handbackSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent, saveTurnCheckpoint } from "../assembly/run-context.js";
+import { recordOutsideText, saveTurnCheckpoint } from "../assembly/run-context.js";
 import {
   botEmailInstruction,
   currentTurnDataPrompt,
   runIdentityInstruction,
-  userTurnInstructions,
+  splitUserTurnInstructions,
 } from "../assembly/run-instructions.prompt.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
@@ -92,6 +95,7 @@ export async function runModelTurn(
   });
   const identity = {
     "run.id": runId,
+    ...(isPersonalCheckIn(hold.run) && { "run.proactive": true }),
     "run.attempt_id": hold.attempt.id,
     "run.resumed": hold.current.startedAt != null,
     "run.dispatch_unix_ms": dispatch.dispatchedAt,
@@ -116,6 +120,11 @@ export async function runModelTurn(
   let versionWrite: Promise<unknown> | undefined;
   try {
     if (checkpointLoadError) throw checkpointLoadError;
+    // Consent can be withdrawn while the check waits for its first attempt.
+    if (isPersonalCheckIn(hold.run) && !turn.records.personalCheckAllowed) {
+      await finish();
+      return;
+    }
     // Recorded only once setup is done, so a setup failure is not charged to the prompt.
     // A label for comparing releases: failing to record it never fails the run.
     versionWrite = Promise.resolve()
@@ -194,11 +203,11 @@ function modelTurnRequest(
     currentRunRequiresImageInput,
     currentTurnImages,
     currentTurnMessage,
+    liveMemory,
     emptyResponseText,
     groupReplyOptional,
     memoryDocuments,
     scratchpadContext,
-    ticketContext,
     turnBlocks,
   } = turn.turnContext;
   const { scripted } = turn.model;
@@ -225,6 +234,7 @@ function modelTurnRequest(
     hasHistoricalContext,
     pluginLine,
     prompt,
+    routineNextRunAt,
     runtimeHistory,
     resumeHistoryMessageIds,
     resumeAnswerReplyContexts,
@@ -246,9 +256,11 @@ function modelTurnRequest(
   // The scripted runtime interprets the prompt as fixture commands.
   const currentTurnDataInPrompt = !scripted;
   // Each document is hidden whole before it is cut to fit; the rest covers headings.
+  // Memory joins the protected live message, so history trimming cannot make it fit.
+  const personalCheck = isPersonalCheckIn(run);
   const memoryText = buildAgentMemoryPrompt(
     memoryDocuments,
-    undefined,
+    personalCheck ? 8 * 1024 : undefined,
     (content) => redactSecrets(content, runSecrets),
     taskPrompt,
   ).text;
@@ -257,11 +269,8 @@ function modelTurnRequest(
     ? redactSecrets(scratchpadContext, runSecrets)
     : undefined;
   // Keep these snapshots on the live turn. Replayed history comes from stored chat messages.
-  const redactedTicketContext = ticketContext
-    ? redactSecrets(ticketContext, runSecrets)
-    : undefined;
   const turnData = currentTurnDataInPrompt
-    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext, redactedTicketContext)
+    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
     : undefined;
   return {
     botId: bot.id,
@@ -269,7 +278,6 @@ function modelTurnRequest(
     threadId: thread.id,
     runId,
     userTriggered: run.trigger === "user",
-    checklist: offersChecklist(run.trigger, tools),
     ...(run.trigger === "user" &&
     !turnCheckpoint &&
     !currentTurnImages?.length &&
@@ -299,7 +307,16 @@ function modelTurnRequest(
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
+    ...(personalCheck ? { contextBudgetTokens: 32000, wrapUpAfterToolCalls: 6 } : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
+    ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
+      ? { preferLongAnthropicCache: true }
+      : {}),
+    ...(!turn.records.replaysToolHistory &&
+    turn.records.historyReach !== "recent" &&
+    thread.visibleTurnCacheJson
+      ? { visibleTurnCache: thread.visibleTurnCacheJson }
+      : {}),
     ...turnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
@@ -319,7 +336,6 @@ function modelTurnRequest(
         : groupContext,
       messagingContext,
       currentTurnDataInPrompt,
-      redactedTicketContext: currentTurnDataInPrompt ? undefined : redactedTicketContext,
       hasHistoricalContext,
       // A background helper is not offered the history tools, so it gets no guidance on them.
       historyRetrievalEnabled:
@@ -347,7 +363,16 @@ function modelTurnRequest(
             ? disabledBuiltinTools
             : new Set([...disabledBuiltinTools, ...COMPUTER_TOOL_NAMES]),
       offeredFleetTools: offeredFleetTools(strategicBuiltins),
-      followUpsOffered: followUpsOffered(strategicBuiltins, ownerStartedRun, run.trigger),
+      // Check this run's own trigger, not its inherited origin: delegated bot_message and helper
+      // runs never offer self-set follow-ups, keeping their shared system prefix cache-stable.
+      followUpsOffered: followUpsOffered(
+        strategicBuiltins,
+        isOwnerStartedRun(
+          run.trigger,
+          sourceMessage?.role === "user",
+          turn.records.nonOwnerChatRun,
+        ),
+      ),
       backgroundHelpersAllowed: backgroundHelpersAllowed({
         trigger: run.trigger,
       }),
@@ -434,9 +459,14 @@ function modelTurnRequest(
     },
     resumeFromCheckpoint: takeoverResume?.checkpoint,
     turnCheckpoint,
+    checkpointSteps: true,
     yieldSignal: deps.stoppingSignal,
     allowQuotaWait:
-      run.trigger === "user" && !run.modelPinned && !turn.records.modelLocked && !thread.groupId,
+      run.trigger === "user" &&
+      !run.modelPinned &&
+      !turn.records.modelLocked &&
+      !thread.groupId &&
+      !turn.records.composerModelPicker,
     onCheckpoint: async (capture, executionId) => {
       effects.pendingTurnCheckpoints.set(executionId, capture);
     },
@@ -463,6 +493,21 @@ function modelTurnRequest(
           resolveConnectedModel(run, provider, modelId, (values) => runSecrets.push(...values)),
     onTranscript: (transcript) => {
       state.reply.transcript = transcript;
+    },
+    ...(!turn.records.replaysToolHistory && turn.records.historyReach !== "recent"
+      ? {
+          onVisibleTurnCache: (hint: string) => {
+            state.reply.visibleTurnCache = hint;
+          },
+        }
+      : {}),
+    liveMemory: liveMemory && {
+      ...liveMemory,
+      take() {
+        const note = liveMemory.take();
+        if (note) recordOutsideText(ctx, note);
+        return note;
+      },
     },
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
@@ -511,8 +556,7 @@ function modelTurnRequest(
         },
       );
       for (const message of messages) {
-        if (containsMeetingTranscript(message.text))
-          await markReadOutsideContent(ctx, message.text);
+        if (containsMeetingTranscript(message.text)) recordOutsideText(ctx, message.text);
       }
       return messages;
     },
@@ -552,8 +596,22 @@ async function saveInterruptedWorkspace(ctx: RunContext) {
   );
 }
 
+const LONG_ROUTINE_CACHE_MIN_GAP_MS = 5 * 60_000;
+const LONG_ROUTINE_CACHE_MAX_GAP_MS = 55 * 60_000;
+
+/** Routines with a 6–55 minute gap miss Anthropic's 5m TTL every time and reliably hit 1h. */
+export function shouldUseLongRoutineCache(
+  trigger: string,
+  nextRunAt: Date | null | undefined,
+  now: Date,
+): boolean {
+  if (trigger !== "routine" || !nextRunAt) return false;
+  const gapMs = nextRunAt.getTime() - now.getTime();
+  return gapMs > LONG_ROUTINE_CACHE_MIN_GAP_MS && gapMs <= LONG_ROUTINE_CACHE_MAX_GAP_MS;
+}
+
 // Keep only fingerprints of the inputs to the changing parts of the system prompt.
-function turnInstructions(parts: Parameters<typeof userTurnInstructions>[0]) {
+function turnInstructions(parts: Parameters<typeof splitUserTurnInstructions>[0]) {
   const sections = {
     identity: parts.botInstructions,
     group: parts.groupContext,
@@ -568,9 +626,23 @@ function turnInstructions(parts: Parameters<typeof userTurnInstructions>[0]) {
     ],
     messaging: [parts.messagingContext, parts.replyGuidance],
     history: [parts.hasHistoricalContext, parts.historyRetrievalEnabled, parts.historyMyChats],
+    capabilities: [
+      parts.disabledBuiltinTools ? [...parts.disabledBuiltinTools].sort() : null,
+      parts.pageBrowserAllowed,
+      parts.taskCatalogInstruction,
+      parts.offeredFleetTools,
+      parts.followUpsOffered,
+      parts.backgroundHelpersAllowed,
+      parts.memoryRecallOffered,
+      parts.currentTurnDataInPrompt,
+    ],
   };
+  const { shared, scoped } = splitUserTurnInstructions(parts);
+  const sharedText = shared.filter(Boolean).join("\n\n");
+  const scopedText = scoped.filter(Boolean).join("\n\n");
   return {
-    instructions: userTurnInstructions(parts).filter(Boolean).join("\n\n"),
+    instructions: [sharedText, scopedText].filter(Boolean).join("\n\n"),
+    ...(sharedText && scopedText ? { staticInstructionsLength: sharedText.length } : {}),
     instructionDigests: Object.fromEntries(
       Object.entries(sections).map(([name, value]) => [
         name,

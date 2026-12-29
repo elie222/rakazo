@@ -172,6 +172,7 @@ describe("notifyExpiringModelSignIns", () => {
 
     await notifyExpiringModelSignIns({ ...h, now: () => now })();
 
+    expect(h.secretStore.load).not.toHaveBeenCalled();
     expect(h.sent).toHaveLength(0);
     expect(h.prisma.userModelCredential.updateMany).not.toHaveBeenCalled();
   });

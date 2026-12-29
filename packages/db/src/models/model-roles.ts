@@ -16,6 +16,7 @@ import {
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { cachedRead } from "../database/read-cache.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
@@ -108,8 +109,14 @@ export async function appliedModelRole(
   role: StoredRole,
   requested?: SettingsScope,
 ): Promise<ModelRoleSettings> {
-  const target = await modelRoleTarget(prisma, scope, requested);
-  return visibleModelRole(prisma, target, role);
+  return cachedRead(
+    prisma,
+    `appliedModelRole:${scope.spaceId}:${scope.userId}:${role}:${requested ?? ""}`,
+    async () => {
+      const target = await modelRoleTarget(prisma, scope, requested);
+      return visibleModelRole(prisma, target, role);
+    },
+  );
 }
 
 function visibleChoices(target: ModelRoleTarget) {
@@ -122,7 +129,7 @@ function visibleModelRole(prisma: RoleClient, target: ModelRoleTarget, role: Sto
   return readModelRole(table, { ...owner, role, ...visibleChoices(target) });
 }
 
-/** Read the three possible media sources together, with the same visibility as appliedModelRole. */
+/** Read the member's saved destinations for media routing. */
 export async function mediaModelPrimaries(
   prisma: RoleClient & Pick<PrismaClient, "spaceSettingOverride">,
   scope: Scope,
@@ -131,7 +138,9 @@ export async function mediaModelPrimaries(
   const { table, owner } = roleRows(prisma, target);
   const where = {
     ...owner,
-    ...visibleChoices(target),
+    // Keep a blocked image choice so routing can refuse a hosted fallback. The adapter
+    // checks which connections are allowed separately before loading any credential.
+    OR: [{ role: "image" }, ...visibleChoices(target).OR],
     position: 0,
     role: { in: ["main", "image", "video"] },
   };

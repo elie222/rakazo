@@ -16,7 +16,6 @@ import {
   currentSessionGeneration,
   loadSessionToken,
   loadVerifiedScope,
-  snapshotSessionToken,
   subscribeSessionGeneration,
 } from "../../api/session";
 import { errorText } from "../../api/user-error";
@@ -45,40 +44,51 @@ function scope() {
 async function loadUnsentSends(): Promise<void> {
   const generation = currentSessionGeneration();
   const apiBase = currentApiBase();
-  const spaceId = selectedSpaceId();
-  if (!scope() || activeScope?.spaceId !== spaceId) {
-    const saved = await loadVerifiedScope();
-    const verified =
-      saved?.apiBase === apiBase && (spaceId || saved.selectionId === null)
-        ? saved
-        : await verifiedScope();
-    const cacheSession = await artifactCacheSession(await loadSessionToken());
-    if (
-      generation !== currentSessionGeneration() ||
-      apiBase !== currentApiBase() ||
-      spaceId !== selectedSpaceId()
-    )
-      throw new Error(t`Failed to send message`);
-    // The drain uses scope identity to reject stale receipts. Concurrent restores and
-    // default-space lookups can resolve to the same scope while a send is pending.
-    const current = scope();
-    const resolvedSpaceId = spaceId ?? verified.spaceId;
-    if (
-      !current ||
-      current.spaceId !== resolvedSpaceId ||
-      current.userId !== verified.userId ||
-      current.cacheSession !== cacheSession
-    ) {
-      activeScope = {
-        apiBase,
-        spaceId: resolvedSpaceId,
-        userId: verified.userId,
-        cacheSession,
-        generation,
-      };
+  for (;;) {
+    const spaceId = selectedSpaceId();
+    if (!scope() || activeScope?.spaceId !== spaceId) {
+      let verified: { userId: string; spaceId: string };
+      try {
+        const saved = await loadVerifiedScope();
+        verified =
+          saved?.apiBase === apiBase && (spaceId || saved.selectionId === null)
+            ? saved
+            : await verifiedScope();
+      } catch (error) {
+        if (
+          generation === currentSessionGeneration() &&
+          apiBase === currentApiBase() &&
+          spaceId !== selectedSpaceId()
+        )
+          continue;
+        throw error;
+      }
+      const cacheSession = await artifactCacheSession(await loadSessionToken());
+      if (generation !== currentSessionGeneration() || apiBase !== currentApiBase())
+        throw new Error(t`Failed to send message`);
+      if (spaceId !== selectedSpaceId()) continue;
+      // The drain uses scope identity to reject stale receipts. Concurrent restores and
+      // default-space lookups can resolve to the same scope while a send is pending.
+      const current = scope();
+      const resolvedSpaceId = spaceId ?? verified.spaceId;
+      if (
+        !current ||
+        current.spaceId !== resolvedSpaceId ||
+        current.userId !== verified.userId ||
+        current.cacheSession !== cacheSession
+      ) {
+        activeScope = {
+          apiBase,
+          spaceId: resolvedSpaceId,
+          userId: verified.userId,
+          cacheSession,
+          generation,
+        };
+      }
     }
+    restoreUnsentSends();
+    return;
   }
-  restoreUnsentSends();
 }
 
 /** The latest restore attempt, never rejected: false when it could not load the queue. */
@@ -86,8 +96,8 @@ let restoreAttempt: Promise<boolean> = Promise.resolve(true);
 
 /**
  * Waits for the latest queue restore, following any attempt that replaces it meanwhile, so a
- * not-yet-loaded queue cannot look empty. False means the queue on disk is unknown. Judged
- * when asked, because clearing the queue with the session makes it known again.
+ * not-yet-loaded queue cannot look empty. False means the queue on disk is unknown or still
+ * holds unsent messages. Judged when asked, because clearing the queue makes it known again.
  */
 export async function unsentSendsRestored(): Promise<boolean> {
   for (;;) {
@@ -97,13 +107,9 @@ export async function unsentSendsRestored(): Promise<boolean> {
     // A restore that could not read the saved queue leaves it unknown, not empty.
     if (!unsentSendsReadable()) return false;
     if (loaded) return true;
-    // Signed out, a failed restore hides nothing unless the queue outlived the session: a
-    // rejected session keeps it on disk for the sign-in warning, also across a restart.
-    const signedOut = await snapshotSessionToken().then(
-      (session) => session.ok && !session.value,
-      () => false,
-    );
-    if (attempt === restoreAttempt) return signedOut && !savedQueueOnDisk();
+    // A restore that failed before reading disk (for example while offline, signed out, or
+    // during a space switch) hides nothing when the saved queue on disk is empty.
+    return !savedQueueOnDisk();
   }
 }
 

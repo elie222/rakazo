@@ -4,7 +4,6 @@ import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-fact
 import { cloudAgentAccess } from "../../cloud-agents/cloud-agent-service.js";
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
-import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
 import {
@@ -29,11 +28,7 @@ export async function loadDeviceAccess(
     messagingChannelRun: nonOwnerChatRun,
     runUserId: run.userId,
     botUserId: bot.userId,
-    // Keep the approved run isolated from new skill text even when that match
-    // turns the device switch off. The settings view checks the same fingerprint.
-    ownerComputerRoutine:
-      records.ownerComputerRoutine &&
-      routineComputerFingerprint(records.task.prompt, records.agentSkills) !== null,
+    ownerComputerRoutine: records.ownerComputerRoutine,
   });
   let userComputer: UserComputerState;
   let userComputerShell = false;

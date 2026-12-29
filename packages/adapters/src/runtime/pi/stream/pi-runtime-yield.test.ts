@@ -5,6 +5,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { isConversationalRun } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { approvalPausedToolResult } from "../../../approvals/approval-effect.js";
 import { checkpointAnswerHistory } from "../../../runs/assembly/checkpoint-answer-history.js";
 import { readThreadHistory } from "../../../runs/assembly/run-assembly-history.js";
 import { claimRunSteering } from "../../../runs/turn/run-turn-images.js";
@@ -264,50 +265,36 @@ describe("a turn whose process starts stopping", () => {
     expect(JSON.stringify(nextCall.messages.at(-1))).toContain("stdout:\\nbuilt");
   });
 
-  it.each([false, true])(
-    "only clears saved checklist notes for new steering (new message: %s)",
-    async (redirect) => {
-      const stopping = new AbortController();
-      const input = request(stopping, "b");
-      const steering = {
-        id: "steer-1",
-        messageId: "message-1",
-        text: "Also check c",
-        origin: "user" as const,
-      };
-      // Claimed rows stay tied to the run, so every later claim of a fresh attempt returns them.
-      let claims = 0;
-      input.claimSteering = vi.fn(async () => (++claims === 2 ? [steering] : []));
-      input.checklist = true;
-      script(["a", "b", "c"]);
+  it("does not repeat a mid-turn message the saved turn already holds", async () => {
+    const stopping = new AbortController();
+    const input = request(stopping, "b");
+    const steering = {
+      id: "steer-1",
+      messageId: "message-1",
+      text: "Also check c",
+      origin: "user",
+    };
+    // Claimed rows stay tied to the run, so every later claim of a fresh attempt returns them.
+    let claims = 0;
+    input.claimSteering = vi.fn(async () => (++claims === 2 ? [steering as never] : []));
+    script(["a", "b", undefined]);
 
-      const events = await run(input);
-      const yielded = events.find((event) => event.type === "yielded");
-      if (!yielded) throw new Error("Expected handback");
-      const saved = JSON.parse(yielded.checkpoint);
-      const items = [{ text: "Check c", status: "pending" }];
-      saved.checklist.items = items;
-      const claimed = redirect
-        ? [steering, { ...steering, id: "steer-2", messageId: "message-2", text: "Only check d" }]
-        : [steering];
+    const events = await run(input);
+    const yielded = events.find((event) => event.type === "yielded");
+    expect(yielded).toBeDefined();
 
-      const resumed = await run({
-        ...request(new AbortController(), "c"),
-        checklist: true,
-        runId: input.runId,
-        turnCheckpoint: JSON.stringify(saved),
-        claimSteering: vi.fn(async (seen: string[]) => (seen.length ? [] : claimed)),
-      });
-      const again = resumed.find((event) => event.type === "yielded");
-      if (!again) throw new Error("Expected second handback");
-      expect(JSON.parse(again.checkpoint).checklist.items).toEqual(redirect ? [] : items);
-      const nextCall = fake.stream.mock.calls[2]![1] as Context;
-      const mentions = nextCall.messages.filter((message) =>
-        JSON.stringify(message.content).includes("Also check c"),
-      );
-      expect(mentions).toHaveLength(1);
-    },
-  );
+    await run({
+      ...request(new AbortController()),
+      runId: input.runId,
+      turnCheckpoint: yielded?.type === "yielded" ? yielded.checkpoint : undefined,
+      claimSteering: vi.fn(async (seen: string[]) => (seen.length ? [] : [steering as never])),
+    });
+    const nextCall = fake.stream.mock.calls[2]![1] as Context;
+    const mentions = nextCall.messages.filter((message) =>
+      JSON.stringify(message.content).includes("Also check c"),
+    );
+    expect(mentions).toHaveLength(1);
+  });
 
   it("counts the saved turn's tool calls toward the per-turn limit on another process", async () => {
     vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "3");
@@ -823,6 +810,54 @@ it("keeps the resumed ask_user choice when newer turns arrived while the card wa
       (message) => message.role === "toolResult" && message.toolName === "ask_user",
     ),
   ).toBe(true);
+});
+
+it.each([
+  ["approved", { entries: ["a/file.txt"] }],
+  ["denied", { denied: true }],
+  ["expired", { denied: true, expired: true }],
+])("keeps to its own request when an approval is %s after a later exchange", async (_, outcome) => {
+  const first = request(new AbortController());
+  first.sourceMessageId = "request-a";
+  first.history = [
+    { id: "old", role: "user", content: "Earlier request" },
+    { id: "request-a", role: "user", content: "[from Planner] Check folder a" },
+  ];
+  let checkpoint = "";
+  let capture: (() => string) | undefined;
+  first.onCheckpoint = async (fn) => {
+    capture = fn;
+  };
+  first.executeTool = vi.fn(async () => {
+    checkpoint = capture!();
+    return approvalPausedToolResult();
+  });
+  script(["a"]);
+  await run(first);
+
+  script([undefined]);
+  const resumed = request(new AbortController());
+  resumed.executeTool = vi.fn(async () => outcome);
+  await run({
+    ...resumed,
+    runId: first.runId,
+    sourceMessageId: first.sourceMessageId,
+    turnCheckpoint: checkpoint,
+    history: [
+      ...first.history,
+      { id: "request-b", role: "user", content: "[from Reviewer] Does search work?" },
+      { id: "answer-b", role: "assistant", content: "Search works." },
+    ],
+  });
+
+  // The paused call runs once, with its saved arguments, before the model continues.
+  expect(resumed.executeTool).toHaveBeenCalledTimes(1);
+  expect(calledPaths(resumed)).toEqual(["a"]);
+  const { messages } = fake.stream.mock.calls.at(-1)![1] as Context;
+  const last = JSON.stringify(messages.at(-1));
+  expect(messages.at(-1)?.role).toBe("user");
+  expect(last).toContain("Check folder a");
+  expect(last).not.toContain("Does search work?");
 });
 
 it.each([

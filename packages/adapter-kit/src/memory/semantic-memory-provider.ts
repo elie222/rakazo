@@ -2,6 +2,7 @@ import type { AdapterContext, AdapterDescriptor } from "../types.js";
 import type {
   SemanticMemoryCapabilities,
   SemanticMemoryConversationRequest,
+  SemanticMemoryConversationTurn,
   SemanticMemoryForgetRequest,
   SemanticMemoryPurgeHistoryRequest,
   SemanticMemoryRecallRequest,
@@ -11,11 +12,45 @@ import type {
   SemanticMemorySaveRequest,
 } from "./memory.js";
 
+export interface LiveMemoryBatch {
+  sourceMessageId: string;
+  /** Total tools submitted for this request, including this batch. */
+  toolCount: number;
+  botId: string;
+  threadId: string;
+  generation: number;
+  prompt?: SemanticMemoryConversationTurn;
+  tools: { id: string; name: string; failed: boolean; excerpt?: string }[];
+  acknowledged?: number;
+}
+
+export interface LiveMemoryUpdate {
+  notes: LiveMemoryNote[];
+  /** Expired suggestions can be retired without showing them to the model. */
+  discardedThrough?: number;
+}
+
+export interface LiveMemoryNote {
+  sequence: number;
+  memory: string;
+  provenance?: string;
+}
+
 /** Optional semantic memory. Durable Markdown memory remains owned by MemoryStore. */
 export interface SemanticMemoryProvider {
   readonly indexNotes?: boolean;
+  /** Stores conversation messages directly, so compaction must not save or purge summaries here. */
+  readonly conversationStorage?: "turn" | "session";
   /** Required by retainConversation: an opaque version that changes with endpoint or credentials. */
   readonly connectionIdentity?: string;
+  /** Nonblocking hints from a persistent conversation. Only the owner’s direct chat is eligible. */
+  readonly live?: {
+    toolExcerpts: boolean;
+    append(
+      batch: LiveMemoryBatch,
+      context: AdapterContext,
+    ): Promise<SemanticMemoryResponse<LiveMemoryUpdate>>;
+  };
   describe(): AdapterDescriptor<SemanticMemoryCapabilities>;
   recall(
     request: SemanticMemoryRecallRequest,
@@ -25,10 +60,11 @@ export interface SemanticMemoryProvider {
     request: SemanticMemorySaveRequest,
     context: AdapterContext,
   ): Promise<SemanticMemoryResponse>;
+  /** A service with in-flight extraction can request a second cleanup after a successful delete. */
   purgeHistory(
     request: SemanticMemoryPurgeHistoryRequest,
     context: AdapterContext,
-  ): Promise<SemanticMemoryResponse>;
+  ): Promise<SemanticMemoryResponse & { recheck?: true }>;
   /** Optional durable forget. Providers without a forget verb omit this. */
   forget?(
     request: SemanticMemoryForgetRequest,

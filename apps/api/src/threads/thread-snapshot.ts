@@ -1,13 +1,15 @@
+import { recoverAbandonedBoot } from "@rakazo/adapters";
 import type { ThreadSnapshot } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   groupRunHeadline,
+  isToolQuestionOpen,
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   botRunStatuses,
   isPrivateBot,
@@ -52,7 +54,7 @@ function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { 
 }
 
 export async function threadSnapshot(
-  deps: { prisma: PrismaClient },
+  deps: { prisma: PrismaClient; events?: ThreadEvents },
   target: ThreadTarget,
   viewerId?: string,
 ): Promise<ThreadSnapshot> {
@@ -166,6 +168,10 @@ export async function threadSnapshot(
       },
       { timeout: 15_000, maxWait: 5_000 },
     );
+    let computer = core.computer;
+    if (await recoverAbandonedBoot({ prisma: deps.prisma, events: deps.events }, computer)) {
+      computer = await deps.prisma.computer.findUnique({ where: { id: computer!.id } });
+    }
     return {
       botId: target.botId,
       threadId: target.threadId,
@@ -174,7 +180,7 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
-      computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
+      computer: toComputerStatus(target.botId, computer, core.work, core.shared, viewerId),
     };
   }
 
@@ -224,7 +230,7 @@ export async function threadSnapshot(
             AND status IN ('failed', 'completed', 'cancelled')
           ORDER BY COALESCE("completedAt", "createdAt") DESC, "createdAt" DESC, id DESC
           LIMIT 1`,
-        botRunStatuses(tx, target.memberBotIds),
+        botRunStatuses(tx, target.memberBotIds, viewerId),
       ]);
       const [liveEvents, helperQuestionRuns] = await Promise.all([
         loadLiveEvents(tx, target.threadId, activeRuns),
@@ -290,7 +296,7 @@ function loadPendingToolQuestionHelperRuns(
       messages.flatMap((message) =>
         message.runId &&
         !known.has(message.runId) &&
-        message.blocks.some((block) => block.kind === "tool_question" && block.status === "pending")
+        message.blocks.some((block) => isToolQuestionOpen(block))
           ? [message.runId]
           : [],
       ),

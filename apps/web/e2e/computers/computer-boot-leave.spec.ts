@@ -4,6 +4,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  createNamedBot,
   openBotPanel,
   rpc,
   signup,
@@ -31,6 +32,7 @@ test("a retrying computer can be closed and keeps booting without a stale error 
 }, testInfo) => {
   await signup(page, `boot-leave-${Date.now()}@rakazo.test`, "password12", "Boot Leave");
   await completeOnboarding(page);
+  await createNamedBot(page, "Team helper");
   await routeScreen(page);
   let staleError = true;
   await page.route("**/rpc/threads/get", async (route) => {
@@ -101,6 +103,8 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   await held[0]!.fulfill({ response });
   await expect(preview.locator("iframe")).toHaveAttribute("src", screenUrl);
   await expect(close).toHaveCount(0);
+  // A thread refetch still inside the handler would otherwise read a response the closing page disposed.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("the preview shows progress while a running computer's screen connects", async ({

@@ -71,12 +71,20 @@ describe("memory provider descriptors", () => {
         : undefined;
       if (field.visibleWhen) {
         expect(controller, field.key).toBeDefined();
-        expect(controller?.visibleWhen, field.key).toBeUndefined();
+        const path = new Set([field.key]);
+        for (let parent = controller; parent; ) {
+          expect(path.has(parent.key), field.key).toBe(false);
+          path.add(parent.key);
+          const next = parent.visibleWhen?.key;
+          parent = entry.fields.find((candidate) => candidate.key === next);
+        }
       }
       if (field.visibleWhen?.equals !== undefined) {
-        expect(controller?.options?.map((option) => option.value)).toContain(
-          field.visibleWhen.equals,
-        );
+        expect(
+          controller?.kind === "toggle"
+            ? ["true", "false"]
+            : controller?.options?.map((option) => option.value),
+        ).toContain(field.visibleWhen.equals);
       }
       if (field.kind === "select") {
         expect(field.options?.map((option) => option.value)).toContain(field.default);
@@ -360,6 +368,7 @@ describe("memory provider descriptors", () => {
         baseUrl: "http://10.0.0.8:8888",
         recallBanks: "notes,journal",
         retainConversations: "true",
+        useSessions: "false",
         autoRecall: "true",
         recallBudget: "mid",
         recallFacts: "false",
@@ -367,6 +376,12 @@ describe("memory provider descriptors", () => {
       },
       credentials: {},
     });
+
+    connecting.fill({ useSessions: "true", liveThoughts: "true", toolExcerpts: "true" });
+    expect(connecting.sends().settings.toolExcerpts).toBe("true");
+    connecting.fill({ retainConversations: "false" });
+    expect(connecting.shown("toolExcerpts")).toBeUndefined();
+    expect(connecting.sends().settings).not.toHaveProperty("liveThoughts");
 
     const saved = { recallBanks: "other-app,notes", retainConversations: "false" };
     const editing = form("hindsight", saved);

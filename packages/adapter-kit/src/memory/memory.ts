@@ -158,9 +158,13 @@ export interface SemanticMemoryPurgeHistoryRequest {
   botId: string;
   threadId: string;
   generations: number[];
+  /** The bot is gone too: a provider that keeps a store per bot deletes the bot's whole store. */
+  botDeleted?: true;
 }
 
 export interface SemanticMemoryConversationTurn {
+  /** Stable across retries and overlapping group windows. */
+  messageId?: string;
   role: "user" | "assistant";
   content: string;
   /** ISO 8601. */

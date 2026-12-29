@@ -36,7 +36,6 @@ describe("a run whose sender has left the space", () => {
       secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       attempt: { updateMany: vi.fn(async () => ({ count: 0 })) },
-      task: { updateMany: vi.fn(async () => ({ count: 1 })) },
     };
     const prisma = {
       run: {
@@ -74,10 +73,6 @@ describe("a run whose sender has left the space", () => {
         data: expect.objectContaining({ status: "cancelled", leaseOwner: null }),
       }),
     );
-    expect(tx.task.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["task-1"] } },
-      data: { status: "cancelled" },
-    });
     expect(appendEventInTransaction).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ runId: "run-1", type: "run.cancelled" }),

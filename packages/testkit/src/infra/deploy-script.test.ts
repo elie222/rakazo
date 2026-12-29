@@ -153,6 +153,7 @@ function fixture() {
 revision="$(<revision.txt)"
 echo "docker $* @ $revision" >> "$COMMAND_LOG"
 if [[ "$*" == *" build "* && "$revision" == "\${FAIL_BUILD:-}" ]]; then exit 1; fi
+if [[ "$1" == run && -n "\${FAIL_PROBE:-}" ]]; then exit 1; fi
 if [[ "$1" == info ]]; then echo /var/lib/docker; fi
 if [[ "$*" == *" config" ]]; then printf "services:\\n  api:\\n    image: ${APP_IMAGE}\\n"; fi
 if [[ "$1" == inspect && "$*" == *"{{.Image}}"* ]]; then
@@ -429,6 +430,16 @@ describe("production deploy script", () => {
     expect(rollout(deploy.commands()).filter((line) => / (build|up) /.test(`${line} `))).toEqual(
       [],
     );
+  });
+
+  it("restores the tag without migrating or replacing services when the image probe fails", () => {
+    const deploy = fixture();
+    commit(deploy.upstream, "broken");
+    expect(deploy.run({ FAIL_PROBE: "1" }).status).toBe(1);
+    expect(deploy.head()).toBe(deploy.first);
+    const commands = deploy.commands().join("\n");
+    expect(commands).toContain(`docker tag sha256:previous ${APP_IMAGE}`);
+    expect(commands).not.toMatch(/ migrate | up -d |docker (kill|stop|update) /);
   });
 
   it("rolls back to the image the previous containers ran when the build fails", () => {

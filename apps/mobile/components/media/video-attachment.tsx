@@ -4,6 +4,7 @@ import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { PressableProps, ViewInstance } from "react-native";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
+import { withAlpha } from "../../lib/appearance/ripple";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/artifact-open";
 import { useMobileTokens } from "../../lib/native/native";
@@ -63,6 +64,8 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
     if (state.status !== "ready") void loadVideo();
   }
 
+  const overlayFallback = { backgroundColor: withAlpha(tokens.background, 0.85) };
+
   return (
     <View
       ref={frame}
@@ -100,6 +103,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
                 accessibilityLabel={t`Play ${name}`}
                 ios="play.fill"
                 android="play"
+                fallbackStyle={overlayFallback}
                 onPress={play}
               />
             )}
@@ -112,6 +116,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
             onAccessibilityAction={onAccessibilityAction}
             ios="square.and.arrow.up"
             android="share-social-outline"
+            fallbackStyle={overlayFallback}
             onPress={() =>
               void openMobileArtifact(target, artifactId, name, mimeType).catch((error) =>
                 Alert.alert(t`Could not share file`, errorText(error, t`Try again.`)),
@@ -133,5 +138,5 @@ const styles = StyleSheet.create({
   attachment: { width: 320, maxWidth: "100%", gap: 4 },
   frame: { aspectRatio: 16 / 9, overflow: "hidden", borderRadius: 16 },
   placeholder: { flex: 1, alignItems: "center", justifyContent: "center" },
-  share: { position: "absolute", top: 4, end: 4 },
+  share: { position: "absolute", top: 8, end: 8 },
 });

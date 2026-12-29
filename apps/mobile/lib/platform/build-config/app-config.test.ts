@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import appConfig from "../../../app.config";
@@ -25,8 +28,8 @@ const config: ExpoConfig = {
   extra: { example: true },
 };
 
-function context(config: ExpoConfig): ConfigContext {
-  return { config, projectRoot: "/project", staticConfigPath: null, packageJsonPath: null };
+function context(config: ExpoConfig, projectRoot = "/project"): ConfigContext {
+  return { config, projectRoot, staticConfigPath: null, packageJsonPath: null };
 }
 
 const passkeys = {
@@ -242,6 +245,33 @@ describe("mobile app config", () => {
     });
   });
 
+  it("requires signed updates only when the certificate is committed and updates are on", () => {
+    const projectRoot = mkdtempSync(path.join(tmpdir(), "app-config-"));
+    try {
+      mkdirSync(path.join(projectRoot, "certs"));
+      writeFileSync(path.join(projectRoot, "certs/certificate.pem"), "certificate");
+      const upstream: ExpoConfig = {
+        ...config,
+        extra: { ...config.extra, eas: { projectId: "upstream-project" } },
+        updates: { url: "https://u.expo.dev/upstream-project" },
+      };
+
+      expect(appConfig(context(upstream, projectRoot)).updates).toEqual({
+        url: "https://u.expo.dev/upstream-project",
+        codeSigningCertificate: "./certs/certificate.pem",
+        codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
+      });
+      expect(appConfig(context(config, projectRoot)).updates).toBeUndefined();
+
+      vi.stubEnv("RAKAZO_EXPO_PROJECT_ID", "own-project");
+      expect(appConfig(context(upstream, projectRoot)).updates).toEqual({
+        url: "https://u.expo.dev/own-project",
+      });
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
   it("drops upstream owner when RAKAZO_EXPO_PROJECT_ID is set without RAKAZO_EXPO_OWNER", () => {
     vi.stubEnv("RAKAZO_EXPO_PROJECT_ID", "own-project");
     const upstream: ExpoConfig = {
@@ -434,6 +464,49 @@ describe("mobile app config", () => {
       vi.stubEnv("PLATFORM_NAME", "iphoneos");
       vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
       expect(appConfig(context(config))).toBe(config);
+    });
+
+    it("strips iOS extensions for local dev when RAKAZO_IOS_MINIMAL=1 and rejects it on release builds", () => {
+      vi.stubEnv("RAKAZO_IOS_MINIMAL", "1");
+      vi.stubEnv("EAS_BUILD_PROFILE", undefined);
+      vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
+      const full: ExpoConfig = {
+        ...config,
+        plugins: [
+          "expo-router",
+          "./plugins/with-share-extension",
+          ["expo-sharing", { ios: { enabled: true }, android: { enabled: true } }],
+          "./plugins/with-agent-notifications",
+          "./plugins/with-app-intents",
+          "./plugins/with-apple-watch",
+        ],
+        extra: {
+          ...config.extra,
+          eas: {
+            projectId: "p",
+            build: {
+              experimental: {
+                ios: {
+                  appExtensions: [
+                    { targetName: "RakazoWatch", bundleIdentifier: "com.rakazo.app.watchkitapp" },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      };
+
+      const minimal = appConfig(context(full));
+      expect(minimal.plugins).toEqual([
+        "expo-router",
+        ["expo-sharing", { ios: { enabled: false }, android: { enabled: true } }],
+      ]);
+      expect(minimal.extra?.eas?.build?.experimental?.ios).toEqual({});
+
+      vi.stubEnv("EAS_BUILD_PROFILE", "production");
+      vi.stubEnv("EXPO_PUBLIC_API_URL", "https://app.example.com");
+      expect(() => appConfig(context(full))).toThrow("RAKAZO_IOS_MINIMAL=1 cannot be used");
     });
   });
 });

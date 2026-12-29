@@ -1,7 +1,13 @@
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, billingAccountForOrganization, createDb, spaceHasModelAccess } from "@rakazo/db";
+import {
+  asSystem,
+  billingAccountForOrganization,
+  createDb,
+  spaceHasModelAccess,
+  trialTerms,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 
@@ -63,7 +69,7 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
     await expect(service.status(actor)).resolves.toMatchObject({
       access: true,
       funding: "byok",
-      balanceUsd: 2,
+      balanceUsd: trialTerms()!.includedCreditCents / 100,
       state: "trialing",
       trialEndsAt: expect.any(String),
       trialAvailable: false,

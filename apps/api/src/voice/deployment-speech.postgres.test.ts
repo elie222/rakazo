@@ -14,14 +14,14 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
     model: "fake-model",
     unit: "characters",
     microsPerUnit: 1,
-    maxRequestMicros: 1_500_000,
+    maxRequestMicros: 2_000_000,
     source: "https://pricing.example/speech",
     version: "test-v1",
   };
   const suffix = `${process.pid}-${Date.now()}`;
   const organizations: string[] = [];
   let settings: { modelCreditsEnabled: boolean } | null;
-  /** A Space whose organization pays $15 a month, so its speech allowance is $3. */
+  /** A Space whose organization is on Standard, whose included credits pay for speech. */
   async function plannedSpace(spaceId: string) {
     const system = asSystem(db.prisma);
     const organizationId = `fake-speech-organization-${spaceId}-${suffix}`;
@@ -39,9 +39,10 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
       data: {
         organizationId,
         customerId: `fake-customer-${organizationId}`,
+        subscriptionId: `fake-subscription-${organizationId}`,
         status: "active",
         byokTier: "standard",
-        byokPriceCents: 1_500,
+        byokPriceCents: 2_000,
         byokInterval: "month",
         currentPeriodStartsAt: new Date(Date.now() - 86_400_000),
         currentPeriodEndsAt: new Date(Date.now() + 29 * 86_400_000),
@@ -93,7 +94,7 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
     await db.pool.end();
   });
   it.each(["synthesize", "transcribe"] as const)(
-    "admits an affordable %s even when the other operation exceeds the remaining allowance",
+    "admits an affordable %s even when the other operation costs more than the credits",
     async (operation) => {
       const tenant = {
         userId: `fake-speech-${operation}`,
@@ -156,7 +157,9 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
           })
         ).text,
       ).toBeTruthy();
-      await expect(synthesizeVoice(deps, actor, { text: "Over allowance" })).rejects.toMatchObject({
+      await expect(
+        synthesizeVoice(deps, actor, { text: "Over the credits" }),
+      ).rejects.toMatchObject({
         name: "NoVoiceConfigured",
         reason: "key",
       });
@@ -173,8 +176,18 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
         state: "estimated",
         accountedMicros: BigInt("Synthetic sample".length),
       },
-      { ...owner, operation: "transcribe", state: "unresolved", accountedMicros: 1_500_000n },
+      { ...owner, operation: "transcribe", state: "unresolved", accountedMicros: 2_000_000n },
     ]);
-    expect(await system.modelCreditEntry.count()).toBe(0);
+    const organizationId = organizations.at(-1)!;
+    expect(
+      await system.billingEntry.findMany({
+        where: { organizationId, kind: "speech" },
+        orderBy: { createdAt: "asc" },
+        select: { amountMicros: true, pending: true },
+      }),
+    ).toEqual([
+      { amountMicros: -BigInt("Synthetic sample".length), pending: false },
+      { amountMicros: -2_000_000n, pending: false },
+    ]);
   });
 });

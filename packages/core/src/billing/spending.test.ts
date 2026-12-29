@@ -12,12 +12,15 @@ describe("parsePageAmount", () => {
   it.each([
     ["$23.40", 2340, "usd"],
     ["$5", 500, "usd"],
+    ["Total $5.", 500, "usd"],
     ["US$1,234.56", 123456, "usd"],
     ["1 234,56 €", 123456, "eur"],
     ["€12,5", 1250, "eur"],
     ["£0.99", 99, "gbp"],
     ["₪50", 5000, "ils"],
+    ["659.26 ₪", 65926, "ils"],
     ['120 ש"ח', 12000, "ils"],
+    ["659.26 ש”ח", 65926, "ils"],
     ["NIS 7.90", 790, "ils"],
     ["EUR 1.234,00", 123400, "eur"],
     ["USD 10", 1000, "usd"],
@@ -39,6 +42,12 @@ describe("parsePageAmount", () => {
     expect(parsePageAmount(text)).toEqual({ amount, currency });
   });
 
+  it("limits how much page text can supply a checkout amount", () => {
+    const text = "$5".padStart(1000, " ");
+    expect(parsePageAmount(text)?.amount).toBe(500);
+    expect(parsePageAmount(` ${text}`)).toBeNull();
+  });
+
   it.each([
     "",
     "Total",
@@ -49,6 +58,7 @@ describe("parsePageAmount", () => {
     "₹500",
     "$",
     "$1,2,3",
+    "1\u202f2345 €", // A narrow space must not join a malformed group into a larger amount.
     "$1.2345",
     "$1,234,56",
     "$30,000,000",
@@ -143,6 +153,7 @@ describe("formatMinorAmount", () => {
 
 describe("parseLimitInput", () => {
   it.each([
+    ["5.", 500],
     ["200", 20_000],
     ["200.5", 20_050],
     ["12,50", 1_250],

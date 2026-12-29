@@ -66,8 +66,19 @@ async function pruneThreadChunk(
         orderBy: { message: { seq: "asc" } },
         select: { message: { select: { seq: true } } },
       });
+      // Deleting a message deletes the side chats started from it. A side chat is pruned as a chat
+      // of its own, so keep its message until that has emptied it.
+      const sideChatStart = await tx.message.findFirst({
+        where: {
+          threadId,
+          sideChats: { some: { OR: [{ createdAt: { gte: cutoff } }, { messages: { some: {} } }] } },
+        },
+        orderBy: { seq: "asc" },
+        select: { seq: true },
+      });
       const stopAt = Math.min(
         firstKept?.seq ?? Number.POSITIVE_INFINITY,
+        sideChatStart?.seq ?? Number.POSITIVE_INFINITY,
         waiting?.message.seq ?? Number.POSITIVE_INFINITY,
       );
       const due = await tx.message.findMany({
@@ -188,7 +199,7 @@ export function createChatHistoryPruner(
     (at) =>
       runAsSystem("prune chat history", async () => {
         const ttl = Math.min(SCRIPT_RETENTION_MS, (retentionDays ?? 7) * DAY_MS);
-        const expired = await prisma.task.updateMany({
+        const expired = await prisma.run.updateMany({
           where: {
             codeModeActivity: { not: null },
             createdAt: { lt: new Date(at.getTime() - ttl) },

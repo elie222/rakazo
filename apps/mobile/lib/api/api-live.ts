@@ -1,5 +1,6 @@
 import type {
   IncomingBotCall,
+  NotificationResumeReason,
   PageAskEvent,
   PageCollectionsTick,
   PageSourceTick,
@@ -103,12 +104,17 @@ export async function subscribeRosterSignals(
   signal: AbortSignal,
   onSpaceChange: (kind: SpaceChangeKind) => void = () => {},
   onOrganizationsChange: () => void = () => {},
-  resume?: { cursor: string },
+  resume?: {
+    cursor: string;
+    telemetry?: { attempt?: number; reason?: NotificationResumeReason };
+  },
 ) {
   const context = await captureApiRequestContext();
   return subscribeRpcEvents(
     "notifications/subscribe",
-    resume ?? {},
+    resume
+      ? { cursor: resume.cursor, ...(resume.telemetry ? { resume: resume.telemetry } : {}) }
+      : {},
     (event) => {
       if (resume && event.cursor && !signal.aborted) resume.cursor = event.cursor;
       if (event.type === "roster") onSignal(event.chatOnly === true);

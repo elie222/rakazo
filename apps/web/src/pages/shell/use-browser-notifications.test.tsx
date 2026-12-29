@@ -194,6 +194,33 @@ afterEach(() => {
 });
 
 describe("useBrowserNotifications chat alerts", () => {
+  it("offers audible completions once and falls back when the panel declines or disconnects", async () => {
+    const previewReply = vi
+      .fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error("closed"));
+    vi.stubGlobal("rakazoDesktop", { previewReply });
+    await open({ botId: "bot-a", notificationSounds: true });
+    await send({});
+    expect(previewReply).toHaveBeenCalledWith(
+      "thread-b",
+      "The report is ready.",
+      "completion",
+      true,
+    );
+    expect(shown()).toEqual([]);
+    await send({ body: "Second" });
+    await send({ body: "Third" });
+    await send({ kind: "failure", body: "Failed" });
+    expect(previewReply).toHaveBeenCalledTimes(3);
+    expect(FakeNotification.shown.map((n) => [n.options.body, n.options.silent])).toEqual([
+      ["Second", false],
+      ["Third", false],
+      ["Failed", false],
+    ]);
+  });
+
   it("keeps desktop alerts silent by default", async () => {
     vi.stubGlobal("rakazoDesktop", {});
     await open({ botId: "bot-a" });
@@ -324,7 +351,10 @@ describe("useBrowserNotifications chat alerts", () => {
     await flush();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(streams).toHaveLength(2);
-    expect(subscribe).toHaveBeenLastCalledWith({ cursor: "checkpoint" }, expect.anything());
+    expect(subscribe).toHaveBeenLastCalledWith(
+      { cursor: "checkpoint", resume: { attempt: 1 } },
+      expect.anything(),
+    );
     await send({});
     expect(shown()).toHaveLength(1);
   });
@@ -725,7 +755,7 @@ describe("useBrowserNotifications desktop push", () => {
     });
     await open({ botId: "bot-a" });
     expect(subscribe).toHaveBeenLastCalledWith(
-      { desktopAlerts: true, cursor: "" },
+      { desktopAlerts: true, cursor: "", resume: { attempt: 0, reason: "initial" } },
       expect.anything(),
     );
     expect(registerDesktopPush).toHaveBeenCalledWith({ token: "d".repeat(64) });

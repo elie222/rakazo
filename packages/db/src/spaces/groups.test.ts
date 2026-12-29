@@ -32,6 +32,7 @@ describe("listSpaceGroupsForSpaces", () => {
     ]);
     const repos = createGroupRepos({
       chatGroup: { findMany },
+      spaceMember: { findMany: vi.fn(async () => []) },
       $queryRaw: vi.fn(async () => [
         {
           id: "message-1",
@@ -70,11 +71,11 @@ describe("listSpaceGroupsForSpaces", () => {
         unread: true,
         snoozedUntil: "2026-08-21T09:00:00.000Z",
         muted: false,
+        canDelete: false,
         updatedAt: "2026-08-20T00:00:00.000Z",
       },
     ]);
     const query = findMany.mock.calls[0]![0];
-    expect(query.select).not.toHaveProperty("userId");
     expect(query.select).not.toHaveProperty("archivedAt");
     expect(query.select).not.toHaveProperty("createdAt");
   });
@@ -93,7 +94,6 @@ describe("archiveGroup", () => {
   let findManyComputers: ReturnType<typeof vi.fn>;
   let runUpdateMany: ReturnType<typeof vi.fn>;
   let attemptUpdateMany: ReturnType<typeof vi.fn>;
-  let taskUpdateMany: ReturnType<typeof vi.fn>;
   let leaseUpdateMany: ReturnType<typeof vi.fn>;
   let leaseFindMany: ReturnType<typeof vi.fn>;
   let computerUpdateMany: ReturnType<typeof vi.fn>;
@@ -126,7 +126,6 @@ describe("archiveGroup", () => {
       where.id.in.map((id) => ({ id })),
     );
     attemptUpdateMany = vi.fn();
-    taskUpdateMany = vi.fn();
     // computer-1 is a Team computer: bot-2's lease there belongs to a run outside this group.
     // run-1 and run-stale expired without reclaim, so their runId still names the screen.
     // run-reclaimed has no lease row, so nothing is left to resume for it.
@@ -195,7 +194,6 @@ describe("archiveGroup", () => {
       chatGroup: { findFirst, update: groupUpdate },
       run: { findMany: findManyRuns, updateManyAndReturn: runUpdateMany },
       attempt: { updateMany: attemptUpdateMany },
-      task: { updateMany: taskUpdateMany },
       secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn() },
       computerExecutionLease: { findMany: leaseFindMany, updateMany: leaseUpdateMany },
       computer: { findMany: findManyComputers, updateMany: computerUpdateMany },
@@ -501,6 +499,7 @@ describe("listGroups archived", () => {
       findMany,
       repos: createGroupRepos({
         chatGroup: { findMany },
+        spaceMember: { findMany: vi.fn(async () => []) },
         $queryRaw: vi.fn(async () => []),
       } as unknown as PrismaClient),
     };

@@ -61,6 +61,13 @@ describe("speakable", () => {
     expect(speakable(`see ${"a/".repeat(300)}file.ts now`)).toBe("see file.ts now");
   });
 
+  it("says both sides of a slash between numbers or initials", () => {
+    expect(speakable("Guests rate it 4.5/5.0.")).toBe("Guests rate it 4.5/5.0.");
+    expect(speakable("It runs on Python 3.11/3.12")).toBe("It runs on Python 3.11/3.12");
+    expect(speakable("The U.S./U.K. call is at 9")).toBe("The U.S./U.K. call is at 9");
+    expect(speakable("I changed docs/3.12/v1.2.md")).toBe("I changed v1.2.md");
+  });
+
   it("keeps short inline code but not long snippets", () => {
     expect(speakable("Run `pnpm test` first")).toBe("Run pnpm test first");
     const long = speakable(`Use \`${"x".repeat(60)}\` here`);
@@ -414,7 +421,7 @@ describe("narrateTool", () => {
     expect(narrateTool("browser_snapshot")).toBe("using the page");
     expect(narrateTool("write_file")).toBe("writing a file");
     expect(narrateTool("run_subagent")).toBe("starting a subagent");
-    expect(narrateTool("list_fleet")).toBe("checking your bots");
+    expect(narrateTool("list_bots")).toBe("checking your bots");
     expect(narrateTool("create_group")).toBe("creating a group");
     expect(narrateTool("update_group")).toBe("updating a group");
     expect(narrateTool("set_child_instructions")).toBe("rewriting a bot's instructions");

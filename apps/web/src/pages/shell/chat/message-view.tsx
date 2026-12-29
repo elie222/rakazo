@@ -18,6 +18,8 @@ import {
   blocksWithoutQuoteComments,
   botNameColor,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
+  isRunningHelperCard,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
@@ -84,6 +86,7 @@ import {
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
+import { TrialUpgradeCard } from "./trial-upgrade-card";
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
@@ -125,6 +128,7 @@ export const MessageView = memo(function MessageView({
   mentionTargets,
   peerBot,
   replyParent,
+  onViewReplies,
   onJumpToMessage,
   onRefresh,
   onBotChanged,
@@ -177,6 +181,7 @@ export const MessageView = memo(function MessageView({
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
   replyParent?: ThreadMessage;
+  onViewReplies?: (id: string) => void;
   onJumpToMessage?: (messageId: string) => void;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
@@ -356,23 +361,25 @@ export const MessageView = memo(function MessageView({
           </div>
         </div>
       ) : null}
-      <ReplyLine
-        target={artifactTarget}
-        message={message}
-        meId={meId}
-        fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
-        author={messageAuthorName(
-          {
-            role: message.replyPreview?.role ?? replyParent?.role,
-            botId: message.replyPreview?.botId ?? replyParent?.botId,
-            author: message.replyPreview?.author ?? replyParent?.author,
-          },
-          meId,
-          (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
-          { you: t`You`, bot: t`Bot` },
-        )}
-        onJump={onJumpToMessage}
-      />
+      {onViewReplies && message.role === "user" && !isPendingSendMessage(message) ? (
+        <ReplyLine
+          target={artifactTarget}
+          message={message}
+          meId={meId}
+          fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
+          author={messageAuthorName(
+            {
+              role: message.replyPreview?.role ?? replyParent?.role,
+              botId: message.replyPreview?.botId ?? replyParent?.botId,
+              author: message.replyPreview?.author ?? replyParent?.author,
+            },
+            meId,
+            (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
+            { you: t`You`, bot: t`Bot` },
+          )}
+          onViewReplies={onViewReplies}
+        />
+      ) : null}
     </>
   );
   if (isNarration) {
@@ -556,11 +563,9 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "subagent") {
-            const { botId } = message;
-            // A saved running card is a background helper's; a live one belongs to this turn.
             const onStop =
-              botId && !message.id.startsWith("subagent:")
-                ? () => rpc.threads.stopHelper({ botId, messageId: message.id })
+              message.botId && isRunningHelperCard(message)
+                ? () => rpc.threads.stopHelper({ ...artifactTarget, messageId: message.id })
                 : undefined;
             return <SubagentCard key={i} message={message} block={block} onStop={onStop} />;
           }
@@ -698,6 +703,13 @@ export const MessageView = memo(function MessageView({
                   messageId={message.id}
                   block={block}
                 />
+              </div>
+            );
+          }
+          if (block.kind === "trial_upgrade") {
+            return (
+              <div key={i} className="flex justify-start">
+                <TrialUpgradeCard />
               </div>
             );
           }

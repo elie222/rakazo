@@ -192,16 +192,15 @@ export async function message(
     subject,
     html,
     text: toPlainText(html),
-    ...(unsubscribeUrl
-      ? {
-          headers: {
-            "List-Unsubscribe": `<${unsubscribeUrl}>`,
-            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-          },
-        }
-      : {}),
+    ...(unsubscribeUrl ? { headers: unsubscribeHeaders(unsubscribeUrl) } : {}),
   };
 }
+
+/** Lets mail apps show their own unsubscribe button. */
+export const unsubscribeHeaders = (url: string) => ({
+  "List-Unsubscribe": `<${url}>`,
+  "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+});
 
 export const linkStyle = { color: lightTokens.primary, textDecoration: "underline" };
 

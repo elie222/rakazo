@@ -63,7 +63,7 @@ describe("preferences realtime signals", () => {
             });
             if (!committed) {
               committed = true;
-              expect(labs).toContain("board");
+              expect(labs).toContain("calendar");
               // Another device disables the lab after the timezone transaction commits.
               labs = [];
             }
@@ -75,7 +75,7 @@ describe("preferences realtime signals", () => {
     );
     await client.preferences.update({
       timezone: "UTC",
-      labToggle: { feature: "board", enabled: true },
+      labToggle: { feature: "calendar", enabled: true },
       dismissChangelogIds: ["entry"],
     });
     expect(labs).toEqual([]);
@@ -103,7 +103,7 @@ describe("preferences realtime signals", () => {
     );
 
     await client.preferences.update({
-      labToggle: { feature: "board", enabled: true },
+      labToggle: { feature: "calendar", enabled: true },
       locale: "fr",
     });
 

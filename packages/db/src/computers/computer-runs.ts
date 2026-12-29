@@ -1,11 +1,17 @@
 import { getLogger } from "@rakazo/logging";
+import type { ComputerTime } from "../billing/computer-holds.js";
+import {
+  computerTimeLeft,
+  holdComputerRun,
+  settleComputerRuns,
+} from "../billing/computer-holds.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 
 /**
  * How a computer run ended.
  * - `stopped`: stopped on request (the stop button, a computer switch, an archived bot).
  * - `idle` / `active_limit`: idle shutdown, or the cap on one continuous stretch.
- * - `allowance`: its organization spent this billing period's computer allowance.
+ * - `allowance`: its organization's credits could not pay for more of its time.
  * - `replaced`: torn down by update, recovery or reset; the replacement starts a new run.
  * - `gone`: the provider had already stopped or lost the sandbox.
  * - `deleted`: destroyed with its computer, bot, space or account.
@@ -25,15 +31,24 @@ type ComputerRunEnd =
   | "deleted"
   | "reconciled";
 
-type RunsClient = Pick<PrismaClient, "computerRun" | "$executeRaw">;
+/** Settles what ended runs owe, never failing the transition that ended them. */
+async function settleEndedRuns(prisma: PrismaClient, computerId: string) {
+  try {
+    await settleComputerRuns(prisma, computerId);
+  } catch (error) {
+    // The credit reconciler settles it later.
+    getLogger().error("computer.run_settle_failed", error, { "computer.id": computerId });
+  }
+}
 
 /**
  * Records the run that began at the computer's `runningSince`, and closes an earlier run whose
  * end was missed with `previousEnd`. Idempotent: a reconnect within the same stretch is a no-op.
- * Usage recording never fails the lifecycle transition that calls it.
+ * A new run that costs `hourlyPriceMicros` an hour is held on the credit ledger; returns its time
+ * left, or null when it is not charged there. Never fails the lifecycle transition that calls it.
  */
 export async function recordComputerRunStart(
-  prisma: RunsClient,
+  prisma: PrismaClient,
   computer: {
     id: string;
     spaceId: string;
@@ -43,19 +58,21 @@ export async function recordComputerRunStart(
     runningSize?: string | null;
     runningSizeSince?: Date | null;
     ownConnection?: boolean;
+    hourlyPriceMicros?: number;
   },
   startedAt: Date,
   previousEnd: ComputerRunEnd = "reconciled",
-): Promise<void> {
+): Promise<ComputerTime | null> {
   // Host computers run on the user's own machine, and Electron, not Rakazo, sees them stop.
-  if (computer.kind === "desktop") return;
+  if (computer.kind === "desktop") return null;
+  let started = false;
   try {
     await prisma.$executeRaw`
       UPDATE "computer_runs"
       SET "endedAt" = COALESCE("lastSeenAt", ${startedAt}::timestamp(3)), "endReason" = ${previousEnd}
       WHERE "computerId" = ${computer.id} AND "endedAt" IS NULL
         AND "startedAt" < ${startedAt}::timestamp(3)`;
-    await prisma.computerRun.createMany({
+    const created = await prisma.computerRun.createMany({
       data: [
         {
           computerId: computer.id,
@@ -72,6 +89,7 @@ export async function recordComputerRunStart(
       ],
       skipDuplicates: true,
     });
+    started = created.count === 1;
   } catch (error) {
     getLogger().error("computer.run_record_failed", error, {
       "computer.id": computer.id,
@@ -79,6 +97,23 @@ export async function recordComputerRunStart(
     });
   }
   await recordComputerRunSeen(prisma, { id: computer.id, runningSince: startedAt });
+  await settleEndedRuns(prisma, computer.id);
+  if (!computer.hourlyPriceMicros || computer.ownConnection) return null;
+  try {
+    // A reconnect within a stretch an older release started, or whose first hold failed, takes
+    // it over from now.
+    return started
+      ? await holdComputerRun(
+          prisma,
+          { computerId: computer.id, startedAt },
+          computer.hourlyPriceMicros,
+        )
+      : await computerTimeLeft(prisma, computer.id, new Date(), computer.hourlyPriceMicros);
+  } catch (error) {
+    // Unheld, the next check finds no time left and stops it.
+    getLogger().error("computer.run_hold_failed", error, { "computer.id": computer.id });
+    return { usedUp: true, checkAt: new Date() };
+  }
 }
 
 /**
@@ -86,7 +121,7 @@ export async function recordComputerRunStart(
  * only later is placed here rather than at the moment it was noticed. Never fails its caller.
  */
 export async function recordComputerRunSeen(
-  prisma: RunsClient,
+  prisma: Pick<PrismaClient, "computerRun">,
   computer: { id: string; runningSince?: Date | null },
 ): Promise<void> {
   if (!computer.runningSince) return;
@@ -110,7 +145,7 @@ export async function recordComputerRunSeen(
  * the transition that calls it.
  */
 export async function recordComputerRunEnd(
-  prisma: RunsClient,
+  prisma: PrismaClient,
   computer: { id: string; runningSince?: Date | null },
   reason: ComputerRunEnd,
   endedAt = new Date(),
@@ -126,7 +161,7 @@ export async function recordComputerRunEnd(
           AND CASE WHEN ${runningSince}::timestamp(3) IS NULL
             THEN "startedAt" <= ${endedAt}::timestamp(3)
             ELSE "startedAt" = ${runningSince}::timestamp(3) END`;
-      return;
+      return await settleEndedRuns(prisma, computer.id);
     }
     await prisma.computerRun.updateMany({
       where: {
@@ -136,6 +171,7 @@ export async function recordComputerRunEnd(
       },
       data: { endedAt, endReason: reason },
     });
+    await settleEndedRuns(prisma, computer.id);
   } catch (error) {
     getLogger().error("computer.run_record_failed", error, {
       "computer.id": computer.id,
@@ -151,11 +187,10 @@ export async function recordComputerRunEnd(
  * has none. Covers a crash or deploy between a provider call and its usage write, a failed
  * usage write, and paths that stop a computer without recording it.
  */
-export async function reconcileComputerRuns(
-  prisma: Pick<PrismaClient, "$executeRaw">,
-  now = new Date(),
-): Promise<void> {
-  await prisma.$executeRaw`
+export async function reconcileComputerRuns(prisma: PrismaClient, now = new Date()): Promise<void> {
+  const closed = await prisma.$queryRaw<
+    Array<{ computerId: string; hourlyPriceMicros: bigint | null }>
+  >`
     UPDATE "computer_runs" AS r
     SET "endedAt" = CASE
           WHEN c."id" IS NOT NULL THEN GREATEST(COALESCE(r."lastSeenAt", ${now}::timestamp(3)), r."startedAt")
@@ -191,7 +226,12 @@ export async function reconcileComputerRuns(
             )
           )
         )
-      )`;
+      )
+    RETURNING r."computerId", r."hourlyPriceMicros"`;
+  for (const computerId of new Set(
+    closed.filter((run) => run.hourlyPriceMicros !== null).map((run) => run.computerId),
+  ))
+    await settleEndedRuns(prisma, computerId);
   // A booting computer may still carry the start of its previous stretch, so only rows that
   // finished starting count. The start is the one time it was seen; this pass reads only the row. Host computers are never recorded (see recordComputerRunStart).
   await prisma.$executeRaw`

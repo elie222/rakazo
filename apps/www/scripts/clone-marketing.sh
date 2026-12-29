@@ -5,6 +5,14 @@ set -eu
 
 MARKETING_DIR="src/marketing"
 
+# The edge middleware imports src/marketing-edge.ts; point it at the marketing pages' handler.
+link_marketing_edge() {
+  if [ -f "$MARKETING_DIR/edge.ts" ]; then
+    printf '%s\n' "// Written by scripts/clone-marketing.sh." 'export { marketingEdge } from "./marketing/edge";' >src/marketing-edge.ts
+    echo "Linked the marketing pages' edge handler."
+  fi
+}
+
 if [ -z "${GITHUB_MARKETING_TOKEN:-}" ]; then
   if [ "${VERCEL_ENV:-}" = "production" ]; then
     echo "GITHUB_MARKETING_TOKEN is not set: refusing to deploy production without marketing pages." >&2
@@ -18,9 +26,11 @@ REPO="github.com/${MARKETING_REPO}.git"
 
 if [ -d "$MARKETING_DIR" ]; then
   echo "$MARKETING_DIR already exists."
+  link_marketing_edge
   exit 0
 fi
 
 (set +x; git clone --quiet --depth 1 "https://x-access-token:${GITHUB_MARKETING_TOKEN}@${REPO}" "$MARKETING_DIR")
 git -C "$MARKETING_DIR" remote set-url origin "https://${REPO}"
 echo "Cloned marketing pages into $MARKETING_DIR."
+link_marketing_edge

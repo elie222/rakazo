@@ -119,10 +119,8 @@ export async function prepareOwnBotUpdate(
         "owner_only_model_settings",
         "Only the owner can change your settings, from their own chat.",
       );
-    request.settingsChange = true;
     if (unattended) {
       request.heldForApproval = true;
-      request.ignoresAllowRules = true;
     }
   }
   if (!argumentGiven(args.instructions)) return undefined;
@@ -164,6 +162,5 @@ export async function prepareOwnBotUpdate(
     previousInstructionsFromBaseline: true,
   };
   request.heldForApproval = true;
-  if (unattended) request.ignoresAllowRules = true;
   return undefined;
 }
