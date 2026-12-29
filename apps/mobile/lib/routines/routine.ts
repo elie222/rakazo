@@ -112,3 +112,11 @@ export function deviceTimeZone(): string | undefined {
     return undefined;
   }
 }
+
+/** Prefers the account's configured time zone, falling back to the device zone and then UTC. */
+export function defaultRoutineTimeZone(
+  accountTimeZone?: string | null,
+  deviceZone = deviceTimeZone(),
+): string {
+  return accountTimeZone?.trim() || deviceZone?.trim() || "UTC";
+}

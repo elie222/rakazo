@@ -46,7 +46,12 @@ import { iosAtLeast } from "../lib/native/native-controls";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import type { RoutineWebTrigger } from "../lib/routines/routine";
-import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
+import {
+  defaultRoutineTimeZone,
+  deviceTimeZone,
+  routineTriggerRows,
+  routineWebTriggers,
+} from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
   draftWebTriggers,
@@ -406,7 +411,9 @@ function RoutineEditor({
   const repeats =
     !locked &&
     routineCanEnd(draftCrons, Boolean(kept.watch), routineDraftEventTriggered(draft, source));
-  const zone = draft.timezone ?? deviceTimeZone() ?? "UTC";
+  const accountTimeZone = useScreenQuery(rpcQuery("me")).data?.timezone;
+  const defaultTimezone = defaultRoutineTimeZone(accountTimeZone);
+  const zone = draft.timezone ?? defaultTimezone;
 
   // On Android, back leaves the form for the routine instead of leaving the routine.
   useEffect(() => {
@@ -425,7 +432,7 @@ function RoutineEditor({
 
   async function save() {
     if (busy.current) return;
-    const timezone = deviceTimeZone() ?? "UTC";
+    const timezone = defaultTimezone;
     const request = routineSaveRequest(draft, base, botId, timezone, template);
     if ("error" in request) {
       setSaveError(
