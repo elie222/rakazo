@@ -790,13 +790,17 @@ describe(DELETE_TEAM_CHAT_MESSAGE, () => {
 
 describe(REPLY_BUSINESS_CHAT, () => {
   it("sends to a Telegram Business conversation and marks the run answered", async () => {
-    conversations[0]!.conversationId = "slack:biz:conn-1:222";
+    Object.assign(conversations[0]!, {
+      conversationId: "slack:biz:conn-1:222",
+      externalKey: "222",
+      displayName: "Bob",
+    });
     externalMessages[0]!.replyThreadId = null;
     const state: { teamChatBroadcastSent?: boolean } = {};
 
     const result = await call(
       REPLY_BUSINESS_CHAT,
-      { to: "Bob", message: "Yes, 2pm works." },
+      { to: "Bob(222)", message: "Yes, 2pm works." },
       { state },
     );
 
@@ -808,8 +812,23 @@ describe(REPLY_BUSINESS_CHAT, () => {
     ]);
   });
 
+  it("refuses a mismatched recipient so editing `to` cannot redirect or misrepresent a reply", async () => {
+    Object.assign(conversations[0]!, {
+      conversationId: "slack:biz:conn-1:222",
+      externalKey: "222",
+      displayName: "Bob",
+    });
+    externalMessages[0]!.replyThreadId = null;
+
+    const result = await call(REPLY_BUSINESS_CHAT, { to: "@boss", message: "Hi" });
+    expect(result).toEqual({
+      error: "Telegram Business replies can only be sent to this conversation's contact.",
+    });
+    expect(sends).toEqual([]);
+  });
+
   it("refuses non-business conversations", async () => {
-    const result = await call(REPLY_BUSINESS_CHAT, { to: "Bob", message: "Hi" });
+    const result = await call(REPLY_BUSINESS_CHAT, { message: "Hi" });
     expect(result).toHaveProperty("error");
     expect(sends).toEqual([]);
   });

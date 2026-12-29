@@ -12,7 +12,11 @@ import type { ToolCall, ToolHandlers } from "../../runs/tools/run-tool-gate.js";
 import { MessagingSendError } from "../chat-sdk-surface.js";
 import { MESSAGING_SEND_TIMEOUT_MS } from "../messaging-platform-descriptor.js";
 import { splitOutboundBody } from "../messaging-platforms.js";
-import { isTelegramBusinessConversation, resolveMessagingThreadId } from "./team-chat-messaging.js";
+import {
+  businessChatRecipient,
+  isTelegramBusinessConversation,
+  resolveMessagingThreadId,
+} from "./team-chat-messaging.js";
 import {
   BROADCAST_TEAM_CHAT_REPLY,
   broadcastTeamChatReplyArgs,
@@ -63,6 +67,8 @@ const MAX_SENT_SCAN_PAGES = 20;
 type Conversation = {
   id: string;
   provider: string;
+  externalKey: string;
+  displayName: string | null;
   conversationId: string;
   thread: { id: string } | null;
 };
@@ -93,7 +99,14 @@ async function loadTeamChatScope(
   if (!surface || !run.externalConversationId) return null;
   const conversation = await prisma.externalConversation.findFirst({
     where: { id: run.externalConversationId, spaceId: run.spaceId, botId: run.botId },
-    select: { id: true, provider: true, conversationId: true, thread: { select: { id: true } } },
+    select: {
+      id: true,
+      provider: true,
+      externalKey: true,
+      displayName: true,
+      conversationId: true,
+      thread: { select: { id: true } },
+    },
   });
   if (!conversation) return null;
   const platform = surface.platforms().find((entry) => entry.provider === conversation.provider);
@@ -562,6 +575,12 @@ async function replyBusinessChat(ctx: RunContext, call: ToolCall) {
     !addressedToBot(scope.waking)
   ) {
     return call.finish({ error: "Only a Telegram Business conversation can be answered here." });
+  }
+  const expectedTo = businessChatRecipient(scope.conversation);
+  if (input.success && input.data.to !== undefined && input.data.to !== expectedTo) {
+    return call.finish({
+      error: "Telegram Business replies can only be sent to this conversation's contact.",
+    });
   }
   const sourceMessageId = ctx.run.sourceMessageId;
   if (!sourceMessageId) return call.finish({ error: "This run has no message to reply to." });

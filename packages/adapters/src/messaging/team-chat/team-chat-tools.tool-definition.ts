@@ -14,7 +14,7 @@ export const broadcastTeamChatReplyArgs = z.object({
 });
 
 export const replyBusinessChatArgs = z.object({
-  to: z.string().trim().min(1).max(254),
+  to: z.string().trim().min(1).max(254).optional(),
   message: z.string().trim().min(1).max(BROADCAST_MAX_LENGTH),
 });
 
@@ -32,7 +32,7 @@ const broadcastTeamChatReplyTool: ConnectorTool = {
 const replyBusinessChatTool: ConnectorTool = {
   name: REPLY_BUSINESS_CHAT,
   description:
-    "Send a reply to the external contact in this Telegram Business chat. Use this tool for every reply to the contact (pass their handle or name in `to`), then reply NO_RESPONSE.",
+    "Send a reply to the external contact in this Telegram Business chat. Use this tool for every reply to the contact, then reply NO_RESPONSE.",
   inputSchema: z.toJSONSchema(replyBusinessChatArgs, { io: "input" }),
   outgoingDraft: {
     kind: "message",
