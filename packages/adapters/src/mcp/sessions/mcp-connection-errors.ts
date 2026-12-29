@@ -8,9 +8,12 @@ import {
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { isDatabaseUnavailable } from "@rakazo/db";
 import { needsMcpOAuthClient } from "../mcp-server-health.js";
 import type { McpSession } from "../mcp-transport.js";
 import {
+  McpOAuthStoreError,
   McpOAuthUnsupportedAuthError,
   McpReauthorizationRequiredError,
 } from "../oauth/mcp-oauth-errors.js";
@@ -57,7 +60,9 @@ export function expectedFailure(error: unknown, depth = 0): ExpectedFailure | un
   // The credential changed again after the one reconnect; the next try reads the new one.
   if (
     error instanceof McpDiscoveryTimeoutError ||
-    (error instanceof McpSecretChangedError && !error.missing)
+    (error instanceof McpSecretChangedError && !error.missing) ||
+    (error instanceof McpOAuthStoreError &&
+      (error.cause instanceof SecretStoreUnavailableError || isDatabaseUnavailable(error.cause)))
   )
     return "unreachable";
   if (error instanceof McpReauthorizationRequiredError || error instanceof UnauthorizedError)

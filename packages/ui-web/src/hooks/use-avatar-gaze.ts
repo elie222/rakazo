@@ -210,9 +210,8 @@ function onPointerOver(event: PointerEvent) {
   const target = event.target;
   if (
     pointer &&
-    (target instanceof HTMLIFrameElement ||
-      target instanceof HTMLObjectElement ||
-      target instanceof HTMLEmbedElement)
+    target instanceof Element &&
+    (target.tagName === "IFRAME" || target.tagName === "OBJECT" || target.tagName === "EMBED")
   ) {
     faceFront();
   }
