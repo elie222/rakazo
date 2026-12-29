@@ -54,9 +54,8 @@ export function matchesSavedChat(snapshot: MobileSnapshot, target: string, threa
   );
 }
 
-function spaceFile(scope: SavedChatsScope, name: string): File {
-  clearLegacySavedChats();
-  const root = new Directory(
+function spaceDirectory(scope: SavedChatsScope): Directory {
+  return new Directory(
     Paths.cache,
     ROOT,
     scope.namespace,
@@ -64,8 +63,15 @@ function spaceFile(scope: SavedChatsScope, name: string): File {
     `user-${encodeURIComponent(scope.userId)}`,
     `space-${encodeURIComponent(scope.spaceId)}`,
   );
+}
+
+const savedFileName = (name: string) => `${encodeURIComponent(name)}.json`;
+
+function spaceFile(scope: SavedChatsScope, name: string): File {
+  clearLegacySavedChats();
+  const root = spaceDirectory(scope);
   if (!root.exists) root.create({ intermediates: true, idempotent: true });
-  return new File(root, `${encodeURIComponent(name)}.json`);
+  return new File(root, savedFileName(name));
 }
 
 function scopeKey(scope: SavedChatsScope, name: string): string {
@@ -252,7 +258,9 @@ export function saveInbox(
   const { sessionGeneration, ...verified } = verifiedLoad;
   void saveVerifiedScope(sessionGeneration, verified);
   void withSessionNamespace(verifiedLoad).then((scope) => {
-    if (scope) writeSavedInbox(scope, navigation, me);
+    if (!scope) return;
+    writeSavedInbox(scope, navigation, me);
+    forgetUnlistedThreads(scope, navigation.spaces);
   });
 }
 
@@ -352,7 +360,7 @@ onConversationCleared((botId) => forgetSavedThread({ botId }));
  * Space selected when the clear finishes need not be the one it was cleared in.
  */
 function forgetSavedThread(target: { botId?: string; groupId?: string }) {
-  const name = `${encodeURIComponent(savedChatTarget(target))}.json`;
+  const name = savedFileName(savedChatTarget(target));
   const remove = (directory: Directory) => {
     for (const entry of directory.list()) {
       if (entry instanceof File) {
@@ -362,6 +370,28 @@ function forgetSavedThread(target: { botId?: string; groupId?: string }) {
   };
   try {
     if (folder.root.exists) remove(folder.root);
+  } catch {}
+}
+
+/** Drops the saved copies of chats the server no longer lists in a Space it does list. */
+export function forgetUnlistedThreads(
+  scope: SavedChatsScope,
+  spaces: readonly Pick<MobileSpace, "id" | "bots" | "groups">[],
+): void {
+  if (!isVerifiedScopeCurrent(scope)) return;
+  try {
+    for (const { id: spaceId, bots, groups } of spaces) {
+      const directory = spaceDirectory({ ...scope, spaceId });
+      if (!directory.exists) continue;
+      const listed = new Set([
+        savedFileName("inbox"),
+        ...bots.map((bot) => savedFileName(savedChatTarget({ botId: bot.id }))),
+        ...groups.map((group) => savedFileName(savedChatTarget({ groupId: group.id }))),
+      ]);
+      for (const entry of directory.list()) {
+        if (entry instanceof File && !listed.has(entry.name)) folder.remove(entry);
+      }
+    }
   } catch {}
 }
 

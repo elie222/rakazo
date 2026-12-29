@@ -43,7 +43,7 @@ function setup(
     generated?: boolean;
     /** The run can use a computer. */
     computer?: boolean;
-    /** Organization is currently on a free trial (blocks hosted media). */
+    /** Organization is on a free trial with no credits for hosted media. */
     trial?: boolean;
     /** Trigger for the run. */
     trigger?: string;
@@ -117,22 +117,11 @@ function setup(
         space: {
           findUnique: vi.fn(async () => ({ organizationId: "org-1" })),
         },
-        organization: {
-          findUnique: vi.fn(async () => ({
-            billing: {
-              status: options.trial ? "trialing" : "active",
-              cancelAtPeriodEnd: false,
-              byokTier: "standard",
-              byokInterval: "month",
-              byokPriceCents: 2000,
-              creditAmountCents: null,
-              currentPeriodStartsAt: new Date(),
-              currentPeriodEndsAt: new Date(Date.now() + 7 * 86_400_000),
-            },
-          })),
-        },
-        mediaCharge: {
-          aggregate: vi.fn(async () => ({ _sum: { amountMicros: 0 } })),
+        // A trial without credits left for media.
+        $connect: vi.fn(),
+        $queryRaw: vi.fn(async () => [{ mode: null, balanceMicros: 0n, total: 0n, lapsed: 0n }]),
+        billingAccount: {
+          findUnique: vi.fn(async () => ({ status: options.trial ? "trialing" : "active" })),
         },
         thread: {
           update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2, spaceId: "space" })),

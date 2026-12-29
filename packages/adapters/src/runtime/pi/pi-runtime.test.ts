@@ -58,7 +58,7 @@ describe("describeToolActivity", () => {
     expect(describeToolActivity("write_file", { path: "out.csv", content: "…" })).toBe(
       "Writing a file",
     );
-    expect(describeToolActivity("list_fleet", {})).toBe("Checking your bots");
+    expect(describeToolActivity("list_bots", {})).toBe("Checking your bots");
     expect(describeToolActivity("render_plot", { spec: {} })).toBe("Rendering a chart");
     expect(describeToolActivity("show_products", { items: [] })).toBe("Showing products");
     expect(describeToolActivity("save_page", { help: true })).toBe(

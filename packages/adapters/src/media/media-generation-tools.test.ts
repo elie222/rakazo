@@ -2,8 +2,9 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { toolRequiresApproval } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
+import { clearOpenRouterMediaModelsForTest } from "../providers/media/openrouter/openrouter-media-models.js";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
 import { generateMediaFromTool, IMAGE_EDITS_UNAVAILABLE } from "./media-generation-tools.js";
@@ -56,6 +57,7 @@ function setup() {
 }
 
 describe("bot media tools", () => {
+  beforeEach(clearOpenRouterMediaModelsForTest);
   it("uses existing approval and per-bot disable controls, hidden by default", () => {
     for (const name of ["generate_image", "generate_video"])
       expect(toolRequiresApproval(name, false)).toBe(true);
@@ -98,29 +100,52 @@ describe("bot media tools", () => {
       videoModel: "lab/clip",
       fetch,
     });
-    const price = vi.fn(async () => ({ charge: null }));
+    const price = vi.fn(async () => ({ hold: null }));
     const submit = (durationSeconds?: number) =>
       generateMediaFromTool({
         ...options,
         provider,
-        price,
+        billing: { price, reserve: vi.fn() },
         name: "generate_video",
         args: { prompt: "move", durationSeconds },
       });
     for (const seconds of [undefined, 0, 4, 4.5, 31, 12])
       expect(await submit(seconds)).toHaveProperty("error");
+    expect(await submit(15)).toEqual({
+      error:
+        "The selected video model does not support that duration. Supported durations: 30, 60 seconds.",
+    });
     expect(externalEffect.create).not.toHaveBeenCalled();
     expect(await submit(60)).toMatchObject({ status: "queued" });
-    expect(price).toHaveBeenCalledWith(
-      "video",
-      undefined,
-      0,
-      (provider.prices.videoMicros * 60) / 4,
-    );
+    expect(price).toHaveBeenCalledWith("video", 0, (provider.prices.videoMicros * 60) / 4);
     expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string)).toMatchObject({
       prompt: "move",
       duration: 60,
     });
+  });
+  it("formats contiguous supported durations as a range when a length is rejected", async () => {
+    const { options, externalEffect } = setup();
+    const provider = new OpenRouterMediaGenerationProvider({
+      apiKey: "fake",
+      videoModel: "lab/range",
+      fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+        Response.json({
+          data: [{ id: "lab/range", name: "Range", supported_durations: [4, 5, 6, 7, 8, 10, 15] }],
+        }),
+      ),
+    });
+    expect(
+      await generateMediaFromTool({
+        ...options,
+        provider,
+        name: "generate_video",
+        args: { prompt: "move", durationSeconds: 20 },
+      }),
+    ).toEqual({
+      error:
+        "The selected video model does not support that duration. Supported durations: 4–8, 10, 15 seconds.",
+    });
+    expect(externalEffect.create).not.toHaveBeenCalled();
   });
   it.each([400, 422, 502])(
     "releases a video hold only on definite rejection (HTTP %i)",
@@ -137,7 +162,10 @@ describe("bot media tools", () => {
         provider,
         name: "generate_video",
         args: { prompt: "move", durationSeconds: 5 },
-        price: async () => ({ charge: { organizationId: "org", micros: 1_000_000 } }),
+        billing: {
+          price: async () => ({ hold: { organizationId: "org", micros: 1_000_000 } }),
+          reserve: async () => undefined,
+        },
       });
       expect(result).toHaveProperty("error");
       expect(externalEffect.create).toHaveBeenCalledOnce();
@@ -196,23 +224,28 @@ describe("bot media tools", () => {
     );
     expect(publish).toHaveBeenCalledTimes(1);
   });
-  it("saves the submission's price and charges it with the stored image", async () => {
-    const { options, externalEffect, attach } = setup();
-    const charge = { organizationId: "org", micros: 40_000 };
+  it("holds the submission's price before generating and settles it with the stored image", async () => {
+    const { options, externalEffect, attach, provider } = setup();
+    const generate = vi.spyOn(provider, "generateImage");
+    const hold = { organizationId: "org", micros: 40_000 };
     externalEffect.create.mockImplementation(async ({ data }) => ({
       id: "local-job",
       status: "media_submitting",
       request: data.request,
       result: data.result,
     }));
-    const result = await generateMediaFromTool({ ...options, price: async () => ({ charge }) });
-    expect(result).toMatchObject({ status: "completed" });
-    expect(externalEffect.create.mock.calls[0]?.[0].data.request).toMatchObject({ charge });
-    expect(attach.mock.calls[0]?.[2].charge).toEqual({
-      organizationId: "org",
-      kind: "image",
-      amountMicros: 40_000,
+    const reserve = vi.fn(async () => undefined);
+    const result = await generateMediaFromTool({
+      ...options,
+      billing: { price: async () => ({ hold }), reserve },
     });
+    expect(result).toMatchObject({ status: "completed" });
+    expect(reserve).toHaveBeenCalledWith("local-job", "image", hold);
+    expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(generate.mock.invocationCallOrder[0]!);
+    expect(externalEffect.create.mock.calls[0]?.[0].data.request).toMatchObject({
+      heldMicros: 40_000,
+    });
+    expect(attach.mock.calls[0]?.[2].hold).toEqual({ costMicros: 40_000 });
   });
   it("charges what the provider reported instead of the saved price", async () => {
     const { options, externalEffect, attach, provider } = setup();
@@ -227,17 +260,23 @@ describe("bot media tools", () => {
       request: data.request,
       result: data.result,
     }));
-    const charge = { organizationId: "org", micros: 40_000 };
-    await generateMediaFromTool({ ...options, price: async () => ({ charge }) });
-    expect(attach.mock.calls[0]?.[2].charge.amountMicros).toBe(12_000);
+    const hold = { organizationId: "org", micros: 40_000 };
+    await generateMediaFromTool({
+      ...options,
+      billing: { price: async () => ({ hold }), reserve: async () => undefined },
+    });
+    expect(attach.mock.calls[0]?.[2].hold).toEqual({ costMicros: 12_000 });
   });
-  it("submits nothing when the media balance cannot cover the price", async () => {
+  it("submits nothing when the credits cannot cover the price", async () => {
     const { options, externalEffect, provider } = setup();
     const generate = vi.spyOn(provider, "generateImage");
-    const error = "Not enough media balance left this month for this image.";
-    expect(await generateMediaFromTool({ ...options, price: async () => ({ error }) })).toEqual({
-      error,
-    });
+    const error = "Not enough credits for this image.";
+    expect(
+      await generateMediaFromTool({
+        ...options,
+        billing: { price: async () => ({ error }), reserve: vi.fn() },
+      }),
+    ).toEqual({ error });
     expect(externalEffect.create).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
   });
@@ -388,7 +427,7 @@ describe("bot media tools", () => {
     row.request = {
       durationSeconds: 60,
       videoMicros: 600_000,
-      charge: { organizationId: "org", micros: 600_000 },
+      heldMicros: 600_000,
     };
     externalEffect.findFirst.mockResolvedValue(row);
     const poll = vi.spyOn(provider, "pollVideo").mockResolvedValue({
@@ -409,7 +448,7 @@ describe("bot media tools", () => {
       "generated-local-job.mp4",
       expect.objectContaining({
         id: "local-job",
-        charge: { organizationId: "org", kind: "video", amountMicros: 450_000 },
+        hold: { costMicros: 450_000 },
       }),
     );
     expect(publish).toHaveBeenCalledTimes(1);
@@ -508,36 +547,37 @@ describe("bot media tools", () => {
     });
   });
   it.each(["image", "video"] as const)(
-    "backs out a %s submission when the holds exceed the balance",
+    "backs out a %s submission whose hold is refused",
     async (kind) => {
       const { options, provider, externalEffect } = setup();
       const generate = vi.spyOn(provider, kind === "video" ? "generateVideo" : "generateImage");
-      const charge = { organizationId: "org", micros: 40_000 };
-      const price = vi.fn(async (_kind: string, heldBy?: unknown) =>
-        heldBy ? { error: "No balance left." } : { charge },
-      );
-      expect(await generateMediaFromTool({ ...options, name: `generate_${kind}`, price })).toEqual({
-        error: "No balance left.",
-      });
-      expect(price).toHaveBeenLastCalledWith(
-        kind,
-        expect.objectContaining({ id: "local-job" }),
-        0,
-        undefined,
-      );
+      const hold = { organizationId: "org", micros: 40_000 };
+      const reserve = vi.fn(async () => ({ error: "No credits left." }));
+      expect(
+        await generateMediaFromTool({
+          ...options,
+          name: `generate_${kind}`,
+          billing: { price: async () => ({ hold }), reserve },
+        }),
+      ).toEqual({ error: "No credits left." });
+      expect(reserve).toHaveBeenCalledWith("local-job", kind, hold);
       expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
       expect(generate).not.toHaveBeenCalled();
     },
   );
-  it("backs out an image whose second balance check fails", async () => {
+  it("backs out an image whose hold could not be reserved", async () => {
     const { options, provider, externalEffect } = setup();
     const generate = vi.spyOn(provider, "generateImage");
-    const charge = { organizationId: "org", micros: 40_000 };
-    const price = vi.fn(async (_kind: string, heldBy?: unknown) => {
-      if (heldBy) throw new Error("database unavailable");
-      return { charge };
+    const hold = { organizationId: "org", micros: 40_000 };
+    const reserve = vi.fn(async () => {
+      throw new Error("database unavailable");
     });
-    expect(await generateMediaFromTool({ ...options, price })).toHaveProperty("error");
+    expect(
+      await generateMediaFromTool({
+        ...options,
+        billing: { price: async () => ({ hold }), reserve },
+      }),
+    ).toHaveProperty("error");
     expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
     expect(generate).not.toHaveBeenCalled();
   });

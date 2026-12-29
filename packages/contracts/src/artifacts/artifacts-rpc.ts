@@ -323,7 +323,18 @@ export const artifactsRpc = {
       save: oc.input(SaveCollectionRecordInput).output(CollectionRecordSchema),
       archive: oc.input(ArchiveCollectionRecordInput).output(CollectionRecordSchema),
       relations: oc
-        .input(z.object({ collectionId: Id, recordId: Id }))
+        .input(
+          z.object({
+            collectionId: Id,
+            recordId: Id,
+            page: z
+              .object({
+                limit: z.number().int().min(1).max(100),
+                offset: z.number().int().min(0).max(2147483647),
+              })
+              .optional(),
+          }),
+        )
         .output(z.array(CollectionRecordRelationLinkSchema)),
       activities: oc
         .input(z.object({ collectionId: Id, recordId: Id }))

@@ -102,6 +102,8 @@ const ATTENDANCE_POLL_MS = 1_000;
 const BOT_OUTPUT_SPEAKER_ID = 2_147_483_647;
 
 const SECOND = 1000;
+/** List price per second of bot time: $0.50 a recording hour plus $0.15 for async transcription. */
+const MINUTE_COST_USD = (0.5 + 0.15) / 60;
 const MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024;
 
 export function buildRecallBotConfig(input: MeetingJoinRequest) {
@@ -158,6 +160,7 @@ export class RecallMeetingProvider implements MeetingProvider {
       capabilities: {
         platforms: ["zoom", "google_meet", "microsoft_teams"] as const,
         attendees: true,
+        minuteCostUsd: MINUTE_COST_USD,
       },
     };
   }

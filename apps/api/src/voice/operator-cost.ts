@@ -1,5 +1,8 @@
 import type { VoiceUsage } from "@rakazo/adapter-kit";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
+import { VoiceProviderRefusedError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { admitSpeech, settleSpeech } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { VoiceDeps } from "../calls/voice.js";
@@ -11,6 +14,15 @@ type SpeechRequest =
   | { operation: "transcribe" };
 
 export const TRANSCRIBE: SpeechRequest = { operation: "transcribe" };
+
+/** The provider turned the request down, so it charged nothing for it. */
+export function speechRefused(error: unknown): boolean {
+  return (
+    (error instanceof ClientError && error.code === "VOICE_RATE_LIMITED") ||
+    error instanceof VoiceAccountError ||
+    error instanceof VoiceProviderRefusedError
+  );
+}
 
 export async function withSpeechCost<T extends { usage?: VoiceUsage; providerRequestId?: string }>(
   deps: Pick<VoiceDeps, "prisma" | "env">,
@@ -31,9 +43,21 @@ export async function withSpeechCost<T extends { usage?: VoiceUsage; providerReq
     operation,
     policy.pricing[operation],
   );
-  // If the request fails or is interrupted, pending evidence and its reservation survive.
-  // Retrying audio automatically could charge twice, so recovery requires provider evidence.
-  const result = await work();
+  // If the request fails or is interrupted, pending evidence and its hold survive unless the
+  // provider refused it. Retrying audio automatically could charge twice.
+  let result: T;
+  try {
+    result = await work();
+  } catch (error) {
+    if (speechRefused(error)) {
+      const { model, unit } = policy.pricing[operation];
+      await bestEffort(
+        "Release refused operator speech",
+        settleSpeech(deps.prisma, id, { model, unit, units: 0 }),
+      );
+    }
+    throw error;
+  }
   // Intent is already durable. Losing the result would invite another paid request.
   const settled = await bestEffort(
     "Settle completed operator speech",

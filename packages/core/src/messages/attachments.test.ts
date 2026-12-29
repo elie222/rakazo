@@ -197,6 +197,13 @@ describe("attachment helpers", () => {
     );
   });
 
+  it("points at attached files only when something is attached", () => {
+    expect(promptTextForAttachments("", [])).toBe("");
+    expect(
+      promptTextForAttachments("", [{ name: "shot.png", mimeType: "image/png", size: 42 }]),
+    ).toBe("See attached files.");
+  });
+
   it("appends a voice note transcript after the file note", () => {
     expect(
       promptTextForAttachments("listen to this", [

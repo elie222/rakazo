@@ -1,11 +1,12 @@
 import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
 import type { ByokTier } from "@rakazo/contracts";
-import { BYOK_TIERS, ByokTierSchema } from "@rakazo/contracts";
+import { ByokTierSchema } from "@rakazo/contracts";
 import type { BillingAccount, PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { cachedRead } from "../database/read-cache.js";
 import { IsolationError } from "../database/scope.js";
+import { byokPlanFree } from "./billing-configuration.js";
 
 const ACCESS_STATUSES = new Set(["trialing", "active"]);
 
@@ -25,11 +26,11 @@ export function hasModelAccess(
   if (hasBillingAccess(subscriptionStatus)) return true;
   if (credits.mode === "byok")
     return (
-      BYOK_TIERS.standard.monthlyPriceCents === null ||
+      byokPlanFree() ||
       (!needsBillingPortal(subscriptionStatus) && byokFreeUntil(credits, now) !== null)
     );
   if (credits.balanceMicros > 0n) return true;
-  return BYOK_TIERS.standard.monthlyPriceCents === null && credits.mode === "credits";
+  return byokPlanFree() && credits.mode === "credits";
 }
 
 /** The free period's end while it is still running. */

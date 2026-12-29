@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { aiRecipient } from "@rakazo/adapters";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
+import { modelGraph } from "@rakazo/core/node/test-model";
 import { asSystem, createDb, createOrganizationForUser, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
@@ -99,6 +100,42 @@ describePostgres("AI data sharing decisions", () => {
       await answer(scope, "b");
       expect((await read()).choices.get("b")).toBe("ALLOWED");
     }));
+
+  it("matches approval availability across grant and withdrawal (NoStaleApproval)", async () => {
+    const { initial, follow, next } = await modelGraph("ai-consent");
+    const empty = initial((state) => state.grant === 0 && state.decline === 0);
+    let step = follow(empty, "Scan", "Switch");
+    await runAsTenant(owner, async () => {
+      const key = "delayed";
+      let prompt = "";
+      for (const action of [
+        "Open",
+        "Approve",
+        "Open",
+        "Write(0,FALSE)",
+        "Approve",
+        "Open",
+        "Approve",
+      ]) {
+        if (action === "Approve") {
+          const enabled = next(step).some((edge) => edge.action === action);
+          if (!enabled) {
+            await expect(answer(prompt, key)).rejects.toMatchObject({ code: "CONFLICT" });
+          } else {
+            await answer(prompt, key);
+            step = follow(step, action);
+          }
+        } else {
+          step = follow(step, action);
+          if (action === "Open") prompt = (await read()).scope;
+          else await revoke(key);
+        }
+        expect((await read()).choices.get(key) === "ALLOWED", action).toBe(
+          step.state.decision === step.state.disclosure,
+        );
+      }
+    });
+  });
 
   it("invalidates pending prompts for unanswered recipients on individual and bulk withdrawal", () =>
     runAsTenant(owner, async () => {

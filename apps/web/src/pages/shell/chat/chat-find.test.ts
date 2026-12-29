@@ -1,12 +1,17 @@
-// @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+// @vitest-environment ctrl-dom
+import { afterEach, describe, expect, it } from "vitest";
 import { findTextRanges, sameStart } from "./chat-find";
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
 
 function transcript(...messages: string[]) {
   const root = document.createElement("div");
   root.innerHTML = messages
     .map((html, index) => `<div data-message-id="m${index}">${html}</div>`)
     .join("");
+  document.body.append(root);
   return root;
 }
 
@@ -63,6 +68,7 @@ describe("findTextRanges", () => {
     const root = document.createElement("div");
     root.innerHTML =
       '<button>Load earlier messages</button><div data-message-id="m"><p>messages here</p><button>Copy messages</button><span aria-hidden="true">messages</span></div>';
+    document.body.append(root);
     expect(found(root, "messages")).toEqual(["messages"]);
   });
 

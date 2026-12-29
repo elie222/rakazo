@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { inSpaceOrder } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { Dispatch, SetStateAction } from "react";

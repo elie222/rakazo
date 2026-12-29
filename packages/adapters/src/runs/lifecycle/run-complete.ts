@@ -19,7 +19,10 @@ import {
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
-import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
+import {
+  BROADCAST_TEAM_CHAT_REPLY,
+  REPLY_BUSINESS_CHAT,
+} from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -512,7 +515,7 @@ async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
   const sent = await ctx.deps.prisma.externalEffect.count({
     where: {
       runId: ctx.runId,
-      kind: BROADCAST_TEAM_CHAT_REPLY,
+      kind: { in: [BROADCAST_TEAM_CHAT_REPLY, REPLY_BUSINESS_CHAT] },
       status: "completed",
       result: { path: ["ok"], equals: true },
     },

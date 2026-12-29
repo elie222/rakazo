@@ -136,6 +136,50 @@ export function useSecondsSince(key: unknown, running: boolean): number {
   return Math.max(0, Math.floor((now - since.at) / 1000));
 }
 
+/** An action of unknown length counts down once this little of its time is left. */
+const COUNTDOWN_SECONDS = 60;
+
+/**
+ * Seconds left before `endsAt`, the end the server set for an action of unknown length; null until
+ * the countdown starts and once it is over. It ticks only while counting down. `onStart` runs as
+ * the countdown is due, so a caller can read again whether a renewal moved the end.
+ */
+export function useCountdown(
+  endsAt: string | null | undefined,
+  onStart?: () => void,
+): number | null {
+  const end = endsAt ? Date.parse(endsAt) : Number.NaN;
+  const [woken, wake] = useState(0);
+  const windowMs = COUNTDOWN_SECONDS * 1000;
+  const left = Number.isFinite(end) ? end - Date.now() : null;
+  const counting = left !== null && left > 0 && left <= windowMs;
+  const wait = left !== null && left > windowMs ? Math.min(left - windowMs, MAX_WAIT_MS) : null;
+  useTimeout(
+    () => {
+      wake((n) => n + 1);
+      if (end - Date.now() <= windowMs) onStart?.();
+    },
+    wait,
+    `${end}:${woken}`,
+  );
+  useNow(counting ? 1000 : null);
+  return counting ? Math.max(0, Math.ceil((end - Date.now()) / 1000)) : null;
+}
+
+/**
+ * A computer's countdown while it runs, or the time its credits allow before it starts. Its status
+ * is read again when its updates signal and as the countdown is due, since a renewal moves the end.
+ */
+export function useComputerTimeLimit(
+  status: { endsAt?: string; availableSeconds?: number } | undefined,
+  refetch: () => unknown,
+  updates: { subscribe: (listener: () => void) => () => void },
+): { countdown: number | null; availableSeconds?: number } {
+  useEffect(() => updates.subscribe(() => void refetch()), [updates, refetch]);
+  const countdown = useCountdown(status?.endsAt, () => void refetch());
+  return { countdown, availableSeconds: status?.availableSeconds };
+}
+
 /** A list filtered by a search box's query, with the query state the box binds to. */
 export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
   const [query, setQuery] = useState("");

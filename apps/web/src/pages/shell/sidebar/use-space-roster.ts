@@ -118,6 +118,8 @@ export function useSpaceRoster({
   const botOrderEpochRef = useRef(0);
   const pendingBotOrderRef = useRef<(ReorderBotsInput & { moves: BotOrderMove[] }) | null>(null);
   const savingBotOrderRef = useRef(false);
+  // Set until a re-read lands, so a newer one that superseded a repair still replaces the order.
+  const replaceBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
   const spacesRef = useRef(spaces);
@@ -211,6 +213,7 @@ export function useSpaceRoster({
   const refreshBots = useCallback(
     async (includeArchived = false, replaceBotOrder = false) => {
       markOnce("rk:renderer:bots-request-start");
+      if (replaceBotOrder) replaceBotOrderRef.current = true;
       const request = ++botsRefreshEpoch.current;
       const botOrderEpoch = botOrderEpochRef.current;
       const otherSpaceEpochs = new Map(otherSpaceOrderEpochRef.current);
@@ -251,9 +254,11 @@ export function useSpaceRoster({
       if (archivedFresh && archivedGroupList)
         setArchivedGroups((previous) => replaceEqualDeep(previous, archivedGroupList));
       if (!botsFresh) return;
+      const replaceOrder = replaceBotOrderRef.current;
+      replaceBotOrderRef.current = false;
       if (
         botOrderEpoch === botOrderEpochRef.current &&
-        (replaceBotOrder || (!preserveBotOrder && !savingBotOrderRef.current))
+        (replaceOrder || (!preserveBotOrder && !savingBotOrderRef.current))
       ) {
         setBots((previous) => replaceEqualDeep(previous, list));
       } else {
@@ -276,7 +281,7 @@ export function useSpaceRoster({
       setSpaces((previous) =>
         replaceEqualDeep(
           previous,
-          replaceBotOrder
+          replaceOrder
             ? navigation.spaces
             : mergeOtherSpaceOrder(previous, navigation.spaces, otherSpaceEpochs),
         ),
@@ -612,6 +617,16 @@ export function useSpaceBootstrap({
     }
     void localCache.persistBootstrap(userId ?? null, bootstrap.me.spaceId, bootstrap);
   }
+  // Compared by ID, so new messages in the roster do not re-read the saved chats.
+  const listedChats = roster.rosterRefreshed
+    ? JSON.stringify(
+        spaces.map((space) => [space.id, ...[...space.bots, ...space.groups].map(({ id }) => id)]),
+      )
+    : null;
+  useEffect(() => {
+    if (listedChats === null) return;
+    void localCache.forgetUnlistedThreads(queryClient, userId ?? null, spaces);
+  }, [listedChats, userId]);
   const hydratedSpaceRef = useRef<string | null>(null);
   const hydrationDepsRef = useRef({
     botId,

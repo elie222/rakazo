@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob, RealtimeFanout } from "@rakazo/adapter-kit";
-import { createDb, createThreadEvents, runAsSystem, storedMessageBlocks } from "@rakazo/db";
+import {
+  createDb,
+  createThreadEvents,
+  currentDbContext,
+  runAsSystem,
+  storedMessageBlocks,
+} from "@rakazo/db";
 import { vi } from "vitest";
 import { TelephonyEmulator } from "../providers/telephony/emulator/telephony-emulator.js";
 import { phoneCallBlock, phoneCallCardNonce } from "./phone-call-cards.js";
-import type { PlaceCallInput, PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
+import type { PlaceCallInput } from "./phone-call-request.js";
+import type { PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
 import { PhoneCallService } from "./phone-call-service.js";
 
 export const postgresOnly = Boolean(
@@ -22,7 +29,11 @@ export const CALLER_NAME = "Call tester";
 
 export function fakeJobs() {
   return {
-    enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+    enqueue: vi.fn(async (job: BackgroundJob) => {
+      if (job.name === "run.continue" && !currentDbContext()) {
+        throw new Error("run.continue enqueued outside runAsTenant/runAsSystem");
+      }
+    }),
     enqueueIn: vi.fn(async () => undefined),
     enqueueManyIn: vi.fn(async () => undefined),
     cancelIn: vi.fn(async () => undefined),

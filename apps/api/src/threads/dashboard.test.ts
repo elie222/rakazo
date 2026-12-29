@@ -48,7 +48,7 @@ describe("extractDashboardCardsFromMessage", () => {
       }),
       "user-2",
     );
-    expect(otherUser[0]?.canAnswer).toBe(false);
+    expect(otherUser).toEqual([]);
 
     const answered = extractDashboardCardsFromMessage(
       makeMessage({
@@ -92,6 +92,14 @@ describe("extractDashboardCardsFromMessage", () => {
             status: "connected",
           },
           {
+            kind: "app_connect",
+            provider: "slack",
+            name: "Slack",
+            description: "Read messages",
+            logo: null,
+            status: "dismissed",
+          },
+          {
             kind: "tool_question",
             question: { message: "Enter region", fields: [] },
             status: "pending",
@@ -101,14 +109,75 @@ describe("extractDashboardCardsFromMessage", () => {
         ],
       }),
       "user-1",
+      Date.parse("2026-12-27T10:30:00.000Z"),
     );
 
     expect(cards.map((c) => [c.kind, c.status, c.title, c.canAnswer])).toEqual([
       ["choice", "pending", "Pick a plan", true],
       ["mcp_approval", "pending", "CRM Server", true],
       ["app_connect", "resolved", "Google Drive", false],
+      ["app_connect", "resolved", "Slack", false],
       ["tool_question", "pending", "Enter region", true],
     ]);
+  });
+
+  it("treats ask and tool_question cards as resolved once their run ends or expiresAt passes", () => {
+    const endedAsk = extractDashboardCardsFromMessage(
+      makeMessage({
+        run: { status: "completed", trigger: "routine", userId: "user-1" },
+        blocks: [{ kind: "ask", text: "Timed out approval", status: "pending" }],
+      }),
+      "user-1",
+      Date.parse("2026-12-27T10:30:00.000Z"),
+    );
+    expect(endedAsk[0]).toMatchObject({ status: "resolved", canAnswer: false });
+
+    const orphanAsk = extractDashboardCardsFromMessage(
+      makeMessage({
+        runId: null,
+        run: null,
+        blocks: [{ kind: "ask", text: "Orphaned ask", status: "pending" }],
+      }),
+      "user-1",
+      Date.parse("2026-12-27T10:30:00.000Z"),
+    );
+    expect(orphanAsk[0]).toMatchObject({ status: "resolved", canAnswer: false });
+
+    const expiredToolQuestion = extractDashboardCardsFromMessage(
+      makeMessage({
+        run: { status: "running", trigger: "user", userId: "user-1" },
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { message: "Enter region", fields: [] },
+            status: "pending",
+            expiresAt: "2026-12-27T10:15:00.000Z",
+            publicKey: "pk",
+          },
+        ],
+      }),
+      "user-1",
+      Date.parse("2026-12-27T10:30:00.000Z"),
+    );
+    expect(expiredToolQuestion[0]).toMatchObject({ status: "resolved", canAnswer: false });
+
+    const endedToolQuestion = extractDashboardCardsFromMessage(
+      makeMessage({
+        run: { status: "failed", trigger: "user", userId: "user-1" },
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { message: "Enter region", fields: [] },
+            status: "pending",
+            expiresAt: "2026-12-27T11:00:00.000Z",
+            publicKey: "pk",
+          },
+        ],
+      }),
+      "user-1",
+      Date.parse("2026-12-27T10:30:00.000Z"),
+    );
+    expect(endedToolQuestion[0]).toMatchObject({ status: "resolved", canAnswer: false });
   });
 
   it("resolves bots on group threads (via run.bot) and private member chats (via memberBot)", () => {

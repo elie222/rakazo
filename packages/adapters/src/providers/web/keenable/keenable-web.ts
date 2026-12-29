@@ -58,6 +58,9 @@ export type KeenableWebOptions = RemoteTransportDependencies & {
 };
 
 /** Optional MCP backend for the existing builtin web tools; keyless unless KEENABLE_API_KEY is set. */
+/** Keenable's list price for one search with an API key; keyless search is free. */
+const SEARCH_COST_USD = 0.004;
+
 export class KeenableWebProvider implements WebProvider {
   private readonly apiKey = process.env.KEENABLE_API_KEY?.trim();
 
@@ -68,7 +71,14 @@ export class KeenableWebProvider implements WebProvider {
       id: "keenable",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { search: true, fetch: true, keyless: true, native: false, readability: true },
+      capabilities: {
+        search: true,
+        fetch: true,
+        keyless: true,
+        native: false,
+        readability: true,
+        ...(this.apiKey ? { searchCostUsd: SEARCH_COST_USD } : {}),
+      },
     };
   }
 
@@ -86,6 +96,7 @@ export class KeenableWebProvider implements WebProvider {
       signal,
       searchSchema,
     );
+    if (this.apiKey) request.reportCostUsd?.(SEARCH_COST_USD);
     return response.results
       .filter((page) => publicPageUrl(page.url) !== undefined)
       .slice(0, maxResults)

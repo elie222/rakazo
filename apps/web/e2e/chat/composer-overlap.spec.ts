@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
@@ -12,7 +13,12 @@ import {
 const model = "e2e-long-model-name-for-composer-layout";
 
 async function selectLongModel(page: Page) {
-  await signup(page, `composer-layout-${Date.now()}@rakazo.test`, "password12", "Composer Layout");
+  await signup(
+    page,
+    `composer-layout-${Date.now()}-${randomUUID().slice(0, 8)}@rakazo.test`,
+    "password12",
+    "Composer Layout",
+  );
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
@@ -39,7 +45,10 @@ async function selectLongModel(page: Page) {
     }),
   );
   const settings = await openUserSettings(page);
-  await settings.getByTestId("composer-model-picker-toggle").click();
+  const toggle = settings.getByTestId("composer-model-picker-toggle");
+  await toggle.click();
+  // It turns on once saved; leaving sooner cancels the save.
+  await expect(toggle).toBeChecked();
   await page.goto(`/app/${botId}`);
   const composer = page.getByTestId("composer-bar");
   const picker = composer.getByRole("button", { name: /^Model/ });

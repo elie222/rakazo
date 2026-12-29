@@ -3,11 +3,13 @@ import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter
 import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import {
+  exitOnShutdownSignalsDuringStartup,
   STOP_WITH_COMPUTERS_SIGNAL,
   stopOnShutdownSignals,
 } from "@rakazo/core/node/shutdown-signals";
 import { startWorkerHealth, watchWorkerMemory } from "./health.js";
 
+exitOnShutdownSignalsDuringStartup();
 loadRootEnv();
 await unwrapEnvFromKeyManager();
 
@@ -82,6 +84,7 @@ import {
   databaseOutage,
   migrateBoardsToCollections,
   parsePositiveInteger,
+  requireBillingConfiguration,
   runAsSystem,
 } from "@rakazo/db";
 import { bestEffort, SERVICE_NAMES } from "@rakazo/logging";
@@ -114,6 +117,12 @@ async function main() {
     keyProvider: contentKeyProviderFromEnv(),
   });
   const { pool } = created;
+  // Fails closed like the API, whose billing setting the worker reads: workers hold no billing keys.
+  const settings = await created.prisma.deploymentSettings.findUnique({
+    where: { id: "default" },
+    select: { modelCreditsEnabled: true },
+  });
+  requireBillingConfiguration(Boolean(settings?.modelCreditsEnabled));
   // Migrate legacy Kanban boards into Collections once on worker boot (where content keys / KMS
   // are available; the schema-only `migrate` container intentionally has no encryption keys).
   // Fail startup if the copy errors so the worker retries instead of letting a later deferred
@@ -218,6 +227,11 @@ async function main() {
     jobs,
     encryptionKey: env.encryptionKey,
     expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
+    pushPreviewsEnabled: parseEnvFlag(
+      "PUSH_PREVIEWS_ENABLED",
+      process.env.PUSH_PREVIEWS_ENABLED,
+      true,
+    ),
     apnsVoip: apnsVoipConfig(process.env),
   });
   foundation.useWorkActivities(workActivities);

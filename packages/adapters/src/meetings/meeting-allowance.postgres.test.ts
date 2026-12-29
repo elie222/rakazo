@@ -3,11 +3,8 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RecallMeetingProvider } from "../providers/meeting/recall/recall-meeting.js";
-import {
-  countSpaceMeetingsForDay,
-  countSpaceMeetingsInPastDay,
-  MeetingService,
-} from "./meeting-service.js";
+import { countSpaceMeetingsForDay, countSpaceMeetingsInPastDay } from "./meeting-quota.js";
+import { MeetingService } from "./meeting-service.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const HOUR = 60 * 60_000;

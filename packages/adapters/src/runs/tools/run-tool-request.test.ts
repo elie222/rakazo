@@ -229,6 +229,37 @@ describe("private task tools after shared-channel messages", () => {
     }
   });
 
+  it("allows connector tools but still refuses local agent-connection tools in knowledge_and_apps rooms", async () => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => null) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      tools: { connector: new Map([["linear_list_issues", { name: "linear_list_issues" }]]) },
+      source: {
+        messagingChannelRun: true,
+        nonOwnerMessagingRun: true,
+        teamChatAccess: "knowledge_and_apps",
+      },
+    };
+    await expect(
+      prepareToolRequest(
+        ctx as never,
+        {
+          name: "linear_list_issues",
+          args: {},
+          executionId: "call-1",
+        } as ToolRequest,
+      ),
+    ).resolves.toBeUndefined();
+    for (const name of ["connect_agent", "respond_agent_connection", "message_agent"]) {
+      await expect(
+        prepareToolRequest(ctx as never, { name, args: {}, executionId: "call-1" } as ToolRequest),
+      ).resolves.toEqual({ error: "This tool is unavailable after a shared-channel message." });
+    }
+  });
+
   it("keeps allowlisted tools available in shared-channel runs", async () => {
     const ctx = {
       deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => ({ id: "claimed" })) } } },

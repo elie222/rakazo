@@ -13,6 +13,9 @@ import type { McpSession } from "../mcp-transport.js";
 import { McpReauthorizationRequiredError } from "../oauth/mcp-oauth-errors.js";
 import { ConnectorRedirectError } from "../remote-mcp.js";
 
+/** A tool's server could not be listed. The message can quote what the server answered. */
+export class McpServerUnavailableError extends Error {}
+
 export class McpSecretChangedError extends Error {
   /** `missing`: the server's current secret record could not be read, which a retry rarely fixes. */
   constructor(readonly missing = false) {

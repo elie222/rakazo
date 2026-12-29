@@ -106,6 +106,22 @@ describe("server image publish workflow", () => {
     expect(workflowText).toContain("project: ${{ vars.DEPOT_PROJECT_ID }}");
   });
 
+  it("names a non-release tag for every multi-platform Depot build", () => {
+    // Depot builds each platform on its own machine, then buildx pushes the merged index to the
+    // output name. Without a tag there, buildx fills in :latest and moves it to unreleased code.
+    const outputs = [...Object.values(workflow.jobs), ...Object.values(ci.jobs)]
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => step.uses?.startsWith("depot/build-push-action@"))
+      .filter((step) => String(step.with?.platforms).includes(","))
+      .map((step) => String(step.with?.outputs));
+    expect(outputs).toHaveLength(1);
+    for (const output of outputs) {
+      expect(output).toMatch(/,name=[^,]+:unchecked,/);
+    }
+    // The checked publication alone applies the tags people and the updater install from.
+    expect(publisherText).not.toContain("unchecked");
+  });
+
   it("rebuilds on GitHub's runners when a Depot build fails", () => {
     const depot = workflow.jobs["build-depot"];
     const build = depot.steps.find((step) => step.uses?.startsWith("depot/build-push-action@"));

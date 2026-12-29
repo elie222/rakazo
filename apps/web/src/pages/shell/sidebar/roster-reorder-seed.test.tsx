@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { AppBootstrap, Bot } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -56,7 +56,7 @@ const bootstrap = (ids: string[], spaceIds: string[] = []) =>
     botSections: [],
     archivedBots: [],
     archivedGroups: [],
-    spaces: spaceIds.map((id) => ({ id, name: id, bots: [] })),
+    spaces: spaceIds.map((id) => ({ id, name: id, bots: [], groups: [] })),
     routines: [],
   }) as unknown as AppBootstrap;
 

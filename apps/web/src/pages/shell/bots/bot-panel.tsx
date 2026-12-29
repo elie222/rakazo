@@ -33,6 +33,7 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField, BotEmailRecipients } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
+import { ComputerTimeLimit } from "../../../components/computers/ComputerTimeLimit";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
@@ -283,13 +284,15 @@ export function BotSettings({
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
   >(async () => undefined);
-  // The panel can open on a cached bot. When a newer copy arrives, every field not edited since
-  // follows it, so a later save does not send the cached values back over it. A copy that is not
-  // newer (a roster read from before a save) is ignored.
-  const shownBotRef = useRef(bot);
+  // The panel can open on a cached bot, and the bot can change elsewhere while it is open. Every
+  // field not edited since follows. During a save the bot can still hold what that save replaces,
+  // so this waits for it to finish.
+  const latest = advancedValues(bot);
+  const botValues = JSON.stringify([bot.name, bot.description, bot.color, bot.avatarSet, latest]);
+  const shownValuesRef = useRef(botValues);
   useEffect(() => {
-    if (bot.updatedAt <= shownBotRef.current.updatedAt) return;
-    shownBotRef.current = bot;
+    if (saving || botValues === shownValuesRef.current) return;
+    shownValuesRef.current = botValues;
     if (name.trim() === savedNameRef.current.trim()) setName(bot.name);
     savedNameRef.current = bot.name;
     if (description.trim() === savedDescriptionRef.current) setDescription(bot.description);
@@ -306,14 +309,13 @@ export function BotSettings({
       notifyOnFinish: nextNotify,
     };
     const saved = JSON.parse(savedAdvanced) as unknown[];
-    const next = advancedValues(bot);
-    if (modelKey === saved[0]) setModelKey(next[0]);
-    if (thinkingLevel === saved[1]) setThinkingLevel(next[1]);
-    if (computerMode === saved[2]) setComputerMode(next[2]);
-    if (autoSpeak === saved[3]) setAutoSpeak(next[3]);
-    if (voiceId === saved[4]) setVoiceId(next[4]);
-    setSavedAdvanced(JSON.stringify(next));
-  }, [bot]);
+    if (modelKey === saved[0]) setModelKey(latest[0]);
+    if (thinkingLevel === saved[1]) setThinkingLevel(latest[1]);
+    if (computerMode === saved[2]) setComputerMode(latest[2]);
+    if (autoSpeak === saved[3]) setAutoSpeak(latest[3]);
+    if (voiceId === saved[4]) setVoiceId(latest[4]);
+    setSavedAdvanced(JSON.stringify(latest));
+  }, [botValues, saving]);
   const { applyPending: applyPendingMemberNotify, reconcileRef: reconcileMemberNotifyRef } =
     useMemberNotify({
       bot,
@@ -432,9 +434,15 @@ export function BotSettings({
         if (notifyIsLatest()) setNotifyOnFinish(effective);
         return;
       }
+      const held = JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>;
+      // A model the Space locks is not the bot's to change.
+      const modelChanged = !lockedModel && modelKey !== held[0];
+      const thinkingChanged =
+        !lockedModel && thinkingOptions.length > 0 && thinkingLevel !== held[1];
+      const level = (thinkingOptions.length ? thinkingLevel || null : null) as ThinkingLevel | null;
+      // Only what changed here goes out, so a setting changed elsewhere is not put back.
       const patch = {
         ...(nextName && nextName !== savedNameRef.current.trim() ? { name: nextName } : {}),
-        // Keep untouched profile fields off the wire.
         ...botProfilePatch(savedDescriptionRef.current, nextDescription),
         // Unchanged color stays off the wire so a legacy named value cannot fail a name save.
         ...(nextColor !== acceptedAutomatic.current.color ? { color: nextColor } : {}),
@@ -448,28 +456,17 @@ export function BotSettings({
         nextNotify !== acceptedAutomatic.current.notifyOnFinish
           ? { notifyOnFinish: nextNotify }
           : {}),
-        computerMode,
-        autoSpeak,
-        voiceId: voiceId || null,
-        // A model the Space locks is not the bot's to change.
-        ...(lockedModel
-          ? {}
-          : {
+        ...(computerMode !== held[2] ? { computerMode } : {}),
+        ...(autoSpeak !== held[3] ? { autoSpeak } : {}),
+        ...(voiceId !== held[4] ? { voiceId: voiceId || null } : {}),
+        ...(modelChanged
+          ? {
               modelProvider: selected?.provider ?? null,
               modelId: selected?.modelId ?? null,
               modelCredentialId: selected?.credentialId ?? null,
-              ...(modelMetaReady &&
-              (thinkingOptions.length > 0 ||
-                (selected?.provider ?? null) !== bot.modelProvider ||
-                (selected?.modelId ?? null) !== bot.modelId ||
-                (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null))
-                ? {
-                    thinkingLevel: thinkingOptions.length
-                      ? ((thinkingLevel || null) as ThinkingLevel | null)
-                      : null,
-                  }
-                : {}),
-            }),
+            }
+          : {}),
+        ...(modelMetaReady && (modelChanged || thinkingChanged) ? { thinkingLevel: level } : {}),
       };
       const requestedTools = patchOverrides?.disabledBuiltinTools;
       const baseTools = patchOverrides?.baseDisabledBuiltinTools ?? [];
@@ -592,7 +589,7 @@ export function BotSettings({
     conversationMode?: ConversationMode;
     disabledBuiltinTools?: string[];
   }) {
-    // Serialize full-object auto-saves so an older in-flight request cannot
+    // Serialize auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
     // queued work reads the latest field values, not a stale render closure.
     pendingSavesRef.current += 1;
@@ -750,7 +747,10 @@ export function BotSettings({
         </div>
         <div className="space-y-6">
           {computer ? (
-            <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
+            <PanelSection label={<Trans>Computer</Trans>}>
+              {computer}
+              <ComputerTimeLimit botId={bot.id} />
+            </PanelSection>
           ) : null}
           {routines ? (
             <PanelSection
