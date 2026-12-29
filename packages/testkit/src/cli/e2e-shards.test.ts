@@ -53,6 +53,28 @@ describe("e2e balanced sharding", () => {
     expect(estimateSpecWeight(heavy)).toBeGreaterThan(estimateSpecWeight(light) * 5);
   });
 
+  it("weights serial specs higher because they cannot parallelize across shard workers", () => {
+    const parallel = [
+      'test("first", async ({ page }) => { await signup(page); await page.click("button"); });',
+      'test("second", async ({ page }) => { await signup(page); await page.click("button"); });',
+    ].join("\n");
+    const serial = `test.describe.configure({ mode: "serial" });\n${parallel}`;
+    expect(estimateSpecWeight(serial)).toBeGreaterThan(estimateSpecWeight(parallel) * 1.5);
+  });
+
+  it("accounts for repeated calls to file-local async helpers", () => {
+    const singleCall = [
+      "async function setupChat(page) { await signup(page); await completeOnboarding(page); }",
+      'test("one", async ({ page }) => { await setupChat(page); });',
+    ].join("\n");
+    const multiCall = [
+      singleCall,
+      'test("two", async ({ page }) => { await setupChat(page); });',
+      'test("three", async ({ page }) => { await setupChat(page); });',
+    ].join("\n");
+    expect(estimateSpecWeight(multiCall) - estimateSpecWeight(singleCall)).toBeGreaterThan(60);
+  });
+
   it("balances integration suites by test count and length and falls back when fewer suites than shards", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "integration-shards-"));
     try {
