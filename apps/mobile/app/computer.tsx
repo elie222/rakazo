@@ -20,7 +20,6 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   Modal,
   Pressable,
@@ -74,6 +73,7 @@ import { useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { useAppForeground } from "../lib/platform/app-foreground";
+import { useSave } from "../lib/query/query";
 
 export default function Computer() {
   const sideInsets = useSideInsets();
@@ -379,6 +379,11 @@ export default function Computer() {
     void rpc("computer/dismissDiskWarning", { botId: botId ?? "" }).catch(() => undefined);
   }
 
+  const backupCleanup = useSave({
+    save: (text: string, send) => send("threads/send", { botId: botId ?? "", text }),
+    onFailed: (err) => setError(errorText(err)),
+  });
+
   async function cleanUpDisk() {
     setCleaningUp(true);
     try {
@@ -616,12 +621,14 @@ export default function Computer() {
       </View>
       <ComputerTimeLimit status={computer} refresh={refresh} />
       {backup ? (
-        <View style={{ marginTop: 16, alignItems: "flex-start" }}>
+        <View style={{ marginTop: 16, alignItems: "flex-start", gap: 8 }}>
           <Text style={{ color: tokens.warning }}>{backup.summary}</Text>
+          <Text style={{ color: tokens.mutedForeground }}>{backup.start}</Text>
           <NativeActionButton
-            label={t`How to fix`}
-            prominence="plain"
-            onPress={() => Alert.alert(backup.summary, backup.start)}
+            label={t`Ask bot to clean up`}
+            prominence="secondary"
+            busy={backupCleanup.pending}
+            onPress={() => void backupCleanup.run(backup.prompt)}
           />
         </View>
       ) : null}

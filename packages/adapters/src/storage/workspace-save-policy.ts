@@ -11,14 +11,14 @@ const MAX_SAVE_GIB = 100;
 
 /** The default most one save copies; a larger home keeps running unsaved. */
 export const WORKSPACE_SAVE_LIMITS: WorkspaceExportLimits = {
-  maxBytes: 5 * GIB,
+  maxBytes: 20 * GIB,
   maxFiles: 1_000_000,
 };
 
 /**
  * The save limits a deployment runs with: `WORKSPACE_SAVE_MAX_GB` (GiB; decimals such as 0.5
  * are allowed, up to 100) replaces the byte limit, and the file limit stays. Unset or empty
- * keeps 5 GiB.
+ * keeps 20 GiB.
  */
 export function workspaceSaveLimits(
   source: { WORKSPACE_SAVE_MAX_GB?: string } = {},
