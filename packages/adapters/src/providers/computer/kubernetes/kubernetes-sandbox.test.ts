@@ -258,6 +258,7 @@ describe("KubernetesSandboxProvider", () => {
         ephemeralStorageLimit: "8Gi",
         podAnnotations: { "example.test/policy": "sandbox" },
         podLabels: { "example.test/tier": "computer" },
+        networkCheck: "dns.example.test:53:9153",
       },
       {
         core: { readNamespacedPod, createNamespacedPod, deleteNamespacedPod },
@@ -286,6 +287,9 @@ describe("KubernetesSandboxProvider", () => {
         containers: [
           {
             image: "registry.example.test/computer:v1",
+            env: expect.arrayContaining([
+              { name: "RAKAZO_NETWORK_CHECK", value: "dns.example.test:53:9153" },
+            ]),
             resources: { limits: { cpu: "2", memory: "4Gi", "ephemeral-storage": "8Gi" } },
           },
         ],
