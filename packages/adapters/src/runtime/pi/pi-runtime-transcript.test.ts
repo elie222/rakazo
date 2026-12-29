@@ -214,7 +214,7 @@ async function conversation(
         model: {
           cacheCapabilities,
           provider: "anthropic",
-          id: "claude-sonnet-4-5",
+          id: "claude-haiku-4-5",
           apiKey: "fixture-key",
           contextWindow: 200_000,
           maxTokens: 1024,
@@ -844,7 +844,7 @@ describe("Pi turn transcript", () => {
         tools: [],
         model: {
           provider: "anthropic",
-          id: "claude-sonnet-4-5",
+          id: "claude-haiku-4-5",
           apiKey: "test-key",
           cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
         },
@@ -933,7 +933,7 @@ describe("Pi turn transcript", () => {
         tools: [],
         model: {
           provider: "anthropic",
-          id: "claude-sonnet-4-5",
+          id: "claude-haiku-4-5",
           apiKey: "test-key",
           cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
         },
@@ -1002,7 +1002,7 @@ describe("Pi turn transcript", () => {
         tools: [],
         model: {
           provider: "anthropic",
-          id: "claude-sonnet-4-5",
+          id: "claude-haiku-4-5",
           apiKey: "test-key",
           cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
         },
@@ -1078,7 +1078,7 @@ describe("Pi turn transcript", () => {
         }),
         model: {
           provider: "anthropic",
-          id: "claude-sonnet-4-5",
+          id: "claude-haiku-4-5",
           apiKey: "test-key",
           cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
         },
