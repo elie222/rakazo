@@ -484,8 +484,14 @@ describe("repeated identical tool calls through the run loop", () => {
     expect(finalText).toBe("The report is ready.");
   }, 30_000);
 
-  it("ends an unchanged answer at the 25th call, not the sixth", async () => {
-    expectStoppedAt(25, await runLoop(() => ({ calls: [LISTING] })));
+  it("ends an unchanged answer once the repetition score stops the run", async () => {
+    const run = await runLoop(() => ({ calls: [LISTING] }));
+    expect(run.requests.length).toBeGreaterThanOrEqual(21);
+    expect(run.requests.length).toBeLessThanOrEqual(22);
+    expect(run.finalText).toMatch(
+      /^I got stuck calling List files with repeating calls \d+ times in a row without making progress/,
+    );
+    expect(isLoopGuardStopText(run.finalText)).toBe(true);
   }, 30_000);
 
   it("keeps polling while the result changes", async () => {
@@ -497,14 +503,19 @@ describe("repeated identical tool calls through the run loop", () => {
     expect(isLoopGuardStopText(finalText)).toBe(false);
   }, 30_000);
 
-  it("keeps going when the model writes before each repeat", async () => {
+  it("stops a narrated repeat that keeps failing the same listing", async () => {
     const { requests, finalText } = await runLoop(
       () => ({ text: "Checking the download again.", calls: [LISTING] }),
       { listing: unreadable },
     );
 
-    expect(requests).toHaveLength(REQUEST_CAP + 1);
-    expect(isLoopGuardStopText(finalText)).toBe(false);
+    // Narration still resets the consecutive guard, so the rolling window is what stops this.
+    expect(requests.length).toBeGreaterThanOrEqual(21);
+    expect(requests.length).toBeLessThanOrEqual(23);
+    expect(finalText).toMatch(
+      /^I got stuck calling List files with repeating calls \d+ times in a row without making progress/,
+    );
+    expect(isLoopGuardStopText(finalText)).toBe(true);
   }, 30_000);
 
   it("counts identical calls in one answer once", async () => {
@@ -531,10 +542,10 @@ describe("one tool getting the same answer through the run loop", () => {
       ],
     }));
 
-    expect(run.requests.length).toBeGreaterThanOrEqual(25);
+    expect(run.requests.length).toBeGreaterThanOrEqual(21);
     expect(run.requests.length).toBeLessThanOrEqual(26);
     expect(run.finalText).toMatch(
-      /^I got stuck calling Message user with the same result 25 times in a row/,
+      /^I got stuck calling Message user with (?:the same result 25|repeating calls \d+) times in a row/,
     );
     expect(isLoopGuardStopText(run.finalText)).toBe(true);
   }, 30_000);

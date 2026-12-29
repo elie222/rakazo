@@ -58,6 +58,7 @@ import { applyTool } from "../tools/run-tools.js";
 import { responseTiming } from "./response-timing.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
+import { noteCompletedToolLoopCall } from "./run-turn-tools.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { toolResultFingerprint } from "./tool-loop.js";
 import { keepToolStepResult } from "./tool-step-calls.js";
@@ -511,7 +512,13 @@ function modelTurnRequest(
       ? undefined
       : async (name, args, executionId, route, observer) => {
           try {
-            return await applyTool(ctx, name, args, executionId, route, observer);
+            if (ctx.state.toolLoopWindow?.stop)
+              return { error: "stopped: repeating tool calls without new progress" };
+            const result = await applyTool(ctx, name, args, executionId, route, observer);
+            return noteCompletedToolLoopCall(ctx, name, args, result).result;
+          } catch (error) {
+            noteCompletedToolLoopCall(ctx, name, args, undefined, error);
+            throw error;
           } finally {
             await keepTurnForComputerRetry(ctx, executionId);
           }

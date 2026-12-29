@@ -38,6 +38,7 @@ import { approvalRuleCallArgs, SUGGEST_APPROVAL_RULE } from "../tools/run-tools-
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withPromptImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
+import { emptyToolLoopWindow } from "../turn/tool-loop.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
 import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
@@ -181,6 +182,7 @@ export async function createRunContext(
       turn: { controlFence: undefined, mustLook: false },
     },
     toolCallStreak: { key: undefined, count: 0 },
+    toolLoopWindow: emptyToolLoopWindow(),
     overLimitActionCalls: 0,
     toolResults: new Map(),
     outsideText: initialOutsideText,

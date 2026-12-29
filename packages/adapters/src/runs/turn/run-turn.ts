@@ -40,6 +40,7 @@ import {
 import { pauseForAnswer, pauseForTakeover } from "./run-turn-pause.js";
 import { onToolCalled } from "./run-turn-tools.js";
 import { takeoverCheckpointOf } from "./takeover-resume.js";
+import { emptyToolLoopWindow, steerToolLoopWindow } from "./tool-loop.js";
 
 export type RuntimeEvent<T extends AgentRuntimeEvent["type"]> = Extract<
   AgentRuntimeEvent,
@@ -441,6 +442,7 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
     await showNarrationStatus(ctx, await publishMidTurnNarration(ctx));
   }
   if (!event.fromRunUser) return;
+  ctx.state.toolLoopWindow = steerToolLoopWindow(ctx.state.toolLoopWindow ?? emptyToolLoopWindow());
   const now = Date.now();
   if (
     reply.steeringResets >= STEERING_RESETS_MAX_PER_RUN ||
