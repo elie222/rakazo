@@ -41,7 +41,7 @@ async function loadPendingVideos(tx: Prisma.TransactionClient, threadId: string)
       kind: MEDIA_JOB_KIND,
       status: { in: [...PENDING_VIDEO_STATUSES] },
       request: { path: ["tool"], equals: "generate_video" },
-      run: { threadId },
+      run: { threadId, trigger: { notIn: [...hiddenTriggers] } },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
