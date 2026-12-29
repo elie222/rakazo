@@ -67,7 +67,6 @@ jobs:
       - id: setup
         uses: ./.github/actions/setup-workspace
         with:
-          filter: "@rakazo/www..."
           playwright: "true"
           prisma: "true"
       - name: Install Chromium
@@ -188,7 +187,6 @@ jobs:
       - id: setup
         uses: ./.github/actions/setup-workspace
         with:
-          filter: "@rakazo/www..."
           playwright: "true"
           prisma: "true"
       - name: Install Chromium
