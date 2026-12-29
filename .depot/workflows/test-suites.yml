@@ -155,13 +155,11 @@ jobs:
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         with:
+          prisma: "true"
           turbo: ${{ github.event_name == 'pull_request' && 'check' || 'none' }}
       - name: Lint
         if: github.event_name == 'pull_request'
         run: pnpm lint --compare-base
-      - run: pnpm db:generate
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
       - name: Typecheck
         if: steps.areas.outputs.all_packages != 'false'
         run: pnpm check
@@ -176,41 +174,57 @@ jobs:
         with:
           path: .turbo/cache
           key: turbo-check-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-      - name: Host operations safety tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/compose/host-safeguards.test.py
-      - name: Preview startup tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/preview/start.test.py
-      - name: Codex subscription auth safety tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/codex-subscription-auth.test.py && python3 .github/scripts/codex-credential-proxy.test.py
-      - name: Dependency update patch safety tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/dependency-update-patch.test.py
-      - name: Issue triage labeling tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/apply-issue-triage.test.py
-      - name: PR screenshot section tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/pr-screenshots.test.py
-      - name: PR preview cleanup tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/preview/reclaim-capacity.test.py
-      - name: Changed-area classification tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/changed-areas.test.py
-      - name: Mobile OTA base selection tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/ota-base.test.py
-      - name: Desktop Point and Ask Linux helper tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 apps/desktop/native/point/point-linux.test.py
-      - name: App Store review submission tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: node --test .github/scripts/app-store-review.test.mjs
-      - name: Script tests
-        run: node --test scripts/lazy-vendors.test.mjs scripts/checks/*.test.mjs scripts/release/*.test.mjs scripts/exploratory-qa/*.test.mjs
+      - name: Script and workflow tests
+        shell: bash
+        env:
+          ALL_PACKAGES: ${{ steps.areas.outputs.all_packages != 'false' }}
+        run: |
+          set -uo pipefail
+          log_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/static-tests-XXXXXX")
+          trap 'rm -rf "$log_dir"' EXIT
+          pids=()
+          names=()
+          logs=()
+
+          run_bg() {
+            local name="$1"
+            shift
+            local log="$log_dir/${#pids[@]}.log"
+            names+=("$name")
+            logs+=("$log")
+            "$@" >"$log" 2>&1 &
+            pids+=("$!")
+          }
+
+          run_bg "Script tests" node --test scripts/lazy-vendors.test.mjs scripts/checks/*.test.mjs scripts/release/*.test.mjs scripts/exploratory-qa/*.test.mjs
+          if [[ "$ALL_PACKAGES" == true ]]; then
+            run_bg "Host operations safety tests" python3 infra/compose/host-safeguards.test.py
+            run_bg "Preview startup tests" python3 infra/preview/start.test.py
+            run_bg "Codex subscription auth tests" python3 .github/scripts/codex-subscription-auth.test.py
+            run_bg "Codex credential proxy tests" python3 .github/scripts/codex-credential-proxy.test.py
+            run_bg "Dependency update patch safety tests" python3 .github/scripts/dependency-update-patch.test.py
+            run_bg "Issue triage labeling tests" python3 .github/scripts/apply-issue-triage.test.py
+            run_bg "PR screenshot section tests" python3 .github/scripts/pr-screenshots.test.py
+            run_bg "PR preview cleanup tests" python3 infra/preview/reclaim-capacity.test.py
+            run_bg "Changed-area classification tests" python3 .github/scripts/changed-areas.test.py
+            run_bg "Mobile OTA base selection tests" python3 .github/scripts/ota-base.test.py
+            run_bg "Desktop Point and Ask Linux helper tests" python3 apps/desktop/native/point/point-linux.test.py
+            run_bg "App Store review submission tests" node --test .github/scripts/app-store-review.test.mjs
+          fi
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "PASS: ${names[$i]}"
+            else
+              status=$?
+              echo "::group::FAIL: ${names[$i]} (exit $status)"
+              cat "${logs[$i]}"
+              echo "::endgroup::"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
   # Four runners finish the unit suite before the Web E2E shards, which set the pull request's
   # finish time; more runners only add per-job setup and queue for the account's runner limit. A
@@ -244,10 +258,8 @@ jobs:
           echo "whole=$(jq 'length == 1' <<<"$SHARDS")" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         if: steps.unit.outputs.run == 'true'
-      - run: pnpm db:generate
-        if: steps.unit.outputs.run == 'true'
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+        with:
+          prisma: "true"
       - name: Unit tests
         if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
         env:
@@ -305,10 +317,8 @@ jobs:
         run: echo "run=$(jq 'length > 0' <<<"$SHARDS")" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         if: steps.unit.outputs.run == 'true'
-      - run: pnpm db:generate
-        if: steps.unit.outputs.run == 'true'
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+        with:
+          prisma: "true"
       - name: Install age for the encrypted backup round trip
         if: steps.unit.outputs.run == 'true'
         run: |
@@ -369,6 +379,8 @@ jobs:
       - name: Start Postgres
         uses: ./.github/actions/start-postgres
       - uses: ./.github/actions/setup-workspace
+        with:
+          prisma: "true"
       - name: Wait for Postgres
         run: bash .github/actions/start-postgres/wait.sh
       - run: pnpm test:integration --shard=${{ matrix.shard }}/4
@@ -398,6 +410,8 @@ jobs:
         if: env.CHECK_DATABASE == 'true'
       - uses: ./.github/actions/setup-workspace
         if: env.CHECK_DATABASE == 'true'
+        with:
+          prisma: "true"
       - name: Run focused PostgreSQL tests
         if: env.CHECK_DATABASE == 'true'
         run: |
