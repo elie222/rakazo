@@ -5,8 +5,14 @@ import {
   PAIRED_DEVICE_KIND,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { recordSecurityEvent, runAsSystem } from "@rakazo/db";
+import { recordSecurityEvent, runAsSystem, withTransactionRetry } from "@rakazo/db";
 import { hashUserDeviceToken } from "../../computers/host/user-device-gateway.js";
+import type { DeviceInvocationDeps } from "../execution/device-invocations.js";
+import {
+  endPreviousPhoneWork,
+  invocationScope,
+  lockPhoneWork,
+} from "../execution/device-invocations.js";
 
 export type PairedPhone = { id: string; userId: string; platform: string; sessionId: string };
 
@@ -67,38 +73,58 @@ export async function phoneState(prisma: PrismaClient, phone: PairedPhone | null
 
 /** Granting needs the action to run on this phone's platform; the OS permission is the phone's. */
 export async function setPhoneGrant(
-  prisma: PrismaClient,
+  deps: DeviceInvocationDeps,
   phone: PairedPhone | null,
   action: DeviceActionId,
   granted: boolean,
 ): Promise<DevicePhone> {
   if (!phone) return NOT_PAIRED;
+  const { prisma } = deps;
   const platforms: readonly string[] = DeviceActions[action].platforms;
   if (granted && !platforms.includes(phone.platform)) return phoneState(prisma, phone);
   const outcome = await runAsSystem("change a paired phone's grant", () =>
-    prisma.$transaction(async (tx) => {
-      const [live] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM user_devices
-        WHERE id = ${phone.id} AND "revokedAt" IS NULL AND kind = ${PAIRED_DEVICE_KIND.mobile}
-          AND "sessionId" = ${phone.sessionId}
-        FOR SHARE`;
-      if (!live) return "not_paired";
-      const { count } = granted
-        ? await tx.deviceGrant.createMany({
-            data: { deviceId: phone.id, action },
-            skipDuplicates: true,
-          })
-        : await tx.deviceGrant.deleteMany({ where: { deviceId: phone.id, action } });
-      return count > 0 ? "changed" : "unchanged";
-    }),
+    withTransactionRetry(() =>
+      prisma.$transaction(async (tx) => {
+        // Revoke locks existing work first. A grant being inserted is invisible to phones
+        // until commit, and a repeated enable must not make a claim skip locked work.
+        const pending = granted ? undefined : await lockPhoneWork(tx, phone.id, action);
+        const [live] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM user_devices
+          WHERE id = ${phone.id} AND "revokedAt" IS NULL AND kind = ${PAIRED_DEVICE_KIND.mobile}
+            AND "sessionId" = ${phone.sessionId}
+          FOR SHARE`;
+        if (!live) return null;
+        const { count } = granted
+          ? await tx.deviceGrant.createMany({
+              data: { deviceId: phone.id, action },
+              skipDuplicates: true,
+            })
+          : await tx.deviceGrant.deleteMany({ where: { deviceId: phone.id, action } });
+        if (!count) return { changed: false, ended: [] };
+        const ended = await endPreviousPhoneWork(
+          tx,
+          deps.jobs,
+          phone.id,
+          action,
+          pending ?? (await lockPhoneWork(tx, phone.id, action)),
+        );
+        return { changed: true, ended };
+      }),
+    ),
   );
-  if (outcome === "not_paired") return NOT_PAIRED;
-  if (outcome === "changed")
+  if (!outcome) return NOT_PAIRED;
+  if (outcome.changed) {
     await recordSecurityEvent({
       type: granted ? "device.granted" : "device.grant_revoked",
       userId: phone.userId,
       metadata: { deviceId: phone.id, action },
     });
+    await Promise.all(
+      outcome.ended.map((id) =>
+        deps.events.publishSpaceChange?.(invocationScope(id), "deviceWork"),
+      ),
+    );
+  }
   return phoneState(prisma, phone);
 }
 
