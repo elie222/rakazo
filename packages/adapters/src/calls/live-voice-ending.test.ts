@@ -9,17 +9,20 @@ const end = {
 };
 let said: string[];
 let hungUp: boolean;
+let askedAgain: string[];
 let call: LiveVoiceEnding;
 
 beforeEach(() => {
   vi.useFakeTimers();
   said = [];
   hungUp = false;
+  askedAgain = [];
   call = new LiveVoiceEnding({
     sayFarewell: ({ farewell }) => void said.push(farewell),
     hangUpAfterWords: (stillTrue) => {
       hungUp = stillTrue();
     },
+    askAgain: ({ callId }) => void askedAgain.push(callId),
   });
 });
 afterEach(() => vi.useRealTimers());
@@ -43,6 +46,8 @@ it("stays on the line when the caller goes on, until the next end_call", () => {
   vi.advanceTimersByTime(60_000);
   expect(hungUp).toBe(false);
   expect(call.pending).toBeUndefined();
+  call.heard("Really.");
+  expect(askedAgain).toEqual(["d1"]);
 
   call.request(end);
   vi.advanceTimersByTime(4_000);

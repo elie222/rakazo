@@ -600,6 +600,7 @@ export class LiveVoiceBridge {
             floor.speak({ say, unprompted: false, stillTrue });
           },
           hangUpAfterWords,
+          askAgain: ({ callId }) => takeWords(callId),
         });
         ending = ends;
         recordEnd = async () => {
@@ -694,6 +695,14 @@ export class LiveVoiceBridge {
         await handOver(toolCallId, requestText);
       };
 
+      /** Half a sentence is no request: the rest comes when the device is back. */
+      const takeWords = (callId: string) =>
+        device.whenHeardOut(() => {
+          if (!closed && delegations) {
+            void bestEffort("live-voice.delegation", delegations.take(callId));
+          }
+        });
+
       const cutOffSpeech = () => {
         playback.cutOff();
         device.send({ type: "speech_started" });
@@ -740,7 +749,6 @@ export class LiveVoiceBridge {
             if (speaker === "user") {
               wordsAt = Date.now();
               floor.callerFinished();
-              ending?.heard(event.text);
             }
             // A model that takes tools does not mark which lines are results.
             const awaited = speaker === "bot" && (event.relayed ?? !delegations);
@@ -748,15 +756,12 @@ export class LiveVoiceBridge {
             if (!delegations) persistTranscript(speaker, event.text);
             else if (speaker === "user") delegations.heard(event.text);
             else delegations.said(event.text, event.relayed ?? false);
+            // After the delegations, which hold the words that the bot may be asked about.
+            if (speaker === "user") ending?.heard(event.text);
             return;
           }
           case "delegation":
-            // Half a sentence is no request: the rest comes when the device is back.
-            device.whenHeardOut(() => {
-              if (!closed && delegations) {
-                void bestEffort("live-voice.delegation", delegations.take(event.callId));
-              }
-            });
+            takeWords(event.callId);
             return;
           case "tool_call":
             void bestEffort("live-voice.tool-call", handleBotTool(event));

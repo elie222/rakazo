@@ -16,11 +16,14 @@ interface LiveVoiceEndingHost {
   sayFarewell(end: LiveVoiceEnd, stillTrue: () => boolean): void;
   /** Hangs up once the model has been heard out, if `stillTrue` then. */
   hangUpAfterWords(stillTrue: () => boolean): void;
+  /** Hands what the caller just said to the bot, which can ask for the end again. */
+  askAgain(end: LiveVoiceEnd): void;
 }
 
 /**
  * The end of a live call that the bot asked for. The goodbye it answers can have been meant for
- * someone else in the room, so a caller who goes on talking calls it off.
+ * someone else in the room, so a caller who goes on talking calls it off until the bot, which
+ * understands any language, has judged their words. A goodbye known by its phrase skips that.
  */
 export class LiveVoiceEnding {
   /** The end under way. */
@@ -39,8 +42,14 @@ export class LiveVoiceEnding {
   heard(text: string): void {
     this.speaking();
     this.askedToHangUp = asksToHangUp(text);
-    if (!isFarewell(text)) this.pending = undefined;
-    else if (this.pending) this.wait();
+    const { pending } = this;
+    if (!pending) return;
+    if (isFarewell(text)) {
+      this.wait();
+      return;
+    }
+    this.pending = undefined;
+    this.host.askAgain(pending);
   }
 
   request(end: LiveVoiceEnd): void {

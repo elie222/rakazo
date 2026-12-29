@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LiveVoiceNews } from "./live-voice-news.js";
@@ -128,4 +129,50 @@ it("reports a shared subscription failure only to the latest delegation for a ru
   ]);
   expect(told).toEqual(["first:joined", "next:unreachable"]);
   expect(runs.working).toBe(false);
+});
+
+it("ignores an end_call when the caller says more while it is being checked", async () => {
+  const running = { id: "run", status: "running", trigger: "user", delegatedFromRunId: null };
+  const effect = { seq: 5, runId: "run", payload: { tool: "end_call", callId: "call" } };
+  const claim = { runId: "run", payload: { nextMessageSeq: 2 } };
+  const checkStarted = deferred();
+  const checkFinished = deferred();
+  const prisma = {
+    event: {
+      findMany: async ({ where }: { where: { type: string; OR?: { seq: { gt: number } }[] } }) => {
+        if (where.type === "run.steering.claimed") return [claim];
+        return where.OR?.some(({ seq }) => seq.gt < effect.seq) ? [effect] : [];
+      },
+    },
+    message: {
+      findMany: async () => {
+        checkStarted.resolve();
+        await checkFinished.promise;
+        return [{ id: "m1", seq: 1 }];
+      },
+    },
+    run: {
+      findMany: async ({ where }: { where: { id: { in?: string[] } } }) =>
+        where.id.in ? [running] : [],
+    },
+    steeringMessage: { findMany: async () => [], findUnique: async () => null },
+  } as unknown as PrismaClient;
+  const end = vi.fn();
+  const callEnded = new AbortController();
+  const runs = new LiveVoiceRuns(
+    { prisma, realtime: { subscribe: async () => async () => {} } },
+    { userId: "user", spaceId: "space" } as Actor,
+    { threadId: "chat", botId: "bot", voiceCallId: "call" },
+    () => {},
+    end,
+    callEnded.signal,
+  );
+  await runs.follow({ callId: "d1", text: "Bye", messageId: "m1", runId: "run", joined: true });
+  await checkStarted.promise;
+  await runs.follow({ callId: "d2", text: "Wait", messageId: "m2", runId: "run", joined: true });
+  checkFinished.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(end).not.toHaveBeenCalled();
+  expect(runs.working).toBe(true);
+  callEnded.abort();
 });

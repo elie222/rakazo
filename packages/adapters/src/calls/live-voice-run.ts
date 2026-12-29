@@ -219,10 +219,12 @@ export class LiveVoiceRuns {
 
   /**
    * Whether the bot had yet to read something the caller said when it recorded the event `seq`.
-   * Words that started a run are read from its start and are never claimed.
+   * Words that started a run are read from its start and are never claimed. Words that arrive
+   * during the check are newer than the event.
    */
   private async unreadAt(seq: number): Promise<boolean> {
-    const joined = [...this.words.values()].filter((words) => words.joined);
+    const known = new Set(this.words.values());
+    const joined = [...known].filter((words) => words.joined);
     if (!joined.length) return false;
     const { prisma } = this.deps;
     const [messages, claims] = await Promise.all([
@@ -240,6 +242,7 @@ export class LiveVoiceRuns {
         select: { runId: true, payload: true },
       }),
     ]);
+    if ([...this.words.values()].some((words) => !known.has(words))) return true;
     // A claim takes every message below its watermark, which unlike its time cannot drift.
     return joined.some((words) => {
       const message = messages.find(({ id }) => id === words.messageId);

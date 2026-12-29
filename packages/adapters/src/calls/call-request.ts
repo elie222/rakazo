@@ -29,6 +29,7 @@ import { getLogger } from "@rakazo/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
 import { publishMessage, runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
+import { END_CALL_RESULTS } from "./live-voice.prompt.js";
 
 const REASON_MAX = 120;
 const OPENING_MAX = 240;
@@ -485,14 +486,10 @@ export async function endCallFromTool(
       type: "effect.recorded",
       payload: { tool: "end_call", callId, ...end },
     });
-    return {
-      ok: "Your farewell is being spoken, and the call ends unless the user goes on talking. Finish any remaining work as a normal chat reply.",
-    };
+    return { ok: END_CALL_RESULTS.ending };
   }
   await recordCallEnd(deps, { ...run, threadId, botId }, callId, end);
-  return {
-    ok: "Call ended and your farewell was spoken. The user is now reading, not listening: finish any remaining work as a normal chat reply with full formatting.",
-  };
+  return { ok: END_CALL_RESULTS.ended };
 }
 
 /** Titles the call's chat marker and tells every device that the call ended. */

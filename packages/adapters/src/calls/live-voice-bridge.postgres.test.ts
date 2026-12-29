@@ -811,7 +811,9 @@ postgres("live voice bridge (PostgreSQL)", () => {
   });
 
   it("goes on after an end_call when the caller goes on talking", async () => {
-    const { session, newestRun, endCall, toClient, ended } = await connect({ delegates: true });
+    const { session, newestRun, endCall, toClient, ended, steered } = await connect({
+      delegates: true,
+    });
     session.hear("Okay, see you tomorrow then, Sam");
     session.emit({ type: "delegation", callId: "d1" });
     const run = await newestRun(1);
@@ -819,12 +821,34 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await vi.waitFor(() => expect(spoken(session)).toEqual([["d1", "Talk soon!"]]), LULL);
     session.emit({ type: "party_speaking" });
     session.hear("No, that was for Sam.");
-    // The same run gets these words, and its earlier end_call does not count again.
-    session.emit({ type: "delegation", callId: "d2" });
+    // The same run gets these words even if the model does not hand them over, and its earlier
+    // end_call does not count again.
+    await vi.waitFor(async () => expect((await steered())?.runId).toBe(run.id));
     await new Promise((resolve) => setTimeout(resolve, 5_000));
     expect(toClient.map(({ type }) => type)).not.toContain("closed");
     expect(await ended()).toEqual([]);
   }, 20_000);
+
+  it("lets the bot end the call when the caller says goodbye back in any language", async () => {
+    const { session, newestRun, endCall, toClient, steered, claim } = await connect({
+      delegates: true,
+    });
+    session.hear("Das war alles, danke");
+    session.emit({ type: "delegation", callId: "d1" });
+    const run = await newestRun(1);
+    await endCall(run.id, "Bis bald!");
+    await vi.waitFor(() => expect(spoken(session)).toEqual([["d1", "Bis bald!"]]), LULL);
+    session.emit({ type: "party_speaking" });
+    session.hear("Auf Wiedersehen!");
+    // The model hands nothing over.
+    await vi.waitFor(async () => expect((await steered())?.runId).toBe(run.id));
+    await claim(run.id);
+    await endCall(run.id, "");
+    await vi.waitFor(
+      () => expect(toClient.at(-1)).toEqual(expect.objectContaining({ type: "closed" })),
+      LULL,
+    );
+  }, 25_000);
 
   it("ignores an end_call made before the bot read the newest words, and takes the next", async () => {
     const { session, newestRun, endCall, toClient, steered, claim } = await connect({
