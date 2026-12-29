@@ -13,6 +13,7 @@ import {
   reserveCredits,
   settleCreditsTx,
 } from "../billing/model-credits.js";
+import { pendingTimedHoldsWhere } from "../billing/timed-holds.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import type { DbContext } from "../database/row-security.js";
 import { currentDbContext, runAsSystem } from "../database/row-security.js";
@@ -325,11 +326,11 @@ async function settleSpeechHoldsTx(
   micros: number | null,
   reconcile = false,
 ) {
+  const base = speechCallId(id);
   const entries = await tx.billingEntry.findMany({
-    where: {
-      OR: [{ id: speechCallId(id) }, { id: { startsWith: `${speechCallId(id)}:` } }],
-      ...(reconcile ? {} : { pending: true }),
-    },
+    where: reconcile
+      ? { OR: [{ id: base }, { id: { startsWith: `${base}:` } }] }
+      : pendingTimedHoldsWhere(base),
     select: { id: true, amountMicros: true, priceMultiple: true },
     orderBy: { createdAt: "asc" },
   });
