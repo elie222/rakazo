@@ -163,13 +163,15 @@ describe("MCP app resource", () => {
 
 describe("installed MCP server with an app", () => {
   /** A Streamable HTTP MCP server with one tool that has an app and one only the app calls. */
-  function appServer() {
+  function appServer(source = "https://mcp.weather.example/mcp") {
     const initializeParams: unknown[] = [];
     const reads: string[] = [];
+    const headers: Headers[] = [];
     let failCall = false;
     const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.method !== "POST") return new Response(null, { status: 405 });
+      headers.push(request.headers);
       const message = JSON.parse(await request.text()) as {
         id?: number;
         method?: string;
@@ -233,7 +235,7 @@ describe("installed MCP server with an app", () => {
       id: "mcp-weather",
       kind: "mcp",
       name: "Weather",
-      source: "https://mcp.weather.example/mcp",
+      source,
       secretId: null,
       createdAt: new Date(0),
       config: { preset: "custom", auth: { type: "none" } },
@@ -261,6 +263,7 @@ describe("installed MCP server with an app", () => {
       provider,
       initializeParams,
       reads,
+      headers,
       failNextCall: () => {
         failCall = true;
       },
@@ -279,6 +282,15 @@ describe("installed MCP server with an app", () => {
         extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [MCP_APP_MIME_TYPE] } },
       },
     });
+  });
+
+  it("asks GitHub's server not to defer write tools to a form this host cannot submit", async () => {
+    const server = appServer("https://api.githubcopilot.com/mcp/");
+    await server.provider.discoverTools(context as never);
+    expect(server.headers.length).toBeGreaterThan(0);
+    for (const header of server.headers) {
+      expect(header.get("x-mcp-features")).toBe("mcp_apps_disable_form_deferral");
+    }
   });
 
   it("follows a successful call with its app, and a failed one with none", async () => {
