@@ -1055,6 +1055,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["trustedLinkSites/remove"],
       ["autoReview/get"],
       ["autoReview/set"],
+      ["spaceSettings/responseStyle"],
+      ["spaceSettings/setResponseStyle", { style: "concise" }],
       ["spaceSettings/browser"],
       ["spaceSettings/setBrowser"],
       ["spaceSettings/overrides"],
