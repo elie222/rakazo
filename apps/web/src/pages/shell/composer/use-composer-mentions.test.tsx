@@ -218,22 +218,20 @@ it("defers routine and member mention queries while mentionsActive is false with
 
   const { root, render } = mountComposer(props);
   await render();
-  await act(async () => {
-    await vi.waitFor(() => expect(connectionsSpy).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => {
+    expect(connectionsSpy).toHaveBeenCalledTimes(1);
+    expect(latest.footerLogos).toEqual([{ name: "GitHub", logo: "https://example.test/gh.png" }]);
   });
   expect(f.batch).not.toHaveBeenCalled();
   expect(f.single).not.toHaveBeenCalled();
   expect(membersSpy).not.toHaveBeenCalled();
-  expect(latest.footerLogos).toEqual([{ name: "GitHub", logo: "https://example.test/gh.png" }]);
 
   await render({ ...props, mentionsActive: true });
-  await act(async () => {
-    await vi.waitFor(() => {
-      expect(f.batch).toHaveBeenCalledTimes(1);
-      expect(membersSpy).toHaveBeenCalledTimes(1);
-      expect(latest.composerMentionTargets.some((target) => target.kind === "person")).toBe(true);
-      expect(latest.composerMentionTargets.some((target) => target.kind === "routine")).toBe(true);
-    });
+  await vi.waitFor(() => {
+    expect(f.batch).toHaveBeenCalledTimes(1);
+    expect(membersSpy).toHaveBeenCalledTimes(1);
+    expect(latest.composerMentionTargets.some((target) => target.kind === "person")).toBe(true);
+    expect(latest.composerMentionTargets.some((target) => target.kind === "routine")).toBe(true);
   });
   act(() => root.unmount());
 });
