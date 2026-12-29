@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   AdapterContext,
   RealtimeFanout,
@@ -62,6 +62,18 @@ export function secretStoreOptionsFromEnv(
 
 const heldNotifications = new AsyncLocalStorage<Array<() => Promise<void>>>();
 
+/** Encrypted refs are the full ciphertext, so a large secret's ref cannot ride
+ * in a PostgreSQL NOTIFY payload (7,900-byte envelope limit). Cross-process
+ * notifications therefore carry a fixed-size digest of the ref; receivers map
+ * it back to a ref they have already seen. Short refs are still included so
+ * older processes keep working during a rolling deploy. */
+const MAX_INLINE_REF_LENGTH = 512;
+const MAX_KNOWN_REFS = 1024;
+
+function refDigest(ref: string): string {
+  return createHash("sha256").update(ref).digest("hex");
+}
+
 /** Sends change notifications from writes inside `work` once it settles. A write
  * inside a database transaction would otherwise wait on a second pooled
  * connection to notify while its own transaction holds the first. */
@@ -81,6 +93,7 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
   private starting?: Promise<void>;
   private unsubscribe?: () => Promise<void>;
   private readonly subscriptions: Array<() => void> = [];
+  private readonly knownRefs = new Map<string, string>();
   constructor(
     private readonly encrypted: SecretStore,
     private readonly remote?: InfisicalSecretStore,
@@ -88,7 +101,12 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
   ) {
     super();
     for (const store of remote ? [encrypted, remote] : [encrypted])
-      this.subscriptions.push(store.onChange((ref) => this.changed(ref)));
+      this.subscriptions.push(
+        store.onChange((ref) => {
+          this.remember(ref);
+          this.changed(ref);
+        }),
+      );
   }
   describe() {
     return (this.remote ?? this.encrypted).describe();
@@ -111,24 +129,47 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
       this.unsubscribe = await this.realtime.subscribe("secret-store-change", (payload) => {
         try {
           const event = JSON.parse(payload);
-          if (event.origin !== this.origin && typeof event.ref === "string") {
-            if (this.remote && event.ref.startsWith(INFISICAL_REF_PREFIX))
-              this.remote.invalidate(event.ref);
-            else this.changed(event.ref);
-          }
+          if (event.origin === this.origin) return;
+          const ref =
+            typeof event.ref === "string"
+              ? event.ref
+              : typeof event.refDigest === "string"
+                ? this.knownRefs.get(event.refDigest)
+                : undefined;
+          // An unknown digest names a secret this process has not loaded, so
+          // no local cache can hold it and there is nothing to invalidate.
+          if (ref === undefined) return;
+          if (this.remote && ref.startsWith(INFISICAL_REF_PREFIX)) this.remote.invalidate(ref);
+          else this.changed(ref);
         } catch {
           /* Ignore malformed notifications. */
         }
       });
   }
+  private remember(ref: string): void {
+    const digest = refDigest(ref);
+    this.knownRefs.delete(digest);
+    this.knownRefs.set(digest, ref);
+    while (this.knownRefs.size > MAX_KNOWN_REFS) {
+      const oldest = this.knownRefs.keys().next().value;
+      if (oldest === undefined) break;
+      this.knownRefs.delete(oldest);
+    }
+  }
   private async publish(ref: string): Promise<void> {
     try {
       await this.realtime?.publish(
         "secret-store-change",
-        JSON.stringify({ origin: this.origin, ref }),
+        JSON.stringify({
+          origin: this.origin,
+          refDigest: refDigest(ref),
+          ...(ref.length <= MAX_INLINE_REF_LENGTH ? { ref } : {}),
+        }),
       );
-    } catch {
-      getLogger().warn("Secret change notification failed");
+    } catch (error) {
+      getLogger().warn(
+        `Secret change notification failed: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
     }
   }
   async put(value: string, context: AdapterContext, options: SecretPutOptions = {}) {
@@ -137,17 +178,20 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
       context,
       options,
     );
+    this.remember(record.ref);
     const held = heldNotifications.getStore();
     if (held) held.push(() => this.publish(record.ref));
     else await this.publish(record.ref);
     return record;
   }
   load(ref: string, context: SecretContext): Promise<string> {
+    this.remember(ref);
     return (
       ref.startsWith(INFISICAL_REF_PREFIX) && this.remote ? this.remote : this.encrypted
     ).load(ref, context);
   }
   async delete(ref: string, context: SecretContext): Promise<void> {
+    this.remember(ref);
     try {
       await (ref.startsWith(INFISICAL_REF_PREFIX) && this.remote
         ? this.remote

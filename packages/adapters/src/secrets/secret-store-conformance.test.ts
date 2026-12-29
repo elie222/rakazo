@@ -337,6 +337,31 @@ describe("Infisical lifecycle and REST", () => {
     await b.close();
     await fanout.close();
   });
+  it("fans out invalidation for a secret too large for a NOTIFY payload", async () => {
+    const fanout = new InMemoryRealtimeFanout();
+    const publish = vi.spyOn(fanout, "publish");
+    const a = new ComposedSecretStore(new EncryptedSecretStore("key"), undefined, fanout);
+    const b = new ComposedSecretStore(new EncryptedSecretStore("key"), undefined, fanout);
+    await a.start();
+    await b.start();
+    try {
+      const record = await a.put("x".repeat(9_000), secretTestContext);
+      expect(record.ref.length).toBeGreaterThan(7_790);
+      await expect(b.load(record.ref, record.id)).resolves.toBe("x".repeat(9_000));
+      const listener = vi.fn();
+      b.onChange(listener);
+      await a.delete(record.ref, record.id);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(record.ref);
+      for (const [, payload] of publish.mock.calls) {
+        expect(Buffer.byteLength(payload, "utf8")).toBeLessThan(7_900);
+        expect(payload).not.toContain(record.ref);
+      }
+    } finally {
+      await a.close();
+      await b.close();
+      await fanout.close();
+    }
+  });
   it("emits once for realtime invalidation and establishes the new read baseline silently", async () => {
     const fake = infisicalFake();
     const fanout = new InMemoryRealtimeFanout();
