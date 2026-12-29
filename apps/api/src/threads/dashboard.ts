@@ -95,7 +95,7 @@ function classifyDashboardBlock(
   if (
     status === "pending" &&
     !ownsRun &&
-    (block.kind === "ask" || block.kind === "tool_question")
+    (block.kind === "ask" || block.kind === "tool_question" || block.kind === "app_connect")
   ) {
     return null;
   }
@@ -292,6 +292,10 @@ export async function listDashboardCards(
           AND COALESCE(blk->>'expired', 'false') <> 'true'
           AND COALESCE(blk->>'dismissed', 'false') <> 'true'
           AND (
+            blk->>'kind' <> 'app_connect'
+            OR r."userId" IS NULL OR r."userId" = ${actor.userId}
+          )
+          AND (
             blk->>'kind' <> 'ask'
             OR (r.status = 'waiting_input' AND (r."userId" IS NULL OR r."userId" = ${actor.userId}))
           )
@@ -369,6 +373,19 @@ function isDashboardCardKind(kind: string): kind is DashboardCardKind {
   return (DASHBOARD_CARD_KINDS as readonly string[]).includes(kind);
 }
 
+function assertCanDismiss(
+  kind: DashboardCardKind,
+  runUserId: string | null | undefined,
+  viewerUserId: string,
+) {
+  if (kind !== "choice" && runUserId && runUserId !== viewerUserId) {
+    throw new ClientError(
+      "FORBIDDEN",
+      "Only the person who started this run can dismiss this card.",
+    );
+  }
+}
+
 /**
  * Transitions a pending interactive card to `dismissed` directly from the Dashboard, cancelling
  * its waiting run (for `ask`) or declining its live prompt (for `tool_question`). Idempotent
@@ -431,16 +448,7 @@ export async function dismissDashboardCard(
       })
     : null;
 
-  const ownsRun = !run?.userId || run.userId === actor.userId;
-  if (
-    !ownsRun &&
-    (block.kind === "ask" || block.kind === "tool_question" || block.kind === "mcp_approval")
-  ) {
-    throw new ClientError(
-      "FORBIDDEN",
-      "Only the person who started this run can dismiss this card.",
-    );
-  }
+  assertCanDismiss(block.kind, run?.userId, actor.userId);
 
   const state = resolveInteractiveCardState(block, {
     runId: message.runId,
@@ -493,18 +501,7 @@ export async function dismissDashboardCard(
         })
       : null;
 
-    if (
-      lockedRun?.userId &&
-      lockedRun.userId !== actor.userId &&
-      (lockedBlock.kind === "ask" ||
-        lockedBlock.kind === "tool_question" ||
-        lockedBlock.kind === "mcp_approval")
-    ) {
-      throw new ClientError(
-        "FORBIDDEN",
-        "Only the person who started this run can dismiss this card.",
-      );
-    }
+    assertCanDismiss(lockedBlock.kind, lockedRun?.userId, actor.userId);
 
     const currentState = resolveInteractiveCardState(lockedBlock, {
       runId: lockedMessage.runId,
