@@ -167,6 +167,9 @@ export function InboxList({
             ListEmptyComponent={listEmpty}
             ListFooterComponent={listFooter}
             renderItem={renderItem}
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={7}
           />
         )}
       </AvatarViewportScope>

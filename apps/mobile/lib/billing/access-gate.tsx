@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -71,7 +72,10 @@ export function useAppAccess() {
         if (!token.ok) throw new Error("Session unavailable");
         if (!token.value) return (await hasSignedInBefore()) ? "sign-in" : "sign-up";
         try {
-          return (await me.queryFn(context)).billingEnabled ? "billing" : "self-hosted";
+          const profile = await me.queryFn(context);
+          // Share the live `me` payload with Inbox, Thread, and Settings so they skip a duplicate RPC.
+          queryClient.setQueryData(me.queryKey, profile);
+          return profile.billingEnabled ? "billing" : "self-hosted";
         } catch (error) {
           // Replace any prior approval so an offline retry cannot undo a rejection.
           if (isServerUnreachable(error)) throw error;
@@ -116,22 +120,29 @@ export function useAppAccess() {
         "mobile.startup",
       );
   }, [failed, error]);
-  if (failed)
+  const busy = (failed === "session" ? session : billing).isFetching;
+  const retry = failed === "session" ? session.refetch : billing.refetch;
+  const billingAllowed =
+    billing.data !== undefined && (billing.data.access || billing.data.funding === undefined);
+  const billingLoaded = billing.data !== undefined;
+  return useMemo(() => {
+    if (failed)
+      return {
+        state: "error",
+        failed,
+        error,
+        busy,
+        retry,
+      } as const;
+    if (!session.data) return { state: "loading" } as const;
+    if (session.data === "sign-in" || session.data === "sign-up")
+      return { state: session.data } as const;
+    if (session.data === "self-hosted") return { state: "allowed" } as const;
+    if (!billingLoaded) return { state: "loading" } as const;
     return {
-      state: "error",
-      failed,
-      error,
-      busy: (failed === "session" ? session : billing).isFetching,
-      retry: failed === "session" ? session.refetch : billing.refetch,
+      state: billingAllowed ? "allowed" : "blocked",
     } as const;
-  if (!session.data) return { state: "loading" } as const;
-  if (session.data === "sign-in" || session.data === "sign-up")
-    return { state: session.data } as const;
-  if (session.data === "self-hosted") return { state: "allowed" } as const;
-  if (!billing.data) return { state: "loading" } as const;
-  return {
-    state: billing.data.access || billing.data.funding === undefined ? "allowed" : "blocked",
-  } as const;
+  }, [failed, error, busy, retry, session.data, billingLoaded, billingAllowed]);
 }
 
 export const AppAccess = createContext<ReturnType<typeof useAppAccess>>({ state: "loading" });

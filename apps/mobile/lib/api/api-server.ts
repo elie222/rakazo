@@ -100,7 +100,16 @@ export async function checkAccountSession(signal: AbortSignal): Promise<void> {
     await rejectAccountSession(context);
 }
 
-export async function loadApiBase() {
+let loadingApiBase: Promise<string> | undefined;
+
+export function loadApiBase() {
+  loadingApiBase ??= loadApiBaseOnce().finally(() => {
+    loadingApiBase = undefined;
+  });
+  return loadingApiBase;
+}
+
+async function loadApiBaseOnce() {
   let apiBase = defaultApiBase();
   const [storedEndpoint, storedSpace] = await Promise.all([
     readSecureItem(ENDPOINT_KEY),
