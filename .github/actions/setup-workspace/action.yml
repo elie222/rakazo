@@ -23,7 +23,7 @@ inputs:
     default: ""
 outputs:
   playwright-cache-hit:
-    description: '"true" when the Playwright browser cache matched the exact lockfile hash.'
+    description: '"true" when the Playwright browser cache matched the exact Playwright version.'
     value: ${{ steps.playwright-cache.outputs.cache-hit }}
 runs:
   using: composite
@@ -39,6 +39,8 @@ runs:
       run: |
         echo "cacheable=$CACHEABLE" >> "$GITHUB_OUTPUT"
         echo "pnpm=$(node -p "require('./package.json').packageManager")" >> "$GITHUB_OUTPUT"
+        echo "electron=$(node -p "require('./apps/desktop/package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
+        echo "playwright=$(node -p "require('./apps/web/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
 
     - name: Restore pnpm
       id: pnpm-cache
@@ -87,7 +89,6 @@ runs:
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: 24
-        check-latest: true
         # The pnpm store is only needed to install.
         cache: ${{ steps.node-modules.outputs.cache-hit != 'true' && 'pnpm' || '' }}
 
@@ -96,7 +97,7 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/electron-cache
-        key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        key: electron-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.electron }}
 
     - name: Cache Playwright browsers
       id: playwright-cache
@@ -104,9 +105,9 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.cache/ms-playwright
-        key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-playwright-v2-${{ steps.keys.outputs.playwright }}
         restore-keys: |
-          ${{ runner.os }}-playwright-
+          ${{ runner.os }}-${{ runner.arch }}-playwright-v2-
 
     - name: Restore turbo cache
       if: inputs.turbo == 'check' || inputs.turbo == 'build'

@@ -70,9 +70,10 @@ export default defineConfig({
   grepInvert: skipNightly ? /@nightly/ : undefined,
   forbidOnly: Boolean(process.env.CI),
   // Specs that must stay ordered opt into test.describe.configure({ mode: "serial" }).
-  // CI keeps two workers per shard: GitHub's 4-vCPU runners starve at four concurrent Chromiums,
-  // and wall clock drops more from extra shards (separate machines) than from packing one box.
-  // Heavy page-browser runs alone with one worker so its second Chromium is not fighting a peer.
+  // CI defaults to two workers per shard (nightly runs against vite dev); PR preview shards pass
+  // E2E_WORKERS=3 because serving a built bundle leaves headroom on GitHub's 4-vCPU runners,
+  // whereas four concurrent Chromiums still starve. Heavy page-browser runs alone with one worker
+  // so its second Chromium is not fighting a peer.
   fullyParallel: !realSandbox,
   workers: realSandbox
     ? 1
