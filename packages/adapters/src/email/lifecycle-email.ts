@@ -43,8 +43,11 @@ const STILL_WANTED: Record<
 > = {
   "model-credit": needsModelConnection,
   "agent-import": hasImportedNothing,
-  "first-job": hasNotStarted,
+  "first-job": hasNotTried,
   "getting-started": async (prisma, target) =>
+    (await hasNotTried(prisma, target)) && !(await isPersonalUse(prisma, target)),
+  "unfinished-checkout": hasNotStarted,
+  "checkout-help": async (prisma, target) =>
     (await hasNotStarted(prisma, target)) && !(await isPersonalUse(prisma, target)),
   "went-quiet": hasGoneQuiet,
   "first-schedule": hasNothingScheduled,
@@ -138,6 +141,16 @@ function planOf(prisma: PrismaClient, { organizationId }: Target) {
 async function hasNotStarted(prisma: PrismaClient, target: Target): Promise<boolean> {
   const [plan, usedAt] = await Promise.all([planOf(prisma, target), lastUsedAt(prisma, target)]);
   return !plan?.subscribedAt && usedAt === null;
+}
+
+/** Not started, and no checkout opened either: opening one has mails of its own. */
+async function hasNotTried(prisma: PrismaClient, target: Target): Promise<boolean> {
+  const [notStarted, account] = await Promise.all([
+    hasNotStarted(prisma, target),
+    // Opening a checkout is what first creates the billing account.
+    planOf(prisma, target),
+  ]);
+  return notStarted && !account;
 }
 
 async function isPersonalUse(prisma: PrismaClient, { userId }: Target): Promise<boolean> {

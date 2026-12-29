@@ -67,7 +67,7 @@ export type ImportedRoutineTrigger = Pick<CreateRoutineInput, "crons"> &
   Partial<
     Pick<
       CreateRoutineInput,
-      "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders"
+      "endsAt" | "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders"
     >
   >;
 export type ImportedRoutine = {
@@ -225,7 +225,7 @@ function readRakazoBotImportSettings(
         title: name,
         name,
         prompt: source.prompt,
-        trigger: { crons: source.crons },
+        trigger: { crons: source.crons, endsAt: source.endsAt },
         timezone,
         warnings: timezone ? [] : ["changed_schedule"],
         content: source.prompt,

@@ -291,12 +291,39 @@ function forgetChat(chat: string) {
 
 /** Signing out leaves no saved draft, its mentions or its retry nonce for whoever uses this browser next. */
 export function clearComposerDrafts(): void {
-  recording = undefined;
   deletedChats.clear();
+  const quoted = [...citationDrafts.keys()];
+  forgetMemoryDrafts();
+  for (const key of quoted) citationChanges.emit(key);
+  removeStoredDrafts(() => true);
+}
+
+function forgetMemoryDrafts(): void {
+  recording = undefined;
   pendingSubmissions.clear();
   unsavedDrafts.clear();
-  for (const key of citationDrafts.keys()) writeDraftCitations(key, []);
-  removeStoredDrafts(() => true);
+  citationDrafts.clear();
+}
+
+const DRAFT_OWNER_STORAGE_KEY = "rakazo.composerDraftOwner";
+// Apart from the saved owner, which another tab can change and full storage cannot record.
+let memoryDraftOwner: string | undefined;
+
+/**
+ * Removes the drafts of another account whose session ended without a sign-out. The same
+ * account keeps its drafts, as do drafts from releases that recorded no owner.
+ */
+export function claimComposerDrafts(userId: string): void {
+  if (memoryDraftOwner !== undefined && memoryDraftOwner !== userId) forgetMemoryDrafts();
+  memoryDraftOwner = userId;
+  try {
+    const owner = localStorage.getItem(DRAFT_OWNER_STORAGE_KEY);
+    if (owner === userId) return;
+    if (owner !== null) removeStoredDrafts(() => true);
+    localStorage.setItem(DRAFT_OWNER_STORAGE_KEY, userId);
+  } catch {
+    // Without storage, drafts live only in memory.
+  }
 }
 
 function removeStoredDrafts(matches: (threadKey: string, prefix: string) => boolean) {

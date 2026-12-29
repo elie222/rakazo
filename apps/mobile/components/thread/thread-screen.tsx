@@ -15,6 +15,7 @@ import {
   newClientId,
   newestPageCards,
   resolvePersonaColorDef,
+  runErrorDisplay,
   displayName as safeDisplayName,
   shownBotThreadId,
   workingRoutineName,
@@ -104,6 +105,7 @@ import {
 import { liveEndRunError } from "../../lib/thread/thread-window";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
+import { PendingVideoCard } from "../media/pending-video-card";
 import { SelectTextSheet } from "../messages/select-text-sheet";
 import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
@@ -755,15 +757,26 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             status: bot.status,
           }))
         : [];
+  const pendingVideoCards =
+    snap?.pendingVideos?.length && !chain ? (
+      <View style={{ gap: 8 }}>
+        {snap.pendingVideos.map((video) => (
+          <PendingVideoCard key={video.id} />
+        ))}
+      </View>
+    ) : null;
   const workingFooter = (
-    <ThreadWorkingFooter
-      bots={workingBots.map((bot) => ({
-        ...bot,
-        composing: composingBots.split(",").includes(bot.id),
-      }))}
-      atBottom={!scroll.state.detached}
-      label={activityLine ?? workingFallback(snap?.messages ?? [], workingRoutine)}
-    />
+    <>
+      {pendingVideoCards}
+      <ThreadWorkingFooter
+        bots={workingBots.map((bot) => ({
+          ...bot,
+          composing: composingBots.split(",").includes(bot.id),
+        }))}
+        atBottom={!scroll.state.detached}
+        label={activityLine ?? workingFallback(snap?.messages ?? [], workingRoutine)}
+      />
+    </>
   );
 
   const loadEarlierControl =
@@ -787,26 +800,28 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   // Fetch failures stay visible at either paging edge; provider recovery belongs to the live end.
   const visibleRunError = liveEndRunError(normalizedRunError, scroll.pinnedNewerCursor);
+  const visibleRunErrorDisplay = runErrorDisplay(visibleRunError);
   const visibleRetry = visibleRunError && !readOnly ? retry : null;
   const visibleExpiringSignIn =
     !visibleRunError && !scroll.pinnedNewerCursor && !readOnly ? expiringSignIn : null;
-  const errorNotice = visibleRunError ? (
-    <ThreadErrorNotice
-      error={null}
-      summary={visibleRunError.summary}
-      resetAt={visibleRunError.kind === "rate" ? undefined : visibleRunError.resetAt}
-      onDetails={() => setDetailsOpen(true)}
-      action={runErrorAction}
-      retry={visibleRetry}
-    />
-  ) : visibleExpiringSignIn ? (
-    <ThreadErrorNotice
-      error={null}
-      summary={visibleExpiringSignIn.summary}
-      action={{ label: t`Sign in again`, onPress: visibleExpiringSignIn.open }}
-      onDismiss={visibleExpiringSignIn.dismiss}
-    />
-  ) : null;
+  const errorNotice =
+    visibleRunError && visibleRunErrorDisplay ? (
+      <ThreadErrorNotice
+        error={null}
+        summary={visibleRunErrorDisplay.headline}
+        resetAt={visibleRunError.kind === "rate" ? undefined : visibleRunError.resetAt}
+        onDetails={visibleRunErrorDisplay.hasMoreDetails ? () => setDetailsOpen(true) : undefined}
+        action={runErrorAction}
+        retry={visibleRetry}
+      />
+    ) : visibleExpiringSignIn ? (
+      <ThreadErrorNotice
+        error={null}
+        summary={visibleExpiringSignIn.summary}
+        action={{ label: t`Sign in again`, onPress: visibleExpiringSignIn.open }}
+        onDismiss={visibleExpiringSignIn.dismiss}
+      />
+    ) : null;
 
   return (
     <ThreadCartContext value={cart.context}>

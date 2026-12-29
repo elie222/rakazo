@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";

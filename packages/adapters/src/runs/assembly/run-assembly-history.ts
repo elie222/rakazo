@@ -15,7 +15,7 @@ import {
   readMessageBlocks,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { liveMemory } from "../../memory/live-memory.js";
+import { liveMemory, ownerMemoryTurn } from "../../memory/live-memory.js";
 import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -400,15 +400,18 @@ export async function loadTurnContext(
   const recallsEachRun = capabilities?.recallEachRun === true;
   const compacted = thread.historyCompactedUpToSeq != null;
   // Start the current request's check alongside normal recall without delaying the model.
-  const observer =
-    semanticMemory?.live &&
+  const nativeLive = !semanticMemory && !savedContextHidden;
+  const eligible =
+    (semanticMemory?.live || nativeLive) &&
     threadContext.includeSemanticRecall &&
     !parts.records.storedTurnCheckpoint &&
     !messagingChannelRun &&
     !parts.records.unverifiedSenderRun &&
     !parts.records.privateMemberUserId &&
     !isCallClientNonce(parts.records.sourceMessage?.clientNonce) &&
-    deps.runtime.describe().capabilities.liveMemory
+    deps.runtime.describe().capabilities.liveMemory;
+  const observer =
+    eligible && semanticMemory?.live
       ? liveMemory(
           {
             deps,
@@ -550,6 +553,8 @@ export async function loadTurnContext(
     semanticMemoryEnabled,
     recalledMemories,
     liveMemory: observer,
+    useNativeLiveMemory:
+      eligible && nativeLive && ownerMemoryTurn({ run, bot, thread }, currentTurnMessage),
   };
 }
 

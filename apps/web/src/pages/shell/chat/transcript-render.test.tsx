@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Bot, MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { MODEL_RETRY_ACTIVITY, reduceLiveMessageBlocks } from "@rakazo/core";
 import { act, useCallback, useMemo, useRef } from "react";

@@ -451,9 +451,12 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       if (server.endpoint && uncredentialedRemote(server, oauth)) {
         const inspected = await mcpOAuth.inspectOAuthRequirements(server.endpoint);
         if (inspected.oauthClientRequired) {
+          const message = inspected.unsupportedAuthMethods?.length
+            ? `This server requires an OAuth client-authentication method Rakazo does not support (${inspected.unsupportedAuthMethods.join(", ")}).`
+            : MCP_DYNAMIC_REGISTRATION_UNSUPPORTED;
           const required: McpServerHealthUpdate = {
             status: "error",
-            message: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+            message,
           };
           if (options?.recordHealth !== false) {
             await recordMcpServerHealth(deps.prisma, server.id, required, server.revision);

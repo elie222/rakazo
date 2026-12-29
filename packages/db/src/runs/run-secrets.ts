@@ -1,5 +1,6 @@
 import {
   approvalEffectStatusSources,
+  isApprovalAskBlock,
   isPendingTakeoverComputer,
   takeoverComputerSettledState,
 } from "@rakazo/core";
@@ -103,7 +104,12 @@ export async function clearEndedRunState(
         !block.expired &&
         !block.dismissed
       ) {
-        return { ...block, status: "answered", expired: true };
+        return {
+          ...block,
+          status: "answered",
+          expired: true,
+          ...(isApprovalAskBlock(block) ? { answer: "deny" } : {}),
+        };
       }
       if (block.kind === "tool_question" && block.status === "pending") {
         return { ...block, status: "expired" };

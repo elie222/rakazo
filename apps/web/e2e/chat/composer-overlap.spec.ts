@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
@@ -5,23 +6,34 @@ import {
   completeOnboarding,
   openBotPanel,
   openUserSettings,
-  rpc,
   signup,
 } from "../helpers/helpers";
 
 const model = "e2e-long-model-name-for-composer-layout";
 
-async function selectLongModel(page: Page) {
-  await signup(page, `composer-layout-${Date.now()}@rakazo.test`, "password12", "Composer Layout");
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+async function openWithLongModel(page: Page) {
+  await signup(
+    page,
+    `composer-layout-${Date.now()}-${randomUUID().slice(0, 8)}@rakazo.test`,
+    "password12",
+    "Composer Layout",
+  );
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
   const botId = new URL(page.url()).pathname.split("/").at(-1)!;
-  const bots = await rpc<{ id: string }[]>(page, "bots/list", {});
-  const bot = bots.find((row) => row.id === botId)!;
-  await page.route("**/rpc/bots/update", (route) =>
-    route.fulfill({ json: { json: { ...bot, modelProvider: "openai", modelId: model } } }),
-  );
+  // The shell shows its bots from the first answer and re-reads them from the second.
+  await page.route("**/rpc/{bootstrap,spaces/list}", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const bot of (body.json.current ?? body.json).bots)
+      if (bot.id === botId) Object.assign(bot, { modelProvider: "openai", modelId: model });
+    await route.fulfill({ response, json: body });
+  });
   await page.route("**/rpc/models/credentials", (route) =>
     route.fulfill({
       json: {
@@ -39,12 +51,13 @@ async function selectLongModel(page: Page) {
     }),
   );
   const settings = await openUserSettings(page);
-  await settings.getByTestId("composer-model-picker-toggle").click();
+  const toggle = settings.getByTestId("composer-model-picker-toggle");
+  await toggle.click();
+  // It turns on once saved; leaving sooner cancels the save.
+  await expect(toggle).toBeChecked();
   await page.goto(`/app/${botId}`);
   const composer = page.getByTestId("composer-bar");
   const picker = composer.getByRole("button", { name: /^Model/ });
-  await picker.click();
-  await page.getByRole("option", { name: model }).click({ timeout: 10_000 });
   await expect(picker).toContainText(model);
   await expect(picker).toBeEnabled();
   return { composer, picker };
@@ -52,7 +65,7 @@ async function selectLongModel(page: Page) {
 
 test("the composer fits between open sidebars", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1500, height: 700 });
-  const { composer, picker } = await selectLongModel(page);
+  const { composer, picker } = await openWithLongModel(page);
   await openBotPanel(page);
   await page.setViewportSize({ width: 1000, height: 700 });
   await expect(page.getByTestId("bots-sidebar")).toHaveCSS("width", "316px");
@@ -91,7 +104,7 @@ test("the composer fits between open sidebars", async ({ page }, testInfo) => {
 test("the composer stays expanded with a long model label at phone width", async ({
   page,
 }, testInfo) => {
-  const { composer, picker } = await selectLongModel(page);
+  const { composer, picker } = await openWithLongModel(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(picker).toContainText(model);
 

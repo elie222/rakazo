@@ -86,7 +86,9 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   refuses credentials, retries stop.
 
   Clearing a chat deletes its sessions and documents from both banks. Deleting a bot with its
-  memories also removes its retained chats, including groups it left. Other bots' copies remain.
+  memories deletes its own bank, including saved facts, and removes its retained chats from the
+  shared bank, including groups it left. Facts it saved to the shared bank and other bots' copies
+  remain.
   Cleanup retries are tied to the original connection. A network outage, a late extraction or
   changing the connection before cleanup finishes can leave stale data. Disconnecting does not
   erase the old service. Bots can't forget an individual Hindsight fact.
