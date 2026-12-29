@@ -138,7 +138,10 @@ function canonicalResource(
   if ("resource" in parseMcpOAuthAuthorizationParams(client?.authorization_params ?? ""))
     return undefined;
   try {
-    return validateUrl(resource, { allowPrivateEndpoint });
+    const url = validateUrl(resource, { allowPrivateEndpoint });
+    // The SDK sends `href`, which parsing normalizes (`https://host` gains a slash), but
+    // authorization servers may compare the advertised identifier exactly.
+    return Object.defineProperty(url, "href", { value: resource });
   } catch {
     return undefined;
   }
