@@ -323,9 +323,10 @@ function decisionLiveMemory(
 ): AgentRunRequest["liveMemory"] {
   const stop = new AbortController();
   const combinedSignal = AbortSignal.any([signal, stop.signal]);
-  const alreadyInContext = inlineRows
-    .slice(-MAX_INLINE_CONTEXT_NOTES)
-    .map((row) => sliceWellFormed(row.line, 240));
+  const alreadyInContext = inlineRows.slice(-MAX_INLINE_CONTEXT_NOTES);
+  // The run can learn secrets while a decision waits behind an earlier call.
+  const forDecision = (text: string, limit: number) =>
+    sliceWellFormed(redactSecrets(text, secrets), limit);
   const ready: string[] = [];
   let remaining = MAX_LIVE_INJECTIONS;
   let calls = MAX_DECISION_CALLS;
@@ -370,16 +371,19 @@ function decisionLiveMemory(
           const byKey = new Map<string, { line: string; fact: string }>();
           candidates.forEach((row, index) => {
             const key = `n${index + 1}`;
-            criteria[key] = sliceWellFormed(row.line, 300);
+            criteria[key] = forDecision(row.line, 300);
             byKey.set(key, row);
           });
           const res = await decision.provider.decide(
             {
               model: decision.model,
               state: {
-                user_request: redactedPrompt,
-                already_in_context: alreadyInContext,
-                tools: snapshots,
+                user_request: forDecision(redactedPrompt, 2048),
+                already_in_context: alreadyInContext.map(({ line }) => forDecision(line, 240)),
+                tools: snapshots.map(({ name, result }) => ({
+                  name: forDecision(name, 128),
+                  result: forDecision(result, 2048),
+                })),
               },
               questions: {
                 best_note: {
