@@ -12,8 +12,7 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Logger } from "@rakazo/logging";
 import { createLogger, createTestSink } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WebSocket } from "ws";
-import { WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import type { UserDeviceClient } from "./user-device-client.js";
 import { startUserDeviceClient, USER_DEVICE_MAX_MESSAGE_BYTES } from "./user-device-client.js";
 
@@ -110,15 +109,60 @@ describe("user device client", () => {
     start(undefined, { logger: createLogger({ service: "test", sinks: [sink] }) });
     const ws = await connection();
     await until(() => sink.events.length === 1);
-    ws.close(4001, "server restarting");
+    ws.close(4001, "server restarting token=reason-secret");
     await until(() => sink.events.some((event) => event.message === "device connection closed"));
     expect(sink.events[1]).toMatchObject({
       code: 4001,
-      reason: "server restarting",
+      reason: expect.stringContaining("server restarting"),
       closedBy: "remote",
       abortedCalls: 0,
     });
     expect(JSON.stringify(sink.events)).not.toContain(token);
+    expect(JSON.stringify(sink.events)).not.toContain("reason-secret");
+  });
+
+  it("redacts the detail of a socket error", async () => {
+    const sink = createTestSink();
+    const ping = vi.spyOn(WebSocket.prototype, "ping").mockImplementation(function (
+      this: WebSocket,
+    ) {
+      this.emit("error", new Error("boom token=detail-secret"));
+    });
+    start(undefined, { pingMs: 20, logger: createLogger({ service: "test", sinks: [sink] }) });
+    await until(() => sink.events.some((event) => event.message === "device connection error"));
+    ping.mockRestore();
+    expect(JSON.stringify(sink.events)).toContain("boom");
+    expect(JSON.stringify(sink.events)).not.toContain("detail-secret");
+  });
+
+  it.each(["stopped", "revoked"])("logs a connection that ended as %s", async (closedBy) => {
+    const sink = createTestSink();
+    start(undefined, { logger: createLogger({ service: "test", sinks: [sink] }) });
+    const ws = await connection();
+    await until(() => sink.events.length === 1);
+    if (closedBy === "stopped") client?.close();
+    else ws.send(JSON.stringify({ type: "revoked" }));
+    await until(() => sink.events.some((event) => event.closedBy === closedBy));
+  });
+
+  it("logs a repeated offline failure once and counts the attempts", async () => {
+    const sink = createTestSink();
+    let attempts = 0;
+    http.removeAllListeners("upgrade");
+    http.on("upgrade", (_request, socket) => {
+      attempts += 1;
+      socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
+    });
+    start(undefined, { logger: createLogger({ service: "test", sinks: [sink] }) });
+    await until(() => attempts >= 4);
+    expect(sink.events.map((event) => event.message)).toEqual([
+      "device connection rejected",
+      "device connection error",
+      "device connection closed",
+    ]);
+    client?.close();
+    await until(() => sink.events.some((event) => event.closedBy === "stopped"));
+    expect(sink.events.at(-1)?.failedAttempts).toBeGreaterThanOrEqual(4);
   });
 
   it("logs a ping timeout when the server stops answering", async () => {

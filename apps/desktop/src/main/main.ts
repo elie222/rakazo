@@ -26,7 +26,7 @@ import { registerBrowserSignIns } from "./auth/browser-sign-ins.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { desktop, deviceServerOrigin, permissionTarget, pointAskWindow } from "./desktop-state.js";
-import { createDeviceConnectionLog } from "./devices/connection-log.js";
+import { createDeviceConnectionLogs } from "./devices/connection-log.js";
 import { deviceName, remoteComputerRoot } from "./devices/user-device.js";
 import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
 import { createWindowDevices } from "./devices/window-devices.js";
@@ -698,7 +698,7 @@ app.whenReady().then(async () => {
     },
   });
   hostScreen = createScreen(path.join(userDataDir, "screen-driver", "home"));
-  const deviceLog = createDeviceConnectionLog(app.getPath("logs"));
+  const nextDeviceLog = createDeviceConnectionLogs(app.getPath("logs"));
   windowDevices = createWindowDevices({
     isActive: () => !isSetupSaveInProgress(),
     userDataDir,
@@ -718,7 +718,7 @@ app.whenReady().then(async () => {
         token,
         root,
         screen: createScreen(path.join(root, "screen-driver")),
-        logger: deviceLog,
+        logger: nextDeviceLog(),
         ...events,
       });
     },

@@ -120,12 +120,21 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   let socket: WebSocket | undefined;
   let reconnectTimer: NodeJS.Timeout | undefined;
   let refuseWaiting: (() => void) | undefined;
+  let failedAttempts = 0;
+  // Repeating an offline failure on every retry would rotate the original drop out of the log.
+  const loggedFailures = new Set<string>();
 
   function stop() {
     if (stopped) return;
     endedHere ??= "stopped";
     stopped = true;
     clearTimeout(reconnectTimer);
+    // Between retries there is no socket left to report how long this computer was offline.
+    if (!socket && failedAttempts)
+      options.logger?.info("device connection abandoned", {
+        closedBy: endedHere,
+        failedAttempts,
+      });
     runner.close();
     socket?.terminate();
     if (options.screen) void bestEffort("close the device screen driver", options.screen.close());
@@ -174,6 +183,9 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     let lastHeardAt = 0;
     let endedBy: "remote" | "ping-timeout" | "server-rejected" = "remote";
     let ping: NodeJS.Timeout | undefined;
+    const unopened: (() => void)[] = [];
+    let failure = "";
+    const note = (write: () => void) => (openedAt ? write() : unopened.push(write));
     refuseWaiting = () => {
       for (const id of authorizing)
         void send(id, { error: NOT_ALLOWED_MESSAGE }).catch(() => undefined);
@@ -182,7 +194,10 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
 
     ws.on("unexpected-response", (request, response) => {
       endedBy = "server-rejected";
-      options.logger?.warn("device connection rejected", { status: response.statusCode });
+      failure += `status ${response.statusCode};`;
+      note(() =>
+        options.logger?.warn("device connection rejected", { status: response.statusCode }),
+      );
       request.destroy();
       ws.terminate();
       if (response.statusCode === 401)
@@ -193,7 +208,9 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     ws.on("open", () => {
       openedAt = Date.now();
       lastHeardAt = openedAt;
-      options.logger?.info("device connection opened");
+      options.logger?.info("device connection opened", { failedAttempts });
+      failedAttempts = 0;
+      loggedFailures.clear();
       // A silent network drop otherwise leaves the device looking connected for hours.
       ping = setInterval(() => {
         if (!alive) {
@@ -215,22 +232,35 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     });
     // "close" follows and reconnects.
     ws.on("error", (error: NodeJS.ErrnoException) => {
-      options.logger?.warn("device connection error", {
-        code: error.code,
-        detail: redactSensitiveText(error.message),
-      });
+      failure += `${error.code ?? error.message};`;
+      note(() =>
+        options.logger?.warn("device connection error", {
+          code: error.code,
+          detail: redactSensitiveText(error.message),
+        }),
+      );
     });
     ws.on("close", (code, reason) => {
       clearInterval(ping);
-      options.logger?.info("device connection closed", {
-        code,
-        reason: redactSensitiveText(reason.toString()),
-        // "remote" is the server or the network; code 1006 means no close frame arrived.
-        closedBy: endedHere ?? endedBy,
-        openMs: openedAt ? Date.now() - openedAt : undefined,
-        silentMs: openedAt ? Date.now() - lastHeardAt : undefined,
-        abortedCalls: calls.size,
-      });
+      const closedBy = endedHere ?? endedBy;
+      if (!openedAt) failedAttempts += 1;
+      const signature = `${closedBy} ${code} ${failure}`;
+      const repeated = !openedAt && !endedHere && loggedFailures.has(signature);
+      // The cap bounds failures whose message differs on every attempt.
+      if (!repeated && (openedAt || endedHere || loggedFailures.size < 10)) {
+        if (!openedAt) loggedFailures.add(signature);
+        for (const write of unopened) write();
+        options.logger?.info("device connection closed", {
+          code,
+          reason: redactSensitiveText(reason.toString()),
+          // "remote" is the server or the network; code 1006 means no close frame arrived.
+          closedBy,
+          openMs: openedAt ? Date.now() - openedAt : undefined,
+          silentMs: openedAt ? Date.now() - lastHeardAt : undefined,
+          abortedCalls: calls.size,
+          failedAttempts: openedAt ? undefined : failedAttempts,
+        });
+      }
       // A lost response is never retried, so in-flight work stops with the connection.
       for (const { call } of calls.values()) call.abort();
       calls.clear();
