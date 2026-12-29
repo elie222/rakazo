@@ -35,7 +35,7 @@ describe("meeting media bridge", () => {
     // Recall delivers meeting audio to getUserMedia through a blob: worker.
     expect(page.headers.get("content-security-policy")).toContain("worker-src 'self' blob:;");
     expect(page.headers.get("content-security-policy")).toContain("font-src 'self';");
-    expect(await page.text()).toContain('alt="Rakazo"');
+    expect(await page.text()).toContain('role="img" aria-label="Rakazo"');
     const font = await app.request(`${MEETING_MEDIA_PATH}/font.woff`);
     expect(font.status).toBe(200);
     expect(font.headers.get("content-type")).toBe("font/woff");
