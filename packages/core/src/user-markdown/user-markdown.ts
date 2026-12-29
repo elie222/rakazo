@@ -17,15 +17,14 @@ export {
 export const chatParser = unified().use(remarkParse).use(chatGfm);
 
 const NON_ASCII = /[\u0080-\uffff]/;
-const BARE_URL_TOUCHING_NON_ASCII =
-  /[\u0080-\uffff]https?:\/\/|https?:\/\/[^\s<>]*[\u0080-\uffff]/i;
+const URL_WITH_NEIGHBORS = /[\u0080-\uffff]?https?:\/\/[^ \t\r\n<>]*/gi;
 
 /**
  * Bare web links next to non-ASCII text, as `<link>`. The native Markdown parsers do not end a link
  * where chatParser does: the mobile one leaves it as plain text, the macOS one runs to the next space.
  */
 export function wrapBareLinks(markdown: string): string {
-  if (!BARE_URL_TOUCHING_NON_ASCII.test(markdown)) return markdown;
+  if (!markdown.match(URL_WITH_NEIGHBORS)?.some((url) => NON_ASCII.test(url))) return markdown;
   let result = "";
   let offset = 0;
   type Tree = ReturnType<typeof chatParser.parse>;
@@ -34,9 +33,10 @@ export function wrapBareLinks(markdown: string): string {
       const start = node.position?.start.offset ?? 0;
       const end = node.position?.end.offset ?? 0;
       const source = markdown.slice(start, end);
-      const rest = /^[!-~]*/.exec(markdown.slice(end))?.[0].length ?? 0;
+      if (!/^https?:/i.test(source) || source.includes(">")) return;
+      const rest = /^[!-;=-~]*/.exec(markdown.slice(end))?.[0].length ?? 0;
       const touching = markdown.slice(Math.max(start - 1, 0), end + rest + 1);
-      if (/^https?:/i.test(source) && NON_ASCII.test(touching) && !source.includes(">")) {
+      if (NON_ASCII.test(touching)) {
         result += `${markdown.slice(offset, start)}<${source}>`;
         offset = end;
       }
