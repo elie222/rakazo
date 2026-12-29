@@ -279,6 +279,8 @@ export const LIFECYCLE_EMAIL_KINDS = [
   "agent-import",
   "first-job",
   "getting-started",
+  "unfinished-checkout",
+  "checkout-help",
   "went-quiet",
   "first-schedule",
   "two-weeks",
