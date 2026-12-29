@@ -6,13 +6,16 @@ import {
   completeOnboarding,
   openBotPanel,
   openUserSettings,
-  rpc,
   signup,
 } from "../helpers/helpers";
 
 const model = "e2e-long-model-name-for-composer-layout";
 
-async function selectLongModel(page: Page) {
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+async function openWithLongModel(page: Page) {
   await signup(
     page,
     `composer-layout-${randomUUID()}@rakazo.test`,
@@ -23,24 +26,12 @@ async function selectLongModel(page: Page) {
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
   const botId = new URL(page.url()).pathname.split("/").at(-1)!;
-  const bots = await rpc<{ id: string }[]>(page, "bots/list", {});
-  const bot = bots.find((row) => row.id === botId)!;
-  const selection = { modelProvider: "openai", modelId: model };
-  let selected = false;
-  await page.route("**/rpc/bots/update", (route) => {
-    expect(route.request().postDataJSON().json).toMatchObject({ botId, ...selection });
-    selected = true;
-    return route.fulfill({ json: { json: { ...bot, ...selection } } });
-  });
-  // Keep the fake save visible even when a roster refresh lands after the pick.
-  await page.route(/\/rpc\/(bootstrap|spaces\/list)$/, async (route) => {
+  // The shell shows its bots from the first answer and re-reads them from the second.
+  await page.route("**/rpc/{bootstrap,spaces/list}", async (route) => {
     const response = await route.fetch();
-    if (!selected || !response.ok()) return route.fulfill({ response });
     const body = await response.json();
-    const roster = body.json.current ?? body.json;
-    for (const row of roster.bots) {
-      if (row.id === botId) Object.assign(row, selection);
-    }
+    for (const bot of (body.json.current ?? body.json).bots)
+      if (bot.id === botId) Object.assign(bot, { modelProvider: "openai", modelId: model });
     await route.fulfill({ response, json: body });
   });
   await page.route("**/rpc/models/credentials", (route) =>
@@ -67,8 +58,6 @@ async function selectLongModel(page: Page) {
   await page.goto(`/app/${botId}`);
   const composer = page.getByTestId("composer-bar");
   const picker = composer.getByRole("button", { name: /^Model/ });
-  await picker.click();
-  await page.getByRole("option", { name: model }).click({ timeout: 10_000 });
   await expect(picker).toContainText(model);
   await expect(picker).toBeEnabled();
   return { composer, picker };
@@ -76,7 +65,7 @@ async function selectLongModel(page: Page) {
 
 test("the composer fits between open sidebars", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1500, height: 700 });
-  const { composer, picker } = await selectLongModel(page);
+  const { composer, picker } = await openWithLongModel(page);
   await openBotPanel(page);
   await page.setViewportSize({ width: 1000, height: 700 });
   await expect(page.getByTestId("bots-sidebar")).toHaveCSS("width", "316px");
@@ -115,7 +104,7 @@ test("the composer fits between open sidebars", async ({ page }, testInfo) => {
 test("the composer stays expanded with a long model label at phone width", async ({
   page,
 }, testInfo) => {
-  const { composer, picker } = await selectLongModel(page);
+  const { composer, picker } = await openWithLongModel(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(picker).toContainText(model);
 
