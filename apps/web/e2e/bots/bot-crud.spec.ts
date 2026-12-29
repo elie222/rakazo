@@ -270,8 +270,17 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
 
   await editName("Atlas");
   await openBotSettings(page);
-  await descriptionInput.fill("Builds durable, source-backed research briefs.");
+  const editedDescription = "Builds durable, source-backed research briefs.";
+  await descriptionInput.fill(editedDescription);
+  // The earlier rename can finish while the description save is still queued.
+  const descriptionSaved = page.waitForResponse(
+    (response) =>
+      response.url().includes("/rpc/bots/update") &&
+      response.ok() &&
+      !!response.request().postData()?.includes(editedDescription),
+  );
   await descriptionInput.blur();
+  await descriptionSaved;
   await expect(botList.getByRole("button", { name: /^Atlas/ })).toBeVisible();
   await expect(page.getByPlaceholder("Message Atlas")).toBeVisible();
   await captureScreenshot(page, testInfo, "28-edited-bot-profile");
@@ -281,7 +290,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(page.getByPlaceholder("Message Atlas")).toBeVisible();
   await openBotSettings(page);
   await expect(page.getByRole("button", { name: "Edit name", exact: true })).toHaveText("Atlas");
-  await expect(descriptionInput).toHaveValue("Builds durable, source-backed research briefs.");
+  await expect(descriptionInput).toHaveValue(editedDescription);
   await captureScreenshot(page, testInfo, "29-reloaded-bot-profile");
 
   // Long instructions scroll inside their box instead of stretching the narrow panel.
