@@ -1,7 +1,8 @@
 import type { BrowserEgressConsentProof } from "@rakazo/contracts";
 import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import { bestEffort } from "@rakazo/logging";
+import type { Logger } from "@rakazo/logging";
+import { bestEffort, redactSensitiveText } from "@rakazo/logging";
 import WebSocket, { createWebSocketStream } from "ws";
 import {
   BrowserEgressRefusedError,
@@ -62,6 +63,9 @@ export interface UserDeviceClientOptions {
     | undefined
   >;
   retryMs?: { min: number; max: number };
+  pingMs?: number;
+  /** Records why the connection opened and dropped. Never receives tokens, URLs or commands. */
+  logger?: Logger;
 }
 
 /**
@@ -109,16 +113,28 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     },
   });
   runner.setEnabled(true);
+  const pingMs = options.pingMs ?? PING_INTERVAL_MS;
   let stopped = false;
+  let endedHere: "stopped" | "revoked" | undefined;
   let attempt = 0;
   let socket: WebSocket | undefined;
   let reconnectTimer: NodeJS.Timeout | undefined;
   let refuseWaiting: (() => void) | undefined;
+  let failedAttempts = 0;
+  // Repeating an offline failure on every retry would rotate the original drop out of the log.
+  const loggedFailures = new Set<string>();
 
   function stop() {
     if (stopped) return;
+    endedHere ??= "stopped";
     stopped = true;
     clearTimeout(reconnectTimer);
+    // Between retries there is no socket left to report how long this computer was offline.
+    if (!socket && failedAttempts)
+      options.logger?.info("device connection abandoned", {
+        closedBy: endedHere,
+        failedAttempts,
+      });
     runner.close();
     socket?.terminate();
     if (options.screen) void bestEffort("close the device screen driver", options.screen.close());
@@ -133,6 +149,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
 
   function revoked(reason?: UserDeviceRevokeReason) {
     if (stopped) return;
+    endedHere = "revoked";
     stop();
     options.onRevoked(reason);
   }
@@ -163,7 +180,12 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     const authorizing = new Set<string>();
     let alive = true;
     let openedAt = 0;
+    let lastHeardAt = 0;
+    let endedBy: "remote" | "ping-timeout" | "server-rejected" = "remote";
     let ping: NodeJS.Timeout | undefined;
+    const unopened: (() => void)[] = [];
+    let failure = "";
+    const note = (write: () => void) => (openedAt ? write() : unopened.push(write));
     refuseWaiting = () => {
       for (const id of authorizing)
         void send(id, { error: NOT_ALLOWED_MESSAGE }).catch(() => undefined);
@@ -171,6 +193,11 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     };
 
     ws.on("unexpected-response", (request, response) => {
+      endedBy = "server-rejected";
+      failure += `status ${response.statusCode};`;
+      note(() =>
+        options.logger?.warn("device connection rejected", { status: response.statusCode }),
+      );
       request.destroy();
       ws.terminate();
       if (response.statusCode === 401)
@@ -180,25 +207,60 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     });
     ws.on("open", () => {
       openedAt = Date.now();
+      lastHeardAt = openedAt;
+      options.logger?.info("device connection opened", { failedAttempts });
+      failedAttempts = 0;
+      loggedFailures.clear();
       // A silent network drop otherwise leaves the device looking connected for hours.
       ping = setInterval(() => {
         if (!alive) {
+          endedBy = "ping-timeout";
+          options.logger?.warn("device connection ping timed out", {
+            silentMs: Date.now() - lastHeardAt,
+          });
           ws.terminate();
           return;
         }
         alive = false;
         ws.ping();
-      }, PING_INTERVAL_MS);
+      }, pingMs);
       ping.unref();
     });
     ws.on("pong", () => {
       alive = true;
+      lastHeardAt = Date.now();
     });
-    ws.on("error", () => {
-      /* "close" follows and reconnects. */
+    // "close" follows and reconnects.
+    ws.on("error", (error: NodeJS.ErrnoException) => {
+      failure += `${error.code ?? error.message};`;
+      note(() =>
+        options.logger?.warn("device connection error", {
+          code: error.code,
+          detail: redactSensitiveText(error.message),
+        }),
+      );
     });
-    ws.on("close", () => {
+    ws.on("close", (code, reason) => {
       clearInterval(ping);
+      const closedBy = endedHere ?? endedBy;
+      if (!openedAt) failedAttempts += 1;
+      const signature = `${closedBy} ${code} ${failure}`;
+      const repeated = !openedAt && !endedHere && loggedFailures.has(signature);
+      // The cap bounds failures whose message differs on every attempt.
+      if (!repeated && (openedAt || endedHere || loggedFailures.size < 10)) {
+        if (!openedAt) loggedFailures.add(signature);
+        for (const write of unopened) write();
+        options.logger?.info("device connection closed", {
+          code,
+          reason: redactSensitiveText(reason.toString()),
+          // "remote" is the server or the network; code 1006 means no close frame arrived.
+          closedBy,
+          openMs: openedAt ? Date.now() - openedAt : undefined,
+          silentMs: openedAt ? Date.now() - lastHeardAt : undefined,
+          abortedCalls: calls.size,
+          failedAttempts: openedAt ? undefined : failedAttempts,
+        });
+      }
       // A lost response is never retried, so in-flight work stops with the connection.
       for (const { call } of calls.values()) call.abort();
       calls.clear();
@@ -211,6 +273,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     });
     ws.on("message", (data, isBinary) => {
       alive = true;
+      lastHeardAt = Date.now();
       if (isBinary) return;
       let message: ReturnType<typeof userDeviceServerMessage.parse>;
       try {
