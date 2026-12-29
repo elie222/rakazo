@@ -1,7 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ctrlDom } from "@ctrl/dom/vitest";
 import { lingui } from "@lingui/vite-plugin";
 import { defineConfig } from "vitest/config";
 import { partitionTestFiles } from "./scripts/vitest-project-paths.ts";
@@ -78,13 +77,28 @@ const { isolated, isolatedDom, sharedDom } = partitionTestFiles(
   },
 );
 
+// `@ctrl/dom` requires Node >= 26 and is listed in optionalDependencies so Node 24 Docker builds
+// and local Node 24 installs succeed under engineStrict. Fall back to jsdom when it is absent.
+const ctrlDomPlugin = await import("@ctrl/dom/vitest")
+  .then((mod) => mod.ctrlDom({ testingLibrary: false }))
+  .catch(() => null);
+const ctrlDomFallbackId = "\0vitest-environment-ctrl-dom-fallback";
+const domEnvironmentPlugin = ctrlDomPlugin ?? {
+  name: "ctrl-dom-jsdom-fallback",
+  resolveId(id: string) {
+    return id === "vitest-environment-ctrl-dom" ? ctrlDomFallbackId : null;
+  },
+  load(id: string) {
+    return id === ctrlDomFallbackId
+      ? 'import { builtinEnvironments } from "vitest/environments"; export default builtinEnvironments.jsdom;'
+      : null;
+  },
+};
+
 export default defineConfig({
   // Mobile imports its translation catalogs as `.po` files.
   // Some runs start outside the repo, so the config is named rather than searched for.
-  plugins: [
-    ctrlDom({ testingLibrary: false }),
-    lingui({ configPath: path.join(root, "lingui.config.ts") }),
-  ],
+  plugins: [domEnvironmentPlugin, lingui({ configPath: path.join(root, "lingui.config.ts") })],
   resolve: {
     alias: [
       {
@@ -167,8 +181,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: "isolated-dom",
-          environment: "ctrl-dom",
-          pool: "vmForks",
+          environment: ctrlDomPlugin ? "ctrl-dom" : "jsdom",
+          ...(ctrlDomPlugin ? { pool: "vmForks" as const } : {}),
           include: isolatedDom,
         },
       },
@@ -176,7 +190,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "shared-dom",
-          environment: "ctrl-dom",
+          environment: ctrlDomPlugin ? "ctrl-dom" : "jsdom",
           include: sharedDom,
           isolate: false,
         },

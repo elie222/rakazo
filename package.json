@@ -53,9 +53,11 @@
     "intl:extract": "lingui extract --clean",
     "intl:compile": "lingui compile"
   },
+  "optionalDependencies": {
+    "@ctrl/dom": "0.5.10"
+  },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
-    "@ctrl/dom": "0.5.10",
     "@lingui/cli": "6.13.0",
     "@lingui/conf": "6.13.0",
     "@lingui/format-po": "6.13.0",
