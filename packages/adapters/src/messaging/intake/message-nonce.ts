@@ -13,11 +13,15 @@ export function messagingMessageClientNonce(
 }
 
 /**
- * compat-shim(after v0.46.0): verified chat and unverified SMS/RCS shared the old key,
- * so retries for either transport must still find it across a deploy.
+ * compat-shim(after v0.48.0): verified messages used the plain key before this change.
+ * A retry across the deploy must still find them without granting old messages owner access.
  */
-export function messagingMessageReplayNonces(provider: string, handle: string): string[] {
-  return [`${LEGACY_SENDER_NONCE_PREFIX}${provider}:${handle}`];
+export function messagingMessageReplayNonces(
+  provider: string,
+  handle: string,
+  senderUnverified = false,
+): string[] {
+  return senderUnverified ? [] : [`${LEGACY_SENDER_NONCE_PREFIX}${provider}:${handle}`];
 }
 
 export function hasAmbiguousSenderNonce(clientNonce: string | null | undefined): boolean {

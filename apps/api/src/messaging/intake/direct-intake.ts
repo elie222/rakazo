@@ -701,7 +701,11 @@ async function deliverDirectMessage(
         event.handle,
         event.senderUnverified,
       ),
-      replayClientNonces: messagingMessageReplayNonces(event.provider, event.handle),
+      replayClientNonces: messagingMessageReplayNonces(
+        event.provider,
+        event.handle,
+        event.senderUnverified,
+      ),
       ...(quiet ? { createRun: false } : {}),
       claim: async (tx) => {
         if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();

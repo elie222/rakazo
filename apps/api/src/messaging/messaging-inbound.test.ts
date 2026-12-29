@@ -2597,7 +2597,10 @@ describe("createMessagingInboundHandler owner commands", () => {
     const handle = createMessagingInboundHandler(deps);
     await handle({ ...dmEvent, senderUnverified: true });
     expect(deps.sendUserMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ clientNonce: "messaging-unverified:sendblue:handle-1" }),
+      expect.objectContaining({
+        clientNonce: "messaging-unverified:sendblue:handle-1",
+        replayClientNonces: [],
+      }),
     );
   });
 
