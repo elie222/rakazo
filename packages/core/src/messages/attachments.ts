@@ -482,7 +482,18 @@ export function matchesArtifactDateFilter(
 }
 
 // Runtimes without locale week data still need the week start of each app language.
-const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", "uk", "zh-CN"]);
+const MONDAY_FIRST_LOCALES = new Set([
+  "de",
+  "es",
+  "fr",
+  "nl",
+  "pl",
+  "ru",
+  "sv",
+  "tr",
+  "uk",
+  "zh-CN",
+]);
 
 /** The day a locale's week starts on, 0 for Sunday. */
 export function firstDayOfWeek(locale: string): number {

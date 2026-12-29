@@ -24,6 +24,7 @@ export default defineConfig({
     "nl",
     "ja",
     "pl",
+    "sv",
     "uk",
     "th",
     "vi",

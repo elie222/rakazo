@@ -8,6 +8,7 @@ describe("speechLocaleTag", () => {
     expect(speechLocaleTag("nl")).toBe("nl-NL");
     expect(speechLocaleTag("ja")).toBe("ja-JP");
     expect(speechLocaleTag("pl")).toBe("pl-PL");
+    expect(speechLocaleTag("sv")).toBe("sv-SE");
     expect(speechLocaleTag("zh-TW")).toBe("zh-TW");
   });
 });

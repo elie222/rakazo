@@ -16,6 +16,7 @@ import { messages as nl } from "@rakazo/i18n/locales/nl/messages.po";
 import { messages as pl } from "@rakazo/i18n/locales/pl/messages.po";
 import { messages as ptBR } from "@rakazo/i18n/locales/pt-BR/messages.po";
 import { messages as ru } from "@rakazo/i18n/locales/ru/messages.po";
+import { messages as sv } from "@rakazo/i18n/locales/sv/messages.po";
 import { messages as th } from "@rakazo/i18n/locales/th/messages.po";
 import { messages as tr } from "@rakazo/i18n/locales/tr/messages.po";
 import { messages as uk } from "@rakazo/i18n/locales/uk/messages.po";
@@ -64,6 +65,8 @@ function catalogFor(locale: UiLocale): Messages {
       return ptBR;
     case "ru":
       return ru;
+    case "sv":
+      return sv;
     case "th":
       return th;
     case "tr":

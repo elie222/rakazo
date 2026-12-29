@@ -12,6 +12,7 @@ const ALL = [
   "pl",
   "pt-BR",
   "ru",
+  "sv",
   "th",
   "uk",
   "vi",
@@ -28,6 +29,8 @@ describe("matchUiLocale", () => {
     expect(matchUiLocale("pt", ALL)).toBe("pt-BR");
     expect(matchUiLocale("es-419", ALL)).toBe("es");
     expect(matchUiLocale("pl-PL", ALL)).toBe("pl");
+    expect(matchUiLocale("sv-SE", ALL)).toBe("sv");
+    expect(matchUiLocale(" SV_se ", ALL)).toBe("sv");
     expect(matchUiLocale("th-TH", ALL)).toBe("th");
     expect(matchUiLocale(" TH_th ", ALL)).toBe("th");
     expect(matchUiLocale("uk-UA", ALL)).toBe("uk");
@@ -82,7 +85,7 @@ describe("matchUiLocale", () => {
     expect(matchUiLocale("zh-MY", ["en", "de"])).toBe("en");
     expect(matchUiLocale("zh-SG-u-ca-chinese", ["en", "de"])).toBe("en");
     expect(matchUiLocale("zh-Hant-MY-u-ca-chinese", FEW)).toBe("en");
-    expect(matchUiLocale("sv-SE", ALL)).toBe("en");
+    expect(matchUiLocale("fi-FI", ALL)).toBe("en");
     expect(matchUiLocale("", ALL)).toBe("en");
     expect(matchUiLocale(null, ALL)).toBe("en");
   });

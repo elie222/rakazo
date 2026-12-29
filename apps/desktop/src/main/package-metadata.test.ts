@@ -36,7 +36,7 @@ describe("desktop package metadata", () => {
     });
   });
 
-  it.each(["es", "pl"])("ships a %s version of every macOS permission prompt", (locale) => {
+  it.each(["es", "pl", "sv"])("ships a %s version of every macOS permission prompt", (locale) => {
     const strings = readFileSync(
       path.resolve(import.meta.dirname, `../../assets/${locale}.lproj/InfoPlist.strings`),
       "utf8",

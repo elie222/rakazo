@@ -20,6 +20,7 @@ const SHIPPED_LOCALES = [
   "it",
   "ko",
   "pt-BR",
+  "sv",
   "tr",
   "th",
   "uk",

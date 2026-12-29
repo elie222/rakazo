@@ -1,0 +1,10 @@
+"NSMicrophoneUsageDescription" = "Rakazo använder mikrofonen för diktering och röstsamtal med dina botar.";
+"NSSpeechRecognitionUsageDescription" = "Rakazo omvandlar det du säger till text för diktering och röstsamtal med dina botar.";
+"NSCalendarsFullAccessUsageDescription" = "Tillåt att Rakazo läser och lägger till händelser i kalendrar som du väljer för dina botar.";
+"NSCalendarsUsageDescription" = "Tillåt att Rakazo läser och lägger till händelser i kalendrar som du väljer för dina botar.";
+"NSRemindersFullAccessUsageDescription" = "Tillåt att Rakazo läser, lägger till och slutför påminnelser i listor som du väljer för dina botar.";
+"NSRemindersUsageDescription" = "Tillåt att Rakazo läser, lägger till och slutför påminnelser i listor som du väljer för dina botar.";
+"NSContactsUsageDescription" = "Tillåt att Rakazo söker efter personer i dina kontakter åt dina botar.";
+"NSAppleEventsUsageDescription" = "Tillåt att Rakazo använder appar på din Mac för dina botar när du bekräftar varje förfrågan.";
+"NSLocationUsageDescription" = "Tillåt att Rakazo delar din plats med dina botar när du godkänner det.";
+"NSLocationWhenInUseUsageDescription" = "Tillåt att Rakazo delar din plats med dina botar när du godkänner det.";
