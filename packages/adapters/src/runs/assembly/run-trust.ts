@@ -287,6 +287,18 @@ export function createRunTrustLoaders(
         select: { id: true },
       }),
     );
+  // SMS or RCS text this run took in mid-turn, which cannot prove who sent it.
+  const receivedUnverifiedText = async () =>
+    Boolean(
+      await deps.prisma.steeringMessage.findFirst({
+        where: {
+          runId,
+          claimedAt: { not: null },
+          message: { clientNonce: { startsWith: UNVERIFIED_SENDER_NONCE_PREFIX } },
+        },
+        select: { id: true },
+      }),
+    );
   return {
     directOwnerChatRun,
     loadApprovalRules,
@@ -297,6 +309,7 @@ export function createRunTrustLoaders(
     loadEarlierOwnerMessages,
     receivedOutsideMessage,
     receivedAwaySteering,
+    receivedUnverifiedText,
   };
 }
 

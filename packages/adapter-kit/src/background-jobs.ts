@@ -307,6 +307,7 @@ const memoryPurge = z.object({
   generations: z.array(z.number().int().min(0)).min(1),
   connectionIdentity: z.string().min(1),
   recheck: z.literal(true).optional(),
+  botDeleted: z.literal(true).optional(),
 });
 
 const payloadSchemas = {

@@ -6,7 +6,9 @@ import {
   MCP_APP_MIME_TYPE,
   MCP_APP_RESULT_MAX_BYTES,
 } from "@rakazo/contracts";
-import { mcpAppCsp, redactSecrets } from "@rakazo/core";
+import { isRecord, mcpAppCsp, redactSecrets } from "@rakazo/core";
+import { redactConnectorPayload } from "../integrations/connector-safety.js";
+import { isStructuredTextDuplicate } from "./mcp-structured-text.js";
 
 type ToolUiMeta = { resourceUri?: unknown; visibility?: unknown };
 
@@ -46,7 +48,7 @@ export function mcpAppFromResource(
   server: string,
   uri: string,
   read: ReadResult,
-): ConnectorApp | undefined {
+): Omit<ConnectorApp, "result"> | undefined {
   const contents = Array.isArray(read.contents) ? (read.contents as ResourceContent[]) : [];
   const content = contents.find((item) => item?.uri === uri);
   if (!content || content.mimeType !== MCP_APP_MIME_TYPE) return undefined;
@@ -82,15 +84,34 @@ export async function readMcpApp(
   if ((result as { isError?: unknown }).isError === true) return undefined;
   try {
     const app = mcpAppFromResource(server, uri, await read(uri));
-    return app && { ...app, html: redactSecrets(app.html, secrets) };
+    return (
+      app && {
+        ...app,
+        html: redactSecrets(app.html, secrets),
+        result: redactConnectorPayload(withoutRepeatedText(result), [...secrets]),
+      }
+    );
   } catch {
     return undefined;
   }
 }
 
+/** Blanks text that repeats the structured part. `mcpAppViewResult` writes it again. */
+function withoutRepeatedText(result: object): object {
+  const { content, structuredContent } = result as Record<string, unknown>;
+  if (!Array.isArray(content)) return result;
+  return {
+    ...result,
+    content: content.map((block) =>
+      isStructuredTextDuplicate(block, structuredContent) ? { ...block, text: null } : block,
+    ),
+  };
+}
+
 /**
- * The tool result an app's view receives, within the card's budget: whole when it fits,
- * otherwise only its structured part, otherwise empty. The bot's copy is unaffected.
+ * The tool result an app's view receives, within the card's budget: whole when it fits, since
+ * some apps read only its text, otherwise without text that repeats the structured part,
+ * otherwise only that part, otherwise empty. The bot's copy is unaffected.
  */
 export function mcpAppViewResult(result: unknown): Record<string, unknown> {
   if (!result || typeof result !== "object") return { content: [] };
@@ -98,13 +119,18 @@ export function mcpAppViewResult(result: unknown): Record<string, unknown> {
     Buffer.byteLength(JSON.stringify(value)) <= MCP_APP_RESULT_MAX_BYTES;
   const whole = result as Record<string, unknown>;
   const { content, structuredContent, isError, _meta } = whole;
+  const blocks: unknown[] = Array.isArray(content) ? content : [];
+  const repeats = (block: unknown) => isRecord(block) && block.text === null;
+  const text = JSON.stringify(structuredContent);
   const envelope = {
-    content: Array.isArray(content) ? content : [],
+    content: blocks.map((block) => (repeats(block) ? { ...(block as object), text } : block)),
     ...(structuredContent !== undefined ? { structuredContent } : {}),
     ...(isError === true ? { isError } : {}),
     ...(_meta !== undefined ? { _meta } : {}),
   };
   if (fits(envelope)) return envelope;
+  const deduplicated = { ...envelope, content: blocks.filter((block) => !repeats(block)) };
+  if (fits(deduplicated)) return deduplicated;
   const structured = {
     content: [],
     ...(structuredContent !== undefined ? { structuredContent } : {}),
