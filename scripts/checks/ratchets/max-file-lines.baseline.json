@@ -2,7 +2,7 @@
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 105,
   "apps/www/src/styles/global.css": 5045,
   "infra/sandboxes/supervisor/src/routes.ts": 142,
-  "packages/adapters/src/bots/child-bots.ts": 32,
+  "packages/adapters/src/bots/child-bots.ts": 29,
   "packages/adapters/src/integrations/installed-connectors.ts": 175,
   "packages/adapters/src/models/model-selection.ts": 323,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 260,

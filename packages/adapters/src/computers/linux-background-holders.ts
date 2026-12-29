@@ -1,5 +1,6 @@
 // Unobservable proc entries are skipped; unexpected errors invalidate the whole scan.
 // --sweep removes only unheld markers after a successful scan, before returning holders.
+// --markers prints the held markers instead of their holders; a deleted one ends in " (deleted)".
 export const LINUX_BACKGROUND_HOLDERS = [
   "linux_background_holders() {",
   '  python3 -I - "$prefix" "$@" <<\'PY\'',
@@ -10,6 +11,7 @@ export const LINUX_BACKGROUND_HOLDERS = [
   "prefix = sys.argv[1]",
   "unobservable = {errno.ENOENT, errno.ESRCH, errno.EACCES, errno.EPERM}",
   'sweep = len(sys.argv) > 2 and sys.argv[2] == "--sweep"',
+  'markers = len(sys.argv) > 2 and sys.argv[2] == "--markers"',
   "holders = set()",
   "held_markers = set()",
   "",
@@ -50,7 +52,7 @@ export const LINUX_BACKGROUND_HOLDERS = [
   "try:",
   '    if not os.access("/proc", os.R_OK | os.X_OK):',
   "        sys.exit(2)",
-  "    if len(sys.argv) > 2 and not sweep:",
+  "    if len(sys.argv) > 2 and not sweep and not markers:",
   "        pid = sys.argv[2]",
   "        if not pid.isascii() or not pid.isdigit() or int(pid) <= 0:",
   "            sys.exit(2)",
@@ -70,6 +72,11 @@ export const LINUX_BACKGROUND_HOLDERS = [
   "                os.unlink(marker)",
   "            except OSError:",
   "                pass",
+  "",
+  "if markers:",
+  "    for marker in sorted(held_markers):",
+  "        print(marker)",
+  "    sys.exit(0)",
   "",
   "for pid in sorted(holders):",
   "    if not sweep or not idle_clipboard(pid):",
