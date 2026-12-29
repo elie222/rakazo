@@ -129,11 +129,12 @@ export function recognitionLanguage(): string {
 
 /**
  * Language hint for server transcription: the primary subtag of the app's own locale
- * (`es`, `pt`, `zh`). Undefined leaves detection to the provider.
+ * (`es`, `pt`, `zh`). Undefined leaves detection to the provider, as when the app is in English
+ * and the browser is not: either could be the language spoken.
  */
 export function transcriptionLanguage(): string | undefined {
-  const tag = speechLocaleTag(getActiveUiLocale());
-  return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
+  const [language] = speechLocaleTag(getActiveUiLocale()).split("-");
+  return recognitionLanguage().split("-")[0] === language ? language : undefined;
 }
 
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {

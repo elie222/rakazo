@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";

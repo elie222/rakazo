@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { darkTokens, lightTokens } from "@rakazo/ui-tokens";
 import type { ReactElement, ReactNode } from "react";

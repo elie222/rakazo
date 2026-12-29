@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 vi.mock("../../api/session", () => ({
   currentSessionGeneration: () => 0,

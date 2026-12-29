@@ -69,6 +69,7 @@ import {
   keepsMcpSession,
   McpDiscoveryTimeoutError,
   McpSecretChangedError,
+  McpServerUnavailableError,
 } from "./sessions/mcp-connection-errors.js";
 import type { McpConnectorOptions, SessionEntry } from "./sessions/mcp-sessions.js";
 import {
@@ -177,6 +178,11 @@ function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
     timer = setTimeout(() => reject(new McpDiscoveryTimeoutError(timeoutMs)), timeoutMs);
   });
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+/** Whether a catalog id addresses this server. */
+function idNamesServer(id: string, server: { id: string; slug: string }): boolean {
+  return id.startsWith(`${server.id}:`) || id.startsWith(`mcp__${server.slug}__`);
 }
 
 /** Whether a check after `since` (by this or another process) found the server working. */
@@ -296,10 +302,12 @@ export class McpConnector implements ConnectorProvider {
   private readonly relistedInRun = new WeakMap<AbortSignal, Set<string>>();
 
   /** The bot's catalog. Tool lists are cached per session, so a tool the cached lists lack
-   * (added or renamed on the server since) lists its server again once per run before failing. */
+   * (added or renamed on the server since) lists its server again once per run before failing.
+   * With `reportUnavailable`, a tool of a server that cannot be listed fails with the reason. */
   private async catalogFor(
     context: AdapterContext,
     lookup: Record<string, unknown>,
+    reportUnavailable = true,
   ): Promise<CatalogEntry[]> {
     const id = String(lookup.id ?? "");
     const entries = catalogEntries(await this.authorizedTools(context, { id }));
@@ -312,15 +320,51 @@ export class McpConnector implements ConnectorProvider {
       // never spend a server's rate limit on more listings.
       const relisted = this.relistedInRun.get(context.signal) ?? new Set<string>();
       this.relistedInRun.set(context.signal, relisted);
-      return catalogEntries(
+      const fresh = catalogEntries(
         await this.authorizedTools(context, { id }, (serverId, slug) => {
           if (relisted.has(serverId)) return false;
-          if (!id.startsWith(`${serverId}:`) && !id.startsWith(`mcp__${slug}__`)) return false;
+          if (!idNamesServer(id, { id: serverId, slug })) return false;
           relisted.add(serverId);
           return true;
         }),
       );
+      if (reportUnavailable) await this.assertServerListed(context, fresh, lookup);
+      return fresh;
     }
+  }
+
+  /** Fail with the reason when the server that a missing tool's id names could not be listed. */
+  private async assertServerListed(
+    context: AdapterContext,
+    entries: CatalogEntry[],
+    lookup: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      loadCatalogEntry(entries, lookup);
+      return;
+    } catch (error) {
+      if (!(error instanceof UnknownCatalogToolError)) return;
+    }
+    const id = String(lookup.id ?? "");
+    // `docs` and `docs__work` can both begin a tool's name; the longer one owns it.
+    const server = (await this.assignments(context))
+      .map((assignment) => assignment.server)
+      .filter((candidate) => idNamesServer(id, candidate))
+      .sort((a, b) => b.slug.length - a.slug.length)[0];
+    if (
+      server &&
+      entries.some(
+        ({ tool: { route } }) =>
+          route?.resourceId === server.id && route.toolName === UNAVAILABLE_TOOL,
+      )
+    )
+      throw new McpServerUnavailableError(this.unavailableMessage(server, context));
+  }
+
+  private unavailableMessage(server: McpServer, context: AdapterContext): string {
+    const reason =
+      this.unavailable.get(this.sessions.sessionKey(server, context)) ?? "it could not be started";
+    return `MCP server "${server.name}" is unavailable: ${reason}`;
   }
 
   private async assignments(context: AdapterContext) {
@@ -371,13 +415,10 @@ export class McpConnector implements ConnectorProvider {
         // A package still installing finishes in the background; this run goes on without it.
         if (!live && this.sessions.isInstalling(key)) {
           timing.finish("installing");
-          return [
-            unavailableTool(
-              server,
-              "it is still installing its package; its tools will be available on a later turn",
-              catalogGroup,
-            ),
-          ];
+          const reason =
+            "it is still installing its package; its tools will be available on a later turn";
+          this.unavailable.set(key, reason);
+          return [unavailableTool(server, reason, catalogGroup)];
         }
         // A server that just failed is not retried on every turn; a live session, a new
         // revision (the user changed it), or a later successful check recorded by any
@@ -628,7 +669,9 @@ export class McpConnector implements ConnectorProvider {
                   group: String(call.args.group ?? "").trim(),
                 }),
               )
-            : await this.catalogFor(context, call.args),
+            : // find_tool (withCatalogSchemas) asks every catalog for each id, and any error
+              // but "unknown" drops that catalog's other hits.
+              await this.catalogFor(context, call.args, !call.withCatalogSchemas),
           (resolved) => this.execute(resolved, context),
         );
       } catch (error) {
@@ -646,13 +689,7 @@ export class McpConnector implements ConnectorProvider {
     }
     const assignment = await currentMcpAssignment(this.prisma, call.route.resourceId, context);
     if (assignment && call.route.toolName === UNAVAILABLE_TOOL) {
-      const reason =
-        this.unavailable.get(this.sessions.sessionKey(assignment.server, context)) ??
-        "it could not be started";
-      yield {
-        type: "error",
-        message: `MCP server "${assignment.server.name}" is unavailable: ${reason}`,
-      };
+      yield { type: "error", message: this.unavailableMessage(assignment.server, context) };
       return;
     }
     if (!assignment || !mcpToolAllowed(assignment, call.route.toolName)) {

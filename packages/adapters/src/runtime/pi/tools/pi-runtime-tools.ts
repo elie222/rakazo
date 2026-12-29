@@ -87,13 +87,24 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
   return Number(raw);
 }
 
+// Built-in tools with no way to read on from a shortened result. Running a paid one again costs more.
+const RECOVERABLE_BUILTINS: ReadonlySet<string> = new Set([
+  "collections",
+  "list_files",
+  "list_reminders",
+  "paid_request",
+  "read_mac_mail",
+  "read_mac_messages",
+  "read_note",
+  "read_phone_call",
+  "save_page",
+  "scratchpad_list",
+  "service_call",
+  "task_catalog",
+]);
+
 function supportsResultRecovery(tool: ConnectorTool) {
-  return (
-    !!tool.route ||
-    tool.name === "read_note" ||
-    tool.name === "read_mac_mail" ||
-    tool.name === "read_mac_messages"
-  );
+  return !!tool.route || RECOVERABLE_BUILTINS.has(tool.name);
 }
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {

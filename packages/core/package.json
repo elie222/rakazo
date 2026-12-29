@@ -499,6 +499,7 @@
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "tldts": "7.6.9",
+    "unbash": "6.0.6",
     "unicode-segmenter": "0.17.3",
     "unified": "11.0.5",
     "yaml": "2.9.1"

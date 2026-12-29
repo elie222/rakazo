@@ -263,7 +263,7 @@ export function SubscriptionGate({
         <Dialog open={plansOpen} onOpenChange={setPlansOpen}>
           <DialogContent
             aria-label={t`Choose how to use Rakazo`}
-            className="inset-0 top-0 left-0 block h-dvh max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none"
+            className="inset-0 top-0 left-0 block h-dvh max-h-none max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none"
           >
             <Suspense fallback={fallback}>
               <PaywallPage

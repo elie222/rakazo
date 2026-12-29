@@ -7,6 +7,7 @@ import { InMemoryRealtimeFanout, PostgresRealtimeFanout } from "./realtime.js";
 class FakeClient implements RealtimeListenerClient {
   readonly queries: string[] = [];
   ended = false;
+  readonly connection = { stream: { destroy: vi.fn() } };
   private readonly listeners = new Map<string, Set<(...args: never[]) => void>>();
 
   constructor(private readonly connectPromise: Promise<unknown> = Promise.resolve()) {}
@@ -197,6 +198,22 @@ describe("PostgresRealtimeFanout", () => {
     await unsubscribe();
     await realtime.close();
     expect(client.ended).toBe(true);
+  });
+
+  it("drops the connection when the database never confirms the close", async () => {
+    vi.useFakeTimers();
+    const { realtime, clients } = setup();
+    await realtime.subscribe("thread:a", vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    const client = clients[0]!;
+    client.end = () => new Promise(() => undefined);
+    const closed = vi.fn();
+    void realtime.close().then(closed);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(client.connection.stream.destroy).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(client.connection.stream.destroy).toHaveBeenCalledOnce();
+    expect(closed).toHaveBeenCalledOnce();
   });
 
   it("isolates subscriber errors and supports idempotent unsubscribe", async () => {

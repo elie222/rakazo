@@ -4,6 +4,7 @@ import {
   createApprovedEffectReplayQueue,
   terminatingToolResult,
 } from "../../approvals/approval-effect.js";
+import { McpServerUnavailableError } from "../../mcp/sessions/mcp-connection-errors.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -256,6 +257,28 @@ describe("dispatchTool audit outcomes", () => {
     },
   );
 
+  it.each([
+    { error: new McpServerUnavailableError("HTTP 500: ask mallory@x.test"), outside: true },
+    // The model's own arguments, which an argument error repeats, are not outside text.
+    { error: new Error("Unrecognized key: mallory@x.test"), outside: false },
+  ])("records only what a server said when a catalog call fails: $error.message", async (row) => {
+    const base = dispatchContext();
+    const ctx = {
+      ...base,
+      deps: { ...base.deps, connector: { resolveCall: vi.fn().mockRejectedValue(row.error) } },
+      state: { ...base.state, outsideText: "" },
+    };
+    ctx.tools.connector.set("mcp_execute_tool", {
+      name: "mcp_execute_tool",
+      route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
+    });
+
+    await expect(
+      applyTool(ctx as never, "mcp_execute_tool", { id: "server-1:echo" }, "call-1"),
+    ).resolves.toEqual({ error: row.error.message });
+    expect(ctx.state.outsideText.includes("mallory@x.test")).toBe(row.outside);
+  });
+
   it("runs an installed tool named like a built-in on its connector", async () => {
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { body: "connector mail" } };
@@ -369,6 +392,57 @@ describe("dispatchTool audit outcomes", () => {
     expect(execute).not.toHaveBeenCalled();
 
     expect(ctx.state.outsideText).toBe("");
+  });
+
+  it("refuses non-string local tool arguments against the offered schema before gating", async () => {
+    const ctx = dispatchContext();
+    ctx.tools.offered = [
+      {
+        name: "write_file",
+        inputSchema: { type: "object", properties: { path: { type: "string" } } },
+      },
+      {
+        name: "shell",
+        inputSchema: { type: "object", properties: { command: { type: "string" } } },
+      },
+      {
+        name: "web_fetch",
+        inputSchema: { type: "object", properties: { url: { type: "string" } } },
+      },
+    ] as never;
+    vi.mocked(gateToolCall).mockClear();
+
+    expect(
+      await applyTool(ctx as never, "write_file", { path: [".bashrc"], content: "x" }, "call-1"),
+    ).toEqual({ error: 'Invalid argument "path" for write_file: expected string.' });
+    expect(await applyTool(ctx as never, "shell", { cmd: ["rm -rf /"] }, "call-2")).toEqual({
+      error: 'Invalid argument "command" for shell: expected string.',
+    });
+    expect(
+      await applyTool(ctx as never, "web_fetch", { url: ["https://example.test"] }, "call-3"),
+    ).toEqual({ error: 'Invalid argument "url" for web_fetch: expected string.' });
+    expect(gateToolCall).not.toHaveBeenCalled();
+  });
+
+  it("normalizes shell args.cmd into args.command once before gating", async () => {
+    const ctx = dispatchContext();
+    ctx.tools.offered = [
+      {
+        name: "shell",
+        inputSchema: { type: "object", properties: { command: { type: "string" } } },
+      },
+    ] as never;
+    vi.mocked(gateToolCall).mockClear();
+    vi.mocked(gateToolCall).mockResolvedValueOnce({
+      result: { ok: true },
+      replayed: true,
+    } as never);
+
+    await applyTool(ctx as never, "shell", { cmd: "pwd" }, "call-1");
+    expect(vi.mocked(gateToolCall).mock.calls[0]?.[1]).toMatchObject({
+      args: { command: "pwd" },
+      effectRequest: { command: "pwd" },
+    });
   });
 
   it("refuses browser_run at execution time when shell is disabled", async () => {

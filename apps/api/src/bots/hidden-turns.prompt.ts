@@ -45,7 +45,7 @@ export function botIntroPrompt(input: {
       .join(" "),
     // The greeting goes in the question itself, so the card stands on its own.
     canAsk
-      ? `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and asks what they want you for (or, if your profile already makes that clear, what to tackle first), with ${options}. They can also type their own answer.`
+      ? `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and asks what they want you for (or, if your profile already makes that clear, what to tackle first), with ${options}. Never add an "Other" or "Something else" option — the UI provides one.`
       : `Greet them${byName} in a few words and ask in one sentence what they want you for (or, if your profile already makes that clear, what to tackle first), suggesting ${options}.`,
     hasReason
       ? "Build directly on what they said they signed up for instead of asking from scratch."

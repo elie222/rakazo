@@ -39,7 +39,6 @@ import {
   ensureUnifiedPlanAllowance,
   evictReadCache,
   expireModelCredits,
-  extendByokTrialCheckout,
   fundableCreditMicros,
   hasBillingAccess,
   hasModelAccess,
@@ -80,6 +79,7 @@ import {
   subscriptionStarted,
   yearlyPlan,
 } from "./byok-terms.js";
+import { trialCheckoutOpened } from "./checkout-emails.js";
 import type { UnderLease } from "./checkout-lease.js";
 import { withCheckoutLease } from "./checkout-lease.js";
 import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
@@ -87,7 +87,7 @@ import { assertCreditAmountOffered, creditAmountsFor } from "./credit-amounts.js
 import { reportCreditsConnected } from "./credits-connected.js";
 import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
-import { schedulePlanStartEmails } from "./plan-start-emails.js";
+import { schedulePlanEndedEmail, schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
 import { createSeatReconciliation } from "./seat-count.js";
 import { createStoreBilling, departingAccounts, storeCheckoutOpen } from "./store-billing.js";
@@ -268,6 +268,11 @@ export function createBillingService(deps: {
     await bestEffort(
       "billing analytics",
       reportCancellation(previous, live).then(() => reportPlanChange(previous, live, paymentDate)),
+    );
+    await schedulePlanEndedEmail(
+      { schedule: deps.scheduleLifecycleEmail, ownerUserId },
+      previous,
+      live,
     );
   }
 
@@ -501,7 +506,7 @@ export function createBillingService(deps: {
         }
         // The session starts expiring at its creation, so the hold lasts from there too. A
         // failure here must not give the hold back: the session exists and stays payable.
-        if (hold) await extendByokTrialCheckout(prisma, organizationId, hold);
+        if (hold) await trialCheckoutOpened(deps, organizationId, actor.userId, hold);
         return session;
       });
       deps.analytics?.capture(actor.userId, {

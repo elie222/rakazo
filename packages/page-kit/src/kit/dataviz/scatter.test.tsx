@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { describe, expect, it } from "vitest";
 import { mount } from "./mount-chart.test-helper.js";

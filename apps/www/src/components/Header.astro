@@ -1,17 +1,17 @@
 ---
-import { getHomeCopy } from "../i18n/home";
-import type { HomeCopy } from "../i18n/home";
-import { DEFAULT_LOCALE, isLocale, localeHomePath } from "../i18n/locales";
-import { localizedHref } from "../i18n/translations";
-import type { Locale } from "../i18n/locales";
-import { BRAND_KIT_PATH, WORDMARK_SVG_PATH } from "../brand";
-import { APP_URL, GITHUB_URL } from "../site";
 import Logo from "./Logo.astro";
+import { BRAND_KIT_PATH, WORDMARK_SVG_PATH } from "../brand";
+import { DEFAULT_LOCALE, isLocale, localeHomePath } from "../i18n/locales";
+import type { Locale } from "../i18n/locales";
+import { getSiteCopy } from "../i18n/site";
+import type { SiteCopy } from "../i18n/site";
+import { localizedHref } from "../i18n/translations";
+import { APP_URL, GITHUB_URL } from "../site";
 
 type Props = {
   starsLabel: string;
   locale?: Locale;
-  copy?: HomeCopy["nav"];
+  copy?: SiteCopy["nav"];
   homeHref?: string;
   /** Names the part of the site this header sits on, such as "Docs", next to the logo. */
   section?: { label: string; href: string };
@@ -20,14 +20,16 @@ type Props = {
 const { starsLabel, section } = Astro.props;
 const locale =
   Astro.props.locale ?? (isLocale(Astro.currentLocale) ? Astro.currentLocale : DEFAULT_LOCALE);
-const copy = Astro.props.copy ?? getHomeCopy(locale).nav;
+const copy = Astro.props.copy ?? getSiteCopy(locale).nav;
 const homeHref = Astro.props.homeHref ?? localeHomePath(locale);
 
 const NAV_LINKS = [
-  { href: "/download/", label: getHomeCopy(locale).footer.links.download },
+  { href: "/download/", label: getSiteCopy(locale).footer.links.download },
   { href: "/docs/", label: copy.docs },
   { href: "/integrations/", label: copy.integrations },
   { href: "/pricing/", label: copy.pricing },
+  { href: "/enterprise/", label: copy.enterprise },
+  { href: "/services/", label: copy.services },
 ]
   .filter((link) => link.href !== section?.href)
   .map((link) => ({ ...link, href: localizedHref(link.href, locale) }));
@@ -39,7 +41,7 @@ function isCurrent(href: string): boolean {
 }
 ---
 
-<header class="site-header">
+<header class:list={["site-header", section && "site-header--section"]}>
   <div class="site-header__left">
     <Logo href={homeHref} label={copy.home} />
     <div class="logo-menu" role="menu" aria-label={copy.home} data-logo-menu data-wordmark={WORDMARK_SVG_PATH} hidden>
@@ -72,19 +74,15 @@ function isCurrent(href: string): boolean {
   </div>
   <div class="site-header__right">
     <slot />
-    <a
-      class="star-pill"
-      href={GITHUB_URL}
-      target="_blank"
-      rel="noopener"
-      aria-label={copy.github}
-      data-attr="header-github"
-    >
+    <a class={section ? "star-pill" : "star-link"} href={GITHUB_URL} target="_blank" rel="noopener" aria-label={copy.github} data-attr="header-github">
       <span aria-hidden="true">★</span>
       <span>{starsLabel}</span>
     </a>
+    <a class="site-header__contact" href="/contact/" data-attr="header-contact">
+      {copy.contact}
+    </a>
     <div class="site-header__cta">
-      <a class="button button--primary button--small" href={APP_URL}>
+      <a class:list={["button button--small", isCurrent(homeHref) ? "button--secondary" : "button--primary"]} href={APP_URL}>
         {copy.getStarted}
       </a>
     </div>
@@ -108,6 +106,7 @@ function isCurrent(href: string): boolean {
             </a>
           ))
         }
+        <a href="/contact/" data-attr="menu-contact">{copy.contact}</a>
         <a href={GITHUB_URL} target="_blank" rel="noopener" data-attr="menu-github">{copy.github}</a>
       </nav>
     </details>
@@ -195,3 +194,89 @@ function isCurrent(href: string): boolean {
     window.addEventListener("blur", () => close());
   }
 </script>
+
+<style>
+  @media (min-width: 1081px) {
+    .site-header__left {
+      gap: 36px;
+    }
+  }
+
+  .site-nav {
+    gap: 24px;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  .site-header__contact {
+    display: inline-flex;
+    align-items: center;
+    min-height: 42px;
+    padding-inline: 6px;
+    color: #525252;
+    font-size: 15px;
+    white-space: nowrap;
+    transition: color 160ms ease;
+  }
+
+  .site-header__contact:hover,
+  .site-header__contact:focus-visible {
+    color: var(--ink);
+  }
+
+  /* The docs search box gives up room before this button wraps. */
+  .site-header__cta {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .star-link {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    color: #525252;
+    font-size: 15px;
+    white-space: nowrap;
+    transition: color 160ms ease;
+  }
+
+  .star-link:hover,
+  .star-link:focus-visible {
+    color: var(--ink);
+  }
+
+  @media (max-width: 1200px) {
+    .star-link {
+      display: none;
+    }
+  }
+
+  /* Below this the menu carries the link. */
+  @media (max-width: 860px) {
+    .site-header__contact {
+      display: none;
+    }
+  }
+
+  /* Six links need more room than the shared 860px menu breakpoint leaves them. */
+  @media (max-width: 1080px) {
+    .site-nav {
+      display: none;
+    }
+
+    .site-menu {
+      display: block;
+    }
+  }
+
+  /* Narrower laptops: a section header uses the menu. */
+  @media (min-width: 1081px) and (max-width: 1279px) {
+    .site-header--section .site-nav {
+      display: none;
+    }
+
+    .site-header--section .site-menu {
+      display: block;
+    }
+  }
+</style>

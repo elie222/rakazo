@@ -146,6 +146,7 @@ export * from "./mcp/remote-mcp.js";
 export * from "./media/image-markup.js";
 export * from "./media/media-generation-factory.js";
 export * from "./media/media-generation-provider.js";
+export { MEDIA_JOB_KIND } from "./media/media-generation-tools.js";
 export * from "./media/media-model-choices.js";
 export { imageConnectionProvider } from "./media/media-sources.js";
 export * from "./media/media-usage.js";

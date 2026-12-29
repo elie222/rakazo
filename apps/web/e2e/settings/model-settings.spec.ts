@@ -842,7 +842,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `device-code-${stamp}@rakazo.test`, "password12", "Device Code Preview");
-  await page.getByRole("button", { name: "ChatGPT subscription", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).click();
   await expect(
     page.getByText("Turn on device code sign-in in ChatGPT security settings"),
   ).toBeVisible();
@@ -855,7 +855,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
   expect(codesIssued).toBe(0);
   await captureScreenshot(page, testInfo, "onboarding-device-code-setup");
   const opened = page.waitForEvent("popup", { timeout: 1000 }).catch(() => null);
-  await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+  await page.getByRole("button", { name: "Get code" }).click();
   await expect(page.getByText("TI9B-J5KAM")).toBeVisible();
   // The page opens only when the person asks, so they never land there without the code.
   expect(await opened).toBeNull();
@@ -894,14 +894,11 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `paste-code-${stamp}@rakazo.test`, "password12", "Paste Code Preview");
-  await page.getByRole("button", { name: "Claude subscription", exact: true }).click();
-  await page.getByRole("button", { name: "Sign in with Claude" }).click();
+  await page.getByRole("button", { name: "Sign in with Claude", exact: true }).click();
   const open = page.getByRole("link", { name: "Open auth.example.test" });
   await expect(open).toHaveAttribute("href", "https://auth.example.test/oauth/authorize?state=e2e");
   await expect(page.getByRole("textbox", { name: "Code from auth.example.test" })).toBeVisible();
-  // A grey Continue still shows there is a step after signing in.
-  const next = page.getByRole("button", { name: "Continue" });
-  await expect(next).toBeVisible();
-  await expect(next).toBeDisabled();
+  // The sign-in moves on by itself once the code is in.
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "onboarding-paste-code-sign-in");
 });

@@ -73,34 +73,10 @@ it.runIf(process.env.VERIFY_DATABASE === "1" && !!process.env.DATABASE_URL)(
         watch: { ...watch, filter },
         active: false,
       });
-      // compat-shim(after v0.46.0): retire these old-writer checks once the deferred drop ships.
-      await client.query(`UPDATE routines SET "messageProvider"='chat', "eventFilters"=$1`, [
-        { chat: filter, watch: filter },
-      ]);
-      expect((await row()).subscriptions).toEqual([
-        { kind: "webhook" },
-        { kind: "chat", provider: "chat", ...filter },
-        app,
-        event,
-      ]);
-      await client.query("UPDATE routines SET watch=$1", [{ ...watch, everyMinutes: 30 }]);
-      expect((await row()).watch.filter).toEqual(filter);
-      const subscriptions = [{ kind: "email", senders: "owner", ...filter }, app];
-      await client.query("UPDATE routines SET subscriptions=$1,watch=$2", [
-        JSON.stringify(subscriptions),
-        { ...watch, filter: null },
-      ]);
-      expect(await row()).toMatchObject({
-        emailSenders: "owner",
-        messageProvider: null,
-        webhookEnabled: false,
-        active: false,
-      });
-      expect((await row()).eventFilters).toEqual({ email: filter });
       await client.query(migration("20270319010001_drop_routine_trigger_columns"));
       expect(await row()).toEqual({
-        subscriptions,
-        watch: { ...watch, filter: null },
+        subscriptions: [{ kind: "webhook", ...filter }, app, event],
+        watch: { ...watch, filter },
         active: false,
       });
     } finally {
