@@ -73,7 +73,6 @@ import { useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { useAppForeground } from "../lib/platform/app-foreground";
-import { useSave } from "../lib/query/query";
 
 export default function Computer() {
   const sideInsets = useSideInsets();
@@ -104,6 +103,7 @@ export default function Computer() {
     bootComputer,
   } = useComputerBoot(botId);
   const [cleaningUp, setCleaningUp] = useState(false);
+  const [cleaningUpBackup, setCleaningUpBackup] = useState(false);
   const [screenError, setScreenError] = useState<string | null>(null);
   const [screenOriginError, setScreenOriginError] = useState(false);
   const [switchingCount, setSwitchingCount] = useState(0);
@@ -379,24 +379,28 @@ export default function Computer() {
     void rpc("computer/dismissDiskWarning", { botId: botId ?? "" }).catch(() => undefined);
   }
 
-  const backupCleanup = useSave({
-    save: (text: string, send) => send("threads/send", { botId: botId ?? "", text }),
-    onFailed: (err) => setError(errorText(err)),
-  });
-
-  async function cleanUpDisk() {
-    setCleaningUp(true);
+  async function sendCleanup(
+    text: string,
+    setPending: (pending: boolean) => void,
+    onSent?: () => void,
+  ) {
+    setPending(true);
     try {
-      await rpc("threads/send", {
-        botId: botId ?? "",
-        text: t`Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need.`,
-      });
-      dismissDiskWarning();
+      await rpc("threads/send", { botId: botId ?? "", text });
+      onSent?.();
     } catch (err) {
       setError(errorText(err));
     } finally {
-      setCleaningUp(false);
+      setPending(false);
     }
+  }
+
+  function cleanUpDisk() {
+    return sendCleanup(
+      t`Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need.`,
+      setCleaningUp,
+      dismissDiskWarning,
+    );
   }
 
   async function releaseComputer(reason?: ComputerReleaseReason) {
@@ -627,8 +631,8 @@ export default function Computer() {
           <NativeActionButton
             label={t`Ask bot to clean up`}
             prominence="secondary"
-            busy={backupCleanup.pending}
-            onPress={() => void backupCleanup.run(backup.prompt)}
+            busy={cleaningUpBackup}
+            onPress={() => void sendCleanup(backup.prompt, setCleaningUpBackup)}
           />
         </View>
       ) : null}
