@@ -231,9 +231,9 @@ it("carries the caller's audio out and the model's back", async () => {
   const session = await open();
   session.appendAudio(Buffer.from([1, 2, 3, 4]).toString("base64"));
   expect(audio.send).toHaveBeenCalledWith(Buffer.from([1, 2, 3, 4]));
-  const loud = Buffer.alloc(4_800, 0x20);
+  const loud = Buffer.alloc(14_400, 0x20);
   audio.onAudio(loud);
-  expect(events).toEqual([{ type: "audio", payload: loud.toString("base64") }]);
+  expect(events).toEqual([{ type: "audio", payload: loud.toString("base64"), pauseMs: 1_000 }]);
 });
 
 it("hands a spoken request over, and marks the line that reads its result out", async () => {

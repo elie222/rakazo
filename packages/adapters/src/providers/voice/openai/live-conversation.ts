@@ -3,9 +3,12 @@ import { LIVE_VOICE_LONGEST_PAUSE_MS } from "@rakazo/contracts/voice-live";
 import { pcmMs } from "../../../voice/pcm-duration.js";
 import { CallerLoudness, isLoud } from "../../../voice/pcm-loudness.js";
 import { hasWords, LiveTranscript } from "./live-transcript.js";
+import { QuietTopUp } from "./quiet-top-up.js";
 
 /** Keeps the pauses inside a sentence. */
 const HANGOVER_MS = 400;
+/** The start of a speech is gathered up to this, so that chunks which come late leave no gap. */
+const RESERVE_MS = 300;
 /** Sustained caller speech required before interrupting an audible bot reply. */
 const BARGE_IN_MS = 120;
 /** If no words are transcribed within this quiet window after barge-in, resume playback. */
@@ -57,6 +60,13 @@ export class LiveConversation {
   private heldQuiet: Buffer | undefined;
   /** Before the first words of a session, nobody here knows how long the caller heard nothing. */
   private leftOutMs = Number.POSITIVE_INFINITY;
+  /** The start of a speech, until it is long enough for the player to begin with. */
+  private gathered:
+    | { quietSince: number; timer: ReturnType<typeof setTimeout>; chunks: Buffer[]; ms: number }
+    | undefined;
+  /** When the player will have played all it was given. */
+  private playsUntil = 0;
+  private readonly quietTopUp = new QuietTopUp();
   /** Delegations waiting for the words that caused them to finish arriving. */
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
   private lastWordAt = Number.NEGATIVE_INFINITY;
@@ -103,12 +113,7 @@ export class LiveConversation {
         this.transcript.agentAudible();
         return;
       }
-      // The chunk before the first loud one holds the soft start of the word.
-      if (this.heldQuiet) {
-        const pauseMs = Math.min(Math.round(this.leftOutMs), LIVE_VOICE_LONGEST_PAUSE_MS);
-        this.emitAudio(this.heldQuiet, pauseMs);
-      }
-      this.leftOutMs = 0;
+      if (this.quietMs > HANGOVER_MS) this.gather();
       this.quietMs = 0;
       this.transcript.agentAudible();
     } else {
@@ -145,6 +150,8 @@ export class LiveConversation {
           this.bargeInQuietMs = 0;
           this.bargeInMs = 0;
           this.heldQuiet = undefined;
+          this.takeGathered();
+          this.playsUntil = 0;
           this.onEvent({ type: "speech_started" });
         }
       }
@@ -230,7 +237,49 @@ export class LiveConversation {
     return this.closing;
   }
 
-  private emitAudio(pcm: Buffer, pauseMs?: number): void {
+  /** A new speech begins, and waits for its reserve, though no longer than that lasts. */
+  private gather(): void {
+    this.release();
+    this.gathered = {
+      quietSince: Date.now() - this.leftOutMs,
+      timer: setTimeout(this.release, RESERVE_MS),
+      chunks: [],
+      ms: 0,
+    };
+    this.leftOutMs = 0;
+    // The chunk before the first loud one holds the soft start of the word.
+    if (this.heldQuiet) this.emitAudio(this.heldQuiet);
+  }
+
+  private takeGathered() {
+    const gathered = this.gathered;
+    clearTimeout(gathered?.timer);
+    this.gathered = undefined;
+    return gathered;
+  }
+
+  private readonly release = (): void => {
+    const gathered = this.takeGathered();
+    if (!gathered) return;
+    const pcm = Buffer.concat(gathered.chunks);
+    this.quietTopUp.begin(pcm);
+    // Gathering lengthened the pause on purpose, so a player does not take it for a late network.
+    const pauseMs = Math.round(Date.now() - gathered.quietSince);
+    this.handOver(pcm, Math.min(pauseMs, LIVE_VOICE_LONGEST_PAUSE_MS));
+  };
+
+  private emitAudio(pcm: Buffer): void {
+    if (!this.gathered) {
+      this.handOver(this.quietTopUp.fill(pcm, Math.max(0, this.playsUntil - Date.now())));
+      return;
+    }
+    this.gathered.chunks.push(pcm);
+    this.gathered.ms += pcmMs(pcm);
+    if (this.gathered.ms >= RESERVE_MS) this.release();
+  }
+
+  private handOver(pcm: Buffer, pauseMs?: number): void {
+    this.playsUntil = Math.max(this.playsUntil, Date.now()) + pcmMs(pcm);
     this.onEvent({
       type: "audio",
       payload: pcm.toString("base64"),
@@ -250,6 +299,7 @@ export class LiveConversation {
   };
 
   private stop(): void {
+    this.release();
     for (const { timer } of this.waiting) clearTimeout(timer);
     this.waiting = [];
     this.transcript.finishAll();
