@@ -4,6 +4,8 @@ const note = { subject: [], body: [], signature: [] } as const;
 export const NOTE_COPY_KEYS = {
   "first-job": note,
   "getting-started": note,
+  "unfinished-checkout": note,
+  "checkout-help": note,
   "went-quiet": note,
   "first-schedule": note,
   "two-weeks": note,
@@ -25,6 +27,9 @@ export const EMAIL_COPY_KEYS = {
     starTitle: [],
     star: ["star"],
     starLink: [],
+    services: ["services", "booking"],
+    servicesLink: [],
+    bookingLink: [],
     closing: [],
     signature: [],
   },

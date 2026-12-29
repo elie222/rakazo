@@ -72,7 +72,21 @@ export function welcomeEmail(
           ),
         })}
       </Text>
-      <Text style={{ marginTop: "28px" }}>{copy("closing")}</Text>
+      <Text style={{ marginTop: "28px" }}>
+        {withNodes(copy("services"), {
+          services: (
+            <Link href="https://rakazo.com/services/" style={linkStyle}>
+              {copy("servicesLink")}
+            </Link>
+          ),
+          booking: (
+            <Link href="https://calendar.app.google/yU6CZW5B8YPNBEHq8" style={linkStyle}>
+              {copy("bookingLink")}
+            </Link>
+          ),
+        })}
+      </Text>
+      <Text>{copy("closing")}</Text>
       <Text>{copy("signature")}</Text>
     </>,
     unsubscribeUrl,

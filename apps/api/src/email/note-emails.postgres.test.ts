@@ -3,6 +3,8 @@ import {
   BillingEmulator,
   createLifecycleEmailSender,
   EmailEmulator,
+  GooglePlayBillingProvider,
+  GooglePlayEmulator,
   QUIET_AFTER_MS,
 } from "@rakazo/adapters";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
@@ -13,10 +15,12 @@ import { asSystem, billingAccountForOrganization, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBillingService } from "../billing/billing.js";
 import {
+  CHECKOUT_HELP_EMAIL_DELAY_MS,
   FIRST_SCHEDULE_EMAIL_DELAY_MS,
   lifecycleEmailScheduler,
   PLAN_ENDED_EMAIL_DELAY_MS,
   TWO_WEEKS_EMAIL_DELAY_MS,
+  UNFINISHED_CHECKOUT_EMAIL_DELAY_MS,
 } from "./lifecycle-email.js";
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
@@ -70,6 +74,7 @@ dbTests("note emails", () => {
   async function owner(
     facts: {
       plan?: Plan;
+      checkoutOpened?: boolean;
       usedDaysAgo?: number;
       greetedOnly?: boolean;
       routine?: boolean;
@@ -97,7 +102,7 @@ dbTests("note emails", () => {
     await prisma.member.create({
       data: { id, organizationId: id, userId: id, role: "owner", createdAt },
     });
-    if (facts.plan)
+    if (facts.plan || facts.checkoutOpened)
       await prisma.billingAccount.create({
         data: { organizationId: id, customerId: `cus-${id}`, ...facts.plan },
       });
@@ -153,6 +158,15 @@ dbTests("note emails", () => {
     ["getting-started", "nothing done yet", { use: "work" }, "sent"],
     ["getting-started", "personal use", { use: "personal" }, "dropped"],
     ["getting-started", "a plan that ended", { plan: ended(1) }, "dropped"],
+    ["first-job", "a checkout opened", { checkoutOpened: true }, "dropped"],
+    ["getting-started", "a checkout opened", { checkoutOpened: true }, "dropped"],
+    ["unfinished-checkout", "still unfinished", { checkoutOpened: true }, "sent"],
+    ["unfinished-checkout", "finished", { plan: TRIAL }, "dropped"],
+    ["unfinished-checkout", "a plan that ended", { plan: ended(1) }, "dropped"],
+    ["unfinished-checkout", "opted out", { checkoutOpened: true, optedOut: true }, "dropped"],
+    ["checkout-help", "still unfinished", { checkoutOpened: true }, "sent"],
+    ["checkout-help", "personal use", { checkoutOpened: true, use: "personal" }, "dropped"],
+    ["checkout-help", "finished", { plan: TRIAL }, "dropped"],
     ["went-quiet", "quiet for four days", { plan: TRIAL, usedDaysAgo: 4 }, "sent"],
     ["went-quiet", "used yesterday", { plan: TRIAL, usedDaysAgo: 1 }, 48],
     ["went-quiet", "never used", { plan: TRIAL }, 24],
@@ -181,11 +195,12 @@ dbTests("note emails", () => {
     expect(await outcome(kind, await owner(facts))).toBe(expected);
   });
 
-  it("queues the plan mails when a plan starts, and one for the day after it ends", async () => {
-    const provider = new BillingEmulator({ modelCredits: true, namespace: stamp });
+  function billingService(name: string) {
+    const provider = new BillingEmulator({ modelCredits: true, namespace: `${stamp}-${name}` });
     const billing = createBillingService({
       prisma,
       provider,
+      stores: [new GooglePlayBillingProvider(new GooglePlayEmulator().config())],
       webOrigin: ORIGIN,
       scheduleLifecycleEmail: lifecycleEmailScheduler({
         kinds: LIFECYCLE_EMAIL_KINDS,
@@ -196,18 +211,43 @@ dbTests("note emails", () => {
         secret: "test-auth-secret-at-least-32-characters",
       }),
     });
+    return { provider, billing };
+  }
+
+  const actorFor = (id: string): Actor => ({
+    userId: id,
+    spaceId: id,
+    email: `${id}@example.test`,
+    isDeploymentOwner: false,
+  });
+
+  it("queues the unfinished checkout mails from an app store too, only while a trial is left", async () => {
+    const { billing } = billingService("store");
+    const kinds = () =>
+      queued.map((job) => (job.payload as BackgroundJobPayloads["email.lifecycle"]).kind);
+    const actor = actorFor(await owner());
+    await billing.startStorePurchase(actor);
+    expect(kinds()).toEqual(["unfinished-checkout", "checkout-help"]);
+
+    queued.length = 0;
+    await billing.abandonStorePurchase(actor);
+    await prisma.billingAccount.update({
+      where: { organizationId: actor.userId },
+      data: ended(5),
+    });
+    await billing.startStorePurchase(actor);
+    await billing.abandonStorePurchase(actor);
+    await billing.selectFunding(actor, "byok");
+    expect(kinds()).toEqual([]);
+  });
+
+  it("queues mails when a checkout opens, its plan starts, and the plan ends", async () => {
+    const { provider, billing } = billingService("web");
     const id = await owner();
-    const actor: Actor = {
-      userId: id,
-      spaceId: id,
-      email: `${id}@example.test`,
-      isDeploymentOwner: false,
-    };
+    const actor = actorFor(id);
     const started = Date.now();
     await billing.selectFunding(actor, "byok");
     const { customerId } = (await billingAccountForOrganization(prisma, id))!;
-    provider.completeByokCheckout(customerId);
-    await billing.sync(customerId);
     const days = () =>
       Object.fromEntries(
         queued.map((job) => [
@@ -215,6 +255,14 @@ dbTests("note emails", () => {
           Math.round((job.availableAt!.getTime() - started) / DAY_MS),
         ]),
       );
+    expect(days()).toEqual({
+      "unfinished-checkout": UNFINISHED_CHECKOUT_EMAIL_DELAY_MS / DAY_MS,
+      "checkout-help": CHECKOUT_HELP_EMAIL_DELAY_MS / DAY_MS,
+    });
+
+    queued.length = 0;
+    provider.completeByokCheckout(customerId);
+    await billing.sync(customerId);
     expect(days()).toMatchObject({
       "went-quiet": QUIET_AFTER_MS / DAY_MS,
       "first-schedule": FIRST_SCHEDULE_EMAIL_DELAY_MS / DAY_MS,

@@ -18,6 +18,10 @@ export const TWO_WEEKS_EMAIL_DELAY_MS = 14 * MODEL_CONNECTION_EMAIL_DELAY_MS;
 /** How long after a plan ends its last mail is due. */
 export const PLAN_ENDED_EMAIL_DELAY_MS = 24 * 60 * 60 * 1000;
 
+/** How long after a trial's checkout is opened, and not finished, its two mails are due. */
+export const UNFINISHED_CHECKOUT_EMAIL_DELAY_MS = 24 * 60 * 60 * 1000;
+export const CHECKOUT_HELP_EMAIL_DELAY_MS = 4 * UNFINISHED_CHECKOUT_EMAIL_DELAY_MS;
+
 /** Queues a lifecycle mail for an organization's owner; present only where some mail is on. */
 export type ScheduleLifecycleEmail = (
   kind: LifecycleEmailKind,
@@ -40,6 +44,8 @@ const TEMPLATES: Record<
   "agent-import": agentImportEmail,
   "first-job": noteEmail("first-job"),
   "getting-started": noteEmail("getting-started"),
+  "unfinished-checkout": noteEmail("unfinished-checkout"),
+  "checkout-help": noteEmail("checkout-help"),
   "went-quiet": noteEmail("went-quiet"),
   "first-schedule": noteEmail("first-schedule"),
   "two-weeks": noteEmail("two-weeks"),
