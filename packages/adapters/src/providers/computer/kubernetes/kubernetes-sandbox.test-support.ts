@@ -47,8 +47,22 @@ export function emulatedKubernetes() {
     };
     if (stdin) {
       const chunks: Buffer[] = [];
-      stdin.on("data", (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
-      stdin.on("end", () => answer(Buffer.concat(chunks)));
+      // Commands self-terminate now (tar's end-of-archive marker, `head -c N`), and the
+      // transport may hold the stdin stream open instead of ending it (see RawExec
+      // holdStdinOpen). Answer once the bytes stop arriving: a short idle gap after data
+      // means the command would have consumed its input and exited.
+      let idle: ReturnType<typeof setTimeout> | undefined;
+      const finish = () => {
+        if (idle) clearTimeout(idle);
+        answer(Buffer.concat(chunks));
+      };
+      stdin.on("data", (chunk: Buffer) => {
+        chunks.push(Buffer.from(chunk));
+        if (idle) clearTimeout(idle);
+        idle = setTimeout(finish, 200);
+        idle.unref?.();
+      });
+      stdin.on("end", finish);
     } else queueMicrotask(() => answer());
     return { close: vi.fn(), onclose: null, onerror: null } as unknown as Awaited<
       ReturnType<Exec["exec"]>
