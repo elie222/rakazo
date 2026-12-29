@@ -4,7 +4,9 @@ import { capturePnpm } from "./process.js";
 
 const BROWSER_INTERACTION = /\b(?:goto|click|fill|press|type|waitFor|expect)\s*\(/g;
 const TEST_CASE = /\btest\s*\(/g;
-const INTEGRATION_TEST_CASE = /\b(?:it|test)(?:\.(?:each|for|concurrent))?\s*\(/g;
+const INTEGRATION_TEST_CASE =
+  /\b(?:it|test)(?:\.(?:each|for|concurrent|sequential|skipIf|runIf))*\s*\(/g;
+const CHILD_PROCESS_IMPORT = /node:child_process/;
 const MULTI_STEP_HELPER =
   /\b(?:signup|completeOnboarding|openUserSettings|openEmailSignIn|openBotPanel|createBot|sendMessage|sendComposerMessage|reload|captureScreenshot)\s*\(/g;
 const SUBMIT_ACTION = /press\(\s*["']Enter["']\s*\)/g;
@@ -153,13 +155,27 @@ export async function selectBalancedE2eShard(
 }
 
 /**
- * Estimates relative runtime of a Vitest integration suite from test count and file length
- * so multi-thousand-line suites (like journeys.test.ts) are spread across shards.
+ * Estimates relative runtime of a Vitest integration suite from test count, subprocess usage,
+ * harness tier, and file length so subprocess-heavy CLI suites and full-product testkit suites
+ * are spread evenly across shards instead of piling onto shard 1.
  */
-export function estimateIntegrationSuiteWeight(source: string): number {
-  const tests = source.match(INTEGRATION_TEST_CASE)?.length ?? 0;
+export function estimateIntegrationSuiteWeight(source: string, file = ""): number {
+  const tests = Math.max(1, source.match(INTEGRATION_TEST_CASE)?.length ?? 0);
   const lines = source.split("\n").length;
-  return Math.max(1, tests * 20 + Math.ceil(lines / 20));
+  const normalized = file.replace(/\\/g, "/");
+
+  let weight = 5;
+  if (CHILD_PROCESS_IMPORT.test(source)) {
+    // Subprocess-spawning suites (CLI / migration tests) pay Node/tsx startup per case.
+    weight += 180 + tests * 45;
+  } else if (normalized.startsWith("packages/testkit/")) {
+    weight += 30 + tests * 10 + Math.ceil(lines / 60);
+  } else if (normalized.startsWith("packages/db/")) {
+    weight += tests * 2 + Math.ceil(lines / 120);
+  } else {
+    weight += tests * 3 + Math.ceil(lines / 80);
+  }
+  return Math.max(1, weight);
 }
 
 /**
@@ -178,7 +194,7 @@ export function selectBalancedIntegrationShard(
   const weighted: WeightedSpec[] = [...suites].sort().map((file) => {
     const abs = path.isAbsolute(file) ? file : path.join(rootDir, file);
     const source = readFileSync(abs, "utf8");
-    return { file, weight: estimateIntegrationSuiteWeight(source) };
+    return { file, weight: estimateIntegrationSuiteWeight(source, file) };
   });
 
   return packShardSpecs(weighted, parsed.index, parsed.total);

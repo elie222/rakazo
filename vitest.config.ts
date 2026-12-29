@@ -90,7 +90,7 @@ const domEnvironmentPlugin = ctrlDomPlugin ?? {
   },
   load(id: string) {
     return id === ctrlDomFallbackId
-      ? 'import { builtinEnvironments } from "vitest/environments"; export default builtinEnvironments.jsdom;'
+      ? 'import { builtinEnvironments } from "vitest/runtime"; export default builtinEnvironments.jsdom;'
       : null;
   },
 };

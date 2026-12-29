@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { AgentSkillCatalogEntry, BillingStatus, ThreadMessage } from "@rakazo/contracts";
@@ -40,6 +40,12 @@ let composerProps: ComponentProps<typeof Composer>;
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
+  // Reduced motion skips the chip-row resize animation, which ctrl-dom cannot run.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
 });
 
 afterEach(() => {
@@ -49,6 +55,7 @@ afterEach(() => {
   container = null;
   localStorage.clear();
   billing.status = null;
+  vi.unstubAllGlobals();
 });
 
 const bob: ComposerMention = { kind: "bot", id: "bot-2", name: "Bob" };
@@ -70,13 +77,6 @@ function renderComposer(
     unobserve() {}
     disconnect() {}
   };
-  // Reduced motion skips the chip-row resize animation, which jsdom cannot run.
-  window.matchMedia ??= () =>
-    ({
-      matches: true,
-      addEventListener() {},
-      removeEventListener() {},
-    }) as unknown as MediaQueryList;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -3210,18 +3210,18 @@ describe("composer growth motion", () => {
   function stubGrowth(reducedMotion: boolean) {
     const animate = vi.fn(() => ({ playState: "finished", cancel() {} }));
     Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }),
-    });
-    // jsdom has no layout: a second line reads as a taller scroll height.
+    vi.stubGlobal("matchMedia", () => ({
+      matches: reducedMotion,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    // ctrl-dom has no layout: a second line reads as a taller scroll height.
     Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
       configurable: true,
       get: () => 60,
     });
     onTestFinished(() => {
       Reflect.deleteProperty(HTMLElement.prototype, "animate");
-      Reflect.deleteProperty(window, "matchMedia");
       Reflect.deleteProperty(HTMLTextAreaElement.prototype, "scrollHeight");
     });
     return animate;

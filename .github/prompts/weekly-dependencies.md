@@ -4,6 +4,12 @@ Use npm-check-updates to inspect the workspaces, review relevant release notes,
 and apply worthwhile patch releases. You own the investigation, edits, lockfile,
 compatibility fixes, and validation; no dependency list is prescribed.
 
+Before bumping a package — especially newer, low-adoption, or single-maintainer
+packages (such as `@ctrl/dom`) — spin up a subagent to audit the release diff,
+maintainer/publish provenance, install scripts, and new transitive dependencies;
+skip any bump that looks suspicious, unverified, or introduces unexpected
+lifecycle scripts or network/process access.
+
 Preserve intentional compatibility constraints: TypeScript 6 in Expo/Astro,
 Expo's supported React/native versions, and patched Electron Builder. Leave the
 pi model-catalog packages to the existing model-catalog-bump workflow. Defer
