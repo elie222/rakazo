@@ -1,7 +1,7 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { MessageReaction } from "@rakazo/contracts";
 import { cn } from "@rakazo/ui-web";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 
 /** How long a removed chip stays mounted for its exit; the exit animation lasts the same. */
 export const REACTION_CHIP_EXIT_MS = 150;
@@ -70,14 +70,16 @@ function sameReactions(chips: readonly ReactionChip[], next: Reactions) {
  * render, and any chip that is already there, is still. With reduced motion every chip simply
  * appears or disappears.
  */
-export function MessageReactionChips({
+const EMPTY_REACTIONS: Reactions = new Map();
+
+export const MessageReactionChips = memo(function MessageReactionChips({
   reactions,
   align,
 }: {
   reactions: Reactions | undefined;
   align: "start" | "end";
 }) {
-  const next: Reactions = reactions ?? new Map();
+  const next: Reactions = reactions ?? EMPTY_REACTIONS;
   const [chips, setChips] = useState<ReactionChip[]>(() =>
     [...next].map(([emoji, count]) => ({ emoji, count, motion: "still", bumps: 0 })),
   );
@@ -136,7 +138,7 @@ export function MessageReactionChips({
       ))}
     </div>
   );
-}
+});
 
 /**
  * One chip. An exiting chip fades out of the flow (its row pins it) and unmounts on its own

@@ -5,19 +5,35 @@ import { canonicalPiProviderId } from "@rakazo/contracts";
 /** Apply provider protocol capabilities before catalog and runtime selection. */
 export function applyPiModelCompatibility(models: MutableModels): MutableModels {
   // Prefer Pi's native entry once it ships. Keep each endpoint's own protocol and limits.
-  for (const key of ["openai", "openai-codex"]) {
-    const endpoint = models.getProvider?.(key);
+  for (const target of [
+    { provider: "openai", id: "gpt-6.3-astra", baseId: "gpt-6.2-astra", name: "GPT-6.3 Astra" },
+    {
+      provider: "openai-codex",
+      id: "gpt-6.3-astra",
+      baseId: "gpt-6.2-astra",
+      name: "GPT-6.3 Astra",
+    },
+    {
+      provider: "openrouter",
+      id: "openai/gpt-6.3-astra",
+      baseId: "openai/gpt-6.2-astra",
+      name: "OpenAI: GPT-6.3 Astra",
+    },
+  ] as const) {
+    const endpoint = models.getProvider?.(target.provider);
     if (!endpoint) continue;
     const current = endpoint.getModels();
-    const id = "gpt-6.3-astra";
-    const base = current.find((model) => model.id === "gpt-6.2-astra");
-    if (!base || current.some((model) => model.id === id)) continue;
+    const base = current.find((model) => model.id === target.baseId);
+    if (!base || current.some((model) => model.id === target.id)) continue;
     // https://developers.openai.com/api/docs/models/gpt-6.3-astra
     const astra: Model<Api> = {
       ...base,
-      id,
-      name: "GPT-6.3 Astra",
-      contextWindow: key === "openai" ? 1_050_000 : base.contextWindow,
+      id: target.id,
+      name: target.name,
+      contextWindow:
+        target.provider === "openai" || target.provider === "openrouter"
+          ? 1_050_000
+          : base.contextWindow,
       thinkingLevelMap: { ...base.thinkingLevelMap, minimal: null },
       cost: {
         input: 8,
@@ -38,23 +54,45 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
   // Pi's catalog predates Claude Opus 5.6 and Sonnet 5.6, which keep their 5.5 model's limits,
   // prices and request rules; prefer its native entries once it ships them.
   // https://platform.claude.com/docs/en/models/overview
-  const anthropic = models.getProvider?.("anthropic");
-  if (anthropic) {
-    const current = anthropic.getModels();
-    const added = (
-      [
+  for (const target of [
+    {
+      provider: "anthropic",
+      pairs: [
         ["claude-opus-5-6", "Claude Opus 5.6", "claude-opus-5-5"],
         ["claude-sonnet-5-6", "Claude Sonnet 5.6", "claude-sonnet-5-5"],
-      ] as const
-    ).flatMap(([id, name, baseId]): Model<Api>[] => {
+      ],
+    },
+    {
+      provider: "openrouter",
+      pairs: [
+        ["anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6", "anthropic/claude-opus-5.5"],
+        [
+          "anthropic/claude-sonnet-5.6",
+          "Anthropic: Claude Sonnet 5.6",
+          "anthropic/claude-sonnet-5.5",
+        ],
+      ],
+    },
+    {
+      provider: "vercel-ai-gateway",
+      pairs: [
+        ["anthropic/claude-opus-5.6", "Claude Opus 5.6", "anthropic/claude-opus-5.5"],
+        ["anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6", "anthropic/claude-sonnet-5.5"],
+      ],
+    },
+  ] as const) {
+    const endpoint = models.getProvider?.(target.provider);
+    if (!endpoint) continue;
+    const current = endpoint.getModels();
+    const added = target.pairs.flatMap(([id, name, baseId]): Model<Api>[] => {
       const base = current.find((model) => model.id === baseId);
       return base && !current.some((model) => model.id === id) ? [{ ...base, id, name }] : [];
     });
     if (added.length > 0) {
       models.setProvider({
-        ...anthropic,
+        ...endpoint,
         getModels: () => [...current, ...added],
-        getAllModels: () => [...(anthropic.getAllModels?.() ?? current), ...added],
+        getAllModels: () => [...(endpoint.getAllModels?.() ?? current), ...added],
       });
     }
   }

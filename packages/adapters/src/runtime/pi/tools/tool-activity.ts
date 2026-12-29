@@ -1,6 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { BuiltinToolName } from "@rakazo/contracts";
-import { batchActions, humanizeToolName } from "@rakazo/core";
+import { argumentGiven, batchActions, humanizeToolName } from "@rakazo/core";
 import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
 import { clipToolResultText } from "../pi-runtime-limits.js";
@@ -9,6 +9,7 @@ const ACTIVITY_DETAIL_LIMIT = 90;
 
 const MAX_STEP_ACTIONS = 3;
 const STEP_ACTION_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const BOT_READ_ONLY_KEYS = new Set(["bot_id", "instructions_offset", "instructionsOffset"]);
 
 type DetailFn = (value: unknown) => string;
 type ActivityFormatter = string | ((record: Record<string, unknown>, detail: DetailFn) => string);
@@ -153,7 +154,8 @@ const BUILTIN_TOOL_ACTIVITY: Record<BuiltinToolName, ActivityFormatter> = {
   stop_subagent: "Stopping helper",
   create_space: (r, d) => `Creating space: ${d(r.name)}`,
   spawn_bot: "Creating a bot",
-  update_bot: "Updating bot settings",
+  update_bot: (r) =>
+    hasGivenField(r, BOT_READ_ONLY_KEYS) ? "Updating bot settings" : "Checking bot settings",
   list_bots: "Checking your bots",
   create_group: (r, d) => `Creating group: ${d(r.name)}`,
   update_group: (r, d) => `Updating group: ${d(r.group_name ?? r.name)}`,
@@ -165,7 +167,7 @@ const BUILTIN_TOOL_ACTIVITY: Record<BuiltinToolName, ActivityFormatter> = {
   message_bot: "Messaging a bot",
   message_group: "Messaging a group",
   emit_event: "Publishing an event",
-  update_preferences: "Updating preferences",
+  update_preferences: (r) => (hasGivenField(r) ? "Updating preferences" : "Checking preferences"),
   suggest_approval_rule: "Suggesting an approval rule",
   diagnose: "Running diagnostics",
   feedback: "Sending feedback",
@@ -233,6 +235,10 @@ export function describeToolActivity(
   const mcp = toolName.match(/^mcp__(.+?)__(.+)$/);
   if (mcp?.[1] && mcp[2]) return `Using ${mcp[1]}: ${humanizeToolName(mcp[2]).toLowerCase()}`;
   return `Using ${humanizeToolName(toolName).toLowerCase()}`;
+}
+
+function hasGivenField(record: Record<string, unknown>, ignore?: ReadonlySet<string>): boolean {
+  return Object.entries(record).some(([key, value]) => !ignore?.has(key) && argumentGiven(value));
 }
 
 function formatActivityDetail(value: unknown): string {

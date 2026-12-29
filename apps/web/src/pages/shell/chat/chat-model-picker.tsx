@@ -3,6 +3,7 @@ import { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ChatModelChoice, ConnectableCliProvider, ModelMark } from "@rakazo/core";
 import {
   collapseOlderModels,
+  collapseVendorSections,
   connectableCliChoices,
   connectableCliProviderId,
   groupModelChoices,
@@ -110,21 +111,29 @@ export function ChatModelPicker({
   const showSearch = searchable || hadSearch;
   if (hadSearch !== (open && showSearch)) setHadSearch(open && showSearch);
 
-  // Older versions of each model wait behind Show more, one provider at a time.
+  // Older versions and excess models wait behind Show more, one provider at a time;
+  // long-tail aggregator vendors wait behind More providers. Searching reveals all matches.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const sections = useMemo(
-    () =>
-      collapseOlderModels(
-        groupModelChoices(
-          visible.flatMap((row) => (row.connect ? [] : [row.choice])),
-          "",
-        ),
-        value,
-        expanded,
-      ),
-    [visible, value, expanded],
-  );
-  const recommendedChoices = query.trim()
+  const [showAllProviders, setShowAllProviders] = useState(false);
+  const searching = Boolean(query.trim());
+  const { sections, hasMoreProviders } = useMemo(() => {
+    const grouped = groupModelChoices(
+      visible.flatMap((row) => (row.connect ? [] : [row.choice])),
+      "",
+    );
+    if (searching) {
+      return {
+        sections: grouped.map((section) => ({ ...section, collapsed: false })),
+        hasMoreProviders: false,
+      };
+    }
+    const vendorSections = collapseVendorSections(grouped, value, showAllProviders);
+    return {
+      sections: collapseOlderModels(vendorSections.sections, value, expanded),
+      hasMoreProviders: vendorSections.collapsed,
+    };
+  }, [visible, value, expanded, showAllProviders, searching]);
+  const recommendedChoices = searching
     ? []
     : (recommended ?? []).flatMap((key) => choices.find((choice) => choice.key === key) ?? []);
   const visibleConnectProviders = useMemo(
@@ -138,6 +147,7 @@ export function ChatModelPicker({
   // A list closed by its owner (a keyboard shortcut) starts unfiltered next time too.
   if (!open && query) setQuery("");
   if (!open && expanded.size) setExpanded(new Set());
+  if (!open && showAllProviders) setShowAllProviders(false);
 
   function openChange(next: boolean) {
     setOpen(next);
@@ -289,6 +299,17 @@ export function ChatModelPicker({
                   ) : null}
                 </CommandGroup>
               ))}
+              {hasMoreProviders ? (
+                <CommandGroup>
+                  <CommandItem
+                    value="more-providers"
+                    className="text-muted-foreground"
+                    onSelect={() => setShowAllProviders(true)}
+                  >
+                    {t`More providers`}
+                  </CommandItem>
+                </CommandGroup>
+              ) : null}
               {visibleConnectProviders.length && onConnectProvider ? (
                 <CommandGroup>
                   {visibleConnectProviders.map((item) => {
