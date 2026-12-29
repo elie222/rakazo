@@ -7,6 +7,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { McpAppFrame } from "../../../components/messages/McpAppFrame";
 import { rpc } from "../../../lib/query/rpc";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { pointPanelParts } from "../point-ask/point-panel-parts";
@@ -562,4 +563,43 @@ it("switches a formatted message back to its complete source and back again", as
   expect(bubble().textContent).toBe(text);
   await choose("Show formatted");
   expect(bubble().querySelector("strong")?.textContent).toBe("Update");
+});
+
+it("isolates sender and MCP app name direction inside the label instead of flipping the row", () => {
+  renderView("bot", [{ kind: "text", text: "مرحبا" }], { speakerName: "Chief" });
+  const botName = [...container.querySelectorAll<HTMLElement>('span[dir="auto"]')].find(
+    (node) => node.textContent === "Chief",
+  );
+  expect(botName).not.toBeUndefined();
+  expect(botName?.parentElement?.getAttribute("dir")).toBeNull();
+  expect(botName?.parentElement?.querySelectorAll('span[dir="auto"]')).toHaveLength(1);
+
+  renderAuthored({ ...authored, author: { id: "user-a", name: "علي" } });
+  const personName = [...container.querySelectorAll<HTMLElement>('span[dir="auto"]')].find(
+    (node) => node.textContent === "علي",
+  );
+  expect(personName).not.toBeUndefined();
+  expect(personName?.parentElement?.getAttribute("dir")).toBeNull();
+  expect(personName?.parentElement?.querySelectorAll('span[dir="auto"]')).toHaveLength(1);
+
+  act(() =>
+    root.render(
+      <McpAppFrame
+        block={{
+          kind: "app",
+          artifactId: "app-1",
+          server: "GitHub",
+          tool: "list_prs",
+          toolArguments: {},
+          toolResult: {},
+        }}
+      />,
+    ),
+  );
+  const appLabel = container.querySelector<HTMLElement>(
+    '[data-testid="mcp-app"] span[dir="auto"]',
+  );
+  expect(appLabel?.textContent).toBe("GitHub");
+  expect(appLabel?.parentElement?.getAttribute("dir")).toBeNull();
+  expect(appLabel?.parentElement?.querySelectorAll('span[dir="auto"]')).toHaveLength(1);
 });
