@@ -25,9 +25,24 @@ async function selectLongModel(page: Page) {
   const botId = new URL(page.url()).pathname.split("/").at(-1)!;
   const bots = await rpc<{ id: string }[]>(page, "bots/list", {});
   const bot = bots.find((row) => row.id === botId)!;
-  await page.route("**/rpc/bots/update", (route) =>
-    route.fulfill({ json: { json: { ...bot, modelProvider: "openai", modelId: model } } }),
-  );
+  const selection = { modelProvider: "openai", modelId: model };
+  let selected = false;
+  await page.route("**/rpc/bots/update", (route) => {
+    expect(route.request().postDataJSON().json).toMatchObject({ botId, ...selection });
+    selected = true;
+    return route.fulfill({ json: { json: { ...bot, ...selection } } });
+  });
+  // Keep the fake save visible even when a roster refresh lands after the pick.
+  await page.route(/\/rpc\/(bootstrap|spaces\/list)$/, async (route) => {
+    const response = await route.fetch();
+    if (!selected || !response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    const roster = body.json.current ?? body.json;
+    for (const row of roster.bots) {
+      if (row.id === botId) Object.assign(row, selection);
+    }
+    await route.fulfill({ response, json: body });
+  });
   await page.route("**/rpc/models/credentials", (route) =>
     route.fulfill({
       json: {

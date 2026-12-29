@@ -123,6 +123,8 @@ export const BotSchema = z.object({
   runErrorId: Id.nullable().default(null),
   computerMode: ComputerModeSchema,
   updatedAt: z.string(),
+  /** Bot row revision, independent of the roster's last message time. */
+  settingsUpdatedAt: z.string().optional(),
   createdAt: z.string(),
   voiceId: z.string().nullable(),
   autoSpeak: z.boolean(),

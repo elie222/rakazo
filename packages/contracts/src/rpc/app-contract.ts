@@ -22,7 +22,7 @@ import { skillsRpc } from "../skills/skills-rpc.js";
 import { spacesRpc } from "../spaces/spaces-rpc.js";
 import { threadsRpc } from "../threads/threads-rpc.js";
 
-export const appContract = {
+const routes = {
   ...accountRpc,
   ...billingRpc,
   ...spacesRpc,
@@ -31,7 +31,6 @@ export const appContract = {
   ...computersRpc,
   ...devicesRpc,
   ...modelsRpc,
-  ...botsRpc,
   ...threadsRpc,
   ...meetingsRpc,
   ...meetingCalendarRpc,
@@ -43,7 +42,9 @@ export const appContract = {
   ...runsRpc,
 };
 
-export type AppContract = typeof appContract;
+// Keep the declaration emitter from expanding every bot response into the combined router.
+export type AppContract = typeof routes & typeof botsRpc;
+export const appContract: AppContract = { ...routes, ...botsRpc };
 
 type ProcedurePaths<Router, Prefix extends string = ""> = {
   [Key in keyof Router & string]: Router[Key] extends AnyContractProcedure

@@ -287,10 +287,11 @@ export function BotSettings({
   // The panel can open on a cached bot. When a newer copy arrives, every field not edited since
   // follows it, so a later save does not send the cached values back over it. A copy that is not
   // newer (a roster read from before a save) is ignored.
-  const shownBotRef = useRef(bot);
+  const settingsRevision = bot.settingsUpdatedAt ?? bot.updatedAt;
+  const shownRevision = useRef(settingsRevision);
   useEffect(() => {
-    if (bot.updatedAt <= shownBotRef.current.updatedAt) return;
-    shownBotRef.current = bot;
+    if (settingsRevision <= shownRevision.current) return;
+    shownRevision.current = settingsRevision;
     if (name.trim() === savedNameRef.current.trim()) setName(bot.name);
     savedNameRef.current = bot.name;
     if (description.trim() === savedDescriptionRef.current) setDescription(bot.description);
