@@ -7,6 +7,7 @@ import {
   fundedSeconds,
   heldTimeLeft,
   holdNeedsNoRenewal,
+  pendingTimedHoldsWhere,
   settleTimedHoldsTx,
   timedCostMicros,
 } from "./timed-holds.js";
@@ -223,7 +224,7 @@ async function keepUnheldTimeCharged(
 ) {
   const base = sessionHoldBase(kind, id);
   const held = await tx.billingEntry.count({
-    where: { OR: [{ id: base }, { id: { startsWith: `${base}:` } }], pending: true },
+    where: pendingTimedHoldsWhere(base),
   });
   if (held) return;
   const organizationId = await chargedOrganization(tx, row.spaceId);

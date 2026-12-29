@@ -161,6 +161,17 @@ export function holdNeedsNoRenewal(heldUntil: Date, now: Date) {
 }
 
 /**
+ * Pending holds belonging to one action. Constraining `reconciliationState` lets PostgreSQL scan
+ * the `(reconciliationState, nextReconcileAt)` index instead of a parallel sequential scan across
+ * the whole ledger for the `LIKE` prefix match.
+ */
+export const pendingTimedHoldsWhere = (base: string): Prisma.BillingEntryWhereInput => ({
+  OR: [{ id: base }, { id: { startsWith: `${base}:` } }],
+  pending: true,
+  reconciliationState: { in: ["pending", "needs_review"] },
+});
+
+/**
  * Settles an action's holds in the order they were reserved; the last takes any time past them.
  * Only holds still pending are touched, so settling again changes nothing.
  */
@@ -170,7 +181,7 @@ export async function settleTimedHoldsTx(
   micros: number,
 ) {
   const entries = await tx.billingEntry.findMany({
-    where: { OR: [{ id: base }, { id: { startsWith: `${base}:` } }], pending: true },
+    where: pendingTimedHoldsWhere(base),
     select: { id: true, amountMicros: true },
     orderBy: { createdAt: "asc" },
   });
