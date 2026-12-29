@@ -507,9 +507,8 @@ export function parseConnectorToolArgs(
   }
   const hoisted = hoistPointerRefs(inputSchema);
   const relaxed = relaxNot(hoisted);
-  const parsed = z.fromJSONSchema((relaxed ?? hoisted) as never).safeParse(args);
+  const parsed = z.fromJSONSchema(stripSchemaDefaults(relaxed ?? hoisted) as never).safeParse(args);
   if (!parsed.success) throw invalidToolArgs(parsed.error);
-  // Zod supplied the defaults; the original schema decides whether the result may be sent.
   if (relaxed && !Check(inputSchema, parsed.data)) {
     const [, errors] = Errors(inputSchema, parsed.data);
     throw invalidToolArgs({
@@ -550,6 +549,21 @@ const mapSubschemas = (node: object, walk: (schema: unknown) => unknown): JsonOb
         ? mapEntries(value, (_name, schema) => walk(schema))
         : walk(value),
   );
+
+/**
+ * JSON Schema `default` is an annotation, not a transform. Zod turns it into `.default(...)`,
+ * which injects omitted optional fields and breaks servers that reject action-irrelevant args.
+ * Strip schema-level `default` keywords while keeping properties named `"default"` and literal data.
+ */
+function stripSchemaDefaults(root: JsonObject): JsonObject {
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!isObject(node)) return node;
+    const { default: _omitted, ...rest } = node;
+    return mapSubschemas(rest, walk);
+  };
+  return walk(root) as JsonObject;
+}
 
 /** Zod cannot express `not` (except `{}`). When a schema uses it, return a looser copy Zod can
  * parse, or undefined when there is nothing to relax. Branches told apart only by `not` overlap
