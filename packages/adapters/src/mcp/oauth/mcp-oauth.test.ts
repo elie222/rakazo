@@ -2783,12 +2783,15 @@ describe("MCP OAuth", () => {
       onToken: (request: Request) => Promise<Response | undefined> | Response | undefined,
       {
         challenge = true,
+        challengeScope,
         metadataReads = Number.POSITIVE_INFINITY,
         resourceScopes,
         serverScopes,
         issuer = "https://auth.example.test",
       }: {
         challenge?: boolean;
+        /** The `scope` the challenge names (RFC 6750). */
+        challengeScope?: string;
         metadataReads?: number;
         /** `scopes_supported` the resource publishes (RFC 9728). */
         resourceScopes?: string[];
@@ -2824,8 +2827,7 @@ describe("MCP OAuth", () => {
             return new Response(null, {
               status: 401,
               headers: {
-                "WWW-Authenticate":
-                  'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+                "WWW-Authenticate": `Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"${challengeScope ? `, scope="${challengeScope}"` : ""}`,
               },
             });
           }
@@ -3315,21 +3317,28 @@ describe("MCP OAuth", () => {
       expect(authorizationUrlOf(started).searchParams.get("scope")).toBe("mail.read mail.send");
     });
 
-    it("authorizes with the configured scope when the server challenges", async () => {
-      nonRegisteringAuthServer(() => undefined);
-      const { broker } = brokerWithMaterial({
-        oauthClient: { ...oauthClient, scope: "mail.read mail.send" },
-      });
+    it.each([
+      ["names no scopes", {}],
+      ["publishes its own scopes", { resourceScopes: ["mail.read", "mail.admin"] }],
+      ["names scopes in the challenge", { challengeScope: "mail.admin" }],
+    ])(
+      "authorizes with the configured scope when a server that challenges %s",
+      async (_, server) => {
+        nonRegisteringAuthServer(() => undefined, server);
+        const { broker } = brokerWithMaterial({
+          oauthClient: { ...oauthClient, scope: "mail.read mail.send" },
+        });
 
-      const started = await broker.begin({
-        serverId: "server-1",
-        spaceId: "workspace-1",
-        userId: "user-1",
-        redirectUri: "https://app.example.test/mcp/oauth/callback",
-      });
+        const started = await broker.begin({
+          serverId: "server-1",
+          spaceId: "workspace-1",
+          userId: "user-1",
+          redirectUri: "https://app.example.test/mcp/oauth/callback",
+        });
 
-      expect(authorizationUrlOf(started).searchParams.get("scope")).toBe("mail.read mail.send");
-    });
+        expect(authorizationUrlOf(started).searchParams.get("scope")).toBe("mail.read mail.send");
+      },
+    );
 
     describe("offline_access", () => {
       const begin = {
