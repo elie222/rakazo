@@ -40,6 +40,7 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
+  notifyDelayedRoutines,
   notifyExpiringModelSignIns,
   PiAgentRuntime,
   PiOAuthLogins,
@@ -616,6 +617,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
     (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
   );
+  const stopDelayedRoutineNotices = startPeriodicSweep(
+    notifyDelayedRoutines({ prisma, events, notifications }),
+    (error) => getLogger().error("delayed routine notice sweep failed", error),
+  );
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
@@ -937,7 +942,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
-        await Promise.all([stopOrganizationDeletions(), stopExpiringSignInNotices()]);
+        await Promise.all([
+          stopOrganizationDeletions(),
+          stopExpiringSignInNotices(),
+          stopDelayedRoutineNotices(),
+        ]);
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;
