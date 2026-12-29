@@ -84,11 +84,14 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           electron: "true"
+          prisma: "true"
           filter: "@rakazo/desktop..."
-      - run: pnpm db:generate
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
-          electron_config_cache: ${{ runner.temp }}/electron-cache
+      - name: Cache macOS desktop helpers
+        if: runner.os == 'macOS'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: apps/desktop/build
+          key: mac-helpers-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/native/**', 'apps/desktop/scripts/build-helpers.mjs') }}
       - run: pnpm --filter @rakazo/desktop build
         env:
           electron_config_cache: ${{ runner.temp }}/electron-cache
@@ -127,10 +130,7 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           electron: "true"
-      - run: pnpm db:generate
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
-          electron_config_cache: ${{ runner.temp }}/electron-cache
+          prisma: "true"
       - run: pnpm --filter @rakazo/web build
         env:
           RAKAZO_ALLOW_DEV_SECRETS: "1"
@@ -149,8 +149,11 @@ jobs:
               web: ["apps/web/server/standalone-server.ts", "apps/web/dist-server/index.js"],
               migrate: ["apps/api/src/cli/migrate-database.ts", "apps/api/dist/cli/migrate-database.js"],
             };
-            for (const [source, output] of Object.values(entrypoints))
-              await build(serverBuildOptions(source, output));
+            await Promise.all(
+              Object.values(entrypoints).map(([source, output]) =>
+                build(serverBuildOptions(source, output)),
+              ),
+            );
             const manifest = Object.fromEntries(Object.entries(entrypoints).map(([name, [, output]]) => [name, output]));
             fs.writeFileSync("manifest.json", JSON.stringify({ version: "check", entrypoints: manifest }));
           '
@@ -204,6 +207,7 @@ jobs:
         with:
           name: rakazo-windows-unpacked
           path: apps/desktop/out/win-unpacked
+          compression-level: 1
           retention-days: 7
           if-no-files-found: ignore
 
