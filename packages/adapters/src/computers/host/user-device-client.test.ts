@@ -9,6 +9,8 @@ import path from "node:path";
 import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import type { Logger } from "@rakazo/logging";
+import { createLogger, createTestSink } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
@@ -76,8 +78,12 @@ describe("user device client", () => {
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   });
 
-  function start(authorize: () => Promise<boolean> = async () => true) {
+  function start(
+    authorize: () => Promise<boolean> = async () => true,
+    extra: { pingMs?: number; logger?: Logger } = {},
+  ) {
     client = startUserDeviceClient({
+      ...extra,
       serverUrl,
       token,
       root,
@@ -98,6 +104,31 @@ describe("user device client", () => {
   async function until(check: () => boolean) {
     await vi.waitFor(() => expect(check()).toBe(true), { timeout: 10_000, interval: 10 });
   }
+
+  it("logs the close code and reason without the token", async () => {
+    const sink = createTestSink();
+    start(undefined, { logger: createLogger({ service: "test", sinks: [sink] }) });
+    const ws = await connection();
+    await until(() => sink.events.length === 1);
+    ws.close(4001, "server restarting");
+    await until(() => sink.events.some((event) => event.message === "device connection closed"));
+    expect(sink.events[1]).toMatchObject({
+      code: 4001,
+      reason: "server restarting",
+      closedBy: "remote",
+      abortedCalls: 0,
+    });
+    expect(JSON.stringify(sink.events)).not.toContain(token);
+  });
+
+  it("logs a ping timeout when the server stops answering", async () => {
+    const sink = createTestSink();
+    start(undefined, { pingMs: 50, logger: createLogger({ service: "test", sinks: [sink] }) });
+    const ws = await connection();
+    ws.pause();
+    await until(() => sink.events.some((event) => event.closedBy === "ping-timeout"));
+    expect(sink.events.map((event) => event.message)).toContain("device connection ping timed out");
+  });
 
   it("refuses cleartext non-loopback transport before connecting", () => {
     // Keep even the failing base-case reproduction on the local machine.

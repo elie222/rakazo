@@ -1,7 +1,8 @@
 import type { BrowserEgressConsentProof } from "@rakazo/contracts";
 import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import { bestEffort } from "@rakazo/logging";
+import type { Logger } from "@rakazo/logging";
+import { bestEffort, redactSensitiveText } from "@rakazo/logging";
 import WebSocket, { createWebSocketStream } from "ws";
 import {
   BrowserEgressRefusedError,
@@ -62,6 +63,9 @@ export interface UserDeviceClientOptions {
     | undefined
   >;
   retryMs?: { min: number; max: number };
+  pingMs?: number;
+  /** Records why the connection opened and dropped. Never receives tokens, URLs or commands. */
+  logger?: Logger;
 }
 
 /**
@@ -109,7 +113,9 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     },
   });
   runner.setEnabled(true);
+  const pingMs = options.pingMs ?? PING_INTERVAL_MS;
   let stopped = false;
+  let endedHere: "stopped" | "revoked" | undefined;
   let attempt = 0;
   let socket: WebSocket | undefined;
   let reconnectTimer: NodeJS.Timeout | undefined;
@@ -117,6 +123,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
 
   function stop() {
     if (stopped) return;
+    endedHere ??= "stopped";
     stopped = true;
     clearTimeout(reconnectTimer);
     runner.close();
@@ -133,6 +140,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
 
   function revoked(reason?: UserDeviceRevokeReason) {
     if (stopped) return;
+    endedHere = "revoked";
     stop();
     options.onRevoked(reason);
   }
@@ -163,6 +171,8 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     const authorizing = new Set<string>();
     let alive = true;
     let openedAt = 0;
+    let lastHeardAt = 0;
+    let endedBy: "remote" | "ping-timeout" | "server-rejected" = "remote";
     let ping: NodeJS.Timeout | undefined;
     refuseWaiting = () => {
       for (const id of authorizing)
@@ -171,6 +181,8 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     };
 
     ws.on("unexpected-response", (request, response) => {
+      endedBy = "server-rejected";
+      options.logger?.warn("device connection rejected", { status: response.statusCode });
       request.destroy();
       ws.terminate();
       if (response.statusCode === 401)
@@ -180,25 +192,45 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     });
     ws.on("open", () => {
       openedAt = Date.now();
+      lastHeardAt = openedAt;
+      options.logger?.info("device connection opened");
       // A silent network drop otherwise leaves the device looking connected for hours.
       ping = setInterval(() => {
         if (!alive) {
+          endedBy = "ping-timeout";
+          options.logger?.warn("device connection ping timed out", {
+            silentMs: Date.now() - lastHeardAt,
+          });
           ws.terminate();
           return;
         }
         alive = false;
         ws.ping();
-      }, PING_INTERVAL_MS);
+      }, pingMs);
       ping.unref();
     });
     ws.on("pong", () => {
       alive = true;
+      lastHeardAt = Date.now();
     });
-    ws.on("error", () => {
-      /* "close" follows and reconnects. */
+    // "close" follows and reconnects.
+    ws.on("error", (error: NodeJS.ErrnoException) => {
+      options.logger?.warn("device connection error", {
+        code: error.code,
+        detail: redactSensitiveText(error.message),
+      });
     });
-    ws.on("close", () => {
+    ws.on("close", (code, reason) => {
       clearInterval(ping);
+      options.logger?.info("device connection closed", {
+        code,
+        reason: redactSensitiveText(reason.toString()),
+        // "remote" is the server or the network; code 1006 means no close frame arrived.
+        closedBy: endedHere ?? endedBy,
+        openMs: openedAt ? Date.now() - openedAt : undefined,
+        silentMs: openedAt ? Date.now() - lastHeardAt : undefined,
+        abortedCalls: calls.size,
+      });
       // A lost response is never retried, so in-flight work stops with the connection.
       for (const { call } of calls.values()) call.abort();
       calls.clear();
@@ -211,6 +243,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     });
     ws.on("message", (data, isBinary) => {
       alive = true;
+      lastHeardAt = Date.now();
       if (isBinary) return;
       let message: ReturnType<typeof userDeviceServerMessage.parse>;
       try {
