@@ -59,6 +59,11 @@ export interface KubernetesSandboxOptions {
   podLabels?: Record<string, string>;
   readyTimeoutMs?: number;
   /**
+   * `host:allowed port:blocked port`. The image starts nothing until the pod's network policies
+   * let it reach the first port and not the second.
+   */
+  networkCheck?: string;
+  /**
    * Claim in the sandbox namespace that holds the Rakazo data directory. When
    * set, each Computer mounts only its own `homes/<bot id>` directory at the
    * workspace, so the home persists in place and is never copied in or out.
@@ -244,6 +249,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private readonly podAnnotations: Record<string, string>;
   private readonly podLabels: Record<string, string>;
   private readonly readyTimeoutMs: number;
+  private readonly networkCheck: string | undefined;
   private readonly homeClaim: string | undefined;
   private readonly homeColocateNamespace: string | undefined;
   private readonly homeColocateLabels: Record<string, string>;
@@ -260,6 +266,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     this.podAnnotations = { ...options.podAnnotations };
     this.podLabels = { ...options.podLabels };
     this.readyTimeoutMs = positiveInteger(options.readyTimeoutMs, DEFAULT_READY_TIMEOUT_MS);
+    this.networkCheck = options.networkCheck?.trim() || undefined;
     this.homeClaim = options.homeClaim?.trim() || undefined;
     this.homeColocateNamespace = options.homeColocateNamespace?.trim() || undefined;
     this.homeColocateLabels = { ...options.homeColocateLabels };
@@ -547,6 +554,9 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
             env: [
               ...Object.entries(COMPUTER_CACHE_ENV).map(([name, value]) => ({ name, value })),
               { name: "VNC_RESOLUTION", value: "1280x800" },
+              ...(this.networkCheck
+                ? [{ name: "RAKAZO_NETWORK_CHECK", value: this.networkCheck }]
+                : []),
             ],
             ports: [{ name: "screen", containerPort: READY_PORT, protocol: "TCP" }],
             // Matches the Docker computer: no capabilities, no privilege escalation, default seccomp.
