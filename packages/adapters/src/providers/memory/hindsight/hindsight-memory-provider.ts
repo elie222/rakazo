@@ -29,6 +29,7 @@ import type { ResolveHostname } from "../../../network/network-address.js";
 import type { HindsightConnectionConfig, HindsightWriteResponse } from "./hindsight-client.js";
 import {
   appendHindsightSession,
+  deleteHindsightBank,
   deleteHindsightDocument,
   deleteHindsightSession,
   HINDSIGHT_CLOUD_BASE_URL,
@@ -786,7 +787,8 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
 
   /**
    * Bots may have written either bank, so both lose the cleared conversation: its appended
-   * document and any per-turn documents tagged with it.
+   * document and any per-turn documents tagged with it. A deleted bot's own bank goes whole,
+   * because facts it saved on request carry no conversation to find them by.
    */
   async purgeHistory(
     request: SemanticMemoryPurgeHistoryRequest,
@@ -795,7 +797,9 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     const signal = deadlineSignal(HINDSIGHT_PURGE_TIMEOUT_MS, context.signal);
     const connection = await this.connectionForRequest(signal);
     if (!connection.ok) return connection;
-    const banks = [ownBank(context.spaceId, request.botId), teamBank(context.spaceId)];
+    const own = ownBank(context.spaceId, request.botId);
+    const team = teamBank(context.spaceId);
+    const banks = request.botDeleted ? [team] : [own, team];
     const purge = async (
       bank: string,
       session: string,
@@ -827,11 +831,12 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
       }
       return { ok: false, error: "Hindsight still lists documents of this conversation." };
     };
-    const purged = await Promise.all(
-      [...new Set(request.generations)].flatMap((generation) =>
+    const purged = await Promise.all([
+      ...(request.botDeleted ? [deleteHindsightBank(connection.value, own, signal)] : []),
+      ...[...new Set(request.generations)].flatMap((generation) =>
         banks.map((bank) => purge(bank, sessionId(request.threadId, generation, request.botId))),
       ),
-    );
+    ]);
     const errors = purged.flatMap((result) => (result.ok ? [] : [result.error]));
     if (errors.length) return { ok: false, error: errors.join("; "), recheck: true };
     // A live request can still be in flight when the first delete finds no session.
