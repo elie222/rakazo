@@ -1425,6 +1425,7 @@ describe("encrypted production backups", { timeout: 20_000 }, () => {
       path.join(f.root, "bin/age"),
       `#!/bin/bash\n[[ "$*" != *" -o "* ]] || { cat >/dev/null; exit 1; }\n`,
     );
+    chmodSync(path.join(f.root, "bin/age"), 0o755);
     const result = f.run("infra/compose/backup-prod.sh", [], {
       RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
     });
@@ -1536,7 +1537,7 @@ describe.skipIf(!realAge)("encrypted production backups with real age", { timeou
       const located = execFileSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" });
       symlinkSync(located.trim(), path.join(tools, tool));
     }
-    rmSync(path.join(f.root, "bin/age"));
+    rmSync(path.join(f.root, "bin/age"), { force: true });
     const key = path.join(f.root, "backup.key");
     execFileSync(path.join(tools, "age-keygen"), ["-o", key], { stdio: "ignore" });
     const recipient = execFileSync(path.join(tools, "age-keygen"), ["-y", key], {

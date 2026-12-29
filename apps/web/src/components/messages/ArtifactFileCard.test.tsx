@@ -1,4 +1,4 @@
-// @vitest-environment ctrl-dom
+// @vitest-environment jsdom
 import type { Messages } from "@lingui/core";
 import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -33,7 +33,6 @@ let root: ReturnType<typeof createRoot> | undefined;
 let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("IntersectionObserver", undefined);
   vi.stubGlobal(
     "URL",
     class extends URL {
