@@ -212,7 +212,7 @@ export const TOOL_LOOP_WINDOW_WARN_AT = 12;
 /** Further repetitive calls after that warning before the run stops. */
 export const TOOL_LOOP_WINDOW_STOP_AFTER_WARNING = 8;
 /** Consecutive progressive calls that clear the post-warning stop counter. */
-export const TOOL_LOOP_PROGRESS_RESET = 4;
+const TOOL_LOOP_PROGRESS_RESET = 4;
 const SUBSTANTIAL_RESULT_CHARS = 80;
 const SUBSTANTIAL_RESULT_TOKENS = 15;
 
@@ -346,7 +346,7 @@ export function toolArgumentsOverlap(
 }
 
 /** Stable key for the host, path, account or UI action a call is aimed at. */
-export function toolCallTarget(name: string, args: unknown): string {
+function toolCallTarget(name: string, args: unknown): string {
   const action = actionParameters(name, args);
   if (action.length > 0) return `${name}:${action.join(",")}`;
   const resources = extractToolResources(args).filter(isTargetResource).sort();
@@ -397,7 +397,7 @@ export function toolResultMadeProgress(
 }
 
 /** Short success acks such as `ok` or empty stdout on exit 0. */
-export function isGenericAck(result: unknown): boolean {
+function isGenericAck(result: unknown): boolean {
   if (toolResultLooksFailed(result, undefined)) return false;
   const text = normalizeToolResultText(result);
   if (GENERIC_ACK.test(text)) return true;
