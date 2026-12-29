@@ -421,6 +421,7 @@ async function deliverToConnectedAgent(
         blocks: [outboundBlock],
         botId: run.botId,
         runId: run.id,
+        markUnread: false,
         lease: runLeaseFor(deps, run.id),
       });
       const nextRun = await tx.run.create({
