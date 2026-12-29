@@ -7,20 +7,23 @@ import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 
 /** The bot's own fallback model, saved as soon as it is picked. */
-export function BotFallbackModelRow({ bot, disabled }: { bot: Bot; disabled: boolean }) {
+export function BotFallbackModelRow({
+  bot,
+  disabled,
+  onSave,
+}: {
+  bot: Bot;
+  disabled: boolean;
+  /** Saves the bot and updates the roster, where `bot` comes from. */
+  onSave: (patch: { fallbackModel: BotFallbackModel | null }) => Promise<unknown>;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
-  const details = queries.bots.get.queryOptions({ input: { botId: bot.id } });
-  const saved = useQuery(details).data ?? bot;
   const credentials = useQuery(queries.models.credentials.queryOptions()).data;
   const catalog = useQuery(queries.models.list.queryOptions()).data;
   const me = useQuery(queries.me.queryOptions()).data;
   const save = useSave({
-    save: (fallbackModel: BotFallbackModel | null, rpc) =>
-      rpc.bots.update({ botId: bot.id, fallbackModel }),
-    write: (_saved, fallbackModel, set) =>
-      set(details.queryKey, (current) => (current ? { ...current, fallbackModel } : current)),
-    stale: [details.queryKey, queries.bots.list.key()],
+    save: (fallbackModel: BotFallbackModel | null) => onSave({ fallbackModel }),
     failed: t`Could not save`,
   });
   if (!credentials || !catalog || me === undefined) return null;
@@ -28,7 +31,7 @@ export function BotFallbackModelRow({ bot, disabled }: { bot: Bot; disabled: boo
     credentials,
     catalog: catalog.map(localizeModelEntry),
     me,
-    fallback: save.pending ? save.input : saved.fallbackModel,
+    fallback: save.pending ? save.input : bot.fallbackModel,
     defaultLabel: t`Default`,
   });
   return (

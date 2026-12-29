@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => ({
   listProps: {} as Record<string, unknown>,
   params: {} as Record<string, string | undefined>,
   update: vi.fn(),
+  fallbackModel: null as { provider: string; modelId: string } | null,
   push: vi.fn(),
   back: vi.fn(),
   replace: vi.fn(),
@@ -137,7 +138,14 @@ vi.mock("../api/session", () => ({
 notifyManager.setScheduler((callback) => callback());
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 const preferenceListeners = new Set<() => unknown>();
+const rosterListeners = new Set<() => unknown>();
 vi.mock("../api/roster-signals", () => ({
+  useRosterSignals: (listener: () => unknown) => {
+    useEffect(() => {
+      rosterListeners.add(listener);
+      return () => void rosterListeners.delete(listener);
+    }, [listener]);
+  },
   useSpaceChanges: (kind: string, listener: () => unknown, enabled: boolean) => {
     useEffect(() => {
       if (kind !== "preferences" || !enabled) return;
@@ -251,7 +259,13 @@ vi.mock("../api/api", () => ({
     }
     if (procedure === "models/setDefault") return result;
     if (procedure === "bots/get")
-      return { id: "bot-fixture", name: "Fixture", title: "", computerMode: "team" };
+      return {
+        id: "bot-fixture",
+        name: "Fixture",
+        title: "",
+        computerMode: "team",
+        fallbackModel: mocks.fallbackModel,
+      };
     if (procedure === "me")
       return {
         ...result,
@@ -755,6 +769,22 @@ describe("chat settings model row", () => {
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({ modelProvider: "openrouter", modelId: "vendor/model-3c" }),
     );
+  });
+
+  it("shows a fallback model picked on another device while the settings are open", async () => {
+    mocks.params = { botId: "bot-fixture" };
+    await render();
+    const shown = () =>
+      container
+        .querySelector('button[aria-label="Fallback model"]')
+        ?.getAttribute("aria-valuetext");
+    await act(() => vi.waitFor(() => expect(shown()).toBe("Default")));
+    mocks.fallbackModel = { provider: "openrouter", modelId: "vendor/model-3c" };
+    await act(async () => {
+      for (const listener of rosterListeners) await listener();
+    });
+    mocks.fallbackModel = null;
+    expect(shown()).toBe("Model 3 (OpenRouter)");
   });
 });
 

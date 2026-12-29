@@ -1,5 +1,6 @@
 import {
   aiRecipient,
+  botFallbackRole,
   cloudAgentsEnabled,
   cloudAgentsForActor,
   findEffectiveMemoryProvider,
@@ -101,6 +102,7 @@ export async function aiConsentStatus(
             modelId: true,
             modelCredentialId: true,
             thinkingLevel: true,
+            fallbackModel: true,
           },
         })
       : [],
@@ -156,6 +158,13 @@ export async function aiConsentStatus(
       deploymentAccess.hasDeployment && deps.env.deploymentModelConfigured
         ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
         : null;
+    const hostedProvider =
+      deploymentAccess.creditsAvailable && deps.billing?.modelCreditsEnabled
+        ? deps.env.defaultProvider
+        : undefined;
+    const defaults = deploymentAccess.hasDeployment
+      ? { settings, deployment }
+      : { settings: null, deployment: null, env: {} };
     const selected: Array<SelectedModel & { optional?: boolean }> = await Promise.all(
       (target ? [...bots, ...routines] : [null, ...bots, ...routines]).map(async (override) => {
         const pinnedId =
@@ -183,16 +192,28 @@ export async function aiConsentStatus(
           override,
           overrideCredential,
           main,
-          hostedProvider:
-            deploymentAccess.creditsAvailable && deps.billing?.modelCreditsEnabled
-              ? deps.env.defaultProvider
-              : undefined,
-          defaults: deploymentAccess.hasDeployment
-            ? { settings, deployment }
-            : { settings: null, deployment: null, env: {} },
+          hostedProvider,
+          defaults,
         });
       }),
     );
+    // A bot's own fallback runs on this member's connection, or on the deployment's if it serves it.
+    for (const bot of bots) {
+      const role = await botFallbackRole(deps.prisma, actor, bot.fallbackModel);
+      for (const { provider, modelId, credentialId } of role?.backups ?? []) {
+        const model = selectConfiguredModel({
+          override: { modelProvider: provider, modelId, thinkingLevel: null },
+          overrideCredential: credentialId
+            ? await findModelCredentialById(deps.prisma, actor, credentialId)
+            : await findModelCredential(deps.prisma, actor, provider, modelId),
+          main: null,
+          hostedProvider,
+          defaults,
+        });
+        if (model.provider === provider && model.id === modelId)
+          selected.push({ ...model, optional: true });
+      }
+    }
     // Connected models remain reachable by helpers during a targeted bot run.
     for (const preference of preferences)
       selected.push({

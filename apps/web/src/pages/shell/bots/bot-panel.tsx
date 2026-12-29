@@ -136,6 +136,7 @@ export function BotSettings({
     modelProvider?: string | null;
     modelId?: string | null;
     thinkingLevel?: ThinkingLevel | null;
+    fallbackModel?: Bot["fallbackModel"];
     disabledBuiltinTools?: string[];
   }) => Promise<Bot | void>;
   onExport: () => Promise<void>;
@@ -838,7 +839,9 @@ export function BotSettings({
                 }
                 disabled={saving || !canEdit}
               />
-              {lockedModel ? null : <BotFallbackModelRow bot={bot} disabled={!canEdit} />}
+              {lockedModel ? null : (
+                <BotFallbackModelRow bot={bot} disabled={!canEdit} onSave={onSave} />
+              )}
               <SwitchRow
                 id={`${ids}-notify-finish`}
                 label={<Trans>Notifications</Trans>}

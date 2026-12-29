@@ -718,7 +718,7 @@ function BotSettings() {
                   value={thinkingLevel || defaultThinkingLevel}
                 />
               ) : null}
-              {bot && !lockedModel ? <BotFallbackModelRow bot={bot} disabled={!canEdit} /> : null}
+              {lockedModel ? null : <BotFallbackModelRow botId={botId} disabled={!canEdit} />}
             </SettingsGroup>
             <SettingsGroup>
               <SettingsSwitch

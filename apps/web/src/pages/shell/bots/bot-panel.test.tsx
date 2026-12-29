@@ -609,7 +609,6 @@ describe("BotSettings model autosave", () => {
   });
 
   it("saves the bot's own fallback model on its own", async () => {
-    vi.mocked(rpc.bots.update).mockResolvedValue(bot());
     await renderWithModels();
     const row = [...container.querySelectorAll("button")].find((button) =>
       button.textContent?.startsWith("Fallback model"),
@@ -620,11 +619,12 @@ describe("BotSettings model autosave", () => {
       (option) => option.dataset.value === "openai-compatible::alpha",
     );
     await act(async () => alpha!.click());
-    expect(rpc.bots.update).toHaveBeenCalledExactlyOnceWith({
-      botId: "bot-1",
-      fallbackModel: { provider: "openai-compatible", modelId: "alpha" },
-    });
-    expect(onSave).not.toHaveBeenCalled();
+    const fallbackModel = { provider: "openai-compatible", modelId: "alpha" };
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fallbackModel });
+
+    // Another device's change arrives with the roster, whatever an earlier detail read said.
+    await render("Billing", { fallbackModel, updatedAt: "2026-09-02T00:00:00.000Z" });
+    expect(row.textContent).toContain("alpha");
   });
 
   it("saves Own computer at once and puts back a refused change", async () => {

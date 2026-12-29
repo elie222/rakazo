@@ -249,6 +249,48 @@ describe("consent grants", () => {
     }
     expect(upsert).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    ["the deployment's connection", "openrouter", ["anthropic"], ["OpenRouter"]],
+    ["the member's own connection", "openrouter", ["anthropic", "openrouter"], []],
+    ["no connection at all", "xai", ["anthropic"], []],
+  ])("asks about a bot's own fallback on %s", async (_, provider, connected, expected) => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    deps.env.deploymentModelConfigured = true;
+    deps.env.defaultProvider = "openrouter";
+    deps.env.defaultModel = "default-model";
+    deps.billing = {
+      modelCreditsEnabled: true,
+      modelFundingAccess: async () => ({ creditsAvailable: true, creditPurchasesEnabled: true }),
+    } as unknown as RouterDeps["billing"];
+    vi.mocked(deps.prisma.userModelCredential.findMany).mockImplementation((async (args: {
+      where: object;
+    }) =>
+      connected
+        .filter((name) => JSON.stringify(args.where).includes(`"${name}"`))
+        .map((name) => ({
+          id: `${name}-credential`,
+          provider: name,
+          secretId: `${name}-secret`,
+          createdAt: new Date(0),
+          updatedAt: new Date(0),
+        }))) as never);
+    // The saved connection is another member's, so this one runs the model on their own.
+    Object.assign(deps.prisma.userModelCredential, { findFirst: vi.fn(async () => null) });
+    vi.mocked(deps.prisma.bot.findMany).mockResolvedValue([
+      {
+        modelProvider: "anthropic",
+        modelId: "bot-model",
+        fallbackModel: { provider, modelId: "backup-model", credentialId: "another-members" },
+      },
+    ] as never);
+
+    const { recipients } = await aiConsentStatus(deps, actor, { botId: "bot", uses: ["model"] });
+
+    expect(recipients.map(({ name, optional }) => ({ name, optional }))).toEqual(
+      expected.map((name) => ({ name, optional: true })),
+    );
+  });
   it("includes an inactive routine only when the check is for that routine", async () => {
     const { deps, actor } = setup();
     deps.env.agentRuntime = "pi";
