@@ -259,6 +259,23 @@ window.fetch = async (input, init) => {
     );
   }
 
+  if (pathname.endsWith("/rpc/dashboard/dismiss")) {
+    const messageId = payload.messageId as string;
+    const blockIndex = payload.blockIndex as number;
+    for (const card of cards) {
+      if (card.messageId === messageId && card.blockIndex === blockIndex) {
+        card.status = "resolved";
+        card.canAnswer = false;
+        if (card.block.kind === "ask") {
+          card.block = { ...card.block, status: "answered", dismissed: true };
+        }
+      }
+    }
+    return new Response(JSON.stringify({ json: { ok: true, status: "dismissed" } }), {
+      headers: { "content-type": "application/json" },
+    });
+  }
+
   if (pathname.endsWith("/rpc/threads/answer")) {
     const messageId = payload.messageId as string;
     const answer = typeof payload.answer === "string" ? payload.answer : "Approved";

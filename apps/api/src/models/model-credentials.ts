@@ -178,6 +178,7 @@ export async function prepareModelCredential(
           actor.userId,
           parsedSecret,
           requestedModelId,
+          { signal: input.signal },
         )
       : requestedModelId;
   const authError = resolvedCodexModelId

@@ -3,11 +3,13 @@ import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter
 import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import {
+  exitOnShutdownSignalsDuringStartup,
   STOP_WITH_COMPUTERS_SIGNAL,
   stopOnShutdownSignals,
 } from "@rakazo/core/node/shutdown-signals";
 import { startWorkerHealth, watchWorkerMemory } from "./health.js";
 
+exitOnShutdownSignalsDuringStartup();
 loadRootEnv();
 await unwrapEnvFromKeyManager();
 
@@ -225,6 +227,11 @@ async function main() {
     jobs,
     encryptionKey: env.encryptionKey,
     expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
+    pushPreviewsEnabled: parseEnvFlag(
+      "PUSH_PREVIEWS_ENABLED",
+      process.env.PUSH_PREVIEWS_ENABLED,
+      true,
+    ),
     apnsVoip: apnsVoipConfig(process.env),
   });
   foundation.useWorkActivities(workActivities);

@@ -21,19 +21,38 @@ import { getLogger } from "@rakazo/logging";
 /** No person gets two of our mails closer together than this, whichever kinds they are. */
 export const LIFECYCLE_EMAIL_GAP_MS = 24 * 60 * 60 * 1000;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** No use for this long means a person has gone quiet. */
+export const QUIET_AFTER_MS = 3 * DAY_MS;
+
+/** The mails about a new plan stop being checked for this long after it starts. */
+const NEW_PLAN_MS = 30 * DAY_MS;
+
 type LifecycleEmailJob = BackgroundJobPayloads["email.lifecycle"];
 type Target = Pick<LifecycleEmailJob, "organizationId" | "userId">;
 
 /**
  * Whether each mail still applies when its job fires; the facts may have changed since it was
- * scheduled. A new lifecycle mail adds its kind to `LIFECYCLE_EMAIL_KINDS` and its check here.
+ * scheduled. A date means not yet: the job looks again then. A new lifecycle mail adds its kind
+ * to `LIFECYCLE_EMAIL_KINDS` and its check here.
  */
 const STILL_WANTED: Record<
   LifecycleEmailKind,
-  (prisma: PrismaClient, target: Target) => Promise<boolean>
+  (prisma: PrismaClient, target: Target) => Promise<boolean | Date>
 > = {
   "model-credit": needsModelConnection,
   "agent-import": hasImportedNothing,
+  "first-job": hasNotTried,
+  "getting-started": async (prisma, target) =>
+    (await hasNotTried(prisma, target)) && !(await isPersonalUse(prisma, target)),
+  "unfinished-checkout": hasNotStarted,
+  "checkout-help": async (prisma, target) =>
+    (await hasNotStarted(prisma, target)) && !(await isPersonalUse(prisma, target)),
+  "went-quiet": hasGoneQuiet,
+  "first-schedule": hasNothingScheduled,
+  "two-weeks": isPayingAndActive,
+  "plan-ended": planJustEnded,
 };
 
 /**
@@ -101,6 +120,95 @@ async function hasImportedNothing(prisma: PrismaClient, target: Target): Promise
   );
 }
 
+/** The last time a person used a bot; a new bot's own greeting is not use. */
+async function lastUsedAt(prisma: PrismaClient, { userId }: Target): Promise<number | null> {
+  const run = await prisma.run.findFirst({
+    where: { userId, trigger: { not: "created" } },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return run?.createdAt.getTime() ?? null;
+}
+
+function planOf(prisma: PrismaClient, { organizationId }: Target) {
+  return prisma.billingAccount.findUnique({
+    where: { organizationId },
+    select: { status: true, subscribedAt: true, paidAt: true, endedAt: true },
+  });
+}
+
+/** Neither a plan, now or before, nor any use of a bot. */
+async function hasNotStarted(prisma: PrismaClient, target: Target): Promise<boolean> {
+  const [plan, usedAt] = await Promise.all([planOf(prisma, target), lastUsedAt(prisma, target)]);
+  return !plan?.subscribedAt && usedAt === null;
+}
+
+/** Not started, and no checkout opened either: opening one has mails of its own. */
+async function hasNotTried(prisma: PrismaClient, target: Target): Promise<boolean> {
+  const [notStarted, account] = await Promise.all([
+    hasNotStarted(prisma, target),
+    // Opening a checkout is what first creates the billing account.
+    planOf(prisma, target),
+  ]);
+  return notStarted && !account;
+}
+
+async function isPersonalUse(prisma: PrismaClient, { userId }: Target): Promise<boolean> {
+  const survey = await prisma.signupSurvey.findUnique({
+    where: { userId },
+    select: { use: true },
+  });
+  return survey?.use === "personal";
+}
+
+/** A running plan's status and its owner's last use, while the plan is still new. */
+async function newPlan(prisma: PrismaClient, target: Target) {
+  const [plan, usedAt] = await Promise.all([planOf(prisma, target), lastUsedAt(prisma, target)]);
+  if (!plan?.subscribedAt || !hasBillingAccess(plan.status)) return null;
+  if (plan.subscribedAt.getTime() < Date.now() - NEW_PLAN_MS) return null;
+  return { ...plan, usedAt, active: usedAt !== null && usedAt > Date.now() - QUIET_AFTER_MS };
+}
+
+const tomorrow = () => new Date(Date.now() + DAY_MS);
+
+/** On a new plan, used before, and not for a while. */
+async function hasGoneQuiet(prisma: PrismaClient, target: Target): Promise<boolean | Date> {
+  const plan = await newPlan(prisma, target);
+  if (!plan) return false;
+  if (plan.usedAt === null) return tomorrow();
+  return plan.active ? new Date(plan.usedAt + QUIET_AFTER_MS) : true;
+}
+
+/** On a new plan and in use, with nothing on a schedule. Waits while its owner is quiet. */
+async function hasNothingScheduled(prisma: PrismaClient, target: Target): Promise<boolean | Date> {
+  const [plan, routine] = await Promise.all([
+    newPlan(prisma, target),
+    prisma.routine.findFirst({
+      where: { space: { organizationId: target.organizationId } },
+      select: { id: true },
+    }),
+  ]);
+  if (!plan || routine) return false;
+  return plan.active || tomorrow();
+}
+
+/** On a new plan that has been paid for, and in use. Waits out a longer trial or a quiet owner. */
+async function isPayingAndActive(prisma: PrismaClient, target: Target): Promise<boolean | Date> {
+  const plan = await newPlan(prisma, target);
+  if (!plan) return false;
+  return (plan.active && plan.status === "active" && plan.paidAt !== null) || tomorrow();
+}
+
+/** The mail says the plan ended yesterday, so a job that runs later than that is dropped. */
+async function planJustEnded(prisma: PrismaClient, target: Target): Promise<boolean> {
+  const plan = await planOf(prisma, target);
+  return (
+    plan?.status === "canceled" &&
+    plan.endedAt !== null &&
+    plan.endedAt.getTime() > Date.now() - 2 * DAY_MS
+  );
+}
+
 /** The owner to write to, or null when they left, opted out, or the organization is going. */
 async function recipient(prisma: PrismaClient, target: Target) {
   const [user, deleting] = await Promise.all([
@@ -143,7 +251,13 @@ export function createLifecycleEmailSender(deps: {
     const { kind, userId } = job;
     if (!deps.kinds.includes(kind)) return;
     const user = await recipient(prisma, job);
-    if (!user || !(await STILL_WANTED[kind](prisma, job))) return;
+    if (!user) return;
+    const wanted = await STILL_WANTED[kind](prisma, job);
+    if (!wanted) return;
+    if (wanted instanceof Date) {
+      await deps.jobs.enqueue(lifecycleEmailJob(job, wanted));
+      return;
+    }
     // The mail announces the one-time credit, so it goes only with it. The grant is keyed to the
     // organization, so a retry or a mail moved past the gap gives nothing twice.
     if (kind === "model-credit") {

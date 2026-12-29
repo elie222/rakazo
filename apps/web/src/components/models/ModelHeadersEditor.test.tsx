@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ModelHeaderRow } from "@rakazo/contracts";
 import { act } from "react";

@@ -36,7 +36,7 @@ import {
 } from "../../webhooks/inbound-delivery.js";
 import type { MessagingDelivery } from "../messaging-delivery.js";
 import type { OutboundRow } from "../messaging-outbound-queue.js";
-import { messagingMessageClientNonce, messagingMessageReplayNonces } from "./message-nonce.js";
+import { messagingMessageClientNonce } from "./message-nonce.js";
 
 /** The stored artifact of one file of an inbound chat-app message, by its place in the message. */
 export function messagingAttachmentClientNonce(
@@ -278,13 +278,11 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
     // the chat that was current then: a mode switch since moves the chat, not the message. A
     // delivery here under the message's nonce is the send's own replay.
     const messageNonce = messagingMessageClientNonce(provider, handle, payload.senderUnverified);
-    const replayNonces = messagingMessageReplayNonces(provider, handle, payload.senderUnverified);
     const landed = await deps.prisma.message.findFirst({
       where: {
         clientNonce: {
           in: [
             messageNonce,
-            ...replayNonces,
             inboundDeliveryClientNonce(
               "messaging",
               identity.botId,
@@ -319,7 +317,6 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
           prompt: promptTextForAttachments(body, artifacts),
           trigger: "messaging",
           clientNonce: messageNonce,
-          replayClientNonces: replayNonces,
           // A stop sent after it: the message joins the chat and starts no turn.
           ...(quiet ? { createRun: false } : {}),
           claim: async (tx) => {

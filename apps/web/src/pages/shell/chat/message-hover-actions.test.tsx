@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -38,6 +38,7 @@ function stubExecCommand(capture: (active: Element | null) => boolean) {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -58,6 +59,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   Reflect.deleteProperty(document, "execCommand");
+  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 it("lets a chart-only reply open and cancel page creation from More", async () => {

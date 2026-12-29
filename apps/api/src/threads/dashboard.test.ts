@@ -48,7 +48,7 @@ describe("extractDashboardCardsFromMessage", () => {
       }),
       "user-2",
     );
-    expect(otherUser[0]?.canAnswer).toBe(false);
+    expect(otherUser).toEqual([]);
 
     const answered = extractDashboardCardsFromMessage(
       makeMessage({
@@ -92,6 +92,14 @@ describe("extractDashboardCardsFromMessage", () => {
             status: "connected",
           },
           {
+            kind: "app_connect",
+            provider: "slack",
+            name: "Slack",
+            description: "Read messages",
+            logo: null,
+            status: "dismissed",
+          },
+          {
             kind: "tool_question",
             question: { message: "Enter region", fields: [] },
             status: "pending",
@@ -108,6 +116,7 @@ describe("extractDashboardCardsFromMessage", () => {
       ["choice", "pending", "Pick a plan", true],
       ["mcp_approval", "pending", "CRM Server", true],
       ["app_connect", "resolved", "Google Drive", false],
+      ["app_connect", "resolved", "Slack", false],
       ["tool_question", "pending", "Enter region", true],
     ]);
   });

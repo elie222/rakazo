@@ -36,7 +36,7 @@ import type {
   CodexLiveCatalog,
   CodexLiveReadOptions,
 } from "../runtime/pi/models/pi-codex-catalog.js";
-import { codexLiveListsModel } from "../runtime/pi/models/pi-codex-catalog.js";
+import { codexLiveAuthError, codexLiveListsModel } from "../runtime/pi/models/pi-codex-catalog.js";
 import type { CatalogReads } from "../runtime/pi/models/pi-live-catalog.js";
 import {
   liveCatalogEntry,
@@ -608,16 +608,15 @@ export async function prepareStoredModelAuth(
     // A secret that decrypts but does not parse is as unreadable as a corrupt one.
     return { ref: secret.ciphertext, auth: { status: "unreadable" } };
   }
-  // validateModelAuthAvailability already parsed the secret without throwing.
-  if (
-    message &&
-    (await codexLiveListsModel(live, userId, parseModelSecret(plaintext), modelId, liveOpts))
-  ) {
-    return { ref: secret.ciphertext, auth: { status: "ready" } };
-  }
+  const secretObj = parseModelSecret(plaintext);
+  const err = await codexLiveAuthError(
+    live,
+    { userId, provider, secret: secretObj, modelId, staticError: message },
+    liveOpts,
+  );
   return {
     ref: secret.ciphertext,
-    auth: message ? { status: "rejected", message } : { status: "ready" },
+    auth: err ? { status: "rejected", message: err } : { status: "ready" },
   };
 }
 

@@ -204,7 +204,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "update_bot",
     description:
-      "Read or change your own settings, or another bot's non-instruction settings with bot_id (use set_child_instructions and set_child_bot_model for another bot's instructions and model). Call with no fields to read yours and the models and thinking levels you can pick; read another bot's with list_fleet. Long instructions come in pages; follow instructionsNextOffset before replacing them. If a read comes back with contextTruncated, it was shortened: say so, do not rewrite. Pass fields to change them, only when the user asks; setting your name, description and first instructions when you have none is fine. Never claim a change without calling this.",
+      "Read or change your own settings, or another bot's non-instruction settings with bot_id (use set_child_instructions and set_child_bot_model for another bot's instructions and model). Call with no fields to read yours and the models and thinking levels you can pick; read another bot's with list_bots. Long instructions come in pages; follow instructionsNextOffset before replacing them. If a read comes back with contextTruncated, it was shortened: say so, do not rewrite. Pass fields to change them, only when the user asks; setting your name, description and first instructions when you have none is fine. Never claim a change without calling this.",
     inputSchema: {
       type: "object",
       properties: {
@@ -297,7 +297,7 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
-    name: "list_fleet",
+    name: "list_bots",
     description:
       "List the bots and groups in this space with their ids, sections, pinned state and models. You can manage every bot listed; createdByMe only says which ones you created. Pass bot_id of a bot in this space to read only its settings, full instructions and instructionsVersion, which set_child_instructions needs as expected_version. Call this before changing the bots you manage.",
     inputSchema: {
@@ -361,7 +361,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "set_child_instructions",
     description:
-      "Replace the instructions of a bot in this space. Identify it by bot_id or bot_name (exact). Pass expected_version from list_fleet with that bot_id. One instruction edit per bot per run. Needs the owner's approval.",
+      "Replace the instructions of a bot in this space. Identify it by bot_id or bot_name (exact). Pass expected_version from list_bots with that bot_id. One instruction edit per bot per run. Needs the owner's approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -369,7 +369,7 @@ export const fleetTools: ConnectorTool[] = [
         instructions: { type: "string", minLength: 1, maxLength: BOT_INSTRUCTIONS_MAX_LENGTH },
         expected_version: {
           type: "string",
-          description: "instructionsVersion from list_fleet for that bot.",
+          description: "instructionsVersion from list_bots for that bot.",
         },
       },
       required: ["instructions", "expected_version"],

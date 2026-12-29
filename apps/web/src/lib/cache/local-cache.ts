@@ -1,4 +1,4 @@
-import type { AppBootstrap, ThreadSnapshot } from "@rakazo/contracts";
+import type { AppBootstrap, Space, ThreadSnapshot } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ChatTarget } from "../query/query";
@@ -105,10 +105,7 @@ export function trimThreadSnapshot(snapshot: ThreadSnapshot): ThreadSnapshot {
   };
 }
 
-/**
- * Allowlists non-secret sidebar/space data before writing to disk so credentials, vault entries,
- * or unexpected server fields are never persisted.
- */
+/** Saves the sidebar as the server sent it, without routines and with its open chat trimmed. */
 function sanitizeBootstrapForCache(bootstrap: AppBootstrap): AppBootstrap {
   return {
     ...bootstrap,
@@ -410,8 +407,65 @@ export function createLocalCache(
     await bestEffort("persist bootstrap to local cache", backend.put(record));
   }
 
+  /** Drops the saved copies of chats that `gone` names, also from the sidebars that hold one. */
+  async function forgetThreads(
+    client: QueryClient,
+    userId: string | null,
+    gone: (spaceId: string, target: ChatTarget) => boolean,
+  ): Promise<void> {
+    if (!userId) return;
+    const epoch = authEpoch;
+    if (!isCurrent(epoch, userId)) return;
+    const rows =
+      (await bestEffort(
+        "read local cache for removed chats",
+        backend.getByUserScope(userScopeKey(origin(), userId)),
+      )) ?? [];
+    const holdsGone = ({ me, thread }: AppBootstrap) => {
+      if (!thread) return false;
+      if (thread.groupId) return gone(me.spaceId, { groupId: thread.groupId });
+      return Boolean(thread.botId) && gone(me.spaceId, { botId: thread.botId! });
+    };
+    const goneKeys: string[] = [];
+    for (const row of rows) {
+      if (!isCurrent(epoch, userId)) return;
+      if (row.kind === "thread") {
+        if (gone(row.spaceId, row.target)) goneKeys.push(row.key);
+        continue;
+      }
+      // Leaving the Space saves the sidebar in memory again, so the chat goes from both.
+      for (const spaceId of [row.spaceId, null]) {
+        const seedKey = spaceSeedKey(userId, spaceId);
+        const seed = client.getQueryData(seedKey);
+        if (seed && holdsGone(seed)) client.setQueryData(seedKey, { ...seed, thread: null });
+      }
+      if (holdsGone(row.data)) {
+        const data = { ...row.data, thread: null };
+        await bestEffort("drop removed chat from saved sidebar", backend.put({ ...row, data }));
+      }
+    }
+    if (!isCurrent(epoch, userId)) return;
+    await bestEffort("drop removed chats from local cache", backend.deleteKeys(goneKeys));
+  }
+
+  /** Drops the saved copies of chats the server no longer lists in a Space it does list. */
+  function forgetUnlistedThreads(
+    client: QueryClient,
+    userId: string | null,
+    spaces: readonly Pick<Space, "id" | "bots" | "groups">[],
+  ): Promise<void> {
+    return forgetThreads(client, userId, (spaceId, target) => {
+      const space = spaces.find((item) => item.id === spaceId);
+      if (!space) return false;
+      const listed = target.groupId ? space.groups : space.bots;
+      return !listed.some(({ id }) => id === (target.groupId ?? target.botId));
+    });
+  }
+
   return {
     setUser,
+    forgetThreads,
+    forgetUnlistedThreads,
     markLive,
     isDiskHydrated,
     hydrateSpace,

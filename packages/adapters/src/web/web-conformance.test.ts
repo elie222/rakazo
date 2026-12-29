@@ -1,5 +1,5 @@
 import type { AdapterContext, WebProvider } from "@rakazo/adapter-kit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeWebProvider } from "../providers/web/fake/fake-web.js";
 import { KeenableWebProvider } from "../providers/web/keenable/keenable-web.js";
 import { keenableMcpFixture } from "../providers/web/keenable/keenable-web.test-support.js";
@@ -12,6 +12,7 @@ import { parallelMcpFixture } from "../providers/web/parallel/parallel-web.test-
 
 import { webWithJsonSearch } from "./json-web-search.js";
 import { createWebProvider } from "./web-provider-factory.js";
+import { webSearchFromTool } from "./web-tools.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -24,6 +25,127 @@ const ctx: AdapterContext = {
 };
 
 const publicResolver = async () => [{ address: "203.0.113.10", family: 4 as const }];
+
+describe("standalone JSON search", () => {
+  const endpoint = "https://search.example.test/v1/alpha/search";
+  beforeEach(() => {
+    vi.stubEnv("WEB_PROVIDER", "json");
+    vi.stubEnv("WEB_SEARCH_URL", endpoint);
+    vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-search-key");
+    vi.stubEnv("WEB_SEARCH_COST_USD", "0.003");
+  });
+
+  it("sends only the query, filters before limiting and charges once for a valid answer", async () => {
+    const url = "https://example.test/";
+    const report = vi.fn();
+    const web = createWebProvider(undefined, {
+      resolveHostname: publicResolver,
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (request.url === url) {
+          expect(request.headers.has("authorization")).toBe(false);
+          return new Response("Readable text", { headers: { "content-type": "text/plain" } });
+        }
+        expect(request.url).toBe(endpoint);
+        expect(request.method).toBe("POST");
+        expect(request.redirect).toBe("error");
+        expect(request.headers.get("authorization")).toBe("Bearer synthetic-search-key");
+        expect(request.headers.get("content-type")).toBe("application/json");
+        expect(await request.json()).toEqual({ query: "demo" });
+        return Response.json({
+          results: [{ url: "http://127.0.0.1" }, { url }, { url: "https://other.example.test" }],
+        });
+      },
+    });
+    expect(web.describe().capabilities).toMatchObject({ keyless: false, searchCostUsd: 0.003 });
+    expect(await webSearchFromTool(web, ctx, { query: " demo ", maxResults: 1 }, report)).toEqual({
+      results: [{ url, title: url, snippet: "" }],
+    });
+    await web.fetch({ url }, ctx);
+    expect(report.mock.calls).toEqual([[0.003]]);
+  });
+
+  it.each([{}, { results: null }, { results: [{}] }, { results: [{ url: "bad" }] }])(
+    "refuses malformed answers without billing or sending the query to a backup (%j)",
+    async (response) => {
+      const report = vi.fn();
+      const web = createWebProvider("json,fake", {
+        resolveHostname: publicResolver,
+        fetch: async () => Response.json(response),
+      });
+      await expect(web.search({ query: "q", reportCostUsd: report }, ctx)).rejects.toThrow(
+        "Invalid JSON search response",
+      );
+      expect(report).not.toHaveBeenCalled();
+    },
+  );
+
+  it("charges nothing and keeps the key off the free backup after rate limiting", async () => {
+    const report = vi.fn();
+    const web = createWebProvider("json,keyless", {
+      resolveHostname: publicResolver,
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (request.url === endpoint) return new Response(null, { status: 429 });
+        expect(request.headers.has("authorization")).toBe(false);
+        return new Response(
+          '<div class="result"><a class="result__a" href="https://example.test/">Fallback</a></div>',
+        );
+      },
+    });
+    expect(await web.search({ query: "q", reportCostUsd: report }, ctx)).toMatchObject([
+      { title: "Fallback" },
+    ]);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes an explicitly free search from a missing or invalid cost", async () => {
+    for (const cost of [undefined, "", "-1", "NaN", "1e999", "0x10"]) {
+      vi.stubEnv("WEB_SEARCH_COST_USD", cost);
+      expect(() => createWebProvider()).toThrow("WEB_SEARCH_COST_USD");
+    }
+    vi.stubEnv("WEB_SEARCH_COST_USD", "0");
+    const web = createWebProvider(undefined, {
+      resolveHostname: publicResolver,
+      fetch: async () => Response.json({ results: [] }),
+    });
+    expect(web.describe().capabilities.searchCostUsd).toBeUndefined();
+    const report = vi.fn();
+    expect(await web.search({ query: "q", reportCostUsd: report }, ctx)).toEqual([]);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("refuses a shared endpoint, a shared key and requests without the search key", async () => {
+    expect(() => createWebProvider("json,searxng")).toThrow("WEB_SEARCH_URL");
+    expect(() => createWebProvider("brave,json")).toThrow("WEB_SEARCH_API_KEY");
+    vi.stubEnv("WEB_SEARCH_API_KEY", undefined);
+    const fetch = vi.fn();
+    const web = createWebProvider(undefined, { fetch, resolveHostname: publicResolver });
+    await expect(web.search({ query: "q" }, ctx)).rejects.toThrow("WEB_SEARCH_API_KEY");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the query and key off insecure or private destinations", async () => {
+    const fetch = vi.fn();
+    const web = createWebProvider(undefined, {
+      fetch,
+      resolveHostname: async () => [{ address: "10.0.0.1", family: 4 }],
+    });
+    for (const url of [
+      undefined,
+      "http://search.test",
+      "https://user@search.test",
+      `${endpoint}?q=1`,
+      `${endpoint}#x`,
+    ]) {
+      vi.stubEnv("WEB_SEARCH_URL", url);
+      await expect(web.search({ query: "q" }, ctx)).rejects.toThrow("WEB_SEARCH_URL");
+    }
+    vi.stubEnv("WEB_SEARCH_URL", endpoint);
+    await expect(web.search({ query: "q" }, ctx)).rejects.toThrow("private");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
 
 /**
  * Offline conformance: every WebProvider must advertise search+fetch and honor

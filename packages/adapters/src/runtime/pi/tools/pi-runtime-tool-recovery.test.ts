@@ -61,32 +61,44 @@ function firstText(content: unknown): string {
 }
 
 describe("recovering shortened connector results", () => {
-  it.each(["read_note", "read_mac_mail", "read_mac_messages"])(
-    "pages through a long %s without a second device read",
-    async (name) => {
-      const text = `${"a".repeat(15_000)}final paragraph`;
-      const data =
-        name === "read_mac_messages"
-          ? { messages: text.match(/.{1,3000}/g)!.map((part) => ({ text: part })) }
-          : { text };
-      const execute = vi.fn(async () => ({ untrusted: true, data }));
-      const host = hostFor(execute);
-      host.request.tools = [
-        { name, description: "Read", inputSchema: { type: "object", properties: {} } },
-      ];
-      const tools = toAgentTools(host.request.tools, host);
-      const result = await tools
-        .find((tool) => tool.name === "use_tool")!
-        .execute("original", { name, arguments: {} });
-      const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
-      expect(id).toBeDefined();
-      const page = await tools
-        .find((tool) => tool.name === READ_TOOL_RESULT)!
-        .execute("read", { id, offset: 14_950 });
-      expect(JSON.parse(firstText(page.content)).text).toContain("final paragraph");
-      expect(execute).toHaveBeenCalledTimes(1);
-    },
-  );
+  it.each([
+    "read_note",
+    "read_mac_mail",
+    "read_mac_messages",
+    "read_phone_call",
+    "collections",
+    "service_call",
+    "paid_request",
+    "scratchpad_list",
+    "task_catalog",
+    "list_files",
+    "list_reminders",
+  ])("pages through a long %s without running it again", async (name) => {
+    const text = `${"a".repeat(15_000)}final paragraph`;
+    const data =
+      name === "read_mac_messages"
+        ? { messages: text.match(/.{1,3000}/g)!.map((part) => ({ text: part })) }
+        : { text };
+    const execute = vi.fn(async () => ({ untrusted: true, data }));
+    const host = hostFor(execute);
+    host.request.tools = [
+      { name, description: "Read", inputSchema: { type: "object", properties: {} } },
+    ];
+    const tools = toAgentTools(host.request.tools, host);
+    const listed = tools.find((tool) => tool.name === name);
+    const result = listed
+      ? await listed.execute("original", {})
+      : await tools
+          .find((tool) => tool.name === "use_tool")!
+          .execute("original", { name, arguments: {} });
+    const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
+    expect(id).toBeDefined();
+    const page = await tools
+      .find((tool) => tool.name === READ_TOOL_RESULT)!
+      .execute("read", { id, offset: 14_950 });
+    expect(JSON.parse(firstText(page.content)).text).toContain("final paragraph");
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
 
   it("counts an unchanged long result as the same answer, and an omitted change as a new one", async () => {
     const comment = (middle: string) =>

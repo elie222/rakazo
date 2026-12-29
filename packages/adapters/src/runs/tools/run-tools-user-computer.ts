@@ -32,6 +32,7 @@ import {
   windowsScreenActionError,
 } from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
+import { computerTools } from "../../tools/builtin-computer.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
@@ -146,6 +147,34 @@ export async function userComputerCallRefusal(
   if (!connected || "error" in connected) return undefined;
   const mismatch = userComputerMismatch(name, connected.device, actions);
   return mismatch ? { reason: "user_computer_unsupported", message: mismatch } : undefined;
+}
+
+/**
+ * For the approval card only: what the call takes, with the chosen computer's name in place of its
+ * id. The call ignores any other argument, so the model cannot name a computer in one. The id stays
+ * when it has no name, or a name another of the owner's computers shares.
+ */
+export async function userComputerCardArgs(
+  ctx: RunContext,
+  toolName: string,
+  args: Record<string, unknown>,
+) {
+  const tool = computerTools.find((candidate) => candidate.name === toolName);
+  const taken = Object.keys(tool?.inputSchema.properties ?? {});
+  const shown = Object.fromEntries(Object.entries(args).filter(([key]) => taken.includes(key)));
+  const { computerId, ...rest } = shown;
+  const owner = ctx.source.userComputerOwner;
+  const devices = ctx.deps.userDevices;
+  if (computerId === undefined || !owner || !devices) return shown;
+  const computers = await bestEffort("name the approval card's computer", devices.list(owner));
+  // On one line, since the computer chose its name.
+  const names = new Map(
+    computers?.map(({ deviceId, name }) => [deviceId, name.replace(/\s+/g, " ").trim()]),
+  );
+  const name = names.get(String(computerId));
+  const unique = [...names.values()].filter((other) => other === name).length === 1;
+  // First, since a long command is cut at the end of the card.
+  return name && unique ? { computer: name, ...rest } : shown;
 }
 
 const INVALID_APP = "app must name an app on the user's computer.";

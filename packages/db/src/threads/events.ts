@@ -228,8 +228,6 @@ export interface SendUserMessageInput {
   prompt: string;
   trigger: "user" | "follow_up" | "webhook" | "messaging";
   clientNonce?: string;
-  /** Other nonces an earlier delivery of the same message may have been stored under. */
-  replayClientNonces?: string[];
   linkMessageToRun?: boolean;
   /** Internal bot sender: enforce both bots' cross-space policy in the write transaction. */
   crossSpaceSenderBotId?: string;
@@ -465,14 +463,12 @@ export async function sendUserMessage(
 ): Promise<SendUserMessageResult> {
   const replay = async (): Promise<SendUserMessageResult | null> => {
     if (!input.clientNonce) return null;
-    const keys = [input.clientNonce, ...(input.replayClientNonces ?? [])].map((clientNonce) => ({
-      threadId_clientNonce: { threadId: input.threadId, clientNonce },
-    }));
-    let message = null;
-    for (const where of keys) message ??= await prisma.message.findUnique({ where });
+    const where = {
+      threadId_clientNonce: { threadId: input.threadId, clientNonce: input.clientNonce },
+    };
+    const message = await prisma.message.findUnique({ where });
     if (!message) {
-      let pruned = null;
-      for (const where of keys) pruned ??= await prisma.prunedMessageNonce.findUnique({ where });
+      const pruned = await prisma.prunedMessageNonce.findUnique({ where });
       return pruned
         ? {
             messageId: pruned.messageId,

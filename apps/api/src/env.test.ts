@@ -379,6 +379,11 @@ describe("loadEnv", () => {
     );
   });
 
+  it("keeps push previews on unless they are turned off", () => {
+    expect(loadEnv(base).pushPreviewsEnabled).toBe(true);
+    expect(loadEnv({ ...base, PUSH_PREVIEWS_ENABLED: "false" }).pushPreviewsEnabled).toBe(false);
+  });
+
   it("loads SMTP configuration and keeps the email emulator out of production", () => {
     expect(
       loadEnv({

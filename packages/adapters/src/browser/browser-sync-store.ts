@@ -484,6 +484,21 @@ export async function revokeMemberBrowserSync(
   });
 }
 
+/**
+ * Only a Space owner whose account is on may push or manage synced browser sessions. A
+ * deactivated account keeps the Spaces it owns, so ownership alone does not show that.
+ */
+async function isActiveSpaceOwner(
+  db: Pick<PrismaClient, "spaceMember">,
+  { spaceId, userId }: { spaceId: string; userId: string },
+): Promise<boolean> {
+  const owner = await db.spaceMember.findFirst({
+    where: { spaceId, userId, role: "owner", member: { user: { deactivatedAt: null } } },
+    select: { id: true },
+  });
+  return owner !== null;
+}
+
 export async function authenticateBrowserSyncToken(
   prisma: PrismaClient,
   rawToken: string,
@@ -508,12 +523,7 @@ export async function authenticateBrowserSyncToken(
     if (!row || row.revokedAt || !row.space || row.space.pausedAt || row.space.deletingAt) {
       return null;
     }
-    // Only an active Space owner may push or manage synced browser sessions.
-    const member = await prisma.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: row.spaceId, userId: row.userId } },
-      select: { role: true },
-    });
-    if (member?.role !== "owner") return null;
+    if (!(await isActiveSpaceOwner(prisma, row))) return null;
     return {
       id: row.id,
       spaceId: row.spaceId,
@@ -691,12 +701,8 @@ export async function upsertBrowserSyncSites(
       if (fresh.paused) {
         throw new ClientError("CONFLICT", "Browser sync is paused.");
       }
-      const member = await tx.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: connection.spaceId, userId: fresh.userId } },
-        select: { role: true },
-      });
-      if (member?.role !== "owner") {
-        throw new ClientError("UNAUTHORIZED", "Browser sync owner is no longer an owner.");
+      if (!(await isActiveSpaceOwner(tx, { spaceId: connection.spaceId, userId: fresh.userId }))) {
+        throw new ClientError("UNAUTHORIZED", "Browser sync owner is no longer an active owner.");
       }
 
       const freshPolicy = {

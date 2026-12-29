@@ -7,6 +7,7 @@ import {
   createDb,
   createGroupRepos,
   createRepos,
+  createThreadEvents,
   createThreadMessage,
   expireStuckRun,
   provisionMessagingIdentity,
@@ -15,7 +16,7 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { listDashboardCards } from "./dashboard.js";
+import { dismissDashboardCard, listDashboardCards } from "./dashboard.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -147,8 +148,8 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
       });
 
       const pending = await listDashboardCards(prisma, actor, { status: "pending", limit: 50 });
-      expect(pending.pendingCount).toBe(3);
-      expect(pending.items).toHaveLength(3);
+      expect(pending.pendingCount).toBe(2);
+      expect(pending.items).toHaveLength(2);
       expect(pending.bots.map((bot) => bot.id).sort()).toEqual([identity.botId, speaker.id].sort());
 
       const ownerCard = pending.items.find((item) => item.messageId === ownerAsk.id);
@@ -164,13 +165,7 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
         canAnswer: true,
       });
 
-      const otherCard = pending.items.find((item) => item.messageId === otherAsk.id);
-      expect(otherCard).toMatchObject({
-        runId: otherRun.id,
-        runStatus: "waiting_input",
-        trigger: "routine",
-        canAnswer: false,
-      });
+      expect(pending.items.find((item) => item.messageId === otherAsk.id)).toBeUndefined();
 
       const choiceCard = pending.items.find((item) => item.messageId === choice.id);
       expect(choiceCard).toMatchObject({
@@ -183,7 +178,7 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
       });
 
       const resolved = await listDashboardCards(prisma, actor, { status: "resolved", limit: 50 });
-      expect(resolved.pendingCount).toBe(3);
+      expect(resolved.pendingCount).toBe(2);
       expect(resolved.items.map((item) => item.messageId)).toEqual([busyAsk.id]);
       expect(resolved.items[0]).toMatchObject({
         runId: busyRun.id,
@@ -326,6 +321,172 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
         kind: "ask",
         status: "answered",
         expired: true,
+      });
+    });
+  });
+
+  it("dismisses pending ask, app_connect, mcp_approval, and choice cards idempotently", async () => {
+    const actor: Actor = {
+      ...identity,
+      email: "fixture@example.test",
+      isDeploymentOwner: false,
+    };
+    const events = createThreadEvents(prisma);
+
+    await runAsTenant(actor, async () => {
+      const waitingRun = await prisma.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: identity.botId,
+          threadId: identity.threadId,
+          prompt: "Wait for dismiss",
+          status: "waiting_input",
+          trigger: "user",
+        },
+      });
+      const otherUserRun = await prisma.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: "other-user",
+          botId: identity.botId,
+          threadId: identity.threadId,
+          prompt: "Other member run",
+          status: "waiting_input",
+          trigger: "user",
+        },
+      });
+
+      const askMsg = await createThreadMessage(prisma, {
+        threadId: identity.threadId,
+        role: "bot",
+        botId: identity.botId,
+        runId: waitingRun.id,
+        blocks: [
+          {
+            kind: "ask",
+            approvalEffectId: "eff-dismiss-1",
+            text: "Allow shell?",
+            status: "pending",
+            actions: [
+              { id: "allow", label: "Allow once" },
+              { id: "deny", label: "Deny" },
+            ],
+          },
+        ],
+      });
+      const otherAskMsg = await createThreadMessage(prisma, {
+        threadId: identity.threadId,
+        role: "bot",
+        botId: identity.botId,
+        runId: otherUserRun.id,
+        blocks: [{ kind: "ask", text: "Other user ask?", status: "pending" }],
+      });
+      const appConnectMsg = await createThreadMessage(prisma, {
+        threadId: identity.threadId,
+        role: "bot",
+        botId: identity.botId,
+        blocks: [
+          {
+            kind: "app_connect",
+            provider: "google",
+            name: "Google Drive",
+            description: "Read files",
+            logo: null,
+            status: "pending",
+          },
+        ],
+      });
+      const mcpMsg = await createThreadMessage(prisma, {
+        threadId: identity.threadId,
+        role: "bot",
+        botId: identity.botId,
+        blocks: [
+          {
+            kind: "mcp_approval",
+            name: "Deleted Server",
+            serverId: "srv-deleted",
+            transport: "streamable_http",
+            endpoint: "https://example.com/mcp",
+            needsOAuth: false,
+            status: "pending",
+          },
+        ],
+      });
+
+      const before = await listDashboardCards(prisma, actor, { status: "pending", limit: 50 });
+      expect(before.pendingCount).toBe(3);
+
+      await expect(
+        dismissDashboardCard({ prisma, events }, actor, {
+          messageId: otherAskMsg.id,
+          blockIndex: 0,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      expect(
+        await dismissDashboardCard({ prisma, events }, actor, {
+          messageId: askMsg.id,
+          blockIndex: 0,
+        }),
+      ).toEqual({ ok: true, status: "dismissed" });
+      expect(
+        await dismissDashboardCard({ prisma, events }, actor, {
+          messageId: askMsg.id,
+          blockIndex: 0,
+        }),
+      ).toEqual({ ok: true, status: "already_resolved" });
+
+      expect(
+        await dismissDashboardCard({ prisma, events }, actor, {
+          messageId: appConnectMsg.id,
+          blockIndex: 0,
+        }),
+      ).toEqual({ ok: true, status: "dismissed" });
+
+      expect(
+        await dismissDashboardCard({ prisma, events }, actor, {
+          messageId: mcpMsg.id,
+          blockIndex: 0,
+        }),
+      ).toEqual({ ok: true, status: "dismissed" });
+
+      const after = await listDashboardCards(prisma, actor, { status: "pending", limit: 50 });
+      expect(after.pendingCount).toBe(0);
+      expect(after.items).toEqual([]);
+
+      const [updatedRun, updatedAsk, updatedApp, updatedMcp] = await Promise.all([
+        prisma.run.findUniqueOrThrow({
+          where: { id: waitingRun.id },
+          select: { status: true },
+        }),
+        prisma.message.findUniqueOrThrow({
+          where: { id: askMsg.id },
+          select: { id: true, blocks: true },
+        }),
+        prisma.message.findUniqueOrThrow({
+          where: { id: appConnectMsg.id },
+          select: { id: true, blocks: true },
+        }),
+        prisma.message.findUniqueOrThrow({
+          where: { id: mcpMsg.id },
+          select: { id: true, blocks: true },
+        }),
+      ]);
+      expect(updatedRun.status).toBe("cancelled");
+      expect(storedMessageBlocks(updatedAsk)[0]).toMatchObject({
+        kind: "ask",
+        status: "answered",
+        dismissed: true,
+        answer: "deny",
+      });
+      expect(storedMessageBlocks(updatedApp)[0]).toMatchObject({
+        kind: "app_connect",
+        status: "dismissed",
+      });
+      expect(storedMessageBlocks(updatedMcp)[0]).toMatchObject({
+        kind: "mcp_approval",
+        status: "dismissed",
       });
     });
   });

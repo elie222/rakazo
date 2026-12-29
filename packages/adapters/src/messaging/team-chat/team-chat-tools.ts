@@ -12,20 +12,32 @@ import type { ToolCall, ToolHandlers } from "../../runs/tools/run-tool-gate.js";
 import { MessagingSendError } from "../chat-sdk-surface.js";
 import { MESSAGING_SEND_TIMEOUT_MS } from "../messaging-platform-descriptor.js";
 import { splitOutboundBody } from "../messaging-platforms.js";
-import { resolveMessagingThreadId } from "./team-chat-messaging.js";
+import {
+  businessChatRecipient,
+  isTelegramBusinessConversation,
+  resolveMessagingThreadId,
+} from "./team-chat-messaging.js";
 import {
   BROADCAST_TEAM_CHAT_REPLY,
   broadcastTeamChatReplyArgs,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  REPLY_BUSINESS_CHAT,
+  replyBusinessChatArgs,
   teamChatMessageArgs,
 } from "./team-chat-tools.tool-definition.js";
 
 const BROADCAST_KEY = "team-chat-broadcast:";
+const BUSINESS_REPLY_KEY = "business-reply:";
 
 /** The key of a reply sent by broadcast_team_chat_reply; delivery reads it to stay silent after. */
 export function teamChatBroadcastKeyPrefix(conversationId: string, runId?: string): string {
   return `${BROADCAST_KEY}${conversationId}:${runId ? `${runId}:` : ""}`;
+}
+
+/** The key of a reply sent by reply_business_chat. */
+function businessReplyKeyPrefix(conversationId: string, runId?: string): string {
+  return `${BUSINESS_REPLY_KEY}${conversationId}:${runId ? `${runId}:` : ""}`;
 }
 
 /**
@@ -33,7 +45,7 @@ export function teamChatBroadcastKeyPrefix(conversationId: string, runId?: strin
  * its tool call's key, which a repeated call already suffixes with `:<n>`, so its parts use `#`.
  */
 function partSeparator(key: string): "#" | ":" {
-  return key.startsWith(BROADCAST_KEY) ? "#" : ":";
+  return key.startsWith(BROADCAST_KEY) || key.startsWith(BUSINESS_REPLY_KEY) ? "#" : ":";
 }
 
 /** The first part's key of a later part, or undefined for a first part. */
@@ -55,6 +67,8 @@ const MAX_SENT_SCAN_PAGES = 20;
 type Conversation = {
   id: string;
   provider: string;
+  externalKey: string;
+  displayName: string | null;
   conversationId: string;
   thread: { id: string } | null;
 };
@@ -85,7 +99,14 @@ async function loadTeamChatScope(
   if (!surface || !run.externalConversationId) return null;
   const conversation = await prisma.externalConversation.findFirst({
     where: { id: run.externalConversationId, spaceId: run.spaceId, botId: run.botId },
-    select: { id: true, provider: true, conversationId: true, thread: { select: { id: true } } },
+    select: {
+      id: true,
+      provider: true,
+      externalKey: true,
+      displayName: true,
+      conversationId: true,
+      thread: { select: { id: true } },
+    },
   });
   if (!conversation) return null;
   const platform = surface.platforms().find((entry) => entry.provider === conversation.provider);
@@ -113,13 +134,23 @@ function addressedToBot(waking: WakingMessage | null): waking is WakingMessage {
 /** Which team-chat tools a run is offered: each needs its platform's support. */
 export async function teamChatRunCapabilities(
   ...args: Parameters<typeof teamChatRunScope>
-): Promise<{ broadcastReply: boolean; messageLinks: boolean; deleteOwnMessage: boolean }> {
+): Promise<{
+  broadcastReply: boolean;
+  businessReply: boolean;
+  messageLinks: boolean;
+  deleteOwnMessage: boolean;
+}> {
   const scope = await teamChatRunScope(...args);
   return {
     broadcastReply: Boolean(
       scope?.capabilities.broadcastReply &&
         addressedToBot(scope.waking) &&
         scope.waking.replyThreadId,
+    ),
+    businessReply: Boolean(
+      scope &&
+        isTelegramBusinessConversation(scope.conversation.conversationId) &&
+        addressedToBot(scope.waking),
     ),
     messageLinks: Boolean(scope?.capabilities.messageLinks),
     deleteOwnMessage: Boolean(scope?.capabilities.deleteOwnMessage),
@@ -533,6 +564,100 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
   return call.finish({ ok: true, ...messageId(first), ...(permalink ? { permalink } : {}) });
 }
 
+async function replyBusinessChat(ctx: RunContext, call: ToolCall) {
+  const input = replyBusinessChatArgs.safeParse(call.args);
+  const message = input.success ? redactSecrets(input.data.message, ctx.secrets).trim() : "";
+  if (!message) return call.finish({ error: "message is required." });
+  const scope = await runScope(ctx);
+  if (
+    !scope ||
+    !isTelegramBusinessConversation(scope.conversation.conversationId) ||
+    !addressedToBot(scope.waking)
+  ) {
+    return call.finish({ error: "Only a Telegram Business conversation can be answered here." });
+  }
+  const expectedTo = businessChatRecipient(scope.conversation);
+  if (input.success && input.data.to !== undefined && input.data.to !== expectedTo) {
+    return call.finish({
+      error: "Telegram Business replies can only be sent to this conversation's contact.",
+    });
+  }
+  const sourceMessageId = ctx.run.sourceMessageId;
+  if (!sourceMessageId) return call.finish({ error: "This run has no message to reply to." });
+  const prior = await claimUnlessClaimed(call);
+  if (prior !== undefined) {
+    if ((prior as { ok?: unknown }).ok === true) ctx.state.teamChatBroadcastSent = true;
+    return prior;
+  }
+  const { conversation, surface } = scope;
+  const threadId = conversation.conversationId;
+  const key = `${businessReplyKeyPrefix(conversation.id, ctx.run.id)}${call.effectKey}`;
+  const parts = splitOutboundBody(scope.outbound, message);
+  const keys = parts.map((_, index) => (index === 0 ? key : `${key}#${index + 1}`));
+  const sent = new Map<string, SentPart>(
+    (
+      await ctx.deps.prisma.messagingOutbound.findMany({
+        where: { idempotencyKey: { in: keys }, status: "sent", providerHandle: { not: null } },
+        select: { id: true, idempotencyKey: true, providerHandle: true },
+      })
+    ).map((row) => [row.idempotencyKey, row]),
+  );
+  if (sent.has(key)) ctx.state.teamChatBroadcastSent = true;
+  for (const [index, body] of parts.entries()) {
+    const idempotencyKey = keys[index]!;
+    if (sent.has(idempotencyKey)) continue;
+    if (ctx.context.signal.aborted) return broadcastStopped(ctx, call, sent.get(key), CANCELLED);
+    let result: Awaited<ReturnType<MessagingSurface["sendToThread"]>>;
+    try {
+      result = await surface.sendToThread(
+        {
+          threadId,
+          body,
+          idempotencyKey,
+          botName: ctx.bot.name,
+        },
+        adapterContext(ctx, REPLY_BUSINESS_CHAT),
+      );
+    } catch (error) {
+      getLogger().warn("business chat reply not sent", { error });
+      const refused = error instanceof MessagingSendError && error.permanent;
+      return broadcastStopped(
+        ctx,
+        call,
+        sent.get(key),
+        refused
+          ? { error: "Telegram rejected sending that reply." }
+          : {
+              uncertain: true,
+              error:
+                "Could not confirm whether the reply was sent. Check the chat before trying again.",
+            },
+      );
+    }
+    const row = await bestEffort(
+      "business chat reply record",
+      ctx.deps.prisma.messagingOutbound.upsert({
+        where: { idempotencyKey },
+        create: {
+          idempotencyKey,
+          kind: "team",
+          threadId,
+          body,
+          status: "sent",
+          providerHandle: result.handle,
+          sourceMessageId,
+        },
+        update: { status: "sent", providerHandle: result.handle },
+        select: { id: true, idempotencyKey: true, providerHandle: true },
+      }),
+    );
+    sent.set(idempotencyKey, row ?? { id: null, idempotencyKey, providerHandle: result.handle });
+    if (index === 0) ctx.state.teamChatBroadcastSent = true;
+  }
+  const first = sent.get(key)!;
+  return call.finish({ ok: true, ...messageId(first) });
+}
+
 /** A part that is out; its id is null when its row could not be written. */
 type SentPart = { id: string | null; idempotencyKey: string; providerHandle: string | null };
 
@@ -734,6 +859,7 @@ const NOT_YOURS = "Only the person this post was written for or the bot's owner 
 
 export const teamChatTools: ToolHandlers = {
   [BROADCAST_TEAM_CHAT_REPLY]: broadcastReply,
+  [REPLY_BUSINESS_CHAT]: replyBusinessChat,
   [GET_TEAM_CHAT_MESSAGE_LINK]: messageLink,
   [DELETE_TEAM_CHAT_MESSAGE]: deleteMessage,
 };

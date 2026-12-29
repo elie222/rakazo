@@ -2,8 +2,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { emailLocale, welcomeEmail } from "@rakazo/auth";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { isOwnerRole, runAsSystem } from "@rakazo/db";
 import { Hono } from "hono";
+import type { ScheduleLifecycleEmail } from "./lifecycle-email.js";
 
 const UNSUBSCRIBE_PATH = "/api/v1/email/unsubscribe";
 
@@ -27,12 +28,22 @@ function validToken(secret: string, userId: string, token: string): boolean {
 // Accounts older than this never get a welcome, including those created before the email existed.
 const WELCOME_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The mails for an owner who has not started, and how long after sign-up each is due. */
+export const SIGN_UP_EMAILS = [
+  ["first-job", 2 * DAY_MS],
+  ["getting-started", 4 * DAY_MS],
+] as const;
+
 export async function sendWelcomeEmail(
   deps: {
     prisma: PrismaClient;
     email: TransactionalEmailProvider;
     origin: string;
     secret: string;
+    /** Queues the mail that follows the welcome; absent where no lifecycle mail is on. */
+    schedule?: ScheduleLifecycleEmail;
     onError: (error: unknown) => void;
   },
   userId: string,
@@ -42,7 +53,12 @@ export async function sendWelcomeEmail(
   try {
     const user = await deps.prisma.user.findFirst({
       where: { id: userId, createdAt: { gte: new Date(Date.now() - WELCOME_WINDOW_MS) } },
-      select: { email: true, name: true, locale: true },
+      select: {
+        email: true,
+        name: true,
+        locale: true,
+        members: { select: { organizationId: true, role: true } },
+      },
     });
     if (!user) return;
     const claim = await deps.prisma.emailSend.createMany({
@@ -57,6 +73,12 @@ export async function sendWelcomeEmail(
     );
     // The provider tracks the send, so shutdown drains it; sign-in does not wait on delivery.
     void deps.email.send(message).catch(deps.onError);
+    // People invited into someone else's organization have their team to start with.
+    const owned = user.members.find(({ role }) => isOwnerRole(role));
+    if (!owned) return;
+    const target = { organizationId: owned.organizationId, userId };
+    for (const [kind, delayMs] of SIGN_UP_EMAILS)
+      await deps.schedule?.(kind, target, new Date(Date.now() + delayMs), headers);
   } catch (error) {
     deps.onError(error);
   }
