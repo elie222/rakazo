@@ -1,10 +1,8 @@
 import type { PrismaClient } from "../database/client.js";
 import { hasBillingAccess, isOwnerRole } from "./billing.js";
+import { trialTerms } from "./billing-configuration.js";
 import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
 import { creditAccount } from "./model-credits.js";
-
-/** Starter balance for trying the product before connecting a model. */
-const MODEL_CREDIT_GRANT_MICROS = 2_000_000n;
 
 /** The entry, its lot and its journal source share one id, so one organization holds one grant. */
 export const modelCreditGrantId = (organizationId: string) => `grant:${organizationId}`;
@@ -23,10 +21,13 @@ export async function grantModelCredit(
 ): Promise<ModelCreditGrant> {
   const { organizationId, ownerUserId } = target;
   const id = modelCreditGrantId(organizationId);
+  // The trial's included credit: a starter balance for trying the product before connecting a model.
+  const amountMicros = BigInt(trialTerms()?.includedCreditCents ?? 0) * 10_000n;
+  if (amountMicros <= 0n) return "ineligible";
   await creditAccount(prisma, organizationId);
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
-    if (await tx.modelCreditEntry.findUnique({ where: { source: id }, select: { id: true } }))
+    if (await tx.billingEntry.findUnique({ where: { source: id }, select: { id: true } }))
       // Only the owner it was given to: one who took the organization over later got nothing.
       return (await tx.user.findFirst({
         where: { id: ownerUserId, modelCreditGrantedAt: { not: null } },
@@ -70,9 +71,8 @@ export async function grantModelCredit(
       data: { modelCreditGrantedAt: now },
     });
     if (claimed.count !== 1) return "ineligible";
-    const amountMicros = MODEL_CREDIT_GRANT_MICROS;
     const withheldMicros = await prepareCreditLots(tx, organizationId, now);
-    await tx.modelCreditEntry.create({ data: { id, source: id, organizationId, amountMicros } });
+    await tx.billingEntry.create({ data: { id, source: id, organizationId, amountMicros } });
     await tx.modelCreditAccount.update({
       where: { organizationId },
       data: { balanceMicros: { increment: amountMicros } },

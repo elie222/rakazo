@@ -18,7 +18,10 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
-import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
+import {
+  isPersonalCheckIn,
+  isStrategicInitiativeRun,
+} from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
@@ -92,6 +95,7 @@ export async function runModelTurn(
   });
   const identity = {
     "run.id": runId,
+    ...(isPersonalCheckIn(hold.run) && { "run.proactive": true }),
     "run.attempt_id": hold.attempt.id,
     "run.resumed": hold.current.startedAt != null,
     "run.dispatch_unix_ms": dispatch.dispatchedAt,
@@ -116,6 +120,11 @@ export async function runModelTurn(
   let versionWrite: Promise<unknown> | undefined;
   try {
     if (checkpointLoadError) throw checkpointLoadError;
+    // Consent can be withdrawn while the check waits for its first attempt.
+    if (isPersonalCheckIn(hold.run) && !turn.records.personalCheckAllowed) {
+      await finish();
+      return;
+    }
     // Recorded only once setup is done, so a setup failure is not charged to the prompt.
     // A label for comparing releases: failing to record it never fails the run.
     versionWrite = Promise.resolve()
@@ -194,6 +203,7 @@ function modelTurnRequest(
     currentRunRequiresImageInput,
     currentTurnImages,
     currentTurnMessage,
+    liveMemory,
     emptyResponseText,
     groupReplyOptional,
     memoryDocuments,
@@ -246,9 +256,11 @@ function modelTurnRequest(
   // The scripted runtime interprets the prompt as fixture commands.
   const currentTurnDataInPrompt = !scripted;
   // Each document is hidden whole before it is cut to fit; the rest covers headings.
+  // Memory joins the protected live message, so history trimming cannot make it fit.
+  const personalCheck = isPersonalCheckIn(run);
   const memoryText = buildAgentMemoryPrompt(
     memoryDocuments,
-    undefined,
+    personalCheck ? 8 * 1024 : undefined,
     (content) => redactSecrets(content, runSecrets),
     taskPrompt,
   ).text;
@@ -295,6 +307,7 @@ function modelTurnRequest(
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
+    ...(personalCheck ? { contextBudgetTokens: 32000, wrapUpAfterToolCalls: 6 } : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
     ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
       ? { preferLongAnthropicCache: true }
@@ -488,6 +501,14 @@ function modelTurnRequest(
           },
         }
       : {}),
+    liveMemory: liveMemory && {
+      ...liveMemory,
+      take() {
+        const note = liveMemory.take();
+        if (note) recordOutsideText(ctx, note);
+        return note;
+      },
+    },
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;

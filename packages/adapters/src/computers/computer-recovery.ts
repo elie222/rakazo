@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type { ComputerRef } from "@rakazo/adapter-kit";
+import { SandboxMemoryFullError } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
@@ -8,6 +10,36 @@ import { mayHaveRefusedSaveOnDisk } from "./computer-disk.js";
 import { hasLiveForeignRunLease, isAbandonedLifecycleClaim } from "./computer-execution-lease.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
+
+type PendingCreate = { pendingCreateKey: string | null; pendingCreateTemplate: string | null };
+
+/** Retire the nonce before setup can fail and destroy the returned machine, so a
+ * deliberate replacement gets a new one. Only an unanswered start survives the worker. */
+export function pendingComputerCreate(
+  current: PendingCreate,
+  save: (next: PendingCreate) => Promise<void>,
+) {
+  return {
+    async begin({ template, afterRefusal }: { template?: string; afterRefusal?: boolean }) {
+      if (current.pendingCreateKey && !afterRefusal)
+        return {
+          key: current.pendingCreateKey,
+          template: current.pendingCreateTemplate ?? undefined,
+        };
+      const key = randomUUID();
+      const next = { pendingCreateKey: key, pendingCreateTemplate: template ?? null };
+      await save(next);
+      current = next;
+      return { key, template };
+    },
+    async finish() {
+      if (!current.pendingCreateKey) return;
+      const cleared = { pendingCreateKey: null, pendingCreateTemplate: null };
+      await save(cleared);
+      current = cleared;
+    },
+  };
+}
 
 export class ComputerRecoveryRequiredError extends Error {
   constructor() {
@@ -130,6 +162,7 @@ export function failedProvision(
     unsafeStop: boolean;
     rollbackFailed: boolean;
     retainForRetry?: boolean;
+    error?: unknown;
   },
 ) {
   const { provisioned: ref, reconnecting, incomplete, damaged, unsafeStop, rollbackFailed } = input;
@@ -159,6 +192,11 @@ export function failedProvision(
     (existing.state === "stopped" || existing.state === "suspended")
   ) {
     // Rollback returned the same guest to sleep with its spent lease.
+    state = existing.state;
+  } else if (
+    input.error instanceof SandboxMemoryFullError &&
+    (existing.state === "stopped" || existing.state === "suspended")
+  ) {
     state = existing.state;
   } else if (reconnecting && !existing.restorePending && !incomplete) {
     state = "running";

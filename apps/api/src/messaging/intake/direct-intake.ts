@@ -12,7 +12,6 @@ import {
   MESSAGING_DM_OUTBOUND_CAP,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
-  messagingMessageReplayNonces,
   OwnerChatMovedError,
   sealSettleText,
   stoppedSince,
@@ -701,9 +700,6 @@ async function deliverDirectMessage(
         event.handle,
         event.senderUnverified,
       ),
-      ...(event.senderUnverified
-        ? { replayClientNonces: messagingMessageReplayNonces(event.provider, event.handle, true) }
-        : {}),
       ...(quiet ? { createRun: false } : {}),
       claim: async (tx) => {
         if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();

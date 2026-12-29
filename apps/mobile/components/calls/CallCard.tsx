@@ -1,6 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useCountdown, useNow } from "@rakazo/chat-ui/hooks";
 import { accountDisplay } from "@rakazo/core";
+import { timeLimitLine } from "@rakazo/i18n/billing";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { AudioModule } from "expo-audio";
@@ -50,6 +52,13 @@ export function CallCard() {
   const serviceStartedFor = useRef<string | null>(null);
   const startSeq = useRef(0);
   const onCall = Boolean(call);
+  const countdown = useCountdown(call?.endsAt);
+  // Keeps the time left current until the countdown takes over.
+  const now = useNow(call?.endsAt && countdown === null ? 30_000 : null);
+  const timeLimit = timeLimitLine(
+    countdown,
+    call?.endsAt ? Math.max(0, (Date.parse(call.endsAt) - now) / 1000) : undefined,
+  );
   const me = useQuery({ ...accountRpcQuery("me"), enabled: onCall }, queryClient).data;
   const initial = me ? (accountDisplay(me, t`You`).initial ?? "") : "";
   // A crash inside the call UI unmounts this card without ending the call, so the
@@ -158,6 +167,17 @@ export function CallCard() {
         )}
         <AccountInitial initial={initial} />
       </View>
+      {timeLimit ? (
+        <Text
+          accessibilityRole={countdown === null ? "text" : "timer"}
+          style={[
+            styles.timeLimit,
+            { color: countdown === null ? tokens.mutedForeground : tokens.warning },
+          ]}
+        >
+          {timeLimit}
+        </Text>
+      ) : null}
       <View style={styles.actions}>
         <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
         <RoundButton
@@ -334,6 +354,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   reconnecting: { ...typeScale.secondary, flex: 1, textAlign: "center" },
+  timeLimit: { ...typeScale.secondary, textAlign: "center", fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", justifyContent: "center", gap: 12, marginTop: 12 },
   buttonFallback: { borderWidth: StyleSheet.hairlineWidth },
   transcript: { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 5 },

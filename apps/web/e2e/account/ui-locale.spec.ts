@@ -21,6 +21,7 @@ test("Polish can be selected, survives reload, and switches back to English", as
   await expect(picker).toHaveText("Polski");
   await expect(page.locator("html")).toHaveAttribute("lang", "pl");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await expect(page.getByRole("region", { name: /^Powiadomienia/ })).toBeAttached();
   await captureScreenshot(page, testInfo, "ui-locale-settings-pl");
 
   await page.reload();

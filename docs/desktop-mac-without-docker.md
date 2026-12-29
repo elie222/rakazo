@@ -27,8 +27,8 @@ unchanged.
 | Today (Docker Compose)                 | Mac without Docker                                                                                                                      |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `postgres:16` container, named volume  | The same image and digest as a VM through the computer runtime: `rakazo-postgres` VM, network and volume, 1 GB, `127.0.0.1:<port>` only |
-| `migrate` container (`pnpm db:deploy`) | Same migration code run by Electron-as-Node before the API starts                                                                       |
-| `api`, `worker` containers             | `dist/index.js` of each, run with `ELECTRON_RUN_AS_NODE=1` from the app binary (no separate Node)                                       |
+| `migrate` container (`pnpm db:deploy`) | Same migration code, in an Electron utility process, before the API starts                                                              |
+| `api`, `worker` containers             | `dist/index.js` of each, in an Electron utility process (no separate Node; the app binary cannot run as Node)                           |
 | `web` container (`vite preview`)       | The built web assets plus the existing screen/API proxy, served by a small Node process on loopback                                     |
 | `sandbox-supervisor` + Docker socket   | Gone. The API and worker call the `container` CLI (theirs or downloaded) through the `local-vm` provider                                |
 
@@ -60,7 +60,7 @@ A start, in order:
 4. Runs the bundle's migrate entrypoint (owner login `rakazo` with `POSTGRES_PASSWORD`, runtime
    login `rakazo_app` with `POSTGRES_APP_PASSWORD`). The owner's name is fixed rather than read
    from `POSTGRES_USER`, so it can never be the runtime login.
-5. Spawns API, worker and web with `ELECTRON_RUN_AS_NODE=1` on loopback ports. The API and worker get
+5. Starts API, worker and web in Electron utility processes on loopback ports. The API and worker get
    the `.env` minus Compose-only and owner-login lines (including `DATABASE_MIGRATION_URL`), plus
    `SANDBOX_PROVIDER=local-vm`, `LOCAL_VM_CLI`, `LOCAL_VM_COMPUTER_IMAGE` (the app's image tag), the stack token and the host
    computer bridge on `127.0.0.1`. The web gets only what Compose gives it. `RAKAZO_ENV_FILE=none`
@@ -183,7 +183,8 @@ Nothing below is in the app download. All of it is fetched the first time **This
   check, then switch. Not built yet; until then the image stays pinned to 16 by digest, as in
   Compose.
 - Computer image updates: the existing **Update computer** flow rebuilds from the configured image;
-  the app pins the image tag of its own version.
+  the app pins the image tag of its own version. Each start first deletes the images of other
+  releases that no computer was created from.
 - Docker users: when a Docker stack exists (its compose file is in the stack folder), no native
   stack exists yet (`.native-ports`), the saved setup is **This computer** and Docker answers, the
   app asks once ("Run Rakazo without Docker?" with **Move** and **Keep Docker**) and remembers the

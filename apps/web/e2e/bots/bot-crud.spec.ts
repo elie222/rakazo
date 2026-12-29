@@ -20,7 +20,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await page.waitForURL(/\/app\/[^/]+$/);
 
   const botList = page.locator("aside").first();
-  await expect(botList.getByRole("button", { name: /^Chief/ })).toBeVisible();
+  await expect(botList.getByRole("button", { name: /^Rakazo/ })).toBeVisible();
 
   let createFailed = false;
   let resolveCreateAborted!: () => void;
@@ -34,10 +34,10 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   });
   await openNewBot(page);
   const dialog = page.getByTestId("create-bot-dialog");
-  await dialog.getByPlaceholder("Name your Bot").fill("New Bot");
+  await dialog.getByPlaceholder("Name your bot").fill("New Bot");
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await createAborted;
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("create-bot-error")).toBeVisible();
   expect(createFailed).toBe(true);
@@ -138,7 +138,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   const studio = page.getByTestId("avatar-studio");
   await expect(studio).toBeVisible();
   await expect(studio.getByTestId("avatar-studio-bot-tab")).toBeVisible();
-  await studio.getByRole("button", { name: "Color #FFAF38" }).click();
+  await studio.getByRole("button", { name: "Amber Gold" }).click();
   await studio.getByRole("button", { name: "Done", exact: true }).click();
   await expect(studio).toBeHidden();
   await expect(botList.getByRole("button", { name: /^Researcher/ })).toBeVisible();
@@ -155,7 +155,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   const settings = page.getByTestId("bot-settings");
   await settings.getByTestId("avatar-studio-trigger").click();
   await expect(studio).toBeVisible();
-  await expect(studio.getByRole("button", { name: "Color #FFAF38" })).toHaveClass(/ring-2/);
+  await expect(studio.getByRole("button", { name: "Amber Gold" })).toHaveClass(/ring-2/);
   await studio.getByRole("button", { name: "Done", exact: true }).click();
   const modelRow = settings.getByRole("button", { name: /^Model/ });
   const openWork = settings.getByTestId("bot-scratchpad");
@@ -325,14 +325,14 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await deleteDialog.getByRole("button", { name: "Delete", exact: true }).click();
 
   await expect(botList.getByText(longUnbrokenName, { exact: true })).toHaveCount(0);
-  await expect(botList.getByRole("button", { name: /^Chief/ })).toBeVisible();
+  await expect(botList.getByRole("button", { name: /^Rakazo/ })).toBeVisible();
   await page.waitForURL((url) => url.pathname !== deletedBotPath);
 
   await page.goto(deletedBotPath);
   await page.waitForURL((url) => url.pathname !== deletedBotPath);
   await expect(botList.getByText(longUnbrokenName, { exact: true })).toHaveCount(0);
-  await expect(botList.getByRole("button", { name: /^Chief/ })).toBeVisible();
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(botList.getByRole("button", { name: /^Rakazo/ })).toBeVisible();
+  await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
   await captureScreenshot(page, testInfo, "31-deleted-bot-fallback");
 });
 
@@ -365,8 +365,45 @@ test("the sidebar displays a saved photo from its avatar file", async ({ page },
   );
   await page.reload();
   await failedImage;
-  const chief = page.getByTestId("bots-sidebar").getByRole("button", { name: /^Chief/ });
-  await expect(chief.locator(".rakazo-organic-avatar, .rakazo-logo-avatar")).toBeVisible();
+  const firstBot = page.getByTestId("bots-sidebar").getByRole("button", { name: /^Rakazo/ });
+  await expect(firstBot.locator(".rakazo-organic-avatar, .rakazo-logo-avatar")).toBeVisible();
   await expect(portrait).toHaveCount(0);
   await captureScreenshot(page, testInfo, "sidebar-avatar-file-fallback");
+});
+
+test("the primary bot starts quiet and changing it never transfers consent", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `primary-${Date.now()}@rakazo.test`, "password12", "Robin");
+  await completeOnboarding(page);
+  await openBotSettings(page);
+  const primary = page.getByRole("switch", { name: "Primary bot", exact: true });
+  const suggestions = page.getByRole("switch", { name: "Proactive suggestions" });
+  await expect(primary).toBeChecked();
+  await expect(suggestions).not.toBeChecked();
+  await suggestions.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "primary-bot-settings");
+  await suggestions.click();
+  await expect(suggestions).toBeChecked();
+  const second = await rpc<{ id: string }>(page, "bots/create", {
+    name: "Researcher",
+    conversationMode: "private",
+    description: "",
+    notifyOnFinish: true,
+  });
+  await page.goto(`/app/${second.id}`);
+  await expect(page.getByPlaceholder("Message Researcher")).toBeVisible();
+  await openBotSettings(page);
+  await expect(primary).not.toBeChecked();
+  await expect(suggestions).toHaveCount(0);
+  await primary.click();
+  await expect(primary).toBeChecked();
+  await expect(suggestions).not.toBeChecked();
+  const bots = await rpc<Array<{ id: string; isPrimary: boolean; proactiveEnabled: boolean }>>(
+    page,
+    "bots/list",
+    {},
+  );
+  expect(bots.filter((bot) => bot.isPrimary).map((bot) => bot.id)).toEqual([second.id]);
+  expect(bots.some((bot) => bot.proactiveEnabled)).toBe(false);
 });

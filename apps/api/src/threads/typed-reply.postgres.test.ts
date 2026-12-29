@@ -9,6 +9,7 @@ import {
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
+  installSecurityEventStore,
   loadRunTurnCheckpoint,
   provisionMessagingIdentity,
   RUN_TURN_CHECKPOINT_KIND,
@@ -172,13 +173,11 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       });
       const thread = await system.thread.create({ data: { ...actor, helperBotId: botId } });
       const scope = { spaceId: actor.spaceId, userId: actor.userId, botId, threadId: thread.id };
-      const task = await system.task.create({
-        data: { ...scope, prompt: "Find venues", status: "running" },
-      });
+
       const helper = await system.run.create({
         data: {
           ...scope,
-          taskId: task.id,
+          prompt: "Find venues",
           status: "running",
           trigger: "helper",
           sourceMessageId: card.id,
@@ -248,16 +247,15 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     trigger = "user",
     ownerId = actor.userId,
   ) {
-    const task = await system.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: ownerId,
-        botId: targetBotId,
-        threadId: targetThreadId,
-        prompt: "Choose a city",
-        status: "waiting_input",
-      },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId: actor.spaceId,
+      userId: ownerId,
+      botId: targetBotId,
+      threadId: targetThreadId,
+      prompt: "Choose a city",
+      status: "waiting_input",
+    };
     const run = await system.run.create({
       data: {
         spaceId: actor.spaceId,
@@ -265,6 +263,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         botId: targetBotId,
         threadId: targetThreadId,
         taskId: task.id,
+        prompt: task.prompt,
         status: "waiting_input",
         trigger,
         checkpoint: JSON.stringify({ pending: true }),
@@ -458,7 +457,10 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           { status: "cancelled", error: null, completedAt: expect.any(Date), checkpoint: null },
         );
         expect(
-          await system.task.findUniqueOrThrow({ where: { id: fixture.task.id } }),
+          await system.run.findUniqueOrThrow({
+            where: { taskId: fixture.task.id },
+            omit: { prompt: false },
+          }),
         ).toMatchObject({ status: "cancelled" });
         expect(
           await system.attempt.findUniqueOrThrow({ where: { id: fixture.attempt.id } }),
@@ -988,23 +990,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   });
 
   it("leaves a confirmed image sent during a background routine to its continuation", async () => {
-    const task = await system.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId,
-        threadId,
-        prompt: "Routine work",
-        status: "running",
-      },
-    });
     const routine = await system.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "Routine work",
         status: "running",
         trigger: "routine",
       },
@@ -1060,7 +1052,9 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         }),
       ],
     });
-    expect(await system.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+    expect(
+      await system.run.findUniqueOrThrow({ where: { taskId: task.id }, omit: { prompt: false } }),
+    ).toMatchObject({
       prompt: "Selected choice choice-1: Berlin\nSelected choice choice-2: Paris",
     });
   });
@@ -1091,7 +1085,9 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           }),
         ],
       });
-      expect(await system.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+      expect(
+        await system.run.findUniqueOrThrow({ where: { taskId: task.id }, omit: { prompt: false } }),
+      ).toMatchObject({
         prompt: choiceIds.length
           ? "Selected choice choice-2: Paris\nOther: Lisbon"
           : "Other: Lisbon",
@@ -1122,7 +1118,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     ).toMatchObject({
       blocks: [expect.objectContaining({ status: "answered", answer: "choice-2" })],
     });
-    expect(await system.task.findUniqueOrThrow({ where: { id: fixture.task.id } })).toMatchObject({
+    expect(
+      await system.run.findUniqueOrThrow({
+        where: { taskId: fixture.task.id },
+        omit: { prompt: false },
+      }),
+    ).toMatchObject({
       prompt: "Selected choice choice-2: Paris",
     });
   });
@@ -1198,6 +1199,66 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  it("audits an Always email approval without the draft's text", async () => {
+    const values = {
+      kind: "email",
+      to: "sam@example.test",
+      subject: "Private subject",
+      body: "Private body",
+    } as const;
+    const effectId = randomUUID();
+    const fixture = await waitingCard({
+      kind: "ask",
+      text: "Mail",
+      status: "pending",
+      approvalEffectId: effectId,
+      outgoingDraft: {
+        source: "Mail",
+        keys: { to: "to", subject: "subject", body: "body" },
+        values,
+      },
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "always", label: "Send and allow recipients" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
+    await system.externalEffect.create({
+      data: {
+        id: effectId,
+        spaceId: actor.spaceId,
+        runId: fixture.run.id,
+        idempotencyKey: effectId,
+        kind: "send_email",
+        status: "intended",
+        request: { to: values.to, subject: values.subject, body: values.body },
+      },
+    });
+    await system.botEmailAddress.create({ data: { name: `audit-${effectId}`, botId } });
+    installSecurityEventStore(system);
+    try {
+      await expect(
+        runAsTenant(actor, () =>
+          answerRunInput(prisma, {
+            spaceId: actor.spaceId,
+            threadId,
+            runId: fixture.run.id,
+            messageId: fixture.message.id,
+            answeredByUserId: actor.userId,
+            answer: outgoingDraftAnswer(values, { always: true }),
+          }),
+        ),
+      ).resolves.toBe(true);
+    } finally {
+      installSecurityEventStore(undefined);
+    }
+    const event = await system.securityEvent.findFirstOrThrow({
+      where: { type: "approval.decided", metadata: { path: ["effectId"], equals: effectId } },
+    });
+    expect(event.metadata).toMatchObject({ decision: "always", effectKind: "send_email" });
+    expect(JSON.stringify(event.metadata)).not.toContain("Private");
+  });
+
   it.each(["secret", "login", "approval"] as const)(
     "leaves a %s card and its run pending",
     async (kind) => {
@@ -1240,23 +1301,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       role: "bot",
       blocks: [{ kind: "text", text: "Current update" }],
     });
-    const liveTask = await system.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId,
-        threadId,
-        prompt: "Current work",
-        status: "running",
-      },
-    });
     const liveRun = await system.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId,
         threadId,
-        taskId: liveTask.id,
+        prompt: "Current work",
         status: "running",
         trigger: "user",
       },
@@ -1274,23 +1325,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   });
 
   it("saves a typed stop only together with its cancel, so a retry finishes it", async () => {
-    const task = await system.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId,
-        threadId,
-        userId: actor.userId,
-        prompt: "work",
-        status: "queued",
-      },
-    });
     const run = await system.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "work",
         status: "running",
         trigger: "user",
       },
@@ -1333,23 +1374,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   });
 
   it("tears down a typed stop's computer work and wakes the chat, as Stop does", async () => {
-    const task = await system.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId,
-        threadId,
-        userId: actor.userId,
-        prompt: "work",
-        status: "queued",
-      },
-    });
     const run = await system.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "work",
         status: "running",
         trigger: "user",
       },
@@ -1414,23 +1445,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
 
   it("stops every working member when a group chat gets a bare stop", async () => {
     const working = async (memberBotId: string) => {
-      const task = await system.task.create({
-        data: {
-          spaceId: actor.spaceId,
-          botId: memberBotId,
-          threadId: groupTarget.threadId,
-          userId: actor.userId,
-          prompt: "work",
-          status: "running",
-        },
-      });
       return system.run.create({
         data: {
           spaceId: actor.spaceId,
           userId: actor.userId,
           botId: memberBotId,
           threadId: groupTarget.threadId,
-          taskId: task.id,
+          prompt: "work",
           status: "running",
           trigger: "user",
         },
@@ -1463,23 +1484,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       role: "bot",
       blocks: [{ kind: "text", text: "Asking Beta to look it up." }],
     });
-    const task = await system.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: peerBotId,
-        threadId: peerThreadId,
-        userId: actor.userId,
-        prompt: "look it up",
-        status: "running",
-      },
-    });
     const helper = await system.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId: peerBotId,
         threadId: peerThreadId,
-        taskId: task.id,
+        prompt: "look it up",
         status: "running",
         trigger: "helper",
         sourceMessageId: source.id,

@@ -14,7 +14,7 @@ import { isEgressRefused } from "../network/network-address.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { assertSafeWebUrl, fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { apiKeyStillGrants } from "./api-key-access.js";
-import { readPublicTaskWithLatestRun } from "./public-task.js";
+import { readPublicTaskWithRun } from "./public-task.js";
 
 /** While a task works, its callback checks back this often; settling sends it at once. */
 export const TASK_CALLBACK_RECHECK_MS = 5 * 60_000;
@@ -106,18 +106,18 @@ export async function deliverTaskCallback(
   const callback = await deps.prisma.taskCallback.findUnique({ where: { taskId } });
   if (!callback) return;
   const owner = { taskId, userId: callback.userId, spaceId: callback.spaceId };
-  const snapshot = await readPublicTaskWithLatestRun(deps.prisma, owner);
+  const snapshot = await readPublicTaskWithRun(deps.prisma, owner);
   const task = snapshot?.task ?? null;
-  const latestRun = snapshot?.latestRun ?? null;
+  const run = snapshot?.run ?? null;
   // Output goes only where the person could still read it themselves; otherwise it stops for good.
   const granted = await apiKeyStillGrants(deps.prisma, {
     keyId: callback.issuerKeyId,
     userId: callback.userId,
     spaceId: callback.spaceId,
   });
-  if (!task || !latestRun || !granted) return;
+  if (!task || !run || !granted) return;
   const recheck = async () => {
-    if (now.getTime() - latestRun.createdAt.getTime() < TASK_CALLBACK_GIVE_UP_MS)
+    if (now.getTime() - run.createdAt.getTime() < TASK_CALLBACK_GIVE_UP_MS)
       await deps.jobs.enqueue(
         taskCallbackJob(taskId, new Date(now.getTime() + TASK_CALLBACK_RECHECK_MS), "recheck"),
       );
@@ -135,12 +135,12 @@ export async function deliverTaskCallback(
   // A waiting run may be cancelled or ask again with no worker to say so; keep looking, even if
   // this delivery fails for good.
   if (task.status === "needs_input") await recheck();
-  if (callback.deliveredRunId !== latestRun.id || callback.deliveredStatus !== state) {
-    await post(callback, task, `${taskId}:${latestRun.id}:${state}`);
+  if (callback.deliveredRunId !== run.id || callback.deliveredStatus !== state) {
+    await post(callback, task, `${taskId}:${run.id}:${state}`);
     // Only the address and key it was sent with are marked; a changed one still gets this state.
     await deps.prisma.taskCallback.updateMany({
       where: { id: callback.id, url: callback.url, issuerKeyId: callback.issuerKeyId },
-      data: { deliveredAt: now, deliveredRunId: latestRun.id, deliveredStatus: state },
+      data: { deliveredAt: now, deliveredRunId: run.id, deliveredStatus: state },
     });
   }
 

@@ -1,7 +1,24 @@
 /**
- * Quote-aware shell tokenization, path canonicalization, wrapper unwrapping, and fork-bomb
+ * AST-backed shell parsing (`unbash`), path canonicalization, wrapper unwrapping, and fork-bomb
  * detection used by `shell-command-safety.ts`.
  */
+
+import type {
+  ArithmeticExpression,
+  Assignment,
+  CommandNode,
+  CompoundList,
+  DoubleQuotedChild,
+  ParameterOperation,
+  ParsedScript,
+  PipelineNode,
+  Redirection,
+  Statement,
+  TestExpression,
+  Word,
+  WordPart,
+} from "unbash";
+import { parse } from "unbash";
 
 export type TokenizedSegment = {
   tokens: string[];
@@ -10,7 +27,7 @@ export type TokenizedSegment = {
 
 type TokenizedShell = {
   segments: TokenizedSegment[];
-  /** Inner command strings found inside `$(...)` or backticks (including inside double quotes). */
+  /** Inner command strings found inside `$(...)`, backticks, or process substitutions. */
   substitutions: string[];
   hasRedirection: boolean;
   hasSubstitution: boolean;
@@ -55,326 +72,354 @@ export function hasUnsafeLeadingEnv(envNames: readonly string[]): boolean {
   return envNames.some((name) => !SAFE_ENV_VAR_NAME.test(name));
 }
 
-/**
- * Quote-aware shell lexer that extracts command segments separated by `&&`, `||`, `;`, `|`, `&`,
- * `(`, `)`, `{`, `}`, or newlines, while flagging output redirections, ANSI-C quotes, unresolved
- * glob/brace/variable expansions, and command/process substitutions.
- */
-export function tokenizeShell(input: string): TokenizedShell {
-  const segments: TokenizedSegment[] = [];
-  let currentSegment: string[] = [];
-  let segmentHasExpansion = false;
-  let currentToken = "";
-  // Bash starts a word at a quote even when the quotes are empty, so `''#` is not a comment.
-  let wordStarted = false;
-  let inSingle = false;
-  let inDouble = false;
-  let inAnsiSingle = false;
-  let hasRedirection = false;
-  let hasSubstitution = false;
-  let hasBackground = false;
-  let hasAnsiQuote = false;
-
-  const flushToken = () => {
-    if (currentToken.length > 0) {
-      currentSegment.push(currentToken);
-      currentToken = "";
-    }
-    wordStarted = false;
-  };
-  const flushSegment = () => {
-    flushToken();
-    if (currentSegment.length > 0) {
-      segments.push({ tokens: currentSegment, hasExpansion: segmentHasExpansion });
-      currentSegment = [];
-      segmentHasExpansion = false;
-    }
-  };
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i]!;
-    const next = input[i + 1];
-
-    if (inAnsiSingle) {
-      if (ch === "\\" && next !== undefined) {
-        currentToken += next;
-        i++;
-        continue;
-      }
-      if (ch === "'") inAnsiSingle = false;
-      else currentToken += ch;
-      continue;
-    }
-
-    if (inSingle) {
-      if (ch === "'") inSingle = false;
-      else currentToken += ch;
-      continue;
-    }
-
-    if (inDouble) {
-      if (ch === "\\" && next !== undefined) {
-        currentToken += next;
-        i++;
-        continue;
-      }
-      if (ch === '"') {
-        inDouble = false;
-        continue;
-      }
-      if (ch === "`" || (ch === "$" && next === "(")) {
-        hasSubstitution = true;
-      } else if (ch === "$" && next !== undefined && /[A-Za-z_0-9{@*#?$!-]/.test(next)) {
-        segmentHasExpansion = true;
-      }
-      currentToken += ch;
-      continue;
-    }
-
-    if (ch === "\\" && next !== undefined) {
-      if (next === "\n") {
-        i++;
-        continue;
-      }
-      currentToken += next;
-      i++;
-      continue;
-    }
-    if (ch === "$" && next === "'") {
-      hasAnsiQuote = true;
-      inAnsiSingle = true;
-      wordStarted = true;
-      i++;
-      continue;
-    }
-    if (ch === "$" && next === '"') {
-      hasAnsiQuote = true;
-      inDouble = true;
-      wordStarted = true;
-      i++;
-      continue;
-    }
-    if (ch === "'") {
-      inSingle = true;
-      wordStarted = true;
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = true;
-      wordStarted = true;
-      continue;
-    }
-    if (ch === "#" && currentToken.length === 0 && !wordStarted) {
-      while (i < input.length && input[i] !== "\n") i++;
-      flushSegment();
-      continue;
-    }
-    if (ch === "`" || (ch === "$" && next === "(")) {
-      hasSubstitution = true;
-      currentToken += ch;
-      continue;
-    }
-    if ((ch === "<" || ch === ">") && next === "(") {
-      hasSubstitution = true;
-      currentToken += ch;
-      continue;
-    }
-    if (ch === "(" || ch === ")") {
-      flushSegment();
-      continue;
-    }
-    if (ch === "{" || ch === "}") {
-      if (
-        currentToken.length > 0 ||
-        (ch === "{" && next !== undefined && !/\s/.test(next) && next !== ";")
-      ) {
-        segmentHasExpansion = true;
-        currentToken += ch;
-        continue;
-      }
-      flushSegment();
-      continue;
-    }
-    if (ch === ">") {
-      hasRedirection = true;
-      flushToken();
-      if (next === ">" || next === "&" || next === "|") i++;
-      continue;
-    }
-    if (ch === "<") {
-      if (next === ">") {
-        hasRedirection = true;
-        flushToken();
-        i++;
-        continue;
-      }
-      if (next === "<") {
-        flushToken();
-        i++;
-        if (input[i + 1] === "<" || input[i + 1] === "-") i++;
-        continue;
-      }
-      flushToken();
-      continue;
-    }
-    if (ch === "&" && next === ">") {
-      hasRedirection = true;
-      flushToken();
-      i++;
-      if (input[i + 1] === ">") i++;
-      continue;
-    }
-    if (ch === "\n" || ch === ";") {
-      flushSegment();
-      continue;
-    }
-    if (ch === "|") {
-      flushSegment();
-      if (next === "|" || next === "&") i++;
-      continue;
-    }
-    if (ch === "&") {
-      if (next === "&") {
-        flushSegment();
-        i++;
-        continue;
-      }
-      hasBackground = true;
-      flushSegment();
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      flushToken();
-      continue;
-    }
-    // Strip fd prefix before `>` (e.g. `2>/dev/null` or `2>&1`), checking exact target boundary.
-    if (/^\d+$/.test(currentToken + ch) && next === ">") {
-      const fdTarget = input.slice(i + 2).trimStart();
-      if (
-        !/^\/dev\/null(?:[\s;|&)}]|$)/.test(fdTarget) &&
-        !/^&[12](?:[\s;|&)}]|$)/.test(fdTarget)
-      ) {
-        hasRedirection = true;
-      }
-      currentToken = "";
-      i++;
-      if (input[i + 1] === ">" || input[i + 1] === "&") i++;
-      continue;
-    }
-    if (
-      ch === "*" ||
-      ch === "?" ||
-      (ch === "[" && (currentToken.length > 0 || (next !== undefined && !/\s/.test(next))))
-    ) {
-      segmentHasExpansion = true;
-    } else if (ch === "$" && next !== undefined && /[A-Za-z_0-9{@*#?$!-]/.test(next)) {
-      segmentHasExpansion = true;
-    }
-    currentToken += ch;
+function isBenignRedirect(redir: Redirection, targetHasExpansion: boolean): boolean {
+  if (targetHasExpansion || redir.type !== "Redirect") return false;
+  if (redir.descriptor?.type !== "FileDescriptor") return false;
+  const target = redir.target?.value;
+  if ((redir.operator === ">" || redir.operator === ">>") && target === "/dev/null") {
+    return true;
   }
-
-  flushSegment();
-  return {
-    segments,
-    substitutions: extractSubstitutions(input),
-    hasRedirection,
-    hasSubstitution,
-    hasBackground,
-    hasUnclosedQuote: inSingle || inDouble || inAnsiSingle,
-    hasAnsiQuote,
-  };
+  return redir.operator === ">&" && (target === "1" || target === "2");
 }
 
 /**
- * Extract inner command strings from `$(...)` and backticks (outside single quotes, including
- * inside double quotes) so hard blocks and Block/Ask command rules inspect substituted commands.
+ * Parse a shell string with `unbash`'s POSIX/Bash AST parser, extracting simple command segments
+ * while failing closed on parse errors, redirections (except `2>/dev/null` / `2>&1`), compound
+ * control structures, ANSI-C / locale quotes, expansions, and command/process substitutions.
  */
-function extractSubstitutions(input: string): string[] {
-  const results: string[] = [];
-  let inSingle = false;
-  let inDouble = false;
-  let atWordStart = true;
+export function tokenizeShell(input: string): TokenizedShell {
+  const ast = parse(input);
+  const segments: TokenizedSegment[] = [];
+  const substitutions: string[] = [];
+  let hasRedirection = false;
+  let hasSubstitution = false;
+  let hasBackground = false;
+  let hasUnclosedQuote = Boolean(ast.errors?.length);
+  let hasAnsiQuote = false;
 
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i]!;
-    const next = input[i + 1];
-    if (inSingle) {
-      if (ch === "'") inSingle = false;
-      continue;
-    }
-    if (ch === "\\" && next !== undefined) {
-      atWordStart = false;
-      i++;
-      continue;
-    }
-    if (ch === "'" && !inDouble) {
-      inSingle = true;
-      atWordStart = false;
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = !inDouble;
-      atWordStart = false;
-      continue;
-    }
-    if (!inDouble && ch === "#" && atWordStart) {
-      while (i < input.length && input[i] !== "\n") i++;
-      atWordStart = true;
-      continue;
-    }
-    if (!inDouble && /[\s;|&(\n)]/.test(ch)) {
-      atWordStart = true;
-      continue;
-    }
-    if (ch === "$" && next === "(") {
-      atWordStart = false;
-      let depth = 1;
-      let j = i + 2;
-      let subSingle = false;
-      let subDouble = false;
-      while (j < input.length && depth > 0) {
-        const c = input[j]!;
-        if (subSingle) {
-          if (c === "'") subSingle = false;
-        } else if (c === "\\" && j + 1 < input.length) {
-          j++;
-        } else if (c === "'" && !subDouble) {
-          subSingle = true;
-        } else if (c === '"') {
-          subDouble = !subDouble;
-        } else if (!subDouble && c === "(") {
-          depth++;
-        } else if (!subDouble && c === ")") {
-          depth--;
-          if (depth === 0) break;
-        }
-        j++;
+  const recordSubstitutionScript = (script: ParsedScript | undefined, source: string) => {
+    hasSubstitution = true;
+    if (!script) return;
+    if (script.errors?.length) hasUnclosedQuote = true;
+    const subSource = script.source ?? source.slice(script.pos, script.end);
+    const trimmed = subSource.trim();
+    if (trimmed) substitutions.push(trimmed);
+  };
+
+  const inspectArithmetic = (expr: ArithmeticExpression | undefined, source: string): boolean => {
+    if (!expr) return false;
+    switch (expr.type) {
+      case "ArithmeticBinary": {
+        const left = inspectArithmetic(expr.left, source);
+        const right = inspectArithmetic(expr.right, source);
+        return left || right;
       }
-      const inner = input.slice(i + 2, j).trim();
-      if (inner) results.push(inner);
-      i = j;
-      continue;
-    }
-    if (ch === "`") {
-      atWordStart = false;
-      let j = i + 1;
-      let inner = "";
-      while (j < input.length && input[j] !== "`") {
-        if (input[j] === "\\" && j + 1 < input.length) {
-          inner += input[j + 1];
-          j += 2;
-          continue;
-        }
-        inner += input[j];
-        j++;
+      case "ArithmeticUnary":
+        return inspectArithmetic(expr.operand, source);
+      case "ArithmeticTernary": {
+        const test = inspectArithmetic(expr.test, source);
+        const consequent = inspectArithmetic(expr.consequent, source);
+        const alternate = inspectArithmetic(expr.alternate, source);
+        return test || consequent || alternate;
       }
-      if (inner.trim()) results.push(inner.trim());
-      i = j;
-      continue;
+      case "ArithmeticGroup":
+        return inspectArithmetic(expr.expression, source);
+      case "ArithmeticWord":
+        return inspectWordParts(expr.parts, source);
+      case "ArithmeticCommandExpansion":
+        recordSubstitutionScript(expr.script, source);
+        return true;
     }
-    atWordStart = false;
-  }
-  return results;
+  };
+
+  const inspectParamOp = (op: ParameterOperation | undefined, source: string): void => {
+    if (!op) return;
+    switch (op.type) {
+      case "Default":
+      case "Remove":
+      case "Transform":
+        inspectWord(op.operand, source);
+        break;
+      case "Replace":
+        inspectWord(op.pattern, source);
+        inspectWord(op.replacement, source);
+        break;
+      case "Slice":
+        inspectWord(op.offset, source);
+        if (op.length) inspectWord(op.length, source);
+        break;
+      case "CaseModification":
+        if (op.operand) inspectWord(op.operand, source);
+        break;
+      case "Names":
+      case "Unknown":
+        break;
+    }
+  };
+
+  const inspectDoubleQuoted = (parts: readonly DoubleQuotedChild[], source: string): boolean => {
+    let expanded = false;
+    for (const part of parts) {
+      switch (part.type) {
+        case "Literal":
+          break;
+        case "SimpleExpansion":
+          expanded = true;
+          break;
+        case "ParameterExpansion":
+          expanded = true;
+          if (part.index) inspectWord(part.index, source);
+          inspectParamOp(part.operation, source);
+          break;
+        case "CommandExpansion":
+          expanded = true;
+          recordSubstitutionScript(part.script, source);
+          break;
+        case "ArithmeticExpansion":
+          expanded = true;
+          inspectArithmetic(part.expression, source);
+          break;
+      }
+    }
+    return expanded;
+  };
+
+  const inspectWordParts = (parts: readonly WordPart[] | undefined, source: string): boolean => {
+    if (!parts) return false;
+    let expanded = false;
+    for (const part of parts) {
+      switch (part.type) {
+        case "Literal":
+        case "SingleQuoted":
+          break;
+        case "DoubleQuoted":
+          if (inspectDoubleQuoted(part.parts, source)) expanded = true;
+          break;
+        case "AnsiCQuoted":
+          hasAnsiQuote = true;
+          break;
+        case "LocaleString":
+          hasAnsiQuote = true;
+          if (inspectDoubleQuoted(part.parts, source)) expanded = true;
+          break;
+        case "SimpleExpansion":
+          expanded = true;
+          break;
+        case "ParameterExpansion":
+          expanded = true;
+          if (part.index) inspectWord(part.index, source);
+          inspectParamOp(part.operation, source);
+          break;
+        case "CommandExpansion":
+        case "ProcessSubstitution":
+          expanded = true;
+          recordSubstitutionScript(part.script, source);
+          break;
+        case "ArithmeticExpansion":
+          expanded = true;
+          inspectArithmetic(part.expression, source);
+          break;
+        case "Glob":
+          expanded = true;
+          if (part.kind === "bracket") inspectWordParts(part.parts, source);
+          break;
+        case "ExtendedGlob":
+        case "BraceExpansion":
+          expanded = true;
+          inspectWordParts(part.parts, source);
+          break;
+      }
+    }
+    return expanded;
+  };
+
+  const inspectWord = (word: Word, source: string): boolean => inspectWordParts(word.parts, source);
+
+  const inspectAssignment = (assignment: Assignment, source: string): boolean => {
+    let expanded = false;
+    if (assignment.index && inspectWord(assignment.index, source)) expanded = true;
+    if (assignment.value.type === "Word") {
+      if (inspectWord(assignment.value, source)) expanded = true;
+    } else {
+      expanded = true;
+      for (const el of assignment.value.elements) {
+        inspectWord(el, source);
+      }
+    }
+    return expanded;
+  };
+
+  const inspectRedirect = (redir: Redirection, source: string): void => {
+    if (redir.type === "HereDoc") {
+      hasRedirection = true;
+      inspectWordParts(redir.body.parts, source);
+      return;
+    }
+    const targetExpanded = redir.target ? inspectWord(redir.target, source) : false;
+    if (!isBenignRedirect(redir, targetExpanded)) {
+      hasRedirection = true;
+    }
+  };
+
+  const inspectTest = (expr: TestExpression, source: string): void => {
+    switch (expr.type) {
+      case "TestUnary":
+        inspectWord(expr.operand, source);
+        break;
+      case "TestBinary":
+        inspectWord(expr.left, source);
+        inspectWord(expr.right, source);
+        break;
+      case "TestLogical":
+        for (const op of expr.operands) inspectTest(op, source);
+        break;
+      case "TestNot":
+        inspectTest(expr.operand, source);
+        break;
+      case "TestGroup":
+        inspectTest(expr.expression, source);
+        break;
+    }
+  };
+
+  const walkCompoundList = (list: CompoundList, source: string): void => {
+    for (const stmt of list.commands) walkStatement(stmt, source);
+  };
+
+  const walkCommandNode = (node: CommandNode, source: string): void => {
+    switch (node.type) {
+      case "Command": {
+        const tokens: string[] = [];
+        let segmentHasExpansion = false;
+        for (const item of node.prefix) {
+          if (item.type === "Assignment") {
+            if (inspectAssignment(item, source)) segmentHasExpansion = true;
+            const value = item.value.type === "Word" ? item.value.value : item.text;
+            tokens.push(`${item.name}${item.append ? "+=" : "="}${value}`);
+          } else {
+            inspectRedirect(item, source);
+          }
+        }
+        if (node.name) {
+          if (inspectWord(node.name, source)) segmentHasExpansion = true;
+          tokens.push(node.name.value);
+        }
+        for (const item of node.suffix) {
+          if (item.type === "Word") {
+            if (inspectWord(item, source)) segmentHasExpansion = true;
+            tokens.push(item.value);
+          } else if (item.type === "Assignment") {
+            if (inspectAssignment(item, source)) segmentHasExpansion = true;
+            const value = item.value.type === "Word" ? item.value.value : item.text;
+            tokens.push(`${item.name}${item.append ? "+=" : "="}${value}`);
+          } else {
+            inspectRedirect(item, source);
+          }
+        }
+        if (tokens.length > 0) {
+          segments.push({ tokens, hasExpansion: segmentHasExpansion });
+        }
+        return;
+      }
+      case "Redirected":
+        for (const redir of node.redirects) inspectRedirect(redir, source);
+        walkCommandNode(node.command, source);
+        return;
+      case "Subshell":
+      case "BraceGroup":
+        // Compound grouping fails closed on fast-path & standing rules, while still inspecting
+        // inner commands for hard blocks.
+        hasSubstitution = true;
+        walkCompoundList(node.body, source);
+        return;
+      case "If":
+        hasSubstitution = true;
+        walkCompoundList(node.clause, source);
+        walkCompoundList(node.then, source);
+        for (const elif of node.elif) {
+          walkCompoundList(elif.clause, source);
+          walkCompoundList(elif.then, source);
+        }
+        if (node.else) walkCompoundList(node.else, source);
+        return;
+      case "For":
+      case "Select":
+        hasSubstitution = true;
+        if (node.wordlist) {
+          for (const word of node.wordlist) inspectWord(word, source);
+        }
+        walkCompoundList(node.body, source);
+        return;
+      case "ArithmeticFor":
+        hasSubstitution = true;
+        inspectArithmetic(node.initialize, source);
+        inspectArithmetic(node.test, source);
+        inspectArithmetic(node.update, source);
+        walkCompoundList(node.body, source);
+        return;
+      case "While":
+        hasSubstitution = true;
+        walkCompoundList(node.clause, source);
+        walkCompoundList(node.body, source);
+        return;
+      case "Case":
+        hasSubstitution = true;
+        inspectWord(node.word, source);
+        for (const item of node.items) {
+          for (const pat of item.pattern) inspectWord(pat, source);
+          walkCompoundList(item.body, source);
+        }
+        return;
+      case "Function":
+        hasSubstitution = true;
+        if (node.body.type === "CompoundList") walkCompoundList(node.body, source);
+        else walkCommandNode(node.body, source);
+        return;
+      case "Coproc":
+        hasBackground = true;
+        if (node.body.type === "CompoundList") walkCompoundList(node.body, source);
+        else walkCommandNode(node.body, source);
+        return;
+      case "TestCommand":
+        hasSubstitution = true;
+        inspectTest(node.expression, source);
+        return;
+      case "ArithmeticCommand":
+        hasSubstitution = true;
+        inspectArithmetic(node.expression, source);
+        return;
+    }
+  };
+
+  const walkPipelineNode = (node: PipelineNode, source: string): void => {
+    if (node.type === "Pipeline") {
+      for (const cmd of node.commands) walkCommandNode(cmd, source);
+      return;
+    }
+    walkCommandNode(node, source);
+  };
+
+  const walkStatement = (stmt: Statement, source: string): void => {
+    if (stmt.background) hasBackground = true;
+    if (stmt.command.type === "AndOr") {
+      for (const cmd of stmt.command.commands) walkPipelineNode(cmd, source);
+      return;
+    }
+    walkPipelineNode(stmt.command, source);
+  };
+
+  const scriptSource = ast.source ?? input;
+  for (const stmt of ast.commands) walkStatement(stmt, scriptSource);
+
+  return {
+    segments,
+    substitutions,
+    hasRedirection,
+    hasSubstitution,
+    hasBackground,
+    hasUnclosedQuote,
+    hasAnsiQuote,
+  };
 }
 
 /** Linear-time fork-bomb detector (avoids polynomial regex backtracking). */

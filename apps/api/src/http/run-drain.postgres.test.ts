@@ -169,11 +169,8 @@ describePostgres("an API a deploy replaces, and the chat turns it is running (Po
     const thread = await system.thread.create({ data: { spaceId: id, userId: id, botId: bot.id } });
     return async () => {
       const owner = { spaceId: id, userId: id, botId: bot.id, threadId: thread.id };
-      const task = await system.task.create({
-        data: { ...owner, prompt: "Say hello.", status: "queued" },
-      });
       return system.run.create({
-        data: { ...owner, taskId: task.id, trigger: "user", status: "queued" },
+        data: { ...owner, prompt: "Say hello.", trigger: "user", status: "queued" },
       });
     };
   }

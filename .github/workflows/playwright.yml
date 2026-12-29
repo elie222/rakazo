@@ -46,18 +46,19 @@ env:
   TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: mirror.gcr.io/
 
 jobs:
-  # Pull requests run 6 balanced smoke shards (core user journeys only) to keep CI near two minutes.
-  # Nightly runs 6 shards plus the two dedicated heavy jobs (page-browser, pages) across the full suite.
+  # Pull requests run 4 balanced smoke shards (core user journeys only) against a production preview
+  # build to keep CI near two minutes. Nightly runs 6 shards plus the two dedicated heavy jobs
+  # (page-browser, pages) across the full suite.
   # Postgres boots beside checkout and install instead of inside the Playwright step via Testcontainers.
   shard:
-    name: Web E2E (${{ matrix.shard }}/6)
+    name: Web E2E (${{ matrix.shard }}/${{ inputs.nightly && '6' || '4' }})
     if: inputs.e2e != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(inputs.nightly && '[1,2,3,4,5,6]' || '[1,2,3,4]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # Boots beside pnpm install so the harness does not wait on Testcontainers after install.
@@ -67,6 +68,7 @@ jobs:
         uses: ./.github/actions/setup-workspace
         with:
           playwright: "true"
+          prisma: "true"
       - name: Install Chromium
         if: steps.setup.outputs.playwright-cache-hit != 'true'
         timeout-minutes: 5
@@ -125,14 +127,21 @@ jobs:
         with:
           path: ${{ runner.temp }}/fonts-noto-cjk
           key: ${{ steps.cjk-key.outputs.key }}
+      - name: Build web app for preview
+        if: ${{ !inputs.nightly }}
+        env:
+          E2E_PREVIEW: "1"
+          VITE_DEFAULT_UI_LOCALE: en
+        run: pnpm --filter @rakazo/web build
       - name: Wait for Postgres
         run: bash .github/actions/start-postgres/wait.sh
       - name: Run Playwright tests
         id: playwright_tests
         env:
-          SHARD: ${{ matrix.shard }}/6
+          SHARD: ${{ matrix.shard }}/${{ inputs.nightly && '6' || '4' }}
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
+          E2E_PREVIEW: ${{ !inputs.nightly && '1' || '' }}
         run: pnpm test:e2e -- --shard="$SHARD"
       - name: Upload shard results
         if: always()
@@ -171,6 +180,7 @@ jobs:
         uses: ./.github/actions/setup-workspace
         with:
           playwright: "true"
+          prisma: "true"
       - name: Install Chromium
         if: steps.setup.outputs.playwright-cache-hit != 'true'
         timeout-minutes: 5
@@ -249,6 +259,8 @@ jobs:
       history_entry: ${{ steps.publish.outputs.history_entry }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          sparse-checkout: ${{ !inputs.publish_report && 'apps/web/package.json' || '' }}
       # Only the report publisher needs the workspace; merging the shard reports needs Playwright alone.
       - uses: ./.github/actions/setup-workspace
         if: inputs.publish_report
@@ -256,7 +268,12 @@ jobs:
         if: ${{ !inputs.publish_report }}
         with:
           node-version: 24
-          check-latest: true
+      - name: Cache npm for Playwright report merge
+        if: ${{ !inputs.publish_report }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.npm
+          key: playwright-merge-${{ runner.os }}-${{ hashFiles('apps/web/package.json') }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.e2e != 'false'
         with:
@@ -278,7 +295,7 @@ jobs:
           SHARDS: ${{ runner.temp }}/shards
           HEAVY: ${{ runner.temp }}/heavy
           WWW: ${{ runner.temp }}/www
-          SHARD_TOTAL: "6"
+          SHARD_TOTAL: ${{ inputs.nightly && '6' || '4' }}
           HEAVY_SPECS: ${{ inputs.nightly && 'page-browser pages' || '' }}
           E2E: ${{ inputs.e2e }}
         run: |

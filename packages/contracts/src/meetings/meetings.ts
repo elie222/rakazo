@@ -70,6 +70,8 @@ const meeting = z.object({
   createdAt: z.number(),
   transcriptAvailable: z.boolean(),
   error: z.string().optional(),
+  /** Where a credit-charged bot leaves unless more credit is held; it moves as holds renew. */
+  endsAt: z.string().optional(),
 });
 
 const session = z.object({ id: z.string().min(1).max(128) });
@@ -88,6 +90,8 @@ export const meetingsRpc = {
       z.object({
         enabled: z.boolean(),
         setupRequired: z.enum(["provider", "space"]).optional(),
+        /** How long the credits allow a new bot; only when that is less than a bot's own limit. */
+        availableSeconds: z.number().int().nonnegative().optional(),
         meetings: z.array(meeting),
       }),
     ),

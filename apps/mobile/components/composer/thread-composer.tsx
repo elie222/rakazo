@@ -48,6 +48,7 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { nativeEditCaret } from "../../lib/composer/native-edit-caret";
+import type { UserBubble } from "../../lib/messages/user-bubble";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
@@ -109,6 +110,8 @@ type ThreadComposerProps = {
   onEmptied?: () => void;
   /** The chat's model, shown in the box when the person turned the model picker on. */
   model?: ComposerModel;
+  /** The bot's chat bubble colors; send and voice call actions match them, as on web. */
+  userBubble?: UserBubble;
 };
 
 export function ThreadComposer({
@@ -133,6 +136,7 @@ export function ThreadComposer({
   allowSideChat,
   onEmptied,
   model,
+  userBubble,
 }: ThreadComposerProps) {
   const tokens = useMobileTokens();
   // A mention is plain text in the link blue; it turns bold while a backspace has it selected.
@@ -524,6 +528,8 @@ export function ThreadComposer({
     }
   }
 
+  const actionBg = userBubble?.background ?? tokens.primary;
+  const actionFg = userBubble?.foreground ?? tokens.primaryForeground;
   const sendButton = (
     <Pressable
       accessibilityRole="button"
@@ -534,16 +540,11 @@ export function ThreadComposer({
       style={{ marginBottom: pillInset, opacity: sendBlocked ? 0.5 : 1 }}
     >
       <GlassSurface
-        tint={tokens.primary}
+        tint={actionBg}
         style={composerPillStyle}
-        fallbackStyle={{ backgroundColor: tokens.primary }}
+        fallbackStyle={{ backgroundColor: actionBg }}
       >
-        <NativeSymbol
-          ios="arrow.up"
-          android="arrow-up"
-          size={15}
-          color={tokens.primaryForeground}
-        />
+        <NativeSymbol ios="arrow.up" android="arrow-up" size={15} color={actionFg} />
       </GlassSurface>
     </Pressable>
   );
@@ -950,15 +951,15 @@ export function ThreadComposer({
                   style={{ marginBottom: pillInset }}
                 >
                   <GlassSurface
-                    tint={tokens.primary}
+                    tint={actionBg}
                     style={composerPillStyle}
-                    fallbackStyle={{ backgroundColor: tokens.primary }}
+                    fallbackStyle={{ backgroundColor: actionBg }}
                   >
                     <NativeSymbol
                       ios="waveform"
                       android="pulse-outline"
                       size={15}
-                      color={tokens.primaryForeground}
+                      color={actionFg}
                     />
                   </GlassSurface>
                 </Pressable>

@@ -155,9 +155,8 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
 
   it("does not return a scheduled run or another member's", async () => {
     const work = { spaceId, botId, threadId, userId: ada, status: "running" };
-    const task = await system.task.create({ data: { ...work, prompt: PROMPT } });
     const scheduled = await system.run.create({
-      data: { ...work, taskId: task.id, trigger: "routine", routineId },
+      data: { ...work, prompt: PROMPT, trigger: "routine", routineId },
     });
     const bobs = await runNow(bob);
     const mine = await runNow();

@@ -13,8 +13,8 @@ const hotQueries = [
     sql: `SELECT id FROM messages WHERE "runId" = $1 AND role = 'bot' ORDER BY seq`,
   },
   {
-    name: "a task's runs (delete cascade)",
-    index: "runs_taskId_idx",
+    name: "a run by task ID",
+    index: "runs_taskId_key",
     sql: `SELECT id FROM runs WHERE "taskId" = $1`,
   },
   {

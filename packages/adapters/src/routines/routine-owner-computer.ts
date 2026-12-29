@@ -93,8 +93,8 @@ export async function routineRunUsesOwnerComputer(
   });
   if (!routine?.computerPromptHash) return false;
   const [task, thread] = await Promise.all([
-    prisma.task.findUnique({
-      where: { id: run.taskId },
+    prisma.run.findUnique({
+      where: { taskId: run.taskId },
       select: { prompt: true, routinePromptLength: true, routinePromptSnapshot: true },
     }),
     prisma.thread.findUnique({ where: { id: run.threadId }, select: { groupId: true } }),

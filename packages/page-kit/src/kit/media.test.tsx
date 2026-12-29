@@ -38,7 +38,6 @@ beforeEach(() => {
   vi.spyOn(window, "postMessage").mockImplementation((message: unknown) => {
     posted.push(message);
   });
-  window.matchMedia ??= (() => ({ matches: false })) as never;
   Element.prototype.scrollTo ??= () => {};
 });
 afterEach(() => {

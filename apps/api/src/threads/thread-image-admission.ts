@@ -2,6 +2,8 @@ import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import {
+  approvedModelCreditOffering,
+  approvedModelCreditSeesImages,
   CHATGPT_OAUTH_PROVIDER,
   codexLiveModel,
   connectionModelSettings,
@@ -24,7 +26,12 @@ import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { appliedModelRole, findModelCredential, findModelCredentialById } from "@rakazo/db";
+import {
+  appliedModelRole,
+  findModelCredential,
+  findModelCredentialById,
+  runAsSystemInTransaction,
+} from "@rakazo/db";
 
 type ModelChoice = {
   modelProvider: string | null;
@@ -137,6 +144,25 @@ export async function assertThreadImageInput(
         provider === OPENAI_COMPATIBLE_PROVIDER_ID
           ? modelAcceptsImageInput(provider, id, settings.images) || settings.images
           : settings.images;
+    }
+  }
+  if (
+    supportsImages === undefined &&
+    configuration?.hostedProvider &&
+    !credential &&
+    organizationConnection === undefined &&
+    approvedModelCreditOffering(provider, id)
+  ) {
+    try {
+      const read = () => approvedModelCreditSeesImages(prisma, configuration.secrets, provider, id);
+      const inTransaction =
+        typeof (prisma as { $transaction?: unknown }).$transaction !== "function" &&
+        typeof prisma.$queryRaw === "function";
+      supportsImages = inTransaction
+        ? await runAsSystemInTransaction(prisma, "read approved model credit image support", read)
+        : await read();
+    } catch {
+      // An unavailable operator connection leaves image input unknown.
     }
   }
   if (provider === CHATGPT_OAUTH_PROVIDER && configuration?.codexCatalog && credential) {

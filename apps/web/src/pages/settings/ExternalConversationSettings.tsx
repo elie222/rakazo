@@ -5,6 +5,7 @@ import type {
   Bot,
   ExternalConversation,
   ExternalConversationPolicy,
+  TeamChatAccess,
 } from "@rakazo/contracts";
 import type { ListenMode } from "@rakazo/core";
 import {
@@ -63,6 +64,7 @@ export function ExternalConversationSettings({
   const [mode, setMode] = useState<ListenMode>(() =>
     listenMode(conversation.teamChatAmbientEnabled),
   );
+  const [access, setAccess] = useState<TeamChatAccess>(conversation.teamChatAccess ?? "channel");
   const [rules, setRules] = useState<string | null>(conversation.teamChatRules || null);
   const [policies, setPolicies] = useState<AutomatedSenderPolicies>(
     conversation.automatedSenderPolicies,
@@ -86,6 +88,7 @@ export function ExternalConversationSettings({
   const draftJson = JSON.stringify({
     teamChatAmbientEnabled: ambientValue(mode),
     teamChatRules: rules,
+    teamChatAccess: access,
     automatedSenderPolicies: policies,
     botId,
   });
@@ -104,6 +107,11 @@ export function ExternalConversationSettings({
     { value: "inherit", label: t`Same as ${botName}` },
     { value: "listen", label: t`Every message` },
     { value: "mentions", label: t`Mentions only` },
+  ];
+  const accessChoices: Array<{ value: TeamChatAccess; label: string }> = [
+    { value: "channel", label: t`This room only` },
+    { value: "knowledge", label: t`Bot knowledge` },
+    { value: "knowledge_and_apps", label: t`Knowledge & apps` },
   ];
   const effectiveMode = (ambientValue(mode) ?? bot.teamChatAmbientEnabled) ? "listen" : "mentions";
   const senderModeLabels: Record<AutomatedSenderPolicyMode, string> = {
@@ -171,6 +179,49 @@ export function ExternalConversationSettings({
             </SelectGroup>
           </SelectContent>
         </Select>
+      </div>
+
+      <div className="mt-4">
+        <div className="flex items-center justify-between gap-3">
+          <span id={`${fieldId}-access`} className="text-body text-foreground">
+            <Trans>Others can use</Trans>
+          </span>
+          <Select
+            value={access}
+            onValueChange={(next) => {
+              if (!next) return;
+              setAccess(next as TeamChatAccess);
+            }}
+            items={accessChoices}
+          >
+            <SelectTrigger size="sm" aria-labelledby={`${fieldId}-access`}>
+              <SelectValue>
+                {accessChoices.find((choice) => choice.value === access)?.label}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false} align="end">
+              <SelectGroup>
+                {accessChoices.map((choice) => (
+                  <SelectItem key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </div>
+        {access !== "channel" ? (
+          <p className="mt-2 text-body-sm text-muted-foreground">
+            {access === "knowledge" ? (
+              <Trans>People in this room can read {botName}’s memory, skills, and pages.</Trans>
+            ) : (
+              <Trans>
+                People in this room can read {botName}’s memory, skills, and pages, and use its
+                connected apps.
+              </Trans>
+            )}
+          </p>
+        ) : null}
       </div>
 
       <Field className="mt-6">
@@ -284,6 +335,7 @@ export function ExternalConversationSettings({
               policy: {
                 teamChatAmbientEnabled: ambientValue(mode),
                 teamChatRules: rules,
+                teamChatAccess: access,
                 automatedSenderPolicies: policies,
               },
               botId: botEdit === conversation.botId ? undefined : botEdit,
