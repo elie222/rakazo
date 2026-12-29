@@ -161,6 +161,16 @@ async function main() {
     balancedSpecsPromise.catch(() => undefined);
 
     const db = await import("@rakazo/db");
+    // Overlap API module transpilation/loading with schema restore and role provisioning.
+    const apiModulesPromise = !integration
+      ? Promise.all([
+          import("@rakazo/adapters"),
+          import("@rakazo/api/app"),
+          import("@hono/node-server"),
+        ])
+      : null;
+    apiModulesPromise?.catch(() => undefined);
+
     await migrateOrRestoreSchema(migrationUrl, db);
     await db.provisionRuntimeRole(migrationUrl, databaseUrl);
 
@@ -218,11 +228,7 @@ async function main() {
       return;
     }
 
-    const [adapters, { createApp }, { serve }] = await Promise.all([
-      import("@rakazo/adapters"),
-      import("@rakazo/api/app"),
-      import("@hono/node-server"),
-    ]);
+    const [adapters, { createApp }, { serve }] = await apiModulesPromise!;
     const {
       ComposioConnector,
       FakeComposioClient,
