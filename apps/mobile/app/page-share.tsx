@@ -381,6 +381,6 @@ function LinkActions({ link, review }: { link: string; review: boolean }) {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  content: { paddingTop: 12, paddingBottom: 24 },
+  content: { paddingTop: 12, paddingBottom: 24, gap: 16 },
   error: { paddingHorizontal: 20, fontSize: 13 },
 });
