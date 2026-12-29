@@ -116,6 +116,7 @@ interface WorkerTestDb {
   runtimeUrl: string;
   realtimeUrl: string;
   truncateSql: string | null;
+  ownerPool: ReturnType<typeof import("@rakazo/db").createPool> | null;
   fileSeq: number;
 }
 
@@ -142,9 +143,9 @@ if (process.env.VERIFY_DATABASE) {
     const existing = reuseWorkerDb ? workerGlobals[workerDbSymbol] : undefined;
 
     if (existing) {
-      if (existing.truncateSql) {
-        const owner = createPool(existing.migrationUrl, { poolMax: 1 });
-        const client = await owner.connect();
+      if (existing.truncateSql && existing.ownerPool) {
+        const client = await existing.ownerPool.connect();
+        let failed = false;
         try {
           await client.query("BEGIN");
           // Bypass append-only BEFORE TRUNCATE triggers (e.g. billing_audit_events) for this reset.
@@ -152,11 +153,11 @@ if (process.env.VERIFY_DATABASE) {
           await client.query(existing.truncateSql);
           await client.query("COMMIT");
         } catch (error) {
+          failed = true;
           await client.query("ROLLBACK").catch(() => undefined);
           throw error;
         } finally {
-          client.release();
-          await owner.end();
+          client.release(failed);
         }
       }
       existing.fileSeq += 1;
@@ -188,10 +189,11 @@ if (process.env.VERIFY_DATABASE) {
       const realtimeUrl = urls.get("REALTIME_DATABASE_URL")!;
 
       if (reuseWorkerDb) {
-        const inspector = createPool(migrationUrl, { poolMax: 1 });
+        const ownerPool = createPool(migrationUrl, { poolMax: 1 });
+        ownerPool.options.allowExitOnIdle = true;
         let truncateSql: string | null = null;
         try {
-          const { rows } = await inspector.query<{ qualified: string }>(
+          const { rows } = await ownerPool.query<{ qualified: string }>(
             `SELECT format('%I.%I', schemaname, tablename) AS qualified
              FROM pg_tables
              WHERE (schemaname = 'public' AND tablename <> '_prisma_migrations')
@@ -201,14 +203,23 @@ if (process.env.VERIFY_DATABASE) {
           if (rows.length) {
             truncateSql = `TRUNCATE TABLE ${rows.map((row) => row.qualified).join(", ")} RESTART IDENTITY CASCADE`;
           }
-        } finally {
-          await inspector.end();
+        } catch (error) {
+          await ownerPool.end().catch(() => undefined);
+          throw error;
+        }
+        if (truncateSql) {
+          process.once("beforeExit", () => {
+            void ownerPool.end().catch(() => undefined);
+          });
+        } else {
+          await ownerPool.end();
         }
         workerGlobals[workerDbSymbol] = {
           migrationUrl,
           runtimeUrl,
           realtimeUrl,
           truncateSql,
+          ownerPool: truncateSql ? ownerPool : null,
           fileSeq: 1,
         };
         process.env.DATABASE_URL = withCacheScope(runtimeUrl, 1);
