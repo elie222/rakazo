@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { CacheCapabilitiesSchema } from "./model-connections.js";
 
 /**
  * The model members without their own run on, as an admin sees it. Keys never come back: only
@@ -8,6 +9,7 @@ export const DeploymentModelSettingsSchema = z.object({
   provider: z.string().nullable(),
   modelId: z.string().nullable(),
   baseUrl: z.string().optional(),
+  cacheCapabilities: CacheCapabilitiesSchema.optional(),
   keySaved: z.boolean(),
   /** Providers an admin can connect with a key, and their models; empty where none can be. */
   providers: z.array(
@@ -30,6 +32,7 @@ export const DeploymentModelUpdateSchema = z.union([
     baseUrl: z.string().trim().min(1).max(2048).optional(),
     /** Left out to keep the saved key, which requires the same provider and endpoint. */
     apiKey: z.string().trim().min(1).max(4096).optional(),
+    cacheCapabilities: CacheCapabilitiesSchema.optional(),
   }),
 ]);
 export type DeploymentModelUpdate = z.infer<typeof DeploymentModelUpdateSchema>;

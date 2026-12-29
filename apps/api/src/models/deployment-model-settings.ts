@@ -62,6 +62,7 @@ async function view(
       : undefined;
   return {
     baseUrl: endpoint?.baseUrl,
+    ...(endpoint?.cacheCapabilities ? { cacheCapabilities: endpoint.cacheCapabilities } : {}),
     provider: active?.provider ?? null,
     modelId: active?.modelId ?? null,
     keySaved: endpoint ? Boolean(endpoint.apiKey) : Boolean(saved?.deploymentModelCredentialCipher),
@@ -196,21 +197,32 @@ async function prepareModel(
   let plaintext: string | undefined;
   if (provider.customEndpoint) {
     if (!usableModelId(input.modelId)) throw new ClientError("BAD_REQUEST", "Enter a model ID");
-    const saved =
-      previousCipher && !input.apiKey
-        ? await loadAdminDeploymentConnection(deps.secrets, previousCipher)
-        : undefined;
+    const previousConnection = previousCipher
+      ? await loadAdminDeploymentConnection(deps.secrets, previousCipher)
+      : undefined;
+    const saved = !input.apiKey ? previousConnection : undefined;
     try {
       const endpoint = prepareOpenAiCompatibleConnect(input, {
         allowPrivate: deps.env.mcpAllowPrivateEndpoint,
       });
       assertHeaderSafeApiKey(endpoint.apiKey);
-      if (saved?.baseUrl !== endpoint.baseUrl) {
+      const nextCacheCapabilities =
+        input.cacheCapabilities !== undefined
+          ? input.cacheCapabilities
+          : previousConnection?.cacheCapabilities;
+      const cacheChanged =
+        Boolean(nextCacheCapabilities?.sessionAffinity) !==
+        Boolean(previousConnection?.cacheCapabilities?.sessionAffinity);
+      const endpointChanged = saved?.baseUrl !== endpoint.baseUrl;
+      if (endpointChanged) {
         await verifyOpenAiCompatibleApiKey(endpoint, deps.modelConnectionFetch, signal);
+      }
+      if (endpointChanged || cacheChanged) {
         plaintext = JSON.stringify({
           kind: "openai_compatible",
           baseUrl: endpoint.baseUrl,
-          apiKey: endpoint.apiKey,
+          apiKey: endpoint.apiKey ?? previousConnection?.apiKey,
+          ...(nextCacheCapabilities ? { cacheCapabilities: nextCacheCapabilities } : {}),
         });
       }
     } catch (error) {
