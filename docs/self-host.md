@@ -261,6 +261,7 @@ current rates.
 - [Secrets](./self-host-secrets.md): the required keys and how to keep them.
 - [Sign-in and accounts](./self-host-accounts.md): who can sign up, [setting up a team](./self-host-accounts.md#set-up-a-team),
   email, SSO, passkeys and passwords.
+- [Announcements](./announcements.md): notices server admins publish for everyone on the deployment.
 - [Models](./self-host-models.md): model providers, local models, approvals, media generation and
   [voice / live calls](./self-host-models.md#voice).
 - [Deployment speech](./deployment-voice.md): supply a shared server-wide default voice provider

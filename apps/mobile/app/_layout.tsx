@@ -739,6 +739,10 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen name="artifacts" options={glassHeaderOptions(t`Artifacts`)} />
+                      <Stack.Screen
+                        name="announcements"
+                        options={glassHeaderOptions(t`Announcements`)}
+                      />
                       <Stack.Screen name="artifact" options={{ title: t`Artifact` }} />
                       <Stack.Screen name="pages" options={glassHeaderOptions(t`Pages`)} />
                       <Stack.Screen name="shared-pages" />

@@ -117,6 +117,9 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("models/role");
             void refreshRpcQueries("models/list");
           }
+          if (kind === "announcements") {
+            void refreshRpcQueries("announcements/list");
+          }
           if (kind === "pins") {
             void refreshRpcQueries("pins/list");
             void refreshRpcQueries("collections/list");
