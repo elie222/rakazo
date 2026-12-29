@@ -10,6 +10,7 @@ import {
   reserveCredits,
   settleCredits,
   settleCreditsTx,
+  usedUpKindLimits,
 } from "./model-credits.js";
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
@@ -127,12 +128,17 @@ dbTests("kind limits", () => {
     expect(entry.fundedMicros).toBe(250_000n);
   });
 
-  // compat-shim(after v0.46.0): the previous release writes paid service calls without a kind.
-  it("classifies a paid service call written without a kind", async () => {
-    const id = `service:${organizationId}`;
-    await prisma.billingEntry.create({
-      data: { id, callId: id, source: `call:${id}`, organizationId, amountMicros: -1n },
-    });
-    expect(await funding(id)).toMatchObject({ kind: "paid_service" });
+  it("reports a kind once its limit is used up, with when it resets", async () => {
+    const now = new Date();
+    await reserveCredits(prisma, "video", organizationId, 0.3);
+    expect(await usedUpKindLimits(prisma, organizationId, now)).toEqual([]);
+    // A hold still running counts against the limit.
+    await reserveCredits(prisma, "video", organizationId, 0.2);
+    expect(await usedUpKindLimits(prisma, organizationId, now)).toEqual([
+      {
+        kind: "video",
+        resetsAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+      },
+    ]);
   });
 });

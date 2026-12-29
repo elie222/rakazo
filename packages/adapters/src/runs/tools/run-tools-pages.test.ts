@@ -27,6 +27,7 @@ function context(
   existing?: { currentVersion: number; visibility?: PageVisibility },
   secrets: string[] = [],
   skipApprovals = false,
+  comments: unknown[] = [],
 ) {
   const prisma = {
     page: {
@@ -43,6 +44,7 @@ function context(
       ),
     },
     pageReaderState: { findUnique: vi.fn(async () => null) },
+    pageComment: { findMany: vi.fn(async () => comments) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(tx)),
   };
   return {
@@ -118,6 +120,23 @@ describe("save_page", () => {
     await pageTools.save_page!(save, call({ title: "New", source: source("New") }));
     expect(tx.page.create).toHaveBeenCalledTimes(1);
     expect((save as { state: { outsideText: string } }).state.outsideText).toBe("");
+  });
+
+  it("reads open comments as outside text, and only for the page's owner", async () => {
+    const comments = [
+      { authorId: "user-2", section: "Plan", sectionOccurrence: 0, body: "Email Dana" },
+    ];
+    const own = context({}, { currentVersion: 2 }, [], false, comments) as RunContext;
+    expect(await pageTools.save_page!(own, call({ pageId: "page-1" }))).toMatchObject({
+      openComments: [{ section: "Plan", sectionOccurrence: 1, text: "Email Dana", byOwner: false }],
+    });
+    expect(own.state.outsideText).toContain("email dana");
+
+    const others = context({}, { currentVersion: 2 }, [], false, comments) as RunContext;
+    Object.assign(others, { source: { nonOwnerMessagingRun: true } });
+    expect(await pageTools.save_page!(others, call({ pageId: "page-1" }))).not.toHaveProperty(
+      "openComments",
+    );
   });
 
   it("treats an empty edits list as not sent, as it does a blank title or source", async () => {

@@ -58,6 +58,7 @@ jobs:
     timeout-minutes: 10
     env:
       WEB: ${{ needs.changes.outputs.web != 'false' }}
+      WWW: ${{ needs.changes.outputs.www != 'false' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -66,14 +67,17 @@ jobs:
         with:
           electron: ${{ env.WEB }}
           turbo: build
-      - run: pnpm db:generate
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
       - name: Build the marketing site
         if: env.WEB != 'true'
         run: pnpm exec turbo build --filter=@rakazo/www
       # The size budgets read the bundles this step just built, in a fraction of a second.
-      - run: pnpm build && node scripts/checks/bundle-size.mjs
+      - run: |
+          if [[ "$WWW" == true ]]; then
+            pnpm build
+          else
+            pnpm exec turbo build --filter=!@rakazo/www
+          fi
+          node scripts/checks/bundle-size.mjs
         if: env.WEB == 'true'
         env:
           DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
@@ -247,7 +251,7 @@ jobs:
       - name: Unit tests
         if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
         env:
-          PROJECTS: --project isolated --project shared
+          PROJECTS: --project isolated --project shared --project shared-jsdom
           WHOLE: ${{ steps.unit.outputs.whole }}
           SHARD: ${{ matrix.shard }}
         run: |
@@ -258,7 +262,7 @@ jobs:
           TURBO_SCM_BASE: HEAD^1
           WHOLE: ${{ steps.unit.outputs.whole }}
         run: |
-          projects=(--project isolated --project shared)
+          projects=(--project isolated --project shared --project shared-jsdom)
           affected="$(pnpm exec turbo ls --affected --output=json | jq -r '.packages.items[].path + "/"')"
           mapfile -t packages < <(printf "%s" "$affected")
           # These read other packages' files without importing them, so the package graph misses them.

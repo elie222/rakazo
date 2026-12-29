@@ -7,7 +7,6 @@ import {
   currentSessionGeneration,
   replaceSessionTokenIfCurrent,
   rotateSessionTokenIfCurrent,
-  tokenFromAuthResponse,
 } from "../api/session";
 import { authErrorText, authResponseErrorText, sessionSaveErrorText } from "../api/user-error";
 import { openInAppAuthSession } from "../platform/browser-auth";
@@ -38,16 +37,12 @@ export async function continueWithSso(
       { method: "POST", headers: { origin: "rakazo://" } },
       {},
     );
-    // compat-shim(after v0.46.0): a server without the code exchange returns the session cookie.
-    const legacyServer = attempt.response.status === 404;
-    const { verifier, challenge } = legacyServer ? {} : attempt.body;
-    if (!legacyServer && (!attempt.response.ok || attempt.invalidJson || !verifier || !challenge))
+    const { verifier, challenge } = attempt.body;
+    if (!attempt.response.ok || attempt.invalidJson || !verifier || !challenge)
       throw new Error(
         authResponseErrorText(attempt.response.status, attempt.body, attempt.invalidJson),
       );
-    const returnURL = challenge
-      ? `${callbackURL}?${new URLSearchParams({ challenge })}`
-      : callbackURL;
+    const returnURL = `${callbackURL}?${new URLSearchParams({ challenge })}`;
     requireCurrentSession();
     const previous = action === "reauthenticate" ? await sessionUser(apiBase, headers) : undefined;
     // The token the server replaces is the one these requests carry; a second read could differ.
@@ -109,10 +104,7 @@ export async function continueWithSso(
       );
     requireCurrentSession();
     if (action === "link") return true;
-    // Only a server without the code exchange leaves `verifier` unset.
-    const token = verifier
-      ? await exchangeCode(apiBase, callback.searchParams.get("code"), verifier)
-      : cookieToken(callback.searchParams.get("cookie"));
+    const token = await exchangeCode(apiBase, callback.searchParams.get("code"), verifier);
     requireCurrentSession();
     const user = await sessionUser(apiBase, { authorization: `Bearer ${token}` });
     if (!user || (action === "reauthenticate" && (!previous || previous !== user)))
@@ -159,12 +151,4 @@ async function exchangeCode(apiBase: string, code: string | null, verifier: stri
     throw new Error(authResponseErrorText(response.status, body, invalidJson));
   if (!body.token) throw new Error(t`Sign-in did not return a session`);
   return body.token;
-}
-
-function cookieToken(cookie: string | null) {
-  const token = cookie
-    ? tokenFromAuthResponse(new Response(null, { headers: { "set-cookie": cookie } }), null)
-    : "";
-  if (!token) throw new Error(t`Sign-in did not return a session`);
-  return token;
 }

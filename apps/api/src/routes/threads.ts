@@ -867,6 +867,7 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
         const read = await markThreadRead(deps.prisma, context.actor, target, {
           displayedSeq: input.displayedSeq,
         });

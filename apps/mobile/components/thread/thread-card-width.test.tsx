@@ -1199,7 +1199,11 @@ describe("thread cards", () => {
     const stopButton = () =>
       [...container.querySelectorAll("button")].find((node) => node.textContent === "Stop");
     const show = (message: MobileMessage) =>
-      act(() => root.render(<Bubble botId="bot-1" bots={[]} message={message} actionProps={{}} />));
+      act(() =>
+        root.render(
+          <Bubble botId="bot-1" sideThreadId="side" bots={[]} message={message} actionProps={{}} />,
+        ),
+      );
     show(helper("subagent:live", "running"));
     expect(stopButton()).toBeUndefined();
     show(helper("card-1", "running"));
@@ -1207,7 +1211,7 @@ describe("thread cards", () => {
     await vi.waitFor(() =>
       expect(rpc).toHaveBeenCalledExactlyOnceWith(
         "threads/stopHelper",
-        { botId: "bot-1", messageId: "card-1" },
+        { botId: "bot-1", sideThreadId: "side", messageId: "card-1" },
         expect.anything(),
       ),
     );

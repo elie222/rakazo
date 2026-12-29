@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints which CI areas a pull request's merge commit can affect, as GitHub step outputs.
 # web: anything beyond the mobile app, the marketing site, docs/ and agent notes. e2e skips
-# Exact, Compose, and the worker, which the E2E harness never launches.
+# Compose and the worker, which the E2E harness never launches.
 # www: the marketing site, the docs/ it publishes, the workspace packages it imports
 # (WWW_PACKAGES, kept equal to its dependencies by changed-areas.test.py), root config and CI.
 # native: the desktop app, the computer, screen and sandbox adapters its native tests load, and
@@ -165,7 +165,7 @@ while IFS= read -r file; do
       continue
       ;;
     # Electron-only code, CLI packaging, and non-English catalogs still run builds but skip English browser smoke.
-    apps/desktop/* | apps/cli/* | packages/i18n/locales/* | apps/exact/* | apps/worker/* | infra/compose/* | scripts/feature-map/*)
+    apps/desktop/* | apps/cli/* | packages/i18n/locales/* | apps/worker/* | infra/compose/* | scripts/feature-map/*)
       web=true
       continue
       ;;

@@ -23,13 +23,14 @@ describe("EncryptedSecretStore", () => {
     );
     vi.mocked(crypto.scrypt).mockClear();
 
-    // A list reads every item at once, and the next list reads them all again.
+    // A list reads every item at once on a cold reader, and the next list reads them all again.
+    const reader = new EncryptedSecretStore("test-only-encryption-key");
     for (let pass = 0; pass < 2; pass++) {
       await expect(
-        Promise.all(records.map((record) => store.load(record.ciphertext, record.id))),
+        Promise.all(records.map((record) => reader.load(record.ciphertext, record.id))),
       ).resolves.toEqual(["one", "two", "three"]);
     }
-    await expect(store.load(records[0]!.ciphertext, records[0]!.id)).resolves.toBe("one");
+    await expect(reader.load(records[0]!.ciphertext, records[0]!.id)).resolves.toBe("one");
 
     expect(crypto.scrypt).toHaveBeenCalledTimes(3);
   });

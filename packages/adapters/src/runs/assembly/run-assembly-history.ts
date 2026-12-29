@@ -4,6 +4,7 @@ import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
   isApprovalAskBlock,
+  isCallClientNonce,
   sliceWellFormed,
   userTurnMessageForRun,
 } from "@rakazo/core";
@@ -14,6 +15,7 @@ import {
   readMessageBlocks,
   storedMessageBlocks,
 } from "@rakazo/db";
+import { liveMemory } from "../../memory/live-memory.js";
 import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -30,6 +32,7 @@ import {
   loadSpacePeople,
   loadThreadSpeakers,
   neutralizeSpeakerLabels,
+  personSpeaker,
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
@@ -396,6 +399,31 @@ export async function loadTurnContext(
   const capabilities = semanticMemory?.describe().capabilities;
   const recallsEachRun = capabilities?.recallEachRun === true;
   const compacted = thread.historyCompactedUpToSeq != null;
+  // Start the current request's check alongside normal recall without delaying the model.
+  const observer =
+    semanticMemory?.live &&
+    threadContext.includeSemanticRecall &&
+    !parts.records.storedTurnCheckpoint &&
+    !messagingChannelRun &&
+    !parts.records.unverifiedSenderRun &&
+    !parts.records.privateMemberUserId &&
+    !isCallClientNonce(parts.records.sourceMessage?.clientNonce) &&
+    deps.runtime.describe().capabilities.liveMemory
+      ? liveMemory(
+          {
+            deps,
+            run,
+            bot,
+            thread,
+            context,
+            secrets: hold.secrets,
+            memory: { semantic: semanticMemory },
+          },
+          currentTurnMessage,
+          parts.thread.speakers ? personSpeaker(parts.thread.people, run.userId) : undefined,
+        )
+      : undefined;
+  hold.closeLiveMemory = observer?.close;
   const recallPromise =
     threadContext.includeSemanticRecall &&
     semanticMemory &&
@@ -521,6 +549,7 @@ export async function loadTurnContext(
     routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,
+    liveMemory: observer,
   };
 }
 

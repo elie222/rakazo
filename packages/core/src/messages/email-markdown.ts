@@ -3,11 +3,11 @@ import { toHtml } from "hast-util-to-html";
 import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
 import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { chatGfm } from "../user-markdown/chat-gfm.js";
 
-const markdownParser = unified().use(remarkParse).use(remarkGfm).use(remarkBreaks);
+const markdownParser = unified().use(remarkParse).use(chatGfm).use(remarkBreaks);
 
 const LINK_PROTOCOL = /^(?:https?|mailto):/i;
 const BORDER = "1px solid #d0d7de";

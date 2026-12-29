@@ -41,12 +41,7 @@ const savedCharge = z.object({
   videoMicros: z.number().int().nonnegative().optional(),
   /** The provider price a ledger hold was reserved for, under `media:<job id>`. */
   heldMicros: z.number().int().positive().optional(),
-  /** compat-shim(after v0.46.0): a price the previous release admitted against the media allowance. */
-  charge: z.object({ organizationId: z.string(), micros: z.number().int().positive() }).optional(),
 });
-
-/** compat-shim(after v0.46.0): a previous-release generation's allowance charge. */
-export type StoredMediaCharge = { organizationId: string; kind: string; amountMicros: number };
 
 function savedMediaPrice(effect: Pick<ExternalEffect, "id" | "request">) {
   return readJsonColumn(
@@ -107,7 +102,6 @@ export async function generateMediaFromTool(options: {
       result: { provider: string; jobId?: string };
       /** Settles the job's ledger hold at this provider cost. */
       hold?: { costMicros: number };
-      charge?: StoredMediaCharge;
       spend?: OwnKeyMediaSpend;
     },
   ) => Promise<{ artifactId: string; block: MessageBlock }>;
@@ -267,7 +261,7 @@ export async function generateMediaFromTool(options: {
       return { status: "completed", artifactId: artifact.id };
     }
     // Read before the provider is asked, so a request that cannot be read discards no output.
-    const { charge, heldMicros, videoMicros } = savedMediaPrice(reservation);
+    const { heldMicros, videoMicros } = savedMediaPrice(reservation);
     if (video && typeof args.jobId === "string") {
       const claim = await prisma.externalEffect.updateMany({
         where: {
@@ -379,15 +373,6 @@ export async function generateMediaFromTool(options: {
           result: fetched,
           // Charged with the stored output: what the provider reported it cost, else the saved price.
           ...(heldMicros ? { hold: { costMicros: output.output.costMicros ?? heldMicros } } : {}),
-          ...(charge
-            ? {
-                charge: {
-                  organizationId: charge.organizationId,
-                  kind: video ? "video" : "image",
-                  amountMicros: output.output.costMicros ?? charge.micros,
-                },
-              }
-            : {}),
           ...(options.source.kind === "connection"
             ? {
                 spend: {

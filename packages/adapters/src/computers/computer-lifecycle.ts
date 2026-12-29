@@ -19,12 +19,7 @@ import {
 } from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  computerServesBot,
-  parseComputerMode,
-  planComputerStart,
-  recordComputerRunStart,
-} from "@rakazo/db";
+import { computerServesBot, parseComputerMode, planComputerStart } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { configureComputerBrowser } from "../browser/computer-browser-install.js";
 import { LocalAgentHomeStore, resolveAgentHomePath } from "../storage/home.js";
@@ -54,7 +49,6 @@ import {
   provisionRollback,
   readComputerDiskState,
 } from "./computer-recovery.js";
-
 import type {
   ComputerLifecycleDeps,
   ComputerReplaceMode,
@@ -69,9 +63,11 @@ import {
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
 import {
-  assertComputerStartAllowance,
-  sandboxAllowanceUsedUp,
-} from "./sandbox/sandbox-allowance.js";
+  assertComputerStartFunded,
+  assertComputerTimeLeft,
+  billedComputerTimeLeft,
+  recordBilledRunStart,
+} from "./sandbox/sandbox-billing.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -224,7 +220,8 @@ export async function provisionComputer(
     deps.sandbox.isRunning
   ) {
     // The execution probe can renew the current provider deadline before reconnect.
-    if (await sandboxAllowanceUsedUp(deps, existing)) throw new SandboxAllowanceUsedError();
+    if ((await billedComputerTimeLeft(deps, existing))?.usedUp)
+      throw new SandboxAllowanceUsedError();
     const ref: ComputerRef = {
       ...toComputerRef(existing),
       ownConnection: existing.ownConnection,
@@ -259,7 +256,7 @@ export async function provisionComputer(
         data: { updatedAt: new Date(), runningSince, lastForegroundAt: new Date() },
       });
       if (retained.count !== 1) throw busy("running_claim_lost");
-      await recordComputerRunStart(deps.prisma, existing, runningSince);
+      await recordBilledRunStart(deps, existing, runningSince);
       const damaged = await (async () => {
         await prepare(ref);
         await ensureComputerWorkspaceLayout(
@@ -285,7 +282,7 @@ export async function provisionComputer(
     }
   }
 
-  const ownConnection = await assertComputerStartAllowance(deps, existing);
+  const ownConnection = await assertComputerStartFunded(deps, existing, size);
 
   // If we first observe abandoned "booting", remember that stamp before waiting. A concurrent
   // reclaim bumps updatedAt while state stays "booting"; fencing the claim on the pre-wait
@@ -635,17 +632,11 @@ export async function provisionComputer(
         clearGoneRef: false,
       });
     }
-    // The account may have disconnected its own connection since the allowance check above.
-    if (
-      ownConnection &&
-      ref.ownConnection !== true &&
-      (await sandboxAllowanceUsedUp(deps, {
-        spaceId: existing.spaceId,
-        kind: ref.kind,
-        ownConnection: false,
-      }))
-    )
-      throw new SandboxAllowanceUsedError();
+    // The account may have disconnected its own connection since the funding check above.
+    if (ownConnection && ref.ownConnection !== true) {
+      const { spaceId, userId } = existing;
+      await assertComputerTimeLeft(deps, { spaceId, userId, kind: ref.kind, size });
+    }
     await markReplacement(ref);
     let replacement: boolean;
     try {
@@ -776,8 +767,8 @@ export async function provisionComputer(
     }
     // A computer we believed running that the provider had to resume or replace was stopped
     // or lost at the provider without us.
-    await recordComputerRunStart(
-      deps.prisma,
+    await recordBilledRunStart(
+      deps,
       {
         ...existing,
         ...sizing,
@@ -831,6 +822,7 @@ export async function provisionComputer(
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(rollbackError),
       retainForRetry,
+      error,
     });
     // A failed import gets one more start. Activation or explicit replacement clears the mark.
     const restoreRetryAt = restoreFailed && !restoreExhausted ? new Date() : undefined;

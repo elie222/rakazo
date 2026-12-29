@@ -56,6 +56,10 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
   --store-dir=/pnpm/store --cpu=current --os=current \
   --filter=. --filter="@rakazo/api..." --filter="@rakazo/worker..." \
   --filter="@rakazo/web..." --filter="@rakazo/sandbox-supervisor..."
+# Generate the Prisma client before copying application source so non-schema edits reuse this layer.
+COPY --chmod=755 packages/db/prisma/schema.prisma packages/db/prisma/
+COPY --chmod=755 packages/db/prisma.config.* packages/db/
+RUN pnpm --filter @rakazo/db generate
 # Normalize modes: a restrictive host umask (e.g. 077 on hardened hosts) would otherwise
 # leave the copied tree unreadable to USER node at runtime. Copy only what the server and web
 # builds use so edits to mobile, desktop, www, docs, or examples do not bust this layer.
@@ -66,7 +70,6 @@ COPY --chmod=755 infra infra
 COPY --chmod=755 apps/api apps/api
 COPY --chmod=755 apps/worker apps/worker
 COPY --chmod=755 apps/web apps/web
-RUN pnpm --filter @rakazo/db generate
 ARG VITE_RAKAZO_RELEASE
 RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --parallel \
   --filter @rakazo/api --filter @rakazo/worker --filter @rakazo/web build

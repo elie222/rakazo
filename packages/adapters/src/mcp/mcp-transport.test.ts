@@ -309,8 +309,8 @@ describe("MCP transport seam", () => {
             step += 1;
             if (progressToken !== undefined)
               send({ method: "notifications/progress", params: { progressToken, progress: step } });
-            if (step === 15) { clearInterval(timer); answer(); }
-          }, 100);
+            if (step === 6) { clearInterval(timer); answer(); }
+          }, 40);
         }
       });
     `;
@@ -321,11 +321,11 @@ describe("MCP transport seam", () => {
       allowedCommands: [process.execPath],
     });
     try {
-      // Answers after 1.5 s, past the 1 s timeout, with progress every 100 ms keeping it alive.
-      await expect(session.callTool("slow", {}, { timeoutMs: 1_000 })).resolves.toMatchObject({
+      // Answers after 240 ms, past the 150 ms timeout, with progress every 40 ms keeping it alive.
+      await expect(session.callTool("slow", {}, { timeoutMs: 150 })).resolves.toMatchObject({
         content: [{ type: "text", text: "slow" }],
       });
-      await expect(session.callTool("silent", {}, { timeoutMs: 200 })).rejects.toMatchObject({
+      await expect(session.callTool("silent", {}, { timeoutMs: 80 })).rejects.toMatchObject({
         code: -32001,
       });
       expect(session.open).toBe(true);

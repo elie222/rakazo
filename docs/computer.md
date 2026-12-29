@@ -50,8 +50,8 @@ Pairing your Mac does not enable dev sandboxes.
 ## Run computers on your own Boat account
 
 If you have a [Boat](https://boat.dev) account, your Team Computers can run there instead of on the
-machines Rakazo provides. Boat bills you for the time they run, and that time doesn't count against
-your Rakazo computer allowance.
+machines Rakazo provides. Boat bills you for the time they run, and that time is never charged to
+your Rakazo credits.
 
 1. Open **Settings → Computers**.
 2. Under **Cloud computer → Provider**, choose **Boat**, then **Sign in to Boat** if offered.

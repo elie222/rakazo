@@ -204,7 +204,14 @@ function mcpFetch(
 
 describe("MCP connector session cache", () => {
   it("reads an app's view again when a request-mode server forgot the session", async () => {
-    const state = { failNext: false, initializations: 0 };
+    const callResult = {
+      content: [
+        { type: "text", text: '{"high":23}' },
+        { type: "text", text: "Sunny" },
+      ],
+      structuredContent: { high: 23 },
+    };
+    const state = { failNext: false, initializations: 0, callResult };
     const legacy = mcpFetch(state);
     let reads = 0;
     vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -247,7 +254,18 @@ describe("MCP connector session cache", () => {
         } as never,
       ))
         events.push(event);
-      expect(events).toMatchObject([{ type: "result" }, { type: "app" }]);
+      expect(events).toMatchObject([
+        { type: "result", data: { ...callResult, content: [{ type: "text", text: "Sunny" }] } },
+        {
+          type: "app",
+          app: {
+            result: {
+              content: [{ text: null }, { text: "Sunny" }],
+              structuredContent: { high: 23 },
+            },
+          },
+        },
+      ]);
       expect(state.initializations).toBe(2);
     } finally {
       await connector.close();
@@ -2251,8 +2269,17 @@ describe("MCP connector session cache", () => {
     it("warns when the server does not list its tools in time", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn(() => new Promise<Response>(() => undefined)),
+        vi.fn(
+          (_input: string | URL | Request, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              const abort = () =>
+                reject(init?.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+              if (init?.signal?.aborted) abort();
+              else init?.signal?.addEventListener("abort", abort, { once: true });
+            }),
+        ),
       );
+      const controller = new AbortController();
       const connector = new McpConnector(
         {
           spacePolicy: { findUnique: async () => null },
@@ -2265,12 +2292,18 @@ describe("MCP connector session cache", () => {
       const error = vi.spyOn(getLogger(), "error");
       const warn = vi.spyOn(getLogger(), "warn");
       try {
-        expect(await connector.discoverTools(context)).toEqual(unavailableOnly());
+        expect(
+          await connector.discoverTools({
+            ...(context as object),
+            signal: controller.signal,
+          } as never),
+        ).toEqual(unavailableOnly());
         expect(error).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledWith("mcp discovery failed for server demo", {
           reason: expect.stringContaining("did not list its tools"),
         });
       } finally {
+        controller.abort();
         vi.restoreAllMocks();
         await connector.close();
       }

@@ -1,3 +1,17 @@
+const note = { subject: [], body: [], signature: [] } as const;
+
+/** The emails written as a plain-text note (note-email.ts); `body` holds every paragraph. */
+export const NOTE_COPY_KEYS = {
+  "first-job": note,
+  "getting-started": note,
+  "unfinished-checkout": note,
+  "checkout-help": note,
+  "went-quiet": note,
+  "first-schedule": note,
+  "two-weeks": note,
+  "plan-ended": note,
+} as const;
+
 /**
  * The lifecycle emails whose wording a deployment supplies (deployment-copy.ts), each key's
  * `{placeholders}`. This repository holds no wording for them; adding an email or key starts here.
@@ -13,6 +27,9 @@ export const EMAIL_COPY_KEYS = {
     starTitle: [],
     star: ["star"],
     starLink: [],
+    services: ["services", "booking"],
+    servicesLink: [],
+    bookingLink: [],
     closing: [],
     signature: [],
   },
@@ -35,6 +52,7 @@ export const EMAIL_COPY_KEYS = {
     other: [],
     button: [],
   },
+  ...NOTE_COPY_KEYS,
   "plugin-approved": {
     subject: ["plugin_name"],
     thanks: ["plugin_name"],

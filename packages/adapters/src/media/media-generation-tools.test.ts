@@ -216,7 +216,6 @@ describe("bot media tools", () => {
       heldMicros: 40_000,
     });
     expect(attach.mock.calls[0]?.[2].hold).toEqual({ costMicros: 40_000 });
-    expect(attach.mock.calls[0]?.[2].charge).toBeUndefined();
   });
   it("charges what the provider reported instead of the saved price", async () => {
     const { options, externalEffect, attach, provider } = setup();
@@ -398,7 +397,7 @@ describe("bot media tools", () => {
     row.request = {
       durationSeconds: 60,
       videoMicros: 600_000,
-      charge: { organizationId: "org", micros: 600_000 },
+      heldMicros: 600_000,
     };
     externalEffect.findFirst.mockResolvedValue(row);
     const poll = vi.spyOn(provider, "pollVideo").mockResolvedValue({
@@ -419,7 +418,7 @@ describe("bot media tools", () => {
       "generated-local-job.mp4",
       expect.objectContaining({
         id: "local-job",
-        charge: { organizationId: "org", kind: "video", amountMicros: 450_000 },
+        hold: { costMicros: 450_000 },
       }),
     );
     expect(publish).toHaveBeenCalledTimes(1);
