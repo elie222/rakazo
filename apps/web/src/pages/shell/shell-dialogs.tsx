@@ -5,10 +5,11 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { forgetClearedThread } from "../../lib/chat/preload-chats";
 import { forgetBotDrafts, forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
-import { useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { selectSpace } from "../../lib/query/rpc";
 import { SpaceRpcProvider, useBoundSpaceId } from "../../lib/query/space-rpc";
@@ -125,6 +126,7 @@ export function ShellDialogs({
   paletteActions: CommandPaletteAction[];
 }) {
   const shellSpaceId = useBoundSpaceId();
+  const userId = useQueryUserId();
   const {
     deleteTarget,
     setDeleteTarget,
@@ -346,6 +348,13 @@ export function ShellDialogs({
             ) {
               clearOpenThread();
             }
+            void forgetClearedThread(
+              userId,
+              clearTarget.chat.spaceId,
+              clearTarget.kind === "bot"
+                ? { botId: clearTarget.chat.id }
+                : { groupId: clearTarget.chat.id },
+            );
             setClearTarget(null);
             await refreshBots();
           }}
