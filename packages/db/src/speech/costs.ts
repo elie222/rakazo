@@ -317,8 +317,7 @@ export async function recordLiveSpeechProgress(prisma: PrismaClient, id: string,
 
 /**
  * Charges `micros` of provider cost, or the holds in full when unknown, across a request's holds
- * in the order they were reserved; the last takes any overage. Speech the previous release
- * admitted against its separate allowance has no hold and is settled in `speech_costs` alone.
+ * in the order they were reserved; the last takes any overage.
  */
 async function settleSpeechHoldsTx(
   tx: Prisma.TransactionClient,
