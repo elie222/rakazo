@@ -20,10 +20,6 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asSystem } from "../system-db.js";
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeMessaging = hasDb ? describe : describe.skip;
 

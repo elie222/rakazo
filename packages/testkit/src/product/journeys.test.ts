@@ -46,9 +46,6 @@ import { createModelConnectionFixtureFetch } from "../model-connection-fixture.j
 import { asSystem } from "../system-db.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeJourneys = hasDb ? describe : describe.skip;
@@ -3683,32 +3680,26 @@ describeJourneys("required product journeys", () => {
   });
 
   it("18: teaching expiry auto-stops recording", async () => {
-    const previousTtl = process.env.TEACH_RECORDING_TTL_MS;
-    process.env.TEACH_RECORDING_TTL_MS = "1000";
-    try {
-      const cookie = await signup(app, `teach-exp-j-${stamp}@rakazo.test`, "Teach Exp Ada");
-      const bot = await rpc<Bot>(app, cookie, "bots/create", {
-        name: "Timer",
-        title: "",
-        description: "",
-        instructions: "",
-        notifyOnFinish: true,
-      });
-      await rpc(app, cookie, "computer/boot", { botId: bot.id });
-      await rpc(app, cookie, "computer/takeover", { botId: bot.id });
-      const skill = await rpc<{ id: string; status: string }>(app, cookie, "skills/start", {
-        botId: bot.id,
-        goal: "Timed demo",
-      });
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
-      const current = await rpc<{ status: string }>(app, cookie, "skills/get", {
-        skillId: skill.id,
-      });
-      expect(["draft", "drafting"].includes(current.status)).toBe(true);
-    } finally {
-      if (previousTtl === undefined) delete process.env.TEACH_RECORDING_TTL_MS;
-      else process.env.TEACH_RECORDING_TTL_MS = previousTtl;
-    }
+    vi.stubEnv("TEACH_RECORDING_TTL_MS", "1000");
+    const cookie = await signup(app, `teach-exp-j-${stamp}@rakazo.test`, "Teach Exp Ada");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", {
+      name: "Timer",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: true,
+    });
+    await rpc(app, cookie, "computer/boot", { botId: bot.id });
+    await rpc(app, cookie, "computer/takeover", { botId: bot.id });
+    const skill = await rpc<{ id: string; status: string }>(app, cookie, "skills/start", {
+      botId: bot.id,
+      goal: "Timed demo",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    const current = await rpc<{ status: string }>(app, cookie, "skills/get", {
+      skillId: skill.id,
+    });
+    expect(["draft", "drafting"].includes(current.status)).toBe(true);
   });
 
   it("18b: closing the screen mid-teaching hands back control and saves the recording", async () => {
