@@ -114,6 +114,14 @@ export default function Models() {
   const load = useCallback(
     async (reuse = false) => {
       try {
+        if (!reuse) {
+          const filters = {
+            predicate: (query: { queryKey: readonly unknown[] }) =>
+              query.queryKey[3] === "models/forRole",
+          };
+          await queryClient.cancelQueries(filters);
+          await queryClient.invalidateQueries(filters);
+        }
         await Promise.all([
           fetchFresh(queryClient, rpcQuery("me", undefined, spaceId), { reuse }),
           fetchFresh(queryClient, rpcQuery("models/list", undefined, spaceId), {

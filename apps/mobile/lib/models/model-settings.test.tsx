@@ -633,7 +633,7 @@ describe("a Space's model override", () => {
     expect(rpcCalls).toContainEqual([
       "models/role",
       { role: "main", expectedUserId: "user-fixture", scope: "space" },
-      { requestContext: otherSpace },
+      expect.objectContaining({ requestContext: otherSpace }),
     ]);
     expect(container.textContent).not.toContain("Add provider");
     const picker = modelPickerRequest(
@@ -1563,3 +1563,45 @@ it.each(["options", "connection"])(
     expect(modelPickerRequest(requestId)).toBeUndefined();
   },
 );
+
+it("shares the main and computer role catalogue, reuses it on revisit, and refreshes on preference changes", async () => {
+  saved.roleSettings = {
+    primary: {
+      provider: "openai-compatible",
+      modelId: "model-fixture",
+      credentialId: "credential-fixture",
+    },
+    backups: [],
+    seesImages: false,
+  };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  const forRoleCalls = () =>
+    rpcCalls
+      .filter(([procedure]) => procedure === "models/forRole")
+      .map(([, input]) => (input as { role: string }).role);
+  expect(forRoleCalls().sort()).toEqual(["approval", "main"]);
+
+  // Reopening Models within the fresh window reuses both cached role catalogues.
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(forRoleCalls()).toHaveLength(2);
+
+  // A preferences signal after a connection change invalidates cached role catalogues.
+  saved.extraCredentials = [
+    {
+      id: "credential-extra",
+      provider: "anthropic",
+      modelId: "claude-fixture",
+      hasKey: true,
+      isDefault: false,
+      label: "Anthropic",
+    },
+  ];
+  await act(async () => {
+    for (const listener of [...preferenceListeners]) await listener();
+  });
+  expect(forRoleCalls().sort()).toEqual(["approval", "approval", "main", "main"]);
+});

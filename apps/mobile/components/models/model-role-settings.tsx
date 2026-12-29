@@ -30,9 +30,11 @@ import {
 import {
   catalogEntryFor,
   connectionForModelChoice,
-  createModelRoleSettings,
+  createCachedModelRoleSettings,
+  MODEL_ROLE_CATALOG_STALE_MS,
   modelDefaultThinkingLevel,
   modelMark,
+  modelRoleCatalogRole,
   modelRoleFallbackPatch,
   modelRoleListPatch,
   modelRolePrimaryPatch,
@@ -46,6 +48,7 @@ import {
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
+import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -62,7 +65,7 @@ import {
   useResolvedAppearance,
   useThemedStyles,
 } from "../../lib/native/native";
-import { rpcQuery, useSave } from "../../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
@@ -131,23 +134,43 @@ export function ModelRoleSettings({
   const tokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
   const apiBase = currentApiBase();
-  const { controller, send } = useMemo(() => {
+  const { controller, send, catalogQuery, onCatalogUpdated } = useMemo(() => {
     const requestContext = captureApiRequestContext(spaceId);
     const send = async <P extends RpcPath>(proc: P, input: RpcInput<P>) =>
       rpc(proc, ...([input, { requestContext: await requestContext }] as RpcArgs<P>));
     const target = { role, expectedUserId: userId };
-    return {
-      send,
-      controller: createModelRoleSettings(
-        {
-          load: () => send("models/role", { ...target, scope }),
-          catalog: () => send("models/forRole", target),
-          save: (patch) => send("models/setRole", { ...target, ...patch, scope }),
-        },
-        JSON.stringify([apiBase, userId, spaceId, scope, role]),
-      ),
+    const catalogInput = { role: modelRoleCatalogRole(role), expectedUserId: userId } as const;
+    const catalogQuery = {
+      ...rpcQuery("models/forRole", catalogInput, spaceId),
+      staleTime: MODEL_ROLE_CATALOG_STALE_MS,
     };
+    const settingsQuery = {
+      ...rpcQuery("models/role", { ...target, scope }, spaceId),
+      staleTime: 0,
+    };
+    const { controller, onCatalogUpdated } = createCachedModelRoleSettings({
+      role,
+      scopeKey: JSON.stringify([apiBase, userId, spaceId, scope, role]),
+      cachedSettings: queryClient.getQueryData(settingsQuery.queryKey),
+      cachedCatalog: queryClient.getQueryData(catalogQuery.queryKey),
+      loadSettings: () => queryClient.fetchQuery(settingsQuery),
+      loadCatalog: () => queryClient.fetchQuery(catalogQuery),
+      getCachedCatalog: () => queryClient.getQueryData(catalogQuery.queryKey),
+      saveSettings: async (patch) => {
+        const saved = await send("models/setRole", { ...target, ...patch, scope });
+        queryClient.setQueryData(settingsQuery.queryKey, saved);
+        return saved;
+      },
+    });
+    return { send, catalogQuery, onCatalogUpdated, controller };
   }, [apiBase, userId, spaceId, scope, role]);
+  const { dataUpdatedAt: catalogUpdatedAt } = useQuery(
+    { ...catalogQuery, enabled: false },
+    queryClient,
+  );
+  useEffect(() => {
+    onCatalogUpdated(catalogUpdatedAt);
+  }, [onCatalogUpdated, catalogUpdatedAt]);
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const error = state.error;
   useEffect(() => {
@@ -357,6 +380,8 @@ export function ModelRoleSettings({
         return connectRoute(provider, {
           makeDefault,
           onConnected: async (connected) => {
+            await queryClient.cancelQueries({ queryKey: catalogQuery.queryKey });
+            await queryClient.invalidateQueries({ queryKey: catalogQuery.queryKey });
             const [fresh] = await Promise.all([send("models/credentials", {}), controller.load()]);
             const next = pickerRequest(slot, {
               choice: connected,
