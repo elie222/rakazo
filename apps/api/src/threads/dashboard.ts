@@ -559,6 +559,7 @@ export async function dismissDashboardCard(
       spaceId: actor.spaceId,
       threadId: message.threadId,
       botId: eventBotId,
+      ...(lockedMessage.runId ? { runId: lockedMessage.runId } : {}),
       type: "thread.message.updated",
       payload: { messageId: message.id, role: "bot", blocks: updated.blocks },
     });
