@@ -261,6 +261,12 @@ function isCurrent(href: string): boolean {
     }
   }
 
+  /* The docs search box gives up room before this button wraps. */
+  .site-header__cta {
+    flex: none;
+    white-space: nowrap;
+  }
+
   .star-link {
     display: flex;
     gap: 5px;
