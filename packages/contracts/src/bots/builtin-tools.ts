@@ -133,6 +133,7 @@ export const BUILTIN_TOOL_NAMES = [
   "message_group",
   "emit_event",
   "update_preferences",
+  "update_default_models",
   "suggest_approval_rule",
   "diagnose",
   "feedback",

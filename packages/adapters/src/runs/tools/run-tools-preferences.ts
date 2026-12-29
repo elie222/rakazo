@@ -9,6 +9,7 @@ import { changeUserTimezone } from "../../tools/schedule-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { isSubagentToolExecution } from "../lifecycle/run-effects.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import { updateDefaultModels } from "./run-tools-default-models.js";
 
 const PreferencesPatchSchema = ChatPreferencesPatchSchema.extend({
   timezone: TimeZoneSchema.optional(),
@@ -73,4 +74,7 @@ async function updatePreferences(ctx: RunContext, call: ToolCall) {
 }
 
 /** The account preferences of the user who started the run. */
-export const preferenceTools: ToolHandlers = { update_preferences: updatePreferences };
+export const preferenceTools: ToolHandlers = {
+  update_preferences: updatePreferences,
+  update_default_models: updateDefaultModels,
+};
