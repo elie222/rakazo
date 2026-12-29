@@ -27,6 +27,14 @@ on:
       - "!packages/testkit/**"
       - "!scripts/checks/**"
       - "!scripts/release/**"
+      - "!scripts/exploratory-qa/**"
+      - "!scripts/formal-models/**"
+      - "!scripts/feature-map/**"
+      - "!scripts/dev.mjs"
+      - "!scripts/setup-worktree*"
+      - "!scripts/pnpm*"
+      - "!scripts/verify-web*"
+      - "!scripts/publish-playwright-report.sh"
 
 permissions:
   contents: read

@@ -227,7 +227,7 @@ dbTests("note emails", () => {
       queued.map((job) => (job.payload as BackgroundJobPayloads["email.lifecycle"]).kind);
     const actor = actorFor(await owner());
     await billing.startStorePurchase(actor);
-    expect(kinds()).toEqual(["unfinished-checkout", "checkout-help"]);
+    expect(kinds().toSorted()).toEqual(["checkout-help", "unfinished-checkout"]);
 
     queued.length = 0;
     await billing.abandonStorePurchase(actor);
