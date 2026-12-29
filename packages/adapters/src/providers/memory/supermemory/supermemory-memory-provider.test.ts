@@ -171,6 +171,19 @@ describe("SupermemoryMemoryProvider", () => {
     ]);
   });
 
+  it("deletes a deleted bot's own container with its chat summaries and nothing else", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+    // At-least-once delivery repeats it once the containers are gone.
+    await expect(
+      provider().purgeHistory({ botId: "bot-1", generations: [2], botDeleted: true }, context),
+    ).resolves.toEqual({ ok: true, value: undefined });
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "http://localhost:6767/ns/rakazo%3Abot-1%3Ahistory%3A2",
+      "http://localhost:6767/ns/rakazo%3Abot-1",
+    ]);
+  });
+
   it("purges a generation that never got a container", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 404 })));
     await expect(
