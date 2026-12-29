@@ -35,8 +35,8 @@ export class McpOAuthUnavailableError extends ClientError {
 
 /** A sign-in that cannot start or finish as asked, or that the server's authorization server refused. */
 export class McpOAuthRefusedError extends ClientError {
-  constructor(message: string, options?: ErrorOptions) {
-    super("BAD_REQUEST", message, "BAD_REQUEST", options);
+  constructor(message: string, options?: ErrorOptions, code = "BAD_REQUEST") {
+    super("BAD_REQUEST", message, code, options);
     this.name = "McpOAuthRefusedError";
   }
 }

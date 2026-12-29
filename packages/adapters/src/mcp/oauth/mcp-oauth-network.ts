@@ -6,7 +6,7 @@ import {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
+import { isLocalhostOrLoopbackIp, MCP_OAUTH_RESOURCE_REFUSED } from "@rakazo/contracts";
 import { mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "../../integrations/connector-safety.js";
@@ -100,9 +100,11 @@ export function oauthFetch(
   // The most recent answer's own rejection, so an earlier one cannot explain a later failure.
   let lastRejection: OAuthRejection | undefined;
   let lastFailedRequest: FailedOAuthRequest | undefined;
+  let resourceRefused = false;
   const lifetime = new AbortController();
   const recordingFetch: typeof fetch = async (input, init) => {
     lastFailedRequest = undefined;
+    resourceRefused = false;
     try {
       const response = await fallbackFetch(input, {
         ...init,
@@ -127,6 +129,10 @@ export function oauthFetch(
             );
         }
         lastRejection = next;
+        resourceRefused =
+          next?.code === "invalid_target" &&
+          init?.body instanceof URLSearchParams &&
+          init.body.has("resource");
       }
       return response;
     } catch (error) {
@@ -168,9 +174,11 @@ export function oauthFetch(
         !(error instanceof McpOAuthRefusedError)
       )
         return new Error(`${message}: ${sdk}`);
-      return new McpOAuthRefusedError(surfaced ? `${message}: ${surfaced}` : message, {
-        cause: error,
-      });
+      return new McpOAuthRefusedError(
+        surfaced ? `${message}: ${surfaced}` : message,
+        { cause: error },
+        resourceRefused ? MCP_OAUTH_RESOURCE_REFUSED : undefined,
+      );
     },
   };
 }

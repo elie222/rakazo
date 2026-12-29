@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput } from "@rakazo/contracts";
-import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
+import { MOBILE_MCP_OAUTH_CALLBACK_URL, mcpOAuthRefusalCode } from "@rakazo/contracts";
 import type { SystemAuthBrowser } from "../platform/browser-auth";
 import { openSystemAuthSession } from "../platform/browser-auth";
 import type { SaveSend } from "../query/query";
@@ -52,7 +52,9 @@ export async function finishMcpSignIn(
   if (!code) {
     const error = params.get("error");
     if (!error || error === "access_denied") return "cancelled";
-    throw new Error(params.get("error_description") ?? t`Could not sign in`);
+    throw Object.assign(new Error(params.get("error_description") ?? t`Could not sign in`), {
+      code: mcpOAuthRefusalCode(error, started.authorizationUrl),
+    });
   }
   if (state !== started.sessionId) throw new Error(t`Could not sign in`);
   const completed = await send("mcp/oauth/complete", { sessionId: started.sessionId, code, state });

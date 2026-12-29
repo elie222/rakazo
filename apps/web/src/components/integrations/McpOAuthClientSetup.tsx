@@ -183,7 +183,7 @@ export function McpRedirectUriField({ id, value }: { id: string; value: string }
   const { t } = useLingui();
   const [copied, copy] = useCopyText();
   return (
-    <Field>
+    <Field className="scroll-mt-3">
       <FieldLabel htmlFor={id}>
         <Trans>Redirect URI</Trans>
       </FieldLabel>

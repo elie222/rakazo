@@ -1,5 +1,5 @@
 import type { RpcInput, RpcOutput } from "@rakazo/contracts";
-import { MCP_SIGNIN_WINDOW_PREFIX } from "@rakazo/contracts";
+import { MCP_SIGNIN_WINDOW_PREFIX, mcpOAuthRefusalCode } from "@rakazo/contracts";
 import { MCP_OAUTH_CALLBACK_PATH } from "../auth/sign-in-next";
 import { desktopBridge } from "../platform/desktop";
 import type { RpcClient } from "../query/rpc";
@@ -270,11 +270,19 @@ async function signInInPopup(
       finish("cancelled");
     }, MCP_OAUTH_TIMEOUT_MS);
     channel.onmessage = (event: MessageEvent) => {
-      const message = event.data as { type?: string; sessionId?: string; message?: string } | null;
+      const message = event.data as {
+        type?: string;
+        sessionId?: string;
+        message?: string;
+        code?: unknown;
+        providerError?: string | null;
+      } | null;
       if (message?.sessionId !== started.sessionId) return;
       const type = message?.type;
       if (type === "mcp-oauth-failed") {
-        finish(new Error(message?.message));
+        const code =
+          message.code ?? mcpOAuthRefusalCode(message.providerError, started.authorizationUrl);
+        finish(Object.assign(new Error(message.message), { code }));
         return;
       }
       if (type !== "mcp-oauth-complete") return;

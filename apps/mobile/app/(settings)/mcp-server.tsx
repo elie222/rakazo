@@ -1,7 +1,11 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
+import {
+  MCP_OAUTH_RESOURCE_REFUSED,
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+} from "@rakazo/contracts";
 import type {
   AppPermissionTool,
   McpServerAccess,
@@ -9,6 +13,7 @@ import type {
   RemoteMcpServerEdit,
 } from "@rakazo/core";
 import {
+  errorCode,
   mcpAdvancedInUse,
   mcpHeaderEditValid,
   mcpServerTakesAccounts,
@@ -150,6 +155,10 @@ function McpServerScreen({ id }: { id: string }) {
   const signIn = useSave({
     save: (_: undefined, send) => signInToMcpServer(send, id),
     stale: [serversRead.queryKey],
+    // The parameters field the message names is under Advanced.
+    onFailed: (failure) => {
+      if (errorCode(failure) === MCP_OAUTH_RESOURCE_REFUSED) setAdvancedOpen(true);
+    },
   });
   const remove = useSave({
     save: (_, send) => send("mcp/servers/remove", { id }),

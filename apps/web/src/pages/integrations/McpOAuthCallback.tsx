@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
 import { createSpaceRpc, rpc } from "../../lib/query/rpc";
-import { errorText } from "../../lib/query/user-error";
+import { errorCode, errorText } from "../../lib/query/user-error";
 
 // The window.open name set by the OAuth popup flow. Providers whose login
 // pages send COOP sever window.opener mid-flow, but the window name survives,
@@ -25,10 +25,16 @@ export function McpOAuthCallbackPage() {
       window.location.replace(appReturn);
       return;
     }
-    const fail = (message: string) => {
+    const fail = (message: string, code?: unknown) => {
       setError(message);
       const channel = new BroadcastChannel(POPUP_NAME);
-      channel.postMessage({ type: "mcp-oauth-failed", sessionId: params.get("state"), message });
+      channel.postMessage({
+        type: "mcp-oauth-failed",
+        sessionId: params.get("state"),
+        message,
+        code,
+        providerError: params.get("error"),
+      });
       channel.close();
     };
     const code = params.get("code");
@@ -79,7 +85,7 @@ export function McpOAuthCallbackPage() {
       })
       .catch((err: unknown) => {
         forget();
-        fail(errorText(err, t`Could not complete OAuth`));
+        fail(errorText(err, t`Could not complete OAuth`), errorCode(err));
       });
   }, [appReturn, navigate, params, t]);
   const showReturn =

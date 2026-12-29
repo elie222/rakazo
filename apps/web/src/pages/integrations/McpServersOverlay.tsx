@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, MCP_OAUTH_RESOURCE_REFUSED } from "@rakazo/contracts";
 import type { CatalogMcpServer, McpToolDraft } from "@rakazo/core";
 import {
   canShareWithOrganization,
@@ -116,7 +116,7 @@ export function McpServersOverlay({
     if (startAdding?.botId) draft.access = { allBots: false, botIds: [startAdding.botId] };
     return draft;
   });
-  const [focusOAuthClient, setFocusOAuthClient] = useState(false);
+  const [focusOAuth, setFocusOAuth] = useState<"client" | "params" | null>(null);
   const oauthClientIdInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<ErrorDetails | null>(null);
   const [saving, setSaving] = useState(false);
@@ -243,14 +243,23 @@ export function McpServersOverlay({
     clearError();
     setEditing(server);
     setDraft(mcpServerDraftFor(server, accessOf(server), showOAuthClient));
-    if (showOAuthClient) setFocusOAuthClient(true);
+    if (showOAuthClient) setFocusOAuth("client");
   }
 
   useEffect(() => {
-    if (!focusOAuthClient || !draft.advancedOpen) return;
-    oauthClientIdInput.current?.focus();
-    setFocusOAuthClient(false);
-  }, [focusOAuthClient, draft.advancedOpen]);
+    if (!focusOAuth || !draft.advancedOpen) return;
+    // The parameters field shows only once a client is set.
+    const params = focusOAuth === "params" && document.getElementById("mcp-oauth-params");
+    if (params) {
+      // Start at the client's first field, so none is cut off under the error.
+      document
+        .getElementById("mcp-oauth-redirect-uri")
+        ?.closest('[data-slot="field"]')
+        ?.scrollIntoView();
+      params.focus();
+    } else oauthClientIdInput.current?.focus();
+    setFocusOAuth(null);
+  }, [focusOAuth, draft.advancedOpen]);
 
   async function saveServer() {
     if (draft.transport === "stdio" && duplicateEnvNames(draft.envRows).size > 0) return;
@@ -377,8 +386,13 @@ export function McpServersOverlay({
       setOauthPending((current) => (current === server.id ? null : current));
     } catch (err) {
       setOauthPending(null);
-      if (errorCode(err) === MCP_OAUTH_CLIENT_REQUIRED) {
+      const code = errorCode(err);
+      if (
+        code === MCP_OAUTH_CLIENT_REQUIRED ||
+        (code === MCP_OAUTH_RESOURCE_REFUSED && manageable(server))
+      ) {
         startEditing(server, true);
+        if (code === MCP_OAUTH_RESOURCE_REFUSED) setFocusOAuth("params");
         void refresh().catch(() => undefined);
       }
       setError(errorDetails(err, t`Could not start OAuth`));

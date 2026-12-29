@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { MCP_OAUTH_CLIENT_REQUIRED, MOBILE_MCP_OAUTH_STATE_PREFIX } from "@rakazo/contracts";
+import {
+  MCP_OAUTH_CLIENT_REQUIRED,
+  MCP_OAUTH_RESOURCE_REFUSED,
+  MOBILE_MCP_OAUTH_STATE_PREFIX,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -3838,6 +3842,26 @@ describe("MCP OAuth", () => {
       );
       expect(url.searchParams.get("login_hint")).toBe("work@example.test");
       expect(url.searchParams.get("prompt")).toBe("consent");
+    });
+
+    it.each([
+      ["names a refused resource", undefined, MCP_OAUTH_RESOURCE_REFUSED],
+      ["does not blame a resource that was left out", "resource=", "BAD_REQUEST"],
+    ])("%s when the code exchange fails", async (_name, params, code) => {
+      const client = { ...oauthClient, ...(params ? { authorization_params: params } : {}) };
+      nonRegisteringAuthServer(() => Response.json({ error: "invalid_target" }, { status: 400 }));
+      const { broker } = brokerWithMaterial({ oauthClient: client });
+      const actor = { spaceId: "workspace-1", userId: "user-1" };
+      const started = await broker.begin({
+        serverId: "server-1",
+        ...actor,
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      });
+      if (started.status !== "authorization_required") throw new Error("expected authorization");
+      const { sessionId } = started;
+      await expect(
+        broker.complete({ sessionId, state: sessionId, code: "code", ...actor }),
+      ).rejects.toMatchObject({ kind: "BAD_REQUEST", code });
     });
 
     it.each([

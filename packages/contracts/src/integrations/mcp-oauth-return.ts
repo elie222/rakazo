@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { MCP_OAUTH_RESOURCE_REFUSED } from "./connector-errors.js";
 
 /** Which native app starts an MCP sign-in. Omitted for a browser. */
 export const McpOAuthClientKindSchema = z.enum(["mobile", "exact", "desktop"]).optional();
@@ -29,4 +30,17 @@ export function mcpOAuthAppReturnUrl(params: URLSearchParams): string | null {
   const state = params.get("state");
   const target = Object.values(appReturns).find(({ prefix }) => state?.startsWith(prefix));
   return target ? `${target.url}?${params}` : null;
+}
+
+/**
+ * The stable code for an error the authorization server sent to the callback instead of a code.
+ * `invalid_target` can also mean `resource` was missing, so the sign-in link must have named one.
+ */
+export function mcpOAuthRefusalCode(
+  error: string | null | undefined,
+  authorizationUrl: string,
+): string | undefined {
+  return error === "invalid_target" && new URL(authorizationUrl).searchParams.has("resource")
+    ? MCP_OAUTH_RESOURCE_REFUSED
+    : undefined;
 }
