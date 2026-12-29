@@ -15,6 +15,12 @@ export const VOICE_LIVE_SAMPLE_RATE = 24_000;
 
 /** Each side of a call that can be taken back says at least this often that it is there. */
 export const LIVE_VOICE_ALIVE_EVERY_MS = 500;
+/**
+ * The server drops the caller's audio beyond this much at once and this much a second, in Base64.
+ * Speech at `VOICE_LIVE_SAMPLE_RATE` takes 64 KB a second.
+ */
+export const LIVE_VOICE_UPLOAD_BURST_BYTES = 256 * 1024;
+export const LIVE_VOICE_UPLOAD_BYTES_PER_SECOND = 128 * 1024;
 /** A longer pause of the model is given as this long: after it, a player starts anew. */
 export const LIVE_VOICE_LONGEST_PAUSE_MS = 1_000;
 /** A side that heard nothing for this long takes the connection for lost. */

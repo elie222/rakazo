@@ -1,4 +1,8 @@
 import type { LiveVoiceResume } from "@rakazo/contracts/voice-live";
+import {
+  LIVE_VOICE_UPLOAD_BURST_BYTES,
+  LIVE_VOICE_UPLOAD_BYTES_PER_SECOND,
+} from "@rakazo/contracts/voice-live";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LiveVoiceSocket } from "./live-voice-link.js";
 import { LiveVoiceLink } from "./live-voice-link.js";
@@ -186,4 +190,80 @@ it("uploads on a non-resumable call when the socket omits the buffer size", () =
   socket.bufferedAmount = 1_000_000;
   expect(link.sendAudio("second")).toBe(false);
   expect(socket.sent).toEqual([{ type: "audio", payload: "first" }]);
+});
+
+/** A tenth of a second of audio, told apart by its number. */
+const speech = (number: number) => `${number}`.padEnd(6_400, "/");
+const spoken = (socket: FakeSocket) =>
+  socket.sent.filter(({ type }) => type === "audio").map(({ payload }) => parseInt(`${payload}`));
+const upTo = (last: number, first = 1) =>
+  Array.from({ length: last - first + 1 }, (_, index) => first + index);
+const say = (first: number, last: number) => {
+  for (const number of upTo(last, first)) link.sendAudio(speech(number));
+};
+
+it.each([ready, { type: "ready", callId: "c", provider: "p" }])(
+  "sends what was said before the call was ready first, then goes on live, at the server's pace",
+  (answer) => {
+    say(1, 50);
+    newest().open();
+    say(51, 100);
+    const socket = newest();
+    expect(socket.sent).toEqual([]);
+    // Counts audio as the server does in live-voice-device.ts.
+    let budget = LIVE_VOICE_UPLOAD_BURST_BYTES;
+    let refused = 0;
+    let counted = 0;
+    const count = () => {
+      for (const message of socket.sent.slice(counted)) {
+        const bytes = JSON.stringify(message).length;
+        if (bytes > budget) refused += 1;
+        else budget -= bytes;
+      }
+      counted = socket.sent.length;
+    };
+    socket.receive(answer);
+    count();
+    for (const number of upTo(300, 101)) {
+      vi.advanceTimersByTime(100);
+      budget = Math.min(
+        LIVE_VOICE_UPLOAD_BURST_BYTES,
+        budget + LIVE_VOICE_UPLOAD_BYTES_PER_SECOND / 10,
+      );
+      link.sendAudio(speech(number));
+      count();
+      if ("resume" in answer && number % 5 === 0)
+        socket.receive({ type: "alive", received: spoken(socket).length });
+    }
+    vi.advanceTimersByTime(250);
+    expect(spoken(socket)).toEqual(upTo(300));
+    expect(refused).toBe(0);
+  },
+);
+
+it("takes a call back that broke off in the middle of what was said early", () => {
+  say(1, 100);
+  start();
+  newest().receive({ type: "alive", received: 10 });
+  newest().break();
+  say(101, 101);
+  newest().open();
+  expect(spoken(newest())).toEqual(upTo(101, 11));
+});
+
+it("sends nothing said early once the caller hangs up", () => {
+  say(1, 100);
+  start();
+  const { sent } = newest();
+  const before = sent.length;
+  link.end();
+  vi.advanceTimersByTime(2_000);
+  expect(sent.slice(before)).toEqual([{ type: "end" }]);
+});
+
+it("gives up a call that does not get ready within half a minute of speech", () => {
+  say(1, 300);
+  expect(events).toEqual([]);
+  expect(link.sendAudio(speech(301))).toBe(false);
+  expect(events).toEqual(["lost"]);
 });

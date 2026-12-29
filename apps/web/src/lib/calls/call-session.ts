@@ -43,6 +43,7 @@ import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import type { CallApproval, CallState, StartCallOptions } from "./call-state.js";
+import { ringingCall } from "./call-state.js";
 import {
   latestCallReply,
   pendingApproval,
@@ -218,20 +219,7 @@ export function startCall(call: StartCallOptions): void {
   approvalRunId = null;
   awaitedRunId = null;
   finishedRunIds.clear();
-  state = {
-    botId: call.botId,
-    botName: call.botName,
-    botColor: call.botColor ?? "",
-    botAvatarSet: call.botAvatarSet,
-    connectedAt: null,
-    phase: "ringing",
-    muted: false,
-    minimized: false,
-    transcriptOpen: false,
-    caption: "",
-    heard: "",
-    exchanges: [],
-  };
+  state = ringingCall(call);
   const subscribeLegacyAudio = () => {
     unsubSpeech = speaker.subscribe((speech) => {
       if (!state || state.phase === "ringing" || liveMode) return;
@@ -340,7 +328,10 @@ export function startCall(call: StartCallOptions): void {
         liveMode = false;
         liveClient = null;
         subscribeLegacyAudio();
-        openTurns(state.connectedAt ?? undefined, reason);
+        // What was said while the call connected went with it.
+        const unheard = state.microphoneReady && state.connectedAt === null;
+        const repeat = unheard ? t`Could not hear that. Please say it again.` : "";
+        openTurns(state.connectedAt ?? undefined, `${repeat} ${reason}`.trim());
       };
       if (!hasSocket) return fallback();
       const spaceId = callSpaceId;
@@ -351,10 +342,18 @@ export function startCall(call: StartCallOptions): void {
             liveClient = startLiveVoiceSession({
               botId: call.botId,
               callId: startedCallId,
+              botSpeaksFirst: Boolean(call.answered),
               spaceId,
               language: autoLanguage ? undefined : recognitionLanguage(),
               isActive: active,
-              isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
+              // What is said while the call connects waits for the chat too, which tells whether a
+              // secret code is asked for.
+              isMuted: () =>
+                Boolean(
+                  state?.muted ||
+                    (state?.phase === "ringing" && !thread) ||
+                    pendingCallSecretAsk(thread),
+                ),
               onUpdate: ({ exchange, ...patch }) => {
                 if (!state) return;
                 if (patch.connectedAt) settleAnswered(true);

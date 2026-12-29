@@ -4,31 +4,10 @@ import { startLiveVoiceSession } from "./live-voice-client.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it.each([
-  "disconnect",
-  "voice stop",
-  "local failure",
-  "local mute",
-  "local stop",
-  "local command",
-  "local follow-up",
-  "local overload",
-  "local decision",
-  "local decision replaced",
-  "local decision yes",
-  "local decision cancel",
-  "local decision allow once",
-  "local decision correction",
-])("handles Live microphone input on %s", async (end) => {
+/** The page, with a microphone whose sound comes from the returned processor. */
+function stubBrowser(getUserMedia: () => Promise<unknown>) {
   vi.stubGlobal("window", { location: new URL("https://example.test") });
-  const grant = deferred<MediaStream>();
-  const getUserMedia = vi.fn(() => grant.promise);
   vi.stubGlobal("navigator", { language: "en-US", mediaDevices: { getUserMedia } });
-  const recognition = deferred<string | null>();
-  const transcribe = vi
-    .fn()
-    .mockReturnValueOnce(recognition.promise)
-    .mockResolvedValue("Stop live control.");
   const processor = { connect() {}, disconnect() {}, onaudioprocess: (_event: unknown) => {} };
   vi.stubGlobal(
     "AudioContext",
@@ -46,6 +25,33 @@ it.each([
       async close() {}
     },
   );
+  return processor;
+}
+
+it.each([
+  "disconnect",
+  "voice stop",
+  "local failure",
+  "local mute",
+  "local stop",
+  "local command",
+  "local follow-up",
+  "local overload",
+  "local decision",
+  "local decision replaced",
+  "local decision yes",
+  "local decision cancel",
+  "local decision allow once",
+  "local decision correction",
+])("handles Live microphone input on %s", async (end) => {
+  const grant = deferred<MediaStream>();
+  const getUserMedia = vi.fn(() => grant.promise);
+  const processor = stubBrowser(getUserMedia);
+  const recognition = deferred<string | null>();
+  const transcribe = vi
+    .fn()
+    .mockReturnValueOnce(recognition.promise)
+    .mockResolvedValue("Stop live control.");
   const send = vi.fn();
   let disconnect!: () => void;
   let receive!: (data: unknown) => void;
@@ -206,5 +212,65 @@ it.each([
   }
   grant.resolve(stream);
   await flush();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["sends what the caller said while the call connected", false],
+  ["keeps the microphone shut until a call from the bot connects", true],
+])("%s", async (_name, botSpeaksFirst) => {
+  const stop = vi.fn();
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
+  const processor = stubBrowser(getUserMedia);
+  const sent: { type: string }[] = [];
+  let receive!: (data: unknown) => void;
+  vi.stubGlobal(
+    "WebSocket",
+    class {
+      static OPEN = 1;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      constructor() {
+        receive = (data) => this.onmessage?.({ data: JSON.stringify(data) });
+      }
+      send(data: string) {
+        sent.push(JSON.parse(data));
+      }
+      close() {}
+    },
+  );
+  let muted = true;
+  const onUpdate = vi.fn();
+  const client = startLiveVoiceSession({
+    botId: "bot",
+    callId: "call",
+    botSpeaksFirst,
+    isActive: () => true,
+    isMuted: () => muted,
+    onUpdate,
+    onFallback: vi.fn(),
+    onEnd: vi.fn(),
+  });
+  const speak = () =>
+    processor.onaudioprocess({
+      inputBuffer: { getChannelData: () => new Float32Array(2048).fill(0.1) },
+    });
+  await flush();
+  expect(getUserMedia).toHaveBeenCalledTimes(botSpeaksFirst ? 0 : 1);
+  speak();
+  expect(onUpdate).not.toHaveBeenCalled();
+  muted = false;
+  speak();
+  speak();
+  expect(sent).toEqual([]);
+  receive({ type: "ready", callId: "call", provider: "p" });
+  await flush();
+  speak();
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(sent.filter(({ type }) => type === "audio")).toHaveLength(botSpeaksFirst ? 1 : 3);
+  expect(onUpdate.mock.calls.filter(([patch]) => patch.microphoneReady)).toHaveLength(
+    botSpeaksFirst ? 0 : 1,
+  );
+  client.close();
   expect(stop).toHaveBeenCalledOnce();
 });
