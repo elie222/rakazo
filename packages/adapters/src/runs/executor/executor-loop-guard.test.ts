@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isLoopGuardStopText, MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS } from "../turn/tool-loop.js";
+import { MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS } from "../turn/tool-loop.js";
 import { fakePrisma } from "./executor.test-support.js";
 
 const provisionComputer = vi.hoisted(() => vi.fn());
@@ -385,7 +385,6 @@ function expectStoppedAt(calls: number, run: { requests: unknown[]; finalText: s
   expect(run.finalText).toMatch(
     new RegExp(`^I got stuck calling List files with the same input ${calls} times`),
   );
-  expect(isLoopGuardStopText(run.finalText)).toBe(true);
 }
 
 describe("over-limit computer_act batches through the run loop", () => {
@@ -426,7 +425,6 @@ describe("over-limit computer_act batches through the run loop", () => {
     expect(finalText).toMatch(
       /^I got stuck calling Computer act with too many actions 4 times in a row without making progress, so I stopped early\./,
     );
-    expect(isLoopGuardStopText(finalText)).toBe(true);
     for (const request of requests.slice(1)) {
       expect(toolResultTexts(request.messages).at(-1)).toContain(REFUSAL);
     }
@@ -446,7 +444,6 @@ describe("over-limit computer_act batches through the run loop", () => {
     expect(act).toHaveBeenCalledTimes(1);
     expect(act.mock.calls[0]![1].actions).toHaveLength(24);
     expect(finalText).toContain("with too many actions 4 times in a row");
-    expect(isLoopGuardStopText(finalText)).toBe(true);
   }, 30_000);
 
   it("ends an identical refused batch at the fourth, before the same-input guard", async () => {
@@ -494,7 +491,7 @@ describe("repeated identical tool calls through the run loop", () => {
     });
 
     expect(requests).toHaveLength(REQUEST_CAP + 1);
-    expect(isLoopGuardStopText(finalText)).toBe(false);
+    expect(finalText).not.toContain("I got stuck calling");
   }, 30_000);
 
   it("keeps going when the model writes before each repeat", async () => {
@@ -504,7 +501,7 @@ describe("repeated identical tool calls through the run loop", () => {
     );
 
     expect(requests).toHaveLength(REQUEST_CAP + 1);
-    expect(isLoopGuardStopText(finalText)).toBe(false);
+    expect(finalText).not.toContain("I got stuck calling");
   }, 30_000);
 
   it("counts identical calls in one answer once", async () => {
@@ -536,7 +533,6 @@ describe("one tool getting the same answer through the run loop", () => {
     expect(run.finalText).toMatch(
       /^I got stuck calling Message user with the same result 25 times in a row/,
     );
-    expect(isLoopGuardStopText(run.finalText)).toBe(true);
   }, 30_000);
 
   it("keeps writing different files", async () => {
@@ -547,6 +543,6 @@ describe("one tool getting the same answer through the run loop", () => {
     }));
 
     expect(requests).toHaveLength(REQUEST_CAP + 1);
-    expect(isLoopGuardStopText(finalText)).toBe(false);
+    expect(finalText).not.toContain("I got stuck calling");
   }, 30_000);
 });

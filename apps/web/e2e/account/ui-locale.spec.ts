@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   captureScreenshot,
   completeOnboarding,
+  openBotSettings,
   openUserSettings,
   signup,
 } from "../helpers/helpers";
@@ -119,4 +120,14 @@ test("account settings language picker includes Hebrew and mirrors the UI right-
   const box = await sidebar.boundingBox();
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeCloseTo(page.viewportSize()?.width ?? 0, 0);
   await captureScreenshot(page, testInfo, "ui-locale-app-he");
+
+  await openBotSettings(page);
+  const onSwitch = page.locator('[data-slot="switch"][data-checked]').first();
+  await onSwitch.scrollIntoViewIfNeeded();
+  const track = await onSwitch.boundingBox();
+  const knob = await onSwitch.locator('[data-slot="switch-thumb"]').boundingBox();
+  if (!track || !knob) throw new Error("No switch that is on");
+  expect(knob.x).toBeGreaterThanOrEqual(track.x);
+  expect(knob.x + knob.width).toBeLessThanOrEqual(track.x + track.width);
+  await captureScreenshot(page, testInfo, "ui-locale-bot-settings-he");
 });

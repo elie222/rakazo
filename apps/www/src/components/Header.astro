@@ -7,7 +7,6 @@ import { getSiteCopy } from "../i18n/site";
 import type { SiteCopy } from "../i18n/site";
 import { localizedHref } from "../i18n/translations";
 import { APP_URL, GITHUB_URL } from "../site";
-import { marketing } from "../marketing-site";
 
 type Props = {
   starsLabel: string;
@@ -34,11 +33,6 @@ const NAV_LINKS = [
 ]
   .filter((link) => link.href !== section?.href)
   .map((link) => ({ ...link, href: localizedHref(link.href, locale) }));
-
-// The pitch is English only, like the contact page. Docs and changelog headers keep the short label.
-const customLabel = locale === DEFAULT_LOCALE && !section ? "Need something custom?" : undefined;
-// The photos ship with the marketing pages.
-const teamPhotos = marketing.integration ? ["/avatars/elie.jpg", "/avatars/daniel.jpg"] : [];
 
 const currentPath = Astro.url.pathname.replace(/\/+$/, "") || "/";
 
@@ -84,16 +78,8 @@ function isCurrent(href: string): boolean {
       <span aria-hidden="true">★</span>
       <span>{starsLabel}</span>
     </a>
-    <a class="button button--small site-header__contact" href="/contact/" data-attr="header-contact">
-      {
-        teamPhotos.length > 0 && (
-          <span class="site-header__team" aria-hidden="true">
-            {teamPhotos.map((photo) => <img src={photo} alt="" width="28" height="28" />)}
-          </span>
-        )
-      }
-      {customLabel && <span class="site-header__custom">{customLabel}</span>}
-      <span class={customLabel && "site-header__short"}>{copy.contact}</span>
+    <a class="site-header__contact" href="/contact/" data-attr="header-contact">
+      {copy.contact}
     </a>
     <div class="site-header__cta">
       <a class:list={["button button--small", isCurrent(homeHref) ? "button--secondary" : "button--primary"]} href={APP_URL}>
@@ -223,42 +209,19 @@ function isCurrent(href: string): boolean {
   }
 
   .site-header__contact {
-    gap: 8px;
-    padding-inline: 8px 15px;
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
-    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    min-height: 42px;
+    padding-inline: 6px;
+    color: #525252;
+    font-size: 15px;
     white-space: nowrap;
+    transition: color 160ms ease;
   }
 
-  .site-header__team {
-    display: flex;
-    flex: none;
-  }
-
-  .site-header__team img {
-    width: 28px;
-    height: 28px;
-    border: 2px solid var(--surface);
-    border-radius: 50%;
-    object-fit: cover;
-  }
-
-  .site-header__team img + img {
-    margin-inline-start: -9px;
-  }
-
-  @media (min-width: 1280px) {
-    .site-header__short {
-      display: none;
-    }
-  }
-
-  @media (max-width: 1279px) {
-    .site-header__custom {
-      display: none;
-    }
+  .site-header__contact:hover,
+  .site-header__contact:focus-visible {
+    color: var(--ink);
   }
 
   /* The docs search box gives up room before this button wraps. */
@@ -271,16 +234,18 @@ function isCurrent(href: string): boolean {
     display: flex;
     gap: 5px;
     align-items: center;
-    color: var(--muted);
+    color: #525252;
     font-size: 15px;
     white-space: nowrap;
+    transition: color 160ms ease;
   }
 
-  .star-link:hover {
+  .star-link:hover,
+  .star-link:focus-visible {
     color: var(--ink);
   }
 
-  @media (max-width: 1365px) {
+  @media (max-width: 1200px) {
     .star-link {
       display: none;
     }

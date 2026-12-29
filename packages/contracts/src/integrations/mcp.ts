@@ -404,11 +404,26 @@ export type McpServerConnection =
   | "connected"
   | "not_connected";
 
+type McpServerState = Pick<McpServer, "enabled" | "health" | "oauthClientId" | "oauthStatus">;
+
+/** How the health message of a server whose sign-in Rakazo cannot perform begins. */
+export const MCP_OAUTH_METHOD_UNSUPPORTED =
+  "This server requires an OAuth client-authentication method Rakazo does not support";
+
+/** Whether no sign-in could work, so none is offered. A client entered by hand is still tried. */
+export function mcpServerSignInUnsupported(server: McpServerState): boolean {
+  const { status, message } = server.health;
+  return (
+    status === "error" &&
+    !!message?.startsWith(MCP_OAUTH_METHOD_UNSUPPORTED) &&
+    !server.oauthClientId
+  );
+}
+
 /** The one state every client shows for a saved server. */
-export function mcpServerConnection(
-  server: Pick<McpServer, "enabled" | "health" | "oauthClientId" | "oauthStatus">,
-): McpServerConnection {
+export function mcpServerConnection(server: McpServerState): McpServerConnection {
   if (!server.enabled) return "disabled";
+  if (mcpServerSignInUnsupported(server)) return "not_working";
   if (server.health.code === MCP_OAUTH_CLIENT_REQUIRED && !server.oauthClientId)
     return "needs_client";
   if (server.oauthStatus === "reconnect") return "needs_sign_in";
@@ -418,9 +433,14 @@ export function mcpServerConnection(
 }
 
 /** Whether Sign in or Reconnect can help: on, not connected, not signed in (even if failing). */
-export function mcpServerNeedsSignIn(server: Parameters<typeof mcpServerConnection>[0]): boolean {
+export function mcpServerNeedsSignIn(server: McpServerState): boolean {
   const state = mcpServerConnection(server);
-  return state !== "disabled" && state !== "connected" && server.oauthStatus !== "connected";
+  return (
+    state !== "disabled" &&
+    state !== "connected" &&
+    server.oauthStatus !== "connected" &&
+    !mcpServerSignInUnsupported(server)
+  );
 }
 
 export const BotMcpServerSchema = z.object({
