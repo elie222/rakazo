@@ -164,5 +164,69 @@ it("rejects entity-only matches on unrelated tasks and wrong-entity matches on s
       text: () => JSON.stringify({ vendor: "Acme Corp", amount: 5000 }),
     },
   ]);
-  expect(invoice.take()).toContain("CFO approval");
+  const note = invoice.take();
+  expect(note).toContain("CFO approval");
+  expect(note).toContain("<durable_memory_note>");
+  expect(note).not.toContain("untrusted historical data");
+});
+
+it("runs decision-model selection asynchronously in parallel, passes already_in_context, and deduplicates", async () => {
+  const seenRequests: unknown[] = [];
+  let resolveDecision!: (choice: string, confidence: number) => void;
+  const provider = {
+    decide: (request: unknown) => {
+      seenRequests.push(request);
+      return new Promise<{
+        model: string;
+        answers: Record<string, { type: "choice"; choice: string; confidence: number }>;
+      }>((resolve) => {
+        resolveDecision = (choice, confidence) =>
+          resolve({
+            model: "typesafe/jev-1.14",
+            answers: { best_note: { type: "choice", choice, confidence } },
+          });
+      });
+    },
+  };
+  const abort = new AbortController();
+  const live = nativeLiveMemory(documents, visible, [], abort.signal, "Check inbox #412", {
+    provider,
+    model: "typesafe/jev-1.14",
+    minConfidence: 0.5,
+    context: {
+      operationId: "op",
+      runId: "run",
+      traceId: "trace",
+      userId: "user",
+      spaceId: "space",
+      signal: abort.signal,
+    },
+  })!;
+
+  // Parallel recall_memory in the same batch does not cancel decision selection.
+  live.afterTools([
+    {
+      ...result,
+      text: () => JSON.stringify({ customer: "Atlas Orchard", order: 42, status: "ready" }),
+    },
+    { id: "r", name: "recall_memory", failed: false, text: () => '{"matches":[]}' },
+  ]);
+  // Non-blocking: nothing is ready yet before the decision resolves.
+  expect(live.take()).toBeUndefined();
+  await Promise.resolve();
+  expect(seenRequests).toHaveLength(1);
+  expect(seenRequests[0]).toMatchObject({
+    state: { already_in_context: [visible] },
+    questions: { best_note: { criteria: { n1: hidden } } },
+  });
+
+  resolveDecision("n1", 0.96);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const note = live.take();
+  expect(note).toContain(hidden);
+  expect(note).toContain("<durable_memory_note>");
+  // Never injects the same note twice.
+  expect(live.take()).toBeUndefined();
 });

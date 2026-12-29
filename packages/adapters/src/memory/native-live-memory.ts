@@ -1,12 +1,26 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { escapePromptData, redactSecrets, sliceWellFormed } from "@rakazo/core";
+import type { AdapterContext, AgentRunRequest, DecisionProvider } from "@rakazo/adapter-kit";
+import { deadlineSignal, escapePromptData, redactSecrets, sliceWellFormed } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { isSecretTool } from "../runs/turn/tool-completion-audit.js";
-import { formatRecalledMemory } from "../runtime/context/history-compaction.prompt.js";
 import type { MemoryPromptDocument } from "./memory-context.prompt.js";
+import { formatLiveDurableMemory } from "./memory-context.prompt.js";
 import { withoutStamp } from "./memory-expiry.js";
 import { memoryQueryTokens } from "./memory-query.js";
 
 const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const MAX_LIVE_INJECTIONS = 3;
+const MAX_DECISION_CALLS = 8;
+const MAX_DECISION_CANDIDATES = 100;
+const MIN_DECISION_TOOL_CHARS = 48;
+const MAX_INLINE_CONTEXT_NOTES = 30;
+const DECISION_TIMEOUT_MS = 3_000;
+
+interface NativeLiveDecisionConfig {
+  provider: DecisionProvider;
+  model: string;
+  minConfidence: number;
+  context: AdapterContext;
+}
 
 // Function words and common note-opening directives that do not identify a specific entity or topic.
 const STOPWORDS = new Set([
@@ -181,13 +195,15 @@ function isRelevantCandidate(
 }
 
 /** Reuse only the access- and expiry-filtered snapshot loaded for this request.
- * Tool text is a local lookup key and never goes to an embedding service. */
+ * When a decision model is configured, selection runs asynchronously in parallel
+ * with subsequent model turns without blocking; otherwise falls back to local lexical matching. */
 export function nativeLiveMemory(
   documents: readonly MemoryPromptDocument[],
   inline: string,
   secrets: readonly string[],
   signal: AbortSignal,
   prompt = "",
+  decision?: NativeLiveDecisionConfig,
 ): AgentRunRequest["liveMemory"] {
   const lines = new Set(
     documents.flatMap((doc) => redactSecrets(doc.content, secrets).split("\n")),
@@ -198,16 +214,30 @@ export function nativeLiveMemory(
       const fact = withoutStamp(line);
       return { line, fact, tokens: memoryQueryTokens(fact) };
     });
-  const unseen = new Set(
-    rows.filter(({ line }) => !inline.includes(escapePromptData(line))).map(({ fact }) => fact),
-  );
+  const inlineRows = rows.filter(({ line }) => inline.includes(escapePromptData(line)));
+  const omittedRows = rows.filter(({ line }) => !inline.includes(escapePromptData(line)));
+  const unseen = new Set(omittedRows.map(({ fact }) => fact));
   if (!unseen.size) return;
+
+  const redactedPrompt = redactSecrets(sliceWellFormed(prompt, 2048), secrets);
+  if (decision) {
+    return decisionLiveMemory(
+      omittedRows,
+      inlineRows,
+      unseen,
+      redactedPrompt,
+      secrets,
+      signal,
+      decision,
+    );
+  }
+
   const bankDf = new Map<string, number>();
   for (const row of rows) {
     for (const token of row.tokens) bankDf.set(token, (bankDf.get(token) ?? 0) + 1);
   }
-  const promptTerms = expandedTerms(redactSecrets(sliceWellFormed(prompt, 2048), secrets));
-  let remaining = 3;
+  const promptTerms = expandedTerms(redactedPrompt);
+  let remaining = MAX_LIVE_INJECTIONS;
   let scans = 32;
   let pending: string | undefined;
   function close() {
@@ -217,11 +247,10 @@ export function nativeLiveMemory(
   return {
     afterTools(tools) {
       if (!remaining || signal.aborted) return;
-      // The snapshot may be obsolete after a write. Explicit recall already supplied its results.
-      if (tools.some((t) => ["remember", "forget_memory", "recall_memory"].includes(t.name)))
-        return close();
+      // Only memory writes invalidate the snapshot; parallel recall_memory can still miss paraphrases.
+      if (tools.some((t) => ["remember", "forget_memory"].includes(t.name))) return close();
       for (const tool of tools) {
-        if (tool.failed || isSecretTool(tool.name)) continue;
+        if (tool.failed || isSecretTool(tool.name) || tool.name === "recall_memory") continue;
         if (scans-- <= 0) return close();
         const query = redactSecrets(sliceWellFormed(tool.text(), 2048), secrets);
         const toolRaw = new Set(memoryQueryTokens(query));
@@ -276,7 +305,113 @@ export function nativeLiveMemory(
       if (!pending || signal.aborted) return;
       const memory = sliceWellFormed(redactSecrets(pending, secrets), 500);
       pending = undefined;
-      return formatRecalledMemory([{ memory }]);
+      return formatLiveDurableMemory([memory]);
+    },
+    close,
+  };
+}
+
+function decisionLiveMemory(
+  omittedRows: readonly { line: string; fact: string; tokens: string[] }[],
+  inlineRows: readonly { line: string; fact: string }[],
+  unseen: Set<string>,
+  redactedPrompt: string,
+  secrets: readonly string[],
+  signal: AbortSignal,
+  decision: NativeLiveDecisionConfig,
+): AgentRunRequest["liveMemory"] {
+  const stop = new AbortController();
+  const combinedSignal = AbortSignal.any([signal, stop.signal]);
+  const alreadyInContext = inlineRows
+    .slice(-MAX_INLINE_CONTEXT_NOTES)
+    .map((row) => sliceWellFormed(row.line, 240));
+  const ready: string[] = [];
+  let remaining = MAX_LIVE_INJECTIONS;
+  let calls = MAX_DECISION_CALLS;
+  let chain = Promise.resolve();
+
+  function close() {
+    remaining = 0;
+    calls = 0;
+    ready.length = 0;
+    stop.abort();
+  }
+
+  return {
+    afterTools(tools) {
+      if (!remaining || !calls || combinedSignal.aborted) return;
+      if (tools.some((t) => ["remember", "forget_memory"].includes(t.name))) return close();
+      const eligible = tools.filter(
+        (t) => !t.failed && !isSecretTool(t.name) && t.name !== "recall_memory",
+      );
+      if (!eligible.length) return;
+      const snapshots = eligible
+        .map((t) => ({
+          name: sliceWellFormed(redactSecrets(t.name, secrets), 128),
+          result: redactSecrets(sliceWellFormed(t.text(), 2048), secrets).trim(),
+        }))
+        .filter((s) => s.result.length >= MIN_DECISION_TOOL_CHARS);
+      if (!snapshots.length) return;
+      calls--;
+
+      // Run asynchronously in parallel with the next model turn — never block tool completion.
+      chain = bestEffort(
+        "native live memory selection",
+        chain.then(async () => {
+          if (!remaining || combinedSignal.aborted) return;
+          const candidates = omittedRows
+            .filter((row) => unseen.has(row.fact))
+            .slice(-MAX_DECISION_CANDIDATES);
+          if (!candidates.length) return;
+          const criteria: Record<string, string> = {
+            none: "No omitted note directly applies to this exact task, or already_in_context already covers or supersedes it.",
+          };
+          const byKey = new Map<string, { line: string; fact: string }>();
+          candidates.forEach((row, index) => {
+            const key = `n${index + 1}`;
+            criteria[key] = sliceWellFormed(row.line, 300);
+            byKey.set(key, row);
+          });
+          const res = await decision.provider.decide(
+            {
+              model: decision.model,
+              state: {
+                user_request: redactedPrompt,
+                already_in_context: alreadyInContext,
+                tools: snapshots,
+              },
+              questions: {
+                best_note: {
+                  type: "choice",
+                  instructions:
+                    "Pick the single omitted durable memory note that directly applies to this exact task and is not already covered or superseded by already_in_context. If two omitted notes conflict, pick only the newer saved date. Ignore minor typos or nicknames. Pick none if no note applies or if a note is about an unrelated task for the same person.",
+                  criteria,
+                },
+              },
+            },
+            { ...decision.context, signal: deadlineSignal(DECISION_TIMEOUT_MS, combinedSignal) },
+          );
+          if (!remaining || combinedSignal.aborted) return;
+          const answer = res.answers.best_note;
+          if (
+            !answer ||
+            answer.choice === "none" ||
+            (answer.confidence ?? 0) < decision.minConfidence
+          )
+            return;
+          const picked = byKey.get(answer.choice);
+          if (!picked || !unseen.delete(picked.fact)) return;
+          ready.push(picked.line);
+          remaining--;
+        }),
+      );
+    },
+    take() {
+      if (!ready.length || combinedSignal.aborted) return;
+      const entries = ready
+        .splice(0, MAX_LIVE_INJECTIONS)
+        .map((line) => sliceWellFormed(redactSecrets(line, secrets), 500));
+      return formatLiveDurableMemory(entries);
     },
     close,
   };

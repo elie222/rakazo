@@ -16,6 +16,7 @@ import {
   saveRunTurnCheckpoint,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { includedDecisionModel, passConfidenceFloor } from "../../approvals/decision-models.js";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { nativeLiveMemory } from "../../memory/native-live-memory.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
@@ -265,6 +266,10 @@ function modelTurnRequest(
     taskPrompt,
   ).text;
   const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
+  const decisionDescriptor = turn.turnContext.useNativeLiveMemory
+    ? includedDecisionModel()
+    : undefined;
+  const decisionApiKey = decisionDescriptor?.deploymentApiKey(process.env);
   const liveMemory =
     turn.turnContext.useNativeLiveMemory && redactedMemoryContext
       ? nativeLiveMemory(
@@ -273,6 +278,14 @@ function modelTurnRequest(
           runSecrets,
           context.signal,
           taskPrompt,
+          decisionDescriptor && decisionApiKey
+            ? {
+                provider: decisionDescriptor.create({ apiKey: decisionApiKey }),
+                model: decisionDescriptor.id,
+                minConfidence: passConfidenceFloor(decisionDescriptor.calibration),
+                context,
+              }
+            : undefined,
         )
       : turn.turnContext.liveMemory;
   const redactedScratchpadContext = scratchpadContext
