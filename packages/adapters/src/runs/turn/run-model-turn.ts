@@ -211,7 +211,7 @@ function modelTurnRequest(
     scratchpadContext,
     turnBlocks,
   } = turn.turnContext;
-  const { scripted } = turn.model;
+  const { resolved, scripted } = turn.model;
   const { currentTurnFiles, pendingTurnFiles } = turn.computer;
   const {
     botEmail,
@@ -266,10 +266,14 @@ function modelTurnRequest(
     taskPrompt,
   ).text;
   const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
-  const decisionDescriptor = turn.turnContext.useNativeLiveMemory
-    ? includedDecisionModel()
-    : undefined;
+  const decisionDescriptor =
+    turn.turnContext.useNativeLiveMemory && resolved.provider !== "local"
+      ? includedDecisionModel()
+      : undefined;
   const decisionApiKey = decisionDescriptor?.deploymentApiKey(process.env);
+  const canUseDecisionModel =
+    Boolean(decisionDescriptor && decisionApiKey) &&
+    (!resolved.zeroDataRetention || Boolean(decisionDescriptor?.dataRetentionControl));
   const liveMemory =
     turn.turnContext.useNativeLiveMemory && redactedMemoryContext
       ? nativeLiveMemory(
@@ -278,9 +282,12 @@ function modelTurnRequest(
           runSecrets,
           context.signal,
           taskPrompt,
-          decisionDescriptor && decisionApiKey
+          canUseDecisionModel && decisionDescriptor && decisionApiKey
             ? {
-                provider: decisionDescriptor.create({ apiKey: decisionApiKey }),
+                provider: decisionDescriptor.create({
+                  apiKey: decisionApiKey,
+                  ...(resolved.zeroDataRetention ? { zeroDataRetention: true } : {}),
+                }),
                 model: decisionDescriptor.id,
                 minConfidence: passConfidenceFloor(decisionDescriptor.calibration),
                 context,

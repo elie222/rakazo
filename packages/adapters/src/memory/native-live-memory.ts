@@ -1,6 +1,7 @@
 import type { AdapterContext, AgentRunRequest, DecisionProvider } from "@rakazo/adapter-kit";
 import { deadlineSignal, escapePromptData, redactSecrets, sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
+import { redactKeptToolText } from "../integrations/connector-safety.js";
 import { isSecretTool } from "../runs/turn/tool-completion-audit.js";
 import type { MemoryPromptDocument } from "./memory-context.prompt.js";
 import { formatLiveDurableMemory } from "./memory-context.prompt.js";
@@ -348,7 +349,7 @@ function decisionLiveMemory(
       const snapshots = eligible
         .map((t) => ({
           name: sliceWellFormed(redactSecrets(t.name, secrets), 128),
-          result: redactSecrets(sliceWellFormed(t.text(), 2048), secrets).trim(),
+          result: sliceWellFormed(redactKeptToolText(t.text(), secrets), 2048).trim(),
         }))
         .filter((s) => s.result.length >= MIN_DECISION_TOOL_CHARS);
       if (!snapshots.length) return;
