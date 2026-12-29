@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ModelConnection from "../../app/(settings)/model-connection";
 import SettingsModelPickerScreen from "../../app/(settings)/model-picker";
 import Models from "../../app/(settings)/models";
+import BotFallbackModelScreen from "../../app/bot-fallback-model";
 import BotModelScreen from "../../app/bot-model";
 import BotSettingsScreen from "../../app/bot-settings";
 import { ModelPickerList } from "../../components/models/model-picker-list";
@@ -813,6 +814,19 @@ describe("chat model list", () => {
     expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith({
       pathname: "/bot-settings",
       params: { botId: "bot-fixture", model: "openrouter::vendor/model-7g" },
+    });
+  });
+
+  it("saves the bot's own fallback model as soon as it is picked", async () => {
+    mocks.params = { botId: "bot-fixture" };
+    await act(async () => root.render(<BotFallbackModelScreen />));
+    const checked = rows().filter((row) => row.getAttribute("aria-selected") === "true");
+    expect(checked.map((row) => row.textContent)).toEqual(["Default"]);
+    search("vendor/model-7g");
+    await act(async () => (rows()[0] as HTMLButtonElement).click());
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+      botId: "bot-fixture",
+      fallbackModel: { provider: "openrouter", modelId: "vendor/model-7g" },
     });
   });
 

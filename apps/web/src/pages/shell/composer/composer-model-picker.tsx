@@ -256,7 +256,7 @@ export function ModelFallbackButton({
   const offer =
     backups && credentials && catalog && me
       ? fallbackModelOffer({
-          backups,
+          backups: bot.fallbackModel ? [bot.fallbackModel] : backups,
           credentials,
           catalog: catalog.map(localizeModelEntry),
           me,

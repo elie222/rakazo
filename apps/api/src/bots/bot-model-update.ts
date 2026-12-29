@@ -1,5 +1,5 @@
 import { validateBotModelChange } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, UpdateBotInput } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Bot, PrismaClient } from "@rakazo/db";
 import { botModelCredentialAfter, readSpacePolicy } from "@rakazo/db";
@@ -18,7 +18,7 @@ export async function validateBotModelUpdate(
   deps: Parameters<typeof validateBotModelChange>[0],
   actor: Pick<Actor, "userId" | "spaceId">,
   existing: ModelSettings,
-  input: Partial<ModelSettings>,
+  input: Partial<ModelSettings> & Pick<UpdateBotInput, "fallbackModel">,
 ) {
   const { modelProvider, modelId, thinkingLevel } = existing;
   const savedConnection = existing.modelCredentialId ?? null;
@@ -56,6 +56,16 @@ export async function validateBotModelUpdate(
     },
   });
   if (!result.ok) throw new InvalidBotModelSettingsError(result.error);
+  if (input.fallbackModel) {
+    const { provider, modelId: model, credentialId } = input.fallbackModel;
+    const fallback = await validateBotModelChange(deps, {
+      ...actor,
+      provider,
+      model,
+      credentialId,
+    });
+    if (!fallback.ok) throw new InvalidBotModelSettingsError(fallback.error);
+  }
   return {
     modelPatch: sameModel
       ? undefined

@@ -6,11 +6,17 @@ import type {
   ModelRoleSettings,
   SettingsScope,
 } from "@rakazo/contracts";
-import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/contracts";
+import {
+  BotFallbackModelSchema,
+  backupChoiceKey,
+  modelRoleConnectionId,
+  usableModelId,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
   cachedRead,
+  findModelCredentialById,
   getModelRole,
   holdsUnspentCreditGrant,
   modelRoleTarget,
@@ -122,6 +128,22 @@ export function withModelDefaults(
     backups: own.backups.length ? own.backups : deployment.backups,
     primarySource: deployment.primary ? "deployment" : null,
   };
+}
+
+/**
+ * A bot's own fallback in place of the member's list. It is shared config, so its connection
+ * counts only for the member who has it; anyone else runs the model on their own.
+ */
+export async function botFallbackRole(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string },
+  saved: unknown,
+): Promise<ModelRoleSettings | undefined> {
+  const fallback = BotFallbackModelSchema.safeParse(saved).data;
+  if (!fallback) return undefined;
+  const { credentialId, ...model } = fallback;
+  const owned = credentialId && (await findModelCredentialById(prisma, scope, credentialId));
+  return { primary: null, backups: [owned ? fallback : model] };
 }
 
 /**

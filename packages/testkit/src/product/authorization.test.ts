@@ -2972,6 +2972,33 @@ describeWithDatabase("API authorization and resource isolation", () => {
     expect(await partialClear.text()).toMatch(/both be set or both cleared/i);
   });
 
+  it("keeps a bot's own fallback model through reads, copies and unrelated saves", async () => {
+    const cookie = await signup(app, `bot-fallback-${stamp}@rakazo.test`, "Bot Fallback");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", botInput("Fallback Bot"));
+    expect(bot.fallbackModel).toBeNull();
+    await rpc(app, cookie, "models/connect", {
+      provider: "xai",
+      apiKey: "fake-xai-key-not-real",
+      modelId: "grok-4.6",
+    });
+    const fallbackModel = { provider: "xai", modelId: "grok-4.6" };
+    const update = (patch: object) =>
+      raw(app, cookie, "bots/update", { botId: bot.id, ...patch }).then((res) => res.status);
+    const saved = () => rpc<Bot>(app, cookie, "bots/get", { botId: bot.id });
+
+    expect(await update({ fallbackModel })).toBe(200);
+    expect(await update({ fallbackModel: { provider: "xai", modelId: "not-a-real-grok" } })).toBe(
+      400,
+    );
+    expect(await update({ name: "Renamed Bot" })).toBe(200);
+    expect(await saved()).toMatchObject({ name: "Renamed Bot", fallbackModel });
+    expect(await rpc<Bot>(app, cookie, "bots/duplicate", { botId: bot.id })).toMatchObject({
+      fallbackModel,
+    });
+    expect(await update({ fallbackModel: null })).toBe(200);
+    expect((await saved()).fallbackModel).toBeNull();
+  });
+
   it("binds a new default to the space preference credential, not a newer unused duplicate", async () => {
     const cookie = await signup(app, `model-duplicates-${stamp}@rakazo.test`, "Model Duplicates");
     const actor = await rpc<Actor>(app, cookie, "me");
@@ -3420,6 +3447,7 @@ interface ModelCredential {
 interface Bot {
   id: string;
   name: string;
+  fallbackModel?: object | null;
 }
 
 function exhaustiveProtectedCalls<

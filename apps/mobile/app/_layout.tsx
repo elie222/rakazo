@@ -798,6 +798,10 @@ function LayoutContent() {
                       />
                       <Stack.Screen name="bot-model" options={glassHeaderOptions(t`Model`)} />
                       <Stack.Screen
+                        name="bot-fallback-model"
+                        options={glassHeaderOptions(t`Fallback model`)}
+                      />
+                      <Stack.Screen
                         name="chat-model"
                         options={{
                           ...glassHeaderOptions(t`Model`),

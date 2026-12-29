@@ -1426,6 +1426,8 @@ model Bot {
   modelCredentialId String?
   modelCredential   UserModelCredential? @relation(fields: [modelCredentialId], references: [id], onDelete: SetNull)
   thinkingLevel     String?
+  /// The bot's own fallback (`BotFallbackModel`), used in place of its member's fallback list.
+  fallbackModel     Json?
   disabledBuiltinTools String[] @default([])
   webhookSecretId   String?
   teamChatAmbientEnabled Boolean @default(false)

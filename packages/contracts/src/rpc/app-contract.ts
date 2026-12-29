@@ -22,6 +22,10 @@ import { skillsRpc } from "../skills/skills-rpc.js";
 import { spacesRpc } from "../spaces/spaces-rpc.js";
 import { threadsRpc } from "../threads/threads-rpc.js";
 
+type BotProcedures = typeof botsRpc.bots;
+/** Named, so the contract's inferred type stays under the compiler's length limit. */
+interface BotsContract extends BotProcedures {}
+
 export const appContract = {
   ...accountRpc,
   ...billingRpc,
@@ -32,6 +36,7 @@ export const appContract = {
   ...devicesRpc,
   ...modelsRpc,
   ...botsRpc,
+  bots: botsRpc.bots as BotsContract,
   ...threadsRpc,
   ...meetingsRpc,
   ...meetingCalendarRpc,

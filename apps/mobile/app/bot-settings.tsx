@@ -30,6 +30,7 @@ import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } fr
 import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
+import { BotFallbackModelRow } from "../components/bots/bot-fallback-model-row";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { BotPermissionsGroup } from "../components/bots/bot-permissions-group";
 import { BotSharing } from "../components/bots/bot-sharing";
@@ -717,6 +718,7 @@ function BotSettings() {
                   value={thinkingLevel || defaultThinkingLevel}
                 />
               ) : null}
+              {bot && !lockedModel ? <BotFallbackModelRow bot={bot} disabled={!canEdit} /> : null}
             </SettingsGroup>
             <SettingsGroup>
               <SettingsSwitch
