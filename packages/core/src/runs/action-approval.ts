@@ -41,6 +41,7 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "user_computer_act",
   "feedback",
   "send_email",
+  "reply_business_chat",
   "create_space",
   "set_child_bot_model",
   "claim_email_address",
