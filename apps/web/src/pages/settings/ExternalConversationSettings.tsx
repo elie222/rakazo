@@ -128,7 +128,7 @@ export function ExternalConversationSettings({
   return (
     <div data-testid="external-conversation-settings">
       <div className="mb-6">
-        <SectionHeading as="h2" variant="heading" className="truncate" dir="auto">
+        <SectionHeading as="h2" variant="heading" className="w-fit max-w-full truncate" dir="auto">
           {conversation.displayName || t`External conversation`}
         </SectionHeading>
         <p className="mt-1 truncate text-body-sm text-muted-foreground">

@@ -232,13 +232,19 @@ function SharedNotesSpaceRow({
     <SettingsListRow
       label={
         <div className="min-w-0">
-          <div className="truncate text-body font-medium text-foreground" dir="auto">
+          <div
+            className="w-fit max-w-full truncate text-body font-medium text-foreground"
+            dir="auto"
+          >
             {label}
           </div>
           {listQuery.isPending ? (
             <Skeleton className="mt-1.5 h-4 w-48" />
           ) : (
-            <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+            <p
+              className="mt-0.5 w-fit max-w-full truncate text-body-sm text-muted-foreground"
+              dir="auto"
+            >
               {listQuery.isError && docs.length === 0 ? (
                 <Trans>Could not load</Trans>
               ) : (
@@ -447,7 +453,10 @@ function SpaceSharedNotesPageContent({
                       label={memoryDocumentLabel(doc.path, labels, allPaths)}
                       className="text-body font-medium text-foreground"
                     />
-                    <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+                    <p
+                      className="mt-0.5 w-fit max-w-full truncate text-body-sm text-muted-foreground"
+                      dir="auto"
+                    >
                       {preview ?? <Trans>Nothing remembered yet</Trans>}
                     </p>
                   </div>

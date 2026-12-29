@@ -517,7 +517,10 @@ export function AgentSkills({
                   )}
                 </span>
               </span>
-              <span className="mt-0.5 block truncate text-body-sm text-muted-foreground" dir="auto">
+              <span
+                className="mt-0.5 block w-fit max-w-full truncate text-body-sm text-muted-foreground"
+                dir="auto"
+              >
                 {entry.description}
               </span>
             </Button>
