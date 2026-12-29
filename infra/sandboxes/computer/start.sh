@@ -9,15 +9,17 @@ fi
 # blocked port is served beside the allowed one: only the policies can be why just one of them answers.
 if [[ -n "${RAKAZO_NETWORK_CHECK:-}" ]]; then
   IFS=: read -r check_host allowed_port blocked_port <<<"$RAKAZO_NETWORK_CHECK"
+  trap 'exit 143' TERM INT
   port_opens() {
     timeout "$1" bash -c ': <"/dev/tcp/$0/$1"' "$check_address" "$2" 2>/dev/null
   }
   # Tried twice, so that one lost packet does not look like a closed port.
   policies_hold() {
     check_address=$(getent ahosts "$check_host" | awk 'NR == 1 { print $1 }')
-    [[ -n "$check_address" ]] && port_opens 2 "$allowed_port" &&
-      ! port_opens 0.3 "$blocked_port" && ! port_opens 0.3 "$blocked_port" &&
-      port_opens 2 "$allowed_port"
+    [[ -n "$check_address" ]] || return 1
+    port_opens 2 "$allowed_port" || return 1
+    if port_opens 0.3 "$blocked_port" || port_opens 0.3 "$blocked_port"; then return 1; fi
+    port_opens 2 "$allowed_port"
   }
   until policies_hold; do
     if (( SECONDS >= 60 )); then
