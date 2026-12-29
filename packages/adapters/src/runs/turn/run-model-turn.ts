@@ -267,7 +267,7 @@ function modelTurnRequest(
   ).text;
   const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
   const decisionDescriptor =
-    turn.turnContext.useNativeLiveMemory && resolved.provider !== "local"
+    turn.turnContext.useNativeLiveMemory && activeModel["model.provider"] !== "local"
       ? includedDecisionModel()
       : undefined;
   const decisionApiKey = decisionDescriptor?.deploymentApiKey(process.env);
