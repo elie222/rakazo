@@ -1,13 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
-import { artifactPreviewKind } from "@rakazo/contracts";
+import { artifactPreviewKind, isAttachmentModelMimeType } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { lazy, Suspense } from "react";
-import { Alert, Pressable, Text } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
+import { NativeSymbol } from "../native/native-symbol";
 
 const VideoAttachment = lazy(() => import("./video-attachment"));
 
@@ -43,7 +44,14 @@ export function AttachmentFile({
   };
   const file = (
     <Pressable {...pressableProps} onPress={open}>
-      <Text style={{ color, fontSize: 15 }}>📎 {name}</Text>
+      {isAttachmentModelMimeType(mimeType ?? "") ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <NativeSymbol ios="cube" android="cube-outline" color={color} />
+          <Text style={{ color, fontSize: 15, flexShrink: 1 }}>{name}</Text>
+        </View>
+      ) : (
+        <Text style={{ color, fontSize: 15 }}>📎 {name}</Text>
+      )}
       {size ? (
         <Text style={{ color: secondaryColor, marginTop: 4, fontSize: 13 }}>{size}</Text>
       ) : null}

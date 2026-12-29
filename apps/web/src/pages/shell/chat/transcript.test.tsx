@@ -11,7 +11,15 @@ import { rpc } from "../../../lib/query/rpc";
 import { useShellShortcuts } from "../shell-shortcuts";
 import { Transcript } from "./transcript";
 
-vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
+vi.mock("../../../lib/query/rpc", () => ({
+  rpc: {},
+  withSpaceHeaders: () => new Headers(),
+}));
+vi.mock("../../../components/messages/ModelViewer", () => ({
+  ModelViewer: ({ onSent }: { onSent: () => void }) => (
+    <button type="button" data-testid="send-pin" onClick={onSent} />
+  ),
+}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -491,6 +499,31 @@ it("does not spend the first frame on rows hidden tool activity would leave blan
       row.getAttribute("data-message-id"),
     ),
   ).toEqual(shown.map((message) => message.id));
+});
+
+it("moves to the end after a pin is sent from an older model card", async () => {
+  vi.stubGlobal("fetch", async () => new Response("solid"));
+  const model: ThreadMessage = {
+    ...textMessage("m0", "bot", ""),
+    blocks: [
+      { kind: "file", artifactId: "model", name: "part.stl", mimeType: "model/stl", size: 5 },
+    ],
+  };
+  render(baseProps([model, ...history()]));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  size.content = 2_000;
+  transcript.scrollTop = 0;
+  await act(async () =>
+    container.querySelector<HTMLElement>('[aria-label="Preview part.stl"]')!.click(),
+  );
+  const sendPin = await vi.waitFor(() => {
+    const button = document.querySelector<HTMLElement>('[data-testid="send-pin"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  scrollTo.mockClear();
+  await act(async () => sendPin.click());
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 2_000, behavior: "auto" });
 });
 
 it("follows a reply to the reader's message until its first line reaches the top", () => {

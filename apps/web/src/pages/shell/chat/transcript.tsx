@@ -61,6 +61,7 @@ import {
   transcriptIsNearEnd,
   transcriptMovedDown,
 } from "../../../lib/chat/transcript-scroll";
+import { useFollowSent } from "../../../lib/chat/use-follow-sent";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -617,15 +618,12 @@ export const Transcript = memo(function Transcript({
     if (jumpScroll === null) pageNearEnd();
   }, [jumpScroll, pageNearEnd]);
 
-  const followedRequest = useRef(followRequest);
-  useLayoutEffect(() => {
-    if (followedRequest.current === followRequest) return;
-    followedRequest.current = followRequest;
+  const onPinSent = useFollowSent(followRequest, () => {
     const before = onShowLatest?.() ?? messages;
     messagesBeforeReply.current = new Set(before.map((message) => message.id));
     heldAt.current = null;
     snapToEnd();
-  }, [followRequest, messages, snapToEnd, onShowLatest]);
+  });
 
   const scrollPaddingTopRef = useRef<{
     element: HTMLDivElement;
@@ -915,6 +913,7 @@ export const Transcript = memo(function Transcript({
                             : undefined
                         }
                         onJumpToMessage={jumpToMessage}
+                        onPinSent={onPinSent}
                         onRefresh={onRefresh}
                         onBotChanged={onBotChanged}
                         onAddRoutine={onAddRoutine}

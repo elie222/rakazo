@@ -7,7 +7,7 @@ import {
 } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /** The picture being marked up and where it is shown. */
 export type ImageMarkupSource = {
@@ -44,6 +44,10 @@ export function useImageMarkup(source: ImageMarkupSource) {
     };
   }, []);
 
+  /** Makes the next send a new message, for a change the marks and notes do not hold. */
+  const renew = useCallback(() => {
+    sendNonce.current = null;
+  }, []);
   const add = (mark: ImageMark) => {
     markedNonce.current = null;
     sendNonce.current = null;
@@ -61,6 +65,7 @@ export function useImageMarkup(source: ImageMarkupSource) {
     /** The message a send posts; empty until a note is written. */
     message: imageMarkupMessage(notes),
     add,
+    renew,
     start(at: ImageMarkPoint) {
       current.current =
         tool === "pin"
@@ -98,7 +103,7 @@ export function useImageMarkup(source: ImageMarkupSource) {
       sendNonce.current ??= newClientId();
       return sendNonce.current;
     },
-    /** Makes the marked copy, then posts it with the picture and the notes. */
+    /** Makes the marked copy, then posts it with the picture and the notes, ending in `detail`. */
     async send(
       clientNonce: string,
       request: {
@@ -106,9 +111,11 @@ export function useImageMarkup(source: ImageMarkupSource) {
         send: (input: RpcInput<"threads/send">) => Promise<unknown>;
         remove: (input: RpcInput<"artifacts/remove">) => Promise<unknown>;
       },
+      detail = "",
+      imageHandling: RpcInput<"threads/send">["imageHandling"] = "confirm",
     ) {
       markedNonce.current ??= newClientId();
-      const message = imageMarkupMessage(notes);
+      const message = `${imageMarkupMessage(notes)}${detail}`;
       // As a composer send: a bot that has since switched between shared and private chats refuses it.
       const shown = {
         ...source.target,
@@ -133,7 +140,7 @@ export function useImageMarkup(source: ImageMarkupSource) {
         artifactIds: [source.artifactId, marked.id],
         // A note is the person's words for the edit, so an @name in it must not wake a group member.
         text: "groupId" in source.target ? message.replaceAll("@", "@\u200b") : message,
-        imageHandling: "confirm",
+        imageHandling,
         clientNonce,
         // A reply to the picture's message, so a group sends it to the bot that made the picture. A
         // reply still being written is no stored message to reply to.

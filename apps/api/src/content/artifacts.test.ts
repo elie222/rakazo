@@ -602,6 +602,8 @@ describe("configured artifact upload limit", () => {
     for (const [name, mimeType, expected] of [
       ["bundle.rar", "application/x-rar-compressed", "application/vnd.rar"],
       ["bundle.RAR", "application/octet-stream", "application/vnd.rar"],
+      ["part.stl", "text/plain", "model/stl"],
+      ["part.obj", "text/plain", "model/obj"],
       ["bundle.7z", "application/x-7z", "application/x-7z-compressed"],
       ["bundle.7Z", "application/octet-stream", "application/x-7z-compressed"],
     ] as const) {

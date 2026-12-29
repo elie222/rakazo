@@ -2,7 +2,11 @@ import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
-import { ARTIFACT_REMOVE_MANY_MAX, artifactPreviewKind } from "@rakazo/contracts";
+import {
+  ARTIFACT_REMOVE_MANY_MAX,
+  artifactPreviewKind,
+  isAttachmentModelMimeType,
+} from "@rakazo/contracts";
 import type { ArtifactDateFilter } from "@rakazo/core";
 import {
   firstDayOfWeek,
@@ -53,7 +57,7 @@ import {
   SearchX,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -69,6 +73,7 @@ import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/pages/art
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { useObjectUrl } from "../../lib/pages/use-object-url";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { createStoredPreference } from "../../lib/preferences/stored-preference";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -81,6 +86,10 @@ import {
 } from "../shell/shell-shortcuts";
 import type { ArtifactSummary, ViewMode } from "./artifact-list";
 import { BrowsingPane, IndexPane, LoadMoreButton } from "./artifact-list";
+
+const ModelViewer = lazyComponent(() =>
+  import("../../components/messages/ModelViewer").then((module) => module.ModelViewer),
+);
 
 const viewModePreference = createStoredPreference<ViewMode>({
   key: "rakazo:artifacts-view-mode",
@@ -771,6 +780,19 @@ function PreviewPane({
       className="flex min-w-0 flex-1 flex-col"
     >
       <header className="flex items-center gap-3 border-b border-border px-6 py-3">
+        <IconTooltip label={t`Show list`}>
+          <Link
+            to="/app/artifacts"
+            aria-label={t`Show list`}
+            className={buttonVariants({
+              variant: "outline",
+              size: "icon",
+              className: "text-muted-foreground md:hidden",
+            })}
+          >
+            <List size={15} strokeWidth={1.9} />
+          </Link>
+        </IconTooltip>
         <div className="min-w-0 flex-1">
           <SectionHeading as="h2" variant="title" className="truncate">
             {state.status === "ready" ? state.artifact.name : null}
@@ -834,7 +856,7 @@ function PreviewPane({
                 size="icon"
                 aria-label={maximized ? t`Show list` : t`Maximize`}
                 onClick={onToggleMaximize}
-                className="text-muted-foreground"
+                className="text-muted-foreground max-md:hidden"
               >
                 {maximized ? (
                   <Minimize2 size={15} strokeWidth={1.9} />
@@ -881,6 +903,13 @@ function ArtifactPreview({
   bytes: Uint8Array;
   onEscape?: () => void;
 }) {
+  if (isAttachmentModelMimeType(artifact.mimeType)) {
+    return (
+      <Suspense>
+        <ModelViewer bytes={bytes} mimeType={artifact.mimeType} />
+      </Suspense>
+    );
+  }
   switch (artifactPreviewKind(artifact.mimeType)) {
     case "html":
       return (
