@@ -400,12 +400,9 @@ export async function loadTurnContext(
   const recallsEachRun = capabilities?.recallEachRun === true;
   const compacted = thread.historyCompactedUpToSeq != null;
   // Start the current request's check alongside normal recall without delaying the model.
-  const nativeExperiment =
-    !semanticMemory &&
-    !savedContextHidden &&
-    deps.experiments?.variant("native-live-memory", run.userId) === "live";
+  const nativeLive = !semanticMemory && !savedContextHidden;
   const eligible =
-    (semanticMemory?.live || nativeExperiment) &&
+    (semanticMemory?.live || nativeLive) &&
     threadContext.includeSemanticRecall &&
     !parts.records.storedTurnCheckpoint &&
     !messagingChannelRun &&
@@ -557,7 +554,7 @@ export async function loadTurnContext(
     recalledMemories,
     liveMemory: observer,
     useNativeLiveMemory:
-      eligible && nativeExperiment && ownerMemoryTurn({ run, bot, thread }, currentTurnMessage),
+      eligible && nativeLive && ownerMemoryTurn({ run, bot, thread }, currentTurnMessage),
   };
 }
 

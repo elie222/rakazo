@@ -56,18 +56,3 @@ describe("experiments", () => {
     expect(addExperimentTags(analytics, createExperiments(undefined))).toBe(analytics);
   });
 });
-
-it("only tags user run outcomes for native live memory", () => {
-  const experiments = createExperiments("native-live-memory");
-  const capture = vi.fn();
-  const analytics = addExperimentTags(
-    { capture, setPersonProperties: vi.fn(), flush: async () => {} },
-    experiments,
-  );
-  analytics?.capture("owner", { name: "run_completed", trigger: "user" });
-  analytics?.capture("owner", { name: "run_started", trigger: "user" });
-  expect(capture.mock.calls.map((call) => call[3])).toEqual([
-    experiments.tags("native-live-memory", "owner"),
-    undefined,
-  ]);
-});
