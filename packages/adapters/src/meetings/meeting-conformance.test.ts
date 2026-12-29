@@ -11,6 +11,7 @@ import {
   TRANSCRIPT_ID,
   webhookSecret,
 } from "../providers/meeting/recall/recall-meeting-emulator.test-support.js";
+import { vexaProvider } from "../providers/meeting/vexa/vexa-meeting-emulator.test-support.js";
 import { parseMeetingUrl } from "./meeting-link.js";
 import { configuredMeetingMedia } from "./meeting-media-grant.js";
 import { configuredMeetingSpaces } from "./meeting-provider.js";
@@ -45,10 +46,11 @@ it("enables all Spaces only when the operator explicitly asks for them", () => {
   );
 });
 
-describe.each<{ name: string; create(): MeetingProvider }>([
-  { name: "meeting emulator", create: () => new MeetingEmulator() },
-  { name: "Recall HTTP adapter", create: () => real() },
-])("$name conformance", ({ create }) => {
+describe.each<{ name: string; attendees: boolean; create(): MeetingProvider }>([
+  { name: "meeting emulator", attendees: true, create: () => new MeetingEmulator() },
+  { name: "Recall HTTP adapter", attendees: true, create: () => real() },
+  { name: "Vexa HTTP adapter", attendees: false, create: () => vexaProvider() },
+])("$name conformance", ({ attendees: listsAttendees, create }) => {
   it("dispatches, correlates, and removes a meet session", async () => {
     const provider = create();
     expect(provider.describe().capabilities.platforms).toContain(input.platform);
@@ -60,6 +62,7 @@ describe.each<{ name: string; create(): MeetingProvider }>([
     await provider.leave(joined.externalId, signal);
   });
 
+  if (!listsAttendees) return;
   it("names who attended, someone who never spoke included, and leaves out the bot", async () => {
     const provider = create();
     expect(provider.describe().capabilities.attendees).toBe(true);

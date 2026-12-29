@@ -23,6 +23,10 @@ export async function configuredMeetingProviders(
     ]);
     return { meeting: new MeetingEmulator(), calendar: new RecallCalendarEmulator().provider };
   }
+  if (provider === "vexa") {
+    const { configuredVexaMeeting } = await import("../providers/meeting/vexa/configuration.js");
+    return { meeting: configuredVexaMeeting(source) };
+  }
   if (provider !== "recall") throw new Error("Unknown meeting provider");
   const { configuredRecallMeeting } = await import("../providers/meeting/recall/configuration.js");
   const calendarProvider = source.MEETING_CALENDAR_PROVIDER?.trim() || "google";
