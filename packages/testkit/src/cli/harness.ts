@@ -228,7 +228,8 @@ async function main() {
       return;
     }
 
-    const [adapters, { createApp }, { serve }] = await apiModulesPromise!;
+    if (!apiModulesPromise) throw new Error("API modules were not preloaded");
+    const [adapters, { createApp }, { serve }] = await apiModulesPromise;
     const {
       ComposioConnector,
       FakeComposioClient,
