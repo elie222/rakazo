@@ -6,6 +6,7 @@ import AVFoundation
 /// Used on `queue` only.
 final class MeetingRecorder {
   var onBlock: (_ uri: String, _ index: Int) -> Void = { _, _ in }
+  var onLevel: (_ uri: String, _ level: Double) -> Void = { _, _ in }
   var onError: (_ uri: String) -> Void = { _ in }
 
   private let queue: DispatchQueue
@@ -14,6 +15,9 @@ final class MeetingRecorder {
   private var interruptionObserver: NSObjectProtocol?
   /// A call or system interruption may finalize the file before `stop` asks for it.
   private var interrupted: String?
+  private var meterSumSq: Double = 0
+  private var meterSamples = 0
+  private var meterWindowSamples = 1200
 
   init(queue: DispatchQueue) {
     self.queue = queue
@@ -22,6 +26,9 @@ final class MeetingRecorder {
   func start(uri: String, sampleRate: Double) throws {
     guard writer == nil else { throw CocoaError(.fileWriteFileExists) }
     let writer = try MeetingWriter(uri: uri, sampleRate: sampleRate)
+    meterSumSq = 0
+    meterSamples = 0
+    meterWindowSamples = max(1, Int(sampleRate / 20))
     do {
       try startEngine(for: writer, sampleRate: sampleRate)
     } catch {
@@ -114,11 +121,35 @@ final class MeetingRecorder {
   private func append(_ data: Data, to writer: MeetingWriter) {
     do {
       try writer.append(data) { index in onBlock(writer.uri, index) }
+      meter(data, uri: writer.uri)
     } catch {
       self.writer = nil
       stopEngine()
       onError(writer.uri)
     }
+  }
+
+  private func meter(_ data: Data, uri: String) {
+    let count = data.count / MemoryLayout<Int16>.size
+    guard count > 0 else { return }
+    data.withUnsafeBytes { raw in
+      for i in 0..<count {
+        let sample = Double(raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self)) / 32768.0
+        meterSumSq += sample * sample
+      }
+    }
+    meterSamples += count
+    guard meterSamples >= meterWindowSamples else { return }
+    let rms = sqrt(meterSumSq / Double(meterSamples))
+    meterSumSq = 0
+    meterSamples = 0
+    onLevel(uri, Self.normalizedLevel(rms: rms))
+  }
+
+  static func normalizedLevel(rms: Double) -> Double {
+    guard rms > 1e-6 else { return 0 }
+    let db = 20.0 * log10(rms)
+    return min(1.0, max(0.0, (db + 55.0) / 49.0))
   }
 
   private func stopEngine() {
@@ -127,6 +158,8 @@ final class MeetingRecorder {
     engine?.inputNode.removeTap(onBus: 0)
     engine?.stop()
     engine = nil
+    meterSumSq = 0
+    meterSamples = 0
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 }

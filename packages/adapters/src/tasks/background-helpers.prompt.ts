@@ -74,6 +74,9 @@ export const SUBAGENT_DELEGATION_UNAVAILABLE =
 export const HELPER_MODEL_DECLINED =
   "The user declined sharing data with that model's provider in this Space. Choose another model.";
 
+export const HELPER_MODEL_OVERRIDE_UNAVAILABLE =
+  "Custom helper models are unavailable in a shared channel.";
+
 export function backgroundHelperLimitNote(limit: number): string {
   return `${limit} subagents are already working. End your turn; their results will return later.`;
 }

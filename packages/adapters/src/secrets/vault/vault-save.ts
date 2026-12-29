@@ -98,6 +98,8 @@ export async function prepareBotSecret(input: {
   alsoOn?: readonly string[];
   /** The value is a credential provider reference, saved by the provider route only. */
   credentialProvider?: boolean;
+  /** A collection grant is an upper bound on the owner's per-item choices. */
+  providerBotIds?: string[];
 }) {
   const { prisma, secretStore, scope } = input;
   let { plaintext } = input;
@@ -230,6 +232,7 @@ export async function prepareBotSecret(input: {
         ...(current?.codesStoppedAt && !scope.botId ? { codesStoppedAt: null } : {}),
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.providerBotIds && { providerBotIds: input.providerBotIds }),
         ...policy,
         ...sites,
         ...(botMoves(current)
@@ -247,7 +250,13 @@ export async function prepareBotSecret(input: {
         });
       else
         await tx.vaultCredential.create({
-          data: { id, ...vault, ...destination, ...labelled, ciphertext },
+          data: {
+            id,
+            ...vault,
+            ...destination,
+            ...labelled,
+            ciphertext,
+          },
         });
       await saveItemBots(tx, scope, id, input.bots);
       if (usernames && destination.auth.type === "login")

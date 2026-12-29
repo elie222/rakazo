@@ -158,6 +158,7 @@ describeJourneys("required product journeys", () => {
       dataDir,
       sandboxProvider: "fake",
       agentRuntime: "scripted",
+      paymentWalletProvider: "emulator",
       composio: new ComposioConnector({ client: new FakeComposioClient() }),
       connectors: [connector],
     });
@@ -725,16 +726,15 @@ describeJourneys("required product journeys", () => {
       active: false,
     });
     const thread = await prisma.thread.findUniqueOrThrow({ where: { botId: bot.id } });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: thread.spaceId,
-        userId: thread.userId,
-        botId: bot.id,
-        threadId: thread.id,
-        prompt: "queued before clear",
-        status: "queued",
-      },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId: thread.spaceId,
+      userId: thread.userId,
+      botId: bot.id,
+      threadId: thread.id,
+      prompt: "queued before clear",
+      status: "queued",
+    };
     const run = await prisma.run.create({
       data: {
         spaceId: thread.spaceId,
@@ -742,6 +742,7 @@ describeJourneys("required product journeys", () => {
         botId: bot.id,
         threadId: thread.id,
         taskId: task.id,
+        prompt: task.prompt,
         status: "queued",
         trigger: "user",
       },
@@ -773,7 +774,9 @@ describeJourneys("required product journeys", () => {
     expect(await prisma.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
       status: "cancelled",
     });
-    expect(await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+    expect(
+      await prisma.run.findUniqueOrThrow({ where: { taskId: task.id }, omit: { prompt: false } }),
+    ).toMatchObject({
       status: "cancelled",
     });
     expect(
@@ -2208,7 +2211,6 @@ describeJourneys("required product journeys", () => {
         ownerStartedRun: true,
         messagingChannelRun: false,
         sourceMessage: null,
-        connectedPlugins: [],
       }).loadOwnerWords();
     };
     expect(await authorizationWords(helper.id)).toBe("run a subagent to summarize the venue notes");
@@ -2245,10 +2247,10 @@ describeJourneys("required product journeys", () => {
       await reconcile();
       return prisma.run.findFirst({
         where: { botId: bot.id, trigger: "helper_result" },
-        select: { task: { select: { prompt: true } } },
+        select: { prompt: true },
       });
     };
-    expect((await resend())?.task.prompt).toContain("helper result");
+    expect((await resend())?.prompt).toContain("helper result");
     // The executor and the reconciler returning at once still answer exactly once.
     await prisma.run.deleteMany({ where: { botId: bot.id, trigger: "helper_result" } });
     await prisma.run.update({ where: { id: helper.id }, data: { botOutcomeReturnedAt: null } });
@@ -2462,6 +2464,11 @@ describeJourneys("required product journeys", () => {
 
   it("13e: a subagent asks in the parent chat and executes only after its owner approves", async () => {
     const { cookie, bot, chat } = await newChief("Helper Approval");
+    await rpc(app, cookie, "approvalRules/set", {
+      effect: "require_approval",
+      matchKind: "tool",
+      matchValue: "web_fetch",
+    });
     await startHelper(cookie, bot.id, "fetch https://helper-approval.rakazo.test/venues");
     const helper = await waitForHelper(bot.id, "waiting_input");
     const snapshot = await rpc<ThreadSnapshot>(app, cookie, "threads/get", { botId: bot.id });
@@ -2527,6 +2534,11 @@ describeJourneys("required product journeys", () => {
 
   it("13e2: Stop dismisses a subagent's pending approval without executing it", async () => {
     const { cookie, bot } = await newChief("Helper Stop Approval");
+    await rpc(app, cookie, "approvalRules/set", {
+      effect: "require_approval",
+      matchKind: "tool",
+      matchValue: "web_fetch",
+    });
     await startHelper(cookie, bot.id, "fetch https://helper-stop.rakazo.test/venues");
     const helper = await waitForHelper(bot.id, "waiting_input");
     const snapshot = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
@@ -2562,9 +2574,9 @@ describeJourneys("required product journeys", () => {
       (
         await prisma.run.findFirstOrThrow({
           where: { botId: bot.id, trigger: "helper_result" },
-          select: { task: { select: { prompt: true } } },
+          select: { prompt: true },
         })
-      ).task.prompt,
+      ).prompt,
     ).toContain("could not finish");
     await prisma.run.deleteMany({ where: { botId: bot.id, trigger: "helper_result" } });
 
@@ -2578,9 +2590,9 @@ describeJourneys("required product journeys", () => {
     await reconcile();
     const wake = await prisma.run.findFirst({
       where: { botId: bot.id, trigger: "helper_result" },
-      select: { task: { select: { prompt: true } } },
+      select: { prompt: true },
     });
-    expect(wake?.task.prompt).toContain("could not finish");
+    expect(wake?.prompt).toContain("could not finish");
     expect(failed.id).not.toBe(stuck.id);
 
     // Nor to someone who has left the space.
@@ -3268,22 +3280,22 @@ describeJourneys("required product journeys", () => {
     expect(activeGroupSnapshot.members?.find((member) => member.botId === botD.id)?.status).toBe(
       "waiting_input",
     );
-    const concurrentTask = await prisma.task.create({
-      data: {
-        spaceId: botA.spaceId,
-        botId: botA.id,
-        threadId: group.threadId,
-        userId: adaMe.userId,
-        prompt: "concurrent work",
-        status: "running",
-      },
-    });
+    const concurrentTask = {
+      id: crypto.randomUUID(),
+      spaceId: botA.spaceId,
+      botId: botA.id,
+      threadId: group.threadId,
+      userId: adaMe.userId,
+      prompt: "concurrent work",
+      status: "running",
+    };
     const concurrentRun = await prisma.run.create({
       data: {
         spaceId: botA.spaceId,
         botId: botA.id,
         threadId: group.threadId,
         taskId: concurrentTask.id,
+        prompt: concurrentTask.prompt,
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -3325,25 +3337,25 @@ describeJourneys("required product journeys", () => {
         where: { id: concurrentRun.id },
         data: { status: "cancelled", completedAt: new Date() },
       });
-      await tx.task.update({ where: { id: concurrentTask.id }, data: { status: "cancelled" } });
+      await tx.run.update({ where: { taskId: concurrentTask.id }, data: { status: "cancelled" } });
     });
 
-    const staleTask = await prisma.task.create({
-      data: {
-        spaceId: botB.spaceId,
-        botId: botB.id,
-        threadId: group.threadId,
-        userId: adaMe.userId,
-        prompt: "stale handoff",
-        status: "running",
-      },
-    });
+    const staleTask = {
+      id: crypto.randomUUID(),
+      spaceId: botB.spaceId,
+      botId: botB.id,
+      threadId: group.threadId,
+      userId: adaMe.userId,
+      prompt: "stale handoff",
+      status: "running",
+    };
     const staleRun = await prisma.run.create({
       data: {
         spaceId: botB.spaceId,
         botId: botB.id,
         threadId: group.threadId,
         taskId: staleTask.id,
+        prompt: staleTask.prompt,
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -3535,22 +3547,12 @@ describeJourneys("required product journeys", () => {
       botIds: [archiveMember.id, archivePartner.id, archiveThird.id],
     });
     await rpc(app, ada, "bots/archive", { botId: archiveMember.id });
-    const dissolvingTask = await prisma.task.create({
-      data: {
-        spaceId: archivePartner.spaceId,
-        botId: archivePartner.id,
-        threadId: archiveThread.id,
-        userId: adaMe.userId,
-        prompt: "fake active work while deleting a group member",
-        status: "running",
-      },
-    });
     const dissolvingRun = await prisma.run.create({
       data: {
         spaceId: archivePartner.spaceId,
         botId: archivePartner.id,
         threadId: archiveThread.id,
-        taskId: dissolvingTask.id,
+        prompt: "fake active work while deleting a group member",
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -3850,8 +3852,9 @@ describeJourneys("required product journeys", () => {
     );
     expect(connector.records.length).toBeGreaterThan(recordsBefore);
 
-    const task = await prisma.task.findFirstOrThrow({
-      where: { runs: { some: { id: sent.runId } } },
+    const task = await prisma.run.findFirstOrThrow({
+      where: { id: sent.runId },
+      select: { prompt: true },
     });
     expect(task.prompt).toBe("write this to the destination crm as a note");
 
@@ -4032,6 +4035,11 @@ describeJourneys("required product journeys", () => {
 
   it("20e: always allowing a paid request's site stops asking for that site, and only that site", async () => {
     const cookie = await signup(app, `always-site-j-${stamp}@rakazo.test`, "Always Site");
+    await rpc(app, cookie, "paymentWallet/connect", {});
+    await waitForDatabase(async () => {
+      const wallet = await rpc<{ status: string }>(app, cookie, "paymentWallet/status", {});
+      return wallet.status === "connected";
+    });
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -4447,22 +4455,12 @@ describeJourneys("required product journeys", () => {
       userId: string,
       threadId: string,
     ): Promise<{ id: string }> {
-      const task = await prisma.task.create({
-        data: {
-          spaceId: bot.spaceId,
-          botId: bot.id,
-          threadId,
-          userId,
-          prompt: "fake active work",
-          status: "running",
-        },
-      });
       return prisma.run.create({
         data: {
           spaceId: bot.spaceId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "fake active work",
           userId,
           status: "running",
           trigger: "user",
@@ -4762,7 +4760,7 @@ describeJourneys("required product journeys", () => {
       expect(await toolOutcomes(refused.run.id, "organize_bot")).toEqual([
         expect.objectContaining({
           outcome: "error",
-          error: 'No bot named "Stranger". Call list_fleet and pass bot_id.',
+          error: 'No bot named "Stranger". Call list_bots and pass bot_id.',
         }),
       ]);
       expect(
@@ -4815,7 +4813,6 @@ describeJourneys("required product journeys", () => {
       expect(card).toContain("Old length: 0 characters");
       expect(card).toContain("New length: 16 characters");
       expect(card).toContain("Plan the offsite");
-      expect(card).not.toContain("Always allow this tool");
       expect((await childState(scout.id)).instructions).toBe("");
       await answerAndSettle(cookie, chief.id, pending, "allow");
       const edited = await childState(scout.id);
@@ -4827,7 +4824,7 @@ describeJourneys("required product journeys", () => {
       expect(await toolOutcomes(stale.run.id, "set_child_instructions")).toEqual([
         expect.objectContaining({
           outcome: "error",
-          error: "child changed; read it again with list_fleet",
+          error: "child changed; read it again with list_bots",
         }),
       ]);
 
@@ -4847,7 +4844,7 @@ describeJourneys("required product journeys", () => {
           expect.objectContaining({ outcome: "succeeded" }),
           expect.objectContaining({
             outcome: "error",
-            error: "child changed; read it again with list_fleet",
+            error: "child changed; read it again with list_bots",
           }),
         ]),
       );
@@ -4877,22 +4874,12 @@ describeJourneys("required product journeys", () => {
         text: string,
         blocks: MessageBlock[] = [{ kind: "text", text: `Mid-run note ${originTrigger ?? "app"}` }],
       ) {
-        const task = await prisma.task.create({
-          data: {
-            spaceId: chief.spaceId,
-            botId: chief.id,
-            threadId: chiefThread.id,
-            userId: me.userId,
-            prompt: `rewrite the instructions of bot ${scout.id} at version initial to ${text}`,
-            status: "queued",
-          },
-        });
         const run = await prisma.run.create({
           data: {
             spaceId: chief.spaceId,
             botId: chief.id,
             threadId: chiefThread.id,
-            taskId: task.id,
+            prompt: `rewrite the instructions of bot ${scout.id} at version initial to ${text}`,
             userId: me.userId,
             status: "queued",
             trigger: "user",
@@ -5038,7 +5025,7 @@ describeJourneys("required product journeys", () => {
       await prisma.bot.update({ where: { id: scribe.id }, data: { archivedAt: new Date() } });
       await answerAndSettle(cookie, chief.id, archived, "allow");
       expect(await effectResults(archived.runId, "set_child_bot_model")).toEqual([
-        { error: `No bot with id "${scribe.id}". Call list_fleet for ids.` },
+        { error: `No bot with id "${scribe.id}". Call list_bots for ids.` },
       ]);
       expect(await childState(scribe.id)).toMatchObject({ modelProvider: "x", modelId: "y" });
 

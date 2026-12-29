@@ -1,28 +1,26 @@
 import { randomBytes } from "node:crypto";
-import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
+import {
+  DESKTOP_SSO_RETURN_URL,
+  EXACT_SIGN_IN_CALLBACK_URL,
+  MOBILE_SSO_RETURN_URLS,
+} from "@rakazo/contracts";
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
-import { CODE_EXPIRES_MS, consumeSignInCode } from "./sign-in-code.js";
+import { CODE_EXPIRES_MS, challengeOf, consumeSignInCode } from "./sign-in-code.js";
 
 /** Stored hashed (see `verification.storeIdentifier`), so the table never holds a usable code. */
 export const EXACT_SIGN_IN_CODE_PREFIX = "exact-sign-in-";
 
 const EXACT_PROTOCOL = new URL(EXACT_SIGN_IN_CALLBACK_URL).protocol;
-const DESKTOP_SSO_RETURN = new URL(DESKTOP_SSO_RETURN_URL);
+const DESKTOP_RETURN = new URL(DESKTOP_SSO_RETURN_URL);
+const MOBILE_RETURNS = MOBILE_SSO_RETURN_URLS.map((url) => new URL(url));
 
-/** The returns any app on the device can claim: the Exact alpha's scheme, and the desktop app's. */ function isAppReturn(
-  destination: URL,
-): boolean {
-  return (
-    destination.protocol === EXACT_PROTOCOL ||
-    (destination.protocol === DESKTOP_SSO_RETURN.protocol &&
-      destination.host === DESKTOP_SSO_RETURN.host)
-  );
-}
+const returnsTo = (destination: URL, url: URL) =>
+  destination.protocol === url.protocol && destination.host === url.host;
 
 /**
- * Any app on a device can register the Exact alpha's scheme or the desktop app's, so a sign-in
+ * Any app on a device can register the Exact alpha's scheme or Rakazo's, so a sign-in
  * never returns its session there. The return carries a one-time code instead, which only the
  * app that started the sign-in can exchange, with the verifier whose hash it sent as `challenge`
  * (as in PKCE). The exchange hands back every cookie the sign-in set, so the app ends up with
@@ -40,7 +38,14 @@ export function exactSignIn(): BetterAuthPlugin {
             const location = headers?.get("location");
             if (!location || !URL.canParse(location)) return;
             const destination = new URL(location);
-            if (!isAppReturn(destination)) return;
+            const mobile = MOBILE_RETURNS.some((url) => returnsTo(destination, url));
+            // The returns any app on the device can claim: the Exact alpha's scheme, and Rakazo's.
+            if (
+              destination.protocol !== EXACT_PROTOCOL &&
+              !mobile &&
+              !returnsTo(destination, DESKTOP_RETURN)
+            )
+              return;
             const challenge = destination.searchParams.get("challenge");
             destination.searchParams.delete("challenge");
             destination.searchParams.delete("cookie");
@@ -67,6 +72,15 @@ export function exactSignIn(): BetterAuthPlugin {
       ],
     },
     endpoints: {
+      /** The mobile app has no secure random source of its own, so its verifier comes from here. */
+      startExactSignIn: createAuthEndpoint(
+        "/exact-sign-in/start",
+        { method: "POST" },
+        async (ctx) => {
+          const verifier = randomBytes(32).toString("base64url");
+          return ctx.json({ verifier, challenge: challengeOf(verifier) });
+        },
+      ),
       exchangeExactSignIn: createAuthEndpoint(
         "/exact-sign-in/exchange",
         { method: "POST" },

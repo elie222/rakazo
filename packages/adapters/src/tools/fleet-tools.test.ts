@@ -5,7 +5,7 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { ModelLockedError } from "@rakazo/db";
+import { ModelLockedError, Prisma } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateChildBot } from "../bots/child-bot-settings.js";
 import {
@@ -141,7 +141,9 @@ function fakeFleet(input: {
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
-      findFirst: vi.fn(async () => input.routines?.[0] ?? null),
+      findFirst: vi.fn(async () =>
+        input.routines?.[0] ? { subscriptions: [], ...input.routines[0] } : null,
+      ),
       findMany: vi.fn(async () => []),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
         id: "routine-new",
@@ -299,7 +301,7 @@ describe("prepareFleetRequest create_group", () => {
         name: "Crew",
         bot_names: ["Scout", "Nobody"],
       }),
-    ).toEqual({ ok: false, error: 'No bot named "Nobody". Call list_fleet and pass bot_id.' });
+    ).toEqual({ ok: false, error: 'No bot named "Nobody". Call list_bots and pass bot_id.' });
     expect(
       await prepareFleetRequest(deps, run, "create_group", {
         name: "Crew",
@@ -330,7 +332,7 @@ describe("prepareFleetRequest create_group", () => {
         name: "Crew",
         bot_ids: ["bot-scout", "bot-foreign"],
       }),
-    ).toEqual({ ok: false, error: 'No bot with id "bot-foreign". Call list_fleet for ids.' });
+    ).toEqual({ ok: false, error: 'No bot with id "bot-foreign". Call list_bots for ids.' });
     expect(
       await prepareFleetRequest(deps, run, "create_group", {
         name: "Crew",
@@ -388,7 +390,7 @@ describe("prepareFleetRequest update_group", () => {
     ).toEqual({ ok: false, error: 'More than one group is named "Dup". Pass group_id instead.' });
     expect(
       await prepareFleetRequest(deps, run, "update_group", { group_name: "Nope", name: "X" }),
-    ).toEqual({ ok: false, error: 'No group named "Nope". Call list_fleet and pass group_id.' });
+    ).toEqual({ ok: false, error: 'No group named "Nope". Call list_bots and pass group_id.' });
   });
 
   it("keeps a group between 2 and 10 members", async () => {
@@ -414,7 +416,7 @@ describe("prepareFleetRequest set_child_bot_model", () => {
       await prepareFleetRequest(deps, run, "set_child_bot_model", { bot_name: "Ops", clear: true }),
     ).toEqual({
       ok: false,
-      error: 'No bot named "Ops". Call list_fleet and pass bot_id.',
+      error: 'No bot named "Ops". Call list_bots and pass bot_id.',
     });
     expect(
       await prepareFleetRequest(deps, run, "set_child_bot_model", {
@@ -846,7 +848,7 @@ describe("prepareFleetRequest create_child_routine", () => {
       }),
     ).toEqual({
       ok: false,
-      error: 'No bot with id "bot-ops". Call list_fleet for ids.',
+      error: 'No bot with id "bot-ops". Call list_bots for ids.',
     });
   });
 });
@@ -1369,7 +1371,7 @@ describe("organizeBot refusals", () => {
     expect(
       await organizeBot(writeDeps(prisma), run, { group_id: "group-small", section: "Research" }),
     ).toEqual({
-      error: "That bot or group is no longer available. Call list_fleet and try again.",
+      error: "That bot or group is no longer available. Call list_bots and try again.",
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -1394,10 +1396,10 @@ describe("organizeBot refusals", () => {
 
   it("cannot target a bot or group of another space", async () => {
     expect(await organize({ bot_name: "Stranger", pinned: true })).toEqual({
-      error: 'No bot named "Stranger". Call list_fleet and pass bot_id.',
+      error: 'No bot named "Stranger". Call list_bots and pass bot_id.',
     });
     expect(await organize({ group_id: "group-foreign", pinned: true })).toEqual({
-      error: 'No group with id "group-foreign". Call list_fleet for ids.',
+      error: 'No group with id "group-foreign". Call list_bots for ids.',
     });
   });
 });
@@ -1445,7 +1447,7 @@ describe("updateChildBot", () => {
     });
     expect(
       await updateChild(writeDeps(prisma), run, { bot_id: "bot-ops", name: "Mine now" }),
-    ).toEqual({ error: 'No bot with id "bot-ops". Call list_fleet for ids.' });
+    ).toEqual({ error: 'No bot with id "bot-ops". Call list_bots for ids.' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.bot.update).not.toHaveBeenCalled();
   });
@@ -1481,7 +1483,7 @@ describe("updateChildBot", () => {
     expect(
       await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", notify_on_finish: false }),
     ).toEqual({
-      error: "That bot or group is no longer available. Call list_fleet and try again.",
+      error: "That bot or group is no longer available. Call list_bots and try again.",
     });
   });
 
@@ -1576,7 +1578,7 @@ describe("updateChildBot", () => {
     expect(await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", name: "   " })).toEqual(
       {
         error:
-          "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_fleet with its bot_id.",
+          "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_bots with its bot_id.",
       },
     );
     expect(
@@ -1627,7 +1629,7 @@ describe("prepareFleetRequest set_child_instructions", () => {
         ...edit,
         expected_version: "version-1",
       }),
-    ).toEqual({ ok: false, error: "child changed; read it again with list_fleet" });
+    ).toEqual({ ok: false, error: "child changed; read it again with list_bots" });
   });
 
   it("needs expected_version and instructions", async () => {
@@ -1637,7 +1639,7 @@ describe("prepareFleetRequest set_child_instructions", () => {
         bot_id: "bot-child",
         instructions: "Plan the offsite.",
       }),
-    ).toEqual({ ok: false, error: "Pass expected_version from list_fleet." });
+    ).toEqual({ ok: false, error: "Pass expected_version from list_bots." });
     expect(
       await prepareFleetRequest(deps, run, "set_child_instructions", {
         bot_id: "bot-child",
@@ -1712,7 +1714,7 @@ describe("prepareFleetRequest set_child_instructions", () => {
       }),
     ).toEqual({
       ok: false,
-      error: 'No bot with id "bot-ops". Call list_fleet for ids.',
+      error: 'No bot with id "bot-ops". Call list_bots for ids.',
     });
   });
 });
@@ -1742,7 +1744,7 @@ describe("setChildInstructions", () => {
       ],
     });
     expect(await setChildInstructions(writeDeps(prisma), run, canonical)).toEqual({
-      error: "child changed; read it again with list_fleet",
+      error: "child changed; read it again with list_bots",
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -1755,7 +1757,7 @@ describe("setChildInstructions", () => {
       ],
     });
     expect(await setChildInstructions(writeDeps(prisma), run, canonical)).toEqual({
-      error: 'No bot with id "bot-child". Call list_fleet for ids.',
+      error: 'No bot with id "bot-child". Call list_bots for ids.',
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -1781,7 +1783,7 @@ describe("setChildBotModel", () => {
       run,
       canonical,
     );
-    expect(result).toEqual({ error: 'No bot with id "bot-scout". Call list_fleet for ids.' });
+    expect(result).toEqual({ error: 'No bot with id "bot-scout". Call list_bots for ids.' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -1920,11 +1922,7 @@ describe("createChildRoutine", () => {
           name: "Daily",
           crons: [],
           nextRunAt: null,
-          webhookEnabled: true,
-          githubEnabled: false,
-          messageProvider: "slack",
-          emailSenders: null,
-          eventFilters: {},
+          subscriptions: [{ kind: "webhook" }, { kind: "chat", provider: "slack" }],
         },
       ],
     });
@@ -1950,10 +1948,7 @@ describe("createChildRoutine", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           crons: { equals: [] },
-          webhookEnabled: true,
-          githubEnabled: false,
-          messageProvider: "slack",
-          emailSenders: null,
+          subscriptions: { equals: [{ kind: "webhook" }, { kind: "chat", provider: "slack" }] },
         }),
       }),
     );
@@ -1997,7 +1992,12 @@ describe("createChildRoutine", () => {
     );
     prisma.routine.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => {
-        const row = { id: `routine-${created.length + 1}`, active: true, ...data };
+        const row = {
+          id: `routine-${created.length + 1}`,
+          active: true,
+          watch: Prisma.DbNull,
+          ...data,
+        };
         created.push(row);
         return row;
       },
@@ -2033,7 +2033,12 @@ describe("createChildRoutine", () => {
     );
     prisma.routine.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => {
-        const row = { id: `routine-${created.length + 1}`, active: true, ...data };
+        const row = {
+          id: `routine-${created.length + 1}`,
+          active: true,
+          watch: Prisma.DbNull,
+          ...data,
+        };
         created.push(row);
         return row;
       },
@@ -2179,7 +2184,7 @@ describe("createChildRoutine", () => {
       ),
     });
     expect(await createChildRoutine(writeDeps(prisma), run, canonical)).toEqual({
-      error: 'No bot with id "bot-writer". Call list_fleet for ids.',
+      error: 'No bot with id "bot-writer". Call list_bots for ids.',
     });
     expect(prisma.routine.create).not.toHaveBeenCalled();
   });

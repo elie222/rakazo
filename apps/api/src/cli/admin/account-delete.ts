@@ -114,6 +114,7 @@ async function deleteAccount(
       jobs,
       encryptionKey: env.encryptionKey,
       expoAccessToken: env.expoAccessToken,
+      pushPreviewsEnabled: env.pushPreviewsEnabled,
       apnsVoip: env.apnsVoip,
     });
     const hooks = accountDeletionHooks({

@@ -10,7 +10,7 @@ readonly SETTINGS_FILE="${RAKAZO_SETTINGS_FILE:-/run/rakazo/settings.env}"
 readonly DOWNLOAD_BASE="${RAKAZO_DOWNLOAD_BASE:-https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose}"
 readonly HTTPS_PROJECT="rakazo-https"
 # The same Caddy build as docker-compose.prod.yml.
-readonly CADDY_IMAGE="${CADDY_IMAGE:-caddy:2@sha256:df7f1c2fb114453b951de51a98efc010db1655a92c2e86be6706714e2417a78d}"
+readonly CADDY_IMAGE="${CADDY_IMAGE:-caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7}"
 
 fail() {
   echo "Rakazo setup failed: $*" >&2

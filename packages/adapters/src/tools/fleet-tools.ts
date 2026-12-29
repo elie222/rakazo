@@ -19,6 +19,7 @@ import {
   InstructionConflictError,
   isRecordNotFound,
   ModelLockedError,
+  Prisma,
   readSpacePolicy,
 } from "@rakazo/db";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
@@ -35,7 +36,9 @@ import {
   resolveRoutineEvents,
   routineEventsInWords,
   routineEventsView,
+  storedRoutineEvents,
   toolEventsFromArg,
+  toolSubscriptions,
 } from "../routines/routine-triggers.js";
 import { actorOf, NOT_FOUND, resolveBot, unmanagedBotRefusal } from "./fleet/fleet-access.js";
 import {
@@ -355,7 +358,7 @@ async function prepareChildInstructions(
   const instructions = text(args.instructions) ? (args.instructions as string) : undefined;
   const expectedVersion = text(args.expected_version);
   if (instructions === undefined) return refuse("instructions is required.");
-  if (!expectedVersion) return refuse("Pass expected_version from list_fleet.");
+  if (!expectedVersion) return refuse("Pass expected_version from list_bots.");
   if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     return refuse(`instructions must be at most ${BOT_INSTRUCTIONS_MAX_LENGTH} characters.`);
   }
@@ -395,7 +398,7 @@ async function prepareChildInstructions(
   };
 }
 
-const CHILD_CHANGED = "child changed; read it again with list_fleet";
+const CHILD_CHANGED = "child changed; read it again with list_bots";
 
 /** Replace the approved child's instructions, checking ownership and the version again. */
 export async function setChildInstructions(
@@ -555,7 +558,8 @@ export async function createChildRoutine(
 
   const on = asRecord(canonical.on);
   const read = on ? toolEventsFromArg(on) : undefined;
-  const approved = read && "on" in read ? read.on : undefined;
+  if (read && "error" in read) return read;
+  const approved = read?.on;
   // The approved app, as the bot is linked now: a routine for an app it was linked to before
   // is not the approved one.
   const linked = approved?.chat
@@ -564,10 +568,12 @@ export async function createChildRoutine(
         select: { provider: true },
       })
     : null;
-  // A chat app the bot no longer links matches nothing (""), and creation then refuses it.
+
   const chatProvider = approved?.chat
     ? ((linked && messagingProviderNamed(approved.chat, [linked.provider])) ?? "")
     : null;
+  if (approved?.chat && !chatProvider)
+    return { error: "The approved chat app is no longer connected." };
   const runAt = text(schedule.runAt);
   const cron = runAt ? ONCE_ROUTINE_CRON : text(schedule.cron);
   if (!cron && !on) return { error: "The approved routine is incomplete." };
@@ -593,24 +599,19 @@ export async function createChildRoutine(
       active: true,
       ...(runAt ? { nextRunAt: new Date(runAt) } : {}),
       endsAt: endAt ? routineEndInZone(new Date(endAt), timezone, replayTimezone) : null,
-      // The identical routine has the approved events too, so a retry returns it instead of a
-      // twin. A bot links one chat app, so any chat event on it is the approved one.
-      webhookEnabled: approved?.webhook === true,
-      githubEnabled: approved?.git === true,
-      messageProvider: chatProvider,
-      emailSenders: approved?.email ?? null,
-      eventFilters: { equals: approved?.filters ?? {} },
+      subscriptions: {
+        equals: (approved
+          ? toolSubscriptions(approved, chatProvider)
+          : []) as Prisma.InputJsonValue,
+      },
+      watch: { equals: Prisma.DbNull },
     },
     select: {
       id: true,
       name: true,
       crons: true,
       nextRunAt: true,
-      webhookEnabled: true,
-      githubEnabled: true,
-      messageProvider: true,
-      emailSenders: true,
-      eventFilters: true,
+      subscriptions: true,
       timezone: true,
       endsAt: true,
     },
@@ -625,7 +626,7 @@ export async function createChildRoutine(
       nextRunAt: existing.nextRunAt ? offsetDateTime(existing.nextRunAt, existing.timezone) : null,
       oneShot: Boolean(runAt),
       ...(existing.endsAt ? { endAt: describeRoutineTiming(existing).endAt } : {}),
-      ...eventsResult(existing),
+      ...eventsResult(storedRoutineEvents(existing)),
       ...target,
     };
   }

@@ -1,9 +1,15 @@
 import type { RealtimeVoiceSessionRequest } from "@rakazo/adapter-kit";
-import { isLoud } from "../../../voice/pcm-loudness.js";
+import { LIVE_VOICE_LONGEST_PAUSE_MS } from "@rakazo/contracts/voice-live";
+import { pcmMs } from "../../../voice/pcm-duration.js";
+import { CallerLoudness, isLoud } from "../../../voice/pcm-loudness.js";
 import { hasWords, LiveTranscript } from "./live-transcript.js";
 
 /** Keeps the pauses inside a sentence. */
 const HANGOVER_MS = 400;
+/** Sustained caller speech required before interrupting an audible bot reply. */
+const BARGE_IN_MS = 120;
+/** If no words are transcribed within this quiet window after barge-in, resume playback. */
+const BARGE_IN_RESUME_MS = 1_500;
 /** The caller's last words can be transcribed just after the delegation they caused. */
 const LATE_WORDS_MS = 250;
 const MISSING_WORDS_MS = 1_000;
@@ -46,13 +52,21 @@ export class LiveConversation {
   private closing: Promise<void> | undefined;
   private endedBecause: string | undefined;
   private refused = false;
-  private lastLoudAt = Number.NEGATIVE_INFINITY;
+  /** Quiet since the last loud chunk, by its own length: a chunk that is late is no silence. */
+  private quietMs = Number.POSITIVE_INFINITY;
   private heldQuiet: Buffer | undefined;
+  /** Before the first words of a session, nobody here knows how long the caller heard nothing. */
+  private leftOutMs = Number.POSITIVE_INFINITY;
   /** Delegations waiting for the words that caused them to finish arriving. */
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
   private lastWordAt = Number.NEGATIVE_INFINITY;
   private wordsSinceDelegation = false;
   private callerSpoke = false;
+  private readonly callerLoudness = new CallerLoudness();
+  private bargeInMs = 0;
+  private interrupted = false;
+  private bargeInWordsHeard = false;
+  private bargeInQuietMs = 0;
   private confirmClosed!: () => void;
   private readonly sessionClosed = new Promise<void>((resolve) => {
     this.confirmClosed = resolve;
@@ -82,18 +96,68 @@ export class LiveConversation {
   /** The model's next chunk of PCM16; the silence between its sentences is left out. */
   play(pcm: Buffer): void {
     if (this.closing) return;
-    const now = Date.now();
     if (isLoud(pcm)) {
+      if (this.interrupted) {
+        this.leftOutMs = 0;
+        this.quietMs = 0;
+        this.transcript.agentAudible();
+        return;
+      }
       // The chunk before the first loud one holds the soft start of the word.
-      if (this.heldQuiet) this.emitAudio(this.heldQuiet);
-      this.lastLoudAt = now;
+      if (this.heldQuiet) {
+        const pauseMs = Math.min(Math.round(this.leftOutMs), LIVE_VOICE_LONGEST_PAUSE_MS);
+        this.emitAudio(this.heldQuiet, pauseMs);
+      }
+      this.leftOutMs = 0;
+      this.quietMs = 0;
       this.transcript.agentAudible();
-    } else if (now - this.lastLoudAt > HANGOVER_MS) {
-      this.heldQuiet = pcm;
-      return;
+    } else {
+      this.quietMs += pcmMs(pcm);
+      if (this.quietMs > HANGOVER_MS) {
+        // The model went quiet on its own, so clear any active interruption for its next reply.
+        this.interrupted = false;
+        this.bargeInWordsHeard = false;
+        this.bargeInQuietMs = 0;
+        if (this.heldQuiet) this.leftOutMs += pcmMs(this.heldQuiet);
+        this.heldQuiet = pcm;
+        return;
+      }
+      if (this.interrupted) return;
     }
     this.heldQuiet = undefined;
     this.emitAudio(pcm);
+  }
+
+  /** Incoming caller PCM16 at 24 kHz; detects barge-in while the bot is audible. */
+  callerAudio(pcm: Buffer): void {
+    if (this.closing) return;
+    const ms = pcmMs(pcm);
+    if (this.callerLoudness.isSpeech(pcm)) {
+      if (this.interrupted) {
+        this.bargeInQuietMs = 0;
+        return;
+      }
+      if (this.quietMs <= HANGOVER_MS) {
+        this.bargeInMs += ms;
+        if (this.bargeInMs >= BARGE_IN_MS) {
+          this.interrupted = true;
+          this.bargeInWordsHeard = false;
+          this.bargeInQuietMs = 0;
+          this.bargeInMs = 0;
+          this.heldQuiet = undefined;
+          this.onEvent({ type: "speech_started" });
+        }
+      }
+      return;
+    }
+    this.bargeInMs = 0;
+    if (this.interrupted && !this.bargeInWordsHeard) {
+      this.bargeInQuietMs += ms;
+      if (this.bargeInQuietMs >= BARGE_IN_RESUME_MS) {
+        this.interrupted = false;
+        this.bargeInQuietMs = 0;
+      }
+    }
   }
 
   /** Words of the caller; `at` is their place on the session's clock. */
@@ -103,6 +167,7 @@ export class LiveConversation {
     if (hasWords(text) && !this.transcript.endsInCue("party")) {
       if (!this.callerSpoke) this.options.onFirstWords?.();
       this.callerSpoke = true;
+      this.bargeInWordsHeard = true;
       this.onEvent({ type: "party_speaking" });
     }
     this.lastWordAt = Date.now();
@@ -165,8 +230,12 @@ export class LiveConversation {
     return this.closing;
   }
 
-  private emitAudio(pcm: Buffer): void {
-    this.onEvent({ type: "audio", payload: pcm.toString("base64") });
+  private emitAudio(pcm: Buffer, pauseMs?: number): void {
+    this.onEvent({
+      type: "audio",
+      payload: pcm.toString("base64"),
+      ...(pauseMs === undefined ? {} : { pauseMs }),
+    });
   }
 
   private readonly releaseDelegations = () => {

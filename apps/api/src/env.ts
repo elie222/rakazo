@@ -56,14 +56,13 @@ import {
   resolveScreenProxySecret,
   resolveSupervisorToken,
 } from "@rakazo/core/node/secrets-guard";
+import { billingConfiguration } from "@rakazo/db";
 import { getLogger, monitoringPseudonymSecret } from "@rakazo/logging";
 import type { CreditCode } from "./billing/credit-codes.js";
 import { parseCreditCodes } from "./billing/credit-codes.js";
 import { MAX_API_KEYS_PER_ACCOUNT } from "./bot-access/api-key-routes.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
-
-export { resolveCloudAgentProvider, resolveSandboxProvider } from "@rakazo/adapters";
 
 export interface AppEnv extends MessagingEnvironmentValues {
   firstAccountSetup?: boolean;
@@ -173,6 +172,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   pipedreamEnvironment: "development" | "production";
   digitaloceanActionGatewayToken: string | undefined;
   expoAccessToken: string | undefined;
+  /** PUSH_PREVIEWS_ENABLED=false keeps message text and names out of pushes. Default on. */
+  pushPreviewsEnabled: boolean;
   apnsVoip?: ApnsVoipConfig;
   smtpUrl: string | undefined;
   botEmailSmtpUrl?: string;
@@ -258,6 +259,8 @@ function userDeviceForwardOrigin(value: string | undefined): string | undefined 
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   secretStoreOptionsFromEnv(source);
+  // Fails closed: an invalid billing configuration stops the API before it charges anything.
+  billingConfiguration(source);
   if (sandboxCommandTimeoutExceedsMax(source)) {
     getLogger().warn("SANDBOX_COMMAND_TIMEOUT_MS is above the maximum; using the maximum", {
       maximumMs: MAX_SANDBOX_COMMAND_TIMEOUT_MS,
@@ -489,6 +492,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       source.PIPEDREAM_ENVIRONMENT === "production" ? "production" : "development",
     digitaloceanActionGatewayToken: digitalOceanActionGatewayTokenFromEnv(source),
     expoAccessToken: optional(source.EXPO_ACCESS_TOKEN),
+    pushPreviewsEnabled: parseEnvFlag("PUSH_PREVIEWS_ENABLED", source.PUSH_PREVIEWS_ENABLED, true),
     apnsVoip: apnsVoipConfig(source),
     smtpUrl: optional(source.SMTP_URL),
     botEmailSmtpUrl: optional(source.BOT_EMAIL_SMTP_URL),

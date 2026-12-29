@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/contracts/voice-live";
 import { LIVE_VOICE_ALIVE_EVERY_MS, LIVE_VOICE_SILENT_MS } from "@rakazo/contracts/voice-live";
 import type { RawData, WebSocket } from "ws";
+import { audioMs } from "../voice/pcm-duration.js";
 import { CallerLoudness } from "../voice/pcm-loudness.js";
 
 /** How long a call waits for a device that lost its connection. The voice service bills for it. */
@@ -16,7 +17,6 @@ const INBOUND_AUDIO_BYTES_PER_SEC = 128 * 1024;
 const INBOUND_AUDIO_BURST_BYTES = 256 * 1024;
 /** Drop outbound audio frames to slow browsers if > 512 KiB is already queued. */
 const MAX_CLIENT_BUFFERED_BYTES = 512 * 1024;
-const PCM16_24K_BYTES_PER_MS = 48;
 /** More than the model says while a call is held; only a device that confirms nothing has more. */
 const MAX_UNCONFIRMED = 2_000;
 /** Speech the caller missed is played late up to this length; the model sums up a longer one. */
@@ -64,10 +64,6 @@ interface LiveVoiceDeviceHost {
   hungUp(): void;
 }
 
-function audioMs(payload: string): number {
-  return Buffer.byteLength(payload, "base64") / PCM16_24K_BYTES_PER_MS;
-}
-
 function parseClientMessage(raw: string): LiveVoiceClientMessage | null {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -106,6 +102,8 @@ export class LiveVoiceDevice {
   private hearsUntil = 0;
   private heardOutWaiters: (() => void)[] = [];
   private heardOutAt = 0;
+  private started = false;
+  private timeLimit: Extract<LiveVoiceCallMessage, { type: "time_limit" }> | undefined;
   // Token bucket capping inbound audio bytes/sec per session to protect API CPU.
   private audioBudget = INBOUND_AUDIO_BURST_BYTES;
   private budgetAt = Date.now();
@@ -126,6 +124,7 @@ export class LiveVoiceDevice {
 
   start(callId: string, provider: string, screen = false): void {
     this.ready = true;
+    this.started = true;
     this.messageAt = Date.now();
     const token = this.token.toString("base64url");
     this.transmit({
@@ -136,10 +135,16 @@ export class LiveVoiceDevice {
       ...(this.resumable ? { resume: { token, holdMs: HOLD_MS } } : {}),
     });
     if (this.resumable) this.beatTimer = setInterval(() => this.beat(), BEAT_MS);
+    if (this.timeLimit) this.send(this.timeLimit);
   }
 
   send(message: LiveVoiceCallMessage, awaited = false): void {
     if (this.ended) return;
+    // The call's time limit can be known while it opens; the client takes it once it is ready.
+    if (message.type === "time_limit" && !this.started) {
+      this.timeLimit = message;
+      return;
+    }
     // Don't let transient captions evict audio or final words from the reconnect buffer.
     if (message.type === "caption") {
       if (!this.returning && this.ws.bufferedAmount <= MAX_CLIENT_BUFFERED_BYTES)

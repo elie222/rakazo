@@ -54,7 +54,7 @@ Desktop stacks start lazily when a bot uses graphical tools. There is no configu
 - execution: commands inside the machine;
 - files: list/read/write plus complete workspace import/export.
 
-On supported graphical computers the model gets `browser_navigate`, `browser_snapshot`, and `browser_act` for page text and element refs. The default `computer` browser provider drives the visible Chromium tab through the sandbox's optional `pageBrowser` contract. Docker implements that contract through the same managed-screen and lease checks as desktop controls; update the computer image to install the helper. Boat implements it on the bot's own screen: its saved base snapshot carries agent-browser, and each boot writes the helper from the API's own copy, so a computer always runs the helper its API was released with. instabox computers install agent-browser and the helper the same way each time they start. Other providers keep their existing desktop tools until they implement the contract. No hosted browser service or API key is required.
+On supported graphical computers the model gets `browser_navigate`, `browser_snapshot`, and `browser_act` for page text and element refs. The default `computer` browser provider drives the visible Chromium tab through the sandbox's optional `pageBrowser` contract. Docker implements that contract through the same managed-screen and lease checks as desktop controls; update the computer image to install the helper. Boat implements it on the bot's own screen: its saved base snapshot carries agent-browser, and each boot writes the helper from the API's own copy, so a computer always runs the helper its API was released with. E2B and instabox computers install agent-browser and the helper the same way each time they start. Other providers keep their existing desktop tools until they implement the contract. No hosted browser service or API key is required.
 
 The computer container is the security boundary. Team bots share the OS user, workspace, browser profiles, and shell/X11 access; screen leases coordinate tool calls, not mutually untrusted processes inside that computer. CDP binds only to the container's loopback interface and is not published as a host port. Use separate computers when workloads require isolation.
 
@@ -156,6 +156,24 @@ COMPUTER_E2E_MODEL=<vision-capable-openrouter-model-id> pnpm test:computer --san
 ```
 
 It starts the full API, provisions a real E2B desktop, serves a deterministic page inside the sandbox, and asks a real model to observe and click a button. The button creates a server-side marker; the test then requires the model to use terminal and file tools and verifies both the marker and recorded tool calls. Finally, it destroys the provider machine, boots a replacement through the stale provider reference, and verifies that the external checkpoint restored the model-created file. The command is opt-in and is not run by `pnpm test` or CI unless invoked explicitly.
+
+### Boat recovery simulation
+
+Run from the repository root. The last command replays a shrunk example. Substitute the seed and path from fast-check on the same revision.
+
+```bash
+pnpm exec vitest run boat-simulation computer-auto-recover
+BOAT_RUNS=5000 pnpm exec vitest run boat-simulation --testTimeout=120000
+BOAT_SEED=20261227 BOAT_PATH=0:1:2:2 BOAT_RUNS=1 pnpm exec vitest run boat-simulation -t 'tracks every'
+```
+
+[BoatSimulation](../packages/adapters/src/providers/computer/boat/boat-simulation.test-support.ts) extends the in-memory SDK. Queue one effect per attempt with `api.next("resume", { after: loseReply })`. A throw in `before` prevents execution. A throw in `after` hides a successful result. To order concurrent calls, install `api.hold("deleteSandbox", "after")`, start the operation, await the gate’s `reached` promise, then call `release()` at the chosen point. Effects are consumed in arrival order. The event log records virtual timestamps and successful execution boundaries.
+
+Add actions and assertions to [runScenario](../packages/adapters/src/providers/computer/boat/boat-simulation.test.ts). Each run recreates providers over the same fake service and cleanup records. Time, deadlines and jitter are controlled. CI samples 100 sequences of up to 12 actions. Separate tests enumerate all 9 two-attempt command plans and 81 four-attempt cleanup plans over three outcomes per attempt. Success can leave an unused suffix.
+
+[Boat keeps create keys for 24 hours](https://docs.boat.dev/api/v1). Computer provisioning saves a random nonce and the chosen template under the boot claim before allocating. If both replies disappear, the next boot can request the original machine with the same account and body, even when a fresh snapshot lookup would choose a different template. A changed machine size produces a different key. After a machine returns, the provider records it for cleanup and the boot retires the nonce before setup can fail.
+
+The simulation assumes an abandoned start with a known ID and a later successful cleanup pass. A PostgreSQL regression in `machine-cleanup.postgres.test.ts` also exercises a late response after loss of the boot claim. A create that never returns an ID and is never retried within Boat’s retention window cannot be reconciled by ID. Standalone SDK calls, snapshot builds and dev sandboxes get the immediate keyed retry only.
 
 ### Docker desktop lifecycle regression
 

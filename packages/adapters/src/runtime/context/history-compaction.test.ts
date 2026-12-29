@@ -1081,6 +1081,7 @@ describe("compactHistory", () => {
         blocks: [{ kind: "text", text: `marker-${i} ${filler}` }],
       })),
     });
+    summarizerReplies(harness, [fullSummary]);
 
     await compactHistory(harness.deps, "thread-1");
 
@@ -1204,6 +1205,7 @@ describe("compactHistory", () => {
       messages: threadMessages(0, 150),
     });
   const oversized = "x".repeat(MAX_COMPACTED_SUMMARY_CHARS + 1);
+  const fullSummary = "Summary of a long conversation. ".repeat(4).trim();
   const summarizerReplies = (harness: ReturnType<typeof compactionHarness>, texts: string[]) => {
     let call = 0;
     harness.runtime.run.mockImplementation(async function* () {
@@ -1382,6 +1384,37 @@ describe("compactHistory", () => {
     expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
   });
 
+  it("keeps the previous summary and cursor when a long transcript gets a bare acknowledgment", async () => {
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      historyCompactedUpToSeq: 0,
+      historyCompactionSummary: "Earlier summary.",
+      messages: [
+        { seq: 0, role: "user", blocks: [{ kind: "text", text: "old" }] },
+        { seq: 1, role: "user", blocks: [{ kind: "text", text: "x".repeat(5_000) }] },
+      ],
+    });
+    summarizerReplies(harness, ["Acknowledged."]);
+    const sink = installCompactionLogger();
+
+    try {
+      await expect(compactHistory(harness.deps, "thread-1")).rejects.toThrow("implausibly short");
+    } finally {
+      silenceLogger();
+    }
+
+    expect(harness.thread.historyCompactedUpToSeq).toBe(0);
+    expect(harness.thread.historyCompactionSummary).toBe("Earlier summary.");
+    expect(harness.saveMemory).not.toHaveBeenCalled();
+    expect(sink.events).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        message: "history.compact summary rejected",
+        "history.compact.summary_chars": 13,
+      }),
+    );
+  });
+
   it("retries without persisting when the runtime reports a failure as text", async () => {
     const harness = compactionHarness({ deploymentModelKey: "openrouter-key" });
     harness.runtime.run.mockImplementation(async function* () {
@@ -1448,6 +1481,7 @@ describe("compactHistory", () => {
         blocks: [{ kind: "text", text: `marker-${i} ${filler}` }],
       })),
     });
+    summarizerReplies(harness, [fullSummary]);
 
     try {
       await compactHistory(harness.deps, "thread-1");
@@ -1520,6 +1554,7 @@ describe("compactHistory", () => {
       ],
       nextMessageSeq: HISTORY_WINDOW_SIZE + COMPACTION_BATCH_SIZE + 1,
     });
+    summarizerReplies(harness, [fullSummary]);
     const sink = installCompactionLogger();
 
     try {
@@ -1534,7 +1569,7 @@ describe("compactHistory", () => {
     expect(firstRequest.prompt.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS);
     expect(firstRequest.prompt).not.toContain("follow-up message");
     expect(harness.thread.historyCompactedUpToSeq).toBe(0);
-    expect(harness.thread.historyCompactionSummary).toBe("Summary of 50 messages.");
+    expect(harness.thread.historyCompactionSummary).toBe(fullSummary);
     expect(harness.jobs.enqueue).toHaveBeenCalledWith(historyCompactJob("thread-1", undefined));
     expect(sink.events).toContainEqual(
       expect.objectContaining({
@@ -1554,7 +1589,7 @@ describe("compactHistory", () => {
     await compactHistory(harness.deps, "thread-1");
     expect(harness.runtime.run).toHaveBeenCalledTimes(2);
     const [secondRequest] = harness.runtime.run.mock.calls[1]!;
-    expect(secondRequest.prompt).toContain("Summary of 50 messages.");
+    expect(secondRequest.prompt).toContain(fullSummary);
     expect(secondRequest.prompt).toContain("User: follow-up message");
     expect(harness.thread.historyCompactedUpToSeq).toBe(1);
   });
@@ -1581,6 +1616,7 @@ describe("compactHistory", () => {
       ],
       nextMessageSeq: 52,
     });
+    summarizerReplies(harness, [fullSummary]);
 
     await compactHistory(harness.deps, "thread-1");
 

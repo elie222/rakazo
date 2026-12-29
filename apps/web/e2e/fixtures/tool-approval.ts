@@ -23,6 +23,6 @@ export const toolApproval: MessageBlock = {
     ],
   },
   status: "pending",
-  expiresAt: "2026-10-26T09:10:00.000Z",
+  expiresAt: "2099-10-26T09:10:00.000Z",
   publicKey: "gallery-key",
 };

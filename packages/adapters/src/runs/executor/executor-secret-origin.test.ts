@@ -66,7 +66,9 @@ async function requestSecretWith(origin: string, extra: Record<string, unknown> 
       spaceMember: { findUnique: async () => ({ id: "member-1" }) },
       run: {
         findUnique: async () => run,
-        findUniqueOrThrow: async () => run,
+        findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+          args?.select?.prompt ? { id: run.taskId, prompt: "Sign in to the site" } : run,
+        ),
         findFirst: async () => ({ bot: { notifyOnFinish: false }, thread: { groupId: null } }),
         updateMany: async ({ data }: { data: Record<string, unknown> }) => {
           Object.assign(run, data);
@@ -102,7 +104,7 @@ async function requestSecretWith(origin: string, extra: Record<string, unknown> 
           nextMessageSeq: 1,
         }),
       },
-      task: { findUniqueOrThrow: async () => ({ id: run.taskId, prompt: "Sign in to the site" }) },
+
       computer: { updateMany: async () => ({ count: 1 }) },
       deploymentSettings: {
         findUnique: async () => ({

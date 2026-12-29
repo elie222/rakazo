@@ -127,9 +127,9 @@ export async function isRecordingTurn(
     return false;
   const run = await tx.run.findUnique({
     where: { id: message.runId },
-    select: { task: { select: { prompt: true } } },
+    select: { prompt: true },
   });
-  return run && recordedSpeech(run.task.prompt) !== undefined;
+  return run && recordedSpeech(run.prompt) !== undefined;
 }
 
 /**

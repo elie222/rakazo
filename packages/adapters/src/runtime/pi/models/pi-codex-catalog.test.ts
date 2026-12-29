@@ -7,10 +7,12 @@ import { listAvailablePiCatalog } from "./pi-catalog-availability.js";
 import type { CodexCatalogModel, CodexCatalogSpaceAuth } from "./pi-codex-catalog.js";
 import {
   applyCodexLiveCatalog,
+  CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR,
   CODEX_MODELS_ENDPOINT,
   CodexCatalogCache,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
+  codexLiveSupportsOptionalDaybreak,
   fetchCodexCatalog,
   parseCodexCatalog,
   resolveCodexOAuthDefaultModel,
@@ -71,8 +73,14 @@ function authPrisma(options: { secrets?: Array<{ id: string; ciphertext: string 
   } as unknown as PrismaClient;
 }
 
+function oauthJwt(claims: Record<string, unknown>) {
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  return `${header}.${payload}.sig`;
+}
+
 describe("resolveCodexOAuthDefaultModel", () => {
-  const oauthSecret = () => parseModelSecret(oauthPlaintext());
+  const oauthSecret = (access = ACCESS_TOKEN) => parseModelSecret(oauthPlaintext(access));
   const catalog = (models: CodexCatalogModel[]) => ({
     read: vi.fn(async () => models),
   });
@@ -120,6 +128,89 @@ describe("resolveCodexOAuthDefaultModel", () => {
 
     expect(result).toBe(LUNA);
   });
+
+  it("refuses sign-in when the live Codex catalog is explicitly empty or denied", async () => {
+    const emptyCache = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(async () => okResponse(catalogPayload([]))),
+    });
+    await expect(
+      resolveCodexOAuthDefaultModel(emptyCache, "user-test", oauthSecret(), LUNA),
+    ).rejects.toThrow(CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+
+    const deniedJson403 = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(
+        async () =>
+          new Response(JSON.stringify({ detail: "forbidden" }), {
+            status: 403,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    });
+    await expect(
+      resolveCodexOAuthDefaultModel(deniedJson403, "user-test", oauthSecret(), LUNA),
+    ).rejects.toThrow(CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+
+    const denied402 = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(async () => new Response("payment required", { status: 402 })),
+    });
+    await expect(
+      resolveCodexOAuthDefaultModel(denied402, "user-test", oauthSecret(), LUNA),
+    ).rejects.toThrow(CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+  });
+
+  it("fails open on HTML 403 or server errors for paid/unknown plans, but refuses free plans without a live model", async () => {
+    const html403 = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(
+        async () =>
+          new Response("<html>challenge</html>", {
+            status: 403,
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    });
+    const plusJwt = oauthJwt({ "https://api.openai.com/auth": { chatgpt_plan_type: "plus" } });
+    await expect(
+      resolveCodexOAuthDefaultModel(html403, "user-test", oauthSecret(plusJwt), LUNA),
+    ).resolves.toBe(LUNA);
+
+    const freeJwt = oauthJwt({ "https://api.openai.com/auth": { chatgpt_plan_type: "free" } });
+    await expect(
+      resolveCodexOAuthDefaultModel(html403, "user-test", oauthSecret(freeJwt), LUNA),
+    ).rejects.toThrow(CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+
+    // A free account IS allowed if OpenAI's live catalog explicitly returns a supported model.
+    const freeWithLuna = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(async () =>
+        okResponse(catalogPayload([{ slug: LUNA, visibility: "list", supported_in_api: true }])),
+      ),
+    });
+    await expect(
+      resolveCodexOAuthDefaultModel(freeWithLuna, "user-test", oauthSecret(freeJwt), "gpt-6.2-sol"),
+    ).resolves.toBe(LUNA);
+  });
+
+  it("seeds the live cache on probe so a follow-up read avoids a duplicate fetch", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      okResponse(catalogPayload([{ slug: LUNA, visibility: "list", supported_in_api: true }])),
+    );
+    const cache = new CodexCatalogCache({ enabled: true, fetch: fetchImpl });
+    const secret = oauthSecret();
+
+    await expect(
+      resolveCodexOAuthDefaultModel(cache, "user-test", secret, "gpt-6.2-sol"),
+    ).resolves.toBe(LUNA);
+    const cached = await cache.read("user-test", {
+      accountId: ACCOUNT_ID,
+      accessToken: async () => ACCESS_TOKEN,
+    });
+    expect(cached?.map((m) => m.slug)).toEqual([LUNA]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("fetchCodexCatalog", () => {
@@ -131,7 +222,7 @@ describe("fetchCodexCatalog", () => {
     expect(result.status).toBe("ok");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0]!;
-    expect(String(url)).toBe(`${CODEX_MODELS_ENDPOINT}?client_version=0.177.1`);
+    expect(String(url)).toBe(`${CODEX_MODELS_ENDPOINT}?client_version=0.180.0`);
     const headers = new Headers(init?.headers);
     expect(headers.get("authorization")).toBe(`Bearer ${ACCESS_TOKEN}`);
     expect(headers.get("chatgpt-account-id")).toBe(ACCOUNT_ID);
@@ -1363,6 +1454,78 @@ describe("applyCodexLiveCatalog", () => {
     expect(imagesOf(parsed(undefined), terra)).toBe(false);
     expect(imagesOf(parsed(["text"]), sol)).toBe(false);
     expect(imagesOf(parsed(["text"]), terra)).toBe(false);
+  });
+
+  it("parses available_access_programs, display_name, and reports per-account optional Daybreak", async () => {
+    const parsed = parseCodexCatalog(
+      catalogPayload([
+        {
+          slug: SOL,
+          visibility: "list",
+          supported_in_api: true,
+          available_access_programs: {
+            cyber: ["standard", "daybreak_blue", "future_program"],
+            daybreak_availability: "available",
+          },
+        },
+        {
+          slug: "gpt-6.2-cyber",
+          display_name: "GPT-6.2 Cyber",
+          visibility: "list",
+          supported_in_api: true,
+          available_access_programs: {
+            cyber: ["daybreak_red"],
+            daybreak_availability: "available",
+          },
+        },
+      ]),
+    );
+    expect(parsed).toBeDefined();
+    expect(parsed![0]?.cyberAccessPrograms).toEqual(["standard", "daybreak_blue"]);
+    expect(parsed![1]?.displayName).toBe("GPT-6.2 Cyber");
+    expect(parsed![1]?.cyberAccessPrograms).toEqual(["daybreak_red"]);
+
+    const merged = applyCodexLiveCatalog(base, oauthAuth, liveFor({ "secret-a": parsed! }));
+    const cyberEntry = merged.find(
+      (entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === "gpt-6.2-cyber",
+    );
+    expect(cyberEntry?.label).toBe("GPT-6.2 Cyber");
+
+    const oauthSecret = parseModelSecret(oauthPlaintext());
+    expect(
+      await codexLiveSupportsOptionalDaybreak(
+        { read: async () => parsed! },
+        "user-test",
+        oauthSecret,
+      ),
+    ).toBe(true);
+    // An account with only Daybreak-only models (no optional dual-mode model) needs no toggle.
+    expect(
+      await codexLiveSupportsOptionalDaybreak(
+        {
+          read: async () => [
+            liveModel(SOL, { cyberAccessPrograms: ["standard"] }),
+            liveModel("gpt-6.2-cyber", { cyberAccessPrograms: ["daybreak_red"] }),
+          ],
+        },
+        "user-test",
+        oauthSecret,
+      ),
+    ).toBe(false);
+
+    // Malformed available_access_programs rejects the catalog rather than silently wiping it.
+    expect(
+      parseCodexCatalog(
+        catalogPayload([
+          {
+            slug: SOL,
+            visibility: "list",
+            supported_in_api: true,
+            available_access_programs: { cyber: "daybreak_blue" },
+          },
+        ]),
+      ),
+    ).toBeUndefined();
   });
 
   it("leaves other providers untouched", () => {

@@ -389,3 +389,17 @@ it("checks deployment funding for image confirmation even with an organization m
   });
   expect(modelFundingAccess).toHaveBeenCalledOnce();
 });
+
+it("admits ordinary text without credential reads for a configured, unmetered deployment", async () => {
+  const deps = { env: { agentRuntime: "pi", deploymentModelConfigured: true } } as RouterDeps;
+  const actor = {
+    spaceId: "space",
+    userId: "user",
+    email: "member@example.com",
+    isDeploymentOwner: false,
+  };
+  expect(await sendModelAccess(deps, actor, false)).toMatchObject({
+    needsModel: false,
+    hasDeployment: true,
+  });
+});

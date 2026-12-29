@@ -3,12 +3,14 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { PageBrowserCommand } from "@rakazo/adapter-kit";
 import {
+  authenticateBrowserSyncToken,
   clearRunningSpaceBrowsers,
   EncryptedSecretStore,
   FakeSandboxProvider,
   hydrateSyncedBrowserSession,
   revokeMemberBrowserSync,
   toComputerRef,
+  upsertBrowserSyncSites,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -515,5 +517,50 @@ describePostgres("browser sync (PostgreSQL)", () => {
       headers: { Authorization: `Bearer ${connResult.token}` },
     });
     expect(afterDeparture.status).toBe(401);
+  });
+
+  it("refuses the extension once its owner's account is deactivated", async () => {
+    const { actor, userId, spaceId } = await seedSpace();
+    const app = new Hono();
+    mountBrowserSync(app, {
+      enabled: true,
+      prisma,
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      events: { publishSpaceChange },
+    });
+    const connected = await makeRpc(true)(actor, "browserSync/connect", {});
+    const { token } = connected.body.json as { token: string };
+    const status = async () =>
+      (
+        await app.request("/api/browser-sync/status", {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status;
+    expect(await status()).toBe(200);
+    const authenticated = await authenticateBrowserSyncToken(prisma, token);
+    expect(authenticated).not.toBeNull();
+
+    await system.user.update({ where: { id: userId }, data: { deactivatedAt: new Date() } });
+
+    // The account keeps its own Space, so ownership alone does not refuse it.
+    expect(await system.spaceMember.count({ where: { spaceId, userId, role: "owner" } })).toBe(1);
+    expect(await status()).toBe(401);
+    // An upload that was already authenticated when the account was turned off stores nothing.
+    const site = {
+      siteKey: "app.example.test",
+      origin: "https://app.example.test",
+      cookies: [],
+      localStorage: [],
+      indexedDB: [],
+    };
+    await expect(
+      upsertBrowserSyncSites(
+        prisma,
+        new EncryptedSecretStore(TEST_ENCRYPTION_KEY),
+        { ...authenticated!, allowedHosts: ["example.test"] },
+        [site],
+      ),
+    ).rejects.toMatchObject({ kind: "UNAUTHORIZED" });
+    expect(await system.browserSyncSite.count({ where: { spaceId } })).toBe(0);
   });
 });

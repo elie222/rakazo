@@ -71,6 +71,7 @@ final class WatchCall: WatchCallLinkHost {
     audio.onCapture = { [weak self] in self?.captured($0) }
     audio.onDrained = { [weak self] in self?.drained() }
     audio.onInterrupted = { [weak self] in self?.hearing = false }
+    audio.onGap = { [weak self] in self?.link?.reportGap(ms: $0, lateMs: $1) }
     audio.onFailed = { [weak self] in self?.finish(.failed(.sound)) }
   }
 
@@ -168,6 +169,7 @@ final class WatchCall: WatchCallLinkHost {
     components.queryItems = [
       .init(name: "botId", value: bot.id), .init(name: "callId", value: callId),
       .init(name: "resume", value: returning ? "return" : "offer"),
+      .init(name: "player", value: "watch"),
     ]
     var request = URLRequest(url: components.url ?? URL(filePath: "/"), timeoutInterval: 15)
     request.networkServiceType = .avStreaming
@@ -192,7 +194,7 @@ final class WatchCall: WatchCallLinkHost {
         return
       }
       skippingAt = nil
-      audio.play(data)
+      audio.play(data, afterPauseMs: message.pauseMs)
       phase = .speaking
     case "speech_started":
       skippingAt = nil

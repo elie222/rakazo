@@ -260,6 +260,29 @@ describe("model credential persistence", () => {
     );
   });
 
+  it("refuses a ChatGPT sign-in with ModelSignInError when the account has no Codex models", async () => {
+    const setup = persistDeps();
+    setup.deps.codexCatalog = {
+      read: vi.fn(async () => []),
+      probe: vi.fn(async () => ({ status: "ok" as const, models: [] })),
+    };
+    setup.handler = appHandler(setup.deps);
+    await expect(
+      finishSignIn(setup, {
+        provider: "openai-codex",
+        label: "ChatGPT",
+        credential: {
+          type: "oauth",
+          access: "access-token",
+          refresh: "refresh-token",
+          expires: Date.now() + 60_000,
+          accountId: "acct-free-1",
+        },
+      }),
+    ).rejects.toThrow(ModelSignInError);
+    expect(setup.deps.secrets.put).not.toHaveBeenCalled();
+  });
+
   it("updates a saved legacy Azure credential when replacing its key", async () => {
     const { deps, handler } = persistDeps();
     const existing = {

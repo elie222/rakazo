@@ -5,8 +5,9 @@ import type { AddressInfo, TcpNetConnectOpts } from "node:net";
 import net, { connect } from "node:net";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
+import { normalizeRunError, runFailureError } from "@rakazo/core";
 import type * as Undici from "undici";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const agentOptions = vi.hoisted(() => [] as Record<string, unknown>[]);
 
@@ -21,10 +22,30 @@ vi.mock("undici", async (importOriginal) => {
   return { ...undici, Agent: RecordedAgent };
 });
 
+let currentRespond: (response: ServerResponse) => void = () => {};
+let sharedBaseUrl = "";
+const sharedServer = createServer((request, response) => {
+  request.resume();
+  request.on("end", () => currentRespond(response));
+});
+
+beforeAll(async () => {
+  sharedServer.listen(0, "127.0.0.1");
+  await once(sharedServer, "listening");
+  const address = sharedServer.address();
+  if (!address || typeof address === "string") throw new Error("Fixture endpoint unavailable");
+  sharedBaseUrl = `http://127.0.0.1:${address.port}/v1`;
+});
+
+afterAll(async () => {
+  sharedServer.closeAllConnections();
+  sharedServer.close();
+  await once(sharedServer, "close");
+});
+
 afterEach(() => {
   agentOptions.length = 0;
   vi.unstubAllEnvs();
-  vi.resetModules();
   vi.restoreAllMocks();
 });
 
@@ -39,51 +60,37 @@ const finished = `data: ${JSON.stringify({ id: "fixture", choices: [{ index: 0, 
 async function runTurn(
   provider: "local" | "openai-compatible",
   respond: (response: ServerResponse) => void,
+  retries = 0,
+  options: { resetModules?: boolean } = {},
 ) {
   vi.stubEnv("RAKAZO_LOCAL_MODELS", "example-model");
-  // One attempt: a retry would only repeat the same scripted response.
-  vi.stubEnv("MODEL_STREAM_MAX_RETRIES", "0");
+  vi.stubEnv("MODEL_STREAM_MAX_RETRIES", String(retries));
   vi.stubEnv("MODEL_STREAM_TIMEOUT_MS", "1000");
-  const server = createServer((request, response) => {
-    request.resume();
-    request.on("end", () => respond(response));
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Fixture endpoint unavailable");
-  const baseUrl = `http://127.0.0.1:${address.port}/v1`;
-  vi.stubEnv("RAKAZO_LOCAL_MODELS_URL", baseUrl);
-  // The model catalog reads the environment once, so each scenario loads a fresh one.
-  vi.resetModules();
+  vi.stubEnv("RAKAZO_LOCAL_MODELS_URL", sharedBaseUrl);
+  currentRespond = respond;
+  if (options.resetModules) vi.resetModules();
   const { PiAgentRuntime } = await import("../pi-runtime.js");
-  try {
-    const events = [];
-    for await (const event of new PiAgentRuntime().run(
-      {
-        botId: "bot-fixture",
-        threadId: "thread-fixture",
-        runId: "run-transport",
-        prompt: "Continue",
-        instructions: "Answer briefly.",
-        history: [],
-        tools: [],
-        model: {
-          provider,
-          id: "example-model",
-          ...(provider === "local" ? {} : { baseUrl, allowPrivateEndpoint: true }),
-        },
+  const events = [];
+  for await (const event of new PiAgentRuntime().run(
+    {
+      botId: "bot-fixture",
+      threadId: "thread-fixture",
+      runId: "run-transport",
+      prompt: "Continue",
+      instructions: "Answer briefly.",
+      history: [],
+      tools: [],
+      model: {
+        provider,
+        id: "example-model",
+        ...(provider === "local" ? {} : { baseUrl: sharedBaseUrl, allowPrivateEndpoint: true }),
       },
-      { signal: AbortSignal.timeout(15_000) },
-    )) {
-      events.push(event);
-    }
-    return events;
-  } finally {
-    server.closeAllConnections();
-    server.close();
-    await once(server, "close");
+    },
+    { signal: AbortSignal.timeout(15_000) },
+  )) {
+    events.push(event);
   }
+  return events;
 }
 
 describe.each(["local", "openai-compatible"] as const)("%s model stream transport", (provider) => {
@@ -114,7 +121,7 @@ describe.each(["local", "openai-compatible"] as const)("%s model stream transpor
   });
 
   it("still aborts a response body that stays silent", async () => {
-    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "1000");
+    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "100");
     await expect(
       runTurn(provider, (response) => {
         response.writeHead(200, { "content-type": "text/event-stream" });
@@ -151,6 +158,43 @@ describe.each(["local", "openai-compatible"] as const)("%s model stream transpor
   });
 });
 
+it.each([
+  { code: "model_cooldown", reset_seconds: 7200 },
+  {
+    type: "rate_limit_error",
+    message:
+      "All credentials for model fixture are cooling down (last error: HTTP 403) (retry after 2h0m0s)",
+  },
+])("honors a model cooldown beyond the call deadline: %j", async (refusal) => {
+  const start = Date.now();
+  let requests = 0;
+  const turn = runTurn(
+    "openai-compatible",
+    (response) => {
+      requests++;
+      if ("type" in refusal) response.setHeader("retry-after", "7200");
+      response.writeHead(429, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { ...refusal, last_upstream_error: "x".repeat(400) } }));
+    },
+    1,
+  );
+  const failure = await turn.catch((error: Error) => error);
+  if (!(failure instanceof Error)) throw new Error("Expected the turn to fail");
+  expect(failure.name).toBe("TransientModelError");
+  expect(requests).toBe(1);
+  const displayed = runFailureError({ type: "run.failed", payload: { error: failure.message } });
+  const error = normalizeRunError(displayed!);
+  expect(error.kind).toBe("rate");
+  expect(error.resetAt).toBeGreaterThanOrEqual(start + 7_200_000);
+  expect(error.resetAt).toBeLessThanOrEqual(Date.now() + 7_200_000);
+  expect(error.summary).toContain(
+    new Intl.DateTimeFormat("en-US", { timeStyle: "long" }).format(error.resetAt),
+  );
+  expect(
+    normalizeRunError(failure.message, undefined, "en", start + 7_200_000 + 60_000).resetAt,
+  ).toBeUndefined();
+});
+
 it("gives a hosted provider's connect the same longer wait per address", async () => {
   let requests = 0;
   const server = createServer((request, response) => {
@@ -162,6 +206,7 @@ it("gives a hosted provider's connect the same longer wait per address", async (
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
   const spy = vi.spyOn(net, "connect");
+  vi.resetModules();
   const { reliableModelStream } = await import("./pi-runtime-stream.js");
   const model: Model<Api> = {
     provider: "openai",
@@ -206,6 +251,7 @@ it("retires the shared hosted model dispatcher after an HTTP/2 session teardown"
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
+  vi.resetModules();
   const undici = await import("undici");
   const { reliableModelStream } = await import("./pi-runtime-stream.js");
   const model: Model<Api> = {
@@ -293,10 +339,15 @@ describe("local model stream through a proxy", () => {
     vi.stubEnv("HTTP_PROXY", `http://127.0.0.1:${address.port}`);
     vi.stubEnv("NO_PROXY", "");
     try {
-      const events = await runTurn("local", (response) => {
-        response.writeHead(200, { "content-type": "text/event-stream" });
-        response.end(finished);
-      });
+      const events = await runTurn(
+        "local",
+        (response) => {
+          response.writeHead(200, { "content-type": "text/event-stream" });
+          response.end(finished);
+        },
+        0,
+        { resetModules: true },
+      );
       expect(events).toContainEqual(expect.objectContaining({ type: "done", text: "Ready" }));
       expect(proxied).not.toHaveLength(0);
     } finally {

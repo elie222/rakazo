@@ -314,6 +314,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     question: z.string().optional(),
     lines: z.number().int().nonnegative(),
     durationSeconds: z.number().int().nonnegative().optional(),
+    /** How long the credits allow when placed; only when that is less than the call's own limit. */
+    availableSeconds: z.number().int().nonnegative().optional(),
+    /** Where a credit-charged call stops unless more credit is held; it moves as holds renew. */
+    endsAt: z.string().optional(),
   }),
   z.object({ kind: z.literal("meta"), text: z.string() }),
   z.object({
@@ -332,12 +336,14 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     name: z.string().max(200),
     /** A webhook starts the routine: the creator's client can show its URL and the bot's key. */
     webhook: z.literal(true).optional(),
+    /** A Git webhook starts the routine: the creator's client can show its Git URL and secret. */
+    github: z.literal(true).optional(),
   }),
   /**
    * Marks a user message as what woke the bot (a webhook, an email, a chat message). Its text
    * block is the bot's full prompt, so chats, previews and search leave the message out.
    */
-  z.object({ kind: z.literal("delivery") }),
+  z.object({ kind: z.literal("delivery"), hop: z.number().int().min(1).optional() }),
   z.object({
     kind: z.literal("progress"),
     text: z.string(),
@@ -440,6 +446,11 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     endpoint: z.string().nullable(),
     needsOAuth: z.boolean(),
     status: z.enum(["pending", "connected", "dismissed"]).default("pending"),
+  }),
+  z.object({
+    /** Inline prompt to end a free trial early when a trial-restricted feature is blocked. */
+    kind: z.literal("trial_upgrade"),
+    feature: z.enum(["media"]),
   }),
   z.object({
     kind: z.literal("import_setup"),

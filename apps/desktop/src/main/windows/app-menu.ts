@@ -1,4 +1,6 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
+import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { bestEffort } from "@rakazo/logging";
 import { app, BrowserWindow, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
@@ -79,6 +81,7 @@ async function runMenuUpdateCheck() {
 export async function installUpdate() {
   if (desktop.desktopUpdater.state().phase !== "ready") return desktop.desktopUpdater.state();
   desktop.quitting = true;
+  desktop.installingUpdate = true;
   await leftBehindStopSettled();
   // Another install already replaced the app on disk: open that one instead of this download.
   if (desktop.desktopUpdater.installedElsewhere()) {
@@ -89,7 +92,10 @@ export async function installUpdate() {
   const state = await desktop.desktopUpdater.install();
   // A failed install returns to ready for retry and reports a message. Restore normal
   // window behavior while the user keeps working after that failure.
-  if (state.phase !== "installing" || state.message !== null) desktop.quitting = false;
+  if (state.phase !== "installing" || state.message !== null) {
+    desktop.quitting = false;
+    desktop.installingUpdate = false;
+  }
   return state;
 }
 /** Keeps the menu item's label and the Dock or taskbar progress bar in step with the updater. */
@@ -232,6 +238,15 @@ export function applicationMenuInstaller({
       visible: desktop.currentSetup?.mode === "new" && desktop.hostComputer?.isEnabled() === true,
       click: () => void revokeLocalComputerAccess().catch(() => undefined),
     };
+    const serverOrigin = secureHttpOrigin(desktop.currentTargetUrl ?? undefined);
+    const revokeMacAppAccess: Electron.MenuItemConstructorOptions = {
+      label: t("Revoke Mac App Access"),
+      visible: serverOrigin !== null && desktop.macAppConsent?.hasAny(serverOrigin) === true,
+      click: () => {
+        if (serverOrigin)
+          void bestEffort("revoke Mac app access", desktop.macAppConsent?.revoke(serverOrigin));
+      },
+    };
     // Cmd+, is the macOS Settings chord, and no page keydown can see it: the OS takes
     // it first, so the menu item is the only place it can be registered.
     const openSettings: Electron.MenuItemConstructorOptions = {
@@ -361,6 +376,7 @@ export function applicationMenuInstaller({
                 pointAsk,
                 computerAccess,
                 revokeComputerAccess,
+                revokeMacAppAccess,
                 changeServer,
                 { type: "separator" },
                 { role: "hide", label: t("Hide {name}", { name: app.name }) },

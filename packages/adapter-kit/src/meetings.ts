@@ -34,6 +34,8 @@ export interface MeetingProvider {
     offline?: boolean;
     /** It can say who was in the call, silent attendees included, through `downloadAttendees`. */
     attendees?: boolean;
+    /** What a minute of a bot in a call costs the deployment, in USD; absent when it pays nothing. */
+    minuteCostUsd?: number;
   }>;
   join(input: MeetingJoinRequest, signal: AbortSignal): Promise<MeetingObservation>;
   find(sessionId: string, signal: AbortSignal): Promise<MeetingObservation | null>;

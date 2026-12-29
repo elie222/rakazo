@@ -102,6 +102,7 @@ function builtinParameters(tool: ConnectorTool) {
       instructions: Type.Optional(Type.String()),
       model_provider: Type.Optional(Type.String()),
       model_id: Type.Optional(Type.String()),
+      thinking_level: Type.Optional(Type.String()),
     });
   }
   if (tool.name === "spawn_bot") {
@@ -137,7 +138,7 @@ function builtinParameters(tool: ConnectorTool) {
       bot_id: Type.Optional(Type.String()),
     });
   }
-  if (tool.name === "list_fleet") return Type.Object({ bot_id: Type.Optional(Type.String()) });
+  if (tool.name === "list_bots") return Type.Object({ bot_id: Type.Optional(Type.String()) });
   if (tool.name === "create_group") {
     return Type.Object({
       name: Type.String({ minLength: 1 }),

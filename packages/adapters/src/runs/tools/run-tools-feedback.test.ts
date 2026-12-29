@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { sanitizeUtf16ForJson, toolRequiresApproval, toolResultTaintsRun } from "@rakazo/core";
+import { sanitizeUtf16ForJson, toolRequiresApproval } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
 import { FEEDBACK_REPORTS_PER_HOUR, feedbackTools } from "./run-tools-feedback.js";
@@ -150,7 +150,6 @@ describe("feedback", () => {
 
   it("asks for approval and does not taint the run", () => {
     expect(toolRequiresApproval("feedback", false)).toBe(true);
-    expect(toolResultTaintsRun("feedback")).toBe(false);
   });
 
   it("stores background feedback without posting a hidden chat receipt", async () => {

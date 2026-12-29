@@ -15,6 +15,7 @@ import {
   createThreadMessage,
   formatMessagingLinkCode,
   issueMessagingLinkCode,
+  runAsSystem,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asSystem } from "../system-db.js";
@@ -35,6 +36,7 @@ describeMessaging("messaging surface journeys", () => {
   let app: App;
   let stop: () => Promise<void>;
   let prisma: PrismaClient;
+  let continueRun: (runId: string) => Promise<unknown>;
   const emulator = new SendBlueEmulator();
   const platform = createEmulatedSendbluePlatform(emulator);
   const messaging = new ChatSdkMessagingSurface([platform]);
@@ -118,6 +120,10 @@ describeMessaging("messaging surface journeys", () => {
     app = handles.app;
     stop = handles.stop;
     prisma = asSystem(handles.prisma);
+    continueRun = (runId) =>
+      runAsSystem("background job run.continue", () =>
+        handles.executor.continueRun(runId, "messaging-journey"),
+      );
     delivery = new MessagingDelivery({
       prisma,
       messaging,
@@ -260,22 +266,12 @@ describeMessaging("messaging surface journeys", () => {
 
     // The owner started a turn in the app; it is still queued when the text arrives.
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: identity.botId } });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: identity.spaceId,
-        botId: identity.botId,
-        threadId: thread.id,
-        userId: identity.userId,
-        prompt: "Plan the offsite",
-        status: "queued",
-      },
-    });
     const appRun = await prisma.run.create({
       data: {
         spaceId: identity.spaceId,
         botId: identity.botId,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Plan the offsite",
         userId: identity.userId,
         status: "queued",
         trigger: "user",
@@ -318,6 +314,84 @@ describeMessaging("messaging surface journeys", () => {
     });
     expect(histories.get(appRun.id)).not.toContain("How is it going?");
     expect(histories.get(continuation.id)).toContain("How is it going?");
+  });
+
+  it("asks the owner before a text over SMS or RCS creates a bot", async () => {
+    const texter = uniqueNumber();
+    const identity = await dmAndWaitForReply(texter, "hello", `journey-bot-hello-${stamp}`);
+    const { botId, spaceId, userId } = identity;
+    const thread = await prisma.thread.findFirstOrThrow({ where: { botId } });
+    const botNames = async () =>
+      (await prisma.bot.findMany({ where: { userId }, orderBy: { name: "asc" } }))
+        .map((bot) => bot.name)
+        .filter((name) => name.startsWith("Text"));
+    const settled = (where: { id: string } | { sourceMessageId: string }) =>
+      waitForDatabase(async () => {
+        const run = await prisma.run.findFirst({ where });
+        return run && ["waiting_input", "completed", "failed"].includes(run.status) ? run : null;
+      });
+
+    // iMessage proves the sender, so the owner's request needs no card.
+    await dmAndWaitForReply(texter, "spawn a bot named TextOne", `journey-bot-imessage-${stamp}`);
+    expect(await botNames()).toEqual(["TextOne"]);
+
+    // An iMessage run already at work that took in an SMS, as claimSteering records it.
+    const source = await createThreadMessage(prisma, {
+      threadId: thread.id,
+      role: "user",
+      authorUserId: userId,
+      clientNonce: `messaging:sendblue:journey-bot-source-${stamp}`,
+      blocks: [{ kind: "text", text: "spawn a bot named TextTwo" }],
+    });
+    const run = await prisma.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId: thread.id,
+        userId,
+        sourceMessageId: source.id,
+        prompt: "spawn a bot named TextTwo",
+        status: "queued",
+        trigger: "messaging",
+      },
+    });
+    const joined = await createThreadMessage(prisma, {
+      threadId: thread.id,
+      role: "user",
+      authorUserId: userId,
+      clientNonce: `messaging-unverified:sendblue:journey-bot-joined-${stamp}`,
+      blocks: [{ kind: "text", text: "Mid-run text" }],
+    });
+    await prisma.steeringMessage.create({
+      data: {
+        messageId: joined.id,
+        botId,
+        userId,
+        runId: run.id,
+        claimedAt: new Date(),
+        originTrigger: "messaging",
+      },
+    });
+    await continueRun(run.id);
+    expect((await settled({ id: run.id })).status).toBe("waiting_input");
+    await prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
+
+    const handle = `journey-bot-sms-${stamp}`;
+    await app.request(
+      emulator.buildInboundRequest({
+        fromNumber: texter,
+        content: "spawn a bot named TextThree",
+        handle,
+        service: "SMS",
+      }),
+    );
+    const text = await waitForDatabase(async () =>
+      prisma.message.findFirst({
+        where: { threadId: thread.id, clientNonce: `messaging-unverified:sendblue:${handle}` },
+      }),
+    );
+    expect((await settled({ sourceMessageId: text.id })).status).toBe("waiting_input");
+    expect(await botNames()).toEqual(["TextOne"]);
   });
 
   it("runs the channel loop: discovery, invite, intro, YES, fan-out, attributed post", async () => {
@@ -365,14 +439,13 @@ describeMessaging("messaging surface journeys", () => {
     const identity = await requireIdentity(sender);
     const runsBefore = await prisma.run.count({ where: { botId: identity.botId } });
 
-    // 2. The owner approves by text command, sent as plain SMS.
+    // 2. The owner approves by text command over iMessage; SMS cannot prove the sender.
     await waitForInviteSent(sender);
     const yes = await app.request(
       emulator.buildInboundRequest({
         fromNumber: sender,
         content: "YES",
         handle: `grp-yes-${stamp}`,
-        service: "SMS",
       }),
     );
     expect(yes.status).toBe(200);
@@ -808,6 +881,22 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(response.status).toBe(200);
+    // Whoever holds the chat confirms: the code alone asks, and binds nothing.
+    await waitForDatabase(async () =>
+      emulator.sent.find(
+        (message) => message.to === newAddress && message.body.endsWith("Reply YES to connect."),
+      ),
+    );
+    expect(await findIdentity(newAddress)).toBeNull();
+    const yes = await app.request(
+      // Sent after the prompt, which the emulator's own clock would not say.
+      emulator.buildInboundRequest({
+        fromNumber: newAddress,
+        content: "YES",
+        dateSent: new Date().toISOString(),
+      }),
+    );
+    expect(yes.status).toBe(200);
     const linked = await waitForDatabase<{ userId: string; botId: string }>(() =>
       findIdentity(newAddress),
     );

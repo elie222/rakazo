@@ -80,8 +80,8 @@ describe("withContentEncryption", () => {
       prisma.message.updateMany({ where: { threadId: "t" }, data: { blocks: [] } }),
     ).rejects.toThrow(/updated by id/);
     await expect(
-      prisma.task.updateMany({ where: { runs: { some: { id: "r" } } }, data: { prompt: "x" } }),
-    ).rejects.toThrow(/updated by id/);
+      prisma.run.updateMany({ where: { id: "r" }, data: { prompt: "x" } }),
+    ).rejects.toThrow(/updated by taskId/);
     await expect(
       prisma.memoryDocument.upsert({
         where: { id: "doc" },

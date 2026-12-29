@@ -44,34 +44,39 @@ export const OPENAI_IMAGE_MODELS = [
  * Servers that speak the same API work through the base URL. It has no video.
  */
 export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
-  readonly id = "openai";
+  readonly id;
   readonly capabilities;
   readonly prices;
   readonly pricesListed;
+  private readonly rates;
   private readonly baseUrl: string;
   constructor(
     private readonly options: {
       apiKey: string;
       imageModel: string;
       baseUrl?: string;
+      gatewayFetch?: typeof fetch;
       fetch?: typeof fetch;
       resolveHostname?: ResolveHostname;
     },
   ) {
+    this.id = options.gatewayFetch ? "openai-compatible" : "openai";
     this.baseUrl = mediaBaseUrl(options.baseUrl ?? API);
-    checkMediaModelId(options.imageModel);
+    if (!options.gatewayFetch) checkMediaModelId(options.imageModel);
     // DALL·E edits only take uploaded files, not the JSON this adapter sends.
     this.capabilities = {
       images: true,
       video: false,
       offline: false,
-      imageEdits: !options.imageModel.startsWith("dall-e"),
+      imageEdits: Boolean(options.gatewayFetch) || !options.imageModel.startsWith("dall-e"),
     };
+    // An alias on someone else's server says nothing about the price it charges.
+    this.rates = options.gatewayFetch ? undefined : MODELS.get(options.imageModel);
     this.prices = {
-      imageMicros: MODELS.get(options.imageModel)?.imageMicros ?? UNKNOWN_MODEL_PRICES.imageMicros,
+      imageMicros: this.rates?.imageMicros ?? UNKNOWN_MODEL_PRICES.imageMicros,
       videoMicros: 0,
     };
-    this.pricesListed = { image: MODELS.has(options.imageModel), video: false };
+    this.pricesListed = { image: Boolean(this.rates), video: false };
   }
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia> {
     const images = input.images ?? [];
@@ -87,7 +92,7 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
           ? { extraBody: { images: images.map((image) => ({ image_url: imageDataUrl(image) })) } }
           : {}),
         costMicros: (usage) => {
-          const rates = MODELS.get(this.options.imageModel);
+          const rates = this.rates;
           const imageTokens = usage.input_tokens_details?.image_tokens;
           // A partial or inconsistent count would misprice the picture, so it is then charged at
           // its saved price.

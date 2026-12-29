@@ -731,6 +731,7 @@ describe("openai-compatible enabled models", () => {
       plaintexts.set("cipher-alternate", options.alternatePlaintext);
     }
     const pins = pinStores(options);
+    vi.spyOn(adapters, "probeOpenAiCompatibleModelDetails").mockResolvedValue({});
     const bot = botRow(options.botModelId ?? options.defaultModel);
     const prisma = {
       run: { updateManyAndReturn: vi.fn(async () => []) },

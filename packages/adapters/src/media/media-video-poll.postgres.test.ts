@@ -11,17 +11,28 @@ import type {
 import { MediaGenerationError } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, chargeMedia, clearThread, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  asSystem,
+  billingConfiguration,
+  clearThread,
+  createDb,
+  reconcileCreditPurchase,
+  runAsSystem,
+  runAsTenant,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createModelCreditReconciler } from "../models/credits/model-credit-reconciler.js";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
 import { generateMediaFromTool } from "./media-generation-tools.js";
-import { queuedMediaHolds } from "./media-queued.js";
 import type { MediaSourceRecord } from "./media-sources.js";
+import { hostedMediaBilling } from "./media-usage.js";
+import { MEDIA_REFUSALS } from "./media-usage.prompt.js";
 import {
   MEDIA_POLL_DEADLINE_MS,
   mediaDelivery,
   pollMediaVideo,
+  reconcileMediaHold,
   reconcileMediaVideos,
 } from "./media-video-poll.js";
 
@@ -90,23 +101,14 @@ describePostgres("background video delivery (PostgreSQL)", () => {
       const thread = await prisma.thread.create({
         data: { spaceId: id, userId: id, botId: bot.id },
       });
-      const task = await prisma.task.create({
-        data: {
-          spaceId: id,
-          userId: id,
-          botId: bot.id,
-          threadId: thread.id,
-          prompt: "Make a video",
-          status: "running",
-        },
-      });
+
       const run = await prisma.run.create({
         data: {
           spaceId: id,
           userId: id,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "Make a video",
           status: "running",
           trigger: "user",
         },
@@ -154,32 +156,36 @@ describePostgres("background video delivery (PostgreSQL)", () => {
       userId: user.id,
       spaceId: user.id,
     };
-    const submit = async (
-      ended: "completed" | "cancelled" = "completed",
-      source: MediaSourceRecord = { kind: "hosted" },
-    ) => {
-      const deps = process();
-      const result = await runAsTenant(tenant, () =>
+    const context = () => ({
+      operationId: randomUUID(),
+      traceId: "test",
+      spaceId: user.id,
+      userId: user.id,
+      botId: user.bot.id,
+      signal: new AbortController().signal,
+    });
+    const generate = (name: "generate_image" | "generate_video", source: MediaSourceRecord) =>
+      runAsTenant(tenant, () =>
         generateMediaFromTool({
-          name: "generate_video",
+          name,
           args: { prompt: "a lighthouse at dusk" },
           executionId: randomUUID(),
           provider: media,
           source,
           prisma,
-          context: {
-            operationId: randomUUID(),
-            traceId: "test",
-            spaceId: user.id,
-            userId: user.id,
-            botId: user.bot.id,
-            signal: new AbortController().signal,
-          },
+          context: context(),
           run,
           threadGeneration: 0,
-          ...mediaDelivery(deps, run, { providerId: media.id, operationId: "submit" }),
+          billing: hostedMediaBilling(prisma, { record: source, provider: media }, run),
+          ...mediaDelivery(process(), run, { providerId: media.id, operationId: "submit" }),
         }),
       );
+    const image = () => generate("generate_image", { kind: "hosted" });
+    const submit = async (
+      ended: "completed" | "cancelled" = "completed",
+      source: MediaSourceRecord = { kind: "hosted" },
+    ) => {
+      const result = await generate("generate_video", source);
       if (!result || !("jobId" in result) || !result.jobId) throw new Error("Submission failed");
       // The turn ends with the video still queued.
       await runAsSystem("test fixture", () =>
@@ -198,14 +204,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
           provider: media,
           source,
           prisma,
-          context: {
-            operationId: randomUUID(),
-            traceId: "test",
-            spaceId: user.id,
-            userId: user.id,
-            botId: user.bot.id,
-            signal: new AbortController().signal,
-          },
+          context: context(),
           run,
           ...mediaDelivery(process(), run, { providerId: media.id, operationId: "check" }),
         }),
@@ -219,7 +218,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     const wakes = () =>
       asSystem(prisma).run.findMany({
         where: { threadId: user.thread.id, trigger: "media" },
-        include: { task: true },
+        omit: { prompt: false },
       });
     const age = (jobId: string, ms: number) =>
       runAsSystem("test fixture", () =>
@@ -236,6 +235,37 @@ describePostgres("background video delivery (PostgreSQL)", () => {
           prisma.$executeRaw`UPDATE external_effects SET "updatedAt" = now() - interval '15 minutes' WHERE id = ${jobId}`,
       );
     const recovered = () => enqueued.map((job) => (job.payload as { jobId?: string }).jobId);
+    const hold = (jobId: string) =>
+      asSystem(prisma).billingEntry.findUnique({ where: { id: `media:${jobId}` } });
+    const balance = async () =>
+      (
+        await asSystem(prisma).modelCreditAccount.findUniqueOrThrow({
+          where: { organizationId: user.id },
+        })
+      ).balanceMicros;
+    /** Turns on metering and gives the organization `cents` of bought credits. */
+    const bill = async (cents: number) => {
+      await runAsSystem("test fixture", async () => {
+        await prisma.deploymentSettings.upsert({
+          where: { id: "default" },
+          create: { id: "default", modelCreditsEnabled: true },
+          update: { modelCreditsEnabled: true },
+        });
+        await reconcileCreditPurchase(prisma, user.id, {
+          id: `buy-${user.id}`,
+          amountCents: cents,
+        });
+      });
+    };
+    const reconcileHolds = async () => {
+      await runAsSystem("test fixture", () =>
+        prisma.billingEntry.updateMany({
+          where: { organizationId: user.id, reconciliationState: "pending" },
+          data: { nextReconcileAt: new Date(Date.now() - 1_000) },
+        }),
+      );
+      await createModelCreditReconciler({ prisma })();
+    };
     return {
       user,
       media,
@@ -253,6 +283,11 @@ describePostgres("background video delivery (PostgreSQL)", () => {
       messages,
       wakes,
       tenant,
+      image,
+      hold,
+      balance,
+      bill,
+      reconcileHolds,
     };
   }
 
@@ -302,7 +337,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(await h.messages(other.thread.id)).toHaveLength(0);
     const wakes = await h.wakes();
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]!.task.prompt).toContain("finished");
+    expect(wakes[0]!.prompt).toContain("finished");
     // Recovery leaves a finished job alone.
     h.enqueued.length = 0;
     await h.reconcile();
@@ -347,7 +382,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(await h.messages()).toHaveLength(0);
     const wakes = await h.wakes();
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]!.task.prompt).toContain("failed");
+    expect(wakes[0]!.prompt).toContain("failed");
     expect(h.media.submissions).toBe(1);
   });
 
@@ -477,66 +512,152 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(await h.wakes()).toHaveLength(0);
   });
 
-  it("holds an image's price on the balance until it is charged", async () => {
+  it("holds an image's price on the credit ledger before generating and settles it at its cost", async () => {
     const h = await setup();
-    const image = await runAsSystem("test fixture", () =>
-      prisma.externalEffect.create({
-        data: {
-          spaceId: h.user.id,
-          runId: h.user.run.id,
-          kind: "media_generation_job",
-          idempotencyKey: `media:${h.user.run.id}:0`,
-          status: "media_submitting",
-          request: {
-            tool: "generate_image",
-            prompt: "a lighthouse",
-            executionId: "image",
-            charge: { organizationId: h.user.id, micros: 40_000 },
-          },
-          result: { provider: h.media.id },
+    const configuration = billingConfiguration()!;
+    vi.stubEnv(
+      "BILLING_CONFIGURATION",
+      JSON.stringify({
+        ...configuration,
+        kinds: { ...configuration.kinds, image: { multiple: 2 } },
+      }),
+    );
+    await h.bill(100);
+    h.media.prices.imageMicros = 40_000;
+    let held: unknown;
+    vi.spyOn(h.media, "generateImage").mockImplementation(async () => {
+      const [job] = await asSystem(prisma).externalEffect.findMany({
+        where: { runId: h.user.run.id, kind: "media_generation_job" },
+      });
+      held = await h.hold(job!.id);
+      return {
+        mimeType: "image/png",
+        bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        costMicros: 30_000,
+      };
+    });
+    expect(await h.image()).toMatchObject({ status: "completed" });
+    expect(held).toMatchObject({ kind: "image", pending: true, amountMicros: -80_000n });
+    const [job] = await asSystem(prisma).externalEffect.findMany({
+      where: { runId: h.user.run.id, kind: "media_generation_job" },
+    });
+    expect(await h.hold(job!.id)).toMatchObject({
+      pending: false,
+      amountMicros: -60_000n,
+      priceMultiple: 2,
+      reconciliationState: "complete",
+      userId: h.user.id,
+      botId: h.user.bot.id,
+    });
+    expect(await h.balance()).toBe(1_000_000n - 60_000n);
+    // Recovery that read the hold before it settled never replaces the actual charge.
+    await runAsSystem("test fixture", () => reconcileMediaHold(prisma, job!.id));
+    expect(await h.hold(job!.id)).toMatchObject({ amountMicros: -60_000n });
+  });
+
+  it("returns a failed image's hold to the balance", async () => {
+    const h = await setup();
+    await h.bill(100);
+    h.media.prices.imageMicros = 40_000;
+    vi.spyOn(h.media, "generateImage").mockRejectedValue(new MediaGenerationError("invalid_input"));
+    expect(await h.image()).toHaveProperty("error");
+    const [job] = await asSystem(prisma).externalEffect.findMany({
+      where: { runId: h.user.run.id, kind: "media_generation_job" },
+    });
+    expect(await h.hold(job!.id)).toMatchObject({ pending: false, amountMicros: 0n });
+    expect(await h.balance()).toBe(1_000_000n);
+  });
+
+  it("refuses media a trial's limit keeps from its included credits, freeing the run's slot", async () => {
+    const h = await setup();
+    const configuration = billingConfiguration()!;
+    vi.stubEnv(
+      "BILLING_CONFIGURATION",
+      JSON.stringify({
+        ...configuration,
+        plans: {
+          ...configuration.plans,
+          trial: { ...configuration.plans.trial, limits: { image: 0 } },
         },
       }),
     );
-    expect((await queuedMediaHolds(prisma, h.user.id)).micros).toBe(40_000);
-    await prisma.$transaction((tx) =>
-      chargeMedia(tx, {
-        organizationId: h.user.id,
-        source: `media:${image.id}`,
-        kind: "image",
-        amountMicros: 40_000,
-      }),
+    await h.bill(0);
+    await runAsSystem("test fixture", async () => {
+      await prisma.billingAccount.create({
+        data: { organizationId: h.user.id, customerId: `cus_${h.user.id}`, status: "trialing" },
+      });
+      const id = `grant:${h.user.id}`;
+      await prisma.billingEntry.create({
+        data: { id, source: id, organizationId: h.user.id, amountMicros: 1_500_000n },
+      });
+      await prisma.modelCreditAccount.update({
+        where: { organizationId: h.user.id },
+        data: { balanceMicros: { increment: 1_500_000n } },
+      });
+      await prisma.modelCreditLot.create({
+        data: {
+          id,
+          organizationId: h.user.id,
+          amountMicros: 1_500_000n,
+          availableMicros: 1_500_000n,
+        },
+      });
+    });
+    h.media.prices.imageMicros = 40_000;
+    const generate = vi.spyOn(h.media, "generateImage");
+    expect(await h.image()).toEqual({ error: MEDIA_REFUSALS.trial });
+    expect(generate).not.toHaveBeenCalled();
+    expect(await asSystem(prisma).externalEffect.count({ where: { runId: h.user.run.id } })).toBe(
+      0,
     );
-    expect((await queuedMediaHolds(prisma, h.user.id)).micros).toBe(0);
+    expect(await h.balance()).toBe(1_500_000n);
   });
 
-  it("orders submitting video and image holds together", async () => {
+  it("charges a finished video its held price and releases one that failed", async () => {
     const h = await setup();
-    const hold = (slot: number, createdAt: Date) =>
-      runAsSystem("test fixture", () =>
-        prisma.externalEffect.create({
-          data: {
-            spaceId: h.user.id,
-            runId: h.user.run.id,
-            kind: "media_generation_job",
-            idempotencyKey: `media:${h.user.run.id}:image:${slot}`,
-            status: "media_submitting",
-            createdAt,
-            request: {
-              tool: slot === 1 ? "generate_image" : "generate_video",
-              prompt: "a lighthouse",
-              executionId: `image-${slot}`,
-              charge: { organizationId: h.user.id, micros: slot === 1 ? 40_000 : 600_000 },
-            },
-            result: { provider: h.media.id },
-          },
-        }),
-      );
-    const now = Date.now();
-    await hold(0, new Date(now - 2_000));
-    const middle = await hold(1, new Date(now - 1_000));
-    await hold(2, new Date(now));
-    expect((await queuedMediaHolds(prisma, h.user.id, middle)).micros).toBe(640_000);
-    expect((await queuedMediaHolds(prisma, h.user.id)).micros).toBe(1_240_000);
+    await h.bill(100);
+    h.media.prices.videoMicros = 300_000;
+    const finished = await h.submit();
+    const failed = await h.submit();
+    expect(await h.hold(finished)).toMatchObject({ kind: "video", pending: true });
+    expect(await h.balance()).toBe(400_000n);
+    h.media.remote = "failed";
+    await h.poll(failed);
+    expect(await h.hold(failed)).toMatchObject({ pending: false, amountMicros: 0n });
+    h.media.remote = "completed";
+    await h.poll(finished);
+    expect(await h.hold(finished)).toMatchObject({ pending: false, amountMicros: -300_000n });
+    expect(await h.balance()).toBe(700_000n);
+  });
+
+  it("releases holds whose jobs stopped, and still charges a video that finishes later", async () => {
+    const h = await setup();
+    await h.bill(100);
+    h.media.prices.videoMicros = 300_000;
+    const late = await h.submit();
+    // A submission whose turn crashed before the provider answered.
+    const crashed = await h.submit();
+    await runAsSystem("test fixture", () =>
+      prisma.externalEffect.update({
+        where: { id: crashed },
+        data: { status: "media_submitting", result: { provider: h.media.id } },
+      }),
+    );
+    await h.reconcileHolds();
+    // Both are still within their deadlines.
+    expect(await h.hold(late)).toMatchObject({ pending: true });
+    expect(await h.hold(crashed)).toMatchObject({ pending: true });
+    await h.age(crashed, 11 * 60_000);
+    await h.age(late, MEDIA_POLL_DEADLINE_MS + 20 * 60_000);
+    await h.reconcileHolds();
+    expect(await h.hold(crashed)).toMatchObject({ pending: false, amountMicros: 0n });
+    expect(await h.hold(late)).toMatchObject({ pending: false, amountMicros: 0n });
+    expect(await h.balance()).toBe(1_000_000n);
+    h.media.remote = "completed";
+    await h.poll(late);
+    expect((await h.job(late)).status).toBe("media_completed");
+    expect(await h.hold(late)).toMatchObject({ amountMicros: -300_000n });
+    expect(await h.balance()).toBe(700_000n);
   });
 
   it("still delivers when the turn that asked was stopped or closed", async () => {

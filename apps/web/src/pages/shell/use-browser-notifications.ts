@@ -1,10 +1,16 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
+import {
+  chatSnoozed,
+  followStream,
+  retry,
+  signalSpaceAvailabilityChange,
+  sliceWellFormed,
+} from "@rakazo/core";
+import { notificationResumeState } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
-import { memberMuted } from "../../lib/bots/member-mute";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import {
   browserNotificationTag,
@@ -14,6 +20,7 @@ import {
 import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { macAppsSignalled } from "../../lib/platform/desktop-mac-apps";
+import { queryClient } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import {
   isReadChangeKind,
@@ -100,11 +107,38 @@ function snoozedOrdinaryReply(
 }
 
 // A click must not reach a shell that has gone, so the shell closes what it showed.
-function openChatOnClick(
-  notification: Notification,
-  shown: Set<Notification>,
+async function showNotification(
+  title: string,
+  options: NotificationOptions & { body: string },
+  preview: { threadId: string; kind: "completion" | "message" } | undefined,
+  owner: RefObject<Set<Notification>>,
   openChat: () => void,
 ) {
+  const shown = owner.current;
+  const offer = desktopBridge()?.previewReply;
+  if (preview && offer) {
+    try {
+      if (
+        await offer(
+          preview.threadId,
+          sliceWellFormed(options.body, 1024),
+          preview.kind,
+          options.silent === false,
+        )
+      )
+        return;
+    } catch {
+      // The desktop panel went away. Deliver the original notification.
+    }
+  }
+  if (owner.current !== shown) return;
+  let notification: Notification;
+  try {
+    notification = new Notification(title, options);
+  } catch {
+    // Some browsers only allow notifications from a service worker.
+    return;
+  }
   shown.add(notification);
   notification.onclose = () => shown.delete(notification);
   notification.onclick = () => {
@@ -171,10 +205,7 @@ export function useBrowserNotifications(
       const alertChat = alert.groupId
         ? groupsRef?.current?.find((group) => group.id === alert.groupId)
         : botsRef.current.find((bot) => bot.id === alert.botId);
-      const chatMuted =
-        alert.groupId !== undefined
-          ? Boolean(alertChat?.muted)
-          : alertChat !== undefined && memberMuted(alertChat);
+      const chatMuted = Boolean(alertChat?.muted);
       if (chatMuted && !asksOwner) return;
       // The chat on screen is the one whose thread the page follows; a connected conversation's
       // alert has its own thread and still shows.
@@ -186,7 +217,7 @@ export function useBrowserNotifications(
           alert.botId === activeBotId.current &&
           alert.threadId === openThreadId;
       const desktop = Boolean(desktopBridge());
-      const playSound = desktop && soundEnabled.current && asksOwner;
+      const playSound = desktop && soundEnabled.current;
       const hidden = document.visibilityState !== "visible" || !document.hasFocus();
       // Takeovers and queued-run reminders have no thread-stream notification.
       const serverOnly = alert.kind === "takeover" || (alert.kind === "help" && !asksOwner);
@@ -215,38 +246,53 @@ export function useBrowserNotifications(
       if (threadHandles) return;
       // Reuse the thread stream's tag where both paths show this alert.
       const tag =
-        isOpen && playSound && alert.kind === "failure"
+        isOpen && playSound && (alert.kind === "failure" || alert.kind === "completion")
           ? alert.threadId
           : `${alert.threadId}:${isOpen && playSound && alert.kind === "help" ? "ask" : alert.kind}`;
-      try {
-        const bot = botsRef.current.find((candidate) => candidate.id === alert.botId);
-        const icon = bot ? iconFor(bot, icons.current) : undefined;
-        const notification = new Notification(alert.title, {
+      const bot = botsRef.current.find((candidate) => candidate.id === alert.botId);
+      const icon = bot ? iconFor(bot, icons.current) : undefined;
+      void showNotification(
+        alert.title,
+        {
           body: alert.body,
           ...(icon ? { icon } : {}),
           // Per chat and kind: a repeat replaces its copy, but a question after a reply still pops up.
           tag,
           ...(desktop ? { silent: !playSound } : {}),
-        });
-        openChatOnClick(notification, shown.current, () => openChatRef.current(alert));
-      } catch {
-        // Some browsers only allow notifications from a service worker.
-      }
+        },
+        alert.kind === "completion" && !alert.groupId && !alert.externalConversationId
+          ? { threadId: alert.threadId, kind: "completion" }
+          : undefined,
+        shown,
+        () => openChatRef.current(alert),
+      );
     };
     showAlertRef.current = show;
     const desktop = desktopBridge();
+    let cursor = "";
+    let attempt = 0;
     const stop = followStream(
-      (signal) =>
-        rpc.notifications.subscribe(
-          desktop?.push &&
+      (signal) => {
+        const resume = notificationResumeState(queryClient, cursor, attempt++);
+        return rpc.notifications.subscribe(
+          {
+            cursor: resume.cursor,
+            resume: {
+              attempt: resume.attempt,
+              ...(resume.reason ? { reason: resume.reason } : {}),
+            },
+            ...(desktop?.push &&
             !desktop.pointAsk &&
             typeof Notification !== "undefined" &&
             Notification.permission === "granted"
-            ? { desktopAlerts: true }
-            : undefined,
+              ? { desktopAlerts: true }
+              : {}),
+          },
           { signal },
-        ),
+        );
+      },
       (frame) => {
+        if (frame.cursor) cursor = frame.cursor;
         if (frame.type === "roster") {
           rosterRef.current?.changed(frame.own === true);
           if (!frame.chatOnly) void refreshSpaceMembers();
@@ -274,6 +320,7 @@ export function useBrowserNotifications(
         notification.onclick = null;
         notification.close();
       }
+      shown.current = new Set();
     };
   }, [rpc]);
   // Notifications while the desktop app is closed: open the chat a click launched the app for,
@@ -339,14 +386,19 @@ export function useBrowserNotifications(
         notifiedEventIds: notifiedBrowserEvents.current,
         show: (title, body, tag) => {
           const icon = iconFor(currentBot, icons.current);
-          const notification = new Notification(title, {
-            body,
-            tag,
-            ...(icon ? { icon } : {}),
-            ...(desktopBridge() ? { silent: true } : {}),
-          });
-          openChatOnClick(notification, shown.current, () =>
-            openChatRef.current({ botId: pending.botId, groupId: pending.groupId }),
+          void showNotification(
+            title,
+            {
+              body,
+              tag,
+              ...(icon ? { icon } : {}),
+              ...(desktopBridge() ? { silent: true } : {}),
+            },
+            !pending.groupId && pending.event.type === "thread.message.created"
+              ? { threadId: pending.event.threadId, kind: "message" }
+              : undefined,
+            shown,
+            () => openChatRef.current({ botId: pending.botId, groupId: pending.groupId }),
           );
         },
       },

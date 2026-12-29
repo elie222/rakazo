@@ -12,7 +12,7 @@ export function formatSkillsCatalogInstruction(entries: SkillCatalogEntry[]): st
     lines,
     "When a skill matches the user's request, call skill_read for that name and follow it immediately instead of improvising.",
     "Users run a skill with /Name; a routine prompt that mentions @Name loads it at fire time.",
-    "Create a skill with skill_create when a verified multi-step task is worth repeating or when asked, then mention /Name. Use skill_update to fix or improve a user-created skill when its steps are outdated (skill_update and skill_delete only change user-created skills).",
+    "Create, patch, or update user-created skills (and their supporting files) with skill_manage when a verified multi-step task is worth repeating, steps are outdated, or when asked, then mention /Name. skill_manage and skill_delete only change user-created skills.",
   ].join("\n");
 }
 

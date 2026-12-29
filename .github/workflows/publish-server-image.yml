@@ -298,8 +298,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           labels: ${{ steps.meta.outputs.labels }}
           # A fork can publish only to its own namespace; no credential can redirect this value.
+          # Joining the two platforms always pushes a tag, and an unnamed one becomes :latest.
           # The app's zstd layers unpack with far less CPU on the server than gzip ones.
-          outputs: type=image,name=${{ steps.repo.outputs.image }}/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true${{ matrix.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
+          outputs: type=image,name=${{ steps.repo.outputs.image }}/${{ matrix.name }}:unchecked,push-by-digest=true,name-canonical=true,push=true${{ matrix.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
           build-args: ${{ matrix.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
           provenance: mode=max
           sbom: true

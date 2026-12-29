@@ -288,7 +288,7 @@ function renderStartScreenSessionCommand(index: number | undefined, env: Desktop
     '  screen_stop_recorded "$screen_dbus_pid_file" dbus-daemon',
     '  rm -f "$screen_bus_file"',
     "    if command -v dbus-launch >/dev/null 2>&1; then",
-    `      eval "$(DISPLAY=${layout.display} dbus-launch --sh-syntax)"`,
+    `      eval "$(DISPLAY=${layout.display} dbus-launch --sh-syntax 8>&- 9>&-)"`,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
     '      if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -z "${DBUS_SESSION_BUS_PID:-}" ]; then echo \'screen session bus did not start\' >&2; exit 1; fi',
     '      printf \'export DBUS_SESSION_BUS_ADDRESS=%q\\nexport DBUS_SESSION_BUS_PID=%q\\n\' "$DBUS_SESSION_BUS_ADDRESS" "$DBUS_SESSION_BUS_PID" >"$screen_bus_file"',

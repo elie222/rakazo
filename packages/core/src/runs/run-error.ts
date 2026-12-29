@@ -2,6 +2,7 @@ import type { RunErrorKind } from "@rakazo/contracts";
 import {
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_DISK_TOO_LARGE_ERROR,
+  COMPUTER_MEMORY_FULL_ERROR,
   COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
@@ -11,6 +12,7 @@ import {
   isComputerAllowanceUsed,
   isDrainingModelInstance,
   providerQuotaResetAt,
+  providerRateLimitResetAt,
 } from "@rakazo/contracts";
 import { stuckWorkStatusMessages } from "./stuck-work.js";
 
@@ -60,6 +62,10 @@ export const MODEL_CREDITS_EXHAUSTED_ERROR =
 /** A model Rakazo credits cannot price, so only the member's own key can run it. */
 export const MODEL_UNPRICED_FOR_CREDITS_ERROR =
   "This model has no reliable price. Connect your own API key to use it.";
+
+/** A plan's included credits for one kind of spend are used up for the period; bought credits lift it. */
+export const BILLING_KIND_LIMIT_ERROR =
+  "This plan's included usage for this is used up this month. Add credits in Billing to continue.";
 
 /** An operator-set usage ceiling; buying credits does not lift it. */
 export const MODEL_CREDIT_CAP_REACHED_ERROR = "Usage limit reached. Contact support to continue.";
@@ -159,11 +165,13 @@ const APP_RUN_ERRORS = new Set([
   ...MODEL_CONNECTION_RUN_ERRORS,
   MODEL_ACCESS_REQUIRED_RUN_ERROR,
   MODEL_CREDIT_CAP_REACHED_ERROR,
+  BILLING_KIND_LIMIT_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,
   COMPUTER_START_FAILED_ERROR,
+  COMPUTER_MEMORY_FULL_ERROR,
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_DISK_TOO_LARGE_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
@@ -340,6 +348,25 @@ export type RunErrorRecovery = "connection" | "signIn" | "model" | "plan";
  */
 export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryMayHelp?: true }) {
   return !error.recovery || error.retryMayHelp === true;
+}
+
+/** Whether switching to a backup model (or another model in the picker) can recover from this error. */
+export function runErrorOffersModelFallback(error: {
+  kind?: RunErrorKind;
+  recovery?: RunErrorRecovery;
+}): boolean {
+  if (error.recovery === "plan") return false;
+  if (error.recovery === "model" || error.recovery === "connection" || error.recovery === "signIn")
+    return true;
+  return (
+    error.kind === "credit" ||
+    error.kind === "spending" ||
+    error.kind === "rate" ||
+    error.kind === "key" ||
+    error.kind === "model" ||
+    error.kind === "context" ||
+    error.kind === "auth"
+  );
 }
 
 export function isPausedModelEndpoint(status: number | undefined, message: string | undefined) {
@@ -555,7 +582,18 @@ export function normalizeRunError(
     );
   // A 429 that resets hours from now is a quota to wait out, not a short rate window.
   const quotaResetAt = status === 429 ? providerQuotaResetAt(trimmed, now) : undefined;
-  if (isPausedModelEndpoint(status, message)) {
+  if (status === 429 && payload.code === "model_cooldown") {
+    kind = "rate";
+    resetAt = providerRateLimitResetAt(trimmed, now);
+    summary = resetAt
+      ? translate("This model is temporarily unavailable. Try again after {time}.", {
+          time: new Intl.DateTimeFormat(locale, {
+            dateStyle: "medium",
+            timeStyle: "long",
+          }).format(resetAt),
+        })
+      : translate("{provider} is rate limiting requests. Try again shortly.", { provider });
+  } else if (isPausedModelEndpoint(status, message)) {
     recovery = "model";
     kind = "model";
     summary = translate(

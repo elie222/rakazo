@@ -48,7 +48,7 @@ import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telem
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
-import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
+import { canonicalTools, normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
@@ -87,13 +87,24 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
   return Number(raw);
 }
 
+// Built-in tools with no way to read on from a shortened result. Running a paid one again costs more.
+const RECOVERABLE_BUILTINS: ReadonlySet<string> = new Set([
+  "collections",
+  "list_files",
+  "list_reminders",
+  "paid_request",
+  "read_mac_mail",
+  "read_mac_messages",
+  "read_note",
+  "read_phone_call",
+  "save_page",
+  "scratchpad_list",
+  "service_call",
+  "task_catalog",
+]);
+
 function supportsResultRecovery(tool: ConnectorTool) {
-  return (
-    !!tool.route ||
-    tool.name === "read_note" ||
-    tool.name === "read_mac_mail" ||
-    tool.name === "read_mac_messages"
-  );
+  return !!tool.route || RECOVERABLE_BUILTINS.has(tool.name);
 }
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
@@ -192,37 +203,7 @@ export function namedAgentTools(
   deferred: readonly ConnectorTool[],
   botId: string,
 ) {
-  // Registration order is incidental. Canonicalize before allocating collision suffixes
-  // so both provider-visible names and JSON schema serialization stay stable.
-  const canonicalJson = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonicalJson);
-    if (value && typeof value === "object") {
-      return Object.fromEntries(
-        Object.entries(value)
-          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-          .map(([key, item]) => [key, canonicalJson(item)]),
-      );
-    }
-    return value;
-  };
-  // Only colliding names need the full canonical tie-breaker.
-  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  const namesSeen = new Set<string>();
-  const collisions = new Set<string>();
-  for (const tool of toolDefs) {
-    if (namesSeen.has(tool.name)) collisions.add(tool.name);
-    namesSeen.add(tool.name);
-  }
-  const ordered = toolDefs
-    .map((tool) => ({
-      tool: {
-        ...tool,
-        inputSchema: canonicalJson(tool.inputSchema) as Record<string, unknown>,
-      },
-      key: collisions.has(tool.name) ? JSON.stringify(canonicalJson(tool)) : "",
-    }))
-    .sort((a, b) => compare(a.tool.name, b.tool.name) || compare(a.key, b.key))
-    .map(({ tool }) => tool);
+  const ordered = canonicalTools(toolDefs);
   // The notice must name the local reader even if a connector claims that name.
   if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
     ordered.unshift(readToolResult);
@@ -373,6 +354,7 @@ function toAgentTool(
           instructions: raw.instructions ? String(raw.instructions) : "",
           model_provider: String(raw.model_provider ?? ""),
           model_id: String(raw.model_id ?? ""),
+          ...(raw.thinking_level ? { thinking_level: String(raw.thinking_level) } : {}),
         };
       }
       if (tool.name === "spawn_bot") {
@@ -444,6 +426,9 @@ function toAgentTool(
               : toolCallBudgetRefusal(host.toolCallBudget.limit);
             return { content: [{ type: "text", text }], details: { skipped: true } };
           }
+          // Pi reports the outer use_tool name. Only the dispatcher knows a catalog's target.
+          const liveToolNames = host.scriptExecution ? undefined : host.liveToolNames;
+          if (tool.route?.toolName !== CATALOG_EXECUTE) liveToolNames?.set(toolCallId, tool.name);
           host.queue.push({
             type: "tool",
             name: tool.name,
@@ -575,6 +560,7 @@ function toAgentTool(
                   args,
                   host.request.unavailableToolReasons,
                 );
+                host.findToolCalls = (host.findToolCalls ?? 0) + 1;
                 for (const hit of hits) {
                   if (!hit.connectorId) continue;
                   host.foundConnectorTools ??= new Map();
@@ -592,6 +578,10 @@ function toAgentTool(
                   executionId,
                   tool.route,
                   {
+                    ...(liveToolNames && {
+                      onConnectorToolResolved: (name: string) =>
+                        liveToolNames.set(toolCallId, name),
+                    }),
                     onShellStillRunning: (completion) => {
                       host.pendingShells.push(completion);
                     },
@@ -770,6 +760,8 @@ export interface ToolHost {
   toolCallSeq: { value: number };
   /** Transcript tool call ids renamed for uniqueness, mapped to the id the provider sent. */
   providerToolCallIds: Map<string, string>;
+  /** Executed names for the current batch, keyed by Pi's unique transcript call IDs. */
+  liveToolNames?: Map<string, string>;
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;
@@ -784,6 +776,8 @@ export interface ToolHost {
   hasNarrated?: () => boolean;
   /** Connector tools find_tool found this turn, by id, for use_tool to run. */
   foundConnectorTools?: Map<string, string>;
+  /** Read-only find_tool calls this turn; code_mode discounts them when checking if it ran first. */
+  findToolCalls?: number;
   /** The latest message_user call, which the next one waits for. */
   messageOrder?: Promise<void>;
   /** The runtime warns the model of a nearly spent budget itself, outside tool results. */

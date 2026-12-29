@@ -31,6 +31,7 @@ function executorFixture(
     botId: "bot",
     threadId: "thread",
     taskId: "task",
+    prompt: "Research the question and read its source",
     spaceId: "space",
     userId: "user",
     status: "queued",
@@ -39,7 +40,11 @@ function executorFixture(
   };
   const prisma = {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
+    space: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+    },
     user: {
       findUnique: vi.fn<
         (args: { select?: Record<string, boolean> }) => Promise<{ timezone: string } | null>
@@ -75,12 +80,6 @@ function executorFixture(
     thread: { findUniqueOrThrow: async () => ({ id: "thread", groupId: null }) },
     steeringMessage: { findMany: async () => [] },
     message: { findMany: async () => [] },
-    task: {
-      findUniqueOrThrow: async () => ({
-        id: "task",
-        prompt: "Research the question and read its source",
-      }),
-    },
     connection: { findMany: async () => [] },
     chatGroup: { findMany: async () => [] },
     userModelPreference: { findFirst: async () => null },
@@ -96,11 +95,15 @@ function executorFixture(
     vaultCredential: { findMany: async () => [] },
     agentSkill: { findMany: async () => [] },
     scratchpadItem: { findMany: async () => [], count: async () => 0 },
-    userActionApprovalRule: { findMany: async () => [] },
+    userActionApprovalRule: {
+      findMany: async () => [
+        { effect: "always_allow", matchKind: "site", matchValue: "example.test" },
+      ],
+    },
     userActionAutoReviewPreference: { findUnique: async () => ({ enabled: false }) },
     externalEffect: { findMany: async () => [] },
     usageRecord: { createMany: async () => ({ count: 1 }) },
-    modelCreditEntry: { findUnique: async () => null },
+    billingEntry: { findUnique: async () => null },
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(prisma),
   };
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));

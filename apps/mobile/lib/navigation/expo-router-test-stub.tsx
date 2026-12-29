@@ -71,6 +71,7 @@ export function ThemeProvider({ children }: { children?: ReactNode; value?: unkn
   return <>{children}</>;
 }
 export const DarkTheme = { dark: true, colors: {}, fonts: {} };
+export const DefaultTheme = { dark: false, colors: {}, fonts: {} };
 /** A test checks where it was sent with `vi.mocked(Redirect).mock.calls`. */
 export const Redirect = vi.fn((_props: { href: unknown }) => null);
 

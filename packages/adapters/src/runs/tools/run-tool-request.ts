@@ -1,6 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import { approvalCardExpires, extractForcedSkillName, textEditsGiven } from "@rakazo/core";
+import { approvalCardExpires, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -23,11 +23,8 @@ import { listDefaultVoices } from "../../bots/own-bot-settings.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
-import { resolvePhoneTarget } from "../../devices/tools/phone-app-usage.js";
-import {
-  PHONE_APP_USAGE_TOOL,
-  phoneAppUsageArgs,
-} from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { preparePhoneUsage } from "../../devices/tools/phone-app-usage.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
@@ -37,10 +34,7 @@ import {
   purchaseApprovalOf,
   purchaseCardSummary,
 } from "../../payments/purchase-gate.js";
-import {
-  routineComputerFingerprint,
-  routineRunUsesOwnerComputer,
-} from "../../routines/routine-owner-computer.js";
+import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { reachesManagedRoutines } from "../../routines/routine-target.js";
 import { canonicalToolEvents } from "../../routines/routine-triggers.js";
 import { listVaultItems } from "../../secrets/bot-secrets.js";
@@ -57,9 +51,8 @@ import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-defi
 import { isFleetApprovalTool, prepareFleetRequest, resolveBot } from "../../tools/fleet-tools.js";
 import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
-import { listAgentSkillRecords, SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
+import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTainted, markReadOutsideContent } from "../assembly/run-context.js";
 import {
   approvalReplayEffectToolName,
   CATALOG_APPROVAL_TOOL,
@@ -68,7 +61,12 @@ import {
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { prepareOwnBotUpdate } from "./own-bot-update-request.js";
-import { dispatchToolName, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
+import {
+  dispatchToolName,
+  FLEET_WRITE_TOOL_NAMES_SET,
+  NON_OWNER_CHAT_ALLOWED_TOOLS,
+  NON_OWNER_CHAT_KNOWLEDGE_TOOLS,
+} from "./run-tool-selection.js";
 import {
   prepareApprovalRuleSuggestion,
   SUGGEST_APPROVAL_RULE,
@@ -96,10 +94,6 @@ export interface ToolRequest {
   fleetSummary: FleetCardSummary | undefined;
   /** Gated like a consequential action, even when the tool alone is not. */
   heldForApproval: boolean;
-  /** Changes the owner's or this bot's settings: the approval model checks it after outside text. */
-  settingsChange: boolean;
-  /** Outside text may have asked for it, so a saved Always allow rule does not skip its approval. */
-  ignoresAllowRules: boolean;
   /** This page tool call completes a purchase, which a person approves each time. */
   purchase: PurchaseApproval | undefined;
   /** This page tool call types a saved card into a checkout, which a person approves each time. */
@@ -120,12 +114,7 @@ async function ownerDeviceRefusal(
 ): Promise<string | undefined> {
   const { prisma } = ctx.deps;
   if (ctx.source.ownerComputerRoutine) {
-    const prompt = ctx.task.prompt;
-    if (
-      !(await routineRunUsesOwnerComputer(prisma, ctx.run)) ||
-      ((prompt.includes("@") || extractForcedSkillName(prompt)) &&
-        routineComputerFingerprint(prompt, await listAgentSkillRecords(prisma, ctx.run)) === null)
-    )
+    if (!(await routineRunUsesOwnerComputer(prisma, ctx.run)))
       return `This routine no longer has permission to use the user's ${device}.`;
   }
   const handedOver = await prisma.steeringMessage.findFirst({
@@ -217,7 +206,6 @@ export async function resolveToolRequest(
         connectorCall = resolved.call;
       }
     } catch (error) {
-      await markReadOutsideContent(ctx);
       return { error: sanitizeConnectorError(error) };
     }
   }
@@ -339,7 +327,6 @@ export async function resolveToolRequest(
         try {
           assertConnectorToolArgs(liveSchema, args);
         } catch (error) {
-          await markReadOutsideContent(ctx);
           return { error: sanitizeConnectorError(error) };
         }
       }
@@ -358,8 +345,6 @@ export async function resolveToolRequest(
     replayEffectToolName,
     fleetSummary: undefined,
     heldForApproval: false,
-    settingsChange: false,
-    ignoresAllowRules: false,
     purchase: undefined,
     cardUse: undefined,
     loginUse: undefined,
@@ -445,6 +430,7 @@ function archivesItself(
 export async function prepareToolRequest(
   ctx: RunContext,
   request: ToolRequest,
+  localTool = false,
 ): Promise<PrepareRefusal | undefined> {
   const { deps, run, bot } = ctx;
   const { name, executionId, nextApprovedTool } = request;
@@ -462,15 +448,23 @@ export async function prepareToolRequest(
     if (args.path != null && args.path !== "") {
       return refusal("screenshot_with_path", "Choose either a workspace path or a screenshot.");
     }
-    // An outside request for the live screen needs review even if regular attachments are allowed.
-    if (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))) {
-      request.heldForApproval = true;
-      request.ignoresAllowRules = true;
-    }
   }
-  if (
+  if (ctx.source?.nonOwnerMessagingRun) {
+    const access = ctx.source.teamChatAccess ?? "channel";
+    const allowed =
+      NON_OWNER_CHAT_ALLOWED_TOOLS.has(name) ||
+      (access !== "channel" && NON_OWNER_CHAT_KNOWLEDGE_TOOLS.has(name)) ||
+      (access === "knowledge_and_apps" &&
+        (Boolean(request.resolvedTool) || Boolean(ctx.tools?.connector?.has(name))));
+    if (!allowed) {
+      return refusal(
+        "shared_channel_tool_unavailable",
+        "This tool is unavailable after a shared-channel message.",
+      );
+    }
+  } else if (
     (SCHEDULE_TOOL_NAMES.has(name) || SKILL_TOOL_NAMES.has(name) || name === "remove_mcp_server") &&
-    (ctx.source.messagingChannelRun ||
+    (ctx.source?.messagingChannelRun ||
       (await deps.prisma.steeringMessage.findFirst({
         where: {
           runId: ctx.runId,
@@ -503,24 +497,10 @@ export async function prepareToolRequest(
       return refusal("phone_unavailable", "The user's phone is not available in this run.");
     const refused = await ownerDeviceRefusal(ctx, "phone");
     if (refused) return refusal("phone_unavailable", refused);
-    const input = phoneAppUsageArgs.safeParse(args);
-    if (!input.success) return refusal("phone_args_invalid", input.error.issues[0]!.message);
-    const target = await resolvePhoneTarget(deps.prisma, owner, input.data.phone);
-    if ("error" in target) return refusal("phone_unavailable", target.error);
-    args = { ...input.data, phone: target.deviceId };
+    const prepared = await preparePhoneUsage(ctx, owner, args, nextApprovedTool === name);
+    if ("error" in prepared) return prepared;
+    args = prepared;
     request.effectRequest = args;
-  }
-  // The card shows and the effect stores the events in their short form, so padding can't hide one.
-  if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
-    const events = canonicalToolEvents(args.on);
-    if ("error" in events) return refusal("schedule_events_invalid", events.error);
-    if (events.on) args = { ...args, on: events.on };
-  }
-  // Before the gate, so a routine that cannot be saved shows no approval card. An approved
-  // replay goes on to the handler, which checks again.
-  if (name === "schedule_create" && nextApprovedTool !== name) {
-    const refused = await scheduleCreateRefusal(ctx, args);
-    if (refused) return refusal("schedule_create_refused", refused.error);
   }
   // A bot passing its own id is working on its own routines, which need no bot management. A
   // name may be shared, so it goes through the lookup below.
@@ -534,12 +514,15 @@ export async function prepareToolRequest(
     (managedRoutines || (name === "update_bot" && argumentGiven(args.bot_id)))
   )
     return refusal("private_chat_other_bot", "A private chat reaches only this bot.");
+  const offeredLocalTool = localTool
+    ? ctx.tools.offered.find((tool) => tool.name === name)
+    : undefined;
   const fleetWrite =
     FLEET_WRITE_TOOL_NAMES_SET.has(name) ||
     name === "archive_bot" ||
     (name === "update_bot" && argumentGiven(args.bot_id)) ||
     (managedRoutines && name !== "schedule_list");
-  if (fleetWrite || name === "list_fleet" || managedRoutines) {
+  if (fleetWrite || name === "list_bots" || managedRoutines) {
     if (isSubagentToolExecution(executionId))
       return refusal("helper_bot_management", "Helpers cannot use bot management tools.");
     // The run-start snapshot is not enough: the owner can turn the switch off mid-run.
@@ -557,20 +540,25 @@ export async function prepareToolRequest(
     const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
     if (!ctx.source.ownerStartedRun && !unattended)
       return refusal("run_not_owner_started", "Bot management tools need a run you started.");
-    // Text from a channel or webhook, or whatever started a run nobody is watching, may have asked
-    // for it, so it goes through the approval mode, and an Always allow rule saved for calls the
-    // owner asked for does not skip it.
-    // Reading another bot's instructions or routine prompts waits too: a run nobody is watching
-    // may answer a bot from another Space.
+    if (localTool && !offeredLocalTool) {
+      return refusal("tool_unavailable", `${name} is not available in this run.`);
+    }
+    if (localTool && offeredLocalTool) {
+      const normalized = normalizeLocalToolArgs(name, offeredLocalTool.inputSchema, args);
+      if ("error" in normalized) return refusal("invalid_tool_arguments", normalized.error);
+      if (normalized.args !== args) {
+        args = normalized.args;
+        request.args = args;
+        request.effectRequest = args;
+      }
+    }
+    // Reading another bot's instructions or routine prompts waits in unattended runs: a run nobody
+    // is watching may answer a bot from another Space.
     const readsPrivateText =
       unattended &&
-      ((name === "list_fleet" && argumentGiven(args.bot_id)) || name === "schedule_list");
-    if (
-      readsPrivateText ||
-      (fleetWrite && (unattended || (await ctx.trust.receivedOutsideMessage())))
-    ) {
+      ((name === "list_bots" && argumentGiven(args.bot_id)) || name === "schedule_list");
+    if (readsPrivateText || (fleetWrite && unattended)) {
       request.heldForApproval = true;
-      request.ignoresAllowRules = true;
     }
     // The card names the bot, and an approved replay acts on its id, not a name another bot
     // could take by then.
@@ -587,6 +575,38 @@ export async function prepareToolRequest(
       const { bot_id: _id, bot_name: _name, ...rest } = args;
       args = target.id === bot.id ? rest : { ...rest, bot_id: target.id, bot_name: target.name };
     }
+  } else if (localTool) {
+    // Every local handler must be explicitly offered to this run by selectRunTools; a runtime
+    // emitting an unoffered local tool name cannot reach tool-specific lookups, approval cards,
+    // or handlers.
+    if (!offeredLocalTool) {
+      return refusal("tool_unavailable", `${name} is not available in this run.`);
+    }
+    const normalized = normalizeLocalToolArgs(name, offeredLocalTool.inputSchema, args);
+    if ("error" in normalized) return refusal("invalid_tool_arguments", normalized.error);
+    if (normalized.args !== args) {
+      args = normalized.args;
+      request.args = args;
+      request.effectRequest = args;
+    }
+  }
+  // Creating a bot runs freely when the owner asks; SMS or RCS cannot prove it was the owner.
+  if (
+    name === "spawn_bot" &&
+    (ctx.source.senderUnverified || (await ctx.trust.receivedUnverifiedText()))
+  )
+    request.heldForApproval = true;
+  // The card shows and the effect stores the events in their short form, so padding can't hide one.
+  if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
+    const events = canonicalToolEvents(args.on);
+    if ("error" in events) return refusal("schedule_events_invalid", events.error);
+    if (events.on) args = { ...args, on: events.on };
+  }
+  // Before the gate, so a routine that cannot be saved shows no approval card. An approved
+  // replay goes on to the handler, which checks again.
+  if (name === "schedule_create" && nextApprovedTool !== name) {
+    const refused = await scheduleCreateRefusal(ctx, args);
+    if (refused) return refusal("schedule_create_refused", refused.error);
   }
   // Only a persisted approval may supply the before-values the save checks against.
   if (name === "schedule_update" && nextApprovedTool !== name) {
@@ -624,7 +644,6 @@ export async function prepareToolRequest(
     if ("error" in prepared) return prepared;
     ({ args, summary: request.fleetSummary } = prepared);
   }
-  if (name === "update_preferences") request.settingsChange = true;
   // The card shows the rule as it would be saved; an approved replay writes exactly that.
   if (name === SUGGEST_APPROVAL_RULE && nextApprovedTool !== name) {
     const prepared = await prepareApprovalRuleSuggestion(ctx, args);
@@ -801,6 +820,73 @@ export async function prepareScheduleUpdateApproval(ctx: RunContext, request: To
   if ("error" in prepared) return refusal("schedule_update_refused", prepared.error);
   request.fleetSummary = prepared.summary;
   if (prepared.pinned) request.effectRequest = { ...request.args, expected: prepared.pinned };
+}
+
+function matchesJsonType(value: unknown, expected: string): boolean {
+  switch (expected) {
+    case "string":
+      return typeof value === "string";
+    case "number":
+    case "integer":
+      return typeof value === "number" && Number.isFinite(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return typeof value === "object" && value !== null && !Array.isArray(value);
+    case "null":
+      return value === null;
+    default:
+      return true;
+  }
+}
+
+function declaredTypes(schema: unknown): readonly string[] | undefined {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return undefined;
+  const raw = (schema as { type?: unknown }).type;
+  if (typeof raw === "string") return [raw];
+  if (Array.isArray(raw) && raw.every((entry): entry is string => typeof entry === "string")) {
+    return raw;
+  }
+  return undefined;
+}
+
+/**
+ * Normalize shell aliases and enforce declared JSON types for every present property of a local
+ * tool call once before preparation, gating, or execution.
+ */
+function normalizeLocalToolArgs(
+  name: string,
+  inputSchema: Record<string, unknown> | undefined,
+  args: Record<string, unknown>,
+): { args: Record<string, unknown> } | { error: string } {
+  let normalized = args;
+  if (
+    (name === "shell" || name === "user_computer_shell") &&
+    normalized.command === undefined &&
+    normalized.cmd !== undefined
+  ) {
+    const { cmd, ...rest } = normalized;
+    normalized = { ...rest, command: cmd };
+  }
+  const properties = inputSchema?.properties;
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
+    return { args: normalized };
+  }
+
+  for (const [key, propSchema] of Object.entries(properties as Record<string, unknown>)) {
+    const value = normalized[key];
+    if (value === undefined || value === null) continue;
+    const types = declaredTypes(propSchema);
+    if (!types?.length) continue;
+    if (!types.some((expected) => matchesJsonType(value, expected))) {
+      return {
+        error: `Invalid argument "${key}" for ${name}: expected ${types.join(" or ")}.`,
+      };
+    }
+  }
+  return { args: normalized };
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */

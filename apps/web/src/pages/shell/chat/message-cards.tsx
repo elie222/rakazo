@@ -1,3 +1,4 @@
+import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { mcpApprovalSetup, useAppConnectAccount } from "@rakazo/chat-ui/hooks";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
@@ -23,6 +24,7 @@ import {
   DialogClose,
   DialogContent,
   DialogTitle,
+  FormActions,
   Input,
   resolvePersonaColorDef,
 } from "@rakazo/ui-web";
@@ -196,15 +198,17 @@ function ConnectionCard({
       aria-label={t`${name} connection`}
       className="w-[440px] min-w-0 max-w-full px-4 py-3.5"
     >
-      <div className="flex items-center gap-3.5">
-        <AppLogo name={name} logo={logo} site={site} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body-lg font-medium text-foreground">{title}</span>
-          <span className="block text-body-sm text-muted-foreground [overflow-wrap:anywhere]">
-            {subtitle}
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
+        <div className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-3.5">
+          <AppLogo name={name} logo={logo} site={site} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body-lg font-medium text-foreground">{title}</span>
+            <span className="block text-body-sm text-muted-foreground [overflow-wrap:anywhere]">
+              {subtitle}
+            </span>
           </span>
-        </span>
-        {action}
+        </div>
+        {action ? <div className="ms-auto shrink-0">{action}</div> : null}
       </div>
       {children}
     </BuiCard>
@@ -252,7 +256,7 @@ export function AppConnectCard({
     appCard,
     accountName,
     setAccountName,
-    accountId,
+    canAdd,
     loadingParent,
     retryParent,
     existing,
@@ -292,7 +296,7 @@ export function AppConnectCard({
       .catch(() => undefined);
   }
 
-  async function authorize(editClient = false, useExisting = false) {
+  async function authorize(editClient = false, selectedId?: string) {
     if (!canAuthorize) return;
     if (preset && !canSubmit) return;
     connectionAttempt.current?.abort();
@@ -347,7 +351,7 @@ export function AppConnectCard({
             spaceId,
             signal: controller.signal,
             onSlow: () => setBusy(false),
-            ...accountRequest(editClient, controller.signal, useExisting),
+            ...accountRequest(editClient, controller.signal, selectedId),
           });
           if (controller.signal.aborted) return;
           if (result === "connected" || result === "already_connected") await finishConnect();
@@ -409,7 +413,8 @@ export function AppConnectCard({
       action={
         status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : needsForm || oauthSetupServer || existing ? null : canAuthorize && retryParent ? (
+        ) : needsForm || oauthSetupServer || (existing && !adding) ? null : canAuthorize &&
+          retryParent ? (
           <Button onClick={retryParent}>
             <Trans>Retry loading accounts</Trans>
           </Button>
@@ -434,33 +439,22 @@ export function AppConnectCard({
     >
       {status !== "connected" && !loadingParent && showAccountActions ? (
         <div className="mt-3 space-y-2">
-          {connected.map((row) => (
-            <div key={row.id} className="flex items-center justify-between gap-2 text-body-sm">
-              <span className="truncate">{row.name}</span>
-              {row === existing ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void authorize(false, true)}
-                >
-                  <Trans>Use existing</Trans>
-                </Button>
-              ) : (
-                <SuccessPop label={t`Connected`} />
-              )}
-            </div>
-          ))}
-          {canEdit && !existing ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => void authorize(true)}
-            >
-              <Trans>Edit OAuth client</Trans>
-            </Button>
-          ) : null}
+          {!adding &&
+            connected.map((row) => (
+              <Button
+                key={row.id}
+                className="w-full"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void authorize(false, row.id)}
+              >
+                {row.label
+                  ? t`Use ${ph({ account: row.label })}`
+                  : connected.length > 1
+                    ? t`Use original account`
+                    : t`Use connected account`}
+              </Button>
+            ))}
           {adding ? (
             <Input
               aria-label={t`Account name`}
@@ -471,32 +465,25 @@ export function AppConnectCard({
               onChange={(event) => setAccountName(event.target.value)}
             />
           ) : null}
-          {existing ? (
-            <>
-              <Button className="w-full" disabled={busy} onClick={() => void authorize()}>
-                {busy ? t`Waiting…` : t`Add another account`}
-              </Button>
-              {canEdit ? (
-                <Disclosure
-                  summary={<Trans>Advanced</Trans>}
-                  summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
-                >
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void authorize(true)}
-                  >
-                    <Trans>Edit OAuth client</Trans>
-                  </Button>
-                </Disclosure>
-              ) : null}
-            </>
-          ) : null}
-          {!accountId && !existing ? (
+          {canAdd ? (
             <Button variant="secondary" size="sm" disabled={busy} onClick={toggleAccount}>
-              {accountName === null ? t`Add another` : t`Cancel`}
+              {adding ? t`Cancel` : connected.length ? t`Add another account` : t`Add account`}
             </Button>
+          ) : null}
+          {canEdit && !adding ? (
+            <Disclosure
+              summary={<Trans>Advanced</Trans>}
+              summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void authorize(true)}
+              >
+                <Trans>Edit OAuth client</Trans>
+              </Button>
+            </Disclosure>
           ) : null}
         </div>
       ) : null}
@@ -560,8 +547,20 @@ export function AppConnectCard({
             <Input
               type="password"
               autoComplete="new-password"
-              aria-label={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
-              placeholder={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              aria-label={
+                preset?.kind === "api"
+                  ? t`API key`
+                  : preset?.credentialHelpUrl
+                    ? t`Personal access token`
+                    : t`Bearer token`
+              }
+              placeholder={
+                preset?.kind === "api"
+                  ? t`API key`
+                  : preset?.credentialHelpUrl
+                    ? t`Personal access token`
+                    : t`Bearer token`
+              }
               value={token}
               onChange={(event) => setToken(event.target.value)}
               disabled={busy}
@@ -578,7 +577,11 @@ export function AppConnectCard({
                 rel="noreferrer"
                 className="text-body-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
               >
-                <Trans>Create a personal access token</Trans>
+                {preset.kind === "api" ? (
+                  <Trans>Get your API key</Trans>
+                ) : (
+                  <Trans>Create a personal access token</Trans>
+                )}
               </a>
             ) : (
               <span />
@@ -768,20 +771,7 @@ export function McpApprovalCard({
       site={site}
       subtitle={summary}
       testId="mcp-approval-card"
-      action={
-        state === "connected" ? (
-          <SuccessPop label={t`Connected`} />
-        ) : state === "dismissed" || setup ? null : (
-          <div className="flex shrink-0 flex-col items-center gap-1">
-            <Button disabled={busy} onClick={() => void authorize()}>
-              {busy ? t`Waiting…` : t`Connect`}
-            </Button>
-            <Button variant="ghost" size="xs" disabled={busy} onClick={() => void dismiss()}>
-              <Trans>Not now</Trans>
-            </Button>
-          </div>
-        )
-      }
+      action={state === "connected" ? <SuccessPop label={t`Connected`} /> : null}
     >
       {state === "pending" && setup ? (
         <Suspense fallback={null}>
@@ -797,6 +787,16 @@ export function McpApprovalCard({
         <div className="mt-2">
           <ErrorNotice error={error} />
         </div>
+      ) : null}
+      {state !== "connected" && state !== "dismissed" && !setup ? (
+        <FormActions className="mt-3">
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => void dismiss()}>
+            <Trans>Not now</Trans>
+          </Button>
+          <Button type="button" disabled={busy} onClick={() => void authorize()}>
+            {busy ? t`Waiting…` : t`Connect`}
+          </Button>
+        </FormActions>
       ) : null}
       {state === "dismissed" ? (
         <p className="mt-2 text-body-sm text-muted-foreground">

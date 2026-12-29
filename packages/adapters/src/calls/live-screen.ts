@@ -1,5 +1,6 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { botAllowsUserComputer } from "@rakazo/contracts";
 import type { LiveScreenTarget, ScreenApproval } from "@rakazo/contracts/voice-live";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -24,7 +25,6 @@ import type { HostComputerRequest } from "../computers/host/host-computer-protoc
 import {
   hasScreenControl,
   USER_COMPUTER_SCREEN_TOOLS,
-  userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
 import { controlRows } from "../computers/screens/control-rows.js";
@@ -48,7 +48,7 @@ import {
   DISCONNECTED_MESSAGE,
   UserDeviceOfflineError,
 } from "../devices/transport/desktop-forwarding.js";
-import { lastDeviceValue, screenApprovalId } from "../runs/tools/run-tools-user-computer.js";
+import { lastDeviceValue } from "../runs/tools/run-tools-user-computer.js";
 import {
   canNavigate,
   inspectControls,
@@ -94,13 +94,8 @@ function failureReason(error: unknown) {
 }
 
 export class LiveScreenDenied extends ClientError {
-  constructor(standalone = false) {
-    super(
-      "FORBIDDEN",
-      standalone
-        ? "Live control is unavailable on this computer."
-        : "Allow this app in a bot chat before using live control.",
-    );
+  constructor() {
+    super("FORBIDDEN", "Live control is unavailable on this computer.");
   }
 }
 
@@ -110,7 +105,6 @@ export async function liveScreenApprovalId(
   actor: Actor,
   botId: string | undefined,
   target: LiveScreenTarget,
-  approvalId?: string,
 ) {
   const { app, deviceId } = target;
   if ((!app && botId !== undefined) || app.length > 200 || !deviceId || deviceId.length > 64)
@@ -125,14 +119,19 @@ export async function liveScreenApprovalId(
             spaceId: actor.spaceId,
             conversationMode: "private",
           },
-          select: { id: true },
+          select: { id: true, disabledBuiltinTools: true },
         }),
     devices.connected(actor.userId, deviceId),
     devices.pairedSince(actor.userId, deviceId),
     listApprovalRules(prisma, actor),
   ]);
   if (
-    (botId !== undefined && !bot) ||
+    (botId !== undefined &&
+      (!bot ||
+        !botAllowsUserComputer(bot.disabledBuiltinTools) ||
+        [...USER_COMPUTER_SCREEN_TOOLS].some((tool) =>
+          bot.disabledBuiltinTools?.includes(tool),
+        ))) ||
     !device ||
     device.deviceId !== deviceId ||
     !hasScreenControl(device.platform) ||
@@ -144,18 +143,9 @@ export async function liveScreenApprovalId(
     rules: rules as ActionApprovalRule[],
   });
   if (resolved.decision === "deny") return;
-  // Standalone permission comes from the live desktop session, checked before opening audio.
-  if (botId === undefined) return target.liveGrant;
-  if (device.platform === "darwin")
-    return screenApprovalId(
-      prisma,
-      actor,
-      pairedSince,
-      { bundleId: app },
-      { deviceId, approvalId },
-    );
-  if (userComputerAppName(app) !== app) return;
-  return screenApprovalId(prisma, actor, pairedSince, app.toLowerCase(), { deviceId, approvalId });
+  // Session permission comes from the desktop liveGrant (verified before opening audio)
+  // and per-action confirmations inside the live session.
+  return target.liveGrant;
 }
 
 /** Each turn has one consumable view. Speech and app changes invalidate old targets. */
@@ -346,7 +336,7 @@ export function liveScreenSession(input: {
       )
         return;
       if (!(await input.authorize())) {
-        if (!signal.aborted) input.refused(new LiveScreenDenied(!!input.onApp));
+        if (!signal.aborted) input.refused(new LiveScreenDenied());
         return;
       }
       if (!signal.aborted) image(frame);
@@ -355,7 +345,7 @@ export function liveScreenSession(input: {
 
   async function requireAccess(signal: AbortSignal) {
     signal.throwIfAborted();
-    if (!(await input.authorize())) throw new LiveScreenDenied(!!input.onApp);
+    if (!(await input.authorize())) throw new LiveScreenDenied();
     signal.throwIfAborted();
   }
 

@@ -1,12 +1,19 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import { BillingEmulator, GooglePlayBillingProvider, GooglePlayEmulator } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
-import { BYOK_TIERS } from "@rakazo/contracts";
+import { GOOGLE_PLAY_OWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, billingAccountForOrganization, createDb } from "@rakazo/db";
+import {
+  asSystem,
+  billingAccountForOrganization,
+  billingConfiguration,
+  createDb,
+} from "@rakazo/db";
 import { getLogContext, runWithLogContext } from "@rakazo/logging";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
+
+const PLANS = billingConfiguration()!.plans;
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 dbTests("plan choice funnel", () => {
@@ -115,7 +122,7 @@ dbTests("plan choice funnel", () => {
       plan: "own_key",
       tier: "pro",
       interval: "year",
-      amountCents: BYOK_TIERS.pro.annualPriceCents,
+      amountCents: PLANS.pro.annualPriceCents,
     } as const;
     const subscriptionId = provider.completeByokCheckout(customer);
     // The first payment is still pending when the checkout returns.
@@ -210,7 +217,7 @@ dbTests("plan choice funnel", () => {
       plan: "own_key",
       tier: "standard",
       interval: "month",
-      amountCents: BYOK_TIERS.standard.monthlyPriceCents,
+      amountCents: PLANS.standard.monthlyPriceCents,
       billingCustomerId: customer,
     };
     expect(events.slice(before).filter((event) => event.name !== "checkout_opened")).toEqual([
@@ -241,7 +248,7 @@ dbTests("plan choice funnel", () => {
       plan: "own_key",
       tier: "standard",
       interval: "month",
-      amountCents: BYOK_TIERS.standard.monthlyPriceCents,
+      amountCents: GOOGLE_PLAY_OWN_KEY.priceCents.month,
       billingCustomerId: account!.customerId,
     };
     const sync = async (change: Parameters<typeof store.update>[1]) => {

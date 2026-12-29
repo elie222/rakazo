@@ -385,7 +385,6 @@ describe("queueMcpConnectedRun", () => {
         create: vi.fn(async () => ({ id: "run" })),
       },
       mcpServer: { findFirst: vi.fn(async () => ({ name: "Axiom" })) },
-      task: { create: vi.fn(async () => ({ id: "task" })) },
     };
     return tx as typeof tx & Parameters<typeof queueMcpConnectedRun>[0];
   }
@@ -393,15 +392,14 @@ describe("queueMcpConnectedRun", () => {
   it("queues a turn for the bot in the card's chat", async () => {
     const tx = connectedFixture();
     await expect(queueMcpConnectedRun(tx, actor, input)).resolves.toBe("run");
-    expect(tx.task.create).toHaveBeenCalledWith({
+    expect(tx.run.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         botId: "bot",
         threadId: "thread",
         prompt: expect.stringContaining('"Axiom"'),
+        trigger: "user",
+        status: "queued",
       }),
-    });
-    expect(tx.run.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ taskId: "task", trigger: "user", status: "queued" }),
       select: { id: true },
     });
   });
@@ -419,12 +417,12 @@ describe("queueMcpConnectedRun", () => {
       where: expect.objectContaining({ id: "bot", archivedAt: null }),
       select: { id: true },
     });
-    expect(tx.task.create).not.toHaveBeenCalled();
+    expect(tx.run.create).not.toHaveBeenCalled();
   });
 
   it("does not queue in a chat the bot is not part of", async () => {
     const tx = connectedFixture({ thread: false });
     await expect(queueMcpConnectedRun(tx, actor, input)).resolves.toBeNull();
-    expect(tx.task.create).not.toHaveBeenCalled();
+    expect(tx.run.create).not.toHaveBeenCalled();
   });
 });

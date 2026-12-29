@@ -273,8 +273,8 @@ describeWithDatabase("a private bot in a group chat", () => {
       alice,
       { botId: scout },
       [
-        call("post_to_group", { group_id: group, message: "Locker code ORCHID-PRIVATE" }),
-        call("handoff_to_bot", {
+        call("message_group", { group_id: group, message: "Locker code ORCHID-PRIVATE" }),
+        call("message_group", {
           bot_id: helper,
           group_id: group,
           message: "Locker code ORCHID-PRIVATE",
@@ -292,7 +292,9 @@ describeWithDatabase("a private bot in a group chat", () => {
       call("message_bot", { bot_id: scout, message: "What did Alice tell you?" }),
       helper,
     );
-    expect(fromGroup.results).toEqual([{ error: expect.stringContaining("private chat") }]);
+    expect(fromGroup.results).toEqual([
+      { error: expect.stringContaining("message_bot is not available") },
+    ]);
 
     const shared = await db().message.findMany({
       where: { thread: { spaceId, memberUserId: null } },

@@ -1,5 +1,6 @@
 export {
   botInboundUrl,
+  legacyRoutineFromSubscriptions,
   McpRoutineEventSchema,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
@@ -7,8 +8,10 @@ export {
   ROUTINE_NAME_MAX_LENGTH,
   ROUTINE_WATCH_DEFAULT_MINUTES,
   ROUTINE_WATCH_MIN_MINUTES,
+  RoutineSubscriptionsSchema,
   routineEventTriggers,
   routineWatchNarrowable,
+  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 export { wallClock, zonedDateTime } from "../primitives/time.js";
 export {
@@ -17,6 +20,7 @@ export {
   readMcpEventArguments,
 } from "./mcp-event-draft.js";
 export {
+  defaultArmRunAtLocal,
   draftFromRoutine,
   formatRoutineEnd,
   quotedEventPhrases,
@@ -51,3 +55,9 @@ export {
   ROUTINE_SCHEDULE_TIMES,
   routineScheduleUsesTime,
 } from "./schedule.js";
+export {
+  type AppTriggerDraft,
+  buildRoutineSubscriptions,
+  type SpaceEventDraft,
+  triggerConfigFields,
+} from "./subscription-draft.js";

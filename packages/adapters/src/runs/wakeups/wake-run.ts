@@ -2,6 +2,7 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { runContinueJob } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { TAKEOVER_RESUME_CHECKPOINTS } from "../turn/takeover-resume.js";
 
 /**
  * Nudges a committed run to start now, or at `at`. It never rejects: the run row is the durable
@@ -30,17 +31,35 @@ export async function resumeQuotaWait(
   actor: { spaceId: string; userId: string },
   botId: string,
 ) {
-  const runs = await deps.prisma.run.updateManyAndReturn({
-    where: {
-      botId,
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      status: "queued",
-      checkpoint: "quota",
-      modelPinned: false,
-    },
-    data: { wakeAt: new Date(), checkpoint: null },
-    select: { id: true },
-  });
-  await Promise.all(runs.map(({ id }) => wakeRun(deps.jobs, id, { keepExisting: true })));
+  const now = new Date();
+  const scope = {
+    botId,
+    spaceId: actor.spaceId,
+    userId: actor.userId,
+    modelPinned: false,
+  };
+  const [quotaRuns, answeredTakeoverRuns] = await Promise.all([
+    deps.prisma.run.updateManyAndReturn({
+      where: {
+        ...scope,
+        status: { in: ["queued", "waiting_takeover"] },
+        checkpoint: "quota",
+      },
+      data: { wakeAt: now, checkpoint: null },
+      select: { id: true },
+    }),
+    // An answered takeover turn that hit quota kept its takeover checkpoint instead of "quota".
+    deps.prisma.run.updateManyAndReturn({
+      where: {
+        ...scope,
+        status: "queued",
+        checkpoint: { in: [...TAKEOVER_RESUME_CHECKPOINTS] },
+        wakeAt: { gt: now },
+      },
+      data: { wakeAt: now },
+      select: { id: true },
+    }),
+  ]);
+  const ids = [...new Set([...quotaRuns, ...answeredTakeoverRuns].map(({ id }) => id))];
+  await Promise.all(ids.map((id) => wakeRun(deps.jobs, id, { keepExisting: true })));
 }

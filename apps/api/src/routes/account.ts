@@ -3,7 +3,6 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
-  credentialProviderOriginsFor,
   deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
@@ -14,19 +13,14 @@ import {
   PushSessionEndedError,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
-import type {
-  ActionApprovalRule,
-  Actor,
-  Me,
-  SettingsScope,
-  SpaceChangeKind,
-} from "@rakazo/contracts";
-import { toggleStoredLab } from "@rakazo/contracts";
+import type { ActionApprovalRule, Actor, Me, SettingsScope } from "@rakazo/contracts";
+import { SpaceChangeKind, toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
   approvalModeFromPreference,
   approvalPreferenceFromMode,
   ClientError,
+  effectiveAwayMode,
   mergeDismissedChangelogIds,
   PRODUCT_CHANGELOG,
 } from "@rakazo/core";
@@ -59,6 +53,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { writeAiDecision } from "../account/ai-decisions.js";
 import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
 import { analyticsRoutes } from "../analytics/analytics-routes.js";
@@ -96,6 +91,8 @@ import { recordCreditsChoice, startModelConnect } from "../models/model-connect-
 import type { RouterDeps } from "../router.js";
 import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
+import type { ChangeScopes } from "./notification-resume.js";
+import { resumeChanges } from "./notification-resume.js";
 import {
   HEARTBEAT,
   meDto,
@@ -105,7 +102,11 @@ import {
   withHeartbeats,
 } from "./shared.js";
 
-const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
+const defaultAutoReviewPreference = {
+  enabled: true,
+  skipApprovals: false,
+  awayMode: null,
+};
 
 // Saving a voice key creates a new secret ID. A linked model can rotate independently.
 function catalogKey(
@@ -143,15 +144,9 @@ export function accountRoutes(ctx: RouterContext) {
         declineAiConsent(deps, context.actor, input),
       ),
       revoke: authed.aiConsent.revoke.handler(async ({ context, input }) => {
-        const where = {
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
-          recipientKey: input.key ?? undefined,
-        };
-        // Withdrawing starts over: every recipient is asked about again.
-        await deps.prisma.$transaction(async (tx) => {
-          await tx.aiDataConsent.deleteMany({ where });
-          await tx.aiDataDecline.deleteMany({ where });
+        await writeAiDecision(deps.prisma, context.actor, {
+          decision: "UNANSWERED",
+          key: input.key,
         });
         return aiConsentStatus(deps, context.actor);
       }),
@@ -230,8 +225,8 @@ export function accountRoutes(ctx: RouterContext) {
       checkout: authed.billing.checkout.handler(async ({ context, input }) =>
         requireBilling(deps).checkout(context.actor, input?.client, input?.interval, input?.tier),
       ),
-      startStorePurchase: authed.billing.startStorePurchase.handler(({ context }) =>
-        requireBilling(deps).startStorePurchase(context.actor),
+      startStorePurchase: authed.billing.startStorePurchase.handler(({ context, input }) =>
+        requireBilling(deps).startStorePurchase(context.actor, input?.replacePurchaseToken),
       ),
       accountDeletion: authed.billing.accountDeletion.handler(async ({ context }) => ({
         storeCancelRequired:
@@ -456,10 +451,13 @@ export function accountRoutes(ctx: RouterContext) {
           deps.prisma,
           context.actor,
         );
+        const pref = preference ?? defaultAutoReviewPreference;
+        const mode = approvalModeFromPreference(pref);
         return {
           target,
           rules: rules.map(approvalRuleDto),
-          mode: approvalModeFromPreference(preference ?? defaultAutoReviewPreference),
+          mode,
+          awayMode: effectiveAwayMode(mode, pref.awayMode),
         };
       }),
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
@@ -514,13 +512,26 @@ export function accountRoutes(ctx: RouterContext) {
         return loadAutoReviewSettings(deps, context.actor, input?.scope);
       }),
       set: authed.autoReview.set.handler(async ({ context, input }) => {
+        const update = {
+          ...(input.mode
+            ? approvalPreferenceFromMode(input.mode)
+            : {
+                ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+                ...(input.skipApprovals !== undefined
+                  ? { skipApprovals: input.skipApprovals }
+                  : {}),
+              }),
+          ...(input.awayMode !== undefined
+            ? { awayMode: input.awayMode }
+            : input.mode === "ask"
+              ? { awayMode: null }
+              : {}),
+        };
         await deps.prisma.$transaction((tx) =>
           saveAutoReviewPreference(
             tx,
             context.actor,
-            input.mode
-              ? approvalPreferenceFromMode(input.mode)
-              : { enabled: input.enabled, skipApprovals: input.skipApprovals },
+            update,
             defaultAutoReviewPreference,
             input.scope,
             input.expectedTarget,
@@ -540,101 +551,99 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
-        const spaceChanges = async function* (
-          signal: AbortSignal,
-          special?:
-            | "meetingCalendar"
-            | "nativeCalendar"
-            | "deviceWork"
-            | "pages"
-            | "deploymentModel"
-            | "preferences"
-            | "integrationInventory"
-            | "vault",
-        ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
-          if (!followSpaceChanges) return;
-          let scope = spaceId;
-          if (special === "meetingCalendar") {
-            if (!deps.meetingCalendar) return;
-            scope = meetingCalendarScope(spaceId, userId);
-          } else if (special === "nativeCalendar") {
-            if (!context.nativeSessionId) return;
-            scope = nativeCalendarScope({ spaceId, userId, sessionId: context.nativeSessionId });
-          } else if (special === "deviceWork") {
-            scope = deviceWorkScope(userId);
-          } else if (special === "pages") {
-            scope = pageChangesScope(userId);
-          } else if (special === "deploymentModel") {
-            scope = deploymentModelChangesScope;
-          } else if (special === "preferences") {
-            scope = accountPreferencesChangesScope(userId);
-          } else if (special === "integrationInventory") {
-            scope = integrationInventoryScope(userId);
-          } else if (special === "vault") {
-            scope = vaultChangesScope(userId);
-          }
-          // The app re-reads what these cover only on signals, so a failure ends the stream and
-          // the app reconnects and re-reads. Alerts keep flowing for a while first, so a lasting
-          // failure costs one reconnect every half minute rather than a tight loop.
-          try {
-            for await (const spaceChange of followSpaceChanges(scope, signal)) {
-              if (
-                special
-                  ? spaceChange === special ||
-                    (special === "preferences" && spaceChange === "memory") ||
-                    (special === "deploymentModel" && spaceChange === "botTemplates")
-                  : spaceChange !== "meetingCalendar" &&
-                    spaceChange !== "nativeCalendar" &&
-                    spaceChange !== "deviceWork" &&
-                    spaceChange !== "pages" &&
-                    spaceChange !== "deploymentModel" &&
-                    spaceChange !== "botTemplates" &&
-                    spaceChange !== "preferences" &&
-                    spaceChange !== "integrationInventory" &&
-                    spaceChange !== "vault"
-              )
-                yield { spaceChange };
+        const scopes: ChangeScopes = new Map([
+          [integrationInventoryScope(userId), new Set(["integrationInventory"])],
+        ]);
+        if (!context.spacePaused) {
+          const local = new Set(SpaceChangeKind.options);
+          scopes.set(spaceId, local);
+          const separate = (kind: SpaceChangeKind, scope?: string) => {
+            local.delete(kind);
+            if (scope) scopes.set(scope, new Set([kind]));
+          };
+          separate("integrationInventory");
+          separate("pages", pageChangesScope(userId));
+          separate(
+            "meetingCalendar",
+            deps.meetingCalendar ? meetingCalendarScope(spaceId, userId) : undefined,
+          );
+          separate(
+            "nativeCalendar",
+            context.nativeSessionId
+              ? nativeCalendarScope({ spaceId, userId, sessionId: context.nativeSessionId })
+              : undefined,
+          );
+          separate(
+            "deviceWork",
+            context.nativeSessionId && !context.desktopDevice ? deviceWorkScope(userId) : undefined,
+          );
+          // A person can still disconnect a vault after a deployment disables its provider.
+          separate("vault", vaultChangesScope(userId));
+          separate("preferences", accountPreferencesChangesScope(userId));
+          scopes.get(accountPreferencesChangesScope(userId))?.add("memory");
+          local.delete("deploymentModel");
+          local.delete("botTemplates");
+          scopes.set(deploymentModelChangesScope, new Set(["deploymentModel", "botTemplates"]));
+        }
+
+        const changes = async function* (signal: AbortSignal) {
+          async function* guarded<T>(source: AsyncGenerator<T>) {
+            try {
+              yield* source;
+            } catch (error) {
+              // Keep alerts flowing during a brief outage and avoid a tight reconnect loop.
+              await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
+              throw error;
             }
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
           }
+          if (input?.cursor !== undefined && deps.realtime?.changesSince) {
+            yield* guarded(
+              resumeChanges(deps.realtime, scopes, userId, input.cursor, signal, {
+                clientAttempt: input.resume?.attempt,
+                clientReason: input.resume?.reason,
+                spacePaused: Boolean(context.spacePaused),
+                rosterEnabled: Boolean(followRosterChanges),
+              }),
+            );
+            return;
+          }
+          getLogger().info("notifications.subscribe.opened", {
+            "notifications.mode": "legacy_full",
+            "notifications.reason": input?.cursor === undefined ? "no_cursor" : "no_replay_support",
+            "notifications.client_attempt": input?.resume?.attempt,
+            "notifications.client_reason": input?.resume?.reason,
+            "notifications.space_paused": Boolean(context.spacePaused),
+            "notifications.roster_enabled": Boolean(followRosterChanges),
+          });
+          async function* follow(scope: string, kinds: Set<SpaceChangeKind>) {
+            if (!followSpaceChanges) return;
+            for await (const spaceChange of followSpaceChanges(scope, signal)) {
+              if (kinds.has(spaceChange)) yield { spaceChange };
+            }
+          }
+          yield* mergeStreams(
+            ...Array.from(scopes, ([scope, kinds]) => guarded(follow(scope, kinds))),
+            userChanges(userId, followOrganizationChanges, "organizations", signal),
+          );
         };
         const alerts = !context.spacePaused && input?.desktopAlerts;
         const desktop = desktopPresence(deps, context, alerts);
         const frames = withHeartbeats(context, (signal) =>
-          context.spacePaused
-            ? mergeStreams(
-                userChanges(userId, followRosterChanges, "roster", signal),
-                spaceChanges(signal, "integrationInventory"),
-                userChanges(userId, followOrganizationChanges, "organizations", signal),
-              )
-            : mergeStreams(
-                followChatAlerts(userId, spaceId, signal, desktop.onListening),
-                userChanges(userId, followRosterChanges, "roster", signal),
-                spaceChanges(signal),
-                spaceChanges(signal, "meetingCalendar"),
-                spaceChanges(signal, "nativeCalendar"),
-                // Only a paired phone acts on it; it reads its work with its own credential.
-                ...(context.nativeSessionId && !context.desktopDevice
-                  ? [spaceChanges(signal, "deviceWork")]
-                  : []),
-                spaceChanges(signal, "pages"),
-                spaceChanges(signal, "deploymentModel"),
-                spaceChanges(signal, "preferences"),
-                spaceChanges(signal, "integrationInventory"),
-                // Only provider logins change the vault behind the person's back.
-                ...(credentialProviderOriginsFor(userId).length
-                  ? [spaceChanges(signal, "vault")]
-                  : []),
-                userChanges(userId, followOrganizationChanges, "organizations", signal),
-              ),
+          mergeStreams(
+            ...(!context.spacePaused
+              ? [followChatAlerts(userId, spaceId, signal, desktop.onListening)]
+              : []),
+            userChanges(userId, followRosterChanges, "roster", signal),
+            changes(signal),
+          ),
         );
         for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
           else if (next === "chat") yield { type: "roster" as const, chatOnly: true as const };
           else if (next === "own") yield { type: "roster" as const, own: true };
           else if (typeof next === "string") yield { type: next };
+          else if ("checkpoint" in next)
+            yield { type: "heartbeat" as const, cursor: next.checkpoint };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }
@@ -754,6 +763,7 @@ export function accountRoutes(ctx: RouterContext) {
           sttBaseUrl: input.sttBaseUrl,
           sttApiKey: input.sttApiKey,
           ttsModel: input.ttsModel,
+          transcriptionEnabled: input.transcriptionEnabled,
           sttModel: input.sttModel,
           transcriptionVocabulary: input.transcriptionVocabulary,
           scope: input.scope,
@@ -805,12 +815,21 @@ export function accountRoutes(ctx: RouterContext) {
         if (!row) return [];
         const { provider, speechModel, realtimeModel } = row.cred;
         const language = input.language?.trim().toLowerCase() || undefined;
+        const standardOnly = input.standardOnly === true;
         return withVoiceConnection(provider, row.linked, () =>
           voiceCatalogCache.get(
-            catalogKey(row, "voices", speechModel, realtimeModel, language),
+            catalogKey(
+              row,
+              "voices",
+              speechModel,
+              realtimeModel,
+              language,
+              standardOnly ? "standard" : undefined,
+            ),
             () =>
               listConnectionVoices(deps, context.actor, row, {
                 language: input.language,
+                standardOnly,
                 signal: AbortSignal.timeout(20_000),
               }),
           ),
@@ -875,7 +894,13 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
     findAutoReviewPreference(deps.prisma, actor, scope),
   ]);
   const stored = preference ?? defaultAutoReviewPreference;
-  const settings = { ...stored, mode: approvalModeFromPreference(stored) };
+  const mode = approvalModeFromPreference(stored);
+  const settings = {
+    enabled: stored.enabled,
+    skipApprovals: stored.skipApprovals,
+    mode,
+    awayMode: effectiveAwayMode(mode, stored.awayMode),
+  };
   const deploymentChecker = role.primarySource === "deployment" ? role.primary : null;
   const memberChoices = [
     ...(deploymentChecker || !role.primary ? [] : [role.primary]),

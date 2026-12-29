@@ -164,7 +164,7 @@ function nextProgressNonce(ctx: RunContext) {
 export async function publishInterimMessage(ctx: RunContext, text: string, markUnread?: boolean) {
   const { deps, run } = ctx;
   const { reply } = ctx.state;
-  await publishMessage(
+  const message = await publishMessage(
     deps,
     run,
     "bot",
@@ -183,6 +183,7 @@ export async function publishInterimMessage(ctx: RunContext, text: string, markU
       delivery.reportFailure("messaging progress delivery error", error);
     });
   }
+  return message;
 }
 
 /** Whether text written before a step may be posted as an interim message at all. */
@@ -305,8 +306,8 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
   const { run } = ctx;
   const { reply } = ctx.state;
   // A live voice call speaks only the reply's text, never a step's note, so text written
-  // before a step stays in the reply, ahead of the step. The call-end wrap-up is not spoken.
-  if (ctx.source.voiceCall && !ctx.source.callEndRun) {
+  // before a step stays in the reply, ahead of the step.
+  if (ctx.source.voiceCall) {
     const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment).text;
     const text = redactSecretsAfter(reply.narrationSoFar, before, ctx.secrets).trim();
     if (text && !isSilentEnding(ctx, text)) {

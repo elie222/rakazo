@@ -8,6 +8,7 @@ import {
   ActionAutoReviewSettingsSchema,
   ApprovalModeSchema,
   EffectiveApprovalTargetSchema,
+  isValidCommandRuleValue,
   parseConnectionToolRuleValue,
 } from "./approvals.js";
 import {
@@ -484,6 +485,7 @@ export const integrationsRpc = {
         target: EffectiveApprovalTargetSchema,
         rules: z.array(ActionApprovalRuleSchema),
         mode: ApprovalModeSchema,
+        awayMode: ApprovalModeSchema.optional(),
       }),
     ),
     set: oc
@@ -491,13 +493,18 @@ export const integrationsRpc = {
         approvalWriteInput
           .extend({
             effect: z.enum(["always_allow", "require_approval", "deny"]),
-            matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
+            matchKind: z.enum(["tool", "connector", "site", "connection_tool", "command"]),
             matchValue: z.string().trim().min(1),
           })
           .refine(
             ({ matchKind, matchValue }) =>
               matchKind !== "connection_tool" || Boolean(parseConnectionToolRuleValue(matchValue)),
             { path: ["matchValue"], error: "Invalid connection tool" },
+          )
+          .refine(
+            ({ matchKind, matchValue }) =>
+              matchKind !== "command" || isValidCommandRuleValue(matchValue),
+            { path: ["matchValue"], error: "Invalid shell command rule" },
           ),
       )
       .output(ActionApprovalRuleSchema),
@@ -524,6 +531,7 @@ export const integrationsRpc = {
       .input(
         approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
+          awayMode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),
         }),

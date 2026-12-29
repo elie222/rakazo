@@ -236,6 +236,17 @@ describe("web markdown website links", () => {
     await view.cleanup();
   });
 
+  it("ends a bare URL at the CJK punctuation after it", async () => {
+    const view = await renderLinks("已合并（https://example.test/pull/1）。之后再看", {
+      load: async () => ({ icon: null }),
+    });
+    expect(view.container.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.test/pull/1",
+    );
+    expect(view.container.textContent).toBe("已合并（example.test/pull/1）。之后再看");
+    await view.cleanup();
+  });
+
   it("keeps the destination when a bare URL is shortened at an emoji", async () => {
     const prefix = "a".repeat(26);
     const href = `https://example.com/${prefix}%F0%9F%98%80tail`;

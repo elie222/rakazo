@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   OAuthClientProvider,
@@ -127,13 +127,21 @@ const OFFLINE_ACCESS = "offline_access";
 // advertise an internal alias for their public origin, so cross-host
 // resources are allowed, but malformed or cleartext resources are rejected
 // and the SDK falls back to deriving the resource from the server URL.
+// A client whose authorization parameters blank `resource` sends none: an authorization
+// server that takes the audience from the scopes can refuse the advertised resource.
 function canonicalResource(
   resource: string | undefined,
+  client: { authorization_params?: string } | undefined,
   allowPrivateEndpoint = false,
 ): URL | undefined {
   if (!resource) return undefined;
+  if ("resource" in parseMcpOAuthAuthorizationParams(client?.authorization_params ?? ""))
+    return undefined;
   try {
-    return validateUrl(resource, { allowPrivateEndpoint });
+    const url = validateUrl(resource, { allowPrivateEndpoint });
+    // The SDK sends `href`, which parsing normalizes (`https://host` gains a slash), but
+    // authorization servers may compare the advertised identifier exactly.
+    return Object.defineProperty(url, "href", { value: resource });
   } catch {
     return undefined;
   }
@@ -213,6 +221,9 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   /** The grant storage held when this provider last read or wrote it. */
   private storedGrantKey: string | null;
   private deferPersist: "none" | "pre-grant" | "all";
+  private readonly verifiersByChallenge = new Map<string, string>();
+  private authorizationPending?: Promise<void>;
+  private completing = false;
 
   constructor(
     readonly serverId: string,
@@ -320,6 +331,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   }
   /** Allow `saveTokens` to commit newly issued tokens; keep pre-grant writes deferred when requested. */
   prepareForCompletion(deferPreGrant: boolean): void {
+    this.completing = true;
     this.deferPersist = deferPreGrant ? "pre-grant" : "none";
   }
   /**
@@ -333,6 +345,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     this.material.oauthClient = { ...client, authorization_server: bound };
   }
   async saveClientInformation(value: OAuthClientInformationMixed): Promise<void> {
+    if (this.authorizationUrl && !this.completing) return;
     // The SDK echoes the client it was handed back here, stamped with the issuer. The default
     // lives in the deployment's settings: stored, it would freeze a rotated secret in each user's copy.
     if (this.deploymentClient()?.client_id === value.client_id) return;
@@ -454,6 +467,10 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
       await this.invalidateCredentials("tokens");
       throw new McpReauthorizationRequiredError(this.serverId);
     }
+    while (this.authorizationPending) await this.authorizationPending;
+    if (this.authorizationUrl) return;
+    // When the MCP server challenges, the SDK prefers the scopes that server names.
+    if (this.configuredScope) url.searchParams.set("scope", this.configuredScope);
     let authorizationUrl: URL;
     try {
       authorizationUrl = validateUrl(url, {
@@ -474,7 +491,8 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
       mcpOAuthIssuerHint(discovery?.authorizationServerUrl)?.defaultAuthorizationParams;
     if (extra) {
       for (const [key, value] of Object.entries(parseMcpOAuthAuthorizationParams(extra)))
-        if (!authorizationUrl.searchParams.has(key)) authorizationUrl.searchParams.set(key, value);
+        if (key !== "resource" && !authorizationUrl.searchParams.has(key))
+          authorizationUrl.searchParams.set(key, value);
     }
     if (
       this.options.additionalAccount &&
@@ -493,9 +511,36 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         `MCP authorization URL exceeds ${MAX_AUTHORIZATION_URL_LENGTH} characters`,
       );
     this.authorizationUrl = authorizationUrl;
+    const challenge = authorizationUrl.searchParams.get("code_challenge");
+    const matched = challenge ? this.verifiersByChallenge.get(challenge) : undefined;
+    if (matched && this.material.oauth?.codeVerifier !== matched) {
+      this.oauth().codeVerifier = matched;
+      let persistFailed = false;
+      let persistError: unknown;
+      const finish = (async () => {
+        try {
+          await this.persist();
+        } catch (error) {
+          this.authorizationUrl = undefined;
+          persistFailed = true;
+          persistError = error;
+          return;
+        } finally {
+          this.authorizationPending = undefined;
+        }
+        this.options.onAuthorization?.(authorizationUrl);
+      })();
+      this.authorizationPending = finish;
+      await finish;
+      if (persistFailed) throw persistError;
+      return;
+    }
     this.options.onAuthorization(authorizationUrl);
   }
   async saveCodeVerifier(value: string): Promise<void> {
+    if (this.authorizationUrl) return;
+    this.verifiersByChallenge.set(createHash("sha256").update(value).digest("base64url"), value);
+    this.verifiersByChallenge.set(value, value);
     this.oauth().codeVerifier = value;
     await this.persist();
   }
@@ -505,9 +550,14 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return verifier;
   }
   async validateResourceURL(_serverUrl: string | URL, resource?: string): Promise<URL | undefined> {
-    return canonicalResource(resource, this.options.allowPrivateEndpoint);
+    return canonicalResource(
+      resource,
+      this.material.oauthClient ?? this.deploymentClient(),
+      this.options.allowPrivateEndpoint,
+    );
   }
   async saveDiscoveryState(value: OAuthDiscoveryState): Promise<void> {
+    if (this.authorizationUrl && !this.completing) return;
     this.oauth().discoveryState = value;
     await this.persist();
   }
@@ -521,6 +571,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   async invalidateCredentials(
     scope: "all" | "client" | "tokens" | "verifier" | "discovery",
   ): Promise<void> {
+    if (scope === "all" || scope === "verifier") this.verifiersByChallenge.clear();
     if (scope === "all") {
       const redirectUri = this.redirectUrl;
       this.material.oauth = redirectUri ? { redirectUri } : undefined;
@@ -589,7 +640,11 @@ export async function requestRefresh(
     metadata: discovery.authorizationServerMetadata,
     clientInformation,
     refreshToken,
-    resource: canonicalResource(discovery.resourceMetadata?.resource, allowPrivateEndpoint),
+    resource: canonicalResource(
+      discovery.resourceMetadata?.resource,
+      material.oauthClient ?? deploymentClient(material, defaultClients, mcpEndpoint),
+      allowPrivateEndpoint,
+    ),
     fetchFn: (input, init) =>
       fetchFn(input, { ...init, signal: AbortSignal.timeout(REFRESH_REQUEST_TIMEOUT_MS) }),
   });
