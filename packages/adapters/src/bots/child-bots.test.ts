@@ -860,7 +860,7 @@ describe("destroyBot", () => {
         resolve: vi.fn(async () => ({
           provider: {
             connectionIdentity: "connection-1",
-            describe: () => ({ capabilities: { purgesByThread: true } }),
+            describe: () => ({ capabilities: { purgesByThread: true, deletesBotStore: true } }),
             purgeHistory,
           } as unknown as SemanticMemoryProvider,
           defaultScope: "isolated" as const,

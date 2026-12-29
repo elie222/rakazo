@@ -473,6 +473,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
         purgeHistory: true,
         // Clearing a chat purges what was learned there even after learning is turned off.
         purgesByThread: true,
+        deletesBotStore: true,
         sharedScope: true,
         ...(this.options.autoRecall
           ? { recallEachRun: true as const }

@@ -188,6 +188,22 @@ export async function getMnemoverseAtomDomain(
   return { ok: true, value: domain };
 }
 
+/** Deletes every atom in a domain. One that holds nothing answers 200 with `deleted: 0`. */
+export async function deleteMnemoverseDomain(
+  config: MnemoverseConnectionConfig,
+  domain: string,
+  signal?: AbortSignal,
+): Promise<MnemoverseResponse> {
+  const reply = await request(
+    config,
+    "domain delete",
+    "DELETE",
+    `/memory/domain/${encodeURIComponent(domain)}`,
+    { signal },
+  );
+  return reply.ok ? { ok: true, value: undefined } : { ok: false, error: reply.error };
+}
+
 /** Deleting an atom that is already gone answers 200 with `deleted: 0`, so a retry or a race is safe. */
 export async function deleteMnemoverseAtom(
   config: MnemoverseConnectionConfig,
