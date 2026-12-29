@@ -1,6 +1,7 @@
 /**
  * Lead-ins and tails that may wrap a closing phrase without changing what it means.
- * Spanish and Polish are written without accents, which `isFarewell` strips before matching.
+ * Phrases are written without accents, which `isFarewell` strips before matching. That turns the
+ * Cyrillic "й", "ё" and "ї" into "и", "е" and "і".
  */
 const FILLER = [
   "thank you",
@@ -36,6 +37,13 @@ const FILLER = [
   "prosze",
   "please",
   "to",
+  "ну",
+  "все",
+  "ладно",
+  "спасибо",
+  "пожалуиста",
+  "дякую",
+  "будь ласка",
 ];
 
 /** Said to whoever holds the call, while the other closing phrases can be meant for anyone nearby. */
@@ -61,6 +69,24 @@ const HANG_UP_REQUESTS = [
   "mozesz juz konczyc",
   "zakoncz rozmowe",
   "zakoncz polaczenie",
+  "положи трубку",
+  "клади трубку",
+  "можешь положить трубку",
+  "заверши звонок",
+  "завершаи звонок",
+  "заверши разговор",
+  "закончи разговор",
+  "отключись",
+  "отключаися",
+  "поклади слухавку",
+  "клади слухавку",
+  "можеш покласти слухавку",
+  "заверши дзвінок",
+  "закінчи дзвінок",
+  "заверши розмову",
+  "закінчи розмову",
+  "відключись",
+  "відключаися",
 ];
 
 const CLOSING = [
@@ -113,11 +139,30 @@ const CLOSING = [
   "skonczmy na tym",
   "koncze",
   "konczymy",
+  "пока",
+  "до свидания",
+  "до встречи",
+  "до связи",
+  "до завтра",
+  "всего доброго",
+  "спокоинои ночи",
+  "на сегодня все",
+  "на этом все",
+  "поки",
+  "буваи",
+  "па па",
+  "до побачення",
+  "до зустрічі",
+  "до зв'язку",
+  "на все добре",
+  "на добраніч",
+  "на сьогодні все",
+  "на цьому все",
 ];
 
 const filler = FILLER.join("|");
 const closing = CLOSING.join("|");
-const and = "(?:(?:and|y|i) )?";
+const and = "(?:(?:and|y|i|и|і) )?";
 // Whole-utterance only: closing phrases alone, give or take filler on either side.
 const FAREWELL = new RegExp(
   `^(?:${and}(?:${filler}) )*${and}(?:${closing})(?: ${and}(?:${filler}|${closing}))*$`,
@@ -192,6 +237,6 @@ function plainWords(text: string): string {
     .replace(/\p{M}/gu, "")
     .replaceAll("ł", "l")
     .replace(/[‘’]/g, "'")
-    .replace(/[^a-z0-9']+/g, " ")
+    .replace(/[^a-z0-9а-яіє']+/g, " ")
     .trim();
 }
