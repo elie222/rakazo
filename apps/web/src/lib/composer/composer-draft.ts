@@ -299,6 +299,23 @@ export function clearComposerDrafts(): void {
   removeStoredDrafts(() => true);
 }
 
+const DRAFT_OWNER_STORAGE_KEY = "rakazo.composerDraftOwner";
+
+/**
+ * Removes the saved drafts of another account whose session ended without a sign-out. The same
+ * account keeps its drafts, as do drafts from releases that recorded no owner.
+ */
+export function claimComposerDrafts(userId: string): void {
+  try {
+    const owner = localStorage.getItem(DRAFT_OWNER_STORAGE_KEY);
+    if (owner === userId) return;
+    if (owner !== null) removeStoredDrafts(() => true);
+    localStorage.setItem(DRAFT_OWNER_STORAGE_KEY, userId);
+  } catch {
+    // Without storage no draft outlives the page, and a changed session reloads it.
+  }
+}
+
 function removeStoredDrafts(matches: (threadKey: string, prefix: string) => boolean) {
   const prefixes = [
     COMPOSER_DRAFT_STORAGE_PREFIX,

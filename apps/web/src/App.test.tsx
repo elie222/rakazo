@@ -65,7 +65,17 @@ vi.mock("./lib/query/rpc", () => {
 vi.mock("./components/billing/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("./pages/Shell", () => ({ ShellPage: () => <div>Shell</div> }));
+vi.mock("./pages/Shell", async () => {
+  const { useState } = await import("react");
+  const { readComposerDraft } = await import("./lib/composer/composer-draft");
+  return {
+    // Reads the draft in its first render, as the composer does.
+    ShellPage: () => {
+      const [draft] = useState(() => readComposerDraft("group:shared"));
+      return <div>Shell{draft}</div>;
+    },
+  };
+});
 vi.mock("./components/call/CallLayout", async () => {
   const { Outlet } = await import("react-router-dom");
   return { CallLayout: () => <Outlet /> };
@@ -83,6 +93,7 @@ vi.mock("./pages/PageAppPage", () => ({
 }));
 
 import { App as RawApp } from "./App";
+import { writeComposerDraft } from "./lib/composer/composer-draft";
 
 function App() {
   const [client] = useState(
@@ -286,6 +297,43 @@ it("tells the call session who is signed in, without counting an unreachable loo
   } finally {
     capability.session = null;
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("gives an unsent draft back after an expired session, but never to another account", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  // A page load per session, as a changed session reloads the page.
+  const open = async (session: SessionState) => {
+    capability.session = session;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <MemoryRouter initialEntries={["/app"]}>
+            <App />
+          </MemoryRouter>,
+        ),
+      );
+      return container.textContent;
+    } finally {
+      await act(async () => root.unmount());
+    }
+  };
+  const expired: SessionState = { isPending: false, data: null, error: null };
+  try {
+    // Saved by a release that did not record whose drafts these are.
+    writeComposerDraft("group:shared", " unsent words");
+    expect(await open(signedIn)).toBe("Shell unsent words");
+    expect(await open(expired)).toBe("Auth in");
+    expect(await open(signedIn)).toBe("Shell unsent words");
+    expect(await open(expired)).toBe("Auth in");
+    expect(await open({ ...signedIn, data: { user: { id: "user-2" } } })).toBe("Shell");
+  } finally {
+    capability.session = null;
+    localStorage.clear();
     vi.unstubAllGlobals();
   }
 });
