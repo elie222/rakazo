@@ -263,6 +263,7 @@ async function runAcpTurn(
       ownToolCalls.has(name) ||
       (agentTools.length > 0 && ownServerPrefix !== "" && name.startsWith(ownServerPrefix));
     let toolsRunning = 0;
+    let toolSteps = 0;
     let quietSince = Date.now();
     let afterTool = false;
     let thinking = false;
@@ -282,6 +283,7 @@ async function runAcpTurn(
       name: string,
       args: Record<string, unknown>,
     ): Promise<CallToolResult> => {
+      toolSteps += 1;
       const tool = byName.get(name);
       if (!tool) return errorResult(unknownToolText(name));
       toolsRunning += 1;
@@ -664,6 +666,16 @@ async function runAcpTurn(
     }
     current.canCompact = compactSupport.get(activeSessionId) ?? current.canCompact;
     turnState.progress = "completed";
+    if (
+      claimed &&
+      !compact &&
+      !host.pausePending &&
+      stopReason === "end_turn" &&
+      acpSessionOverContextLimit(response.usage, 1 + toolSteps, acpSessionContextLimit())
+    ) {
+      forgetSession(key);
+      retention = "dropped";
+    }
     // So the chat's session can tell its own replies from those written elsewhere.
     if (replyText.trim()) {
       current.replies.add(contentHash(replyText.trim()));
@@ -874,6 +886,34 @@ async function selectThinkingLevel(
       value: target,
     }),
   );
+}
+
+/** Optional per-step context limit for retiring oversized ACP CLI sessions. Off when unset. */
+export function acpSessionContextLimit(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  const raw = env.RAKAZO_ACP_MAX_SESSION_CONTEXT_TOKENS?.trim();
+  if (!raw) return undefined;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/** True when the turn's reported input + cached tokens per model step exceed `limit`. */
+export function acpSessionOverContextLimit(
+  rawUsage: unknown,
+  modelSteps: number,
+  limit: number | undefined,
+): boolean {
+  if (limit === undefined || !rawUsage || typeof rawUsage !== "object") return false;
+  const usage = rawUsage as Record<string, unknown>;
+  const input =
+    typeof usage.inputTokens === "number" && Number.isFinite(usage.inputTokens)
+      ? usage.inputTokens
+      : 0;
+  const cached =
+    typeof usage.cachedReadTokens === "number" && Number.isFinite(usage.cachedReadTokens)
+      ? usage.cachedReadTokens
+      : 0;
+  if (input <= 0 && cached <= 0) return false;
+  return (input + cached) / Math.max(1, modelSteps) > limit;
 }
 
 /** Usage is reported only when the CLI gives it; the plan pays, so its cost is unknown. */

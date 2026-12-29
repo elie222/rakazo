@@ -22,7 +22,11 @@ import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { probeAcpAgent } from "./acp-probe.js";
-import { acpAgentRuntime } from "./acp-runtime.js";
+import {
+  acpAgentRuntime,
+  acpSessionContextLimit,
+  acpSessionOverContextLimit,
+} from "./acp-runtime.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fake-acp-agent.test-support.mjs", import.meta.url));
 
@@ -1307,6 +1311,44 @@ describe("probeAcpAgent", () => {
     expect(requests("session/set_config_option").at(-1)?.params).toMatchObject({
       configId: "thought_level",
       value: "low",
+    });
+  });
+
+  describe("session context limit helpers", () => {
+    it("parses RAKAZO_ACP_MAX_SESSION_CONTEXT_TOKENS as a positive integer and defaults to off", () => {
+      expect(acpSessionContextLimit({})).toBeUndefined();
+      expect(
+        acpSessionContextLimit({ RAKAZO_ACP_MAX_SESSION_CONTEXT_TOKENS: "   " }),
+      ).toBeUndefined();
+      expect(
+        acpSessionContextLimit({ RAKAZO_ACP_MAX_SESSION_CONTEXT_TOKENS: "0" }),
+      ).toBeUndefined();
+      expect(
+        acpSessionContextLimit({ RAKAZO_ACP_MAX_SESSION_CONTEXT_TOKENS: "-10" }),
+      ).toBeUndefined();
+      expect(
+        acpSessionContextLimit({ RAKAZO_ACP_MAX_SESSION_CONTEXT_TOKENS: "abc" }),
+      ).toBeUndefined();
+      expect(acpSessionContextLimit({ RAKAZO_ACP_MAX_SESSION_CONTEXT_TOKENS: " 60000 " })).toBe(
+        60_000,
+      );
+    });
+
+    it("compares input plus cached tokens per model step against the configured limit", () => {
+      expect(acpSessionOverContextLimit({ inputTokens: 80_000 }, 1, undefined)).toBe(false);
+      expect(acpSessionOverContextLimit(undefined, 1, 60_000)).toBe(false);
+      expect(acpSessionOverContextLimit({ inputTokens: 0, cachedReadTokens: 0 }, 1, 60_000)).toBe(
+        false,
+      );
+      expect(
+        acpSessionOverContextLimit({ inputTokens: 40_000, cachedReadTokens: 25_000 }, 1, 60_000),
+      ).toBe(true);
+      expect(
+        acpSessionOverContextLimit({ inputTokens: 40_000, cachedReadTokens: 25_000 }, 2, 60_000),
+      ).toBe(false);
+      expect(
+        acpSessionOverContextLimit({ inputTokens: 90_000, cachedReadTokens: 60_000 }, 2, 60_000),
+      ).toBe(true);
     });
   });
 });
