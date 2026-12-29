@@ -423,7 +423,13 @@ export class TeamChatBridge {
       where: { id: externalMessageId },
       select: { status: true },
     });
-    if (row?.status === "ignored" || row?.status === "cancelled") return true;
+    if (
+      row?.status === "ignored" ||
+      row?.status === "cancelled" ||
+      row?.status === "draft_pending" ||
+      row?.status === "draft_discarded"
+    )
+      return true;
     if (row?.status !== "delivered") return false;
     const unsent = await this.deps.prisma.messagingOutbound.count({
       where: {

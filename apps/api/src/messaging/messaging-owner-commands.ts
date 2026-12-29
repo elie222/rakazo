@@ -212,6 +212,21 @@ async function answeredRequest(
     });
     return connection ? ({ kind: "connection", connection } as const) : null;
   }
+  if (kind === "draft" && first && second === identity.id) {
+    const draft = await deps.prisma.externalMessage.findFirst({
+      where: {
+        id: first,
+        status: "draft_pending",
+        externalConversation: {
+          provider: identity.provider,
+          botId: identity.botId,
+          userId: identity.userId,
+        },
+      },
+      select: { id: true },
+    });
+    return draft ? ({ kind: "draft", draft } as const) : null;
+  }
   return null;
 }
 
@@ -280,11 +295,36 @@ export async function applyOwnerCommand(
   // Anyone can text from a forged number over SMS or RCS, so only the app answers the request.
   if (senderUnverified) {
     // Once per request as sent: a later invitation to the same group gets its own reply.
-    const id = `${target.kind === "channel" ? target.membership.id : target.connection.id}:${prompt?.providerHandle}`;
+    const targetId =
+      target.kind === "channel"
+        ? target.membership.id
+        : target.kind === "connection"
+          ? target.connection.id
+          : target.draft.id;
+    const id = `${targetId}:${prompt?.providerHandle}`;
     await replyUnverifiedCommand(deps, identity, `command:unverified:${id}`);
     return true;
   }
   const approved = command === "approve";
+
+  if (target.kind === "draft") {
+    if (approved) {
+      return Boolean(await deps.delivery.approveBusinessDraft?.(target.draft.id, identity));
+    }
+    const key = `command:decline:draft:${target.draft.id}`;
+    const claimed = await deps.prisma.$transaction(async (tx) => {
+      const { count } = await tx.externalMessage.updateMany({
+        where: { id: target.draft.id, status: "draft_pending" },
+        data: { status: "draft_discarded" },
+      });
+      if (count === 0) return false;
+      await writeConfirmation(deps, tx, identity, key, "Draft discarded.");
+      return true;
+    });
+    if (!claimed) return false;
+    await deps.delivery.send([{ identityId: identity.id }]);
+    return true;
+  }
 
   if (target.kind === "channel") {
     const key = `command:${command}:${target.membership.id}`;

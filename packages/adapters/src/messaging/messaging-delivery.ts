@@ -5,13 +5,9 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
-  chatAppAskText,
-  chatAppCardText,
-  chatAppTakeoverText,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
-  productTextLines,
   teamChatResponseText,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -42,6 +38,13 @@ import {
   OwnerChatMovedError,
 } from "../threads/linked-chat-thread.js";
 import { loadBotMessageContext } from "./bot-messages.js";
+import {
+  approveBusinessDraftReply,
+  isTelegramBusinessConversation,
+  recordBusinessDraft,
+} from "./business-draft-approval.js";
+import type { PageLinker } from "./messaging-delivery-text.js";
+import { extractText } from "./messaging-delivery-text.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
@@ -64,8 +67,6 @@ function steeringAllowsExternalDelivery(event: { id: string; payload: unknown })
     return false;
   }
 }
-
-type PageLinker = (page: { id: string; title: string }) => string;
 
 const TERMINAL_RUN = ["completed", "failed", "cancelled"];
 
@@ -579,6 +580,24 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     }
   }
 
+  /** Sends a held Telegram Business draft reply after the connected account owner approves it in DM. */
+  approveBusinessDraft(
+    externalMessageId: string,
+    identity: { id: string; provider: string; botId: string; userId: string },
+  ): Promise<boolean> {
+    return approveBusinessDraftReply({
+      prisma: this.deps.prisma,
+      recordIn: this.recordIn.bind(this),
+      send: this.send.bind(this),
+      resolveOutbound: async (provider) => (await this.resolvePlatform(provider))?.outbound,
+      teamChatFiles: this.teamChatFiles.bind(this),
+      teamChatReplyText: this.teamChatReplyText.bind(this),
+      fileRows: teamChatFileRows,
+      externalMessageId,
+      identity,
+    });
+  }
+
   /**
    * A team-chat run's answer, in the thread its message came from: the reply, silence when an
    * ambient run chose none, or a short failure notice. Taking the message from running to
@@ -594,21 +613,26 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       id: string;
       kind: string;
       replyThreadId: string | null;
-      externalConversation: { id: string; provider: string; conversationId: string };
+      externalConversation: {
+        id: string;
+        provider: string;
+        conversationId: string;
+        displayName?: string | null;
+        botId?: string;
+        userId?: string;
+      };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
+    const conversation = message.externalConversation;
     const lane = {
       identityId: null,
-      threadId: resolveMessagingThreadId(
-        message.externalConversation.conversationId,
-        message.replyThreadId,
-      ),
+      threadId: resolveMessagingThreadId(conversation.conversationId, message.replyThreadId),
     };
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
-    const { provider } = message.externalConversation;
+    const { provider } = conversation;
     const files = await this.teamChatFiles(reply, provider);
     // A run that already broadcast its answer may end without more to say in the thread.
     const answeredByBroadcast =
@@ -619,7 +643,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       (await this.deps.prisma.messagingOutbound.count({
         where: {
           idempotencyKey: {
-            startsWith: teamChatBroadcastKeyPrefix(message.externalConversation.id, run.id),
+            startsWith: teamChatBroadcastKeyPrefix(conversation.id, run.id),
           },
           status: "sent",
           providerHandle: { not: null },
@@ -628,9 +652,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       })) > 0;
     // A reply that only sends a file needs no placeholder text.
     const quiet = ambient || files.length > 0;
-    const isBusinessChat = isTelegramBusinessConversation(
-      message.externalConversation.conversationId,
-    );
+    const isBusinessChat = isTelegramBusinessConversation(conversation.conversationId);
+    const platform = isBusinessChat ? await this.resolvePlatform(provider) : undefined;
+    const draftApproval = isBusinessChat && Boolean(platform?.capabilities.businessDraftApproval);
     const body =
       run.status === "completed"
         ? reply?.silent || answeredByBroadcast
@@ -639,6 +663,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         : ambient || isBusinessChat
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
+    if (draftApproval && run.status === "completed" && (body || files.length > 0)) {
+      return recordBusinessDraft({
+        prisma: this.deps.prisma,
+        recordIn: this.recordIn.bind(this),
+        outbound: platform?.outbound,
+        messageId: message.id,
+        conversation,
+        body,
+        files,
+      });
+    }
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: message.id, status: "running" },
@@ -650,7 +685,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           ? `external-message:${message.id}`
           : `external-message:${message.id}:failure`;
       const parts = body
-        ? splitOutboundBody(this.platformFor(message.externalConversation.provider)?.outbound, body)
+        ? splitOutboundBody(this.platformFor(conversation.provider)?.outbound, body)
         : [];
       await this.recordIn(tx, lane, [
         ...parts.map((part, index) => ({
@@ -751,6 +786,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const isBusinessChat = isTelegramBusinessConversation(
       origin.externalConversation.conversationId,
     );
+    if (
+      isBusinessChat &&
+      (await this.resolvePlatform(origin.externalConversation.provider))?.capabilities
+        .businessDraftApproval
+    ) {
+      return undefined;
+    }
     const body =
       run.status === "failed"
         ? isBusinessChat
@@ -923,52 +965,6 @@ function linkedPageIds(messages: readonly { blocks: unknown }[]): Set<string> {
   return ids;
 }
 
-/**
- * The text other channels get. A page card cannot travel, so a page the reply does not name goes
- * as its title. With `asks`, for a 1:1 chat, a pending question or takeover request goes as text
- * too, so the person learns the bot is waiting on them. With `appCards`, also for a 1:1 chat, a
- * connected app's card goes as a line pointing to it in the app.
- */
-function extractText(
-  blocks: unknown,
-  linkedPages: ReadonlySet<string>,
-  options: {
-    asks?: boolean;
-    appCards?: boolean;
-    appUrl?: string | undefined;
-    pageLink?: PageLinker | undefined;
-  } = {},
-): string {
-  if (!Array.isArray(blocks)) return "";
-  return blocks
-    .flatMap(
-      (block: { kind?: unknown; text?: unknown; pageId?: unknown; title?: unknown } | null) => {
-        if (block?.kind === "text" && typeof block.text === "string")
-          return [pageLinksAsTitles(block.text, options.pageLink)];
-        if (block?.kind === "products") return productTextLines(block);
-        if (options.asks && block?.kind === "ask") {
-          const ask = chatAppAskText(block as MessageBlock, options.appUrl);
-          return ask ? [ask] : [];
-        }
-        if (options.appCards && block?.kind === "app") return [chatAppCardText(options.appUrl)];
-        if (options.asks && block?.kind === "computer") {
-          const takeover = chatAppTakeoverText(block as Parameters<typeof chatAppTakeoverText>[0]);
-          return takeover ? [takeover] : [];
-        }
-        if (
-          block?.kind === "page" &&
-          typeof block.title === "string" &&
-          typeof block.pageId === "string" &&
-          !linkedPages.has(block.pageId)
-        )
-          return [options.pageLink?.({ id: block.pageId, title: block.title }) ?? block.title];
-        return [];
-      },
-    )
-    .join("\n")
-    .trim();
-}
-
 /** A team-chat reply's files, each its own row after its text, keyed by the artifact it sends. */
 function teamChatFileRows(
   files: TeamChatReply["files"],
@@ -982,10 +978,4 @@ function teamChatFileRows(
     body: "",
     sourceMessageId: messageId,
   }));
-}
-
-/** Telegram Business thread ids take the form `<provider>:biz:<connectionId>:<chatId>`. */
-function isTelegramBusinessConversation(conversationId: string): boolean {
-  const parts = conversationId.split(":");
-  return parts.length === 4 && parts[1] === "biz";
 }

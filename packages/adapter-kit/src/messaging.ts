@@ -19,6 +19,11 @@ export interface MessagingCapabilities {
   deleteOwnMessage?: boolean;
   /** Shows the replying bot's name as the message author. */
   customSenderName?: boolean;
+  /**
+   * Holds Telegram Business replies as drafts and asks the connected account
+   * owner in their 1:1 DM (YES/NO) before sending to the external contact.
+   */
+  businessDraftApproval?: boolean;
 }
 
 /**

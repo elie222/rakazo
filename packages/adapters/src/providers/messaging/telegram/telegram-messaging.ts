@@ -31,7 +31,7 @@ export const telegramMessaging = defineMessagingPlatform({
     telegramWebhookSecret: { name: "TELEGRAM_WEBHOOK_SECRET_TOKEN", required: true },
     /** "off" ignores group and supergroup chats on every Telegram bot, leaving direct chats only. */
     telegramGroups: { name: "TELEGRAM_GROUPS" },
-    /** "on" enables Telegram Business mode (business_connection / business_message) on every Telegram bot. */
+    /** "on" or "draft" enables Telegram Business mode on every Telegram bot ("draft" asks the owner to approve replies first). */
     telegramBusinessMode: { name: "TELEGRAM_BUSINESS_MODE" },
     /** Extra named Telegram bots (TELEGRAM_BOT_TOKEN_<NAME>), e.g. one per space. */
     telegramBots: { read: telegramBotsFromEnv },
@@ -40,7 +40,7 @@ export const telegramMessaging = defineMessagingPlatform({
     return telegramPlatform("telegram", env.telegramBotToken, env.telegramWebhookSecret, {
       ...options,
       groups: telegramGroupsEnabled(env.telegramGroups),
-      businessMode: telegramBusinessModeEnabled(env.telegramBusinessMode),
+      businessMode: telegramBusinessMode(env.telegramBusinessMode),
     });
   },
   // Same rules as the default bot; each named bot has its own token and so
@@ -60,7 +60,7 @@ export const telegramMessaging = defineMessagingPlatform({
       const platform = telegramPlatform(provider, bot.botToken, bot.webhookSecret, {
         ...options,
         groups: telegramGroupsEnabled(env.telegramGroups),
-        businessMode: telegramBusinessModeEnabled(env.telegramBusinessMode),
+        businessMode: telegramBusinessMode(env.telegramBusinessMode),
       });
       platform.adapterName = "telegram";
       platforms.push(platform);
@@ -114,19 +114,22 @@ function telegramGroupsEnabled(setting: string | undefined): boolean {
   throw new Error("TELEGRAM_GROUPS must be on or off");
 }
 
+type TelegramBusinessMode = "off" | "on" | "draft";
+
 /** Unset or blank keeps Business mode off. Any other value must be one of these, or startup fails. */
-function telegramBusinessModeEnabled(setting: string | undefined): boolean {
+function telegramBusinessMode(setting: string | undefined): TelegramBusinessMode {
   const value = setting?.trim().toLowerCase();
-  if (!value || value === "off" || value === "false" || value === "0") return false;
-  if (value === "on" || value === "true" || value === "1") return true;
-  throw new Error("TELEGRAM_BUSINESS_MODE must be on or off");
+  if (!value || value === "off" || value === "false" || value === "0") return "off";
+  if (value === "on" || value === "true" || value === "1") return "on";
+  if (value === "draft") return "draft";
+  throw new Error("TELEGRAM_BUSINESS_MODE must be on, off, or draft");
 }
 
 function telegramPlatform(
   provider: string,
   botToken: string,
   secretToken: string,
-  options: MessagingMountContext & { groups: boolean; businessMode: boolean },
+  options: MessagingMountContext & { groups: boolean; businessMode: TelegramBusinessMode },
 ): MessagingPlatform {
   const adapter = new TelegramAdapterWithLinkAddresses({
     botToken,
@@ -135,7 +138,7 @@ function telegramPlatform(
     // without a public HTTPS endpoint. Only the API process may poll: it
     // owns the inbound sink, and Telegram allows one getUpdates per bot.
     mode: options.pollInboundMessages ? "auto" : "webhook",
-    businessMode: options.businessMode,
+    businessMode: options.businessMode !== "off",
   });
   return {
     provider,
@@ -144,7 +147,13 @@ function telegramPlatform(
       return adapter.verifiedLinkAddress;
     },
     resolveAddress: (signal) => adapter.resolveLinkAddress(signal),
-    capabilities: { direct: true, groups: options.groups, receipt: null, files: true },
+    capabilities: {
+      direct: true,
+      groups: options.groups,
+      receipt: null,
+      files: true,
+      ...(options.businessMode === "draft" ? { businessDraftApproval: true } : {}),
+    },
     ...withTelegramRedelivery(adapter),
     ...telegramGroupHooks(adapter),
     enrichTeamRoom: (raw, base) => telegramBusinessEnrichment(adapter, raw, base),

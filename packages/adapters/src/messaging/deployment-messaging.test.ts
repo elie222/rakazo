@@ -242,20 +242,47 @@ describe("DeploymentMessagingSettings and DeploymentMessagingSurface", () => {
 
   it("round-trips Telegram Business mode through the deployment codec and UI descriptor", () => {
     const codec = deploymentMessagingCodecs.find((entry) => entry.provider === "telegram")!;
-    const parsed = codec.parse({
+    const parsedOn = codec.parse({
       provider: "telegram",
       enabled: true,
       botToken: "tg-token",
       webhookSecret: "tg-secret",
       businessMode: "on",
     });
-    const summary = codec.summarize(parsed);
-    expect(summary.details).toEqual({ businessMode: true });
+    const summaryOn = codec.summarize(parsedOn);
+    expect(summaryOn.details).toEqual({ businessMode: "on" });
     expect(
-      deploymentMessagingDescriptor("telegram", summary.details).fields.find(
+      deploymentMessagingDescriptor("telegram", summaryOn.details).fields.find(
         (field) => field.key === "businessMode",
       )?.defaultValue,
     ).toBe("on");
+
+    const parsedDraft = codec.parse({
+      provider: "telegram",
+      enabled: true,
+      botToken: "tg-token",
+      webhookSecret: "tg-secret",
+      businessMode: "draft",
+    });
+    const summaryDraft = codec.summarize(parsedDraft);
+    expect(summaryDraft.details).toEqual({ businessMode: "draft" });
+    expect(
+      deploymentMessagingDescriptor("telegram", summaryDraft.details).fields.find(
+        (field) => field.key === "businessMode",
+      )?.defaultValue,
+    ).toBe("draft");
+    expect(codec.mount(parsedDraft, {}).capabilities.businessDraftApproval).toBe(true);
+
+    // Legacy boolean true stored before draft mode was added still reads as "on".
+    const parsedLegacy = codec.parse({
+      provider: "telegram",
+      enabled: true,
+      botToken: "tg-token",
+      webhookSecret: "tg-secret",
+      businessMode: true,
+    });
+    expect(codec.summarize(parsedLegacy).details).toEqual({ businessMode: "on" });
+
     expect(
       deploymentMessagingDescriptor("telegram").fields.find((field) => field.key === "businessMode")
         ?.defaultValue,

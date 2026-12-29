@@ -23,13 +23,20 @@ const optionalOnOffBoolean = z
   .union([z.boolean(), z.enum(["on", "off"]).transform((value) => value === "on")])
   .optional();
 
+const optionalBusinessMode = z
+  .union([
+    z.enum(["off", "on", "draft"]),
+    z.boolean().transform((value): "on" | "off" => (value ? "on" : "off")),
+  ])
+  .optional();
+
 const TelegramDeploymentSchema = z.object({
   provider: z.literal("telegram"),
   enabled: z.boolean().default(true),
   botToken: secretString,
   webhookSecret: secretString,
   groups: optionalOnOffBoolean,
-  businessMode: optionalOnOffBoolean,
+  businessMode: optionalBusinessMode,
 });
 
 const SlackDeploymentSchema = z.object({
@@ -84,7 +91,9 @@ const telegramDeploymentCodec: DeploymentMessagingProviderCodec<
   summarize: (config) => {
     const details = {
       ...(config.groups === false ? { groups: false } : {}),
-      ...(config.businessMode === true ? { businessMode: true } : {}),
+      ...(config.businessMode && config.businessMode !== "off"
+        ? { businessMode: config.businessMode }
+        : {}),
     };
     return {
       provider: config.provider,
@@ -98,7 +107,7 @@ const telegramDeploymentCodec: DeploymentMessagingProviderCodec<
         telegramBotToken: config.botToken,
         telegramWebhookSecret: config.webhookSecret,
         telegramGroups: config.groups === false ? "off" : "on",
-        telegramBusinessMode: config.businessMode ? "on" : "off",
+        telegramBusinessMode: config.businessMode ?? "off",
         telegramBots: [],
       },
       context,
@@ -260,6 +269,7 @@ const DEPLOYMENT_MESSAGING_UI_META: Record<
         options: [
           { value: "off", label: "Off" },
           { value: "on", label: "On" },
+          { value: "draft", label: "Draft for approval" },
         ],
       },
     ],

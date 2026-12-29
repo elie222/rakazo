@@ -2662,6 +2662,50 @@ describe("createMessagingInboundHandler owner commands", () => {
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
   });
 
+  it("approves or discards a pending Telegram Business draft when the owner replies YES or NO in DM", async () => {
+    const approveDeps = createDeps();
+    const approveBusinessDraft = vi.fn(async () => true);
+    approveDeps.delivery.approveBusinessDraft = approveBusinessDraft;
+    Object.assign(approveDeps.prisma, {
+      externalMessage: {
+        findFirst: vi.fn(async () => ({ id: "em-draft-1" })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+    });
+    sentPrompt(approveDeps, "draft:em-draft-1:mi-1");
+    await createMessagingInboundHandler(approveDeps)({ ...dmEvent, content: "YES" });
+    expect(approveBusinessDraft).toHaveBeenCalledWith(
+      "em-draft-1",
+      expect.objectContaining({ id: "mi-1", botId: "bot-1", userId: "user-1" }),
+    );
+    expect(approveDeps.sendUserMessage).not.toHaveBeenCalled();
+
+    const discardDeps = createDeps();
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    Object.assign(discardDeps.prisma, {
+      externalMessage: {
+        findFirst: vi.fn(async () => ({ id: "em-draft-2" })),
+        updateMany,
+      },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(discardDeps.prisma)),
+    });
+    sentPrompt(discardDeps, "draft:em-draft-2:mi-1");
+    await createMessagingInboundHandler(discardDeps)({ ...dmEvent, content: "NO" });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: "em-draft-2", status: "draft_pending" },
+      data: { status: "draft_discarded" },
+    });
+    expect(discardDeps.outboundRows).toContainEqual(
+      expect.objectContaining({
+        idempotencyKey: "command:decline:draft:em-draft-2",
+        kind: "dm",
+        identityId: "mi-1",
+        body: "Draft discarded.",
+      }),
+    );
+    expect(discardDeps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
   it("does not let an older request take a YES once a newer prompt failed to send", async () => {
     const deps = createDeps();
     const connection = vi.fn(async () => ({

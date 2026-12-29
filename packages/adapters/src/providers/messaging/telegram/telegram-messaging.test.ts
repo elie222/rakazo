@@ -1224,9 +1224,24 @@ describe("Telegram Business mode", () => {
   it("refuses a TELEGRAM_BUSINESS_MODE value it cannot read", () => {
     for (const telegramBusinessMode of ["yes", "enabled", "ture"]) {
       expect(() => createBusinessSurface({ telegramBusinessMode })).toThrow(
-        "TELEGRAM_BUSINESS_MODE must be on or off",
+        "TELEGRAM_BUSINESS_MODE must be on, off, or draft",
       );
     }
+  });
+
+  it("enables businessDraftApproval capability when TELEGRAM_BUSINESS_MODE=draft", async () => {
+    const { surface, inbound } = createBusinessSurface({ telegramBusinessMode: "draft" });
+    expect(
+      surface.platforms().map(({ provider, capabilities }) => [provider, capabilities]),
+    ).toEqual([
+      ["telegram", expect.objectContaining({ businessDraftApproval: true })],
+      ["telegram-work", expect.objectContaining({ businessDraftApproval: true })],
+    ]);
+    expect(
+      (await surface.handleWebhook("telegram", businessWebhook("home-secret", 204)))?.status,
+    ).toBe(200);
+    expect(inbound).toHaveLength(1);
+    await surface.shutdown();
   });
 
   it("enriches business messages with the connected owner and sends replies with business_connection_id", async () => {

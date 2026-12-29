@@ -192,7 +192,14 @@ function createWorld() {
       kind: string;
       status: string;
       replyThreadId: string | null;
-      externalConversation: { id?: string; provider?: string; conversationId: string };
+      externalConversation: {
+        id?: string;
+        provider?: string;
+        conversationId: string;
+        displayName?: string | null;
+        botId?: string;
+        userId?: string;
+      };
     }>,
     channels: [{ id: "ch-1", provider: "sendblue", threadId: "sendblue:grp-1", name: "Family" }],
     channelMembers: [
@@ -445,6 +452,19 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     externalMessage: {
       findUnique: vi.fn(async ({ where }: { where: Where }) =>
         copy(world.externalMessages.find((message) => matches(message, where))),
+      ),
+      findFirst: vi.fn(
+        async ({ where, include }: { where: Where; include?: { run?: unknown } }) => {
+          const found = world.externalMessages.find((message) => matches(message, where));
+          if (!found) return null;
+          const result = copy(found) as Record<string, unknown>;
+          if (include?.run) {
+            const run = world.runs.find((entry) => entry.id === found.runId);
+            const bot = run ? world.bots.get(run.botId) : undefined;
+            result.run = run ? { ...copy(run), bot: { name: bot?.name ?? "Jarvis" } } : null;
+          }
+          return result;
+        },
       ),
       updateMany: vi.fn(async ({ where, data }: { where: Where; data: Where }) =>
         updateAll(world.externalMessages, where, data),
@@ -2288,6 +2308,92 @@ describe("deliverRun for team chat", () => {
       },
     ]);
     expect(t.world.externalMessages[0]!.status).toBe("running");
+  });
+
+  it("holds Telegram Business replies as drafts for DM approval and sends on approveBusinessDraft", async () => {
+    const t = setup();
+    const telegramPlatform: MessagingPlatformDescriptor = {
+      provider: "telegram",
+      outbound: telegramOutbound,
+      capabilities: {
+        direct: true,
+        groups: true,
+        receipt: null,
+        files: true,
+        businessDraftApproval: true,
+      },
+    };
+    t.messaging.platforms = () => [telegramPlatform];
+    t.messaging.describePlatform = (provider) =>
+      provider === "telegram" ? telegramPlatform : undefined;
+    t.world.identities[0]!.provider = "telegram";
+    t.world.identities[0]!.dmThreadId = "telegram:111";
+    addRun(t.world, { status: "completed", replies: [text("m-1", "Yes, 2pm works.")] });
+    t.world.events.push({
+      id: "completion",
+      type: "run.completed",
+      runId: "run-1",
+      payload: { explicitSilence: false },
+    });
+    t.world.externalMessages.push({
+      id: "em-biz-1",
+      runId: "run-1",
+      kind: "direct",
+      status: "running",
+      replyThreadId: null,
+      externalConversation: {
+        id: "conv-biz-1",
+        provider: "telegram",
+        conversationId: "telegram:biz:conn-1:222",
+        displayName: "Bob",
+        botId: "bot-1",
+        userId: "user-1",
+      },
+    });
+
+    await t.delivery.deliverRun("run-1");
+
+    // Draft goes to the owner's 1:1 DM, never to the external contact.
+    expect(t.world.externalMessages[0]!.status).toBe("draft_pending");
+    expect(requests(t)).toEqual([
+      {
+        threadId: "telegram:111",
+        body: "Draft reply to Bob:\n\nYes, 2pm works.\n\nReply YES to send or NO to discard.",
+        idempotencyKey: "draft:em-biz-1:mi-1",
+      },
+    ]);
+
+    // Approving sends the draft to the contact's business chat and confirms to the owner.
+    const approved = await t.delivery.approveBusinessDraft("em-biz-1", {
+      id: "mi-1",
+      provider: "telegram",
+      botId: "bot-1",
+      userId: "user-1",
+    });
+    expect(approved).toBe(true);
+    expect(t.world.externalMessages[0]!.status).toBe("delivered");
+    expect(requests(t).slice(1)).toEqual([
+      {
+        threadId: "telegram:biz:conn-1:222",
+        body: "Yes, 2pm works.",
+        idempotencyKey: "external-message:em-biz-1",
+      },
+      {
+        threadId: "telegram:111",
+        body: "Sent to Bob.",
+        idempotencyKey: "command:approve:draft:em-biz-1",
+      },
+    ]);
+
+    // A second approval is a no-op and never sends twice.
+    expect(
+      await t.delivery.approveBusinessDraft("em-biz-1", {
+        id: "mi-1",
+        provider: "telegram",
+        botId: "bot-1",
+        userId: "user-1",
+      }),
+    ).toBe(false);
   });
 
   it("answers once, in the thread the message came from, and never in the bot's 1:1 chat", async () => {
