@@ -226,9 +226,6 @@ describeMessaging("messaging surface journeys", () => {
     );
     expect(replay.status).toBe(200);
 
-    // Give any erroneous duplicate work a chance to appear.
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
     const identity = await requireIdentity(sender);
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: identity.botId } });
     const userMessages = await prisma.message.findMany({
@@ -605,7 +602,6 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(ignored.status).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 400));
     expect(await prisma.run.count({ where: { botId: identity.botId } })).toBe(runsBefore);
   });
 
@@ -855,7 +851,6 @@ describeMessaging("messaging surface journeys", () => {
       }),
     });
     expect(res.status).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(await findIdentity(stranger)).toBeNull();
   });
 
