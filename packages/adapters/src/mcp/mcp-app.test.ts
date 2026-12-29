@@ -269,15 +269,16 @@ describe("installed MCP server with an app", () => {
 
   const context = { spaceId: "space-1", userId: "user-1", signal: new AbortController().signal };
 
-  it("does not advertise MCP Apps during initialize while keeping app-only tools from the model", async () => {
+  it("tells the server it shows apps and keeps app-only tools from the model", async () => {
     const server = appServer();
     const tools = await server.provider.discoverTools(context as never);
     expect(tools.map((tool) => tool.name)).toEqual(["get_forecast"]);
     expect(tools[0]?.route?.appResourceUri).toBe("ui://weather/app");
-    expect(
-      (server.initializeParams[0] as { capabilities?: { extensions?: unknown } }).capabilities
-        ?.extensions,
-    ).toBeUndefined();
+    expect(server.initializeParams[0]).toMatchObject({
+      capabilities: {
+        extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [MCP_APP_MIME_TYPE] } },
+      },
+    });
   });
 
   it("follows a successful call with its app, and a failed one with none", async () => {
