@@ -26,10 +26,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       native: ${{ steps.areas.outputs.native }}
+      windows_package: ${{ steps.areas.outputs.windows_package }}
       compose: ${{ steps.areas.outputs.compose }}
       web: ${{ steps.areas.outputs.web }}
       e2e: ${{ steps.areas.outputs.e2e }}
       www: ${{ steps.areas.outputs.www }}
+      www_screenshots: ${{ steps.areas.outputs.www_screenshots }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -51,27 +53,6 @@ jobs:
     uses: ./.github/workflows/test-suites.yml
     with:
       runner: ubuntu-latest
-
-  windows-renderer:
-    name: Desktop renderer (Windows)
-    needs: changes
-    if: needs.changes.outputs.native == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-workspace
-        with:
-          filter: "@rakazo/web..."
-      - run: pnpm db:generate
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
-      - run: pnpm --filter @rakazo/web build
-        env:
-          RAKAZO_ALLOW_DEV_SECRETS: "1"
-          RAKAZO_DESKTOP_RELEASE: "1"
 
   # Desktop + its workspace deps only. A full-workspace install on Windows also links supervisor
   # (dockerode → cpu-features) and spends about a minute on a node-gyp rebuild that fails without
@@ -105,11 +86,14 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           electron: "true"
+          prisma: "true"
           filter: "@rakazo/desktop..."
-      - run: pnpm db:generate
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
-          electron_config_cache: ${{ runner.temp }}/electron-cache
+      - name: Cache macOS desktop helpers
+        if: runner.os == 'macOS'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: apps/desktop/build
+          key: mac-helpers-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/native/**', 'apps/desktop/scripts/build-helpers.mjs') }}
       - run: pnpm --filter @rakazo/desktop build
         env:
           electron_config_cache: ${{ runner.temp }}/electron-cache
@@ -135,7 +119,7 @@ jobs:
   windows-desktop-package:
     name: Desktop package (Windows)
     needs: changes
-    if: needs.changes.outputs.native == 'true'
+    if: needs.changes.outputs.windows_package == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -148,10 +132,7 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           electron: "true"
-      - run: pnpm db:generate
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
-          electron_config_cache: ${{ runner.temp }}/electron-cache
+          prisma: "true"
       - run: pnpm --filter @rakazo/web build
         env:
           RAKAZO_ALLOW_DEV_SECRETS: "1"
@@ -170,8 +151,11 @@ jobs:
               web: ["apps/web/server/standalone-server.ts", "apps/web/dist-server/index.js"],
               migrate: ["apps/api/src/cli/migrate-database.ts", "apps/api/dist/cli/migrate-database.js"],
             };
-            for (const [source, output] of Object.values(entrypoints))
-              await build(serverBuildOptions(source, output));
+            await Promise.all(
+              Object.values(entrypoints).map(([source, output]) =>
+                build(serverBuildOptions(source, output)),
+              ),
+            );
             const manifest = Object.fromEntries(Object.entries(entrypoints).map(([name, [, output]]) => [name, output]));
             fs.writeFileSync("manifest.json", JSON.stringify({ version: "check", entrypoints: manifest }));
           '
@@ -225,6 +209,7 @@ jobs:
         with:
           name: rakazo-windows-unpacked
           path: apps/desktop/out/win-unpacked
+          compression-level: 1
           retention-days: 7
           if-no-files-found: ignore
 
@@ -238,7 +223,7 @@ jobs:
     with:
       upload_artifacts: true
       e2e: ${{ needs.changes.outputs.e2e }}
-      www: ${{ needs.changes.outputs.www }}
+      www: ${{ needs.changes.outputs.www_screenshots }}
 
   production-image:
     name: Build production app (amd64)

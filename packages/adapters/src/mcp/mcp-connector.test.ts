@@ -20,7 +20,7 @@ import { migrateSecrets } from "../secrets/secret-migration.js";
 import { ComposedSecretStore } from "../secrets/secret-store-factory.js";
 import { infisicalFake } from "../secrets/secret-store-fake.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { CATALOG_EXECUTE, DIRECT_TOOL_LIMIT } from "../tools/lazy-tool-catalog.js";
+import { CATALOG_EXECUTE, CATALOG_LOAD, DIRECT_TOOL_LIMIT } from "../tools/lazy-tool-catalog.js";
 import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
 import { DEFAULT_MCP_STDIO_IDLE_MS, McpConnector } from "./mcp-connector.js";
 import * as installer from "./mcp-package-installer.js";
@@ -2670,6 +2670,65 @@ describe("MCP connector session cache", () => {
       ),
     ).rejects.toThrow("unknown or not authorized");
     await connector.close();
+  });
+
+  it("fails a listed tool with its server's reason once the server stops listing", async () => {
+    const state = { failNext: false, initializations: 0, ttlMs: 0 };
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const assignment = { ...ASSIGNMENT, server: { ...SERVER, name: "Demo" } };
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: {
+        findMany: async () => [assignment],
+        findFirst: async () => assignment,
+      },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+    const context = {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    } as never;
+    const resolve = (id: string) =>
+      connector.resolveCall(
+        {
+          tool: "mcp_execute_tool",
+          args: { id, arguments: {} },
+          executionId: id,
+          route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
+        },
+        context,
+      );
+    const load = async (withCatalogSchemas?: boolean) => {
+      const events: unknown[] = [];
+      const route = { connectorId: "mcp", toolName: CATALOG_LOAD };
+      const call = { tool: "mcp_load_tool", args: { id: "server-1:echo" }, executionId: "load" };
+      for await (const event of connector.execute({ ...call, route, withCatalogSchemas }, context))
+        events.push(event);
+      return events;
+    };
+    try {
+      await expect(resolve("server-1:echo")).resolves.toMatchObject({
+        tool: { name: "mcp__demo__echo" },
+      });
+
+      state.failNext = true;
+      const unavailable = /^MCP server "Demo" is unavailable: HTTP 500: .*boom/;
+      await expect(resolve("server-1:echo")).rejects.toThrow(unavailable);
+      await expect(resolve("mcp__demo__echo")).rejects.toThrow(unavailable);
+      expect(await load()).toEqual([
+        { type: "error", message: expect.stringMatching(unavailable) },
+      ]);
+      // find_tool asks every catalog, so its lookup stays a plain miss.
+      expect(await load(true)).toEqual([
+        { type: "error", message: expect.stringContaining("unknown or not authorized") },
+      ]);
+      await expect(resolve("server-2:echo")).rejects.toThrow("unknown or not authorized");
+    } finally {
+      await connector.close();
+    }
   });
 
   it("executes authoritative MCP tools whose names match catalog controls", async () => {

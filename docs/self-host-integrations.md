@@ -200,6 +200,13 @@ callback above. Enter the **App ID** as the client ID and leave the secret blank
 default, use issuer `https://www.facebook.com/ads` and server `https://mcp.facebook.com`.
 The issuer path matters because other Meta tools use different issuers.
 
+Rakazo names the MCP server in each sign-in request (the OAuth `resource` parameter), as the MCP
+specification requires. Some authorization servers take the target from the scopes and refuse a
+`resource` that differs from it, usually with `invalid_target`; Microsoft Entra ID shows
+`AADSTS9010010`. If the MCP server's operator cannot correct the address it advertises, add
+`resource=` with nothing after it to **Authorization parameters** to leave the parameter out.
+The scopes then decide which service the token is for, so check they belong to that MCP server.
+
 Some providers restrict access to approved clients. Check the provider's eligibility rules
 before creating an app. A registration endpoint alone does not guarantee that a provider
 accepts your callback or issues client IDs to new apps.

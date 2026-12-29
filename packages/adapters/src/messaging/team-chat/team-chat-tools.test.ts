@@ -8,6 +8,7 @@ import {
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  REPLY_BUSINESS_CHAT,
 } from "./team-chat-tools.tool-definition.js";
 
 type Row = Record<string, unknown>;
@@ -784,5 +785,51 @@ describe(DELETE_TEAM_CHAT_MESSAGE, () => {
       await call(DELETE_TEAM_CHAT_MESSAGE, { message_id: "out-u2" }, { owner: false }),
     ).toEqual({ error: NOT_YOURS });
     expect(deleted).toEqual([]);
+  });
+});
+
+describe(REPLY_BUSINESS_CHAT, () => {
+  it("sends to a Telegram Business conversation and marks the run answered", async () => {
+    Object.assign(conversations[0]!, {
+      conversationId: "slack:biz:conn-1:222",
+      externalKey: "222",
+      displayName: "Bob",
+    });
+    externalMessages[0]!.replyThreadId = null;
+    const state: { teamChatBroadcastSent?: boolean } = {};
+
+    const result = await call(
+      REPLY_BUSINESS_CHAT,
+      { to: "Bob(222)", message: "Yes, 2pm works." },
+      { state },
+    );
+
+    expect(result).toEqual({ ok: true, message_id: expect.any(String) });
+    expect(state.teamChatBroadcastSent).toBe(true);
+    expect(sends.map(({ threadId, body }) => [threadId, body])).toEqual([
+      ["slack:biz:conn-1:222", "Yes, 2pm w"],
+      ["slack:biz:conn-1:222", "orks."],
+    ]);
+  });
+
+  it("refuses a mismatched recipient so editing `to` cannot redirect or misrepresent a reply", async () => {
+    Object.assign(conversations[0]!, {
+      conversationId: "slack:biz:conn-1:222",
+      externalKey: "222",
+      displayName: "Bob",
+    });
+    externalMessages[0]!.replyThreadId = null;
+
+    const result = await call(REPLY_BUSINESS_CHAT, { to: "@boss", message: "Hi" });
+    expect(result).toEqual({
+      error: "Telegram Business replies can only be sent to this conversation's contact.",
+    });
+    expect(sends).toEqual([]);
+  });
+
+  it("refuses non-business conversations", async () => {
+    const result = await call(REPLY_BUSINESS_CHAT, { message: "Hi" });
+    expect(result).toHaveProperty("error");
+    expect(sends).toEqual([]);
   });
 });

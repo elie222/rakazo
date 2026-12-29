@@ -17,6 +17,11 @@ export function toComputerRef(computer: {
   };
 }
 
+// Releasing a screen runs a command that can resume a sleeping computer.
+export function screenIsAsleep(state: string) {
+  return state === "stopped" || state === "suspended";
+}
+
 const EMPTY_PNG = Uint8Array.from(
   Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",

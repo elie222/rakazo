@@ -948,7 +948,7 @@ function assertUnmixedAddresses(addresses: ResolvedAddress[]): void {
   const hasPrivate = addresses.some((entry) => isNonPublicAddress(entry.address));
   const hasPublic = addresses.some((entry) => !isNonPublicAddress(entry.address));
   if (hasPrivate && hasPublic) {
-    throw new ConnectionSetupError("Connector URL resolves to a private address");
+    throw new ConnectionSetupError(`Connector URL ${privateAddressReason(addresses)}`);
   }
 }
 

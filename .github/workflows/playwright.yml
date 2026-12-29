@@ -127,8 +127,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/fonts-noto-cjk
           key: ${{ steps.cjk-key.outputs.key }}
-      - name: Build web app for preview
+      - name: Cache web preview build
         if: ${{ !inputs.nightly }}
+        id: web-preview-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: apps/web/dist
+          key: web-e2e-preview-v1-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'lingui.config.ts', 'apps/web/src/**', 'apps/web/public/**', 'apps/web/server/**', 'apps/web/index.html', 'apps/web/e2e/fixtures/mixed-arabic.html', 'apps/web/vite.config.ts', 'apps/web/package.json', 'packages/adapters/src/providers/computer/wuying/**', 'packages/chat-ui/src/**', 'packages/contracts/src/**', 'packages/core/src/**', 'packages/i18n/src/**', 'packages/i18n/locales/**', 'packages/logging/src/**', 'packages/page-kit/src/**', 'packages/ui-tokens/src/**', 'packages/ui-web/src/**') }}
+      - name: Build web app for preview
+        if: ${{ !inputs.nightly && steps.web-preview-cache.outputs.cache-hit != 'true' }}
         env:
           E2E_PREVIEW: "1"
           VITE_DEFAULT_UI_LOCALE: en
@@ -142,6 +149,7 @@ jobs:
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
           E2E_PREVIEW: ${{ !inputs.nightly && '1' || '' }}
+          E2E_WORKERS: ${{ !inputs.nightly && '3' || '' }}
         run: pnpm test:e2e -- --shard="$SHARD"
       - name: Upload shard results
         if: always()

@@ -2,6 +2,7 @@ import type {
   AdapterContext,
   BackgroundJobPayloads,
   JobPublisher,
+  JobTransaction,
   SemanticMemoryProvider,
   SemanticMemoryPurgeHistoryRequest,
 } from "@rakazo/adapter-kit";
@@ -9,6 +10,32 @@ import { memoryPurgeHistoryJob } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
+
+/**
+ * Records, with the bot's deletion, a later purge of its direct chat and own store. It covers a
+ * crash before the immediate purge, and a save in flight that recreates the store after it, so it
+ * stays queued when that purge succeeds.
+ */
+export async function recordDeletedBotMemoryPurge(
+  tx: JobTransaction,
+  jobs: Pick<JobPublisher, "enqueueIn">,
+  source: Omit<BackgroundJobPayloads["memory.purge-history"], "generations">,
+  historyCompactionGeneration: number,
+): Promise<void> {
+  await jobs.enqueueIn(
+    tx,
+    memoryPurgeHistoryJob({
+      ...source,
+      generations: newestGenerations(historyCompactionGeneration),
+      recheck: true,
+      botDeleted: true,
+    }),
+  );
+}
+
+function newestGenerations(historyCompactionGeneration: number): number[] {
+  return [Math.max(0, historyCompactionGeneration - 1), historyCompactionGeneration];
+}
 
 /** clearThread returns the generation before its increment. Summary providers only need that
  * generation and its predecessor. Conversation stores can still contain turns from every earlier
@@ -22,7 +49,7 @@ export async function purgeClearedConversationMemory(
   },
   context: AdapterContext,
   target:
-    | { kind: "bot" | "group-member"; botId: string; threadId: string }
+    | { kind: "bot" | "group-member"; botId: string; threadId: string; botDeleted?: true }
     | { kind: "group"; memberBotIds: string[]; threadId: string },
   historyCompactionGeneration: number,
 ): Promise<void> {
@@ -66,7 +93,8 @@ export async function purgeClearedConversationMemory(
       const request = {
         botId,
         threadId: target.threadId,
-        generations: [Math.max(0, historyCompactionGeneration - 1), historyCompactionGeneration],
+        generations: newestGenerations(historyCompactionGeneration),
+        ...(target.kind !== "group" && target.botDeleted && { botDeleted: true as const }),
       };
       const earlier: BackgroundJobPayloads["memory.purge-history"][] = [];
       if (provider.conversationStorage && connectionIdentity) {
@@ -136,6 +164,47 @@ export async function purgeClearedConversationMemory(
   );
 }
 
+/** Runs once the bot's deletion committed; its rows are gone, so the threads were read with it. */
+export async function purgeDeletedBotMemory(
+  deps: Parameters<typeof purgeClearedConversationMemory>[0],
+  context: AdapterContext,
+  botId: string,
+  deletion: {
+    groupMemory: { threadId: string; botIds: string[]; generation: number }[];
+    groupMemberMemory: { id: string; historyCompactionGeneration: number }[];
+    directMemory: { id: string; historyCompactionGeneration: number } | null;
+  },
+): Promise<void> {
+  await Promise.all(
+    deletion.groupMemory.map((group) =>
+      purgeClearedConversationMemory(
+        deps,
+        context,
+        { kind: "group", threadId: group.threadId, memberBotIds: group.botIds },
+        group.generation,
+      ).catch((error) => getLogger().error("dissolved group memory cleanup", error)),
+    ),
+  );
+  await Promise.all(
+    deletion.groupMemberMemory.map((thread) =>
+      purgeClearedConversationMemory(
+        deps,
+        context,
+        { kind: "group-member", botId, threadId: thread.id },
+        thread.historyCompactionGeneration,
+      ).catch((error) => getLogger().error("deleted bot group memory cleanup", error)),
+    ),
+  );
+  if (deletion.directMemory) {
+    await purgeClearedConversationMemory(
+      deps,
+      context,
+      { kind: "bot", botId, threadId: deletion.directMemory.id, botDeleted: true },
+      deletion.directMemory.historyCompactionGeneration,
+    ).catch((error) => getLogger().error("deleted bot conversation memory cleanup", error));
+  }
+}
+
 /** Extraction already in flight can recreate a document, even after a partial purge. */
 export async function purgeConversation(
   jobs: Pick<JobPublisher, "enqueue">,
@@ -170,7 +239,12 @@ export async function retryConversationMemoryPurge(
   await purgeConversation(
     deps.jobs,
     configured.provider,
-    { botId: payload.botId, threadId: payload.threadId, generations: payload.generations },
+    {
+      botId: payload.botId,
+      threadId: payload.threadId,
+      generations: payload.generations,
+      ...(payload.botDeleted && { botDeleted: true as const }),
+    },
     {
       spaceId: payload.spaceId,
       userId: payload.userId,

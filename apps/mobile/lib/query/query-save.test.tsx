@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred, flush } from "@rakazo/core/test-async";
 import { useQuery } from "@tanstack/react-query";
 import { act } from "react";

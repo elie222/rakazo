@@ -23,22 +23,27 @@ inputs:
     default: ""
 outputs:
   playwright-cache-hit:
-    description: '"true" when the Playwright browser cache matched the exact lockfile hash.'
+    description: '"true" when the Playwright browser cache matched the exact Playwright version.'
     value: ${{ steps.playwright-cache.outputs.cache-hit }}
 runs:
   using: composite
   steps:
-    # Linux jobs reuse pnpm itself and the installed workspace from the last install of the same
-    # lockfile, so they skip pnpm's bootstrap and the install. Filtered and non-Linux installs (the
-    # native computer jobs) install as before.
+    # Linux and macOS jobs reuse pnpm itself and the installed workspace from the last install of
+    # the same lockfile and filter, skipping pnpm's bootstrap and install. Windows stays uncached
+    # because junctions in node_modules do not round-trip reliably through actions/cache tarballs.
     - name: Cache keys
       id: keys
       shell: bash
       env:
-        CACHEABLE: ${{ runner.os == 'Linux' && inputs.filter == '' }}
+        CACHEABLE: ${{ runner.os == 'Linux' || runner.os == 'macOS' }}
+        SETUP_FILTER: ${{ inputs.filter }}
       run: |
         echo "cacheable=$CACHEABLE" >> "$GITHUB_OUTPUT"
+        filter_key="$(node -e "const f = process.env.SETUP_FILTER || ''; console.log(f ? require('node:crypto').createHash('sha256').update(f).digest('hex').slice(0, 12) : 'full');")"
+        echo "filter=$filter_key" >> "$GITHUB_OUTPUT"
         echo "pnpm=$(node -p "require('./package.json').packageManager")" >> "$GITHUB_OUTPUT"
+        echo "electron=$(node -p "require('./apps/desktop/package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
+        echo "playwright=$(node -p "require('./apps/web/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
 
     - name: Restore pnpm
       id: pnpm-cache
@@ -82,12 +87,11 @@ runs:
           packages/*/node_modules
           infra/updater/node_modules
           infra/sandboxes/*/node_modules
-        key: node-modules-v2-${{ runner.os }}-${{ runner.arch }}-node24-${{ steps.keys.outputs.pnpm }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/**', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'infra/updater/package.json', 'infra/sandboxes/*/package.json') }}
+        key: node-modules-v2-${{ runner.os }}-${{ runner.arch }}-node26-${{ steps.keys.outputs.filter }}-${{ steps.keys.outputs.pnpm }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/**', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'infra/updater/package.json', 'infra/sandboxes/*/package.json') }}
 
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
-        node-version: 24
-        check-latest: true
+        node-version: 26.15.1
         # The pnpm store is only needed to install.
         cache: ${{ steps.node-modules.outputs.cache-hit != 'true' && 'pnpm' || '' }}
 
@@ -96,7 +100,7 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/electron-cache
-        key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        key: electron-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.electron }}
 
     - name: Cache Playwright browsers
       id: playwright-cache
@@ -104,9 +108,9 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.cache/ms-playwright
-        key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-playwright-v2-${{ steps.keys.outputs.playwright }}
         restore-keys: |
-          ${{ runner.os }}-playwright-
+          ${{ runner.os }}-${{ runner.arch }}-playwright-v2-
 
     - name: Restore turbo cache
       if: inputs.turbo == 'check' || inputs.turbo == 'build'

@@ -11,7 +11,7 @@ const HANGOVER_MS = 400;
 const RESERVE_MS = 300;
 /** Sustained caller speech required before interrupting an audible bot reply. */
 const BARGE_IN_MS = 120;
-/** If no words are transcribed within this quiet window after barge-in, resume playback. */
+/** With no words this long after the caller was last loud, playback resumes. */
 const BARGE_IN_RESUME_MS = 1_500;
 /** The caller's last words can be transcribed just after the delegation they caused. */
 const LATE_WORDS_MS = 250;
@@ -78,7 +78,8 @@ export class LiveConversation {
   private bargeInMs = 0;
   private interrupted = false;
   private bargeInWordsHeard = false;
-  private bargeInQuietMs = 0;
+  /** By the clock: a muted caller sends no quiet audio to count. */
+  private callerLoudAt = 0;
   private confirmClosed!: () => void;
   private readonly sessionClosed = new Promise<void>((resolve) => {
     this.confirmClosed = resolve;
@@ -109,6 +110,9 @@ export class LiveConversation {
   play(pcm: Buffer): void {
     if (this.closing) return;
     if (isLoud(pcm)) {
+      if (!this.bargeInWordsHeard && Date.now() - this.callerLoudAt >= BARGE_IN_RESUME_MS) {
+        this.interrupted = false;
+      }
       if (this.interrupted) {
         this.leftOutMs = 0;
         this.quietMs = 0;
@@ -124,7 +128,6 @@ export class LiveConversation {
         // The model went quiet on its own, so clear any active interruption for its next reply.
         this.interrupted = false;
         this.bargeInWordsHeard = false;
-        this.bargeInQuietMs = 0;
         if (this.heldQuiet) this.leftOutMs += pcmMs(this.heldQuiet);
         this.heldQuiet = pcm;
         return;
@@ -138,20 +141,16 @@ export class LiveConversation {
   /** Incoming caller PCM16 at 24 kHz; detects barge-in while the bot is audible. */
   callerAudio(pcm: Buffer): void {
     if (this.closing) return;
-    const ms = pcmMs(pcm);
     if (this.callerLoudness.isSpeech(pcm)) {
-      if (this.interrupted) {
-        this.bargeInQuietMs = 0;
-        return;
-      }
+      this.callerLoudAt = Date.now();
+      if (this.interrupted) return;
       const modelSpeaks = this.quietMs <= HANGOVER_MS;
       if (modelSpeaks || Date.now() < this.loudUntil) {
-        this.bargeInMs += ms;
+        this.bargeInMs += pcmMs(pcm);
         if (this.bargeInMs >= BARGE_IN_MS) {
           // Once the model went quiet, what it says next is a new reply, which is not held back.
           this.interrupted = modelSpeaks;
           this.bargeInWordsHeard = false;
-          this.bargeInQuietMs = 0;
           this.bargeInMs = 0;
           this.heldQuiet = undefined;
           this.takeGathered();
@@ -163,13 +162,6 @@ export class LiveConversation {
       return;
     }
     this.bargeInMs = 0;
-    if (this.interrupted && !this.bargeInWordsHeard) {
-      this.bargeInQuietMs += ms;
-      if (this.bargeInQuietMs >= BARGE_IN_RESUME_MS) {
-        this.interrupted = false;
-        this.bargeInQuietMs = 0;
-      }
-    }
   }
 
   /** Words of the caller; `at` is their place on the session's clock. */

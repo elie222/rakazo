@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { HeaderBackButton } from "expo-router/react-navigation";
 import type { ReactElement, ReactNode } from "react";

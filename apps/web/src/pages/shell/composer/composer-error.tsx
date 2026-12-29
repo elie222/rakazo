@@ -5,6 +5,7 @@ import { computerHoursOut, creditsExhausted } from "@rakazo/contracts";
 import {
   isModelRequiredSendError,
   normalizeRunError,
+  runErrorDisplay,
   runErrorOffersModelFallback,
   runErrorOffersRetry,
 } from "@rakazo/core";
@@ -292,6 +293,16 @@ export function ComposerError({
     ) : null;
   const notice = Boolean(expiring) || Boolean(creditsOut);
   const warning = notice || (Boolean(sendError) && imageConfirmation);
+  const displayRunError = !sendError ? runErrorDisplay(normalizedRunError) : null;
+  const showRunErrorDetails = Boolean(
+    !sendError &&
+      runError &&
+      !signInSummary &&
+      !expiringSummary &&
+      !creditsOutSummary &&
+      !hoursOutSummary &&
+      displayRunError?.hasMoreDetails,
+  );
   return sendError || runError || notice ? (
     <div
       ref={runErrorRef}
@@ -322,7 +333,7 @@ export function ComposerError({
           expiringSummary ??
           creditsOutSummary ??
           hoursOutSummary ??
-          normalizedRunError?.summary ??
+          displayRunError?.headline ??
           null)
         )}
         {warning && onSendAsFile ? (
@@ -378,7 +389,7 @@ export function ComposerError({
             {secondaryAction.label}
           </Button>
         ) : null}
-        {!sendError && runError ? (
+        {showRunErrorDetails ? (
           <Disclosure key={runError} className="mt-1" summary={t`Details`}>
             <pre className="mt-2 whitespace-pre-wrap break-words text-label">
               {normalizedRunError?.details}

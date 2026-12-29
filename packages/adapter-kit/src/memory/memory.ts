@@ -158,6 +158,8 @@ export interface SemanticMemoryPurgeHistoryRequest {
   botId: string;
   threadId: string;
   generations: number[];
+  /** The bot is gone too: a provider that keeps a store per bot deletes the bot's whole store. */
+  botDeleted?: true;
 }
 
 export interface SemanticMemoryConversationTurn {

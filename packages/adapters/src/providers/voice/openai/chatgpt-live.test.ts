@@ -275,6 +275,17 @@ it("hands a spoken request over, and marks the line that reads its result out", 
   ]);
 });
 
+it("holds the model's voice back once the caller talks over it", async () => {
+  const session = await open();
+  const voice = Buffer.alloc(14_400, 0x20);
+  // Alternating samples, which the rumble filter keeps.
+  const speech = Buffer.alloc(4_800, Buffer.from(Int16Array.of(4_000, -4_000).buffer));
+  audio.onAudio(voice);
+  for (let i = 0; i < 3; i++) session.appendAudio(speech.toString("base64"));
+  audio.onAudio(voice);
+  expect(events.map(({ type }) => type)).toEqual(["audio", "speech_started"]);
+});
+
 it("keeps the caller's sentence whole through an early answer and a turn cut in two", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {

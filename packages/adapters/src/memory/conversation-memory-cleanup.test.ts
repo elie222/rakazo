@@ -92,6 +92,12 @@ it("keeps a single delayed purge after a partial failure or a session deleted on
 });
 
 describe("retryConversationMemoryPurge", () => {
+  it("tells the provider when the bot itself is gone", async () => {
+    const { deps, purgeHistory } = fixture();
+    await retryConversationMemoryPurge(deps, { ...payload, botDeleted: true });
+    expect(purgeHistory.mock.calls[0]![0]).toMatchObject({ botDeleted: true });
+  });
+
   it("purges captured generations after deletion without looking up the old thread or run", async () => {
     const { deps, purgeHistory, resolve } = fixture();
     await retryConversationMemoryPurge(deps, payload);

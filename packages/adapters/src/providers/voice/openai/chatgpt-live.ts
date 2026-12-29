@@ -272,7 +272,9 @@ async function openSession(
         return {
           delegates: true,
           appendAudio: (payload) => {
-            audio.send(Buffer.from(payload, "base64"));
+            const pcm = Buffer.from(payload, "base64");
+            conversation.callerAudio(pcm);
+            audio.send(pcm);
             return true;
           },
           instruct: (text) => {
