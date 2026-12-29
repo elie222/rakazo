@@ -11,7 +11,9 @@ import {
   PAGE_KIT_MODULE,
 } from "./components.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
+import { linkUrl } from "./kit/controls.js";
 import { helpers, kit } from "./kit/index.js";
+import { openLinkViaHost } from "./kit/inline.js";
 import { PageLanguage } from "./kit/labels.js";
 import { setPageImages } from "./kit/media.js";
 import { startPageState } from "./kit/page-state.js";
@@ -200,6 +202,32 @@ function reportSections(
   }).observe(host, { childList: true, characterData: true, subtree: true, attributes: true });
 }
 
+/**
+ * Hands a page's own `<a>` to the host, as the kit's links do: no host lets the frame navigate.
+ * Call it after `createRoot`, so it runs after React's listeners on the same element, which a
+ * page's `stopPropagation` cannot prevent. The web viewer cancels every link click up front, so
+ * `defaultPrevented` cannot tell whether the page or the kit handled one; a later cancel can.
+ */
+function openPlainLinks(host: HTMLElement) {
+  const handled = new WeakSet<Event>();
+  host.addEventListener(
+    "click",
+    (event) => {
+      event.preventDefault = () => {
+        handled.add(event);
+        Event.prototype.preventDefault.call(event);
+      };
+    },
+    true,
+  );
+  host.addEventListener("click", (event) => {
+    if (handled.has(event)) return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    const url = linkUrl(link?.getAttribute("href"));
+    if (link && url) openLinkViaHost(event, link, url);
+  });
+}
+
 function mount(boot: PageBoot) {
   document.documentElement.dataset.theme = boot.theme === "light" ? "light" : "dark";
   setPageImages(boot.images);
@@ -209,6 +237,7 @@ function mount(boot: PageBoot) {
   if (boot.review || boot.commentLabel) reportSections(host, boot);
   startPageState(boot.state);
   const root = createRoot(host);
+  openPlainLinks(host);
   let Page: ComponentType;
   try {
     Page = loadPage(boot.code);
