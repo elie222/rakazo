@@ -1,4 +1,4 @@
-// @vitest-environment ctrl-dom
+// @vitest-environment jsdom
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

@@ -80,7 +80,7 @@ const { isolated, isolatedDom, sharedDom } = partitionTestFiles(
 // `@ctrl/dom` requires Node >= 26 and is listed in optionalDependencies so Node 24 Docker builds
 // and local Node 24 installs succeed under engineStrict. Fall back to jsdom when it is absent.
 const ctrlDomPlugin = await import("@ctrl/dom/vitest")
-  .then((mod) => mod.ctrlDom({ testingLibrary: false }))
+  .then((mod) => mod.ctrlDom({ testingLibrary: false, timeSkip: false }))
   .catch(() => null);
 const ctrlDomFallbackId = "\0vitest-environment-ctrl-dom-fallback";
 const domEnvironmentPlugin = ctrlDomPlugin ?? {
