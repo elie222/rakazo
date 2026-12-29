@@ -22,7 +22,26 @@ import { skillsRpc } from "../skills/skills-rpc.js";
 import { spacesRpc } from "../spaces/spaces-rpc.js";
 import { threadsRpc } from "../threads/threads-rpc.js";
 
-export const appContract = {
+export type AppContract = typeof accountRpc &
+  typeof billingRpc &
+  typeof spacesRpc &
+  typeof serverRpc &
+  typeof browserSyncRpc &
+  typeof computersRpc &
+  typeof devicesRpc &
+  typeof modelsRpc &
+  typeof botsRpc &
+  typeof threadsRpc &
+  typeof meetingsRpc &
+  typeof meetingCalendarRpc &
+  typeof phoneCallsRpc &
+  typeof routinesRpc &
+  typeof artifactsRpc &
+  typeof skillsRpc &
+  typeof integrationsRpc &
+  typeof runsRpc;
+
+export const appContract: AppContract = {
   ...accountRpc,
   ...billingRpc,
   ...spacesRpc,
@@ -42,8 +61,6 @@ export const appContract = {
   ...integrationsRpc,
   ...runsRpc,
 };
-
-export type AppContract = typeof appContract;
 
 type ProcedurePaths<Router, Prefix extends string = ""> = {
   [Key in keyof Router & string]: Router[Key] extends AnyContractProcedure
