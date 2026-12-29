@@ -234,12 +234,14 @@ function isCurrent(href: string): boolean {
     display: flex;
     gap: 5px;
     align-items: center;
-    color: var(--muted);
+    color: #525252;
     font-size: 15px;
     white-space: nowrap;
+    transition: color 160ms ease;
   }
 
-  .star-link:hover {
+  .star-link:hover,
+  .star-link:focus-visible {
     color: var(--ink);
   }
 
