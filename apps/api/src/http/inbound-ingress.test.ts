@@ -43,6 +43,7 @@ describe("isInboundDelivery", () => {
     ["GET", "/api/v1/messaging/webhook"],
     ["GET", "/health"],
     ["GET", "/internal/health"],
+    ["GET", "/internal/metrics"],
   ])("refuses %s %s", (method, path) => {
     expect(isInboundDelivery(method, path)).toBe(false);
   });

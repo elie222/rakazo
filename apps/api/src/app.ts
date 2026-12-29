@@ -132,6 +132,7 @@ import {
 } from "./http/client-ip.js";
 import { databaseProbe, healthRoutes } from "./http/health.js";
 import { trackInFlightRequests } from "./http/in-flight-requests.js";
+import { metricsRoutes } from "./http/metrics.js";
 import { startPeriodicSweep } from "./http/periodic-sweep.js";
 import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
 import { mountRpcRoute } from "./http/rpc-route.js";
@@ -897,6 +898,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       databaseProbe(prisma),
     ),
   );
+  app.route("/", metricsRoutes({ pool: created.pool, jobPool }));
   const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, watch.callActor, botUserDevices);
   app.use("*", logRouteMiss);
 
