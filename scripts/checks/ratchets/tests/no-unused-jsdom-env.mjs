@@ -10,7 +10,7 @@ export const exclude = [
   "packages/chat-ui/src/mermaid.load.web.test.ts",
 ];
 
-const pragma = /@vitest-environment\s+jsdom/;
+const pragma = /@vitest-environment\s+(?:jsdom|ctrl-dom)\b/;
 const domApi =
   /\b(document|window|HTMLElement|Element|Node|Event|CustomEvent|KeyboardEvent|MouseEvent|PointerEvent|DragEvent|ClipboardEvent|MutationObserver|ResizeObserver|IntersectionObserver|localStorage|sessionStorage|navigator|location|history|matchMedia|getComputedStyle|requestAnimationFrame|createRoot|render|act|DOMParser|DOMException|Range|Selection|ShadowRoot)\b/;
 

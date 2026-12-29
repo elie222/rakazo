@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { flush } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { normalizeRunError } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";

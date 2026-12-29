@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MemorySuggestion, MemorySuggestionList } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";

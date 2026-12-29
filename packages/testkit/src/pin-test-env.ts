@@ -20,38 +20,38 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-const dom = (
-  globalThis as typeof globalThis & {
-    jsdom?: {
-      window: {
-        localStorage: Storage;
-        sessionStorage: Storage;
-        history: History;
-        document: Document;
-      };
-    };
-  }
-).jsdom;
+type DomWindow = {
+  localStorage: Storage;
+  sessionStorage: Storage;
+  history: History;
+  document: Document;
+};
 
-if (dom) {
+const domWindow: DomWindow | undefined =
+  (globalThis as typeof globalThis & { jsdom?: { window: DomWindow } }).jsdom?.window ??
+  (typeof window !== "undefined" && typeof document !== "undefined"
+    ? (window as unknown as DomWindow)
+    : undefined);
+
+if (domWindow) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   // Vitest skips host globals even when their getters return undefined.
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     writable: true,
-    value: dom.window.localStorage,
+    value: domWindow.localStorage,
   });
   afterAll(() => {
-    dom.window.document.body.innerHTML = "";
-    dom.window.document.head.innerHTML = "";
-    dom.window.document.title = "";
-    for (const attr of [...dom.window.document.documentElement.attributes]) {
-      dom.window.document.documentElement.removeAttribute(attr.name);
+    domWindow.document.body.innerHTML = "";
+    domWindow.document.head.innerHTML = "";
+    domWindow.document.title = "";
+    for (const attr of [...domWindow.document.documentElement.attributes]) {
+      domWindow.document.documentElement.removeAttribute(attr.name);
     }
-    dom.window.localStorage.clear();
-    dom.window.sessionStorage.clear();
+    domWindow.localStorage.clear();
+    domWindow.sessionStorage.clear();
     try {
-      dom.window.history.replaceState(null, "", "/");
+      domWindow.history.replaceState(null, "", "/");
     } catch {
       // Ignore if a test reconfigured jsdom to an opaque origin.
     }

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { userMentionTargets } from "@rakazo/core";
