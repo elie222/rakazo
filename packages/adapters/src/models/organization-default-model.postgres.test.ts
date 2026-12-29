@@ -187,6 +187,42 @@ describe.skipIf(!enabled)("a shared model nobody chose (PostgreSQL)", () => {
     expect(await opens(oldest, "oldest-model")).toBe(false);
   });
 
+  it("leaves a member on the model an admin set for the server", async () => {
+    const saved = {
+      deploymentModelProvider: "anthropic",
+      deploymentModelId: "claude-sonnet-5",
+      deploymentModelCredentialCipher: "sealed",
+    };
+    const where = { id: "default" };
+    const before = await system.deploymentSettings.findUnique({ where });
+    await system.deploymentSettings.upsert({
+      where,
+      create: { ...where, ...saved },
+      update: saved,
+    });
+    try {
+      expect(await mainModel()).toBeNull();
+      expect(await opens(oldest, "oldest-model")).toBe(false);
+    } finally {
+      await system.deploymentSettings.update({
+        where,
+        data: {
+          deploymentModelProvider: before?.deploymentModelProvider ?? null,
+          deploymentModelId: before?.deploymentModelId ?? null,
+          deploymentModelCredentialCipher: before?.deploymentModelCredentialCipher ?? null,
+        },
+      });
+    }
+  });
+
+  it("stays off for a member who has only fallbacks", async () => {
+    await updateModelRole(system, { ...scope, scope: "account" }, "main", {
+      backups: [{ provider: "openrouter", modelId: "example/fallback" }],
+    });
+    expect(await mainModel()).toBeNull();
+    expect(await opens(oldest, "oldest-model")).toBe(false);
+  });
+
   it("skips a provider the server does not allow", async () => {
     await share(`${oldest}-refused`, "anthropic", "refused-model", new Date("2025-01-01"));
     vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "groq");
