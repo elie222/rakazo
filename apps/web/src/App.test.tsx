@@ -338,6 +338,43 @@ it("gives an unsent draft back after an expired session, but never to another ac
   }
 });
 
+it("drops a draft that could not be saved when another account signs in on the same page", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // Full or blocked storage: neither the draft nor its account can be recorded.
+  vi.stubGlobal("localStorage", undefined);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const show = async (userId: string | null) => {
+    capability.session = {
+      isPending: false,
+      data: userId ? { user: { id: userId } } : null,
+      error: null,
+    };
+    await act(async () =>
+      root.render(
+        // A new address per session, as signing in opens the app again.
+        <MemoryRouter key={userId} initialEntries={["/app"]}>
+          <App />
+        </MemoryRouter>,
+      ),
+    );
+    return container.textContent;
+  };
+  try {
+    await show("user-1");
+    writeComposerDraft("group:shared", " unsent words");
+    expect(await show(null)).toBe("Auth in");
+    expect(await show("user-1")).toBe("Shell unsent words");
+    expect(await show(null)).toBe("Auth in");
+    expect(await show("user-2")).toBe("Shell");
+  } finally {
+    capability.session = null;
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    writeComposerDraft("group:shared", "");
+  }
+});
+
 it.each([
   ["/page/sample/print/", "Print view"],
   ["/page/sample/PRINT", "Print view"],
