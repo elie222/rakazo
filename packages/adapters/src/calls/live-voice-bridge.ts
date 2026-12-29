@@ -26,6 +26,7 @@ import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { recordCallEnd } from "./call-request.js";
 import { LiveScreenDenied, liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
 import {
   LIVE_VOICE_DELEGATION_REPLIES,
@@ -38,6 +39,7 @@ import {
 import { LIVE_VOICE_TOOLS, liveScreenTool } from "./live-voice.tool-definition.js";
 import { LiveVoiceDelegations } from "./live-voice-delegations.js";
 import { LiveVoiceDevice } from "./live-voice-device.js";
+import { LiveVoiceEnding } from "./live-voice-ending.js";
 import { LiveVoiceFloor } from "./live-voice-floor.js";
 import type { OpenedLiveVoice } from "./live-voice-model.js";
 import { LiveVoiceModel } from "./live-voice-model.js";
@@ -324,6 +326,9 @@ export class LiveVoiceBridge {
     /** When the caller last said words, rather than made a sound. */
     let wordsAt = 0;
     let delegations: LiveVoiceDelegations | undefined;
+    let ending: LiveVoiceEnding | undefined;
+    /** Files the end the bot asked for, once the call is over. */
+    let recordEnd: (() => Promise<void>) | undefined;
     // Wait to request speech instead of buffering audio while microphone permission is pending.
     let openingInstruction: string | undefined;
     const playbackReady = () => {
@@ -397,6 +402,7 @@ export class LiveVoiceBridge {
       const played = params.player && playback.summary();
       if (played) log.info("live voice playback", { player: params.player, provider, ...played });
       delegations?.end();
+      ending?.stop();
       floor.end();
       // A hung up call stops acting on the screen at once.
       if (!providerClosed || params.screen) controller.abort();
@@ -404,6 +410,8 @@ export class LiveVoiceBridge {
       if (this.calls.get(key)?.device === device) this.calls.delete(key);
       releaseUserSlot();
       await bestEffort("live-voice.flush-transcripts", transcriptChain);
+      // Before the device leaves: it would report the end as the caller's.
+      if (recordEnd) await bestEffort("live-voice.record-end", recordEnd());
       device.close({ ...(error ? { error } : {}), ...(farewell ? { farewell } : {}) });
       await providerClosed;
       // Last: aborting drops the provider's connection, and with it an orderly close.
@@ -577,16 +585,32 @@ export class LiveVoiceBridge {
                   stillTrue,
                 });
               },
-              (callId, farewell) => {
-                const stillTrue = () => true;
-                if (farewell && !delegations?.saidGoodbye) {
-                  const say = () => answer(callId, farewell, true);
-                  floor.speak({ say, unprompted: false, stillTrue });
-                }
-                hangUpAfterWords(stillTrue);
+              (end) => {
+                // Words on their way to the bot are newer than its wish to end the call.
+                if (!sendingWords) ending?.request(end);
               },
               controller.signal,
             );
+      if (setup && runs) {
+        const { threadId, bot } = setup;
+        const ends = new LiveVoiceEnding({
+          sayFarewell: ({ callId, farewell }, stillTrue) => {
+            if (delegations?.saidGoodbye) return;
+            const say = () => answer(callId, farewell, true);
+            floor.speak({ say, unprompted: false, stillTrue });
+          },
+          hangUpAfterWords,
+        });
+        ending = ends;
+        recordEnd = async () => {
+          if (!ends.pending) return;
+          const { run, title } = ends.pending;
+          const source = { ...run, spaceId: actor.spaceId, threadId, botId: bot.id };
+          // The live voice has said the farewell, so no device should.
+          const end = { title, farewell: "" };
+          await runAsTenant(actor, () => recordCallEnd(this.deps, source, params.callId, end));
+        };
+      }
       let sendingWords = 0;
 
       /** Sends words to the bot after the lines already said, and follows the work on them. */
@@ -704,6 +728,7 @@ export class LiveVoiceBridge {
             floor.callerSpoke();
             if (floor.stopReplay()) cutOffSpeech();
             delegations?.speaking();
+            ending?.speaking();
             return;
           case "transcript": {
             const speaker = event.speaker === "party" ? "user" : "bot";
@@ -715,6 +740,7 @@ export class LiveVoiceBridge {
             if (speaker === "user") {
               wordsAt = Date.now();
               floor.callerFinished();
+              ending?.heard(event.text);
             }
             // A model that takes tools does not mark which lines are results.
             const awaited = speaker === "bot" && (event.relayed ?? !delegations);

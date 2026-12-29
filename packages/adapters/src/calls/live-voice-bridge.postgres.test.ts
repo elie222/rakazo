@@ -393,6 +393,28 @@ postgres("live voice bridge (PostgreSQL)", () => {
         );
         await realtime.publish(`thread:${threadId}`, "1");
       },
+      /** The bot reads what the caller added while its run was under way. */
+      claim: (runId: string) =>
+        fixture(async () => {
+          const lease = { leaseOwner: "worker", leaseFence: 1 };
+          await prisma.run.update({ where: { id: runId }, data: { status: "running", ...lease } });
+          const read = await events.claimSteering({
+            threadId,
+            botId,
+            runId,
+            ...lease,
+            seenIds: [],
+          });
+          expect(read).toHaveLength(1);
+        }),
+      /** What devices were told about the end of the call: they hang up when they read it. */
+      ended: () =>
+        fixture(async () => {
+          const events = await prisma.event.findMany({
+            where: { threadId, type: "thread.call.ended" },
+          });
+          return events.map(({ payload }) => payload);
+        }),
       steered: () =>
         fixture(() =>
           prisma.steeringMessage.findFirst({
@@ -774,7 +796,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
   });
 
   it("closes a call the bot ended, after its goodbye and not its later work", async () => {
-    const { session, newestRun, endCall, toClient } = await connect({ delegates: true });
+    const { session, newestRun, endCall, toClient, ended } = await connect({ delegates: true });
     session.hear("Wystarczy na dziś, możemy już się pożegnać");
     session.emit({ type: "delegation", callId: "d1" });
     const run = await newestRun(1);
@@ -785,7 +807,49 @@ postgres("live voice bridge (PostgreSQL)", () => {
       LULL,
     );
     expect(spoken(session)).toEqual([["d1", "Do usłyszenia!"]]);
+    expect(await ended()).toMatchObject([{ title: "Rozmowa", farewell: "" }]);
   });
+
+  it("goes on after an end_call when the caller goes on talking", async () => {
+    const { session, newestRun, endCall, toClient, ended } = await connect({ delegates: true });
+    session.hear("Okay, see you tomorrow then, Sam");
+    session.emit({ type: "delegation", callId: "d1" });
+    const run = await newestRun(1);
+    await endCall(run.id, "Talk soon!");
+    await vi.waitFor(() => expect(spoken(session)).toEqual([["d1", "Talk soon!"]]), LULL);
+    session.emit({ type: "party_speaking" });
+    session.hear("No, that was for Sam.");
+    // The same run gets these words, and its earlier end_call does not count again.
+    session.emit({ type: "delegation", callId: "d2" });
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    expect(toClient.map(({ type }) => type)).not.toContain("closed");
+    expect(await ended()).toEqual([]);
+  }, 20_000);
+
+  it("ignores an end_call made before the bot read the newest words, and takes the next", async () => {
+    const { session, newestRun, endCall, toClient, steered, claim } = await connect({
+      delegates: true,
+    });
+    session.hear("Sprawdź pogodę i to wszystko, pa");
+    session.emit({ type: "delegation", callId: "d1" });
+    const run = await newestRun(1);
+    session.hear("Albo jeszcze sprawdź korki.");
+    session.emit({ type: "delegation", callId: "d2" });
+    await vi.waitFor(async () => expect((await steered())?.runId).toBe(run.id));
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    await endCall(run.id, "Za wcześnie!");
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    expect(spoken(session)).toEqual([]);
+    expect(toClient.map(({ type }) => type)).not.toContain("closed");
+
+    await claim(run.id);
+    await endCall(run.id, "Do usłyszenia!");
+    await vi.waitFor(
+      () => expect(toClient.at(-1)).toEqual(expect.objectContaining({ type: "closed" })),
+      LULL,
+    );
+    expect(spoken(session)).toEqual([["d2", "Do usłyszenia!"]]);
+  }, 25_000);
 
   it("logs how smoothly a call played for a player that reports its gaps", async () => {
     const info = vi.fn();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announcesHangUp, isFarewell } from "./farewell.js";
+import { announcesHangUp, asksToHangUp, isFarewell } from "./farewell.js";
 
 describe("isFarewell", () => {
   it.each([
@@ -74,6 +74,15 @@ describe("isFarewell", () => {
 it("rejects an opening question mark alone or before a farewell", () => {
   expect(isFarewell("¿")).toBe(false);
   expect(isFarewell("¿adiós")).toBe(false);
+});
+
+it("tells a request to hang up from a goodbye that can be meant for anyone", () => {
+  for (const text of ["Okay, you can hang up, bye.", "Rozłącz się", "y cuelga"]) {
+    expect(asksToHangUp(text)).toBe(true);
+  }
+  for (const text of ["Bye!", "To wszystko, na razie.", "call her and hang up", "Hang up?"]) {
+    expect(asksToHangUp(text)).toBe(false);
+  }
 });
 
 describe("announcesHangUp", () => {

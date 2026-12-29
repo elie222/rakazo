@@ -52,7 +52,7 @@ const VOICE_CALL_BASE_INSTRUCTION =
 const VOICE_CALL_DELEGATION_INSTRUCTION =
   "Do a quick lookup or action yourself. Give longer work to run_subagent right away, one subagent per independent task, also when the user asks for it while you work on something else. Tell it that the user waits on a call, so it should do only what was asked and finish soon. Then end your turn with one short sentence saying what you started; each result is spoken to the user when it arrives.";
 
-export const VOICE_CALL_INSTRUCTION = `${VOICE_CALL_BASE_INSTRUCTION} If the user asks to end the call or hang up, or the conversation is finished, call end_call with a short title and a one-sentence farewell instead of saying goodbye in text, then do any remaining work as a normal chat reply.`;
+export const VOICE_CALL_INSTRUCTION = `${VOICE_CALL_BASE_INSTRUCTION} If the user says goodbye to you, not to someone nearby, or asks to end the call, call end_call with a short title and a one-sentence farewell instead of saying goodbye in text, then do any remaining work as a normal chat reply.`;
 
 export function voiceCallInstruction(
   disabled?: ReadonlySet<string>,

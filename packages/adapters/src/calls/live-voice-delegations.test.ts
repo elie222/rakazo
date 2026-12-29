@@ -101,6 +101,7 @@ it("records small talk in order at the next turn and at hangup", () => {
 it("hangs up after the goodbye, whether or not the model answers it", async () => {
   call.heard("Goodbye.");
   call.said("Talk soon!", false);
+  vi.advanceTimersByTime(6_000);
   expect(bot.hungUp).toBe(0);
   vi.advanceTimersByTime(1_000);
   expect(bot.hungUp).toBe(1);
@@ -113,7 +114,7 @@ it("hangs up after the goodbye, whether or not the model answers it", async () =
   expect(bot.answers).toEqual([
     { callId: "d1", text: LIVE_VOICE_DELEGATION_REPLIES.sayGoodbye, speak: true },
   ]);
-  vi.advanceTimersByTime(5_000);
+  vi.advanceTimersByTime(7_000);
   expect(bot.hungUp).toBe(2);
 });
 
@@ -130,7 +131,7 @@ it("stays on the line when the caller goes on after a goodbye", async () => {
   expect(bot.chat.at(-1)).toBe("user -> bot (d1): A nie, jeszcze jedno, sprawdź pogodę.");
 
   call.heard("Na razie.");
-  vi.advanceTimersByTime(5_000);
+  vi.advanceTimersByTime(7_000);
   expect(bot.hungUp).toBe(1);
 });
 
@@ -144,6 +145,29 @@ it("hangs up when the model only says that it does, but not while the bot works"
   bot.busy = false;
   call.heard("No to skończ, wolę.");
   call.said("Jasne, rozłączam się.", false);
+  vi.advanceTimersByTime(7_000);
+  expect(bot.hungUp).toBe(1);
+});
+
+it("stays on the line when the goodbye was meant for someone else in the room", () => {
+  call.heard("Goodbye.");
+  call.said("Talk soon!", false);
+  vi.advanceTimersByTime(5_500);
+  call.heard("No, I meant my neighbour.");
+  vi.advanceTimersByTime(20_000);
+  expect(bot.hungUp).toBe(0);
+
+  call.heard("Goodbye.");
+  call.speaking();
+  // The line that answers the goodbye ends only after the caller's next words began.
+  call.said("Goodbye!", false);
+  vi.advanceTimersByTime(20_000);
+  expect(bot.hungUp).toBe(0);
+});
+
+it("does not wait for a caller who asked to hang up", () => {
+  call.heard("Thanks, you can hang up.");
+  call.said("Bye!", false);
   vi.advanceTimersByTime(1_000);
   expect(bot.hungUp).toBe(1);
 });

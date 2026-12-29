@@ -139,7 +139,7 @@ type CommittedRunMessage<T> = {
  * then notifies realtime listeners once committed.
  */
 async function commitAndNotifyRunMessage<T>(
-  deps: ExecutorDeps,
+  deps: Pick<ExecutorDeps, "prisma" | "events">,
   threadId: string,
   write: (tx: Prisma.TransactionClient) => Promise<CommittedRunMessage<T>>,
 ): Promise<T> {
@@ -159,7 +159,7 @@ async function commitAndNotifyRunMessage<T>(
 }
 
 export async function publishMessage(
-  deps: ExecutorDeps,
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "runLease">,
   run: {
     id: string;
     spaceId: string;

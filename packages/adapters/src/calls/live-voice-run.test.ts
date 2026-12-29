@@ -11,7 +11,7 @@ afterEach(() => vi.useRealTimers());
 it("announces long work once, and nothing after the call ends", async () => {
   const running = { id: "run", status: "running", trigger: "user", delegatedFromRunId: null };
   const prisma = {
-    message: { findUnique: async () => null },
+    event: { findMany: async () => [] },
     run: {
       findMany: async ({ where }: { where: { id: { in?: string[] } } }) =>
         where.id.in ? [running] : [],
@@ -61,7 +61,7 @@ it("does not rediscover a finished helper on a later parent update", async () =>
   };
   let discoveries = 0;
   const prisma = {
-    message: { findUnique: async () => null },
+    event: { findMany: async () => [] },
     run: {
       findMany: async ({ where }: { where: { id: { in?: string[]; notIn?: string[] } } }) => {
         if (where.id.in) return [parent, child].filter((row) => where.id.in?.includes(row.id));
