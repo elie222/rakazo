@@ -39,7 +39,10 @@ async function selectLongModel(page: Page) {
     }),
   );
   const settings = await openUserSettings(page);
-  await settings.getByTestId("composer-model-picker-toggle").click();
+  const toggle = settings.getByTestId("composer-model-picker-toggle");
+  await toggle.click();
+  // It turns on once saved; leaving sooner cancels the save.
+  await expect(toggle).toBeChecked();
   await page.goto(`/app/${botId}`);
   const composer = page.getByTestId("composer-bar");
   const picker = composer.getByRole("button", { name: /^Model/ });
