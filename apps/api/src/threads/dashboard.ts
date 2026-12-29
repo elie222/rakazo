@@ -560,6 +560,7 @@ export async function dismissDashboardCard(
       threadId: message.threadId,
       botId: eventBotId,
       ...(lockedMessage.runId ? { runId: lockedMessage.runId } : {}),
+      allowCancelledRun: true,
       type: "thread.message.updated",
       payload: { messageId: message.id, role: "bot", blocks: updated.blocks },
     });
