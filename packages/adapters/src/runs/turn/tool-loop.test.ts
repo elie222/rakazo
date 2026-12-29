@@ -4,14 +4,28 @@ import type { LoopGuardStreak } from "./tool-loop.js";
 import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
+  advanceToolLoopWindow,
+  crossToolLoopStopText,
+  emptyToolLoopWindow,
+  extractToolResources,
   isLoopGuardStopText,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
+  normalizeToolArguments,
+  normalizeToolResultText,
   overLimitStopText,
+  replayToolLoopWindow,
+  steerToolLoopWindow,
+  TOOL_LOOP_WINDOW_STOP_AFTER_WARNING,
+  TOOL_LOOP_WINDOW_WARN_AT,
+  toolArgumentsOverlap,
   toolCallStreakLength,
   toolResultFingerprint,
+  toolResultMadeProgress,
+  withToolLoopWarning,
 } from "./tool-loop.js";
+import { TOOL_LOOP_WINDOW_WARNING } from "./tool-loop.prompt.js";
 
 const answer = (text: string) => toolResultFingerprint({ content: [{ type: "text", text }] });
 const failure = (text = "missing script") => toolResultFingerprint(undefined, new Error(text));
@@ -563,6 +577,429 @@ describe("advanceOverLimitActionCalls", () => {
     expect(advanceOverLimitActionCalls(2, "computer_observe", {})).toBe(2);
     expect(advanceOverLimitActionCalls(2, "computer_act", ok)).toBe(0);
     expect(advanceOverLimitActionCalls(2, "browser_act", undefined)).toBe(0);
+  });
+});
+
+const stalePing = (seq: number) => ({
+  stdout: `PING 10.0.10.108: 56 data bytes\n64 bytes from 10.0.10.108: icmp_seq=${seq} ttl=64 time=1.${seq} ms\n`,
+  stderr: "",
+  code: 0,
+});
+const refusedPing = {
+  stdout: "ping: connect: Network is unreachable\n",
+  stderr: "",
+  code: 0,
+};
+
+function spinTrace(
+  count: number,
+  call: (n: number) => { name: string; args: unknown; result?: unknown; error?: unknown },
+) {
+  return Array.from({ length: count }, (_, index) => call(index + 1));
+}
+
+describe("rolling cross-tool window", () => {
+  it("treats reworded commands on the same host as overlapping", () => {
+    expect(normalizeToolArguments({ command: "Ping", cwd: "/tmp" })).toBe(
+      normalizeToolArguments({ cwd: "/tmp", command: "Ping" }),
+    );
+    expect(extractToolResources({ command: "ping -c 1 10.0.10.108" })).toContain("10.0.10.108");
+    expect(
+      toolArgumentsOverlap("shell", { command: "ping -c 1 10.0.10.108" }, "shell", {
+        command: "timeout 5 ping 10.0.10.108",
+      }),
+    ).toBe(true);
+    expect(
+      toolArgumentsOverlap("shell", { command: "ping -c 1 10.0.10.108" }, "browser_navigate", {
+        url: "http://10.0.10.108/status",
+      }),
+    ).toBe(true);
+    expect(
+      toolArgumentsOverlap("shell", { command: "ping -c 1 10.0.10.1" }, "shell", {
+        command: "ping -c 1 10.0.10.2",
+      }),
+    ).toBe(false);
+    expect(
+      toolArgumentsOverlap(
+        "write_file",
+        { path: "notes/On it. 1.md", content: "x" },
+        "write_file",
+        { path: "notes/On it. 5.md", content: "x" },
+      ),
+    ).toBe(false);
+  });
+
+  it("ignores ping timings and still treats a refused exit-0 command as no progress", () => {
+    expect(normalizeToolResultText(stalePing(1))).toBe(normalizeToolResultText(stalePing(9)));
+    expect(
+      toolResultMadeProgress(stalePing(2), undefined, [normalizeToolResultText(stalePing(1))]),
+    ).toBe(false);
+    expect(toolResultMadeProgress(refusedPing, undefined, [])).toBe(false);
+    expect(
+      toolResultMadeProgress(
+        { stdout: "", stderr: "connect: Connection refused", code: 0 },
+        undefined,
+        [],
+      ),
+    ).toBe(false);
+    expect(
+      toolResultMadeProgress({ entries: [{ path: "report.csv", size: 2048 }] }, undefined, [
+        normalizeToolResultText({ entries: [{ path: "report.csv", size: 1024 }] }),
+      ]),
+    ).toBe(true);
+    const listing = (size: number) => ({
+      path: "downloads",
+      entries: [{ path: "downloads/report.csv", kind: "file", size }],
+    });
+    expect(
+      toolResultMadeProgress(listing(2048), undefined, [normalizeToolResultText(listing(1024))]),
+    ).toBe(true);
+  });
+
+  it("warns once, then stops, when tools oscillate on the same stale target", () => {
+    const tools = ["shell", "browser_navigate", "mcp__crm__get_account"] as const;
+    const trace = spinTrace(40, (n) => ({
+      name: tools[n % tools.length]!,
+      args:
+        n % 3 === 1
+          ? { command: `ping -c ${n} 10.0.10.108` }
+          : n % 3 === 2
+            ? { url: `http://10.0.10.108/status?try=${n}` }
+            : { account: "10.0.10.108", view: `invoice-${n}` },
+      result: n % 3 === 0 ? { error: "account lookup timed out" } : stalePing(n),
+    }));
+    const replay = replayToolLoopWindow(trace);
+    expect(replay.warnedAt).toBe(TOOL_LOOP_WINDOW_WARN_AT + 1);
+    expect(replay.stoppedAt).toBe(
+      TOOL_LOOP_WINDOW_WARN_AT + 1 + TOOL_LOOP_WINDOW_STOP_AFTER_WARNING,
+    );
+    expect(replay.window.score).toBeGreaterThanOrEqual(TOOL_LOOP_WINDOW_WARN_AT);
+    expect(replay.window.warned).toBe(true);
+    expect(replay.window.stop).toBe(true);
+  });
+
+  it("counts reworded shell commands on one host with no new output", () => {
+    const commands = [
+      "ping -c 1 10.0.10.108",
+      "timeout 4 ping 10.0.10.108",
+      "ping -W 2 -c 2 10.0.10.108",
+    ];
+    const replay = replayToolLoopWindow(
+      spinTrace(40, (n) => ({
+        name: "shell",
+        args: { command: commands[n % 3]! },
+        result: stalePing(n),
+      })),
+    );
+    expect(replay.warnedAt).toBe(TOOL_LOOP_WINDOW_WARN_AT + 1);
+    expect(replay.stoppedAt).toBe(
+      TOOL_LOOP_WINDOW_WARN_AT + 1 + TOOL_LOOP_WINDOW_STOP_AFTER_WARNING,
+    );
+  });
+
+  it("does not treat assistant narration as a window reset", () => {
+    let window = emptyToolLoopWindow();
+    let warned = 0;
+    for (let call = 1; call <= 21; call += 1) {
+      const next = advanceToolLoopWindow(
+        window,
+        "shell",
+        { command: `ping -c ${call} 10.0.10.108` },
+        stalePing(call),
+      );
+      window = next.window;
+      if (next.warn) warned += 1;
+    }
+    expect(warned).toBe(1);
+    expect(window.warned).toBe(true);
+    expect(window.calls).toHaveLength(21);
+  });
+
+  it("fires the warning once and stops only after more repetitive calls", () => {
+    let window = emptyToolLoopWindow();
+    const warnings: number[] = [];
+    let stoppedAt: number | undefined;
+    for (let call = 1; call <= 40; call += 1) {
+      const next = advanceToolLoopWindow(
+        window,
+        call % 2 ? "shell" : "browser_snapshot",
+        call % 2
+          ? { command: "curl -sS http://10.0.10.108/health" }
+          : { url: "http://10.0.10.108/health" },
+        { stdout: "connection refused", stderr: "", code: 0 },
+      );
+      window = next.window;
+      if (next.warn) warnings.push(call);
+      if (next.stop && stoppedAt === undefined) stoppedAt = call;
+    }
+    expect(warnings).toHaveLength(1);
+    expect(stoppedAt).toBe(warnings[0]! + TOOL_LOOP_WINDOW_STOP_AFTER_WARNING);
+    expect(window.score).toBeGreaterThanOrEqual(TOOL_LOOP_WINDOW_WARN_AT);
+    const warned = withToolLoopWarning({ stdout: "connection refused", code: 0 }) as {
+      notice: string;
+    };
+    expect(warned.notice).toBe(TOOL_LOOP_WINDOW_WARNING);
+    expect(toolResultFingerprint(warned)).toBe(
+      toolResultFingerprint({ stdout: "connection refused", code: 0 }),
+    );
+    const listing = {
+      path: "downloads",
+      entries: [{ path: "downloads/report.csv", kind: "file", size: 1024 }],
+    };
+    expect(
+      toolResultFingerprint({
+        content: [{ type: "text", text: JSON.stringify(withToolLoopWarning(listing)) }],
+      }),
+    ).toBe(toolResultFingerprint({ content: [{ type: "text", text: JSON.stringify(listing) }] }));
+    expect(isLoopGuardStopText(crossToolLoopStopText("Shell", 35))).toBe(true);
+  });
+
+  it("starts a fresh window after a new user message", () => {
+    const first = replayToolLoopWindow(
+      spinTrace(TOOL_LOOP_WINDOW_WARN_AT + 1, (n) => ({
+        name: "shell",
+        args: { command: "ping 10.0.10.108" },
+        result: stalePing(n),
+      })),
+    );
+    expect(first.warnedAt).toBe(TOOL_LOOP_WINDOW_WARN_AT + 1);
+    const afterUser = replayToolLoopWindow(
+      spinTrace(TOOL_LOOP_WINDOW_WARN_AT + 1, (n) => ({
+        name: "shell",
+        args: { command: "ping 10.0.10.108" },
+        result: stalePing(n),
+      })),
+    );
+    expect(afterUser.warnedAt).toBe(TOOL_LOOP_WINDOW_WARN_AT + 1);
+    expect(afterUser.stoppedAt).toBeUndefined();
+    expect(emptyToolLoopWindow().calls).toEqual([]);
+  });
+
+  it("lets a long run across distinct hosts finish without warning or stop", () => {
+    const replay = replayToolLoopWindow(
+      spinTrace(114, (n) => ({
+        name: n % 2 ? "shell" : "browser_navigate",
+        args: n % 2 ? { command: `ping -c 1 10.0.20.${n}` } : { url: `http://10.0.30.${n}/alarms` },
+        result: {
+          stdout: `64 bytes from 10.0.20.${n}: icmp_seq=1 ttl=64 time=2.0 ms\ncell ${n} alarm cleared`,
+          code: 0,
+        },
+      })),
+    );
+    expect(replay.warnedAt).toBeUndefined();
+    expect(replay.stoppedAt).toBeUndefined();
+  });
+
+  it("still treats a new PID, temp log path or timestamp as no progress", () => {
+    const first = {
+      stdout: "worker pid=1201 wrote /tmp/run-1201.log at 2026-12-28T10:00:00Z\nstatus unchanged",
+      code: 0,
+    };
+    const second = {
+      stdout: "worker pid=8844 wrote /tmp/run-8844.log at 2026-12-28T10:05:11Z\nstatus unchanged",
+      code: 0,
+    };
+    expect(normalizeToolResultText(first)).toBe(normalizeToolResultText(second));
+    expect(toolResultMadeProgress(second, undefined, [normalizeToolResultText(first)])).toBe(false);
+    const replay = replayToolLoopWindow(
+      spinTrace(40, (n) => ({
+        name: "shell",
+        args: { command: "tail -n 20 /tmp/run-bg.log; echo pid=$$" },
+        result: {
+          stdout: `worker pid=${1000 + n} wrote /tmp/run-${1000 + n}.log at 2026-12-28T10:${String(n).padStart(2, "0")}:00Z\nstatus unchanged`,
+          code: 0,
+        },
+      })),
+    );
+    expect(replay.warnedAt).toBe(TOOL_LOOP_WINDOW_WARN_AT + 1);
+    expect(replay.stoppedAt).toBe(
+      TOOL_LOOP_WINDOW_WARN_AT + 1 + TOOL_LOOP_WINDOW_STOP_AFTER_WARNING,
+    );
+  });
+
+  it("warns and stops when the same targets are revisited after many interleaved calls", () => {
+    const targets = [
+      {
+        name: "shell",
+        args: { command: "ping -c 1 10.0.10.108" },
+        result: stalePing(1),
+      },
+      {
+        name: "mcp__crm__get_account",
+        args: { account: "cust-4411" },
+        result: { stdout: "account cust-4411 status=active package=fiber", code: 0 },
+      },
+      {
+        name: "mcp__crm__list_invoices",
+        args: { account: "cust-4411", view: "invoices" },
+        result: { stdout: "invoice 19 paid 40.00", code: 0 },
+      },
+      {
+        name: "tool_help",
+        args: { name: "shell" },
+        result: { stdout: "shell runs a command on the computer", code: 0 },
+      },
+    ];
+    const replay = replayToolLoopWindow(
+      spinTrace(80, (n) => {
+        const target = targets[n % targets.length]!;
+        return {
+          ...target,
+          result: target.name === "shell" ? stalePing(n) : target.result,
+        };
+      }),
+    );
+    expect(replay.warnedAt).toBeDefined();
+    expect(replay.stoppedAt).toBeDefined();
+    expect(replay.window.stop).toBe(true);
+  });
+
+  it("does not flag varied xdotool clicks that return a generic ack", () => {
+    const replay = replayToolLoopWindow(
+      spinTrace(80, (n) => ({
+        name: "shell",
+        args: { command: `xdotool mousemove ${100 + n * 7} ${200 + n * 3} click 1` },
+        result: { stdout: n % 2 ? "ok" : "done", stderr: "", code: 0 },
+      })),
+    );
+    expect(replay.warnedAt).toBeUndefined();
+    expect(replay.stoppedAt).toBeUndefined();
+    expect(
+      toolArgumentsOverlap("shell", { command: "xdotool mousemove 120 340 click 1" }, "shell", {
+        command: "xdotool mousemove 480 210 click 1",
+      }),
+    ).toBe(false);
+  });
+
+  it("clears the post-warning stop counter after genuine progress", () => {
+    let window = emptyToolLoopWindow();
+    for (let call = 1; call <= TOOL_LOOP_WINDOW_WARN_AT + 1; call += 1) {
+      window = advanceToolLoopWindow(
+        window,
+        "shell",
+        { command: "ping 10.0.10.108" },
+        stalePing(call),
+      ).window;
+    }
+    expect(window.warned).toBe(true);
+    for (let call = 1; call <= 4; call += 1) {
+      window = advanceToolLoopWindow(
+        window,
+        "shell",
+        { command: "ping 10.0.10.108" },
+        stalePing(20 + call),
+      ).window;
+    }
+    expect(window.afterWarning).toBe(4);
+    for (let call = 1; call <= 4; call += 1) {
+      window = advanceToolLoopWindow(
+        window,
+        "read_file",
+        { path: `site-${call}.txt` },
+        { content: [{ type: "text", text: `fresh alarm details for site ${call}` }] },
+      ).window;
+    }
+    expect(window.afterWarning).toBe(0);
+    for (let call = 1; call <= TOOL_LOOP_WINDOW_STOP_AFTER_WARNING - 1; call += 1) {
+      const next = advanceToolLoopWindow(
+        window,
+        "shell",
+        { command: "ping 10.0.10.108" },
+        stalePing(40 + call),
+      );
+      window = next.window;
+      expect(next.stop).toBe(false);
+    }
+  });
+
+  it("does not treat a changed JSON pid or escaped metadata as progress", () => {
+    const first = {
+      stdout: JSON.stringify({ pid: 2023561, status: "unchanged", detail: "same dossier" }),
+      code: 0,
+    };
+    const second = {
+      stdout: JSON.stringify({ pid: 2023999, status: "unchanged", detail: "same dossier" }),
+      code: 0,
+    };
+    const escaped = {
+      stdout:
+        '{"payload":"{\\"pid\\":3033001,\\"status\\":\\"unchanged\\",\\"detail\\":\\"same dossier\\"}"}',
+      code: 0,
+    };
+    expect(normalizeToolResultText(first)).toBe(normalizeToolResultText(second));
+    expect(toolResultMadeProgress(second, undefined, [normalizeToolResultText(first)])).toBe(false);
+    expect(normalizeToolResultText(escaped)).not.toContain("3033001");
+  });
+
+  it("compares screenshots by frameId before hex-hash stripping", () => {
+    const screen = (frameId: string) => ({ details: { frameId } });
+    expect(normalizeToolResultText(screen("frame-aabbccdd1122"))).toBe("frame:frame-aabbccdd1122");
+    expect(
+      toolResultMadeProgress(screen("frame-aabbccdd1122"), undefined, [
+        normalizeToolResultText(screen("frame-aabbccdd1122")),
+      ]),
+    ).toBe(false);
+    expect(
+      toolResultMadeProgress(screen("frame-ffffeeee3344"), undefined, [
+        normalizeToolResultText(screen("frame-aabbccdd1122")),
+      ]),
+    ).toBe(true);
+  });
+
+  it("treats a re-read dossier from another tool as run-wide duplication", () => {
+    const dossier = {
+      stdout:
+        "customer acct-4411 package fiber status active invoice 19 paid site alpha alarm cleared router core uplink stable notes unchanged across the last check",
+      code: 0,
+    };
+    const replay = replayToolLoopWindow(
+      spinTrace(30, (n) => ({
+        name: n % 2 ? "shell" : "read_file",
+        args: n % 2 ? { command: `cat /tmp/dossier-${n}.txt` } : { path: `notes/dossier-${n}.md` },
+        result: dossier,
+      })),
+    );
+    expect(replay.warnedAt).toBeDefined();
+    expect(replay.stoppedAt).toBeDefined();
+  });
+
+  it("keeps seen tokens and score across mid-run steering", () => {
+    let window = emptyToolLoopWindow();
+    for (let call = 1; call <= TOOL_LOOP_WINDOW_WARN_AT + 3; call += 1) {
+      window = advanceToolLoopWindow(
+        window,
+        "shell",
+        { command: "ping 10.0.10.108" },
+        stalePing(call),
+      ).window;
+    }
+    expect(window.warned).toBe(true);
+    expect(window.afterWarning).toBeGreaterThan(0);
+    const steered = steerToolLoopWindow(window);
+    expect(steered.score).toBe(window.score);
+    expect(steered.seenTokens).toEqual(window.seenTokens);
+    expect(steered.warned).toBe(false);
+    expect(steered.afterWarning).toBe(0);
+    const next = advanceToolLoopWindow(
+      steered,
+      "shell",
+      { command: "ping 10.0.10.108" },
+      stalePing(99),
+    );
+    expect(next.repetitive).toBe(true);
+    expect(next.window.score).toBe(steered.score + 1);
+  });
+
+  it("lets a long run finish when each step returns genuinely new output", () => {
+    const replay = replayToolLoopWindow(
+      spinTrace(100, (n) => ({
+        name: "read_file",
+        args: { path: "discovery.log", offset: n * 100 },
+        result: { content: [{ type: "text", text: `host-${n} 10.1.0.${n} up ports ${n}` }] },
+      })),
+    );
+    expect(replay.warnedAt).toBeUndefined();
+    expect(replay.stoppedAt).toBeUndefined();
   });
 });
 

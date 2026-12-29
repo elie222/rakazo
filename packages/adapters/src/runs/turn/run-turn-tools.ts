@@ -27,11 +27,16 @@ import {
 import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
+  advanceToolLoopWindow,
+  crossToolLoopStopText,
+  emptyToolLoopWindow,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
   overLimitStopText,
+  toolLoopWindowStopCount,
   toolResultFingerprint,
+  withToolLoopWarning,
 } from "./tool-loop.js";
 import type { ToolRefusal } from "./tool-refusal.js";
 import { refusalCode } from "./tool-refusal.js";
@@ -104,6 +109,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   });
   await showNarrationStatus(ctx, heldNote);
   tryFlushPendingTools(reply);
+  if (await stopIfCrossToolLoop(ctx)) return true;
   // A call can finish before or after its own event is handled, so its result is read here.
   const { toolCallStreak: streak, toolResults } = ctx.state;
   const previousResult = streak.executionId ? toolResults.get(streak.executionId) : undefined;
@@ -145,18 +151,20 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   try {
     const result = await applyTool(ctx, event.name, event.args, event.executionId);
     toolResults.set(event.executionId, toolResultFingerprint(result));
+    const noted = noteCompletedToolLoopCall(ctx, event.name, event.args, result);
     const completion = toolCompletionFromResult(
       { name: event.name, executionId: event.executionId, durationMs: Date.now() - startedAt },
-      result,
+      noted.result,
     );
     const outcome = toolCompletionOutcome(completion);
     if (outcome) reply.toolOutcomes.set(event.executionId, outcome);
     keepToolStepResult(reply, completion, ctx.secrets);
     await appendToolCompletionAudit(deps, audit, completion, ctx.secrets, {
-      refused: refusalCode(result) !== undefined,
+      refused: refusalCode(noted.result) !== undefined,
     });
-    return isToolPauseResult(result);
+    return isToolPauseResult(noted.result);
   } catch (error) {
+    noteCompletedToolLoopCall(ctx, event.name, event.args, undefined, error);
     reply.toolOutcomes.set(event.executionId, "failed");
     await appendToolCompletionAudit(
       deps,
@@ -171,6 +179,32 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     );
     throw error;
   }
+}
+
+/** Record a finished call in the rolling window and attach the one-time warning when due. */
+export function noteCompletedToolLoopCall(
+  ctx: RunContext,
+  name: string,
+  args: unknown,
+  result?: unknown,
+  error?: unknown,
+): { result: unknown; warn: boolean; stop: boolean } {
+  if (isToolPauseResult(result)) return { result, warn: false, stop: false };
+  const current = ctx.state.toolLoopWindow ?? emptyToolLoopWindow();
+  const next = advanceToolLoopWindow(current, name, args, result, error);
+  ctx.state.toolLoopWindow = next.window;
+  return {
+    result: next.warn ? withToolLoopWarning(result) : result,
+    warn: next.warn,
+    stop: next.stop,
+  };
+}
+
+/** Stop once the rolling window has already passed its post-warning limit. */
+async function stopIfCrossToolLoop(ctx: RunContext): Promise<boolean> {
+  if (!ctx.state.toolLoopWindow?.stop) return false;
+  await stopStuckToolLoop(ctx, ctx.state.toolLoopWindow.lastTool ?? "tool");
+  return true;
 }
 
 /** The model keeps repeating the same call: finish the run with what it has and say why. */
@@ -192,11 +226,14 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
   await ctx.computer.checkpoint.flush();
   ctx.state.terminalCheckpointComplete = true;
   const overLimit = ctx.state.overLimitActionCalls;
+  const window = ctx.state.toolLoopWindow;
   const humanName = humanizeToolName(toolName);
   const stuckText =
     overLimit >= MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS
       ? overLimitStopText(humanName, overLimit)
-      : loopGuardStopText(humanName, ctx.state.toolCallStreak);
+      : window?.stop
+        ? crossToolLoopStopText(humanName, toolLoopWindowStopCount(window))
+        : loopGuardStopText(humanName, ctx.state.toolCallStreak);
   await ctx.settleRunningHelpers();
   const retention = await prepareConversationRetention(ctx);
   const stopped = await deps.events.finalizeRun({
@@ -234,10 +271,16 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
       tool: toolName,
       reason: stoppedForOverLimit
         ? "over_limit_actions"
-        : loop.kind === "same_result"
-          ? "repeated_results"
-          : "repeated_calls",
-      count: stoppedForOverLimit ? overLimit : loop.count,
+        : window?.stop
+          ? "repeated_progress"
+          : loop.kind === "same_result"
+            ? "repeated_results"
+            : "repeated_calls",
+      count: stoppedForOverLimit
+        ? overLimit
+        : window?.stop
+          ? toolLoopWindowStopCount(window)
+          : loop.count,
       failures: ctx.state.toolCallStreak.failures ?? 0,
       ...(refusal ? { refusal } : {}),
     },

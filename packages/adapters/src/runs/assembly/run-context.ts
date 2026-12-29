@@ -61,7 +61,7 @@ import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
 import { subagentMarksUnread } from "../lifecycle/run-notifications.js";
 import type { ScreenTurn } from "../turn/screen-turn.js";
 import { providerToolCallId, runToolCallIds } from "../turn/tool-call-ids.js";
-import type { LoopGuardStreak } from "../turn/tool-loop.js";
+import type { LoopGuardStreak, ToolLoopWindow } from "../turn/tool-loop.js";
 import type { ToolRefusal } from "../turn/tool-refusal.js";
 import {
   restoreTurnCheckpoint,
@@ -224,6 +224,8 @@ export interface RunState {
   effects: EffectState;
   screen: ScreenState;
   toolCallStreak: LoopGuardStreak;
+  /** Rolling cross-tool window; assistant narration does not clear it. */
+  toolLoopWindow: ToolLoopWindow;
   /** Set before the attempt enters a tool, including calls not yet streamed to the chat. */
   toolStarted?: true;
   /** Result fingerprints of finished calls, read when the next call is tracked. */
