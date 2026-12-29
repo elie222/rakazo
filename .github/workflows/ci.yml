@@ -277,7 +277,9 @@ jobs:
           outputs: type=image,name=${{ steps.repo.outputs.image }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd
           build-args: GIT_SHA=${{ github.sha }}
           provenance: mode=max
-          sbom: true
+          # Release and edge images generate SBOMs in publish-server-image.yml and dependency-security.yml;
+          # skipping Syft on the cloud-amd64 hot deploy path saves ~1 min per main build.
+          sbom: false
       # infra/compose/Dockerfile runs check-image.sh / as its last root step before pushing, so
       # Depot builds do not need to pull the image back from GHCR to scan it again.
       - name: Warn when falling back to GitHub runner
