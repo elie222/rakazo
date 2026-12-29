@@ -360,18 +360,22 @@ function ChatContentProviders({
     (pageId: string) => router.push({ pathname: "/page", params: { pageId } }),
     [router],
   );
+  const linkPromptCopy = useMemo(
+    () => ({
+      title: t`Open external link?`,
+      cancel: t`Cancel`,
+      open: t`Open`,
+      alwaysOpen: (site: string) => t`Always open ${site}`,
+    }),
+    [t],
+  );
   useEffect(() => {
     void loadTrustedLinkSites().catch(() => undefined);
   }, [endpoint, session]);
   return (
     <MarkdownLinkPromptProvider
       appOrigin={endpoint}
-      copy={{
-        title: t`Open external link?`,
-        cancel: t`Cancel`,
-        open: t`Open`,
-        alwaysOpen: (site) => t`Always open ${site}`,
-      }}
+      copy={linkPromptCopy}
       trustedSites={openAllLinks ? "all" : trustedSites}
       trustSite={trustLinkSite}
     >

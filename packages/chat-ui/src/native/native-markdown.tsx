@@ -153,6 +153,8 @@ function nativeMarkdownStyle(
   };
 }
 
+const EMPTY_MENTION_COLORS = new Map<string, string>();
+
 /** Bot Markdown drawn as native text, with the app's own views for code, diagrams and images. */
 export function NativeMarkdown({
   markdown,
@@ -181,15 +183,20 @@ export function NativeMarkdown({
   const websiteHrefs = useMemo(() => websiteLinks.map((link) => link.url), [websiteLinks]);
   const favicons = useLinkFavicons(websiteHrefs);
   // The bubble hands a new lookup each render; the colors it gives decide the style.
-  const mentionColorList = JSON.stringify(
-    links.flatMap((link) => {
-      const id = markdownMentionId(link.url);
-      const color = id ? mentionLink?.(id)?.color : undefined;
-      return color ? [[link.url, color]] : [];
-    }),
-  );
+  const mentionColorList = links.length
+    ? JSON.stringify(
+        links.flatMap((link) => {
+          const id = markdownMentionId(link.url);
+          const color = id ? mentionLink?.(id)?.color : undefined;
+          return color ? [[link.url, color]] : [];
+        }),
+      )
+    : "[]";
   const mentionColors = useMemo(
-    () => new Map<string, string>(JSON.parse(mentionColorList)),
+    () =>
+      mentionColorList === "[]"
+        ? EMPTY_MENTION_COLORS
+        : new Map<string, string>(JSON.parse(mentionColorList)),
     [mentionColorList],
   );
   const style = useMemo(

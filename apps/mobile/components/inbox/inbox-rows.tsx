@@ -473,7 +473,9 @@ export function ChatSwipe({
               isPrimary={target.chat.isPrimary}
               avatarSet={target.chat.avatarSet}
               identity={target.chat.id}
-              activity={parked ? logoAvatarStatusActivity(target.chat.status) : undefined}
+              activity={parked ? logoAvatarStatusActivity(target.chat.status) : "idle"}
+              motion="static"
+              frozen
               size={32}
             />
           ) : (
