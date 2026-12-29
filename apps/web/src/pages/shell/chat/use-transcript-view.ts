@@ -164,6 +164,7 @@ export function useTranscriptView({
       running: workingRuns.length > 0,
       workingBots,
       workingRoutine: workingRoutineName(workingRuns),
+      pendingVideos: chain ? undefined : activeSnapshot?.pendingVideos,
       memberName: resolveMemberName,
       peerBot: resolveBot,
       mentionTargets,
