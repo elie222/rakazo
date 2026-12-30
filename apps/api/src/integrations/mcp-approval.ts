@@ -1,5 +1,5 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { ClientError, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
+import { ClientError, keysetPage, keysetTake, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -185,28 +185,28 @@ async function* approvalPages(
     const threadIds = [...byId.keys()];
     let after: Prisma.MessageWhereInput | undefined;
     do {
-      const messages = await tx.message.findMany({
+      const rawMessages = await tx.message.findMany({
         where: {
           threadId: { in: threadIds },
           blocks: { array_contains: [{ kind: "mcp_approval" }] },
           ...after,
         },
         ...approvalRead,
-        take: APPROVAL_MESSAGE_PAGE_SIZE + 1,
+        take: keysetTake(APPROVAL_MESSAGE_PAGE_SIZE),
       });
-      after = undefined;
-      if (messages.length > APPROVAL_MESSAGE_PAGE_SIZE) {
-        messages.pop();
-        // Retention may delete the boundary message between reads in an assignment transaction.
-        const { threadId, createdAt, id } = messages.at(-1)!;
-        after = {
+      // Retention may delete the boundary message between reads in an assignment transaction.
+      const { items: messages, nextCursor } = keysetPage(
+        rawMessages,
+        APPROVAL_MESSAGE_PAGE_SIZE,
+        ({ threadId, createdAt, id }) => ({
           OR: [
             { threadId: { gt: threadId } },
             { threadId, createdAt: { lt: createdAt } },
             { threadId, createdAt, id: { lt: id } },
           ],
-        };
-      }
+        }),
+      );
+      after = nextCursor ?? undefined;
       const candidates = messages
         .filter((message) => !message.botId || message.botId === input.botId)
         .map((message) => inspectCard(message, byId.get(message.threadId)!, input.serverId))
