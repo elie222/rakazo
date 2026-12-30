@@ -19,14 +19,14 @@ interface ComposioTriggerConfig {
   webhookSecret: string;
 }
 
-export function composioTriggerConfigFromEnv(env: {
-  COMPOSIO_API_KEY?: string;
-  COMPOSIO_WEBHOOK_SECRET?: string;
-}): ComposioTriggerConfig | undefined {
-  const apiKey = env.COMPOSIO_API_KEY?.trim();
-  const webhookSecret = env.COMPOSIO_WEBHOOK_SECRET?.trim();
-  if (!apiKey || !webhookSecret) return undefined;
-  return { apiKey, webhookSecret };
+export function composioTriggerConfigFromEnv(
+  apiKey?: string,
+  webhookSecret?: string,
+): ComposioTriggerConfig | undefined {
+  const key = apiKey?.trim();
+  const secret = webhookSecret?.trim();
+  if (!key || !secret) return undefined;
+  return { apiKey: key, webhookSecret: secret };
 }
 
 interface ComposioTriggerTypeSummary {
