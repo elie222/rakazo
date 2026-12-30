@@ -9,6 +9,7 @@ import {
   lockApprovalMessages,
   lockApprovalThreads,
   lockOwner,
+  lockRows,
   mcpServerIn,
   otherMembersRuns,
   otherMembersRunsInThreads,
@@ -362,16 +363,20 @@ export function lockMcpAssignments(tx: Prisma.TransactionClient, actor: Actor) {
   return lockOwner(tx, actor.userId, `mcp-assignments:${actor.spaceId}`);
 }
 
-// Lock visible connectors before chats, in the same order as connector deletion.
 export async function lockApprovalServers(
   tx: Prisma.TransactionClient,
   actor: Actor,
   serverIds: string[],
 ) {
-  if (serverIds.length)
-    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${serverIds}::text[])
-      AND ("userId" = ${actor.userId} OR "organizationId" IN (SELECT "organizationId" FROM spaces WHERE id = ${actor.spaceId}))
-      ORDER BY id FOR SHARE`;
+  if (!serverIds.length) return;
+  const visible = await tx.mcpServer.findMany({
+    where: {
+      id: { in: serverIds },
+      OR: [{ userId: actor.userId }, { organization: { spaces: { some: { id: actor.spaceId } } } }],
+    },
+    select: { id: true },
+  });
+  await lockRows(tx, { mcp_servers: visible.map((row) => row.id) }, { mode: "share" });
 }
 
 /** Flip every open mcp_approval card for this server. The read, the writes,
