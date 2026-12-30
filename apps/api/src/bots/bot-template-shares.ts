@@ -29,6 +29,7 @@ import type { BotTemplateShare as BotTemplateShareRow, PrismaClient } from "@rak
 import {
   availableSkillsIn,
   JsonColumnMismatchError,
+  lockRows,
   readJsonColumn,
   reportJsonColumnOnce,
   runAsSystem,
@@ -290,7 +291,7 @@ export async function shareBotTemplate(
   await ownBot(deps.prisma, actor, input.botId);
   const row = await deps.prisma.$transaction(async (tx) => {
     // One request at a time per bot, so sending twice leaves one waiting.
-    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${input.botId} FOR UPDATE`;
+    await lockRows(tx, { bots: input.botId });
     // Read once the bot is held, so what is listed is what the owner's fingerprint names.
     const draft = await botTemplateDraft(tx, actor, input.botId);
     if (draftFingerprint(draft) !== input.fingerprint) {
@@ -353,7 +354,7 @@ export async function unshareBotTemplate(prisma: PrismaClient, actor: Actor, bot
   await ownBot(prisma, actor, botId, { archived: true });
   await prisma.$transaction(async (tx) => {
     // Waits for a request being sent, which would otherwise be added under the listing's id.
-    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
+    await lockRows(tx, { bots: botId });
     await ownBot(tx, actor, botId, { archived: true });
     await tx.botTemplateShare.deleteMany({ where: { botId } });
   });

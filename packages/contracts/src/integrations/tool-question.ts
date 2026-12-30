@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { decodeHtmlEntities } from "../text/markdown-text.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 
 /**
  * A small form a tool's server asks the person in the middle of a call (MCP elicitation, form
@@ -110,7 +111,7 @@ export function checkToolQuestionValues(
 /** The JSON Schema formats a form may name, checked as the server will read them. */
 const FORMATS: Record<"email" | "uri" | "date" | "date-time", (value: string) => boolean> = {
   email: (value) => /^[^\s@]+@[^\s@]+$/.test(value),
-  uri: (value) => URL.canParse(value),
+  uri: (value) => tryParseUrl(value) !== undefined,
   date: (value) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const time = new Date(`${value}T00:00:00Z`);

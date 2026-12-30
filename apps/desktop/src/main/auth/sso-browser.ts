@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { RakazoDesktopSsoAttempt, RakazoDesktopSsoResult } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import { getLogger } from "@rakazo/logging";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { WebContents } from "electron";
@@ -194,7 +195,7 @@ export function createSsoHandlers(
     const webContents = event.sender;
     const origin = callerOrigin(event);
     const nonce = randomBytes(12).toString("base64url");
-    const verifier = randomBytes(32).toString("base64url");
+    const verifier = mintToken();
     let timer: NodeJS.Timeout | undefined;
     const attempt: Attempt = {
       completing: false,

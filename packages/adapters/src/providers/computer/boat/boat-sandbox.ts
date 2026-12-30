@@ -680,10 +680,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const { sandbox } = await this.client.get(
         { sandboxId: this.id(computer) },
         {
-          signal: AbortSignal.any([
-            context.signal,
-            AbortSignal.timeout(BOAT_GONE_CHECK_TIMEOUT_MS),
-          ]),
+          signal: deadlineSignal(BOAT_GONE_CHECK_TIMEOUT_MS, context.signal),
         },
       );
       if (!RUNNABLE_STATES.has(sandbox.state)) {

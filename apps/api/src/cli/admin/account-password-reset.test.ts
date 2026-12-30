@@ -17,6 +17,9 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
   const sessionDeleteMany = vi.fn().mockResolvedValue({ count: options.sessionsRevoked ?? 2 });
   const desktopPushDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const pageAppDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const oauthConsentDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const oauthRefreshTokenDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const oauthAccessTokenDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const verificationDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const userDeviceFindMany = vi.fn().mockResolvedValue([{ id: "dev_1" }]);
   const userDeviceUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
@@ -28,6 +31,9 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
     session: { deleteMany: sessionDeleteMany },
     desktopPushDevice: { deleteMany: desktopPushDeleteMany },
     pageApp: { deleteMany: pageAppDeleteMany },
+    oauthConsent: { deleteMany: oauthConsentDeleteMany },
+    oauthRefreshToken: { deleteMany: oauthRefreshTokenDeleteMany },
+    oauthAccessToken: { deleteMany: oauthAccessTokenDeleteMany },
     verification: { deleteMany: verificationDeleteMany },
     userDevice: { findMany: userDeviceFindMany, updateMany: userDeviceUpdateMany },
   };
@@ -46,6 +52,9 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
     sessionDeleteMany,
     desktopPushDeleteMany,
     pageAppDeleteMany,
+    oauthConsentDeleteMany,
+    oauthRefreshTokenDeleteMany,
+    oauthAccessTokenDeleteMany,
     verificationDeleteMany,
     userDeviceFindMany,
     userDeviceUpdateMany,
@@ -159,6 +168,9 @@ describe("resetAccountPassword", () => {
     expect(db.sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
     expect(db.desktopPushDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
     expect(db.pageAppDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
+    expect(db.oauthConsentDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
+    expect(db.oauthRefreshTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
+    expect(db.oauthAccessTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
     expect(db.verificationDeleteMany).toHaveBeenCalledWith({ where: { value: "user_1" } });
     expect(db.userDeviceUpdateMany).toHaveBeenCalledWith({
       where: { id: { in: ["dev_1"] }, revokedAt: null },

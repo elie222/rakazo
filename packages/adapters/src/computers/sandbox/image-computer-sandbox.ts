@@ -11,6 +11,7 @@ import type {
   SandboxProvider,
   TerminalRequest,
 } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { LinuxDesktop, LinuxDesktopSandbox, onBotScreen } from "../screens/linux-desktop.js";
 import type { RawExec } from "./exec-computer.js";
 import { ExecComputer, COMPUTER_IMAGE_WORKSPACE as WORKSPACE } from "./exec-computer.js";
@@ -56,7 +57,7 @@ export abstract class ImageComputerSandbox extends LinuxDesktopSandbox implement
       runWithInput: async (computer, command, input, timeoutMs, context) => {
         // The caller's deadline is timeoutMs, but the transport waits a further grace before
         // it stops the exec, so end the wait here and report the timeout the caller expects.
-        const deadline = AbortSignal.timeout(timeoutMs);
+        const runSignal = deadlineSignal(timeoutMs, context.signal);
         // A page can be cut anywhere, including inside a multi-byte character.
         const decoder = new TextDecoder();
         let stdout = "";
@@ -64,7 +65,7 @@ export abstract class ImageComputerSandbox extends LinuxDesktopSandbox implement
         for await (const event of this.execRaw(
           computer,
           ["bash", "-c", command],
-          AbortSignal.any([context.signal, deadline]),
+          runSignal,
           timeoutMs,
           Readable.from([input]),
         )) {
@@ -73,7 +74,7 @@ export abstract class ImageComputerSandbox extends LinuxDesktopSandbox implement
         }
         stdout += decoder.decode();
         // The caller cancelling the run is not the helper missing its deadline.
-        return { code: deadline.aborted && !context.signal.aborted ? 124 : code, stdout };
+        return { code: runSignal.aborted && !context.signal.aborted ? 124 : code, stdout };
       },
       // Stock vnc.html reads localStorage, which throws in the opaque origin of the sandboxed
       // screen frame and leaves a black screen; the image's embed.html works there.

@@ -1,9 +1,9 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
-
 import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   isUniqueViolation,
+  lockRows,
   memberHasModelAccess,
   PROACTIVE_PREFIX,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
@@ -380,9 +380,8 @@ async function queueStrategicInitiativeRun(
     : strategicInitiativeNonce(bot.id, now);
   try {
     return await deps.prisma.$transaction(async (tx) => {
-      // Match the thread-before-bot lock order used by message creation. Recheck after
-      // the lock so concurrent sweeps and a user starting work cannot race this claim.
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${bot.thread!.id} FOR UPDATE`;
+      // Recheck after the lock so concurrent sweeps and a user starting work cannot race this claim.
+      await lockRows(tx, { threads: bot.thread!.id });
       if (personal) {
         // Serialize the allowance with primary-bot changes. Failed and silent runs count too.
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`primary:${bot.userId}`}, 0))::text`;

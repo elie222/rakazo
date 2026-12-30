@@ -10,7 +10,6 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { changePassword } from "../../lib/auth/api-auth";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
-import { endCallBeforeSessionEnd } from "../../lib/calls/call-session";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 
@@ -51,8 +50,6 @@ export default function ChangePassword() {
     setPending(true);
     setError(null);
     try {
-      // Hang up while the session still exists, so the server records the call's end.
-      await endCallBeforeSessionEnd();
       await changePassword(currentPassword, newPassword);
       if (!mounted.current) return;
       setCurrentPassword("");

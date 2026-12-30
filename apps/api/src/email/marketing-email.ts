@@ -1,6 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { emailLocale, welcomeEmail } from "@rakazo/auth";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { PrismaClient } from "@rakazo/db";
 import { isOwnerRole, runAsSystem } from "@rakazo/db";
 import { Hono } from "hono";
@@ -20,9 +21,7 @@ export function unsubscribeUrl(origin: string, secret: string, userId: string): 
 }
 
 function validToken(secret: string, userId: string, token: string): boolean {
-  const expected = Buffer.from(unsubscribeToken(secret, userId));
-  const actual = Buffer.from(token);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+  return secretEquals(token, unsubscribeToken(secret, userId));
 }
 
 // Accounts older than this never get a welcome, including those created before the email existed.

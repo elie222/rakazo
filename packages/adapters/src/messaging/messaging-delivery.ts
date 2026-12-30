@@ -19,6 +19,7 @@ import {
   crossSpaceCommunicationAllowed,
   isPrivateBot,
   JsonColumnMismatchError,
+  lockRows,
   readJsonColumn,
   readMessageBlocks,
   reportJsonColumnOnce,
@@ -543,7 +544,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             if (existing) return;
             const event = await prisma
               .$transaction(async (tx) => {
-                await tx.$queryRaw`SELECT id FROM threads WHERE id = ${peerThreadId} FOR UPDATE`;
+                await lockRows(tx, { threads: peerThreadId });
                 await stillLinked(tx, peerThreadId);
                 const created = await createThreadMessageInTransaction(tx, {
                   threadId: peerThreadId,

@@ -28,7 +28,7 @@ import {
   ThinkingLevelSchema,
   withModelDefaults,
 } from "@rakazo/contracts";
-import { isAbortError, modelNameContainsSecret } from "@rakazo/core";
+import { deadlineSignal, isAbortError, modelNameContainsSecret } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
@@ -667,10 +667,7 @@ export async function verifyOpenAiCompatibleApiKey(
     response = await safeFetch(checkUrl, {
       headers: { Authorization: `Bearer ${input.apiKey.trim()}` },
       redirect: "error",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-        ...(signal ? [signal] : []),
-      ]),
+      signal: deadlineSignal(MODEL_CONNECT_TIMEOUT_MS, signal),
     });
   } catch {
     throw new ConnectionSetupError("Could not verify the API key. Try again.");

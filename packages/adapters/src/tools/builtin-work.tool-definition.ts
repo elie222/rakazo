@@ -8,23 +8,23 @@ import { SCHEDULE_TIMING_FIELDS } from "./schedule-tools.js";
 
 const scheduleModelProperties = {
   model: { type: "string" },
-  thinkingLevel: { type: "string", enum: [...ThinkingLevelSchema.options, "default"] },
+  thinkingLevel: { type: "string" },
 };
 
-const scheduleModelUse =
-  "Override model by connected name or provider/id with optional thinkingLevel. Use default to clear either.";
+// Stated once here instead of an enum in every timing branch.
+const scheduleModelUse = `Override model by connected name or provider/id with optional thinkingLevel (${ThinkingLevelSchema.options.join(", ")}). Use default to clear either.`;
 
 const scheduleCreateProperties = {
-  name: { type: "string", description: "Short routine name." },
+  name: { type: "string", description: "Short label." },
   prompt: {
     type: "string",
     description:
       "Write standalone steps: data, actions, report. Prefer named connected tools, otherwise specify browser steps. Keep all standing preferences and swap/skip rules. Make temporary decisions conditional, e.g. skip an item only if out of stock.",
   },
-  timezone: { type: "string", description: "IANA zone, defaults to the user's." },
+  timezone: { type: "string", description: "IANA, defaults to the user's." },
   sendToMessagingApp: {
     type: "boolean",
-    description: "Also reply in the owner's linked messaging app (default on).",
+    description: "Also reply in the owner's messaging app (default on).",
   },
   inChat: {
     type: "boolean",
@@ -90,7 +90,7 @@ const scheduleTimingSpecs = {
         type: "array",
         items: { type: "string" },
         description:
-          "For JSON: identity field, then fields whose changes count. Other fields are ignored. HTTP watches detect changes only; other kinds can name changed items.",
+          'For JSON (including http): identity field, then fields whose changes count (e.g. ["id", "status"]). Always set track on JSON endpoints so volatile fields like updated_at do not cause false wakeups; other fields are ignored. Prefer watch.track or memory over saving state files on a computer.',
       },
       everyMinutes: { type: "number" },
       loud: {
@@ -317,7 +317,7 @@ export const workTools: ConnectorTool[] = [
   },
   {
     name: "schedule_update",
-    description: `Edit a schedule by routineId without recreating it. For another bot pass bot_id or exact bot_name. Send only changes. Use promptEdits for partial prompt edits. Timing fields replace current timing. startAt alone moves the next repeat. active false pauses it. The result shows each change before and after, but only the new prompt length for promptEdits. Changing model resets thinkingLevel. A watch has no timing fields; everyMinutes changes how often it checks. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them. ${scheduleModelUse}`,
+    description: `Edit a schedule by routineId without recreating it. For another bot pass bot_id or exact bot_name. Send only changes. Use promptEdits for partial prompt edits. Timing fields replace current timing. startAt alone moves the next repeat. active false pauses it. The result shows each change before and after, but only the new prompt length for promptEdits. Changing model resets thinkingLevel. A watch has no timing fields; everyMinutes changes how often it checks. For an HTTP or tool watch, pass watch.track (JSON field names, [] to clear) to change which fields wake it. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them. ${scheduleModelUse}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -351,14 +351,14 @@ export const workTools: ConnectorTool[] = [
         watch: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: ["mcp"] },
+            kind: { type: "string", enum: ["mcp", "http", "tool"] },
             mcpEvent: mcpEventSpec,
+            track: scheduleTimingSpecs.watch.properties.track,
             everyMinutes: scheduleTimingSpecs.watch.properties.everyMinutes,
             loud: scheduleTimingSpecs.watch.properties.loud,
             contains: scheduleTimingSpecs.watch.properties.contains,
             where: scheduleTimingSpecs.watch.properties.where,
           },
-          required: ["kind", "mcpEvent"],
         },
         on: optionalRoutineEvents,
         ...otherBotRoutineProperties,

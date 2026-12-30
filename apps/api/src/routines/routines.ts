@@ -460,7 +460,7 @@ export async function findWorkingTestRun(
     ? {
         OR: [
           { routineModelSnapshot: snapshot },
-          // compat-shim(after v0.48.0): earlier manual runs kept only the run's pin.
+          // compat-shim(after v0.49.0): earlier manual runs kept only the run's pin.
           {
             routineModelSnapshot: null,
             modelPinned: true,

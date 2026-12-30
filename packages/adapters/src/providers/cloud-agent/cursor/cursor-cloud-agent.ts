@@ -9,6 +9,7 @@ import type {
   CloudAgentStatus,
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { z } from "zod";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
 
@@ -204,7 +205,7 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
     signal: AbortSignal,
     allowConflict = false,
   ): Promise<unknown> {
-    const boundedSignal = AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]);
+    const boundedSignal = deadlineSignal(this.timeoutMs, signal);
     const response = await this.fetchImpl(`https://api.cursor.com${path}`, {
       method,
       redirect: "error",

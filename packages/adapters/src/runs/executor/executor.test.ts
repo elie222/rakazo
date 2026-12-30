@@ -1698,7 +1698,7 @@ describe("userTurnInstructions", () => {
     expect.stringContaining("show_products"),
     'For a dashboard, report, tracker, comparison or Home Screen widget, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
     "For a remote MCP server, pass its URL as app to connect_app. Wait for the user to approve the card.",
-    "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, open what you made and check it holds what you will say it does; say plainly what failed or is missing.",
+    "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, check files or pages you created hold what you will say they do; trust a successful write tool's result instead of re-listing to confirm it, and say plainly what failed or is missing.",
     "Copy pagination cursors exactly. Stop when there is no next page. For a rejected cursor, recheck the last good result. If rate limited, stop retrying that request this turn. Report verified results and gaps.",
     "Keep reasoning and working notes private, including before tool calls.",
     replyGuidance,

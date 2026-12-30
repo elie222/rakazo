@@ -27,6 +27,7 @@ import {
   IsolationError,
   isUniqueViolation,
   lockOwner,
+  lockRows,
   lockSpacePolicy,
   mcpServerIn,
   mcpServerToolKeys,
@@ -455,7 +456,7 @@ async function readAccountCard(
 ) {
   const { threadId, messageId } = card;
   await assertThreadVisible(tx, actor, threadId);
-  await tx.$executeRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: threadId });
   const message = await tx.message.findFirst({
     where: {
       id: messageId,

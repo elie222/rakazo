@@ -410,6 +410,17 @@ export function ModelCreditsSettings({
                 </Button>
               ) : null}
             </>
+          ) : status.canManage &&
+            status.creditPurchasesEnabled &&
+            status.computerHoursLeft === 0 ? (
+            <Button
+              className="mt-5"
+              variant="secondary"
+              disabled={pending}
+              onClick={() => setPurchaseOpen(true)}
+            >
+              <Trans>Add extra credits</Trans>
+            </Button>
           ) : null}
         </SettingsCard>
       ) : null}

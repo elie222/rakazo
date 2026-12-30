@@ -1,14 +1,8 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  createHmac,
-  hkdfSync,
-  randomBytes,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { PROVIDER_UNREACHABLE } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
+import { openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { getLogger } from "@rakazo/logging";
 import { vaultProvider } from "../providers/credential/configured.js";
 import { readBodyCapped } from "../web/web-ssrf.js";
@@ -119,10 +113,12 @@ export function sealSaveLogin(
   plaintext: string,
   iv: Buffer = randomBytes(12),
 ): string {
-  const cipher = createCipheriv("aes-256-gcm", requestKey(key, scope.nonce, "ecp1 save"), iv);
-  cipher.setAAD(saveLoginAad(scope));
-  const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, sealed, cipher.getAuthTag()]).toString("base64url");
+  return sealAesGcm(
+    Buffer.from(plaintext, "utf8"),
+    requestKey(key, scope.nonce, "ecp1 save"),
+    saveLoginAad(scope),
+    { layout: "nonce-ciphertext-tag", nonce: iv },
+  ).toString("base64url");
 }
 
 /** Encrypts a payload as a provider does; the client only opens them (and tests seal them). */
@@ -132,26 +128,23 @@ export function sealProviderPayload(
   plaintext: string,
   iv: Buffer = randomBytes(12),
 ): string {
-  const cipher = createCipheriv("aes-256-gcm", requestKey(key, scope.nonce, "ecp1 enc"), iv);
-  cipher.setAAD(payloadAad(scope));
-  const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, sealed, cipher.getAuthTag()]).toString("base64url");
+  return sealAesGcm(
+    Buffer.from(plaintext, "utf8"),
+    requestKey(key, scope.nonce, "ecp1 enc"),
+    payloadAad(scope),
+    { layout: "nonce-ciphertext-tag", nonce: iv },
+  ).toString("base64url");
 }
 
 export function openProviderPayload(key: Buffer, scope: PayloadScope, payload: string): string {
   const bytes = decodeBase64Url(payload);
-  if (!bytes || bytes.length < 12 + 16) throw new Error("bad payload");
-  const decipher = createDecipheriv(
-    "aes-256-gcm",
-    requestKey(key, scope.nonce, "ecp1 enc"),
-    bytes.subarray(0, 12),
-  );
-  decipher.setAAD(payloadAad(scope));
-  decipher.setAuthTag(bytes.subarray(bytes.length - 16));
-  return Buffer.concat([
-    decipher.update(bytes.subarray(12, bytes.length - 16)),
-    decipher.final(),
-  ]).toString("utf8");
+  const plaintext =
+    bytes &&
+    openAesGcm(bytes, requestKey(key, scope.nonce, "ecp1 enc"), payloadAad(scope), {
+      layout: "nonce-ciphertext-tag",
+    });
+  if (!plaintext) throw new Error("bad payload");
+  return plaintext.toString("utf8");
 }
 
 /** What the person pastes into the provider's pair command; shown once, never logged. */
@@ -238,12 +231,6 @@ function statusClass(status: number | undefined): string {
   return status >= 500 ? "unavailable" : "other";
 }
 
-function sameHex(left: string, right: string): boolean {
-  const a = Buffer.from(left, "utf8");
-  const b = Buffer.from(right, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 /**
  * Sends one signed request and returns the opened payload of a verified 200 (undefined when the
  * answer has none). Throws CredentialProviderError on anything else. Logs only the connection,
@@ -300,8 +287,8 @@ export async function callCredentialProvider(
     if (
       status === 413 &&
       request.payload?.kind === "catalog" &&
-      sameHex(
-        response.headers.get("x-ecp-sig") ?? "",
+      secretEquals(
+        response.headers.get("x-ecp-sig"),
         signProviderResponse(pairing.key, nonce, status, bytes),
       )
     )
@@ -309,8 +296,12 @@ export async function callCredentialProvider(
     if (status !== 200) {
       throw new CredentialProviderError(status === 403 ? "refused" : "unavailable");
     }
-    const sig = response.headers.get("x-ecp-sig") ?? "";
-    if (!sameHex(sig, signProviderResponse(pairing.key, nonce, 200, bytes)))
+    if (
+      !secretEquals(
+        response.headers.get("x-ecp-sig"),
+        signProviderResponse(pairing.key, nonce, 200, bytes),
+      )
+    )
       throw new CredentialProviderError("invalid");
     const answer = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
     if (

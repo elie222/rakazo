@@ -30,13 +30,14 @@ export function commandFailure(result: BoatCommandResult): string {
 }
 
 /**
- * Boat's runner starts each command with `systemd-run` and sources the machine's environment
- * before our command line runs. These failures come from that, so the machine's system files are
- * missing or broken; the command itself never started. A machine whose user is missing from
- * `/etc/passwd` has lost its system files the same way.
+ * Boat's runner starts each command with `systemd-run`, sources the machine's environment, and
+ * invokes `timeout` -> `sh` -> `bash` before our command line runs. These failures come from that,
+ * so the machine's system files or shared libraries are missing or unreadable; the command itself
+ * never started. A machine whose user is missing from `/etc/passwd` has lost its system files the
+ * same way.
  */
 const BOAT_SYSTEM_DAMAGED =
-  /^(?:Executable not found in \$PATH: "systemd-run"|ENOENT: no such file or directory, posix_spawn 'systemd-run'|environment: line \d+: \/usr\/bin\/[\w.-]+: cannot execute: required file not found|sudo: you do not exist in the passwd database)$/m;
+  /^(?:Executable not found in \$PATH: "systemd-run"|ENOENT: no such file or directory, posix_spawn 'systemd-run'|environment: line \d+: \/usr\/bin\/[\w.-]+: cannot execute: required file not found|sudo: you do not exist in the passwd database|(?:\/(?:usr\/)?bin\/)?(?:timeout|sh|bash): error while loading shared libraries: [^:\n]+: cannot open shared object file: (?:Permission denied|No such file or directory))$/m;
 
 export function systemDamaged(stderr: string): boolean {
   return BOAT_SYSTEM_DAMAGED.test(stderr);
@@ -86,8 +87,10 @@ export function exportFailure(result: BoatCommandResult) {
   const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
   const reason = result.timedOut
     ? "timed_out"
-    : result.exitCode === BOAT_LISTING_UNREADABLE || result.stdoutTruncated
+    : result.exitCode === BOAT_LISTING_UNREADABLE
       ? "unreadable"
-      : diskFailure(result.stderr);
+      : result.stdoutTruncated
+        ? "incomplete_output"
+        : diskFailure(result.stderr);
   return reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
 }

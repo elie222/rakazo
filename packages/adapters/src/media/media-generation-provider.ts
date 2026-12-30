@@ -172,7 +172,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
           ...(body ? { "Content-Type": "application/json" } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.any([context.signal, AbortSignal.timeout(30_000)]),
+        signal: deadlineSignal(30_000, context.signal),
         redirect: "error",
       });
       if (!response.ok) {

@@ -1,4 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 
 /**
  * Fast, non-scrypt password hasher for integration and E2E test harnesses.
@@ -18,6 +19,6 @@ export const fastTestPasswordHasher = {
     if (hex.length !== 64) return false;
     const expected = Buffer.from(hex, "hex");
     const actual = createHash("sha256").update(`${salt}:${password}`).digest();
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
+    return secretEquals(actual, expected);
   },
 };
