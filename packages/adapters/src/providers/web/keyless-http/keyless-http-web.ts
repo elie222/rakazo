@@ -142,7 +142,8 @@ export class KeylessHttpWebProvider implements WebProvider {
       mediaType === "application/json" ||
       mediaType?.endsWith("+json")
         ? { title: "Untitled", text: body }
-        : await extractReadableText(body, url);
+        : (/[/+]xml$/.test(mediaType ?? "") && (await readFeed(body))) ||
+          (await extractReadableText(body, url));
     return {
       url,
       ...extracted,
@@ -226,6 +227,74 @@ export async function extractReadableText(
   } catch {
     return stripHtmlFallback(html);
   }
+}
+
+const XHTML = "http://www.w3.org/1999/xhtml";
+const FEED_ROOTS = new Set(["rss", "feed", "RDF"]);
+/** RSS fields that hold HTML. Atom names the format in an attribute, plain text when it is absent. */
+const RSS_HTML_FIELDS = new Set(["description", "encoded"]);
+
+/**
+ * An RSS or Atom feed with each field on its own line, or undefined for other XML. As a web page
+ * it would lose its CDATA text, which HTML takes for comments, and all but one long entry. Each
+ * field is read alone, so broken HTML in one cannot swallow the next.
+ */
+async function readFeed(xml: string): Promise<{ title: string; text: string } | undefined> {
+  // An entity defined by the document can expand far past the download limit.
+  if (xml.includes("<!ENTITY")) return undefined;
+  const { JSDOM } = await import("jsdom");
+  let feed: Element;
+  try {
+    feed = new JSDOM(xml.trimStart(), { contentType: "text/xml" }).window.document.documentElement;
+  } catch {
+    // Not well-formed XML.
+    return undefined;
+  }
+  if (!FEED_ROOTS.has(feed.localName)) return undefined;
+  const isAtom = feed.localName === "feed";
+  const { document } = new JSDOM("").window;
+  const htmlText = (html: Element) => {
+    for (const element of html.querySelectorAll("script, style")) element.remove();
+    return articleText(html);
+  };
+  // The limit a page has, here shared by all fields. Past it a field only loses its tags.
+  let elementsLeft = MAX_READABILITY_ELEMENTS;
+  const fieldText = (field: Element) => {
+    const value = field.textContent?.trim();
+    if (!value) return field.localName === "link" ? field.getAttribute("href") : null;
+    if (field.firstElementChild) {
+      elementsLeft -= field.querySelectorAll("*").length;
+      return elementsLeft < 0 ? normalizeWhitespace(value) : htmlText(field);
+    }
+    const type = field.getAttribute("type");
+    const isHtml = type
+      ? /^(text\/)?html$/i.test(type)
+      : !isAtom && RSS_HTML_FIELDS.has(field.localName);
+    // RSS says nothing about entities in plain text, and many feeds escape them twice.
+    if (!isHtml) return normalizeWhitespace(isAtom ? value : decodeHtmlEntities(value));
+    elementsLeft -= value.split("<").length - 1;
+    if (elementsLeft < 0) return stripHtmlFallback(value).text;
+    const html = document.createElement("div");
+    html.innerHTML = value;
+    return htmlText(html);
+  };
+  let title: string | undefined;
+  const lines: string[] = [];
+  const unread = [feed];
+  for (let element = unread.pop(); element; element = unread.pop()) {
+    if (element.localName === "item" || element.localName === "entry") lines.push("");
+    // Atom may hold XHTML as elements. They belong to the field around them, so nothing is read twice.
+    const child = element.firstElementChild;
+    if (child && child.namespaceURI !== XHTML) {
+      for (const inner of [...element.children].reverse()) unread.push(inner);
+      continue;
+    }
+    const text = fieldText(element);
+    if (!text) continue;
+    if (element.localName === "title") title ??= text;
+    lines.push(text);
+  }
+  return { title: title ?? "Untitled", text: normalizeArticleText(lines.join("\n")) };
 }
 
 const ARTICLE_BLOCKS =

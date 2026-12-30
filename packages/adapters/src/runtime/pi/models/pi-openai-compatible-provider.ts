@@ -28,7 +28,13 @@ import {
   ThinkingLevelSchema,
   withModelDefaults,
 } from "@rakazo/contracts";
-import { deadlineSignal, isAbortError, modelNameContainsSecret } from "@rakazo/core";
+import {
+  deadlineSignal,
+  isAbortError,
+  modelNameContainsSecret,
+  ResponseTooLargeError,
+  readBoundedJsonResponse,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
@@ -599,47 +605,31 @@ export async function readBoundedJson(
   opts?: { catalogProbe?: boolean },
 ): Promise<OpenAiCompatibleModelsResponse> {
   const { maxBytes } = modelsProbeLimits(opts?.catalogProbe);
-  const declaredSize = Number(response.headers.get("content-length") ?? 0);
-  if (declaredSize > maxBytes) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new ConnectionSetupError(
-      `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-    );
-  }
   if (!response.body) {
+    const declaredSize = Number(response.headers.get("content-length") ?? 0);
+    if (declaredSize > maxBytes) {
+      throw new ConnectionSetupError(
+        `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      );
+    }
     throw new ConnectionSetupError(
       `Model server returned an empty response. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
     );
   }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        throw new ConnectionSetupError(
-          `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-        );
-      }
-      text += decoder.decode(value, { stream: true });
-    }
+    return await readBoundedJsonResponse<OpenAiCompatibleModelsResponse>(response, maxBytes);
   } catch (error) {
-    await reader.cancel().catch(() => undefined);
+    if (error instanceof ResponseTooLargeError) {
+      throw new ConnectionSetupError(
+        `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      );
+    }
+    if (error instanceof SyntaxError) {
+      throw new ConnectionSetupError(
+        `Model server returned invalid JSON. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      );
+    }
     throw error;
-  } finally {
-    reader.releaseLock();
-  }
-  text += decoder.decode();
-  try {
-    return JSON.parse(text) as OpenAiCompatibleModelsResponse;
-  } catch {
-    throw new ConnectionSetupError(
-      `Model server returned invalid JSON. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-    );
   }
 }
 

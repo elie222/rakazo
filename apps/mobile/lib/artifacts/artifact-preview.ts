@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BYTES, artifactPreviewKind } from "@rakazo/contracts";
+import { artifactPreviewKind } from "@rakazo/contracts";
 import { truncatePlainText } from "@rakazo/core";
 import type { File } from "expo-file-system";
 import { FileMode } from "expo-file-system";
@@ -44,11 +44,14 @@ function baseMimeType(mimeType: string): string {
   return mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
+/** Whole HTML pages larger than this are too heavy to load into a mobile WebView. */
+const HTML_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
+
 export async function computePreview(mimeType: string, file: File): Promise<PreviewContent> {
   switch (artifactPreviewKind(mimeType)) {
     case "html":
       // A page cut short would be broken, so it is shown whole or not at all.
-      return file.size > ATTACHMENT_MAX_BYTES
+      return file.size > HTML_PREVIEW_MAX_BYTES
         ? { kind: "too-large" }
         : { kind: "html", html: await file.text() };
     case "markdown":

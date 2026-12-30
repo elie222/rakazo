@@ -33,7 +33,7 @@ describe("removeMcpServersInTransaction", () => {
         findMany: vi.fn().mockResolvedValue(rows),
         update: vi.fn(),
       },
-      mcpServer: { delete: vi.fn() },
+      mcpServer: { findMany: vi.fn().mockResolvedValue([{ id: "srv-a" }]), delete: vi.fn() },
       secret: { deleteMany: vi.fn() },
     };
     const seqs = await removeMcpServersInTransaction(

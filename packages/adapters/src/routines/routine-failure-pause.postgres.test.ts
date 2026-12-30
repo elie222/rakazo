@@ -8,6 +8,7 @@ import {
   failurePausedRunErrors,
   pauseRoutineAfterRepeatedFailures,
   ROUTINE_FAILURE_PAUSE_AFTER,
+  resumeCreditPausedRoutines,
 } from "./routine-failure-pause.js";
 
 const url = process.env.DATABASE_URL;
@@ -192,8 +193,8 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
     expect(await pauseMessages()).toBe(1);
   });
 
-  it("pauses on the first failure when computer hours are exhausted", async () => {
-    const { deps, fail, read, pauseMessages } = await fixture();
+  it("pauses on the first failure when computer hours are exhausted and resumes on top-up", async () => {
+    const { routine, deps, fail, read, pauseMessages } = await fixture();
     await fail(COMPUTER_ALLOWANCE_USED_ERROR);
     expect(await read()).toEqual({ active: false, nextRunAt: null });
     expect(deps.events.publishSpaceChange).toHaveBeenCalledTimes(1);
@@ -201,5 +202,20 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
 
     await fail(COMPUTER_ALLOWANCE_USED_ERROR);
     expect(await pauseMessages()).toBe(1);
+
+    const space = await system.space.findUniqueOrThrow({
+      where: { id: routine.spaceId },
+      select: { organizationId: true },
+    });
+    const enqueue = vi.fn(async () => undefined);
+    const resumed = await resumeCreditPausedRoutines(
+      { ...deps, jobs: { enqueue } },
+      space.organizationId,
+    );
+    expect(resumed).toBe(1);
+    const after = await read();
+    expect(after.active).toBe(true);
+    expect(after.nextRunAt).not.toBeNull();
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 });

@@ -34,6 +34,7 @@ import {
   argumentGiven,
   botSettingsData,
   ignoredFieldsNote,
+  OWN_BOT_UPDATE_SELECT,
   parseBotSettingsPatch,
 } from "../../bots/update-bot-patch.js";
 import {
@@ -370,24 +371,7 @@ export const fleetTools: ToolHandlers = {
     const modelDeps = await fleetPrepareDeps(deps, run);
     const stored = await deps.prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
-      select: {
-        name: true,
-        description: true,
-        instructions: true,
-        color: true,
-        notifyOnFinish: true,
-        dailyCheckIns: true,
-        modelProvider: true,
-        modelId: true,
-        thinkingLevel: true,
-        autoSpeak: true,
-        voiceId: true,
-        replyMode: true,
-        teamChatAmbientEnabled: true,
-        teamChatRules: true,
-        memoryScope: true,
-        disabledBuiltinTools: true,
-      },
+      select: OWN_BOT_UPDATE_SELECT,
     });
     // Notifications are each member's own: these are the acting member's.
     const live = {

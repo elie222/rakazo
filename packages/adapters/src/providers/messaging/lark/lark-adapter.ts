@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 import type * as LarkSdk from "@larksuiteoapi/node-sdk";
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type {
   Adapter,
@@ -181,7 +181,9 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
         path: { message_id: messageId, file_key: imageKey },
         params: { type: "image" },
       });
-      const bytes = await readCapped(resource.getReadableStream(), ATTACHMENT_MAX_BYTES);
+      // Bound per-image buffering on Lark webhooks because up to ATTACHMENT_MAX_COUNT images
+      // are downloaded concurrently per message.
+      const bytes = await readCapped(resource.getReadableStream(), 10 * 1024 * 1024);
       const format = imageFormat(bytes);
       if (!format) throw new Error("Lark image has an unsupported format");
       return {

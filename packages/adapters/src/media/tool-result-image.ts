@@ -1,6 +1,5 @@
 import type { AgentToolExecutionResult, AgentToolResultContent } from "@rakazo/adapter-kit";
 import type { AttachmentImageMimeType } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import { internalAgentToolResult } from "../approvals/approval-effect.js";
 import { imageByteDimensions } from "./image-dimensions.js";
@@ -8,7 +7,7 @@ import { detectImageMimeType } from "./image-mime-type.js";
 import { IMAGE_MODEL_CANNOT_SEE, IMAGE_UNREADABLE } from "./tool-result-image.prompt.js";
 
 /** Largest picture a tool reads to show the model. */
-export const TOOL_IMAGE_MAX_BYTES = ATTACHMENT_MAX_BYTES;
+export const TOOL_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 /** Longest edge sent to the model; larger pictures are scaled down to fit. */
 export const TOOL_IMAGE_MAX_EDGE = 1568;
 /** Provider-safe pixel ceiling for pass-through images (covers 8000px Anthropic and 8192px DeepSeek limits). */

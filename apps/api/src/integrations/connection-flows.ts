@@ -7,7 +7,6 @@ import type {
 import { ConnectorAuthUnavailableError, connectionCleanupJob } from "@rakazo/adapter-kit";
 import type { ConnectionOwner } from "@rakazo/adapters";
 import {
-  advisoryLock,
   authorizationInUse,
   CONNECTION_CLEANUP_BACKUP_MS,
   connectionCleanupRetryAt,
@@ -31,6 +30,7 @@ import {
   ClientError,
   connectionLabelFrom,
   deadlineSignal,
+  errorMessage,
   isAbortError,
   isTimeoutError,
   matchFeaturedConnectorId,
@@ -38,10 +38,12 @@ import {
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
 import {
+  advisoryLock,
   allowConnectedTool,
   assertToolAllowed,
   IsolationError,
   lockOrganizationSpaces,
+  organizationConnectionLabelLock,
   ProviderTransactionBusyError,
   recordSecurityEvent,
   runAsSystem,
@@ -64,7 +66,7 @@ import {
 function isAmbiguousRemoteRevokeFailure(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   if (isTimeoutError(error) || isAbortError(error)) return true;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return /timeout|timed out|aborted|network|ECONNRESET|ECONNREFUSED|fetch failed/i.test(message);
 }
 
@@ -327,7 +329,7 @@ export async function beginConnection(
           // Deletion takes this lock before placing its claim and discovering providers.
           await lockOrganizationSpaces(tx, organizationId);
           await requireConnectionOrganization(tx, context.actor, organizationId);
-          await advisoryLock(tx, "organization-connection-label", organizationId);
+          await advisoryLock(tx, organizationConnectionLabelLock(organizationId));
           const names = new Set(
             (
               await tx.connection.findMany({

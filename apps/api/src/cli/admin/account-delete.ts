@@ -1,16 +1,8 @@
 import {
   configuredMessaging,
-  createAgentHomeStore,
   createArtifactStore,
   createMeetingServices,
   createPushDelivery,
-  createRunSandbox,
-  GraphileJobPublisher,
-  machineCleanupRecords,
-  PostgresRealtimeFanout,
-  RemoteDiskAgentHomeStore,
-  RunJobPublisher,
-  RunStarter,
   SpaceMemoryProviderResolver,
   UserDevices,
   userDeviceForwardSecret,
@@ -32,6 +24,7 @@ import { createBillingService } from "../../billing/billing.js";
 import { adminEmail, findAdminAccount } from "./account-target.js";
 import type { AdminCommand, AdminContext } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
+import { withAdminSandbox } from "./admin-sandbox.js";
 import { adminBillingProvider } from "./billing-provider.js";
 
 export const accountDeleteCommand: AdminCommand = {
@@ -55,10 +48,8 @@ export const accountDeleteCommand: AdminCommand = {
   },
 };
 
-async function deleteAccount(
-  { env, pool, prisma, secrets, useJobs }: AdminContext,
-  userId: string,
-) {
+async function deleteAccount(context: AdminContext, userId: string) {
+  const { env, prisma, secrets } = context;
   if (env.wakeupDriver === "memory")
     throw new AdminCommandError("Account deletion from the CLI requires the database job runner");
   const provider = adminBillingProvider(env);
@@ -71,28 +62,7 @@ async function deleteAccount(
       );
   }
 
-  const realtime = new PostgresRealtimeFanout({
-    connectionString: env.realtimeDatabaseUrl,
-    publisher: pool,
-  });
-  const starter = new RunStarter(realtime);
-  const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
-  useJobs?.(jobs);
-  try {
-    const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
-      saveLimits: env.workspaceSaveLimits,
-      pool: pool,
-    });
-    const sandbox = await createRunSandbox(env.sandboxProvider, {
-      ...env.sandboxOptions,
-      supervisorUrl: env.sandboxSupervisorUrl,
-      supervisorToken: env.sandboxSupervisorToken,
-      dataDir: env.dataDir,
-      prisma,
-      secrets,
-      unreferencedMachines: machineCleanupRecords(jobs),
-      remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
-    });
+  await withAdminSandbox(context, async ({ realtime, jobs, home, sandbox }) => {
     const events = createThreadEvents(prisma, realtime);
     const { installations: messagingInstallations } = configuredMessaging({
       prisma,
@@ -130,7 +100,11 @@ async function deleteAccount(
         dataDir: env.dataDir,
         home,
         artifacts: createArtifactStore(env.dataDir, prisma),
-        memoryProviders: new SpaceMemoryProviderResolver(prisma, secrets),
+        memoryProviders: new SpaceMemoryProviderResolver(
+          prisma,
+          secrets,
+          env.mcpAllowPrivateEndpoint,
+        ),
         messagingInstallations,
         meetings,
         meetingCalendar,
@@ -182,9 +156,5 @@ async function deleteAccount(
       );
       await hooks.afterDeleteUser(userId);
     }
-  } finally {
-    await starter.stop();
-    await jobs.close();
-    await realtime.close();
-  }
+  });
 }

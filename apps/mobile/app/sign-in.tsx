@@ -38,6 +38,7 @@ import Svg, { Path } from "react-native-svg";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SocialSignInButtons } from "../components/settings/social-sign-in-buttons";
 import { AppMark } from "../components/ui/app-mark";
+import { ErrorText } from "../components/ui/error-text";
 import { currentApiBase } from "../lib/api/api";
 import { switchAccount } from "../lib/api/api-server";
 import { displayApiHost, usesCustomApiBase } from "../lib/api/endpoint";
@@ -457,12 +458,7 @@ export default function SignIn() {
                       />
                     ) : null}
                     {error && !reset?.passwordAuth ? (
-                      <Text
-                        accessibilityRole="alert"
-                        style={{ color: tokens.destructive, marginTop: 12 }}
-                      >
-                        {error}
-                      </Text>
+                      <ErrorText style={{ marginTop: 12 }}>{error}</ErrorText>
                     ) : null}
                     {reset?.passwordAuth && codeStep ? (
                       <>
@@ -491,9 +487,7 @@ export default function SignIn() {
                             color: tokens.foreground,
                           }}
                         />
-                        {error ? (
-                          <Text style={{ color: tokens.destructive, marginTop: 12 }}>{error}</Text>
-                        ) : null}
+                        {error ? <ErrorText style={{ marginTop: 12 }}>{error}</ErrorText> : null}
                         <NativeActionButton
                           disabled={pending || code.length < CODE_LENGTH}
                           label={pending ? t`Working…` : t`Continue`}
@@ -531,14 +525,7 @@ export default function SignIn() {
                             if (provider) void startProvider(provider);
                           }}
                         />
-                        {error ? (
-                          <Text
-                            accessibilityRole="alert"
-                            style={{ color: tokens.destructive, marginTop: 12 }}
-                          >
-                            {error}
-                          </Text>
-                        ) : null}
+                        {error ? <ErrorText style={{ marginTop: 12 }}>{error}</ErrorText> : null}
                       </>
                     ) : reset?.passwordAuth &&
                       mode === "forgot" &&
@@ -691,9 +678,7 @@ export default function SignIn() {
                             </View>
                           ) : null}
                         </View>
-                        {error ? (
-                          <Text style={{ color: tokens.destructive, marginTop: 12 }}>{error}</Text>
-                        ) : null}
+                        {error ? <ErrorText style={{ marginTop: 12 }}>{error}</ErrorText> : null}
                         <NativeActionButton
                           disabled={pending}
                           label={

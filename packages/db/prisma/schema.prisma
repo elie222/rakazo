@@ -1427,6 +1427,9 @@ model Bot {
   modelCredential   UserModelCredential? @relation(fields: [modelCredentialId], references: [id], onDelete: SetNull)
   thinkingLevel     String?
   disabledBuiltinTools String[] @default([])
+  /// When true (default), the bot sees every visible skill in the Space. When false, only `allowedSkillIds`.
+  allSkills            Boolean  @default(true)
+  allowedSkillIds      String[] @default([])
   webhookSecretId   String?
   teamChatAmbientEnabled Boolean @default(false)
   teamChatRules          String  @default("")

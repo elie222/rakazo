@@ -55,6 +55,9 @@ describePostgres("lockRows (PostgreSQL)", () => {
     const descending = prisma.$transaction((tx) => lockRows(tx, { spaces: [second, first] }));
     await untilWaitingOnRowLock();
     resume.resolve();
-    await expect(Promise.all([ascending, descending])).resolves.toEqual([undefined, undefined]);
+    await expect(Promise.all([ascending, descending])).resolves.toEqual([
+      undefined,
+      [first, second],
+    ]);
   });
 });

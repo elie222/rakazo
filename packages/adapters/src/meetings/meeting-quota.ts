@@ -1,7 +1,7 @@
+import { DAY_MS } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { runAsSystemInTransaction } from "@rakazo/db";
 
-const DAY_MS = 24 * 60 * 60_000;
 export const MEETING_DAILY_LIMIT = 20;
 
 type MeetingQuotaReader = Pick<Prisma.TransactionClient, "meetingSession" | "meetingAllowanceUse">;

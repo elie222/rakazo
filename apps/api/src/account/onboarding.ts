@@ -10,6 +10,8 @@ import {
   matchAppCatalog,
   mcpPresetForBlock,
   normalizeMcpEndpoint,
+  requestDeadline,
+  withAbort,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -118,37 +120,27 @@ export async function managedAppCatalog(
 ): Promise<ConnectionCatalogItem[]> {
   const providers = connectors.managedProviders();
   if (providers.length === 0) return [];
-  const controller = new AbortController();
-  const { signal } = controller;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let onAbort: (() => void) | undefined;
-  // A provider may ignore the signal, so the wait itself gives up when it fires.
-  const givenUp = new Promise<ConnectionCatalogItem[]>((resolve) => {
-    onAbort = () => resolve([]);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
+  const deadline = requestDeadline(timeoutMs, "Onboarding catalog lookup timed out");
   try {
+    // A provider may ignore the signal, so the wait itself gives up when it fires.
     const catalogs = await Promise.all(
       providers.map((provider) =>
-        Promise.race([
-          provider
-            .catalog({
-              operationId,
-              traceId: operationId,
-              spaceId: actor.spaceId,
-              userId: actor.userId,
-              botId,
-              signal,
-            })
-            .catch(() => []),
-          givenUp,
-        ]),
+        withAbort(
+          provider.catalog({
+            operationId,
+            traceId: operationId,
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId,
+            signal: deadline.signal,
+          }),
+          deadline.signal,
+        ).catch(() => []),
       ),
     );
     return catalogs.flat();
   } finally {
-    clearTimeout(timer);
-    if (onAbort) signal.removeEventListener("abort", onAbort);
+    deadline.dispose();
   }
 }
 

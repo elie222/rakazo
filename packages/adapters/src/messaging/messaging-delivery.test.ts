@@ -573,6 +573,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     },
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join("?");
+      if (sql.includes("pg_advisory_xact_lock")) return [];
       // The previous release's relay marker; a run without the key models the dropped column.
       if (sql.includes("teamChatMirroredAt")) {
         const run = world.runs.find((candidate) => candidate.id === values[0]);
@@ -2088,7 +2089,7 @@ describe("deliverRun to a group", () => {
       ),
     });
     Object.assign(t.prisma, {
-      spaceMember: { findFirst: vi.fn(async () => ({ id: "member-row" })) },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-row", role: "member" })) },
     });
     // Mentioned or not: its answer would stay in that private chat, so nothing wakes.
     groupRun(t.world, [text("m-1", "@Helper found it")]);

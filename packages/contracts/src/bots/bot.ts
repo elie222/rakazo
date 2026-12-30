@@ -152,6 +152,9 @@ export const BotSchema = z.object({
   /** The viewer may manage sharing, archive, or delete the bot (bot owner or Space owner). */
   canManageAccess: z.boolean().optional(),
   disabledBuiltinTools: z.array(z.string()).default([]),
+  /** When true (default), the bot sees every visible skill in the Space. When false, only `allowedSkillIds`. */
+  allSkills: z.boolean().optional(),
+  allowedSkillIds: z.array(z.string()).optional(),
   webhookConfigured: z.boolean(),
   /** Present when created with an idempotency key (e.g. onboarding:first). */
   spawnKey: z.string().nullable(),

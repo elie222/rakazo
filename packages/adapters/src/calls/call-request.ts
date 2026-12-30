@@ -16,7 +16,9 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  advisoryLock,
   appendEventInTransaction,
+  callLock,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   isUniqueViolation,
@@ -26,7 +28,6 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { publishMessage, runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
@@ -255,7 +256,7 @@ export async function requestUserCall(
   // write here names the run's own thread.
   const result = await runAsSystem("check the call cooldown across the user's Spaces", () =>
     deps.prisma.$transaction(async (tx) => {
-      await advisoryLock(tx, "call", run.userId, "joined");
+      await advisoryLock(tx, callLock(run.userId));
       // A shared bot rings its creator from their chat with it; a private bot rings only the
       // member whose private chat this is.
       const target = await tx.thread.findFirst({

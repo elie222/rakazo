@@ -1,6 +1,7 @@
 import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/contracts";
 import { pollUntil } from "../primitives/retry.js";
 import { isRetryableError } from "../primitives/retry-policy.js";
+import { DAY_MS } from "../primitives/time.js";
 
 export type ModelOAuthCompletion =
   | { status: "pending" }
@@ -65,8 +66,6 @@ export async function waitForModelOAuthCompletion(
 function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason ?? new Error("OAuth polling cancelled");
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Whole days left until a subscription sign-in expires: 0 when less than 24 hours

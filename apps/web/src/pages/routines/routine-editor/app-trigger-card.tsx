@@ -530,7 +530,8 @@ export function AppTriggerCard({
                     <Input
                       id={fieldId}
                       type={field.type === "integer" || field.type === "number" ? "number" : "text"}
-                      value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
+                      // A number stays a number, so React leaves "1.0" as typed instead of rewriting it to "1".
+                      value={typeof rawVal === "number" ? rawVal : String(rawVal ?? "")}
                       placeholder={field.description}
                       onChange={(e) => {
                         const next = e.target.value;

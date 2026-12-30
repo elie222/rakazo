@@ -96,7 +96,7 @@ export async function appendPhoneCallLines(
   source: HeldLease | "user",
   batchId?: string,
 ): Promise<{ length: number; added: number }> {
-  await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+  await lockRows(tx, { phone_calls: callId });
   const call = await tx.phoneCall.findUnique({
     where: { id: callId },
     select: {

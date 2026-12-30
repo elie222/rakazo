@@ -251,7 +251,7 @@ export async function botTemplateSharing(
   return prisma.$transaction(async (tx) => {
     // Held while the owner is checked and the requests are read, so a bot handed to someone else
     // waits, and its former owner never reads the new owner's request.
-    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR SHARE`;
+    await lockRows(tx, { bots: botId }, { mode: "share" });
     // Allow archived bots so their owner can still see sharing state and take a listing down.
     const draft = await botTemplateDraft(tx, actor, botId, { archived: true });
     const rows = await tx.botTemplateShare.findMany({

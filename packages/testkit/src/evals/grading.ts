@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import { getLogger, serializeError } from "@rakazo/logging";
 import type { Criterion, EvalCase, Evidence } from "./cases.js";
 import type { EvalJudge } from "./judge.js";
@@ -20,19 +21,14 @@ export function isUnknownModelNotice(reply: string): boolean {
 }
 
 export async function withinDeadline<T>(work: Promise<T>, deadline: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = requestDeadline(
+    Math.max(1, deadline - Date.now()),
+    "Background work exceeded trial deadline",
+  );
   try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("Background work exceeded trial deadline")),
-          Math.max(1, deadline - Date.now()),
-        );
-      }),
-    ]);
+    return await withAbort(work, limit.signal);
   } finally {
-    if (timer) clearTimeout(timer);
+    limit.dispose();
   }
 }
 

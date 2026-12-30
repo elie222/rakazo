@@ -4,9 +4,11 @@ import type {
   ConnectorRoute,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { isRecord } from "@rakazo/core";
 import { Check, Errors } from "typebox/schema";
 import { z } from "zod";
 import { catalogIdForRoute } from "../approvals/approval-effect.js";
+import { localSchemaReference } from "../models/endpoints/openai-tool-parameters.js";
 import type { CatalogNameGroup } from "./lazy-tool-catalog.tool-definition.js";
 import {
   CATALOG_EXECUTE,
@@ -387,29 +389,8 @@ export function resolveCatalogCall(
 
 type JsonObject = Record<string, unknown>;
 
-const isObject = (value: unknown): value is JsonObject =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
 function schemaTypes(schema: JsonObject): string[] {
   return [schema.type].flat().filter((type): type is string => typeof type === "string");
-}
-
-function resolveLocalRef(root: JsonObject, ref: string): unknown {
-  if (!ref.startsWith("#/")) return undefined;
-  // Decode before splitting, as hoistPointerRefs does for the validator.
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(ref.slice(2));
-  } catch {
-    return undefined;
-  }
-  let node: unknown = root;
-  for (const raw of decoded.split("/")) {
-    const segment = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (!isObject(node) || !Object.hasOwn(node, segment)) return undefined;
-    node = node[segment];
-  }
-  return node;
 }
 
 const PLAIN_INTEGER = /^-?\d+$/;
@@ -434,12 +415,12 @@ export function coerceToolArgs(
 ): unknown {
   if (depth > 32 || --budget.calls < 0) return value;
   if (typeof schema.$ref === "string") {
-    const target = resolveLocalRef(root, schema.$ref);
-    return isObject(target) ? coerceToolArgs(target, value, root, depth + 1, budget) : value;
+    const target = localSchemaReference(root, schema.$ref);
+    return isRecord(target) ? coerceToolArgs(target, value, root, depth + 1, budget) : value;
   }
   const union = schema.anyOf ?? schema.oneOf;
   if (Array.isArray(union)) {
-    const alternatives = union.filter(isObject);
+    const alternatives = union.filter(isRecord);
     const matches = (alt: JsonObject) => {
       const types = schemaTypes(alt);
       return (
@@ -474,18 +455,18 @@ export function coerceToolArgs(
     if (types.includes("number") && printsExactly(asNumber)) return asNumber;
     return value;
   }
-  if (Array.isArray(value) && isObject(schema.items)) {
+  if (Array.isArray(value) && isRecord(schema.items)) {
     const items = schema.items;
     return value.map((item) => coerceToolArgs(items, item, root, depth + 1, budget));
   }
-  if (isObject(value) && isObject(schema.properties)) {
+  if (isRecord(value) && isRecord(schema.properties)) {
     const properties = schema.properties;
     return Object.fromEntries(
       Object.entries(value).map(([key, entry]) => {
         const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
         return [
           key,
-          isObject(property) ? coerceToolArgs(property, entry, root, depth + 1, budget) : entry,
+          isRecord(property) ? coerceToolArgs(property, entry, root, depth + 1, budget) : entry,
         ];
       }),
     );
@@ -558,7 +539,7 @@ const mapSubschemas = (node: object, walk: (schema: unknown) => unknown): JsonOb
 function stripSchemaDefaults(root: JsonObject): JsonObject {
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
-    if (!isObject(node)) return node;
+    if (!isRecord(node)) return node;
     const { default: _omitted, ...rest } = node;
     return mapSubschemas(rest, walk);
   };
@@ -572,9 +553,9 @@ function relaxNot(root: JsonObject): JsonObject | undefined {
   let found = false;
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
-    if (!isObject(node)) return node;
+    if (!isRecord(node)) return node;
     const { not, oneOf, ...rest } = mapSubschemas(node, walk);
-    if (not !== undefined && !(isObject(node.not) && Object.keys(node.not).length === 0)) {
+    if (not !== undefined && !(isRecord(node.not) && Object.keys(node.not).length === 0)) {
       found = true;
     }
     if (oneOf === undefined) return rest;
@@ -602,22 +583,6 @@ function hoistPointerRefs(root: Record<string, unknown>): Record<string, unknown
   const hoistedNames = new Map<unknown, string>();
   const hoisted: Record<string, unknown> = {};
 
-  const resolve = (pointer: string): unknown => {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(pointer.slice(2));
-    } catch {
-      return;
-    }
-    let node: unknown = root;
-    for (const raw of decoded.split("/")) {
-      const segment = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-      if (node == null || typeof node !== "object" || !Object.hasOwn(node, segment)) return;
-      node = (node as Record<string, unknown>)[segment];
-    }
-    return node;
-  };
-
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
     if (node == null || typeof node !== "object") return node;
@@ -626,7 +591,7 @@ function hoistPointerRefs(root: Record<string, unknown>): Record<string, unknown
     if (typeof ref !== "string" || !ref.startsWith("#/")) return result;
     const segments = ref.slice(2).split("/");
     if (segments.length === 2 && segments[0] === defsKey) return result;
-    const target = resolve(ref);
+    const target = localSchemaReference(root, ref);
     if (target === undefined) return result;
     let name = hoistedNames.get(target);
     if (!name) {

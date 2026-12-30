@@ -9,6 +9,7 @@ import type {
 import { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   anySignal,
+  cancelResponseBody,
   deadlineSignal,
   parseRetryAfter,
   readBoundedJsonResponse,
@@ -402,7 +403,7 @@ export class InfisicalSecretStore extends SecretChanges implements SecretStore {
             throw new SecretNotFoundError();
           }
           if (!response.ok) {
-            await response.body?.cancel();
+            cancelResponseBody(response);
             if (response.status === 429 || response.status >= 500)
               transient = {
                 retryAfterMs: parseRetryAfter(response.headers.get("retry-after"), this.now()),
@@ -410,7 +411,7 @@ export class InfisicalSecretStore extends SecretChanges implements SecretStore {
             throw new SecretStoreUnavailableError(response.status);
           }
           if (method === "DELETE") {
-            await response.body?.cancel();
+            cancelResponseBody(response);
             this.degraded = false;
             return {};
           }

@@ -6,6 +6,7 @@ import type {
   BrowserSnapshotResult,
 } from "@rakazo/adapter-kit";
 import type { PurchaseCardField } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import type { JSDOM } from "jsdom";
 
 const INTERACTIVE_SELECTOR = [
@@ -146,7 +147,7 @@ export class PageBrowserSession {
           title: snap.title,
           tree: snap.tree,
           elements: snap.elements,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
           ...(error instanceof FillRefused || error instanceof SettledStep
             ? { uncertain: false }
             : { fallback: "computer_act" as const }),

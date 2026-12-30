@@ -5,6 +5,7 @@ import {
   parseRetryAfter,
   ResponseTooLargeError,
   readBoundedResponseBytes,
+  readResponsePrefix,
   withAbort,
 } from "@rakazo/core";
 import type { Dispatcher } from "undici";
@@ -218,13 +219,13 @@ export async function fetchSafeHttpRequest(
       } as RequestInit & { dispatcher: Dispatcher }),
       signal,
     );
-    const body = await readBodyPrefix(response, maxBytes + 1, signal);
+    const { bytes: body, truncated } = await readResponsePrefix(response, { maxBytes, signal });
     return {
       url: validated.href,
       status: response.status,
       headers: response.headers,
-      body: body.slice(0, maxBytes),
-      truncated: body.byteLength > maxBytes,
+      body,
+      truncated,
     };
   });
 }
@@ -380,7 +381,7 @@ async function followRedirects(
   }
 
   const body = state.truncate
-    ? await readBodyPrefix(response, state.maxBytes, state.signal)
+    ? (await readResponsePrefix(response, { maxBytes: state.maxBytes, signal: state.signal })).bytes
     : await readBodyCapped(response, state.maxBytes, state.signal);
 
   return {
@@ -414,33 +415,6 @@ export async function readBodyCapped(
       return withAbort(operation(), signal);
     },
   });
-}
-
-/** Read at most maxBytes and release the rest of the stream unread. */
-async function readBodyPrefix(
-  response: Response,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<Uint8Array> {
-  if (!response.body) {
-    const buffer = await withAbort(response.arrayBuffer(), signal);
-    return new Uint8Array(buffer).slice(0, maxBytes);
-  }
-  const reader = response.body.getReader();
-  const prefix = new Uint8Array(maxBytes);
-  let total = 0;
-  try {
-    while (total < maxBytes) {
-      const { done, value } = await withAbort(reader.read(), signal);
-      if (done) break;
-      const take = Math.min(value.byteLength, maxBytes - total);
-      prefix.set(value.subarray(0, take), total);
-      total += take;
-    }
-  } finally {
-    void Promise.resolve(reader.cancel()).catch(() => undefined);
-  }
-  return prefix.slice(0, total);
 }
 
 function assertPublicAddresses(addresses: ResolvedAddress[]): void {
