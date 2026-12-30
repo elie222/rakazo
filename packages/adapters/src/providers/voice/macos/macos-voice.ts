@@ -14,7 +14,7 @@ import type {
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
 import { MAX_VOICE_AUDIO_BYTES } from "@rakazo/core";
-import { MAX_SPEAK_CHARS } from "../../../voice/voice-http.js";
+import { MAX_SPEAK_CHARS, VoiceProviderRefusedError } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
 
 export const MACOS_VOICE_PROVIDER_ID = "macos";
@@ -96,7 +96,7 @@ export class MacOsVoiceProvider implements VoiceProvider {
     if (text.length > MAX_SPEAK_CHARS) throw new Error("That utterance is too long to speak.");
     const voices = await this.installedVoices();
     if (!voices.some((voice) => voice.id === request.voiceId)) {
-      throw new Error("That voice is not installed on this Mac.");
+      throw new VoiceProviderRefusedError("That voice is not installed on this Mac.", 404);
     }
     const dir = await mkdtemp(join(tmpdir(), "rakazo-say-"));
     try {

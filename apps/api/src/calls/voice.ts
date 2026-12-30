@@ -60,7 +60,7 @@ import {
 } from "../voice/http-audio-input.js";
 import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
-import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
+import { includedBotVoice, loadBotVoiceId, synthesizeWithFallback } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -757,7 +757,8 @@ export async function synthesizeVoice(
       target.cred.provider,
       target.linked,
       () =>
-        provider.synthesize(
+        synthesizeWithFallback(
+          provider,
           {
             text,
             voiceId,
@@ -766,6 +767,8 @@ export async function synthesizeVoice(
             signal: input.signal,
           },
           voiceContext(actor, input.signal),
+          // includedBotVoice already guards the included voice.
+          target.deployment || input.voiceId ? undefined : target.cred.voiceId,
         ),
       input.signal,
     ),
@@ -920,8 +923,8 @@ export function mountVoiceHttpRoutes(
         headers: {
           "content-type": clip.mimeType,
           "cache-control": "no-store",
-          // Set only when the provider spoke with a voice other than the one asked for.
-          ...(clip.voiceId ? { "x-voice-id": clip.voiceId } : {}),
+          // Set only when another voice spoke than the one asked for, and a header can carry its id.
+          ...(clip.voiceId && /^[ -~]+$/.test(clip.voiceId) ? { "x-voice-id": clip.voiceId } : {}),
         },
       });
     } catch (error) {

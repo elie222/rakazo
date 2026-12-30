@@ -1138,6 +1138,66 @@ describe("synthesizeVoice", () => {
     expect(synthesize.mock.calls[1]?.[0]).toMatchObject({ voiceId: "space-voice" });
   });
 
+  function botVoiceDeps(synthesize: ReturnType<typeof vi.fn>) {
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
+    const prisma = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ voiceId: "bot-voice" }) },
+      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      userVoicePreference: {
+        findFirst: vi.fn().mockResolvedValue({
+          voiceId: "voice-1",
+          credential: { id: "cred-1", provider: "fish-audio", secretId: "secret-1" },
+        }),
+      },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "cipher" }),
+      },
+    };
+    return { prisma, secrets: { load: () => "fish-key" } } as unknown as VoiceDeps;
+  }
+
+  it("speaks with the default voice when the provider refuses the bot's saved one", async () => {
+    const synthesize = vi
+      .fn()
+      .mockRejectedValueOnce(new VoiceProviderRefusedError("unknown voice", 400))
+      .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
+
+    const clip = await synthesizeVoice(botVoiceDeps(synthesize), actor, {
+      botId: "bot-1",
+      text: "Hello",
+    });
+
+    expect(synthesize.mock.calls.map(([request]) => request.voiceId)).toEqual([
+      "bot-voice",
+      "voice-1",
+    ]);
+    expect(clip.voiceId).toBe("voice-1");
+  });
+
+  it("retries only once and reports why the default voice failed", async () => {
+    const synthesize = vi
+      .fn()
+      .mockRejectedValueOnce(new VoiceProviderRefusedError("unknown voice", 404))
+      .mockRejectedValue(new VoiceProviderRefusedError("busy", 429));
+
+    await expect(
+      synthesizeVoice(botVoiceDeps(synthesize), actor, { botId: "bot-1", text: "Hello" }),
+    ).rejects.toMatchObject({ code: "VOICE_RATE_LIMITED" });
+    expect(synthesize).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a voice named in the request", "asked-voice", 404],
+    ["a rate limit", undefined, 429],
+  ])("does not retry %s", async (_case, voiceId, status) => {
+    const synthesize = vi.fn().mockRejectedValue(new VoiceProviderRefusedError("refused", status));
+
+    await expect(
+      synthesizeVoice(botVoiceDeps(synthesize), actor, { botId: "bot-1", voiceId, text: "Hello" }),
+    ).rejects.toThrow();
+    expect(synthesize).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["VOICE_OUT_OF_CREDIT", 402],
     ["VOICE_KEY_REJECTED", 403],
