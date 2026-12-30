@@ -18,6 +18,7 @@ import {
   changeMessageBlocks,
   createThreadMessageInTransaction,
   IsolationError,
+  lockRows,
   organizationItemIn,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -194,7 +195,7 @@ export async function promptFocus(
   // Check + insert + event in one transaction so concurrent promptFocus calls
   // cannot duplicate cards, and a concurrent user send cannot publish first.
   const committed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+    await lockRows(tx, { threads: thread.id });
     const recent = await tx.message.findMany({
       where: { threadId: thread.id },
       select: { id: true, role: true, blocks: true },
@@ -238,7 +239,7 @@ async function answerPendingChoice(
   mapBlock: (block: MessageBlock) => MessageBlock,
 ): Promise<boolean> {
   const claimed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: target.threadId });
     const recent = await tx.message.findMany({
       where: { threadId: target.threadId },
       orderBy: { createdAt: "asc" },
@@ -417,7 +418,7 @@ export async function markAppConnected(
       await lockApprovalServers(tx, actor, [signedIn.id]);
     }
     // Two authorizations may finish together on an onboarding message with multiple cards.
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+    await lockRows(tx, { threads: thread.id });
     // Onboarding cards sit at the start of the chat and inline cards near the end;
     // bound both reads so a long chat is never scanned in full.
     const select = { id: true, seq: true, blocks: true, botId: true, runId: true } as const;

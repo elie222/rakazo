@@ -44,23 +44,26 @@ function fakeClient(overrides: Partial<PipedreamTriggersClient> = {}): Pipedream
 
 describe("PipedreamTriggerProvider", () => {
   it("stays off until Pipedream Connect credentials and PIPEDREAM_WEBHOOK_SECRET are set", () => {
-    expect(pipedreamTriggerConfigFromEnv({})).toBeUndefined();
+    expect(pipedreamTriggerConfigFromEnv({ encryptionKey: "" })).toBeUndefined();
     expect(
       pipedreamTriggerConfigFromEnv({
-        PIPEDREAM_CLIENT_ID: "c",
-        PIPEDREAM_CLIENT_SECRET: "s",
-        PIPEDREAM_PROJECT_ID: "p",
+        pipedreamClientId: "c",
+        pipedreamClientSecret: "s",
+        pipedreamProjectId: "p",
+        encryptionKey: "enc",
       }),
     ).toBeUndefined();
     expect(
-      pipedreamTriggerConfigFromEnv({
-        PIPEDREAM_CLIENT_ID: "c",
-        PIPEDREAM_CLIENT_SECRET: "s",
-        PIPEDREAM_PROJECT_ID: "p",
-        PIPEDREAM_ENVIRONMENT: "production",
-        PIPEDREAM_WEBHOOK_SECRET: "wh",
-        ENCRYPTION_KEY: "enc",
-      }),
+      pipedreamTriggerConfigFromEnv(
+        {
+          pipedreamClientId: "c",
+          pipedreamClientSecret: "s",
+          pipedreamProjectId: "p",
+          pipedreamEnvironment: "production",
+          encryptionKey: "enc",
+        },
+        "wh",
+      ),
     ).toEqual({
       clientId: "c",
       clientSecret: "s",

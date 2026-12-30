@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { chatThreadKey, composerDraftKey } from "@rakazo/core";
 import { act } from "react";

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   organization: null as { name: string; role: string; memberCount: number } | null,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/content-bottom-inset", () => ({ useContentBottomInset: () => 0 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../api/roster-signals", () => ({ useLiveStream: () => {} }));
 vi.mock("expo-router", () => ({

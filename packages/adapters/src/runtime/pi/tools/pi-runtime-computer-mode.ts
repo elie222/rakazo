@@ -12,6 +12,7 @@ import {
   modelForCompletion,
   resolveRuntimeModel,
   sameModelTarget,
+  targetAcceptsImages,
 } from "../pi-runtime-models.js";
 import { parametersFor } from "./pi-runtime-tool-parameters.js";
 
@@ -105,7 +106,7 @@ export function computerTarget(
     throw new Error("Computer model requires an explicitly authenticated configuration");
   const selected = resolveRuntimeModel(config);
   if (!selected.model) throw new Error("Computer model is unavailable");
-  if (!selected.model.input.includes("image") || config.acceptsImages === false)
+  if (!targetAcceptsImages({ config, model: selected.model }))
     throw new Error("Computer model must support image input");
   return {
     config: { ...config, thinkingLevel: config.thinkingLevel ?? DEFAULT_THINKING_LEVEL },

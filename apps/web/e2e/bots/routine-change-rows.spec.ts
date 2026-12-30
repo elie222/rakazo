@@ -30,6 +30,8 @@ test("routine changes leave one-line rows in the chat", async ({ page }, testInf
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(rows.last()).toHaveText('Disabled routine "Morning joke"');
+  // A routine read already in flight can briefly show the old state; press what the list settles on.
+  await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(rows.last()).toHaveText('Enabled routine "Morning joke"');
 

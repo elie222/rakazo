@@ -451,7 +451,7 @@ describe("codex live catalog", () => {
       },
       codexCatalog: { read: vi.fn(async () => [liveModel(spark)]) },
     } as unknown as RouterDeps;
-    const handler = new RPCHandler(createRouter(deps));
+    const handler = appHandler(deps);
 
     const response = await call(handler, "models/setDefault", {
       provider: "openai-codex",
@@ -507,7 +507,7 @@ describe("codex live catalog", () => {
       },
       codexCatalog: { read: vi.fn(async () => [liveModel(luna)]) },
     } as unknown as RouterDeps;
-    const handler = new RPCHandler(createRouter(deps));
+    const handler = appHandler(deps);
 
     const response = await call(handler, "models/setDefault", {
       provider: "openai-codex",
@@ -521,6 +521,57 @@ describe("codex live catalog", () => {
         message: expect.stringMatching(/not available with your current sign-in/i),
       }),
     });
+  });
+
+  it("rejects models.setDefault for a bundled Codex model omitted by the account's live catalog", async () => {
+    const stamp = new Date("2026-01-01T00:00:00.000Z");
+    const oauthCredential = {
+      id: "cred-oauth",
+      userId: actor.userId,
+      provider: "openai-codex",
+      label: "ChatGPT",
+      secretId: "secret-oauth",
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+    const tx = {
+      userModelCredential: { findMany: vi.fn().mockResolvedValue([oauthCredential]) },
+      userModelPreference: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+        upsert: vi.fn(async () => ({ id: "pref" })),
+      },
+      secret: {
+        findFirst: vi.fn(async () => ({ id: "secret-oauth", ciphertext: "cipher-oauth" })),
+      },
+    };
+    const deps = {
+      prisma: { ...tx, $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)) },
+      secrets: { load: vi.fn(() => oauth("acct-live-test")) },
+      env: {
+        defaultProvider: "fake",
+        defaultModel: "fake-model",
+        webOrigin: "http://127.0.0.1:5173",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "fake",
+      },
+      codexCatalog: { read: vi.fn(async () => [liveModel(luna)]) },
+    } as unknown as RouterDeps;
+    const handler = appHandler(deps);
+
+    const rejected = await call(handler, "models/setDefault", {
+      provider: "openai-codex",
+      modelId: "gpt-6.2-sol",
+    });
+    expect(rejected.status).toBe(400);
+    expect(tx.userModelPreference.upsert).not.toHaveBeenCalled();
+
+    const accepted = await call(handler, "models/setDefault", {
+      provider: "openai-codex",
+      modelId: luna,
+    });
+    expect(accepted.status).toBe(200);
+    expect(tx.userModelPreference.upsert).toHaveBeenCalled();
   });
 
   it.each(["unchanged", "rotated", "reconnected", "unavailable"] as const)(

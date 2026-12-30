@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type {
   BillingPrice,
   BillingProvider,
@@ -36,17 +35,14 @@ import {
   computerHourPriceMicros,
   createBillingAccount,
   creditAccount,
-  ensureUnifiedPlanAllowance,
   evictReadCache,
   expireModelCredits,
-  extendByokTrialCheckout,
-  fundableCreditMicros,
+  fundableComputerAllowance,
   hasBillingAccess,
   hasModelAccess,
   holdsUnspentCreditGrant,
   includedKindLimits,
   isUnifiedPlanPrice,
-  kindUsageThisPeriod,
   MICROS_PER_DOLLAR,
   monthlyCreditUsage,
   needsBillingPortal,
@@ -63,11 +59,14 @@ import {
   syncCreditPurchases,
   unexpiredCreditAccount,
   unexpiredCreditBalance,
+  usedUpKindLimits,
 } from "@rakazo/db";
 import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
 import { activateByokPlan } from "./activate-byok-plan.js";
+import { notifyCreditsAdded, refreshOrganizationCredits } from "./billing-credits-refresh.js";
+import * as err from "./billing-errors.js";
 import type { BillingService } from "./billing-service.js";
 import { createByokPlanChanger } from "./byok-plan-changes.js";
 import {
@@ -80,6 +79,7 @@ import {
   subscriptionStarted,
   yearlyPlan,
 } from "./byok-terms.js";
+import { trialCheckoutOpened } from "./checkout-emails.js";
 import type { UnderLease } from "./checkout-lease.js";
 import { withCheckoutLease } from "./checkout-lease.js";
 import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
@@ -87,7 +87,7 @@ import { assertCreditAmountOffered, creditAmountsFor } from "./credit-amounts.js
 import { reportCreditsConnected } from "./credits-connected.js";
 import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
-import { schedulePlanStartEmails } from "./plan-start-emails.js";
+import { schedulePlanEndedEmail, schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
 import { createSeatReconciliation } from "./seat-count.js";
 import { createStoreBilling, departingAccounts, storeCheckoutOpen } from "./store-billing.js";
@@ -119,6 +119,7 @@ export function createBillingService(deps: {
   experiments?: Experiments;
   partnerProgram?: PartnerProgram;
   scheduleLifecycleEmail?: ScheduleLifecycleEmail;
+  onCreditsAdded?: (organizationId: string) => Promise<void> | void;
 }): BillingService {
   const { prisma, provider } = deps;
   const appUrl = `${deps.webOrigin}/app`;
@@ -153,16 +154,16 @@ export function createBillingService(deps: {
       spaceId: actor.spaceId,
       userId: actor.userId,
     });
-    if (!found) throw new ORPCError("FORBIDDEN");
+    if (!found) throw new err.BillingAccessDeniedError();
     return found;
   }
 
   async function managedOrganization(actor: Actor) {
     const found = await organization(actor);
-    if (!found.isOwner) throw new ORPCError("FORBIDDEN");
+    if (!found.isOwner) throw new err.BillingAccessDeniedError();
     // Deletion cancels billing once, so nothing may start a charge after it claims the org.
     if (await organizationBeingDeleted(found.organizationId))
-      throw new ORPCError("CONFLICT", { message: "Organization is being deleted" });
+      throw new err.OrganizationDeletingBillingError();
     return found;
   }
 
@@ -210,11 +211,13 @@ export function createBillingService(deps: {
           where: { ...funded, mode: null },
           data,
         });
-        if (added)
+        if (added) {
           await prisma.modelCreditAccount.updateMany({
             where: { ...funded, pendingCreditCheckout: true },
             data,
           });
+          await notifyCreditsAdded(account.organizationId, deps.onCreditsAdded);
+        }
         if (first.count > 0)
           await bestEffort(
             "credits connect analytics",
@@ -268,6 +271,11 @@ export function createBillingService(deps: {
     await bestEffort(
       "billing analytics",
       reportCancellation(previous, live).then(() => reportPlanChange(previous, live, paymentDate)),
+    );
+    await schedulePlanEndedEmail(
+      { schedule: deps.scheduleLifecycleEmail, ownerUserId },
+      previous,
+      live,
     );
   }
 
@@ -416,7 +424,7 @@ export function createBillingService(deps: {
         // cancellation holds the same lease: re-check, so no session opens that the
         // cancellation cannot see and the organization cannot outlive.
         if (await organizationBeingDeleted(account.organizationId))
-          throw new ORPCError("CONFLICT", { message: "Organization is being deleted" });
+          throw new err.OrganizationDeletingBillingError();
         const latest = await billingAccountForOrganization(prisma, account.organizationId);
         if (latest && (latest.storePurchaseToken || storeCheckoutOpen(latest)))
           throw new ClientError("CONFLICT", "Finish managing your subscription in the app store.");
@@ -455,7 +463,8 @@ export function createBillingService(deps: {
     tier: ByokTier = "standard",
   ) {
     const amountCents = byokTierPriceCents(tier, interval);
-    if (amountCents === null || !provider.createByokCheckout) throw new ORPCError("NOT_FOUND");
+    if (amountCents === null || !provider.createByokCheckout)
+      throw new err.BillingFeatureUnavailableError();
     const [account, credits, days, hadTrial] = await Promise.all([
       billingAccountFor(actor, organizationId),
       creditAccount(prisma, organizationId),
@@ -501,7 +510,7 @@ export function createBillingService(deps: {
         }
         // The session starts expiring at its creation, so the hold lasts from there too. A
         // failure here must not give the hold back: the session exists and stays payable.
-        if (hold) await extendByokTrialCheckout(prisma, organizationId, hold);
+        if (hold) await trialCheckoutOpened(deps, organizationId, actor.userId, hold);
         return session;
       });
       deps.analytics?.capture(actor.userId, {
@@ -515,7 +524,7 @@ export function createBillingService(deps: {
     } catch (error) {
       if (!(error instanceof BillingCheckoutCompletedError)) throw error;
       await sync(account.customerId);
-      throw new ORPCError("CONFLICT", { message: "Manage your existing subscription in Billing" });
+      throw new err.ExistingSubscriptionBillingError();
     }
   }
 
@@ -561,9 +570,9 @@ export function createBillingService(deps: {
         !subscription.cancelAtPeriodEnd &&
         !["canceled", "incomplete_expired"].includes(subscription.status ?? "")
       )
-        throw new ORPCError("CONFLICT", {
-          message: "Cancel monthly credits in Billing before switching to your API key.",
-        });
+        throw new err.BillingConflictError(
+          "Cancel monthly credits in Billing before switching to your API key.",
+        );
       // An unpaid own-key choice keeps the current funding until checkout completes.
       if (
         funding === "byok" &&
@@ -581,8 +590,9 @@ export function createBillingService(deps: {
     },
 
     async purchaseCredits(actor, { client, ...input }) {
-      if (!modelCredits || !provider.createCreditCheckout) throw new ORPCError("NOT_FOUND");
-      if (deps.managedModelsAvailable === false) throw new ORPCError("PRECONDITION_FAILED");
+      if (!modelCredits || !provider.createCreditCheckout)
+        throw new err.BillingFeatureUnavailableError();
+      if (deps.managedModelsAvailable === false) throw new err.ManagedModelsUnavailableError();
       const { organizationId } = await managedOrganization(actor);
       await assertCreditAmountOffered(prisma, organizationId, input.amountCents);
       const account = await billingAccountFor(actor, organizationId);
@@ -610,15 +620,13 @@ export function createBillingService(deps: {
         return checkout;
       } catch (error) {
         if (error instanceof BillingCheckoutCompletedError)
-          throw new ORPCError("CONFLICT", {
-            message: "Manage your existing subscription in Billing",
-          });
+          throw new err.ExistingSubscriptionBillingError();
         throw error;
       }
     },
 
     async setMonthlyCredits(actor, amountCents, expectedAmountCents) {
-      if (!modelCredits) throw new ORPCError("NOT_FOUND");
+      if (!modelCredits) throw new err.BillingFeatureUnavailableError();
       await changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
         amountCents,
         expectedAmountCents,
@@ -628,7 +636,7 @@ export function createBillingService(deps: {
 
     async computerUsage(actor) {
       const { organizationId, isOwner } = await organization(actor);
-      if (!isOwner) throw new ORPCError("FORBIDDEN");
+      if (!isOwner) throw new err.BillingAccessDeniedError();
       if (!modelCredits || !deps.sandbox) return { computers: [], otherHours: 0 };
       return readComputerUsage(prisma, deps.sandbox, organizationId, actor.spaceId);
     },
@@ -675,33 +683,31 @@ export function createBillingService(deps: {
     async status(actor) {
       if (modelCredits) {
         const { organizationId, isOwner } = await organization(actor);
-        if (isOwner)
-          await applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) =>
-            getLogger().error("access grant failed", error),
-          );
+        await refreshOrganizationCredits(prisma, actor, organizationId, {
+          isOwner,
+          managedModelsAvailable: deps.managedModelsAvailable,
+          onCreditsAdded: deps.onCreditsAdded,
+        });
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
-        if (deps.managedModelsAvailable !== false) {
-          await ensureUnifiedPlanAllowance(prisma, organizationId);
-        }
         const hourMicros = deps.sandbox
           ? sandboxDisplayedHourMicros(deps.sandbox)
           : (computerHourPriceMicros(undefined) ?? 0);
         const [
           credits,
           account,
-          computerFunds,
+          computerAllowance,
           mediaLimits,
           days,
           hadTrial,
           usage,
           amounts,
-          kindUsage,
+          usedUpKinds,
         ] = await Promise.all([
           unexpiredCreditAccount(prisma, organizationId),
           billingAccountForOrganization(prisma, organizationId),
           deps.sandbox && hourMicros > 0
-            ? fundableCreditMicros(prisma, "computer", organizationId, actor.userId)
+            ? fundableComputerAllowance(prisma, organizationId, actor.userId)
             : null,
           media && (media.prices.imageMicros > 0 || media.prices.videoMicros > 0)
             ? includedKindLimits(prisma, organizationId, ["image", "video"])
@@ -710,7 +716,7 @@ export function createBillingService(deps: {
           organizationOwnerHadTrial(prisma, organizationId, "byok"),
           monthlyCreditUsage(prisma, organizationId),
           creditAmountsFor(prisma, organizationId),
-          kindUsageThisPeriod(prisma, organizationId),
+          usedUpKindLimits(prisma, organizationId),
         ]);
         const now = new Date();
         const mediaLimit = mediaLimits.reduce((sum, limit) => sum + limit.limitMicros, 0n);
@@ -814,11 +820,11 @@ export function createBillingService(deps: {
           currentPeriodEndsAt: account?.currentPeriodEndsAt?.toISOString() ?? null,
           cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false,
           hasCustomer: Boolean(account),
-          // How long the credits this member may spend run a computer.
-          computerHoursLeft:
-            computerFunds === null ? null : sandboxHoursLeft(Number(computerFunds), hourMicros),
+          computerHoursLeft: computerAllowance
+            ? sandboxHoursLeft(Number(computerAllowance.fundsMicros), hourMicros)
+            : null,
           ...(sized && { standardComputerHours: true as const }),
-          computerHoursResetAt: null,
+          computerHoursResetAt: computerAllowance?.resetsAt?.toISOString() ?? null,
           ...(mediaLimit > 0n && {
             media: {
               // A cent is 10,000 micros; a part-spent cent shows as spent.
@@ -826,16 +832,12 @@ export function createBillingService(deps: {
               limitCents: Number(mediaLimit / 10_000n),
             },
           }),
-          kindUsage: kindUsage.map((entry) => ({
-            kind: entry.kind,
-            usedUsd: Number(entry.usedMicros) / MICROS_PER_DOLLAR,
-            ...(entry.limit && {
-              limit: {
-                limitUsd: Number(entry.limit.limitMicros) / MICROS_PER_DOLLAR,
-                leftUsd: Number(entry.limit.leftMicros) / MICROS_PER_DOLLAR,
-              },
-            }),
-          })),
+          ...(usedUpKinds.length > 0 && {
+            usedUpKinds: usedUpKinds.map((entry) => ({
+              kind: entry.kind,
+              resetsAt: entry.resetsAt.toISOString(),
+            })),
+          }),
           referral: await referrals.status(organizationId, isOwner),
         };
       }
@@ -873,11 +875,11 @@ export function createBillingService(deps: {
         account = await billingAccountForOrganization(prisma, organizationId);
       }
       if (hasBillingAccess(account?.status ?? null)) {
-        throw new ORPCError("CONFLICT", { message: "Already subscribed" });
+        throw new err.AlreadySubscribedError();
       }
       // The existing subscription resumes once paid; a new checkout would bill twice.
       if (needsBillingPortal(account?.status ?? null)) {
-        throw new ORPCError("CONFLICT", { message: "Resume the subscription in billing" });
+        throw new err.BillingConflictError("Resume the subscription in billing");
       }
       account ??= await createBillingAccount(prisma, {
         organizationId,
@@ -901,14 +903,14 @@ export function createBillingService(deps: {
       } catch (error) {
         if (!(error instanceof BillingCheckoutCompletedError)) throw error;
         await sync(account.customerId);
-        throw new ORPCError("CONFLICT", { message: "Already subscribed" });
+        throw new err.AlreadySubscribedError();
       }
     },
 
     async portal(actor, client) {
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
-      if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
+      if (!account) throw new err.BillingAccountNotFoundError();
       if (account.storePurchaseToken)
         return { url: storeFor(account.storePurchaseToken).manageUrl() };
       return withLiveCustomer(actor, account, (customerId) =>
@@ -921,10 +923,10 @@ export function createBillingService(deps: {
 
     async endTrial(actor) {
       const endTrial = provider.endTrial?.bind(provider);
-      if (!endTrial) throw new ORPCError("NOT_FOUND");
+      if (!endTrial) throw new err.BillingFeatureUnavailableError();
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
-      if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
+      if (!account) throw new err.BillingAccountNotFoundError();
       if (account.storePurchaseToken)
         throw new ClientError("CONFLICT", "Manage your subscription in the app store.");
       await endTrial(account.customerId);

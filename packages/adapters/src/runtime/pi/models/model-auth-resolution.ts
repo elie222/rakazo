@@ -192,6 +192,23 @@ export function oauthCredentialAccountId(credential: OAuthCredential): string | 
 }
 
 /**
+ * `chatgpt_plan_type` from a ChatGPT OAuth access JWT (e.g. `"free"`, `"plus"`, `"pro"`),
+ * lowercased. Returns `undefined` for non-JWT or non-ChatGPT tokens without throwing.
+ */
+export function oauthCredentialPlanType(credential: OAuthCredential): string | undefined {
+  const payload = decodeJwtPayload(credential.access);
+  if (!payload) return undefined;
+  const namespaced = payload[OPENAI_AUTH_CLAIMS_NAMESPACE];
+  const claims =
+    namespaced && typeof namespaced === "object"
+      ? (namespaced as Record<string, unknown>)
+      : undefined;
+  const plan =
+    nonBlankString(claims?.chatgpt_plan_type) ?? nonBlankString(payload.chatgpt_plan_type);
+  return plan?.trim().toLowerCase();
+}
+
+/**
  * The retirement detail when a refresh returned a token for a different account than the
  * stored one. Either side without an account id disables the comparison.
  */

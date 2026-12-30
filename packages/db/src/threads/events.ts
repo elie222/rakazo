@@ -31,6 +31,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isRecordNotFound } from "../database/prisma-errors.js";
 import { createRowId } from "../database/row-id.js";
+import { lockRows } from "../database/row-locks.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -228,8 +229,6 @@ export interface SendUserMessageInput {
   prompt: string;
   trigger: "user" | "follow_up" | "webhook" | "messaging";
   clientNonce?: string;
-  /** Other nonces an earlier delivery of the same message may have been stored under. */
-  replayClientNonces?: string[];
   linkMessageToRun?: boolean;
   /** Internal bot sender: enforce both bots' cross-space policy in the write transaction. */
   crossSpaceSenderBotId?: string;
@@ -330,13 +329,11 @@ export async function clearThread(
   realtime?: RealtimeFanout,
 ): Promise<ClearThreadResult> {
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    // Group before thread, the order every group writer uses (see lockSpaceGroup).
-    if (input.groupId) {
-      await tx.$queryRaw`
-        SELECT id FROM chat_groups
-        WHERE id = ${input.groupId} AND "spaceId" = ${input.spaceId}
-        FOR NO KEY UPDATE`;
-    }
+    await lockRows(
+      tx,
+      { chat_groups: input.groupId },
+      { mode: "noKeyUpdate", spaceId: input.spaceId },
+    );
     const thread = await tx.thread.update({
       where: {
         id: input.threadId,
@@ -465,14 +462,12 @@ export async function sendUserMessage(
 ): Promise<SendUserMessageResult> {
   const replay = async (): Promise<SendUserMessageResult | null> => {
     if (!input.clientNonce) return null;
-    const keys = [input.clientNonce, ...(input.replayClientNonces ?? [])].map((clientNonce) => ({
-      threadId_clientNonce: { threadId: input.threadId, clientNonce },
-    }));
-    let message = null;
-    for (const where of keys) message ??= await prisma.message.findUnique({ where });
+    const where = {
+      threadId_clientNonce: { threadId: input.threadId, clientNonce: input.clientNonce },
+    };
+    const message = await prisma.message.findUnique({ where });
     if (!message) {
-      let pruned = null;
-      for (const where of keys) pruned ??= await prisma.prunedMessageNonce.findUnique({ where });
+      const pruned = await prisma.prunedMessageNonce.findUnique({ where });
       return pruned
         ? {
             messageId: pruned.messageId,
@@ -829,7 +824,7 @@ async function finalizeRunOnce(
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: input.threadId });
     let writableRun: Awaited<ReturnType<typeof assertRunCanWriteHistory>>;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);

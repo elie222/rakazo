@@ -172,7 +172,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
           ...(body ? { "Content-Type": "application/json" } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.any([context.signal, AbortSignal.timeout(30_000)]),
+        signal: deadlineSignal(30_000, context.signal),
         redirect: "error",
       });
       if (!response.ok) {
@@ -273,6 +273,9 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
       await delay(1000, undefined, { signal: context.signal });
     }
     throw new MediaGenerationError("provider_failure");
+  }
+  async videoDurations() {
+    return [4] as const;
   }
   async quoteVideo(seconds = 4) {
     return seconds === 4 ? this.prices.videoMicros : undefined;

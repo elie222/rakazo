@@ -266,8 +266,10 @@ Anthropic's terms; see [Legal and compliance](https://code.claude.com/docs/en/le
 The CLI runs in an empty private temporary directory with an allowlisted environment. API keys and
 other server secrets, including `ANTHROPIC_API_KEY`, are never passed to it, so it always uses its
 own sign-in. `RAKAZO_CLAUDE_CODE_SETUP_TOKEN=1` adds only `CLAUDE_CODE_OAUTH_TOKEN`, which the CLI
-reads and Rakazo does not. Only the deployment model runs on Claude Code; it is not offered as a
-connection in **Settings → Models**.
+reads and Rakazo does not. When configured as the deployment model, every Anthropic catalog model
+is offered under Claude Code for main, fallback, approval, and per-bot pickers. On a personal local
+install running natively on this computer, **Claude Code (CLI)** can also be connected directly in
+**Settings → Models → Add provider**.
 
 ## OpenCode CLI
 
@@ -296,6 +298,9 @@ What it needs:
 The desktop app's **This computer** server is not covered yet: it has no setting for a
 deployment model, and it looks for commands only in a few standard folders, which do not include
 where OpenCode's own installer puts it. Run from a source checkout instead.
+
+On a personal local install running natively on this computer, connect **OpenCode (CLI)** in
+**Settings → Models → Add provider**, or set it as the deployment model:
 
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
@@ -404,6 +409,9 @@ To use an API key instead, add a provider and model to `.rakazo-kimi-code/config
 [Kimi Code's provider docs](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/providers.html)
 describe, with the key written in the file: the CLI gets no environment variables from Rakazo.
 
+Then connect **Kimi Code (CLI)** in **Settings → Models → Add provider**, or set it as the
+deployment model:
+
 ```env
 PI_DEFAULT_PROVIDER=kimi-code-cli
 PI_DEFAULT_CREDENTIALS=host
@@ -415,6 +423,56 @@ and other settings in the profile do not run in a bot's turn, and the chat conti
 defines, the run's error lists the ones it does. Bots on Kimi Code can use their computer's screen
 and see the images people send when the model takes images. Usage counts against your Kimi plan or
 provider, and Rakazo shows no cost for these runs. Your use is covered by Kimi's own terms.
+
+## Mistral Vibe CLI
+
+A personal local install (macOS **This computer** running natively, or a single-account source
+checkout on your own computer) can run bots through Mistral's official Mistral Vibe CLI
+(`vibe-acp`), so a Mistral Vibe account or API key configured in Vibe works for your bots. For each
+turn Rakazo starts `vibe-acp` on the host and talks to it over the Agent Client Protocol, as
+described for [OpenCode](#opencode-cli). Mistral Vibe gets the bot's instructions as its system
+prompt and only Rakazo's tools: its own tools, connectors, subagents, skills and plugins are off,
+and a turn in which it tries to use one is stopped. Rakazo never reads or refreshes your Mistral
+sign-in.
+
+What it needs:
+
+- Rakazo running natively on your own computer as the same OS user as `vibe-acp` (not hosted
+  Rakazo, multi-account servers, or Docker containers).
+- `vibe-acp` on that user's `PATH`.
+- One account on the server, as with the other CLI routes.
+
+Rakazo runs Mistral Vibe with its own profile, `.rakazo-mistral-vibe` in that user's home, so your
+everyday Vibe settings stay out of the bots. Sign in to it once as that user. If
+`.rakazo-mistral-vibe` already exists, check that it is a private directory owned by that user
+before signing in: use mode `700` on macOS and Linux and replace any symlink with a directory. On
+macOS or Linux, run:
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-mistral-vibe"
+VIBE_HOME="$HOME/.rakazo-mistral-vibe" vibe-acp --setup
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$env:VIBE_HOME = "$HOME\.rakazo-mistral-vibe"; vibe-acp --setup
+```
+
+Then connect **Mistral Vibe (CLI)** in **Settings → Models → Add provider**, or set it as the
+deployment model:
+
+```env
+PI_DEFAULT_PROVIDER=mistral-vibe-cli
+PI_DEFAULT_CREDENTIALS=host
+PI_DEFAULT_MODEL=<a model alias from the profile, such as devstral-2>
+```
+
+Each turn takes only the profile's model and provider settings, so personal MCP servers, connectors
+and plugins in the profile do not run in a bot's turn, and the chat continues Mistral Vibe's
+session from its previous turn. Bots on Mistral Vibe can use their computer's screen and see the
+images people send when the model takes images. Usage counts against your Mistral account or
+provider, and Rakazo shows no cost for these runs. Your use is covered by Mistral's own terms.
 
 ## Ollama Cloud
 

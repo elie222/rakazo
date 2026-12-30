@@ -232,6 +232,7 @@ function createDeps(
       NonNullable<AgentConnectionDeps["messagingDelivery"]>,
     outboundRows,
     txCalls,
+    markUnread: txMock.$executeRaw,
     notify,
     enqueue,
   };
@@ -399,6 +400,7 @@ describe("messageConnectedAgent", () => {
       }),
     );
     expect(deps.enqueue).toHaveBeenCalled();
+    expect(deps.markUnread).not.toHaveBeenCalled();
     expect(deps.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 20_000,
     });

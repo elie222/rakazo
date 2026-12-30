@@ -1,3 +1,4 @@
+import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { mcpApprovalSetup, useAppConnectAccount } from "@rakazo/chat-ui/hooks";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
@@ -219,15 +220,19 @@ export function AppConnectCard({
   threadId,
   messageId,
   block,
+  onDone,
 }: {
   botId: string;
   threadId: string;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "app_connect" }>;
+  onDone?: () => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const [busy, setBusy] = useState(false);
-  const [localStatus, setLocalStatus] = useState<"pending" | "connected">(block.status);
+  const [localStatus, setLocalStatus] = useState<"pending" | "connected" | "dismissed">(
+    block.status,
+  );
   const preset = mcpPresetForBlock(block);
   const [endpointUrl, setEndpointUrl] = useState(preset?.defaultUrl ?? "");
   const [token, setToken] = useState("");
@@ -255,7 +260,7 @@ export function AppConnectCard({
     appCard,
     accountName,
     setAccountName,
-    accountId,
+    canAdd,
     loadingParent,
     retryParent,
     existing,
@@ -289,13 +294,15 @@ export function AppConnectCard({
     setToken("");
     setDevicePrompt(null);
     setOauthSetupServer(null);
-    if (appCard) return;
-    await rpc.onboarding
-      .appConnected(appConnectedInput(botId, threadId, block, messageId))
-      .catch(() => undefined);
+    if (!appCard) {
+      await rpc.onboarding
+        .appConnected(appConnectedInput(botId, threadId, block, messageId))
+        .catch(() => undefined);
+    }
+    await onDone?.();
   }
 
-  async function authorize(editClient = false, useExisting = false) {
+  async function authorize(editClient = false, selectedId?: string) {
     if (!canAuthorize) return;
     if (preset && !canSubmit) return;
     connectionAttempt.current?.abort();
@@ -350,7 +357,7 @@ export function AppConnectCard({
             spaceId,
             signal: controller.signal,
             onSlow: () => setBusy(false),
-            ...accountRequest(editClient, controller.signal, useExisting),
+            ...accountRequest(editClient, controller.signal, selectedId),
           });
           if (controller.signal.aborted) return;
           if (result === "connected" || result === "already_connected") await finishConnect();
@@ -412,7 +419,12 @@ export function AppConnectCard({
       action={
         status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : needsForm || oauthSetupServer || existing ? null : canAuthorize && retryParent ? (
+        ) : status === "dismissed" ? (
+          <span className="text-body-sm text-muted-foreground">
+            <Trans>Dismissed</Trans>
+          </span>
+        ) : needsForm || oauthSetupServer || (existing && !adding) ? null : canAuthorize &&
+          retryParent ? (
           <Button onClick={retryParent}>
             <Trans>Retry loading accounts</Trans>
           </Button>
@@ -435,35 +447,24 @@ export function AppConnectCard({
         )
       }
     >
-      {status !== "connected" && !loadingParent && showAccountActions ? (
+      {status === "pending" && !loadingParent && showAccountActions ? (
         <div className="mt-3 space-y-2">
-          {connected.map((row) => (
-            <div key={row.id} className="flex items-center justify-between gap-2 text-body-sm">
-              <span className="truncate">{row.name}</span>
-              {row === existing ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void authorize(false, true)}
-                >
-                  <Trans>Use existing</Trans>
-                </Button>
-              ) : (
-                <SuccessPop label={t`Connected`} />
-              )}
-            </div>
-          ))}
-          {canEdit && !existing ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => void authorize(true)}
-            >
-              <Trans>Edit OAuth client</Trans>
-            </Button>
-          ) : null}
+          {!adding &&
+            connected.map((row) => (
+              <Button
+                key={row.id}
+                className="w-full"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void authorize(false, row.id)}
+              >
+                {row.label
+                  ? t`Use ${ph({ account: row.label })}`
+                  : connected.length > 1
+                    ? t`Use original account`
+                    : t`Use connected account`}
+              </Button>
+            ))}
           {adding ? (
             <Input
               aria-label={t`Account name`}
@@ -474,36 +475,29 @@ export function AppConnectCard({
               onChange={(event) => setAccountName(event.target.value)}
             />
           ) : null}
-          {existing ? (
-            <>
-              <Button className="w-full" disabled={busy} onClick={() => void authorize()}>
-                {busy ? t`Waiting…` : t`Add another account`}
-              </Button>
-              {canEdit ? (
-                <Disclosure
-                  summary={<Trans>Advanced</Trans>}
-                  summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
-                >
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void authorize(true)}
-                  >
-                    <Trans>Edit OAuth client</Trans>
-                  </Button>
-                </Disclosure>
-              ) : null}
-            </>
-          ) : null}
-          {!accountId && !existing ? (
+          {canAdd ? (
             <Button variant="secondary" size="sm" disabled={busy} onClick={toggleAccount}>
-              {accountName === null ? t`Add another` : t`Cancel`}
+              {adding ? t`Cancel` : connected.length ? t`Add another account` : t`Add account`}
             </Button>
+          ) : null}
+          {canEdit && !adding ? (
+            <Disclosure
+              summary={<Trans>Advanced</Trans>}
+              summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void authorize(true)}
+              >
+                <Trans>Edit OAuth client</Trans>
+              </Button>
+            </Disclosure>
           ) : null}
         </div>
       ) : null}
-      {status !== "connected" && devicePrompt ? (
+      {status === "pending" && devicePrompt ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
           <code className="font-mono text-body-lg font-medium tracking-wider text-foreground">
             {devicePrompt.userCode}
@@ -530,7 +524,7 @@ export function AppConnectCard({
           </div>
         </div>
       ) : null}
-      {status !== "connected" && oauthSetupServer && canAuthorize ? (
+      {status === "pending" && oauthSetupServer && canAuthorize ? (
         <Suspense fallback={null}>
           <LazyMcpOAuthClientSetup
             server={oauthSetupServer}
@@ -541,7 +535,7 @@ export function AppConnectCard({
           />
         </Suspense>
       ) : null}
-      {status !== "connected" && needsForm && !oauthSetupServer && canAuthorize ? (
+      {status === "pending" && needsForm && !oauthSetupServer && canAuthorize ? (
         <form
           className="mt-3 space-y-2.5"
           onSubmit={(event) => {
@@ -698,11 +692,13 @@ export function McpApprovalCard({
   threadId,
   messageId,
   block,
+  onDone,
 }: {
   botId: string | undefined;
   threadId: string | undefined;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "mcp_approval" }>;
+  onDone?: () => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const client = useSpaceRpc();
@@ -751,6 +747,7 @@ export function McpApprovalCard({
       setSetup(null);
       await client.mcp.assignments.approve({ botId, serverId, threadId, messageId });
       setLocalStatus("connected");
+      await onDone?.();
     } catch (err) {
       setError(errorDetails(err, t`Could not approve this server`));
       setLocalStatus("pending");
@@ -768,6 +765,7 @@ export function McpApprovalCard({
         await client.mcp.assignments.dismiss({ botId, serverId, threadId, messageId });
       }
       setLocalStatus("dismissed");
+      await onDone?.();
     } catch (err) {
       setLocalStatus("pending");
       setError(errorDetails(err, t`Could not dismiss this server`));

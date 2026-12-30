@@ -1,4 +1,5 @@
 import { ClientError } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 
 // Transactions that lock the thread row before writing run state share the body budget: the
 // lock is held up to 15s by snapshot reads, Prisma's 5s default counts that wait, and expiring
@@ -28,31 +29,45 @@ export class TransactionConflictError extends ClientError {
  */
 const UNSTARTED_TRANSACTION = /Unable to start a transaction in the given time/;
 
-function isRetryableTransactionConflict(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  if (error instanceof TransactionConflictError) return true;
-  if (error instanceof Error && UNSTARTED_TRANSACTION.test(error.message)) return true;
+/** The Postgres or Prisma code of a deadlock or serialization failure, when the error is one. */
+function conflictCodeOf(error: object): string | undefined {
   // A conflict at commit reaches the caller as the driver adapter's own error, unwrapped.
   const driverCode = (error as { cause?: { originalCode?: unknown } }).cause?.originalCode;
-  if (typeof driverCode === "string" && RETRYABLE_DATABASE_CODES.has(driverCode)) return true;
-  if (!("code" in error)) return false;
+  if (typeof driverCode === "string" && RETRYABLE_DATABASE_CODES.has(driverCode)) return driverCode;
   const prismaError = error as {
     code?: unknown;
     meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
   };
-  if (prismaError.code === "P2034") return true;
   const databaseCode = prismaError.meta?.driverAdapterError?.cause?.originalCode;
-  return typeof databaseCode === "string" && RETRYABLE_DATABASE_CODES.has(databaseCode);
+  if (typeof databaseCode === "string" && RETRYABLE_DATABASE_CODES.has(databaseCode))
+    return databaseCode;
+  return prismaError.code === "P2034" ? "P2034" : undefined;
+}
+
+/** The frame that called withTransactionRetry, so a logged conflict names its transaction. */
+function operationOf(site: Error): string | undefined {
+  return site.stack?.split("\n")[2]?.trim().replace(/^at /, "");
 }
 
 export async function withTransactionRetry<T>(operation: () => Promise<T>): Promise<T> {
+  const site = new Error();
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await operation();
     } catch (error) {
-      if (!isRetryableTransactionConflict(error) || attempt >= MAX_TRANSACTION_ATTEMPTS) {
-        throw error;
-      }
+      if (!error || typeof error !== "object") throw error;
+      const code = conflictCodeOf(error);
+      const retryable =
+        code !== undefined ||
+        error instanceof TransactionConflictError ||
+        (error instanceof Error && UNSTARTED_TRANSACTION.test(error.message));
+      if (!retryable || attempt >= MAX_TRANSACTION_ATTEMPTS) throw error;
+      if (code)
+        getLogger().warn("db.transaction.conflict_retried", {
+          operation: operationOf(site),
+          code,
+          attempt,
+        });
     }
   }
 }

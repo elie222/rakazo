@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ChatModelChoice } from "@rakazo/core";
 import type { PopoverContent } from "@rakazo/ui-web/components/ui/popover";
@@ -98,7 +98,8 @@ describe("ChatModelPicker", () => {
     const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
     expect(trigger.textContent).toBe("ModelSpace default");
     act(() => trigger.click());
-    expect(options()).toHaveLength(10);
+    // Space default + top 4 models + Show more.
+    expect(options()).toHaveLength(6);
     expect(document.querySelector('input[aria-label="Search models"]')).toBeNull();
   });
 
@@ -140,18 +141,17 @@ describe("ChatModelPicker", () => {
     expect(trigger.textContent).toBe("ModelModel 2 (OpenRouter)");
 
     act(() => trigger.click());
-    expect(options()).toHaveLength(12);
+    // Space default + 4 models (including selected Model 2) + Show more.
+    expect(options()).toHaveLength(6);
     expect(document.querySelector("[cmdk-group-heading]")?.textContent).toBe("OpenRouter");
-    expect(options()[1]?.textContent).toBe("Model 11");
-    expect(options()[10]?.getAttribute("aria-label")).toBe("Model 2 (OpenRouter)");
     const checked = options().filter((option) => option.getAttribute("data-checked") === "true");
     expect(checked.map((option) => option.textContent)).toEqual(["Model 2"]);
 
     search("MODEL 1");
     expect(options().map((option) => option.textContent)).toEqual([
-      "Model 11",
-      "Model 10",
       "Model 1",
+      "Model 10",
+      "Model 11",
     ]);
     search("vendor/model-7");
     expect(options().map((option) => option.textContent)).toEqual(["Model 7"]);
@@ -193,7 +193,7 @@ describe("ChatModelPicker", () => {
     expect(options()).toHaveLength(1);
     show(false);
     show(true);
-    expect(options()).toHaveLength(12);
+    expect(options()).toHaveLength(6);
   });
 
   it("names its keys on the compact button's tooltip, and hides it while the list is open", async () => {
@@ -241,6 +241,43 @@ describe("ChatModelPicker", () => {
       "Model 5",
       "Model 4.5",
     ]);
+  });
+
+  it("holds long-tail aggregator vendors behind More providers until expanded or searched", () => {
+    const vendors = [
+      ["Anthropic", "anthropic/claude-opus-5.5"],
+      ["OpenAI", "openai/gpt-6.2-astra"],
+      ["Google", "google/gemini-4-argon"],
+      ["DeepSeek", "deepseek/deepseek-v4.1-flash"],
+      ["SpaceXSI", "x-ai/grok-4.20"],
+      ["MoonshotAI", "moonshotai/kimi-k3.1-pro"],
+      ["Qwen", "qwen/qwen4-max"],
+      ["Meta", "meta-llama/llama-4-maverick"],
+      ["Mistral", "mistralai/mistral-large-4-0"],
+      ["RadixArk", "radixark/daisyrose-27b"],
+      ["TypeSafe", "typesafe/jev-router"],
+    ].map(([vendor, id]) => ({
+      key: `openrouter::${id}`,
+      label: `${vendor}: ${id} (OpenRouter)`,
+      provider: "openrouter",
+      providerLabel: "OpenRouter",
+      modelLabel: `${vendor}: ${id}`,
+      modelId: id,
+    }));
+    render(vendors, "");
+    act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
+    expect(options().map((option) => option.textContent)).toContain("More providers");
+    expect(options().map((option) => option.textContent)).not.toContain("radixark/daisyrose-27b");
+
+    search("daisyrose");
+    expect(options().map((option) => option.textContent)).toEqual(["radixark/daisyrose-27b"]);
+
+    search("");
+    act(() =>
+      (options().find((option) => option.textContent === "More providers") as HTMLElement).click(),
+    );
+    expect(options().map((option) => option.textContent)).toContain("radixark/daisyrose-27b");
+    expect(options().map((option) => option.textContent)).not.toContain("More providers");
   });
 
   it("says when nothing matches", () => {

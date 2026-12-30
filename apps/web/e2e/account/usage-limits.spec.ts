@@ -403,27 +403,6 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await openUserSettings(page, "usage");
   await expect(page.getByTestId("credit-balance")).toContainText("1,250 credits left");
   await captureScreenshot(page, testInfo, "usage-limits-settings-credits");
-
-  // Spend by kind sits beside credits, with what is left of each limited kind.
-  await page.route("**/rpc/billing/status", (route) =>
-    route.fulfill({
-      json: {
-        json: {
-          ...creditStatus,
-          kindUsage: [
-            { kind: "model", usedUsd: 4.2 },
-            { kind: "image", usedUsd: 0.38, limit: { limitUsd: 1, leftUsd: 0.62 } },
-          ],
-        },
-      },
-    }),
-  );
-  await page.reload();
-  await openUserSettings(page, "usage");
-  const kinds = page.getByTestId("kind-usage");
-  await expect(kinds.first()).toContainText("Chat");
-  await expect(kinds.nth(1)).toContainText("62 of 100 credits left");
-  await captureScreenshot(page, testInfo, "usage-kind-usage");
 });
 
 test("Usage adds up every Space, and breaks it down by Space once there are two", async ({

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot } from "@rakazo/contracts";
 import type * as CoreModule from "@rakazo/core";

@@ -8,6 +8,7 @@ import {
   VaultItemTitle,
 } from "../bots/bot-secrets.js";
 import { settingsScopeInput } from "../settings-scope.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 
 export const VAULT_IMPORT_FILE_LIMIT = 5_000_000;
 /** The most logins one import request sends; a larger file goes in several. */
@@ -285,8 +286,8 @@ export function vaultImportOrigin(cell: string): string | undefined {
   for (const site of cell.split(/[,\r\n]+/).map((part) => part.trim())) {
     const bare = !site.includes("://");
     const url = bare ? `https://${site}` : site;
-    if (!URL.canParse(url)) continue;
-    const parsed = new URL(url);
+    const parsed = tryParseUrl(url);
+    if (!parsed) continue;
     parsed.hostname = parsed.hostname.replace(/\.$/, "");
     // URL parsing reads "3.14" as the address 3.0.0.14, so a number needs all four parts as written.
     let written: string;

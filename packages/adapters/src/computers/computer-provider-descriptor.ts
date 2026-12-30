@@ -50,6 +50,7 @@ export interface SandboxProviderOptions {
   kubernetesPodAnnotations?: KubernetesSandboxOptions["podAnnotations"];
   kubernetesPodLabels?: KubernetesSandboxOptions["podLabels"];
   kubernetesReadyTimeoutMs?: number;
+  kubernetesNetworkCheck?: string;
   kubernetesHomeClaim?: string;
   kubernetesHomeColocateNamespace?: string;
   kubernetesHomeColocateLabels?: KubernetesSandboxOptions["homeColocateLabels"];

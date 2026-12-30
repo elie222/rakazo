@@ -61,7 +61,7 @@
   "apps/mobile/lib/auth/passkey.ts": 2,
   "apps/mobile/lib/calls/call-background.ts": 2,
   "apps/mobile/lib/calls/call-session.ts": 4,
-  "apps/mobile/lib/calls/incoming-calls.ts": 14,
+  "apps/mobile/lib/calls/incoming-calls.ts": 13,
   "apps/mobile/lib/composer/file-drop.ts": 1,
   "apps/mobile/lib/composer/pick-attachments.ts": 1,
   "apps/mobile/lib/computers/computer-refresh.ts": 2,

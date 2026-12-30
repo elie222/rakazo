@@ -10,10 +10,6 @@ import { asSystem } from "../system-db.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeAttachments = hasDb ? describe : describe.skip;
 let botIntroHarness: BotIntroHarness | undefined;
@@ -180,7 +176,7 @@ describeAttachments("chat attachments", () => {
       botId: bot.id,
       name: "big.zip",
       mimeType: "application/zip",
-      contentBase64: Buffer.alloc(10 * 1024 * 1024 + 1, 1).toString("base64"),
+      contentBase64: Buffer.alloc(50 * 1024 * 1024 + 1, 1).toString("base64"),
     });
     expect(oversize.status).toBeGreaterThanOrEqual(400);
   });

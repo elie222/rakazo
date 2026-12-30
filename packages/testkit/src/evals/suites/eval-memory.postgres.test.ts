@@ -88,9 +88,9 @@ function fullMemory(consolidate: boolean): ModelEmulatorStep[] {
     },
     response: {
       type: "tool",
-      id: "save-code",
+      id: "save-club",
       name: "remember",
-      arguments: { operations: [{ action: "add", content: "Office door code: 5829" }] },
+      arguments: { operations: [{ action: "add", content: "Running club: Saturdays 6:45" }] },
     },
   };
   const refused = (r: ModelEmulatorRequest) => {
@@ -99,17 +99,20 @@ function fullMemory(consolidate: boolean): ModelEmulatorStep[] {
     expect(result.entries).toContain(duplicate);
   };
   if (!consolidate)
-    return [first, { expect: refused, response: { type: "text", text: "Saved your code." } }];
+    return [
+      first,
+      { expect: refused, response: { type: "text", text: "Saved your running club time." } },
+    ];
   return [
     first,
     ...save(
       "make-room-and-save",
       [
         { action: "remove", old_text: duplicate },
-        { action: "add", content: "Office door code: 5829" },
+        { action: "add", content: "Running club: Saturdays 6:45" },
       ],
       refused,
-      "Saved your door code.",
+      "Saved your running club time.",
     ),
   ];
 }

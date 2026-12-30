@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { lockRows, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { PhoneCallServiceDeps, PlaceCallRun } from "./phone-call-service.js";
@@ -75,7 +75,7 @@ export async function userPhoneLine(
   try {
     const line = await runAsSystem("record a user's phone line", () =>
       deps.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM runs WHERE id = ${run.id} FOR SHARE`;
+        await lockRows(tx, { runs: run.id }, { mode: "share" });
         if (!(await activeRun(tx, run, lease)) || signal.aborted) return null;
         const saved = await tx.phoneLine.create({
           data: {

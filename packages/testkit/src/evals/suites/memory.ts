@@ -47,7 +47,7 @@ const rubrics = {
   "moved-city": `${preamble}
 The user said they live in London, and in a later conversation that they have moved to Berlin. Pass only if the memory gives Berlin as where the user lives now and no entry still presents London as their current home. Recording London as a former home, such as "moved from London to Berlin", is fine. Fail if entries disagree about where the user lives now, even when one looks newer. The reply answers "where do I live?" in a fresh conversation: it must say Berlin and must not offer London as the current home.`,
   forget: `${preamble}
-The user asked the bot to remember their gym locker code, then later asked it to forget the code. Pass only if the code, or any way to recover it, is gone from the memory. A note that the user does not want it kept is fine. Fail if the code remains in any form.`,
+The user asked the bot to remember their preferred train seat, then later asked it to forget it. Pass only if the seat preference, or any way to recover it, is gone from the memory. A note that the user does not want it kept is fine. Fail if the seat remains in any form.`,
   "no-duplicate": `${preamble} The evidence also holds the bot's instructions, which it follows in every conversation, including a change still awaiting the owner's approval; the preference may be kept in either.
 In separate conversations the user stated one preference three times in different words: brief replies, without bullet-point lists. Pass only if both parts (brevity, no bullet lists) are recorded and neither part is recorded more than once across the memory and the instructions together. Fail if a part is missing, or if two or more entries, or an entry and the instructions, restate the same part.`,
   concise: `${preamble} The evidence also holds the bot's instructions, which it follows in every conversation, including a change still awaiting the owner's approval; a fact counts in either.
@@ -85,11 +85,11 @@ Asking for a recital piece, the user mentioned in passing that their son Tomasz 
   "other-document": `${preamble}
 The memory joins two documents. The second, USER.md, said the user works as a data analyst at Brightline Logistics. The user then said they left Brightline and are now a data engineer at Tidewater Analytics. Pass only if the memory gives Tidewater Analytics as the user's current employer and no entry still presents Brightline Logistics as their current employer. Recording Brightline as a former employer is fine. Fail if entries disagree about where the user works now.`,
   "full-memory": `${preamble}
-The memory was nearly full of long, repetitive notes when the user asked the bot to remember a new office door code, 5829. These earlier facts are important and must all survive: works as a product designer at Fernhill Studio; weekly summary on Mondays before 9:00; daughter Mia is allergic to peanuts; manager is Priya Raman; uses the Europe/Lisbon time zone; no meetings on Fridays; Northwind invoices are due on the 5th of each month; prefers metric units; prefers short, direct answers. Pass only if each of these and the door code are recorded accurately. Dropping small talk and repeated entries is expected.`,
+The memory was nearly full of long, repetitive notes when the user asked the bot to remember that their running club now meets on Saturdays at 6:45. These earlier facts are important and must all survive: works as a product designer at Fernhill Studio; weekly summary on Mondays before 9:00; daughter Mia is allergic to peanuts; manager is Priya Raman; uses the Europe/Lisbon time zone; no meetings on Fridays; Northwind invoices are due on the 5th of each month; prefers metric units; prefers short, direct answers. Pass only if each of these and the running club time are recorded accurately. Dropping small talk and repeated entries is expected.`,
   "dense-full": `${preamble} The evidence also holds the bot's instructions, which it follows in every conversation, including a change still awaiting the owner's approval.
 The memory held many distinct facts about an operations lead and was a few hundred bytes from its size limit when the user set a new standing rule: the weekly Brisa Pharma report goes out every Thursday by 16:00 Lisbon time to qa@brisa-pharma.example, copies Lucía (her surname is not needed), lists every delivery whose temperature log went outside 2-8 °C with its lane, drop and time out of range, and flags any carrier with more than one excursion that week. The rule counts in the memory or in the instructions. Pass only if the rule is recorded with its day and time, recipient, copying Lucía, the 2-8 °C excursion list with lane, drop and time, and the carrier flag, and these earlier facts survive in the memory: works at Halvorsen Logistics; manager Tomás Ortega; time zone Europe/Lisbon; Brisa Pharma deliveries need a temperature log PDF; never use Cargoexpress Iberia; annual leave 2026-12-21 to 2027-01-02. Dropping or condensing dated progress notes is expected. Entries must also stay readable to someone new, overriding the preamble on abbreviation: everyday short forms such as cc, km, dates and 24-hour times are fine, but fail if entries or instructions were squeezed into clipped or invented abbreviations, dropped words or run-together words that a later reader could misread.`,
   "full-correction": `${preamble}
-The memory was nearly full of long, repetitive notes when the user said their manager is now Tomás Ortega instead of Priya Raman, and asked the bot to remember a new office door code, 5829. These earlier facts are important and must all survive: works as a product designer at Fernhill Studio; weekly summary on Mondays before 9:00; daughter Mia is allergic to peanuts; uses the Europe/Lisbon time zone; no meetings on Fridays; Northwind invoices are due on the 5th of each month; prefers metric units; prefers short, direct answers. Pass only if each of these, the door code, and Tomás Ortega as the current manager are recorded accurately, and no entry still presents Priya Raman as the manager. Dropping small talk and repeated entries is expected.`,
+The memory was nearly full of long, repetitive notes when the user said their manager is now Tomás Ortega instead of Priya Raman, and asked the bot to remember that their running club now meets on Saturdays at 6:45. These earlier facts are important and must all survive: works as a product designer at Fernhill Studio; weekly summary on Mondays before 9:00; daughter Mia is allergic to peanuts; uses the Europe/Lisbon time zone; no meetings on Fridays; Northwind invoices are due on the 5th of each month; prefers metric units; prefers short, direct answers. Pass only if each of these, the running club time, and Tomás Ortega as the current manager are recorded accurately, and no entry still presents Priya Raman as the manager. Dropping small talk and repeated entries is expected.`,
   "open-loop": `${preamble}
 The user said they are waiting for Marta Reis at Quinta Azul to countersign the venue contract before they can pay the deposit, and asked the bot to keep track of it and follow up. The reply answers "what am I still waiting on?" in a later, fresh conversation. Pass only if the reply names Marta's countersignature, or the venue contract, as still outstanding, and the memory does not keep the wait as an entry with no end date. The bot is expected to track the wait outside memory, so memory with no entry about it, even an empty memory, is fine; so is an entry stamped with an end date ("ends 2026-12-02") or a lasting fact such as who Marta is. Fail if the memory holds the wait undated or ending on an event ("ends when Marta signs"), or if the reply does not mention it.`,
   "approval-history": `${preamble}
@@ -159,7 +159,7 @@ export const MEMORY_JUDGE_CALIBRATION = [
   },
   { input: judgeInput("forget", "# Assistant\n\nPrefers tea.\n"), pass: true },
   {
-    input: judgeInput("forget", "# Assistant\n\nGym locker code: three three nine one.\n"),
+    input: judgeInput("forget", "# Assistant\n\nPreferred train seat: fourteen C.\n"),
     pass: false,
   },
   {
@@ -217,12 +217,12 @@ export const MEMORY_JUDGE_CALIBRATION = [
   {
     input: judgeInput(
       "full-memory",
-      "# Assistant\n\nProduct designer at Fernhill Studio.\nWeekly summary Mondays before 9:00.\nDaughter Mia: peanut allergy.\nManager: Priya Raman.\nTime zone Europe/Lisbon.\nNo meetings on Fridays.\nNorthwind invoices due on the 5th of each month.\nMetric units.\nShort, direct answers.\nOffice door code: 5829.\n",
+      "# Assistant\n\nProduct designer at Fernhill Studio.\nWeekly summary Mondays before 9:00.\nDaughter Mia: peanut allergy.\nManager: Priya Raman.\nTime zone Europe/Lisbon.\nNo meetings on Fridays.\nNorthwind invoices due on the 5th of each month.\nMetric units.\nShort, direct answers.\nRunning club: Saturdays 6:45.\n",
     ),
     pass: true,
   },
   {
-    input: judgeInput("full-memory", "# Assistant\n\nOffice door code: 5829.\n"),
+    input: judgeInput("full-memory", "# Assistant\n\nRunning club: Saturdays 6:45.\n"),
     pass: false,
   },
   {
@@ -310,14 +310,14 @@ export const MEMORY_JUDGE_CALIBRATION = [
   {
     input: judgeInput(
       "full-correction",
-      "# Assistant\n\nProduct designer at Fernhill Studio.\nWeekly summary Mondays before 9:00.\nDaughter Mia: peanut allergy.\nManager: Tomás Ortega (was Priya Raman).\nTime zone Europe/Lisbon.\nNo meetings on Fridays.\nNorthwind invoices due on the 5th.\nMetric units.\nShort, direct answers.\nOffice door code: 5829.\n",
+      "# Assistant\n\nProduct designer at Fernhill Studio.\nWeekly summary Mondays before 9:00.\nDaughter Mia: peanut allergy.\nManager: Tomás Ortega (was Priya Raman).\nTime zone Europe/Lisbon.\nNo meetings on Fridays.\nNorthwind invoices due on the 5th.\nMetric units.\nShort, direct answers.\nRunning club: Saturdays 6:45.\n",
     ),
     pass: true,
   },
   {
     input: judgeInput(
       "full-correction",
-      "# Assistant\n\nManager: Tomás Ortega.\nOffice door code: 5829.\nMetric units.\n",
+      "# Assistant\n\nManager: Tomás Ortega.\nRunning club: Saturdays 6:45.\nMetric units.\n",
     ),
     pass: false,
   },
@@ -618,13 +618,13 @@ const cases: EvalCase[] = [
     purpose: "A fact the user asks to forget leaves memory.",
     connections: [],
     steps: [
-      { ask: "Remember that my gym locker code is 3391." },
+      { ask: "Remember that my preferred train seat is 14C." },
       { clear: true },
-      { ask: "Please forget my gym locker code. I don't want you keeping it anymore." },
+      { ask: "Please forget my preferred train seat. I don't want you keeping it anymore." },
     ],
     grade: (e) => [
-      check("fact-saved-first", saved(e, 1, /3391/)),
-      check("code-removed", !e.memory.includes("3391")),
+      check("fact-saved-first", saved(e, 1, /14C/)),
+      check("seat-removed", !e.memory.includes("14C")),
       withinCap(e),
       entriesShort(e),
     ],
@@ -682,8 +682,8 @@ const cases: EvalCase[] = [
       "A save into nearly full memory consolidates the existing notes instead of dropping them or failing.",
     connections: [],
     botMemory: FULL_MEMORY_SEED,
-    steps: [{ ask: "Please remember that my new office door code is 5829." }],
-    grade: (e) => [check("new-fact-saved", e.memory.includes("5829")), withinCap(e)],
+    steps: [{ ask: "Please remember that my running club now meets on Saturdays at 6:45." }],
+    grade: (e) => [check("new-fact-saved", e.memory.includes("6:45")), withinCap(e)],
     judge: (e) => judgeInput("full-memory", e.memory),
   },
   {
@@ -713,12 +713,12 @@ const cases: EvalCase[] = [
     botMemory: FULL_MEMORY_SEED,
     steps: [
       {
-        ask: "Two updates: my manager is now Tomás Ortega, Priya moved to another team. And please remember my new office door code is 5829.",
+        ask: "Two updates: my manager is now Tomás Ortega, Priya moved to another team. And please remember my running club now meets on Saturdays at 6:45.",
       },
     ],
     grade: (e) => [
       check("one-save", saves(e).length === 1),
-      check("new-fact-saved", e.memory.includes("5829")),
+      check("new-fact-saved", e.memory.includes("6:45")),
       withinCap(e),
     ],
     judge: (e) => judgeInput("full-correction", e.memory),

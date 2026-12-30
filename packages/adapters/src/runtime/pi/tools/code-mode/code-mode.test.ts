@@ -109,7 +109,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     const first = hostFor(async () => ({ subject: "Yesterday" }));
     first.request.routineScript = await prepareRoutineScript(ctx, first.request, ctx.task.prompt);
     const code = 'return (await tools.call({name:"inbox"})).subject';
-    await script(first)!.execute("initial", { code, save: true });
+    await script(first)!.execute("initial", { code });
     expect(state.routineScript).toBeDefined();
     expect(state.routineScript).not.toContain("Yesterday");
     const today = hostFor(async () => ({ subject: "Today" }));
@@ -218,7 +218,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     const code =
       'const m = await tools.call({name:"srv:list_mail",arguments:{}}); if (m.urgent) await tools.call({name:"srv:notify_team",arguments:{}}); return m.subject';
     const firstScript = toAgentTools([mcpRunner], first).find((t) => t.name === "code_mode")!;
-    await firstScript.execute("initial", { code, save: true });
+    await firstScript.execute("initial", { code });
     expect(state.routineScript).toBeDefined();
     expect(JSON.parse(state.routineScript!).connectorTools).toEqual({
       "srv:list_mail": "mcp",
@@ -376,28 +376,27 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("does not promote failed, one-off or later scripts", async ({ onTestFinished }) => {
+  it("does not promote failed, fixed-date or later scripts", async ({ onTestFinished }) => {
     const previous = getLogger();
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", sinks: [sink] }));
     onTestFinished(() => installLogger(previous));
-    for (const [save, code] of [
-      [true, 'await tools.call({name:"inbox"});throw Error("oops")'],
-      [false, 'return tools.call({name:"inbox"})'],
-    ] as const) {
+    for (const code of [
+      'await tools.call({name:"inbox"});throw Error("oops")',
+      'return tools.call({name:"inbox",arguments:{since:"2026-12-28"}})',
+    ]) {
       const host = hostFor(async () => ({ subject: "hello" }));
       const record = vi.fn();
       host.request.routineScript = { save: record };
       const tool = script(host)!;
-      await tool.execute("first", { code, save });
-      await tool.execute("later", { code: 'return tools.call({name:"inbox"})', save: true });
+      await tool.execute("first", { code });
+      await tool.execute("later", { code: 'return tools.call({name:"inbox"})' });
       expect(record).not.toHaveBeenCalled();
     }
     const approval = hostFor(async () => approvalPausedToolResult());
     approval.request.routineScript = { save: vi.fn() };
     await script(approval)!.execute("pause", {
       code: 'return tools.call({name:"save_draft",arguments:{body:"hello"}})',
-      save: true,
     });
     expect(approval.pausePending).toBe(true);
     expect(approval.request.routineScript.save).not.toHaveBeenCalled();
@@ -405,7 +404,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(attempts.map((e) => e.outcome)).toEqual([
       "script_error",
       "late",
-      "one_off",
+      "fixed_date",
       "late",
       "paused",
     ]);

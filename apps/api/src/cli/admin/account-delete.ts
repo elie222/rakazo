@@ -114,6 +114,7 @@ async function deleteAccount(
       jobs,
       encryptionKey: env.encryptionKey,
       expoAccessToken: env.expoAccessToken,
+      pushPreviewsEnabled: env.pushPreviewsEnabled,
       apnsVoip: env.apnsVoip,
     });
     const hooks = accountDeletionHooks({
@@ -129,7 +130,11 @@ async function deleteAccount(
         dataDir: env.dataDir,
         home,
         artifacts: createArtifactStore(env.dataDir, prisma),
-        memoryProviders: new SpaceMemoryProviderResolver(prisma, secrets),
+        memoryProviders: new SpaceMemoryProviderResolver(
+          prisma,
+          secrets,
+          env.mcpAllowPrivateEndpoint,
+        ),
         messagingInstallations,
         meetings,
         meetingCalendar,

@@ -1,7 +1,7 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { phoneCallHangupJob, phoneCallWakeJob } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { lockRows, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { phoneCallCardNonce } from "./phone-call-cards.js";
@@ -96,8 +96,10 @@ async function placingRunStopped(
   tx: Pick<PrismaClient, "$queryRaw">,
   runId: string,
 ): Promise<boolean> {
-  const [run] = await tx.$queryRaw<{ status: string }[]>`
-    SELECT status FROM runs WHERE id = ${runId} FOR SHARE`;
+  await lockRows(tx, { runs: runId }, { mode: "share" });
+  const [run] = await tx.$queryRaw<
+    { status: string }[]
+  >`SELECT status FROM runs WHERE id = ${runId}`;
   return run?.status === "cancelled";
 }
 

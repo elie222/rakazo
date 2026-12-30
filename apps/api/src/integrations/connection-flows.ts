@@ -30,6 +30,7 @@ import { spaceToolKey } from "@rakazo/contracts";
 import {
   ClientError,
   connectionLabelFrom,
+  deadlineSignal,
   isAbortError,
   isTimeoutError,
   matchFeaturedConnectorId,
@@ -698,9 +699,7 @@ export async function revokeConnection(
       const callMs = REVOKE_CALL_ENDS_BY_MS - (Date.now() - startedAt);
       if (callMs < MIN_REVOKE_CALL_MS) throw new ProviderTransactionBusyError();
       try {
-        const signals = [AbortSignal.timeout(callMs)];
-        if (context.signal) signals.unshift(context.signal);
-        const revokeSignal = signals.length === 1 ? signals[0]! : AbortSignal.any(signals);
+        const revokeSignal = deadlineSignal(callMs, context.signal);
         await connector.revoke(
           connectionRef,
           connectionContext(owner, "connections.revoke", revokeSignal),

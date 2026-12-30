@@ -273,14 +273,17 @@ loopback host. In `NODE_ENV=development`, captured messages are available from
 metadata, never reset tokens. The inbox route is not registered in test, staging, or production.
 
 Rakazo can also send product emails, each with an unsubscribe link: a welcome email after a new
-account first signs in, a referral email when billing referrals are on, and, with billing
-configured, mails after a plan starts (a one-time model credit when no model is connected yet,
-import an agent). This repository holds no wording for them, so each one goes out only when you
-supply its copy, and only with one of the providers above.
+account first signs in, help for an owner who has not started a few days later, a referral email
+when billing referrals are on, and, with billing configured, two for an owner who opened a trial's
+checkout and did not finish, mails after a plan starts (a one-time model credit when no model is
+connected yet, import an agent, a schedule tip, a two-week check-in, a note to an owner who has gone
+quiet) and one after a plan ends. This repository holds no wording for them, so each one goes out
+only when you supply its copy, and only with one of the providers above.
 
-Copy is a folder with one `<email>.json` file per email (`welcome`, `referral`,
-`model-connection`, `model-credit`, `agent-import`). Each file maps an app language (`en`, `de`,
-`pt-BR`, ...) to that email's strings by key:
+Copy is a folder with one `<email>.json` file per email (`welcome`, `referral`, `model-connection`,
+`model-credit`, `agent-import`, `first-job`, `getting-started`, `unfinished-checkout`,
+`checkout-help`, `went-quiet`, `first-schedule`, `two-weeks`, `plan-ended`). Each file maps an app language (`en`, `de`, `pt-BR`, ...) to that
+email's strings by key:
 
 ```json
 {
@@ -292,7 +295,9 @@ Copy is a folder with one `<email>.json` file per email (`welcome`, `referral`,
 Every key must be present, and a string must use exactly the `{placeholders}` its key lists in
 `packages/auth/src/email-copy/email-keys.ts`. An email is sent only when its file's English has a
 valid string for every key; a missing or invalid string in another language falls back to that
-English. At startup the API and worker log each email that is off and why.
+English. Older welcome files can omit the whole services paragraph. If English supplies any of
+`services`, `servicesLink` or `bookingLink`, it must supply all three. The copy checker still
+requires the current template. At startup the API and worker log each email that is off and why.
 
 The app reads the folder from `EMAIL_COPY_DIR` (`/app/email-copy` in the image), so mount yours
 there for both the `api` and `worker` services, or point `EMAIL_COPY_DIR` at it. The worker sends

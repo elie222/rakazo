@@ -10,6 +10,7 @@ import { RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   computerServesBot,
+  lockRows,
   Prisma,
   recordComputerRunEnd,
   retryWhileDatabaseUnavailable,
@@ -171,8 +172,7 @@ export async function retireComputer(
   const claimed = await deps.prisma.$transaction(async (tx) => {
     if (!(await spaceTakesWork(tx, existing.spaceId))) throw new ComputerSpaceDeletingError();
     // A mode switch holds the same row until its assignment reservation is visible.
-    if (options?.requireAssignedBot)
-      await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computerId} FOR UPDATE`;
+    if (options?.requireAssignedBot) await lockRows(tx, { computers: computerId });
     return tx.computer.updateMany({
       where: {
         id: computerId,

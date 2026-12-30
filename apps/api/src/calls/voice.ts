@@ -26,7 +26,7 @@ import {
   MIN_VOICE_API_KEY_LENGTH,
   SettingsScopeSchema,
 } from "@rakazo/contracts";
-import { ClientError, isTimeoutError, speakable, toUtterances } from "@rakazo/core";
+import { ClientError, deadlineSignal, isTimeoutError, speakable, toUtterances } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   deleteUnreferencedCredentialSecret,
@@ -60,7 +60,7 @@ import {
 } from "../voice/http-audio-input.js";
 import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
-import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
+import { includedBotVoice, loadBotVoiceId, synthesizeWithFallback } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -673,42 +673,7 @@ export async function persistVoiceCredential(
   return toVoiceCredential({ ...cred, ...voiceLinkOf(plaintext) });
 }
 
-export async function disconnectVoiceCredential(
-  deps: VoiceDeps,
-  actor: Actor,
-  input: { provider: string },
-): Promise<{ ok: true }> {
-  const provider = input.provider.trim();
-  if (!provider) {
-    throw new ORPCError("BAD_REQUEST", { message: "Unknown voice provider." });
-  }
-  await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        const existing = await tx.userVoiceCredential.findMany({
-          where: { userId: actor.userId, provider },
-        });
-        if (existing.length === 0) return;
-        const ids = existing.map((row) => row.id);
-        const removed = { userId: actor.userId, credentialId: { in: ids } };
-        await tx.userVoicePreference.deleteMany({ where: removed });
-        await tx.spaceVoicePreference.deleteMany({ where: removed });
-        await tx.userVoiceCredential.deleteMany({
-          where: { userId: actor.userId, id: { in: ids } },
-        });
-        for (const row of existing) {
-          await deleteUnreferencedCredentialSecret(tx, {
-            credentialKind: "voice",
-            credentialId: row.id,
-            secretId: row.secretId,
-          });
-        }
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
-  );
-  return { ok: true as const };
-}
+export { disconnectVoiceCredential } from "./disconnect-voice.js";
 
 export async function prepareVoice(
   deps: VoiceDeps,
@@ -792,7 +757,8 @@ export async function synthesizeVoice(
       target.cred.provider,
       target.linked,
       () =>
-        provider.synthesize(
+        synthesizeWithFallback(
+          provider,
           {
             text,
             voiceId,
@@ -801,6 +767,8 @@ export async function synthesizeVoice(
             signal: input.signal,
           },
           voiceContext(actor, input.signal),
+          // includedBotVoice already guards the included voice.
+          target.deployment || input.voiceId ? undefined : target.cred.voiceId,
         ),
       input.signal,
     ),
@@ -942,11 +910,7 @@ export function mountVoiceHttpRoutes(
           voiceId: optionalString((body as { voiceId?: unknown }).voiceId),
           botId: optionalString((body as { botId?: unknown }).botId),
           scope: SettingsScopeSchema.safeParse((body as { scope?: unknown }).scope).data,
-          signal: AbortSignal.any(
-            [c.req.raw.signal, AbortSignal.timeout(SPEAK_TIMEOUT_MS)].filter(
-              Boolean,
-            ) as AbortSignal[],
-          ),
+          signal: deadlineSignal(SPEAK_TIMEOUT_MS, c.req.raw.signal),
         }),
       );
       // Copy into a fresh ArrayBuffer-backed view: DOM-lib BodyInit rejects
@@ -955,8 +919,8 @@ export function mountVoiceHttpRoutes(
         headers: {
           "content-type": clip.mimeType,
           "cache-control": "no-store",
-          // Set only when the provider spoke with a voice other than the one asked for.
-          ...(clip.voiceId ? { "x-voice-id": clip.voiceId } : {}),
+          // Set only when another voice spoke than the one asked for, and a header can carry its id.
+          ...(clip.voiceId && /^[ -~]+$/.test(clip.voiceId) ? { "x-voice-id": clip.voiceId } : {}),
         },
       });
     } catch (error) {

@@ -39,6 +39,26 @@ export function takeInflightThread(
   return pending && withAbort(pending, signal);
 }
 
+/** A cleared chat never reopens showing its old messages, even when it was not open. */
+export function forgetClearedThread(
+  userId: string | null,
+  spaceId: string,
+  target: ChatTarget,
+): Promise<void> {
+  // A shell opened without a chosen Space files its chats under none.
+  for (const scopeId of [spaceId, null]) {
+    const queryKey = spaceQueries(userId, scopeId).threads.get.queryKey({ input: target });
+    inflightThreads.delete(inflightKey(queryKey));
+    cachedAt.delete(inflightKey(queryKey));
+    queryClient.removeQueries({ queryKey, exact: true });
+  }
+  return localCache.forgetThreads(
+    queryClient,
+    userId,
+    (_, saved) => saved.botId === target.botId && saved.groupId === target.groupId,
+  );
+}
+
 /** Prefetch a chat's snapshot into the query cache; concurrent callers share one request. */
 export function prefetchThread(
   queries: SpaceQueries,
@@ -57,13 +77,15 @@ export function prefetchThread(
     return Promise.resolve(undefined);
   }
   // Sidebar cleanup cancels its wait. An open chat may still need the shared read.
-  const pending = sharedInflight(inflightThreads, key, async () => {
+  const pending: Promise<ThreadSnapshot> = sharedInflight(inflightThreads, key, async () => {
     const initial = queryClient.getQueryData<ThreadSnapshot>(queryKey);
     const snap = await rpc.threads.get(target);
     // Cold prefetches need no merge. Read the latest cache again after the import.
     const updates = !queryClient.getQueryData<ThreadSnapshot>(queryKey)?.computer
       ? undefined
       : await bestEffort("load computer updates", import("@rakazo/core/reconcile-prefetch"));
+    // The chat was cleared meanwhile, so this may still hold its old messages.
+    if (inflightThreads.get(key) !== pending) return snap;
     const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
       if (!existing || existing.threadId !== snap.threadId) return snap;
       const inputs = updates?.withComputerUpdates(initial, existing, snap);

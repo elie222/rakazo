@@ -88,6 +88,15 @@ describe("approved effect replay", () => {
     expect(queue.take("destination.write")).toBeUndefined();
   });
 
+  it("replays an approval stored under a renamed tool's old name", () => {
+    const queue = createApprovedEffectReplayQueue([
+      { kind: "list_fleet", request: { bot_id: "b1" } },
+    ]);
+
+    expect(queue.nextToolName()).toBe("list_bots");
+    expect(queue.take("list_bots")).toEqual({ bot_id: "b1" });
+  });
+
   it("keeps independently approved calls in creation order", () => {
     const queue = createApprovedEffectReplayQueue([
       { kind: "destination.write", request: { sequence: 1 } },
@@ -389,12 +398,12 @@ describe("resolveDuplicateEffectGate", () => {
 });
 
 describe("uncertainEffectResult", () => {
-  const listFleetHint = "Call list_fleet to check whether it happened before retrying.";
+  const listBotsHint = "Call list_bots to check whether it happened before retrying.";
   it.each([
     ["update_bot", { bot_id: "bot-child", name: "Ranger" }],
     ["set_child_instructions", {}],
-  ])("points %s to list_fleet before a retry", (toolName, args) => {
-    expect(uncertainEffectResult(toolName, args).error).toContain(listFleetHint);
+  ])("points %s to list_bots before a retry", (toolName, args) => {
+    expect(uncertainEffectResult(toolName, args).error).toContain(listBotsHint);
   });
 
   it.each(["set_child_bot_model", "create_child_routine"])(
@@ -406,7 +415,7 @@ describe("uncertainEffectResult", () => {
   );
 
   it("keeps the destination hint for update_bot on the bot itself", () => {
-    expect(uncertainEffectResult("update_bot", { name: "Me" }).error).not.toContain("list_fleet");
+    expect(uncertainEffectResult("update_bot", { name: "Me" }).error).not.toContain("list_bots");
   });
 });
 

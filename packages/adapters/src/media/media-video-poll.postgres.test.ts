@@ -660,43 +660,6 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(await h.balance()).toBe(700_000n);
   });
 
-  // compat-shim(after v0.46.0): a video the previous release admitted against the media allowance.
-  it("charges a video submitted before the upgrade to the old allowance, never the ledger", async () => {
-    const h = await setup();
-    await h.bill(100);
-    const job = await runAsSystem("test fixture", () =>
-      prisma.externalEffect.create({
-        data: {
-          spaceId: h.user.id,
-          runId: h.user.run.id,
-          kind: "media_generation_job",
-          idempotencyKey: `media:${h.user.run.id}:legacy`,
-          status: "media_pending",
-          request: {
-            tool: "generate_video",
-            prompt: "a lighthouse",
-            executionId: "legacy",
-            charge: { organizationId: h.user.id, micros: 300_000 },
-            mediaSource: { kind: "hosted" },
-            threadGeneration: 0,
-          },
-          result: { provider: h.media.id, jobId: "remote-legacy" },
-        },
-      }),
-    );
-    h.media.remote = "completed";
-    await h.poll(job.id);
-    expect((await h.job(job.id)).status).toBe("media_completed");
-    expect(
-      await asSystem(prisma).mediaCharge.findMany({
-        where: { source: `media:${job.id}` },
-        select: { amountMicros: true, kind: true },
-      }),
-    ).toEqual([{ amountMicros: 300_000, kind: "video" }]);
-    expect(await h.hold(job.id)).toBeNull();
-    expect(await h.balance()).toBe(1_000_000n);
-  });
-
   it("still delivers when the turn that asked was stopped or closed", async () => {
     const h = await setup();
     const jobId = await h.submit("cancelled");

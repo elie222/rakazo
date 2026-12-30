@@ -161,6 +161,79 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     expect(await seqs()).toEqual([1, 2, 3]);
   });
 
+  it("keeps a side chat, and the message it started from, until its own messages are past the window", async () => {
+    await seed([90, 80, 70, 5], null);
+    const side = await system.thread.create({
+      data: {
+        spaceId,
+        userId,
+        memberUserId: userId,
+        sideChatOfMessageId: `${threadId}-m1`,
+        createdAt: daysAgo(80),
+        nextMessageSeq: 2,
+      },
+    });
+    await system.message.createMany({
+      data: [80, 2].map((age, seq) => ({
+        threadId: side.id,
+        seq,
+        role: "user",
+        blocks: [{ kind: "text", text: `Side message ${seq}` }],
+        createdAt: daysAgo(age),
+      })),
+    });
+    const run = await system.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId: side.id,
+        prompt: "work",
+        userId,
+        status: "running",
+        trigger: "user",
+      },
+    });
+    const sideSeqs = async () =>
+      (
+        await system.message.findMany({ where: { threadId: side.id }, orderBy: { seq: "asc" } })
+      ).map((message) => message.seq);
+
+    await prune();
+    expect(await sideSeqs()).toEqual([0, 1]);
+    expect(await system.run.count({ where: { id: run.id } })).toBe(1);
+    expect(await seqs()).toEqual([1, 2, 3]);
+
+    await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
+    await prune();
+    expect(await sideSeqs()).toEqual([1]);
+    expect(await seqs()).toEqual([1, 2, 3]);
+
+    // The parent chat may be visited before the side chat, so its message can wait for the next pass.
+    await system.message.updateMany({
+      where: { threadId: side.id },
+      data: { createdAt: daysAgo(40) },
+    });
+    await prune();
+    await prune();
+    expect(await system.thread.count({ where: { id: side.id } })).toBe(0);
+    expect(await seqs()).toEqual([3]);
+  });
+
+  it("keeps a side chat that was just opened and has no messages yet", async () => {
+    await seed([90, 5], null);
+    const side = await system.thread.create({
+      data: {
+        spaceId,
+        userId,
+        memberUserId: userId,
+        sideChatOfMessageId: `${threadId}-m0`,
+        createdAt: daysAgo(0),
+      },
+    });
+    await prune();
+    expect(await system.thread.count({ where: { id: side.id } })).toBe(1);
+  });
+
   it("does nothing for a chat whose messages are all recent", async () => {
     await seed([5, 1], null);
     expect(await prune()).toBe(0);

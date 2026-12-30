@@ -21,7 +21,6 @@ export {
   stopExtraScreenCommand,
 } from "@rakazo/core/node/desktop-runtime";
 
-import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
@@ -112,13 +111,7 @@ export function hasComputerIdentity(
   return labels?.["rakazo.botId"] === botId && labeledSpaceId === spaceId;
 }
 
-export function hasValidBearerToken(authorization: string | undefined, expectedToken: string) {
-  const supplied =
-    authorization?.slice(0, 7).toLowerCase() === "bearer " ? authorization.slice(7) : "";
-  const actual = Buffer.from(expectedToken);
-  const candidate = Buffer.from(supplied);
-  return actual.length === candidate.length && timingSafeEqual(actual, candidate);
-}
+export { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 
 /** Prefer the HTTP control fast path; on failure use the docker-exec fallback. */
 export async function preferComputerControl<T>(

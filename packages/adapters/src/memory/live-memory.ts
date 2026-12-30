@@ -13,6 +13,21 @@ import {
 import { warnMemoryAccountRefused } from "./memory-failures.js";
 import { shownRecalledMemory } from "./recalled-memory.js";
 
+export function ownerMemoryTurn(
+  { run, bot, thread }: Pick<RunContext, "run" | "bot" | "thread">,
+  message: { id: string; role: string } | undefined,
+) {
+  return (
+    run.trigger === "user" &&
+    run.userId === bot.userId &&
+    !thread.groupId &&
+    thread.botId === run.botId &&
+    !thread.externalConversationId &&
+    message?.role === "user" &&
+    message.id === run.sourceMessageId
+  );
+}
+
 /** Only observe the owner's message, never the assembled prompt, steering or attachments. */
 export function liveMemory(
   ctx: Pick<RunContext, "deps" | "run" | "secrets" | "context" | "thread" | "bot"> & {
@@ -22,7 +37,7 @@ export function liveMemory(
   speaker?: string,
 ): AgentRunRequest["liveMemory"] {
   const { run, thread, deps, secrets } = ctx;
-  const { spaceId, userId, botId } = run;
+  const { spaceId, botId } = run;
   const provider = ctx.memory.semantic;
   const live = provider?.live;
   const identity = provider?.connectionIdentity;
@@ -30,13 +45,8 @@ export function liveMemory(
     !live ||
     !identity ||
     !provider.retainConversation ||
-    run.trigger !== "user" ||
-    userId !== ctx.bot.userId ||
-    thread.groupId ||
-    thread.botId !== botId ||
-    thread.externalConversationId ||
-    message?.role !== "user" ||
-    message.id !== run.sourceMessageId
+    !message ||
+    !ownerMemoryTurn(ctx, message)
   )
     return;
 

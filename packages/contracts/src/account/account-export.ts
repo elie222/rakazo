@@ -319,7 +319,11 @@ export const ExportManifestSchema = z.object({
     avatarSet: BotAvatarSetSchema.optional(),
   }),
   memory: z.array(z.object({ path: z.string(), content: z.string() })),
-  routines: z.array(RoutineSchema.pick({ name: true, prompt: true, crons: true, timezone: true })),
+  routines: z.array(
+    RoutineSchema.pick({ name: true, prompt: true, crons: true, timezone: true }).extend({
+      endsAt: IsoDate.nullish(),
+    }),
+  ),
   files: z.array(
     z.object({ path: z.string(), content: z.string(), encoding: z.literal("base64").optional() }),
   ),

@@ -13,15 +13,17 @@ import {
   isCancelledTrial,
   ModelCreditAmountSchema,
   offeredCreditAmounts,
+  usdToCredits,
 } from "@rakazo/contracts";
 import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
   formatBillingDate,
+  formatCredits,
   formatMonthlyPrice,
-  kindUsageRows,
   planUsageLabel,
+  usedUpKindNotices,
 } from "@rakazo/i18n/billing";
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import { useIsFocused, useRouter } from "expo-router";
@@ -92,6 +94,14 @@ export default function BillingScreen() {
   const computerUsage = useScreenQuery(usageRead, {
     enabled: showComputerUsage && status?.canManage === true,
   });
+  const credentials = useScreenQuery(rpcQuery("models/credentials", undefined, space), {
+    enabled:
+      status?.canManage === true &&
+      status.funding === "byok" &&
+      !status.planUsage &&
+      (status.balanceUsd ?? 0) > 0,
+  });
+  const hasOwnModel = credentials.data ? credentials.data.length > 0 : undefined;
   useEffect(() => {
     if (!status) return;
     rememberReferral(space ?? null, status.referral);
@@ -125,7 +135,6 @@ export default function BillingScreen() {
   const pending = change.pending;
   const action = (work: BillingChange, failure?: string) => change.run({ work, failure });
   if (!status) return null;
-  const kindUsage = status.kindUsage ?? [];
   const usageDetails =
     status.canManage && showComputerUsage ? computerUsageDetails(computerUsage, locale) : null;
   const usd = (cents: number) => formatBillingAmount(cents, "usd", locale);
@@ -276,7 +285,13 @@ export default function BillingScreen() {
         )}
         {endsAt ? (
           <SettingsRow
-            title={status.cancelAtPeriodEnd ? t`Ends` : t`Free until`}
+            title={
+              status.cancelAtPeriodEnd
+                ? t`Ends`
+                : status.state === "trialing"
+                  ? t`Trial ends`
+                  : t`Free until`
+            }
             value={formatDate(endsAt)}
           />
         ) : status.access && status.currentPeriodEndsAt ? (
@@ -312,9 +327,9 @@ export default function BillingScreen() {
           />
         ) : null}
       </SettingsGroup>
-      {kindUsage.length || status.computerHoursLeft != null ? (
+      {status.computerHoursLeft != null && (status.canManage || cancelledTrial) ? (
         <SettingsGroup
-          label={t`Usage this period`}
+          label={t`Computers`}
           footer={
             endTrial
               ? t`Trials get fewer hours to prevent abuse.`
@@ -323,15 +338,7 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          {kindUsageRows(kindUsage, locale).map((row) => (
-            <SettingsRow
-              key={row.kind}
-              title={row.label}
-              value={row.used}
-              detail={row.limit?.text}
-            />
-          ))}
-          {status.canManage && kindUsage.some((entry) => entry.kind === "computer") ? (
+          {status.canManage ? (
             <SettingsRow
               title={
                 status.standardComputerHours ? t`Standard hours by computer` : t`Hours by computer`
@@ -348,6 +355,7 @@ export default function BillingScreen() {
           {endTrial ? (
             <SettingsRow
               title={t`Start plan now`}
+              chevron="right"
               disabled={pending}
               onPress={() =>
                 Alert.alert(
@@ -441,22 +449,26 @@ export default function BillingScreen() {
               {status.planUsage.extraUsd ? (
                 <SettingsRow
                   title={t`Extra usage left`}
-                  value={new Intl.NumberFormat(locale, {
-                    style: "currency",
-                    currency: "USD",
-                  }).format(status.planUsage.extraUsd)}
+                  value={formatCredits(
+                    status.planUsage.extraCredits ?? usdToCredits(status.planUsage.extraUsd),
+                    locale,
+                  )}
                 />
               ) : null}
             </>
           ) : (
             <SettingsRow
               title={t`Available credits`}
-              value={new Intl.NumberFormat(locale, {
-                style: "currency",
-                currency: "USD",
-              }).format(status.balanceUsd ?? 0)}
+              value={formatCredits(usdToCredits(status.balanceUsd ?? 0), locale)}
             />
           )}
+          {usedUpKindNotices(
+            status.usedUpKinds ?? [],
+            locale,
+            status.creditPurchasesEnabled === true,
+          ).map((notice) => (
+            <SettingsRow key={notice.kind} title={notice.label} detail={notice.text} />
+          ))}
           {canBuy && recurring ? (
             <>
               <MenuView
@@ -528,7 +540,10 @@ export default function BillingScreen() {
               />
             </MenuView>
           ) : null}
-          {status.canManage && status.funding === "byok" && (status.balanceUsd ?? 0) > 0 ? (
+          {status.canManage &&
+          status.funding === "byok" &&
+          hasOwnModel !== false &&
+          (status.balanceUsd ?? 0) > 0 ? (
             <SettingsRow
               title={t`Use Rakazo credits`}
               disabled={pending || !status.creditPurchasesEnabled}

@@ -4,6 +4,7 @@ import type {
   DurableMemoryScope,
   SemanticMemoryForgetRequest,
   SemanticMemoryProvider,
+  SemanticMemoryPurgeHistoryRequest,
   SemanticMemoryRecallRequest,
   SemanticMemoryResponse,
   SemanticMemoryResult,
@@ -35,11 +36,6 @@ import {
 
 export const SUPERMEMORY_PROVIDER_ID = "supermemory";
 export { SUPERMEMORY_CLOUD_BASE_URL };
-
-/** A self-hosted server needs the operator's setting unless it was checked to be public. */
-export function supermemoryRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  return settings.mode === "local" && localServiceTrust(settings) === "private";
-}
 
 function isSupermemoryCloudBaseUrl(baseUrl: string): boolean {
   try {
@@ -185,6 +181,7 @@ export class SupermemoryMemoryProvider implements SemanticMemoryProvider {
         save: true,
         purgeHistory: true,
         sharedScope: true,
+        deletesBotStore: true,
       } as const,
     };
   }
@@ -312,18 +309,20 @@ export class SupermemoryMemoryProvider implements SemanticMemoryProvider {
   }
 
   async purgeHistory(
-    request: { botId: string; generations: number[] },
+    request: Omit<SemanticMemoryPurgeHistoryRequest, "threadId">,
     context: AdapterContext,
   ): Promise<SemanticMemoryResponse> {
     const blocked = await this.localBaseUrlBlock();
     if (blocked) return { ok: false, error: blocked };
+    const tags = [...new Set(request.generations)].map((generation) =>
+      historyContainerTag(request.botId, generation),
+    );
+    // The bot's own container only: the Space's shared one still serves its other bots.
+    if (request.botDeleted)
+      tags.push(...durableContainerTags("isolated", request.botId, context.spaceId));
     const results = await Promise.all(
-      [...new Set(request.generations)].map((generation) =>
-        deleteSupermemoryContainer(
-          historyContainerTag(request.botId, generation),
-          this.connectionForRequest(),
-          context.signal,
-        ),
+      tags.map((tag) =>
+        deleteSupermemoryContainer(tag, this.connectionForRequest(), context.signal),
       ),
     );
     const errors = results.filter((result) => !result.ok).map((result) => result.error);

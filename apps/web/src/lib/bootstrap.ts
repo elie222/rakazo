@@ -2,8 +2,10 @@ import type { AppBootstrap, LabFeature, Me } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, attachmentMaxBytes, parseLabs } from "@rakazo/contracts";
 import { displayIdentityResult } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
+import { hasSignedInBefore } from "./auth/returning-user";
 import { initialBootstrapTarget } from "./bootstrap-target";
 import { markOnce } from "./platform/performance";
+import { queryClient, spaceQueries } from "./query/query";
 import { rpc, selectedSpaceId } from "./query/rpc";
 import { reopenLastChat } from "./spaces/last-chat";
 
@@ -45,6 +47,7 @@ reopenLastChat();
 const initialTarget = initialBootstrapTarget(
   window.location.pathname,
   Boolean(window.rakazoDesktop),
+  hasSignedInBefore(),
 );
 if (initialTarget) {
   const { botId, groupId } = initialTarget;
@@ -144,5 +147,11 @@ function applyCapabilities(bootstrap: AppBootstrap): AppBootstrap {
 export function applyAccountCapabilities(me: Me) {
   labs = parseLabs(me.labs);
   maxUploadSizeBytes = attachmentMaxBytes(me);
+  if (me.userId) {
+    const key = spaceQueries(me.userId, null).me.queryKey();
+    if (queryClient.getQueryData(key) === undefined) {
+      queryClient.setQueryData(key, me);
+    }
+  }
   for (const listener of capabilityListeners) listener();
 }

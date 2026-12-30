@@ -1,4 +1,4 @@
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
   BillingStatus,
@@ -17,6 +17,7 @@ import {
   planWindowRemainingPercent,
   SELF_HOST_URL,
   SUPPORT_EMAIL,
+  usdToCredits,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
 import {
@@ -26,7 +27,7 @@ import {
   usageModelKey,
   usageModelLabels,
 } from "@rakazo/core/usage-model-labels";
-import { customUsageNote, formatResetWait, kindUsageRows } from "@rakazo/i18n/billing";
+import { customUsageNote, formatCredits, formatResetWait } from "@rakazo/i18n/billing";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -73,7 +74,6 @@ import { errorText } from "../../lib/api/user-error";
 import { signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
 import { selfHosted, showSelfHostedSupport } from "../../lib/billing/self-hosted-support";
-import { endCallBeforeSessionEnd } from "../../lib/calls/call-session";
 import { appUsageSupported } from "../../lib/devices/app-usage";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -135,7 +135,6 @@ export default function Account() {
   const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
   const [planUsage, setPlanUsage] = useState<BillingStatus["planUsage"]>();
   const [planEnding, setPlanEnding] = useState(false);
-  const [kindUsage, setKindUsage] = useState<BillingStatus["kindUsage"]>();
   // Messaging appears only on servers that have a chat app connected, as on web.
   const [messagingEnabled, setMessagingEnabled] = useState(false);
   const stacked = useStackedSettings();
@@ -198,7 +197,6 @@ export default function Account() {
         setPlanUsage(status.planUsage);
         setPlanEnding(status.cancelAtPeriodEnd);
         setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
-        setKindUsage(status.kindUsage);
       })
       .catch(() => undefined);
   }, []);
@@ -241,7 +239,10 @@ export default function Account() {
       title={t`Usage`}
       detail={
         usage
-          ? t`${ph({ runs: count.format(usage.runs) })} runs, ${ph({ tokens: tokenCount(usage) })} tokens`
+          ? `${plural(usage.runs, {
+              one: `${count.format(usage.runs)} run`,
+              other: `${count.format(usage.runs)} runs`,
+            })}, ${t`${ph({ tokens: tokenCount(usage) })} tokens`}`
           : undefined
       }
       value={usage ? cost(usage) : undefined}
@@ -267,18 +268,9 @@ export default function Account() {
       key="credits"
       accessible
       title={t`Credits`}
-      value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
+      value={t`${ph({ amount: formatCredits(usdToCredits(creditsUsd), dateLocaleForUi(locale)) })} left`}
     />
   ) : null;
-  const kindRows = kindUsageRows(kindUsage ?? [], dateLocaleForUi(locale)).map((row) => (
-    <SettingsRow
-      key={`kind-${row.kind}`}
-      accessible
-      title={row.label}
-      value={row.used}
-      detail={row.limit?.text}
-    />
-  ));
   const refreshPlan = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (credentialId: string, send) => {
@@ -353,7 +345,10 @@ export default function Account() {
       {usage.models.map((row) => {
         const key = usageModelKey(row);
         const { label, providerLabel } = labels.byKey.get(key)!;
-        const totals = t`${ph({ calls: count.format(row.modelCalls) })} calls, ${ph({ tokens: tokenCount(row) })} tokens`;
+        const totals = `${plural(row.modelCalls, {
+          one: `${count.format(row.modelCalls)} call`,
+          other: `${count.format(row.modelCalls)} calls`,
+        })}, ${t`${ph({ tokens: tokenCount(row) })} tokens`}`;
         return (
           <SettingsRow
             key={key}
@@ -378,8 +373,6 @@ export default function Account() {
     setSigningOut(true);
     setSignOutError(null);
     try {
-      // Hang up while the session still exists, so the server records the call's end.
-      await endCallBeforeSessionEnd();
       await signOut({ allAccounts: severalAccounts });
       replaceWithSignIn();
     } catch (err) {
@@ -439,7 +432,6 @@ export default function Account() {
             <SettingsGroup footer={usageFooter}>
               {usageBlock}
               {creditsRow}
-              {kindRows}
             </SettingsGroup>
             {planGroups}
             {usageModels}
@@ -515,6 +507,7 @@ export default function Account() {
             approvals={approvals}
             disabled={signingOut}
             leading={icon({ ios: "checkmark.shield", android: "shield-checkmark-outline" })}
+            awayLeading={icon({ ios: "moon", android: "moon-outline" })}
           />
           {approvals.ruleCount ? (
             <ApprovalRulesRow

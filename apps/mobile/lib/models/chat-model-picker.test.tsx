@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -550,6 +550,26 @@ vi.mock("../../components/settings/settings-group", () => ({
       footer,
     ),
   SettingsLabel: ({ children }: { children: ReactNode }) => createElement("h2", {}, children),
+  SettingsInputRow: ({
+    accessibilityLabel,
+    value,
+    onChangeText,
+    editable = true,
+    placeholder,
+  }: {
+    accessibilityLabel?: string;
+    value?: string;
+    onChangeText?: (next: string) => void;
+    editable?: boolean;
+    placeholder?: string;
+  }) =>
+    createElement("input", {
+      "aria-label": accessibilityLabel,
+      value: value ?? "",
+      disabled: !editable,
+      placeholder,
+      onChange: (event: Event) => onChangeText?.((event.target as HTMLInputElement).value),
+    }),
   SettingsSwitch: ({ label }: { label: string }) =>
     createElement("button", { type: "button", role: "switch" }, label),
   SettingsFooter: ({ children }: { children: ReactNode }) => createElement("span", {}, children),
@@ -787,7 +807,8 @@ describe("chat model list", () => {
   it("checks the current model, filters by name or id, and returns the pick", async () => {
     mocks.params = { botId: "bot-fixture", value: "openrouter::vendor/model-2b" };
     await act(async () => root.render(<BotModelScreen />));
-    expect(rows()).toHaveLength(11);
+    // Top 4 models visible up front; the rest wait behind Show more.
+    expect(rows()).toHaveLength(4);
     expect(mocks.setOptions.mock.lastCall![0].headerSearchBarOptions).toMatchObject({
       hideNavigationBar: false,
     });
@@ -805,7 +826,7 @@ describe("chat model list", () => {
     expect(checked[0]!.querySelector("[data-checkmark]")).not.toBeNull();
 
     search("MODEL 1");
-    expect(rows().map((row) => row.textContent)).toEqual(["Model 11", "Model 10", "Model 1"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["Model 1", "Model 10", "Model 11"]);
     search("vendor/model-7g");
     expect(rows().map((row) => row.textContent)).toEqual(["Model 7"]);
 
@@ -837,7 +858,7 @@ describe("chat model list", () => {
     expect(nextList).not.toBe(emptyList);
     act(() => mocks.setOptions.mock.lastCall![0].headerSearchBarOptions.onCancelButtonPress());
     expect(container.querySelector("ul")).not.toBe(nextList);
-    expect(rows()).toHaveLength(11);
+    expect(rows()).toHaveLength(4);
   });
 
   it("says when nothing matches", async () => {
@@ -981,7 +1002,7 @@ describe("provider connection screen", () => {
       "ModelsModel 2",
     );
     const keySection = buttonWithText("Replace API key")!.parentElement!;
-    expect(keySection.firstElementChild?.textContent).toBe("API key");
+    expect(keySection.firstElementChild?.getAttribute("aria-label")).toBe("API key");
     expect(buttonWithText("Replace API key")?.dataset.prominence).toBe("secondary");
     // A model's own limits live in its Manage model screen.
     expect(buttonWithText("Advanced")).toBeUndefined();
@@ -1256,10 +1277,7 @@ describe("provider connection settings saves", () => {
       }),
     );
     expect(buttonWithText("Save")?.disabled).toBe(true);
-    expect(
-      container.querySelector('input[aria-label="API key"]')?.parentElement?.nextElementSibling
-        ?.textContent,
-    ).toBe("Saved.");
+    expect(buttonWithText("Save")?.parentElement?.nextElementSibling?.textContent).toBe("Saved.");
     editField("Gateway ID", "gateway-updated");
     expect(container.textContent).not.toContain("Saved.");
     editField("Gateway ID", "gateway-fixture");
@@ -1348,7 +1366,7 @@ describe("model role lists", () => {
     await renderModels();
     act(() => rowButton("Main model", "Add fallback").click());
     expect(mocks.setOptions).toHaveBeenCalledWith({ title: "Add fallback" });
-    expect(pickerRows()).toHaveLength(10);
+    expect(pickerRows()).toHaveLength(4);
     expect(mocks.setOptions.mock.calls.some(([options]) => options.headerSearchBarOptions)).toBe(
       false,
     );

@@ -29,6 +29,7 @@ import type { ResolveHostname } from "../../../network/network-address.js";
 import type { HindsightConnectionConfig, HindsightWriteResponse } from "./hindsight-client.js";
 import {
   appendHindsightSession,
+  deleteHindsightBank,
   deleteHindsightDocument,
   deleteHindsightSession,
   HINDSIGHT_CLOUD_BASE_URL,
@@ -125,15 +126,6 @@ function conversationContext(request: SemanticMemoryConversationRequest): string
     return `Conversation in Rakazo with ${joinNames([...new Set([request.userName, request.botName, ...speakers])])}`;
   }
   return `Chat in Rakazo between ${request.userName} and ${request.botName}, an AI assistant`;
-}
-
-/**
- * A self-hosted server needs the operator's setting unless it was checked to be public.
- * Fails closed: any mode other than an absent one or "cloud" needs the owner otherwise.
- */
-export function hindsightRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  if (settings.mode === undefined || settings.mode === "cloud") return false;
-  return settings.mode !== "local" || localServiceTrust(settings) === "private";
 }
 
 interface HindsightOptions {
@@ -472,6 +464,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
         purgeHistory: true,
         // Clearing a chat purges what was learned there even after learning is turned off.
         purgesByThread: true,
+        deletesBotStore: true,
         sharedScope: true,
         ...(this.options.autoRecall
           ? { recallEachRun: true as const }
@@ -786,7 +779,8 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
 
   /**
    * Bots may have written either bank, so both lose the cleared conversation: its appended
-   * document and any per-turn documents tagged with it.
+   * document and any per-turn documents tagged with it. A deleted bot's own bank goes whole,
+   * because facts it saved on request carry no conversation to find them by.
    */
   async purgeHistory(
     request: SemanticMemoryPurgeHistoryRequest,
@@ -795,7 +789,9 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     const signal = deadlineSignal(HINDSIGHT_PURGE_TIMEOUT_MS, context.signal);
     const connection = await this.connectionForRequest(signal);
     if (!connection.ok) return connection;
-    const banks = [ownBank(context.spaceId, request.botId), teamBank(context.spaceId)];
+    const own = ownBank(context.spaceId, request.botId);
+    const team = teamBank(context.spaceId);
+    const banks = request.botDeleted ? [team] : [own, team];
     const purge = async (
       bank: string,
       session: string,
@@ -827,11 +823,12 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
       }
       return { ok: false, error: "Hindsight still lists documents of this conversation." };
     };
-    const purged = await Promise.all(
-      [...new Set(request.generations)].flatMap((generation) =>
+    const purged = await Promise.all([
+      ...(request.botDeleted ? [deleteHindsightBank(connection.value, own, signal)] : []),
+      ...[...new Set(request.generations)].flatMap((generation) =>
         banks.map((bank) => purge(bank, sessionId(request.threadId, generation, request.botId))),
       ),
-    );
+    ]);
     const errors = purged.flatMap((result) => (result.ok ? [] : [result.error]));
     if (errors.length) return { ok: false, error: errors.join("; "), recheck: true };
     // A live request can still be in flight when the first delete finds no session.

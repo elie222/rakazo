@@ -1,10 +1,11 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type {
   LiveVoiceCallMessage,
   LiveVoiceClientMessage,
   LiveVoiceServerMessage,
 } from "@rakazo/contracts/voice-live";
 import { LIVE_VOICE_ALIVE_EVERY_MS, LIVE_VOICE_SILENT_MS } from "@rakazo/contracts/voice-live";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { RawData, WebSocket } from "ws";
 import { audioMs } from "../voice/pcm-duration.js";
 import { CallerLoudness } from "../voice/pcm-loudness.js";
@@ -167,8 +168,7 @@ export class LiveVoiceDevice {
 
   accepts(token: unknown): boolean {
     if (this.ended || !this.ready || !this.resumable || typeof token !== "string") return false;
-    const given = Buffer.from(token, "base64url");
-    return given.length === this.token.length && timingSafeEqual(given, this.token);
+    return secretEquals(Buffer.from(token, "base64url"), this.token);
   }
 
   /** The device is back on another connection; it has every message up to `received`. */

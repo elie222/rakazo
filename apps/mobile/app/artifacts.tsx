@@ -9,7 +9,7 @@ import {
   useRouter,
 } from "expo-router";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent, ScrollViewInstance } from "react-native";
 import {
   Alert,
@@ -504,7 +504,7 @@ function artifactRowSymbol(mimeType: string): {
   return { ios: "doc.text", android: "document-text-outline" };
 }
 
-function ArtifactRow({
+const ArtifactRow = memo(function ArtifactRow({
   item,
   bot,
   onPress,
@@ -546,7 +546,13 @@ function ArtifactRow({
         <View style={styles.rowFooter}>
           {bot ? (
             <>
-              <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={14} />
+              <BotAvatar
+                color={bot.color}
+                avatarSet={bot.avatarSet}
+                identity={bot.id}
+                size={14}
+                frozen
+              />
               <Text style={styles.rowBotName} numberOfLines={1}>
                 {bot.name}
               </Text>
@@ -557,7 +563,7 @@ function ArtifactRow({
       </View>
     </Pressable>
   );
-}
+});
 
 function createStyles() {
   const tokens = mobileTokens();

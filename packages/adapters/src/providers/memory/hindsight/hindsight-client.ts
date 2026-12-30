@@ -229,6 +229,21 @@ export async function deleteHindsightSession(
   return result.ok ? { ok: true, value: result.value !== null } : result;
 }
 
+/** Deletes the bank and everything in it, or answers false when there is none. */
+export async function deleteHindsightBank(
+  config: HindsightConnectionConfig,
+  bank: string,
+  signal: AbortSignal,
+): Promise<HindsightResponse<boolean>> {
+  const result = await hindsightRequest(config, bankPath(bank), undefined, {
+    method: "DELETE",
+    signal,
+    timeoutMs: HINDSIGHT_PURGE_TIMEOUT_MS,
+    allowNotFound: true,
+  });
+  return result.ok ? { ok: true, value: result.value !== null } : result;
+}
+
 function done(
   result: { ok: true; value: unknown } | Extract<HindsightWriteResponse, { ok: false }>,
 ): HindsightWriteResponse {

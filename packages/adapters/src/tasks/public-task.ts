@@ -1,4 +1,5 @@
 import type { MessageBlock, PublicTask, TaskStatus } from "@rakazo/contracts";
+import { isToolQuestionOpen } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { safeIsSpaceOwner, storedMessageBlocks } from "@rakazo/db";
 
@@ -21,12 +22,7 @@ export function publicTaskStatus(runStatus: string | undefined): TaskStatus {
 function openToolQuestion(
   block: MessageBlock,
 ): block is Extract<MessageBlock, { kind: "tool_question" }> {
-  return (
-    block.kind === "tool_question" &&
-    block.status === "pending" &&
-    Boolean(block.question) &&
-    Date.parse(block.expiresAt) > Date.now()
-  );
+  return isToolQuestionOpen(block) && block.kind === "tool_question" && Boolean(block.question);
 }
 
 function questionOf(block: MessageBlock): string | null {

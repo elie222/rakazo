@@ -20,7 +20,7 @@ import {
   SandboxUnavailableError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { withAbort } from "@rakazo/core";
+import { deadlineSignal, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import {
   BASE_SNAPSHOT_BUILD_TIMEOUT_MS,
@@ -739,7 +739,7 @@ async function proxyReady(origin: string, signal: AbortSignal): Promise<boolean>
   try {
     const response = await fetch(`${origin}/__boxd/ready`, {
       redirect: "manual",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
+      signal: deadlineSignal(5_000, signal),
     });
     await response.body?.cancel();
     // A proxy from before the readiness path forwards it to the machine, which also means live.

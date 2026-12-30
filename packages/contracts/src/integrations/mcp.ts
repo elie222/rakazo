@@ -155,12 +155,13 @@ const MCP_OAUTH_FLOW_PARAMS = new Set([
 /**
  * Extra parameters for the authorization request, in query-string form. Some
  * providers need them to issue a refresh token, e.g. Google's
- * `access_type=offline&prompt=consent`.
+ * `access_type=offline&prompt=consent`. A blank `resource=` leaves that parameter out, for
+ * servers that refuse the advertised one; no other value may replace it.
  */
 export function parseMcpOAuthAuthorizationParams(value: string): Record<string, string> {
   const params: Record<string, string> = {};
   for (const [key, entry] of new URLSearchParams(value.trim().replace(/^\?/, ""))) {
-    if (MCP_OAUTH_FLOW_PARAMS.has(key))
+    if (MCP_OAUTH_FLOW_PARAMS.has(key) && !(key === "resource" && !entry))
       throw new Error(`${key} is set by the OAuth flow and cannot be an extra parameter`);
     params[key] = entry;
   }
@@ -403,11 +404,26 @@ export type McpServerConnection =
   | "connected"
   | "not_connected";
 
+type McpServerState = Pick<McpServer, "enabled" | "health" | "oauthClientId" | "oauthStatus">;
+
+/** How the health message of a server whose sign-in Rakazo cannot perform begins. */
+export const MCP_OAUTH_METHOD_UNSUPPORTED =
+  "This server requires an OAuth client-authentication method Rakazo does not support";
+
+/** Whether no sign-in could work, so none is offered. A client entered by hand is still tried. */
+export function mcpServerSignInUnsupported(server: McpServerState): boolean {
+  const { status, message } = server.health;
+  return (
+    status === "error" &&
+    !!message?.startsWith(MCP_OAUTH_METHOD_UNSUPPORTED) &&
+    !server.oauthClientId
+  );
+}
+
 /** The one state every client shows for a saved server. */
-export function mcpServerConnection(
-  server: Pick<McpServer, "enabled" | "health" | "oauthClientId" | "oauthStatus">,
-): McpServerConnection {
+export function mcpServerConnection(server: McpServerState): McpServerConnection {
   if (!server.enabled) return "disabled";
+  if (mcpServerSignInUnsupported(server)) return "not_working";
   if (server.health.code === MCP_OAUTH_CLIENT_REQUIRED && !server.oauthClientId)
     return "needs_client";
   if (server.oauthStatus === "reconnect") return "needs_sign_in";
@@ -417,9 +433,14 @@ export function mcpServerConnection(
 }
 
 /** Whether Sign in or Reconnect can help: on, not connected, not signed in (even if failing). */
-export function mcpServerNeedsSignIn(server: Parameters<typeof mcpServerConnection>[0]): boolean {
+export function mcpServerNeedsSignIn(server: McpServerState): boolean {
   const state = mcpServerConnection(server);
-  return state !== "disabled" && state !== "connected" && server.oauthStatus !== "connected";
+  return (
+    state !== "disabled" &&
+    state !== "connected" &&
+    server.oauthStatus !== "connected" &&
+    !mcpServerSignInUnsupported(server)
+  );
 }
 
 export const BotMcpServerSchema = z.object({
