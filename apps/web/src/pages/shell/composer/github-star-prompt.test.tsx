@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { Toaster } from "@rakazo/ui-web";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

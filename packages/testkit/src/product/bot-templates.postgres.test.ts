@@ -23,9 +23,8 @@ type Created = { bot: Bot; created: boolean };
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeIntegration = hasDb ? describe : describe.skip;
 
-// Reviews shared bots; set before the app reads its environment.
+// Reviews shared bots; stubbed in beforeAll before the app reads its environment.
 const adminEmail = `template-admin-${Date.now()}@rakazo.test`;
-process.env.RAKAZO_ADMIN_EMAILS = adminEmail;
 
 const briefing = findBotTemplate("morning-briefing")!;
 const triage = findBotTemplate("inbox-triage")!;
@@ -40,18 +39,23 @@ describeIntegration("bot templates", () => {
 
   beforeAll(async () => {
     dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-bot-templates-"));
-    const { createApp } = await import("@rakazo/api/app");
-    const handles = await createApp({
-      databaseUrl: process.env.DATABASE_URL!,
-      dataDir,
-      sandboxProvider: "fake",
-      agentRuntime: "scripted",
-      wakeupDriver: "memory",
-      composio,
-    });
-    app = handles.app;
-    db = asSystem(handles.prisma);
-    stop = handles.stop;
+    vi.stubEnv("RAKAZO_ADMIN_EMAILS", adminEmail);
+    try {
+      const { createApp } = await import("@rakazo/api/app");
+      const handles = await createApp({
+        databaseUrl: process.env.DATABASE_URL!,
+        dataDir,
+        sandboxProvider: "fake",
+        agentRuntime: "scripted",
+        wakeupDriver: "memory",
+        composio,
+      });
+      app = handles.app;
+      db = asSystem(handles.prisma);
+      stop = handles.stop;
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   afterAll(async () => {

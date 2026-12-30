@@ -188,6 +188,40 @@ describe("localCache", () => {
     expect(store.size).toBe(0);
   });
 
+  it("drops the saved copies of chats a listed Space no longer has", async () => {
+    const { backend, store } = memoryBackend();
+    const cache = createLocalCache(backend, { origin: () => "https://app.test" });
+    await cache.setUser("user-a");
+    const client = new QueryClient();
+    const sidebar = {
+      me: { userId: "user-a", spaceId: "space-1" },
+      thread: thread("bot-gone"),
+    } as unknown as AppBootstrap;
+    client.setQueryData(spaceSeedKey("user-a", "space-1"), sidebar);
+    await cache.persistBootstrap("user-a", "space-1", sidebar);
+    for (const target of [
+      { botId: "bot-gone" },
+      { botId: "bot-kept" },
+      { groupId: "group-gone" },
+      { groupId: "group-kept" },
+    ])
+      await cache.persistThread("user-a", "space-1", target, thread("bot"));
+    await cache.persistThread("user-a", "space-unlisted", { botId: "bot-other" }, thread("bot"));
+
+    await cache.forgetUnlistedThreads(client, "user-a", [
+      { id: "space-1", bots: [{ id: "bot-kept" }], groups: [{ id: "group-kept" }] },
+    ] as unknown as AppBootstrap["spaces"]);
+
+    const rows = [...store.values()];
+    expect(rows.flatMap((row) => (row.kind === "thread" ? [row.target] : []))).toEqual([
+      { botId: "bot-kept" },
+      { groupId: "group-kept" },
+      { botId: "bot-other" },
+    ]);
+    expect(rows.find((row) => row.kind === "bootstrap")?.data.thread).toBeNull();
+    expect(client.getQueryData(spaceSeedKey("user-a", "space-1"))?.thread).toBeNull();
+  });
+
   it("evicts oldest threads beyond MAX_CACHED_THREADS", async () => {
     let tick = 1000;
     const { backend, store } = memoryBackend();
@@ -206,5 +240,32 @@ describe("localCache", () => {
     expect(
       [...store.keys()].some((key) => key.endsWith(`thread:bot:bot-${MAX_CACHED_THREADS + 4}`)),
     ).toBe(true);
+  });
+
+  it("does not scan all user threads on every persistThread write when below the cap", async () => {
+    const { backend } = memoryBackend();
+    const getByUserScope = vi.spyOn(backend, "getByUserScope");
+    const cache = createLocalCache(backend, { origin: () => "https://app.test" });
+    await cache.setUser("user-a");
+
+    // First write seeds the in-memory index once; subsequent writes below MAX_CACHED_THREADS
+    // never re-scan IndexedDB.
+    for (let i = 0; i < 10; i++) {
+      await cache.persistThread("user-a", "space-1", { botId: `bot-${i}` }, thread(`bot-${i}`));
+    }
+    await vi.waitFor(() => {
+      expect(getByUserScope).toHaveBeenCalledTimes(1);
+    });
+
+    // When hydrated via hydrateSpace(client, userId, null), the index is already seeded so
+    // persistThread performs zero additional user-scope scans.
+    getByUserScope.mockClear();
+    const restarted = createLocalCache(backend, { origin: () => "https://app.test" });
+    await restarted.setUser("user-a");
+    await restarted.hydrateSpace(new QueryClient(), "user-a", null);
+    expect(getByUserScope).toHaveBeenCalledTimes(1);
+    await restarted.persistThread("user-a", "space-1", { botId: "bot-10" }, thread("bot-10"));
+    await restarted.persistThread("user-a", "space-1", { botId: "bot-11" }, thread("bot-11"));
+    expect(getByUserScope).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,8 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
-import type { BillingStatus, Me } from "@rakazo/contracts";
+import type { AppBootstrap, BillingStatus, Me } from "@rakazo/contracts";
 import { Dialog, DialogContent } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
-import { createContext, Suspense, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { readPlanSelection } from "../../lib/billing/plan-selection";
@@ -90,6 +99,15 @@ export function SubscriptionGate({
   const [state, setState] = useState<GateState>(() =>
     hasCachedOpenGate(userId) ? { kind: "open" } : { kind: "loading" },
   );
+  // Capture the speculative first-load bootstrap during initial render, before children
+  // (Shell) can consume it via takeInitialBootstrap() in their own render/effects.
+  const initialBootstrap = useRef<{
+    userId: string | null;
+    promise: Promise<AppBootstrap> | undefined;
+  } | null>(null);
+  if (initialBootstrap.current === null) {
+    initialBootstrap.current = { userId, promise: peekInitialBootstrap() };
+  }
   // This tab's organization. Another tab can select another one at any time; only a switch made
   // here (SPACE_SELECTED_EVENT) moves billing with it.
   const tabSpaceId = useRef<string | null>(null);
@@ -113,10 +131,22 @@ export function SubscriptionGate({
   useEffect(() => {
     let active = true;
     const read = latestRead.current;
+    // Overlap the in-flight speculative bootstrap with capabilities; never fire rpc.me()
+    // unless billing is actually enabled.
+    const primed =
+      initialBootstrap.current?.userId === userId
+        ? (initialBootstrap.current.promise ?? peekInitialBootstrap())
+        : peekInitialBootstrap();
+    const primedMe = primed
+      ? primed.then(
+          (bootstrap) => bootstrap.me,
+          () => undefined,
+        )
+      : undefined;
     fetchAuthCapabilities()
       .then(async (capabilities): Promise<GateState | null> => {
         if (!capabilities.billing) return { kind: "open" };
-        const me = await loadMe();
+        const me = (await primedMe) ?? (await loadMe());
         if (!me.billingEnabled) return { kind: "open" };
         if (active && capabilities.crispWebsiteId) {
           setSupportChat({
@@ -235,6 +265,18 @@ export function SubscriptionGate({
   // On the required paywall only: the plans dialog blocks pointer input outside itself.
   useSupportChat(state.kind === "paywall" ? supportChat : null);
 
+  const refreshBilling = useCallback(() => {
+    recheck();
+  }, [recheck]);
+  const billingContextValue = useMemo(
+    () => ({
+      status: state.kind === "open" ? (state.status ?? null) : null,
+      spaceId: state.kind === "open" ? state.spaceId : undefined,
+      refresh: billed ? refreshBilling : undefined,
+    }),
+    [state, billed, refreshBilling],
+  );
+
   if (state.kind === "loading") return fallback;
   if (state.kind === "paywall") {
     return (
@@ -250,20 +292,14 @@ export function SubscriptionGate({
     );
   }
   return (
-    <BillingContext.Provider
-      value={{
-        status: state.status ?? null,
-        spaceId: state.spaceId,
-        refresh: billed ? () => recheck() : undefined,
-      }}
-    >
+    <BillingContext.Provider value={billingContextValue}>
       {children}
       {state.status && state.client ? (
         // Over the app rather than replacing it, so closing keeps its state.
         <Dialog open={plansOpen} onOpenChange={setPlansOpen}>
           <DialogContent
             aria-label={t`Choose how to use Rakazo`}
-            className="inset-0 top-0 left-0 block h-dvh max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none"
+            className="inset-0 top-0 left-0 block h-dvh max-h-none max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none"
           >
             <Suspense fallback={fallback}>
               <PaywallPage

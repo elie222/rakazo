@@ -187,7 +187,6 @@ export async function failRunBeforeTurn(
       { id: run.botId, name: botName },
       `Could not complete the delegated request: ${message}`,
       "status",
-      { forceUnread: true },
     ).catch((error) => getLogger().error("bot message failure return", error));
   }
   if (run.trigger === BACKGROUND_HELPER_TRIGGER) {

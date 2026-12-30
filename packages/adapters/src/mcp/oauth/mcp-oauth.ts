@@ -7,7 +7,7 @@ import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { mcpOAuthStatePrefix } from "@rakazo/contracts";
 import { GOOGLE_MCP_ENDPOINTS, normalizeMcpEndpoint } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { mcpServerIn, runAsSystem, serverSecretIn } from "@rakazo/db";
+import { mcpServerIn, runAsSystem, runAsTenant, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { PersonalServer } from "./mcp-oauth-reuse.js";
 import { reusableClient } from "./mcp-oauth-reuse.js";
@@ -32,6 +32,7 @@ import {
   McpOAuthClientRequiredError,
   McpOAuthRefusedError,
   McpOAuthServerMismatchError,
+  McpOAuthUnsupportedAuthError,
 } from "./mcp-oauth-errors.js";
 import type { McpOAuthSummary, OAuthMaterial, TokenGrant } from "./mcp-oauth-material.js";
 import {
@@ -44,6 +45,7 @@ import {
   sameOAuthClient,
   summarize,
 } from "./mcp-oauth-material.js";
+import type { McpOAuthRequirements } from "./mcp-oauth-network.js";
 import {
   authorizeAtIssuer,
   inspectOAuthRequirements,
@@ -129,7 +131,7 @@ export class McpOAuthBroker {
   async inspectOAuthRequirements(
     endpoint: string,
     signal?: AbortSignal,
-  ): Promise<{ oauthClientRequired: boolean; authorizationServer: string | null }> {
+  ): Promise<McpOAuthRequirements> {
     return inspectOAuthRequirements(
       this.defaultClients,
       this.network,
@@ -354,7 +356,11 @@ export class McpOAuthBroker {
           await authorizeAtIssuer(provider, target, provider.wrapFetch(networkFetch.fetch));
       }
     } catch (error) {
-      if (error instanceof McpOAuthServerMismatchError) throw error;
+      if (
+        error instanceof McpOAuthServerMismatchError ||
+        error instanceof McpOAuthUnsupportedAuthError
+      )
+        throw error;
       if (
         needsMcpOAuthClient(error) ||
         (!loaded.material.oauthClient &&
@@ -693,29 +699,24 @@ export class McpOAuthBroker {
       server.id,
       loaded.material,
       (material, storedGrantKey) =>
-        this.replaceMaterial(server.id, material, context, {
-          expectedEndpoint: endpoint,
-          onPersisted: options.onPersisted,
-          storedGrantKey,
-        }),
+        runAsTenant(context, () =>
+          this.replaceMaterial(server.id, material, context, {
+            expectedEndpoint: endpoint,
+            onPersisted: options.onPersisted,
+            storedGrantKey,
+          }),
+        ),
       {
-        ...(target
-          ? {
-              // The refresh writes its secret inside the lock transaction, so the change
-              // notification waits for that pooled connection to come back.
-              refresh: (held: string) =>
-                holdSecretNotifications(() =>
-                  this.refreshGrant(
-                    server.id,
-                    endpoint,
-                    target,
-                    context,
-                    held,
-                    options.onPersisted,
-                  ),
-                ),
-            }
-          : {}),
+        // The refresh writes its secret inside the lock transaction, so the change
+        // notification waits for that pooled connection to come back.
+        ...(target && {
+          refresh: (held: string) =>
+            runAsTenant(context, () =>
+              holdSecretNotifications(() =>
+                this.refreshGrant(server.id, endpoint, target, context, held, options.onPersisted),
+              ),
+            ),
+        }),
         allowPrivateEndpoint: this.allowPrivateEndpoint,
         mcpEndpoint: endpoint,
         ...options,

@@ -1,4 +1,3 @@
-import type { I18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
 import {
@@ -7,6 +6,8 @@ import {
   entryDayKeys,
   entryLastDay,
   followStream,
+  formatEntryDetails,
+  formatEntryTime,
   localDateKey,
   monthGridDays,
   startOfDayLocal,
@@ -87,14 +88,6 @@ function parseLocalInputToIso(value: string, allDay: boolean): string | null {
 function parseEndInputToIso(value: string, allDay: boolean): string | null {
   const iso = parseLocalInputToIso(value, allDay);
   return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
-}
-
-function formatEntryTime(entry: CalendarEntry, allDayLabel: string, i18n: I18n): string {
-  if (entry.allDay) return allDayLabel;
-  const time = { hour: "numeric", minute: "2-digit" } as const;
-  const startLabel = i18n.date(entry.startsAt, time);
-  if (!entry.endsAt) return startLabel;
-  return `${startLabel} - ${i18n.date(entry.endsAt, time)}`;
 }
 
 function entryPillClasses(entry: CalendarEntry): string {
@@ -422,8 +415,8 @@ export function CalendarPage() {
                                 ? t`Meeting`
                                 : t`Entry`}
                           </Badge>
-                          <span className="text-body-sm tabular-nums text-muted-foreground">
-                            {formatEntryTime(entry, t`All day`, i18n)}
+                          <span className="max-w-40 text-end text-body-sm tabular-nums text-muted-foreground sm:max-w-none">
+                            {formatEntryTime(entry, t`All day`, i18n.locale)}
                           </span>
                         </div>
                       </button>
@@ -694,15 +687,9 @@ function CalendarEntryDetailDialog({
           {!editing ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground">
-                <span>
-                  {i18n.date(entry.startsAt, {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
-                </span>
-                <span>{formatEntryTime(entry, t`All day`, i18n)}</span>
+                {formatEntryDetails(entry, t`All day`, i18n.locale).map((label) => (
+                  <span key={label}>{label}</span>
+                ))}
                 {entry.status ? (
                   <Badge variant="secondary">{statusLabels[entry.status]}</Badge>
                 ) : null}

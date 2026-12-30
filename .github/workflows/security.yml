@@ -41,15 +41,15 @@ jobs:
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
-              .github/*) actions=true ;;
+              .github/workflows/*.yml | .github/workflows/*.yaml | .github/actions/*/action.yml | .github/actions/*/action.yaml) actions=true ;;
             esac
             case "$file" in
               pnpm-lock.yaml | package.json | */package.json | patches/*) deps=true ;;
             esac
             case "$file" in
+              *.test.* | *.spec.* | apps/*/e2e/*) ;;
               *.py) py=true ;;
-              *.test.* | *.spec.* | apps/web/e2e/*) ;;
-              *.js | *.jsx | *.ts | *.tsx | *.mjs | *.cjs | *.mts | *.cts | *.html | *.htm | *.vue | *.astro | *.svelte | pnpm-lock.yaml | package.json | */package.json | patches/*) js=true ;;
+              *.js | *.jsx | *.ts | *.tsx | *.mjs | *.cjs | *.mts | *.cts | *.html | *.htm | *.vue | *.astro | *.svelte | patches/*) js=true ;;
             esac
           done <<<"$files"
           out="[]"

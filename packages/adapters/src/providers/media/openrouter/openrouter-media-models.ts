@@ -24,6 +24,11 @@ const videoEntry = z.object({
   supported_durations: z.array(z.number()).nullable().optional(),
 });
 
+function positiveDurations(raw: readonly number[] | null | undefined): number[] {
+  if (!raw?.length) return [];
+  return [...new Set(raw.filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+}
+
 /** Whether a listed model makes media from a prompt alone, the way generation asks for it. */
 const makesFromPrompt = {
   images: (entry: unknown) => {
@@ -36,7 +41,9 @@ const makesFromPrompt = {
   },
   video: (entry: unknown) => {
     const parsed = videoEntry.safeParse(entry);
-    return parsed.success && parsed.data.supported_durations?.length ? parsed.data : undefined;
+    if (!parsed.success) return undefined;
+    const durations = positiveDurations(parsed.data.supported_durations);
+    return durations.length ? { ...parsed.data, durations } : undefined;
   },
 };
 
@@ -90,9 +97,7 @@ async function readCatalog(kind: "images" | "video", fetcher: typeof fetch) {
       {
         id: model.id,
         label: model.name,
-        ...("architecture" in model
-          ? { acceptsImages }
-          : { durations: model.supported_durations ?? [] }),
+        ...("architecture" in model ? { acceptsImages } : { durations: model.durations }),
       },
     ];
   });

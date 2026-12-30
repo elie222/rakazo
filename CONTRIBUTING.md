@@ -73,6 +73,7 @@ locale in these places:
   which supplies the fallback when Hermes has no `Intl.PluralRules`.
 - The PageKit locale list and `PAGE_MESSAGES` in `packages/page-kit/src/kit/labels.ts`, with a
   message table in `packages/page-kit/src/kit/locales/`. Pages use these tables, not Lingui catalogs.
+- Account email copy in `packages/auth/src/locales/`, registered in `CATALOGS` (`email.tsx`) and `EMAIL_LOCALES` (`email-copy/email-keys.ts`).
 
 Run `pnpm intl:extract`, fill the new `packages/i18n/locales/<locale>/messages.po` catalog,
 and validate it with `pnpm intl:compile`. Commit the new catalog in the same pull request,

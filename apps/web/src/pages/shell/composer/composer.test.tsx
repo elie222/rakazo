@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { AgentSkillCatalogEntry, BillingStatus, ThreadMessage } from "@rakazo/contracts";
@@ -40,6 +40,12 @@ let composerProps: ComponentProps<typeof Composer>;
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
+  // Reduced motion skips the chip-row resize animation, which ctrl-dom cannot run.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
 });
 
 afterEach(() => {
@@ -49,6 +55,7 @@ afterEach(() => {
   container = null;
   localStorage.clear();
   billing.status = null;
+  vi.unstubAllGlobals();
 });
 
 const bob: ComposerMention = { kind: "bot", id: "bot-2", name: "Bob" };
@@ -70,13 +77,6 @@ function renderComposer(
     unobserve() {}
     disconnect() {}
   };
-  // Reduced motion skips the chip-row resize animation, which jsdom cannot run.
-  window.matchMedia ??= () =>
-    ({
-      matches: true,
-      addEventListener() {},
-      removeEventListener() {},
-    }) as unknown as MediaQueryList;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -213,20 +213,27 @@ it("colors the send button like the bot's user bubbles", () => {
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("");
 });
 
-it("shows a readable run error with raw details, while preserving send errors", () => {
-  const runError = '429: {"message":"Too many requests","metadata":{"provider":"OpenRouter"}}';
-  renderComposer(async () => true, { runError, runErrorId: "failed-run" });
+it("shows clean provider errors directly without Details, and keeps Details when extra diagnostic exists", () => {
+  const cleanError =
+    '401: {"message":"Your authentication token has expired. Please try refreshing it."}';
+  renderComposer(async () => true, { runError: cleanError, runErrorId: "failed-run" });
   const error = container?.querySelector('[data-testid="composer-error"]');
   expect(error?.textContent).toContain(
-    "Your OpenRouter is rate limiting requests. Try again shortly.",
+    "Your authentication token has expired. Please try refreshing it.",
   );
+  expect(error?.querySelector('[data-slot="disclosure"]')).toBeNull();
+
+  const longLimitError =
+    '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/abc $20.05 of $20.00 used.","metadata":{"limit_source":"openrouter_key_limit"}}';
+  rerenderComposer({ runError: longLimitError, runErrorId: "failed-run-2" });
+  expect(error?.textContent).toContain("Your OpenRouter key hit its weekly limit.");
   const disclosure = error?.querySelector('[data-slot="disclosure"]');
   const trigger = disclosure?.querySelector<HTMLButtonElement>("button");
   expect(trigger?.getAttribute("aria-expanded")).toBe("false");
   expect(trigger?.textContent).toBe("Details");
   act(() => trigger?.click());
   expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-  expect(disclosure?.querySelector("pre")?.textContent).toBe(runError);
+  expect(disclosure?.querySelector("pre")?.textContent).toBe(longLimitError);
 
   rerenderComposer({ sendError: "Could not send the message." });
   expect(error?.textContent).toBe("Could not send the message.");
@@ -3210,18 +3217,18 @@ describe("composer growth motion", () => {
   function stubGrowth(reducedMotion: boolean) {
     const animate = vi.fn(() => ({ playState: "finished", cancel() {} }));
     Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }),
-    });
-    // jsdom has no layout: a second line reads as a taller scroll height.
+    vi.stubGlobal("matchMedia", () => ({
+      matches: reducedMotion,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    // ctrl-dom has no layout: a second line reads as a taller scroll height.
     Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
       configurable: true,
       get: () => 60,
     });
     onTestFinished(() => {
       Reflect.deleteProperty(HTMLElement.prototype, "animate");
-      Reflect.deleteProperty(window, "matchMedia");
       Reflect.deleteProperty(HTMLTextAreaElement.prototype, "scrollHeight");
     });
     return animate;
@@ -3331,4 +3338,24 @@ it("renews the nonce on reopening a draft quoted while its send was pending", as
   expect(send.mock.calls[0]?.[0]).toBe("Revise this");
   expect(send.mock.calls[1]?.[0]).toContain("Monday");
   expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2]);
+});
+
+it("fires onMentionOpen once when a mention query opens or restores from draft", () => {
+  const onMentionOpen = vi.fn();
+  const textarea = renderComposer(async () => true, { onMentionOpen });
+  type(textarea, "hello ");
+  expect(onMentionOpen).not.toHaveBeenCalled();
+  type(textarea, "hello @");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+  type(textarea, "hello @bo");
+  type(textarea, "hello");
+  type(textarea, "hello @b");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+
+  act(() => root?.unmount());
+  container?.remove();
+  replaceComposerDraft("bot:bot-1", "hi @bo", []);
+  const onMentionOpenRestored = vi.fn();
+  renderComposer(async () => true, { onMentionOpen: onMentionOpenRestored });
+  expect(onMentionOpenRestored).toHaveBeenCalledTimes(1);
 });

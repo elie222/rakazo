@@ -20,38 +20,38 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-const dom = (
-  globalThis as typeof globalThis & {
-    jsdom?: {
-      window: {
-        localStorage: Storage;
-        sessionStorage: Storage;
-        history: History;
-        document: Document;
-      };
-    };
-  }
-).jsdom;
+type DomWindow = {
+  localStorage: Storage;
+  sessionStorage: Storage;
+  history: History;
+  document: Document;
+};
 
-if (dom) {
+const domWindow: DomWindow | undefined =
+  (globalThis as typeof globalThis & { jsdom?: { window: DomWindow } }).jsdom?.window ??
+  (typeof window !== "undefined" && typeof document !== "undefined"
+    ? (window as unknown as DomWindow)
+    : undefined);
+
+if (domWindow) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   // Vitest skips host globals even when their getters return undefined.
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     writable: true,
-    value: dom.window.localStorage,
+    value: domWindow.localStorage,
   });
   afterAll(() => {
-    dom.window.document.body.innerHTML = "";
-    dom.window.document.head.innerHTML = "";
-    dom.window.document.title = "";
-    for (const attr of [...dom.window.document.documentElement.attributes]) {
-      dom.window.document.documentElement.removeAttribute(attr.name);
+    domWindow.document.body.innerHTML = "";
+    domWindow.document.head.innerHTML = "";
+    domWindow.document.title = "";
+    for (const attr of [...domWindow.document.documentElement.attributes]) {
+      domWindow.document.documentElement.removeAttribute(attr.name);
     }
-    dom.window.localStorage.clear();
-    dom.window.sessionStorage.clear();
+    domWindow.localStorage.clear();
+    domWindow.sessionStorage.clear();
     try {
-      dom.window.history.replaceState(null, "", "/");
+      domWindow.history.replaceState(null, "", "/");
     } catch {
       // Ignore if a test reconfigured jsdom to an opaque origin.
     }
@@ -116,6 +116,7 @@ interface WorkerTestDb {
   runtimeUrl: string;
   realtimeUrl: string;
   truncateSql: string | null;
+  ownerPool: ReturnType<typeof import("@rakazo/db").createPool> | null;
   fileSeq: number;
 }
 
@@ -142,9 +143,9 @@ if (process.env.VERIFY_DATABASE) {
     const existing = reuseWorkerDb ? workerGlobals[workerDbSymbol] : undefined;
 
     if (existing) {
-      if (existing.truncateSql) {
-        const owner = createPool(existing.migrationUrl, { poolMax: 1 });
-        const client = await owner.connect();
+      if (existing.truncateSql && existing.ownerPool) {
+        const client = await existing.ownerPool.connect();
+        let failed = false;
         try {
           await client.query("BEGIN");
           // Bypass append-only BEFORE TRUNCATE triggers (e.g. billing_audit_events) for this reset.
@@ -152,11 +153,11 @@ if (process.env.VERIFY_DATABASE) {
           await client.query(existing.truncateSql);
           await client.query("COMMIT");
         } catch (error) {
+          failed = true;
           await client.query("ROLLBACK").catch(() => undefined);
           throw error;
         } finally {
-          client.release();
-          await owner.end();
+          client.release(failed);
         }
       }
       existing.fileSeq += 1;
@@ -188,10 +189,11 @@ if (process.env.VERIFY_DATABASE) {
       const realtimeUrl = urls.get("REALTIME_DATABASE_URL")!;
 
       if (reuseWorkerDb) {
-        const inspector = createPool(migrationUrl, { poolMax: 1 });
+        const ownerPool = createPool(migrationUrl, { poolMax: 1 });
+        ownerPool.options.allowExitOnIdle = true;
         let truncateSql: string | null = null;
         try {
-          const { rows } = await inspector.query<{ qualified: string }>(
+          const { rows } = await ownerPool.query<{ qualified: string }>(
             `SELECT format('%I.%I', schemaname, tablename) AS qualified
              FROM pg_tables
              WHERE (schemaname = 'public' AND tablename <> '_prisma_migrations')
@@ -201,14 +203,23 @@ if (process.env.VERIFY_DATABASE) {
           if (rows.length) {
             truncateSql = `TRUNCATE TABLE ${rows.map((row) => row.qualified).join(", ")} RESTART IDENTITY CASCADE`;
           }
-        } finally {
-          await inspector.end();
+        } catch (error) {
+          await ownerPool.end().catch(() => undefined);
+          throw error;
+        }
+        if (truncateSql) {
+          process.once("beforeExit", () => {
+            void ownerPool.end().catch(() => undefined);
+          });
+        } else {
+          await ownerPool.end();
         }
         workerGlobals[workerDbSymbol] = {
           migrationUrl,
           runtimeUrl,
           realtimeUrl,
           truncateSql,
+          ownerPool: truncateSql ? ownerPool : null,
           fileSeq: 1,
         };
         process.env.DATABASE_URL = withCacheScope(runtimeUrl, 1);

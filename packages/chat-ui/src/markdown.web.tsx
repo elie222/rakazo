@@ -40,6 +40,7 @@ import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
   chatGfm,
   closeUnterminatedFence,
+  hasDocumentDefinition,
   inlineMarkdownImageSrc,
   isProseFence,
   LinkFaviconsPausedContext,
@@ -894,16 +895,13 @@ const MarkdownBlock = memo(function MarkdownBlock({
 type SourceBlock = { start: number; source: string; type: string; key: string };
 type SplitSource = { text: string; blocks: SourceBlock[] };
 
-// Link and footnote definitions apply to the whole document, so such text is never split.
-const definition = /\]:/;
-
 /**
  * Top-level blocks of streamed text. Appended text can still change the last block, or join the
  * one before it (a list continued after a blank line), so only those two are parsed again.
  */
 function splitSource(text: string, previous: SplitSource | undefined): SplitSource {
   const whole = { text, blocks: [{ start: 0, source: text, type: "root", key: "root-0" }] };
-  if (definition.test(text)) return whole;
+  if (hasDocumentDefinition(text)) return whole;
   const kept = previous && text.startsWith(previous.text) ? previous.blocks.slice(0, -2) : [];
   const from = previous?.blocks[kept.length]?.start ?? 0;
   const tail = text.slice(from);
