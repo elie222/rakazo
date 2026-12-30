@@ -1,7 +1,11 @@
 import type { DeploymentPolicy } from "@rakazo/adapter-kit";
 import type { RoutineWatch } from "@rakazo/contracts";
-import { deploymentPolicyRefusal } from "../approvals/deployment-policy.js";
-import { RoutineWatchError } from "./routine-watch-errors.js";
+import { normalizedHttpUrl } from "@rakazo/core/egress";
+import {
+  DEPLOYMENT_POLICY_FAILED,
+  deploymentPolicyRefusal,
+} from "../approvals/deployment-policy.js";
+import { RoutineWatchError, RoutineWatchToolFailure } from "./routine-watch-errors.js";
 
 export type WatchPolicyDeps = {
   /** Rules this deployment adds; a check runs outside a run, so it asks them itself. */
@@ -26,6 +30,9 @@ export async function requirePolicyAllows(
     actions,
     args,
   });
+  // A policy that cannot answer now may answer at the next check, so one failure does not pause.
+  if (refusal === DEPLOYMENT_POLICY_FAILED)
+    throw new RoutineWatchToolFailure("This deployment's policy could not be checked.");
   if (refusal) throw new RoutineWatchError(refusal);
 }
 
@@ -38,5 +45,8 @@ export async function requirePolicyAllowsWatch(
   if (watch.kind === "command")
     await requirePolicyAllows(deps, owner, "shell", { command: watch.command ?? "" });
   if (watch.kind === "http" || watch.kind === "restock")
-    await requirePolicyAllows(deps, owner, "web_fetch", { url: watch.url ?? "" });
+    await requirePolicyAllows(deps, owner, "web_fetch", {
+      // Spelled as a run's own web_fetch has it, so a rule on a site matches both.
+      url: normalizedHttpUrl(watch.url) ?? watch.url,
+    });
 }

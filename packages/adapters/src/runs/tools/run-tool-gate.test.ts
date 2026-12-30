@@ -701,6 +701,26 @@ describe("gateToolCall: a deployment policy", () => {
     expect(outcome).toEqual({ result: { error: "Shell is off in this deployment." } });
   });
 
+  it("shows the policy the arguments the call runs with, before a computer starts", async () => {
+    const seen: unknown[] = [];
+    const refuse = (call: DeploymentPolicyToolCall) => {
+      seen.push(call.args);
+      return { refuse: "Off in this deployment." };
+    };
+    // The gate has no computer here, so starting one would throw.
+    for (const [name, args] of [
+      ["shell", { cmd: "ls" }],
+      ["write_file", { path: "notes.md", content: "x" }],
+    ] as const)
+      expect(await policyGate(refuse, { name, args })).toEqual({
+        result: { error: "Off in this deployment." },
+      });
+    expect(seen).toEqual([
+      { cmd: "ls", command: "ls" },
+      { path: "notes.md", content: "x" },
+    ]);
+  });
+
   it("names each action a batch tool was asked to run", async () => {
     const outcome = await policyGate(
       (call) => (call.actions.includes("delete_contact") ? { refuse: "No deletes." } : undefined),
