@@ -141,7 +141,7 @@ export function diskNoteInstruction(disk: StoredDisk): string | undefined {
 }
 
 const saveLimitSchema = z.object({
-  limit: z.enum(["files", "bytes"]),
+  limit: z.enum(["files", "bytes", "unreadable"]),
   selected: z
     .object({
       bytes: z.number().int().nonnegative(),

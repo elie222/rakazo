@@ -192,7 +192,7 @@ export function persistentComputerInstruction(options: {
 }
 
 export const RESUMABLE_SERVICES_INSTRUCTION =
-  "Idle sleep can end processes. Only when asked to restart a service on resume, enable it with systemd as the guest user and verify it. Keep its files in the workspace. A service cannot run while the computer sleeps.";
+  "Idle sleep can end processes. Only when asked to restart a service on resume, enable it with systemd as the guest user and verify it. Keep its files in the workspace. For portable backups, run workspace writers including containers as the workspace user when supported. For private service data, use a service-native export with appropriate access controls. Never weaken permissions to make a backup work. A service cannot run while the computer sleeps.";
 
 export function dockerComputerToolInstruction(
   computerKind: string,
