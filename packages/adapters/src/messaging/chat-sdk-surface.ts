@@ -100,6 +100,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * media lookup). Undefined when the platform cannot tell.
    */
   attachmentSize?: (attachment: Attachment, signal: AbortSignal) => Promise<number | undefined>;
+  /** Whether a file's address opens only with a credential, so a message's text must not carry it. */
+  privateFileUrl?: (url: string) => boolean;
   /**
    * State keys the adapter writes to drop vendor redeliveries of a webhook
    * (Slack's per-event marker). Cleared when the inbound sink fails so the
@@ -691,7 +693,10 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       ]
         .filter(Boolean)
         .join("\n"),
-      mediaUrl: message.attachments.find((attachment) => attachment.url)?.url ?? null,
+      mediaUrl:
+        message.attachments.find(
+          (file) => file.url && !(file.fetchData && platform.privateFileUrl?.(file.url)),
+        )?.url ?? null,
       ...(attachments.length ? { attachments } : {}),
       ...(!isDirect && message.isMention ? { mentionsBot: true } : {}),
       ...(departures ? { departures } : {}),

@@ -22,6 +22,8 @@ export const teamsMessaging = defineMessagingPlatform({
     return {
       provider: "teams",
       capabilities: { direct: true, groups: false, receipt: "typing" },
+      // A file's address either wants the bot's token or is a download link with a credential in it.
+      privateFileUrl: () => true,
       adapter: lazyChatAdapter("teams", async () => {
         const { createTeamsAdapter } = await import("@chat-adapter/teams");
         const adapter = createTeamsAdapter(config);
