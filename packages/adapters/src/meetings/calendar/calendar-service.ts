@@ -11,7 +11,7 @@ import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
-import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
+import { assertLeaseHeld, isSpaceMember, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
   countSpaceMeetingsForDay,
@@ -372,14 +372,7 @@ export class MeetingCalendarService {
           const calendarId = connection.externalCalendarId ?? recovered?.calendarId;
           if (!calendarId) return;
 
-          const member = await prisma.spaceMember.findFirst({
-            where: {
-              spaceId: connection.spaceId,
-              userId: connection.userId,
-              member: { user: { deactivatedAt: null } },
-              space: { deletionClaimId: null },
-            },
-          });
+          const member = await isSpaceMember(prisma, connection, { activeAccount: true });
           const enabled = this.options.enabled(connection.spaceId);
           // An imported calendar can arrive before the destination permits its Space.
           if (!enabled && member && !connection.disconnecting && provider.schedulesPerSession) {

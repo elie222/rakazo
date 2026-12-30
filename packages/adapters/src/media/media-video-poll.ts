@@ -8,7 +8,7 @@ import { mediaPollJob } from "@rakazo/adapter-kit";
 import type { MediaJobStatus } from "@rakazo/core";
 import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { lockRows, releaseMediaHold, settleMediaHold } from "@rakazo/db";
+import { lockRows, ownerStillActive, releaseMediaHold, settleMediaHold } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -182,17 +182,7 @@ async function recipientRemains(
     },
   });
   if (!thread) return false;
-  const [member, bot] = await Promise.all([
-    db.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-      select: { id: true },
-    }),
-    db.bot.findFirst({
-      where: { id: run.botId, spaceId: run.spaceId, archivedAt: null },
-      select: { id: true },
-    }),
-  ]);
-  return Boolean(member && bot);
+  return ownerStillActive(db, run);
 }
 
 /**
