@@ -7,7 +7,11 @@ import type {
   ModelRoleView,
 } from "@rakazo/contracts";
 
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import {
+  MAX_MODEL_CONTEXT_WINDOW,
+  MAX_MODEL_MAX_TOKENS,
+  MODEL_API_PROTOCOLS,
+} from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -766,7 +770,7 @@ it("moves bots off their own model onto the main model, keeping failed ones list
   }
 });
 
-const PROTOCOL_LABELS = ["Chat Completions", "Responses", "Anthropic Messages"] as const;
+const PROTOCOL_LABELS = MODEL_API_PROTOCOLS.map(({ title }) => title);
 
 function protocolChoice(label: string) {
   return [...container.querySelectorAll("button")].find((button) => button.textContent === label)!;
@@ -804,14 +808,14 @@ it("drops the saved model at another endpoint and restores it at the saved one",
 });
 
 it("offers the wire protocol on the compatible form and sends the saved choice", async () => {
-  saved.apiProtocol = "anthropic-messages";
+  saved.apiProtocol = "google-generative-ai";
   try {
     await remount(() => renderConnection());
     const advanced = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Advanced",
     );
     await act(async () => advanced!.click());
-    expect(currentProtocol()).toBe("Anthropic Messages");
+    expect(currentProtocol()).toBe("Gemini GenerateContent");
     await act(async () => protocolChoice("Responses").click());
     await saveConnection();
     expect(rpcCalls.find(([procedure]) => procedure === "models/connect")?.[1]).toMatchObject({

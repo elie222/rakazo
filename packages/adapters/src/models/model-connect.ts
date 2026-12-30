@@ -13,6 +13,7 @@ import {
   MAX_ENABLED_MODEL_IDS,
   modelOutputLeavesInputRoom,
 } from "@rakazo/contracts";
+import { compatibleGeminiModel } from "../runtime/pi/models/pi-compatible-gemini.js";
 import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import {
   compatibleMessagesModel,
@@ -155,15 +156,14 @@ export function buildModelConnectPlaintext(
       },
       prepared.modelId,
     );
+    const apiProtocol = input.apiProtocol ?? compatiblePrevious?.apiProtocol;
     const reasoning = input.reasoning ?? compatiblePrevious?.reasoning;
     const compatibleCacheCapabilities =
       input.cacheCapabilities ?? compatiblePrevious?.cacheCapabilities;
     const secret: StoredModelSecret = {
       kind: "openai_compatible",
       baseUrl: prepared.baseUrl,
-      ...(input.apiProtocol !== undefined || compatiblePrevious?.apiProtocol !== undefined
-        ? { apiProtocol: input.apiProtocol ?? compatiblePrevious?.apiProtocol }
-        : {}),
+      ...(apiProtocol ? { apiProtocol } : {}),
       ...(headers !== undefined ? { headers } : {}),
       ...(compatibleCacheCapabilities !== undefined
         ? { cacheCapabilities: compatibleCacheCapabilities }
@@ -185,10 +185,11 @@ export function buildModelConnectPlaintext(
         options?.listedModels,
         compatiblePrevious?.listedModels,
         enabledModelIds,
+        apiProtocol === "google-generative-ai",
         prepared.apiKey === compatiblePrevious?.apiKey &&
           JSON.stringify([...new Headers(headers)]) ===
             JSON.stringify([...new Headers(compatiblePrevious?.headers)]) &&
-          (input.apiProtocol ?? compatiblePrevious?.apiProtocol ?? "chat-completions") ===
+          (apiProtocol ?? "chat-completions") ===
             (compatiblePrevious?.apiProtocol ?? "chat-completions"),
       ),
       // Settings follow the models the connection still serves.
@@ -409,11 +410,13 @@ function listedEnabledModels(
   fresh: Record<string, ListedModelDetails> | undefined,
   previous: Record<string, ListedModelDetails> | undefined,
   enabledModelIds: readonly string[],
+  gemini: boolean,
   sameAccess: boolean,
 ): { listedModels?: Record<string, ListedModelDetails> } {
   const kept = enabledModelIds.flatMap<readonly [string, ListedModelDetails]>((id) => {
-    if (fresh && Object.hasOwn(fresh, id)) {
-      const entry = fresh[id]!;
+    const listedId = gemini ? id.replace(/^models\//, "") : id;
+    if (fresh && Object.hasOwn(fresh, listedId)) {
+      const entry = fresh[listedId]!;
       return Object.keys(entry).length ? [[id, entry] as const] : [];
     }
     const prior = previous?.[id];
@@ -573,10 +576,13 @@ export function modelCredentialDto(
     const levels = parsed.listedModels?.[id]?.thinkingLevels;
     return levels?.length ? [[id, levels] as const] : [];
   });
-  const messagesLevels = enabled.flatMap((id) => {
-    const model = compatibleMessagesModel(id);
-    return model?.thinkingLevelMap ? [[id, getSupportedThinkingLevels(model)] as const] : [];
-  });
+  const catalogLevels = (lookup: typeof compatibleGeminiModel) =>
+    enabled.flatMap((id) => {
+      const model = lookup(id);
+      return model?.thinkingLevelMap ? [[id, getSupportedThinkingLevels(model)] as const] : [];
+    });
+  const messagesLevels = catalogLevels(compatibleMessagesModel);
+  const geminiLevels = catalogLevels(compatibleGeminiModel);
   const labels = enabled.flatMap((id) => {
     const name = parsed.listedModels?.[id]?.displayName;
     return name ? [[id, name] as const] : [];
@@ -618,6 +624,7 @@ export function modelCredentialDto(
     ...(messagesLevels.length
       ? { messagesThinkingLevels: Object.fromEntries(messagesLevels) }
       : {}),
+    ...(geminiLevels.length ? { geminiThinkingLevels: Object.fromEntries(geminiLevels) } : {}),
     ...(modelThinkingLevels.length
       ? { modelThinkingLevels: Object.fromEntries(modelThinkingLevels) }
       : {}),

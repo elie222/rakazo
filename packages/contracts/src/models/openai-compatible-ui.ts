@@ -41,6 +41,12 @@ export function openAiCompatibleConnectReady(input: {
 /** The request path people paste from provider docs instead of the base URL. */
 const PASTED_ENDPOINT_SUFFIX = /\/(?:chat\/completions|completions|responses|models|embeddings)$/i;
 
+export function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end--;
+  return value.slice(0, end);
+}
+
 /** The canonical endpoint the server stores: trailing slashes dropped, a pasted request path
  * (`/chat/completions`, `/models`, ...) removed, `/v1` added only when no
  * path segment is already a version (`v1`, `v4`, `v1beta`, ...), so gateways that route models by
@@ -59,7 +65,7 @@ export function normalizeOpenAiCompatibleBaseUrl(raw: string): string {
   if (url.username || url.password) {
     throw new ConnectionSetupError("Base URL must not contain credentials");
   }
-  let path = url.pathname.replace(/\/+$/, "").replace(PASTED_ENDPOINT_SUFFIX, "");
+  let path = trimTrailingSlashes(url.pathname).replace(PASTED_ENDPOINT_SUFFIX, "");
   const VERSION_SEGMENT = /^v\d+[a-z]*$/;
   if (!path.split("/").some((segment) => VERSION_SEGMENT.test(segment))) {
     path = path ? `${path}/v1` : "/v1";

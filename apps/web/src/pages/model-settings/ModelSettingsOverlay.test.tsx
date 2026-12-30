@@ -1,6 +1,7 @@
 // @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
+import { MODEL_API_PROTOCOLS } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import { toast } from "@rakazo/ui-web";
@@ -1370,7 +1371,7 @@ function protocolField(container: HTMLElement) {
   return trigger;
 }
 
-it("offers the three wire protocols only on a custom endpoint, keeping the saved choice", async () => {
+it("offers the shared wire protocols only on a custom endpoint, keeping the saved choice", async () => {
   const view = await renderCompatible({
     ...compatibleCredential,
     apiProtocol: "anthropic-messages",
@@ -1378,11 +1379,11 @@ it("offers the three wire protocols only on a custom endpoint, keeping the saved
   try {
     expect(protocolField(view.container).textContent).toBe("Anthropic Messages");
     await click(protocolField(view.container));
-    expect(pickerOptions()).toEqual(["Chat Completions", "Responses", "Anthropic Messages"]);
-    await choose("Responses");
+    expect(pickerOptions()).toEqual(MODEL_API_PROTOCOLS.map(({ title }) => title));
+    await choose("Gemini GenerateContent");
     await click(buttons(view.container, "Save")[0]);
     expect(models.connect).toHaveBeenLastCalledWith(
-      expect.objectContaining({ apiProtocol: "responses" }),
+      expect.objectContaining({ apiProtocol: "google-generative-ai" }),
     );
   } finally {
     await view.unmount();
