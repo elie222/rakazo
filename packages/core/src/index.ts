@@ -47,6 +47,7 @@ export * from "./bots/bot-mentions.js";
 export * from "./bots/bot-messages.js";
 export * from "./bots/bot-messages.prompt.js";
 export * from "./bots/bot-model.js";
+export * from "./bots/bot-panel-layout.js";
 export * from "./bots/bot-sections.js";
 export * from "./bots/bot-sender-name.js";
 export * from "./bots/bot-templates.js";
