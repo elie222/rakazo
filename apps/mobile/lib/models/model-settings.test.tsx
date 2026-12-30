@@ -1222,6 +1222,31 @@ it("offers the image models the member's keys make and saves the one chosen", as
   );
 });
 
+it("saves a manually entered video model when no catalog models are offered", async () => {
+  saved.media.video.customConnections = [
+    { credentialId: "key", connectionLabel: "Work", provider: "lab" },
+  ];
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  const button = (text: string) =>
+    [...container.querySelectorAll("button")].find((item) => item.textContent?.includes(text))!;
+  await act(async () => button("More models").click());
+  await act(async () => button("None").click());
+  const request = modelPickerRequest(
+    (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
+  )!;
+  await act(async () => request.onSelect(request.choices[0]!));
+  await change("Model ID for Work", " lab/clip ");
+  await act(async () => button("Save").click());
+  expect(rpcCalls.find(([procedure]) => procedure === "models/setMedia")?.[1]).toEqual({
+    role: "video",
+    credentialId: "key",
+    modelId: "lab/clip",
+    scope: "account",
+  });
+});
+
 it("promotes the computer-use model when the main model cannot see images", async () => {
   saved.roleSettings = {
     primary: { provider: "openai-compatible", modelId: "model-fixture", credentialId: "key" },

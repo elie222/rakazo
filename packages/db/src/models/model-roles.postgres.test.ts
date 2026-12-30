@@ -84,7 +84,7 @@ describePostgres("model roles (PostgreSQL)", () => {
     await close();
   });
 
-  it("keeps a blocked image destination distinct from an unset one for media routing", async () => {
+  it("keeps blocked media destinations distinct from unset ones for routing", async () => {
     const target = { ...scope, scope: "account" as const };
     const primary = {
       provider: "openai-compatible",
@@ -92,10 +92,14 @@ describePostgres("model roles (PostgreSQL)", () => {
       credentialId: compatible,
     };
     await updateModelRole(prisma, target, "image", { primary });
+    await updateModelRole(prisma, target, "video", { primary });
     const where = { id: organizationId };
     await prisma.organization.update({ where, data: { allowPersonalModels: false } });
     try {
-      expect((await mediaModelPrimaries(prisma, scope)).image?.provider).toBe(primary.provider);
+      expect(await mediaModelPrimaries(prisma, scope)).toMatchObject({
+        image: primary,
+        video: primary,
+      });
     } finally {
       await prisma.organization.update({ where, data: { allowPersonalModels: true } });
     }
