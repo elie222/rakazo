@@ -174,6 +174,11 @@ export function wrapBoatCall<Args extends unknown[], Result>(
       if (wrapped.code === "stop_failed" && /\bis updating\b/i.test(wrapped.message)) {
         throw new SandboxUnresponsiveError(wrapped.message, { cause: wrapped });
       }
+      // Boat's API could not reach the machine's node, so the call never got there. The machine
+      // and its disk are left as they were, and a later attempt finds the node answering.
+      if (wrapped.code === "node_unreachable") {
+        throw new SandboxUnresponsiveError(wrapped.message, { cause: wrapped });
+      }
       throw wrapped;
     }
   };
