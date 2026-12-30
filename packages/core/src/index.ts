@@ -104,6 +104,7 @@ export * from "./computers/screen-reconnect.js";
 export * from "./computers/table-document.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
+export * from "./deployment/local-auth-guard.js";
 export * from "./deployment/self-update.js";
 export * from "./devices/serve-native-requests.js";
 export * from "./devices/user-device-client.js";
