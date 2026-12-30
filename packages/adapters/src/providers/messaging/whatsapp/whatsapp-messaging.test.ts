@@ -183,11 +183,12 @@ function lookup(url: string | null = mediaUrl) {
   return fetch;
 }
 
+const ONE_MIB_CHUNK = Buffer.alloc(MiB, 7);
+
 function body(bytes: number, options: { status?: number; headers?: Record<string, string> } = {}) {
-  const content = Buffer.alloc(bytes, 7);
   const chunks: Buffer[] = [];
-  for (let offset = 0; offset < content.length; offset += MiB) {
-    chunks.push(content.subarray(offset, offset + MiB));
+  for (let remaining = bytes; remaining > 0; remaining -= MiB) {
+    chunks.push(remaining >= MiB ? ONE_MIB_CHUNK : ONE_MIB_CHUNK.subarray(0, remaining));
   }
   return Object.assign(Readable.from(chunks), {
     statusCode: options.status ?? 200,

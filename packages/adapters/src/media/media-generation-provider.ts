@@ -7,7 +7,6 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { z } from "zod";
 import type { ResolveHostname } from "../web/web-ssrf.js";
@@ -27,6 +26,9 @@ export function mediaHttpError(status: number, submitting = false): MediaGenerat
   );
 }
 
+/** Generated images stay within the inline image cap regardless of chunked file uploads. */
+export const GENERATED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export const GENERATED_IMAGE_MAX_BASE64_LENGTH = Math.ceil(GENERATED_IMAGE_MAX_BYTES / 3) * 4;
 /** Generated clips are server-side artifacts, not base64 chat uploads. */
 export const GENERATED_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 export const videoDurationSchema = z.number().int().positive();
@@ -46,7 +48,8 @@ export function validateGeneratedMedia(output: GeneratedMedia, kind: "image" | "
     throw new MediaGenerationError("provider_failure");
   }
   if (
-    output.bytes.byteLength > (kind === "video" ? GENERATED_VIDEO_MAX_BYTES : ATTACHMENT_MAX_BYTES)
+    output.bytes.byteLength >
+    (kind === "video" ? GENERATED_VIDEO_MAX_BYTES : GENERATED_IMAGE_MAX_BYTES)
   ) {
     throw new MediaGenerationError("output_limit");
   }
@@ -239,7 +242,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
         fetch: this.options.fetch,
         resolveHostname: this.options.resolveHostname,
         signal: context.signal,
-        maxBytes: video ? GENERATED_VIDEO_MAX_BYTES : ATTACHMENT_MAX_BYTES,
+        maxBytes: video ? GENERATED_VIDEO_MAX_BYTES : GENERATED_IMAGE_MAX_BYTES,
         maxRedirects: 0,
         timeoutMs: 60_000,
       });
