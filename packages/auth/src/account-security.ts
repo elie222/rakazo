@@ -15,7 +15,7 @@ import { bearer } from "better-auth/plugins";
 import type { EmailLocaleOf } from "./email.js";
 import { accountDeletionEmail } from "./email.js";
 import { isCurrentOidcAccount } from "./oidc.js";
-import { issueSessionCode, verifySessionCode } from "./session-code.js";
+import { issueSessionCode, reserveDeletionAttempt, verifySessionCode } from "./session-code.js";
 import { sendPasswordlessSessionEmail } from "./session-email.js";
 
 export const oidcProofKey = (sessionId: string) => `oidc-reauth-${sessionId}`;
@@ -95,6 +95,7 @@ export function accountSecurity(
               code: "EMAIL_DELETION_UNAVAILABLE",
             },
             prepare: async () => {
+              await reserveDeletionAttempt(ctx.context.internalAdapter, user.id, "send");
               const token = await issueSessionCode(
                 ctx.context.internalAdapter,
                 deletionCodeKey(ctx.context.session.session.id),
@@ -144,6 +145,7 @@ export function accountSecurity(
             // Exchange the session-bound code for a private, single-use Better Auth token.
             // Never put a short code in the global deletion token namespace.
             if (typeof ctx.body?.token === "string" && /^\d{6}$/.test(ctx.body.token)) {
+              await reserveDeletionAttempt(adapter, session.user.id, "verify");
               await verifySessionCode(
                 adapter,
                 deletionCodeKey(session.session.id),

@@ -3,7 +3,7 @@ import type { AccountSecurity, SignInProvider } from "@rakazo/contracts";
 import { deletionConfirmed, deletionProviders } from "@rakazo/contracts";
 import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
 import { Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchAccountSecurity, requestAccountDeletionCode } from "../../lib/auth/account-security";
 import { authClient } from "../../lib/auth/auth";
 import { forgetSignedIn } from "../../lib/auth/returning-user";
@@ -69,6 +69,10 @@ export function DeleteAccountForm({
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open && security) form.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open, security, sent]);
   const step = useSave({ save: (run: () => Promise<unknown>) => run() });
   const pending = step.pending;
   const [error, setError] = useState<string | null>(() => {
@@ -110,7 +114,7 @@ export function DeleteAccountForm({
   return (
     <>
       {open ? (
-        <div className="mt-3 space-y-3">
+        <div ref={form} className="mt-3 scroll-mb-4 space-y-3">
           <p className="text-muted-foreground">
             <Trans>This permanently deletes your account and data.</Trans>
           </p>
@@ -134,54 +138,56 @@ export function DeleteAccountForm({
             </Field>
           ) : (
             <>
-              {deletionProviders(security).map((provider) => (
-                <Button
-                  key={provider.id}
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() =>
-                    void reauthenticate(async () => {
-                      const url = new URL(ssoReturnURL(false));
-                      url.searchParams.set("confirm-deletion", "1");
-                      const returnTo = url.href;
-                      const result = await runSessionSsoFlow(
-                        (disableRedirect, callbackURL) =>
-                          authClient.signIn.social({
-                            disableRedirect,
-                            provider: provider.id,
-                            additionalData: { reauthenticate: true },
-                            callbackURL: callbackURL(returnTo),
-                            errorCallbackURL: callbackURL(returnTo),
-                          }),
-                        [returnTo],
-                      );
-                      if (result.error)
-                        throw new Error(authErrorText(result.error, t`Could not continue`));
-                    })
-                  }
-                >
-                  {provider.id === "google" ? (
-                    <Trans>Continue with Google</Trans>
-                  ) : (
-                    <Trans>Sign in again</Trans>
-                  )}
-                </Button>
-              ))}
-              {security.emailDeletion ? (
-                <Button
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() =>
-                    action(async () => {
-                      await requestAccountDeletionCode();
-                      setCode("");
-                      setSent(true);
-                    })
-                  }
-                >
-                  {sent ? <Trans>Resend code</Trans> : <Trans>Send deletion code</Trans>}
-                </Button>
-              ) : null}
+              <div className="flex flex-wrap gap-2">
+                {deletionProviders(security).map((provider) => (
+                  <Button
+                    key={provider.id}
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() =>
+                      void reauthenticate(async () => {
+                        const url = new URL(ssoReturnURL(false));
+                        url.searchParams.set("confirm-deletion", "1");
+                        const returnTo = url.href;
+                        const result = await runSessionSsoFlow(
+                          (disableRedirect, callbackURL) =>
+                            authClient.signIn.social({
+                              disableRedirect,
+                              provider: provider.id,
+                              additionalData: { reauthenticate: true },
+                              callbackURL: callbackURL(returnTo),
+                              errorCallbackURL: callbackURL(returnTo),
+                            }),
+                          [returnTo],
+                        );
+                        if (result.error)
+                          throw new Error(authErrorText(result.error, t`Could not continue`));
+                      })
+                    }
+                  >
+                    {provider.id === "google" ? (
+                      <Trans>Continue with Google</Trans>
+                    ) : (
+                      <Trans>Sign in again</Trans>
+                    )}
+                  </Button>
+                ))}
+                {security.emailDeletion ? (
+                  <Button
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() =>
+                      action(async () => {
+                        await requestAccountDeletionCode();
+                        setCode("");
+                        setSent(true);
+                      })
+                    }
+                  >
+                    {sent ? <Trans>Resend code</Trans> : <Trans>Send deletion code</Trans>}
+                  </Button>
+                ) : null}
+              </div>
               {sent ? (
                 <Field>
                   <FieldLabel htmlFor="deletion-code">

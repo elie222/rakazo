@@ -5,7 +5,31 @@ import { APIError } from "better-auth/api";
 
 type Adapter = AuthContext["internalAdapter"];
 const CODE_EXPIRES_MS = 10 * 60_000;
-const CODE_ATTEMPTS = 3;
+const CODE_SLOTS = [0, 1, 2] as const;
+// Reserve before sending or checking. A separate row per account, window and slot
+// lets all replicas enforce the same limit, even while the code is replaced.
+export async function reserveDeletionAttempt(
+  adapter: Adapter,
+  userId: string,
+  action: "send" | "verify",
+) {
+  const window = Math.floor(Date.now() / CODE_EXPIRES_MS);
+  for (const slot of CODE_SLOTS) {
+    if (
+      await adapter.reserveVerificationValue({
+        identifier: `deletion-${action}-${userId}-${window}-${slot}`,
+        value: userId,
+        expiresAt: new Date((window + 1) * CODE_EXPIRES_MS),
+      })
+    )
+      return;
+  }
+  throw new APIError("TOO_MANY_REQUESTS", {
+    message: "Too many attempts. Try again later.",
+    code: "TOO_MANY_REQUESTS",
+  });
+}
+
 const hashCode = (code: string) => createHash("sha256").update(code).digest("hex");
 
 function sameHash(stored: string, candidate: string): boolean {
@@ -41,7 +65,7 @@ export async function verifySessionCode(
     throw expiredCode();
   if (!sameHash(codeHash ?? "", hashCode(code))) {
     const next = Number(attempts) + 1;
-    if (next >= CODE_ATTEMPTS) {
+    if (next >= CODE_SLOTS.length) {
       throw new APIError("BAD_REQUEST", {
         message: "Request a new code",
         code: "TOO_MANY_ATTEMPTS",
