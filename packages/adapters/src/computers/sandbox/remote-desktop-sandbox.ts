@@ -49,6 +49,7 @@ import {
   isSandboxUnsafeStopError,
   sandboxNotFoundError,
 } from "./sandbox-errors.js";
+import { isSandboxAsleep } from "./sandbox-status.js";
 import {
   ARCHIVE_TOLERATED_ERRORS,
   FIND_ENTRY_FORMAT,
@@ -380,7 +381,7 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
     if (request.providerRef && request.providerKind === this.config.id) {
       try {
         const cached = this.boxes.get(request.providerRef);
-        const started = await this.isAsleep(request.providerRef, context.signal);
+        const started = await isSandboxAsleep(this.config, request.providerRef, context.signal);
         if (started && cached) this.drop(request.providerRef, cached);
         if (request.size && this.config.sdk.resize) {
           await this.config.sdk.resize(request.providerRef, request.size, {
@@ -427,17 +428,6 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
       fresh: true,
       ...(size && { size }),
     };
-  }
-
-  private async isAsleep(id: string, abort: AbortSignal): Promise<boolean> {
-    const { isRunning } = this.config.sdk;
-    if (!isRunning) return false;
-    const signal = deadlineSignal(15_000, abort);
-    const running = await bestEffort(
-      "read computer status before connecting",
-      withAbort(isRunning(id, { apiKey: this.config.apiKey, signal }), signal),
-    );
-    return running === false;
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
