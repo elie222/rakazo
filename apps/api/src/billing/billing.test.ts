@@ -75,9 +75,9 @@ describe("billing status", () => {
     } as never);
 
     await billing.portal(actor, undefined, "cancel");
-    expect(createPortal.mock.lastCall![0]).toMatchObject({ customerId: "cus-1", cancel: true });
+    expect(createPortal.mock.lastCall![0]).toMatchObject({ customerId: "cus-1", flow: "cancel" });
     await billing.portal(actor);
-    expect(createPortal.mock.lastCall![0]).toMatchObject({ cancel: false });
+    expect(createPortal.mock.lastCall![0]).toMatchObject({ flow: undefined });
   });
 
   it("answers payment required when the card is not charged", async () => {

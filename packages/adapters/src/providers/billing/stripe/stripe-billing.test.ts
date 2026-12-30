@@ -446,7 +446,7 @@ describe("Stripe billing HTTP boundary", () => {
     });
     const { customerId } = await provider.createCustomer(owner);
     const open = () =>
-      provider.createPortal({ customerId, returnUrl: urls.successUrl, cancel: true });
+      provider.createPortal({ customerId, returnUrl: urls.successUrl, flow: "cancel" });
     const home = { customer: customerId, return_url: urls.successUrl };
     const subscribe = async (status?: string) => {
       await provider.createCheckout({ customerId, seats: 1, ...urls });

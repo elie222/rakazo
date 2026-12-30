@@ -843,11 +843,7 @@ export function createBillingService(deps: {
       if (account.storePurchaseToken)
         return { url: storeFor(account.storePurchaseToken).manageUrl() };
       return withLiveCustomer(actor, account, (customerId) =>
-        provider.createPortal({
-          customerId,
-          returnUrl: nativeReturnUrl(client) ?? appUrl,
-          cancel: flow === "cancel",
-        }),
+        provider.createPortal({ customerId, returnUrl: nativeReturnUrl(client) ?? appUrl, flow }),
       );
     },
 

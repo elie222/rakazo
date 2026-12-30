@@ -29,7 +29,7 @@ export async function stripePortal(
     });
     return { url: sessionSchema.parse(session).url };
   };
-  const current = input.cancel ? await currentSubscription() : undefined;
+  const current = input.flow === "cancel" ? await currentSubscription() : undefined;
   if (!current || !subscriptionLive(current.status)) return open();
   const cancel = {
     type: "subscription_cancel",
