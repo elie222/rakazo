@@ -96,6 +96,7 @@ export * from "./computers/artifact-sandbox.js";
 export * from "./computers/computer-browsers.js";
 export * from "./computers/computer-state.js";
 export * from "./computers/computer-updates.js";
+export * from "./computers/graphical-capability.js";
 export * from "./computers/home-versions.js";
 export * from "./computers/page-lists.js";
 export * from "./computers/page-source-feed.js";
