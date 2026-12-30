@@ -22,8 +22,20 @@ export function renderableMessageBlocks(
   return blocks.filter((block) => isShown(block, showToolActivity));
 }
 
+/**
+ * Characters that carry no visible content: zero-width spaces and joiners, word joiner,
+ * bidi marks, BOM. A reply made only of these would otherwise draw an empty bubble.
+ */
+const INVISIBLE_ONLY = /^[\s\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]+$/;
+
+/** True when a text block has at least one character and none of them is visible. */
+export function isInvisibleTextBlock(block: MessageBlock): boolean {
+  return block.kind === "text" && block.text.length > 0 && INVISIBLE_ONLY.test(block.text);
+}
+
 function isShown(block: MessageBlock, showToolActivity: boolean): boolean {
   if (isRetiredImportSetup(block)) return false;
+  if (isInvisibleTextBlock(block)) return false;
   return !isToolActivityBlock(block) || shouldRenderToolCard(block, showToolActivity);
 }
 
