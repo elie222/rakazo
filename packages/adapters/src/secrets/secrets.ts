@@ -104,7 +104,7 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
   private async seal(plaintext: string, recordId: string): Promise<string> {
     const salt = randomBytes(SALT_BYTES);
     const iv = randomBytes(IV_BYTES);
-    const key = await keyFromAsync(this.encryptionKey, salt);
+    const key = await this.derivedKey(salt);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
     cipher.setAAD(Buffer.from(recordId));
     const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);

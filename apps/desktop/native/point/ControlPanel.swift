@@ -8,6 +8,7 @@ private class PassivePanel: NSPanel {
     super.init(contentRect: NSRect(origin: .zero, size: size),
       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     level = .floating
+    collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
     hidesOnDeactivate = false
     isReleasedWhenClosed = false
     isOpaque = false

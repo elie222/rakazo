@@ -31,6 +31,9 @@ export function messageRowLayout(
       block.kind === "page" ||
       block.kind === "phone_call" ||
       block.kind === "products" ||
+      // A percentage width cannot size the iOS menu trigger, so these cards need a definite one.
+      block.kind === "subagent" ||
+      block.kind === "cloud_agent" ||
       // Stacked approval buttons stretch to the iOS menu trigger and cannot size it themselves.
       // Answered questions keep their options, while answered approvals lose their buttons.
       (block.kind === "ask" &&

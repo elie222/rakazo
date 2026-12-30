@@ -165,6 +165,12 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       resumeOnly?: boolean;
       /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
       beginWorkspaceRestore?: () => Promise<void>;
+      /** Keep the allocation and template stable across workers. Only a definitive refusal
+       * permits starting a different allocation before the first one returns. */
+      beginCreate?: (input: { template?: string; afterRefusal?: boolean }) => Promise<{
+        key: string;
+        template?: string;
+      }>;
       /**
        * The size to start at. A computer already running keeps its size; without one, a stopped
        * computer resumes at its current size and a new one starts at the standard size. A size
@@ -500,7 +506,7 @@ export interface HomeExportOptions {
 
 export interface AgentHomeStore {
   describe(): AdapterDescriptor<{ revisions: boolean }>;
-  /** The most one computer save copies; unset means the default of 5 GiB and a million files. */
+  /** The most one computer save copies; unset means the default of 20 GiB and a million files. */
   readonly saveLimits?: WorkspaceExportLimits;
   checkout(botId: string, dest: string, context: AdapterContext): Promise<string>;
   commit(botId: string, src: string, context: AdapterContext): Promise<string>;

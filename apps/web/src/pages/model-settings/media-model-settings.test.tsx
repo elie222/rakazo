@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { MediaModelsView } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";

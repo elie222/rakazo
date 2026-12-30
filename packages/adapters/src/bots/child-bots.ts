@@ -26,6 +26,7 @@ import {
   assertCanChangeLockedBot,
   BotCreationLockedError,
   cancelRunsInTransaction,
+  clearedPrimaryBot,
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
@@ -43,6 +44,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { stopBotBackgroundWork } from "../computers/bot-background-work.js";
 import {
   checkpointAndStopComputer,
   isTeamBotFolderName,
@@ -55,8 +57,11 @@ import { deleteRetiredMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
-import { toComputerRef } from "../computers/screens/computer-support.js";
-import { purgeClearedConversationMemory } from "../memory/conversation-memory-cleanup.js";
+import { screenIsAsleep, toComputerRef } from "../computers/screens/computer-support.js";
+import {
+  purgeDeletedBotMemory,
+  recordDeletedBotMemoryPurge,
+} from "../memory/conversation-memory-cleanup.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { removePiBotSessions } from "../runtime/pi/pi-session.js";
 import { forgetPageShareSecrets } from "../secrets/vault/page-share-secrets.js";
@@ -205,22 +210,12 @@ async function ensureSpawnRun(
         blocks: [{ kind: "text", text: input.prompt }],
         runId: input.sourceRunId,
       });
-      const task = await tx.task.create({
-        data: {
-          spaceId: input.spaceId,
-          botId: input.botId,
-          threadId: input.threadId,
-          userId: input.userId,
-          prompt: input.prompt,
-          status: "queued",
-        },
-      });
       return tx.run.create({
         data: {
           spaceId: input.spaceId,
           botId: input.botId,
           threadId: input.threadId,
-          taskId: task.id,
+          prompt: input.prompt,
           userId: input.userId,
           status: "queued",
           trigger: "spawn",
@@ -363,10 +358,7 @@ export async function archiveBot(
       where: { controlBotId: bot.id, controlLeaseId: { not: null } },
       select: { spaceId: true, controlLeaseId: true },
     });
-    await tx.computer.updateMany({
-      where: { controlBotId: bot.id },
-      data: RELEASED_CONTROL,
-    });
+    await tx.computer.updateMany({ where: { controlBotId: bot.id }, data: RELEASED_CONTROL });
     for (const { spaceId, controlLeaseId } of held) {
       await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
     }
@@ -380,7 +372,7 @@ export async function archiveBot(
     if (options?.actor) await assertCanChangeLockedBot(tx, options.actor, bot.id, false, true);
     await tx.bot.update({
       where: { id: bot.id },
-      data: { archivedAt: bot.archivedAt ?? now, pinned: false },
+      data: { archivedAt: bot.archivedAt ?? now, pinned: false, ...clearedPrimaryBot },
     });
     return {
       cancelledRuns: cancelled,
@@ -396,6 +388,7 @@ export async function archiveBot(
     ...activeRoutines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
   ]);
   await releaseTeamComputerScreen(deps, bot, dedicated?.id, context);
+  await stopBotBackgroundWork(deps, bot, context, { excludeRunId: options?.keepRunId });
   const currentDedicated = dedicated
     ? await deps.prisma.computer.findUnique({ where: { id: dedicated.id } })
     : null;
@@ -413,12 +406,8 @@ export async function archiveBot(
     await stopRunning(currentDedicated);
 
   async function stopRunning(computer: Computer) {
-    const reason = await checkpointAndStopComputer(
-      deps,
-      computer,
-      toComputerRef(computer),
-      context,
-    );
+    const ref = toComputerRef(computer);
+    const reason = await checkpointAndStopComputer(deps, computer, ref, context);
     const stopped = await deps.prisma.computer.updateMany({
       where: { id: computer.id, state: "running", providerRef: computer.providerRef },
       data: stoppedComputer({ machine: "kept", control: "keep" }),
@@ -475,6 +464,7 @@ export async function destroyBot(
   const sharedComputer = await releaseTeamComputerScreen(deps, bot, dedicated?.id, context, {
     cancelRunWork: true,
   });
+  await stopBotBackgroundWork(deps, bot, context);
   if (ref) {
     if (options.strictTeardown) await deps.sandbox.destroy(ref, context, { requireRemoval: true });
     else await deps.sandbox.destroy(ref, context).catch(() => undefined);
@@ -482,6 +472,14 @@ export async function destroyBot(
   if (options.strictTeardown) await deps.messagingInstallations?.removeForBot(bot);
   // Keep the bot deletion transaction from committing if raw transcript cleanup fails.
   await removePiBotSessions(deps.dataDir, bot.userId, bot.id);
+  // Read before the transaction, so the deletion can record its memory purge with it.
+  const memoryConnection = options.deleteMemories
+    ? await deps.memoryProviders?.resolve(bot.spaceId).catch((error) => {
+        getLogger().error("semantic memory resolution before bot deletion failed", error);
+        return null;
+      })
+    : null;
+  const connectionIdentity = memoryConnection?.provider.connectionIdentity;
   // Deleting the bot deletes its thread, so this waits out snapshot reads holding that row.
   const deletion = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
@@ -504,6 +502,20 @@ export async function destroyBot(
               select: { id: true, historyCompactionGeneration: true },
             })
           : null;
+      if (directMemory && connectionIdentity) {
+        await recordDeletedBotMemoryPurge(
+          tx,
+          deps.jobs,
+          {
+            spaceId: bot.spaceId,
+            userId: context.userId,
+            botId: bot.id,
+            threadId: directMemory.id,
+            connectionIdentity,
+          },
+          directMemory.historyCompactionGeneration,
+        );
+      }
       // Members' private files are hidden from whoever removes the bot, but go with it too.
       const botArtifacts = await runAsSystemInTransaction(tx, "bot removal files", async () => {
         const where = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
@@ -613,45 +625,9 @@ export async function destroyBot(
         .catch(() => undefined);
     }),
   );
-  if (deps.memoryProviders) {
-    const memory = { prisma: deps.prisma, memoryProviders: deps.memoryProviders, jobs: deps.jobs };
-    await Promise.all(
-      deletion.groupMemory.map((group) =>
-        purgeClearedConversationMemory(
-          memory,
-          context,
-          {
-            kind: "group",
-            threadId: group.threadId,
-            memberBotIds: group.botIds,
-          },
-          group.generation,
-        ).catch((error) => getLogger().error("dissolved group memory cleanup", error)),
-      ),
-    );
-    await Promise.all(
-      deletion.groupMemberMemory.map((thread) =>
-        purgeClearedConversationMemory(
-          memory,
-          context,
-          {
-            kind: "group-member",
-            botId: bot.id,
-            threadId: thread.id,
-          },
-          thread.historyCompactionGeneration,
-        ).catch((error) => getLogger().error("deleted bot group memory cleanup", error)),
-      ),
-    );
-    if (deletion.directMemory) {
-      await purgeClearedConversationMemory(
-        memory,
-        context,
-        { kind: "bot", botId: bot.id, threadId: deletion.directMemory.id },
-        deletion.directMemory.historyCompactionGeneration,
-      ).catch((error) => getLogger().error("deleted bot conversation memory cleanup", error));
-    }
-  }
+  const { memoryProviders } = deps;
+  if (memoryProviders)
+    await purgeDeletedBotMemory({ ...deps, memoryProviders }, context, bot.id, deletion);
   if (dedicated) {
     await recordComputerRunEnd(deps.prisma, { id: dedicated.id }, "deleted");
     await removeAgentHome(deps.home, dedicated.homeKey, deps.dataDir).catch(() => undefined);
@@ -832,11 +808,6 @@ async function removeStoredArtifacts(
 function archivedMemoryDirectory(name: string, botId: string) {
   const safeName = name.replace(/[\\/]/g, "-").trim() || "Bot";
   return `Archived bots/${safeName} (${botId})`;
-}
-
-// Releasing a screen runs a command that can resume a sleeping computer.
-function screenIsAsleep(state: string) {
-  return state === "stopped" || state === "suspended";
 }
 
 async function releaseTeamComputerScreen(

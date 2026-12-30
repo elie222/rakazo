@@ -1,25 +1,25 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import type { AddressInfo, Socket } from "node:net";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import type { ForkNode, NodeProcess } from "@rakazo/core/node/node-process";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
 import { STACK_ENV_TEMPLATE, STACK_WEB_URL_FILE } from "./local-stack.js";
 import { DownloadError } from "./mac-runtime.js";
+import { choosePort, postgresAnswers } from "./native-ports.js";
 import type { NativeStackDeps } from "./native-stack.js";
 import {
-  choosePort,
   DATABASE_CONTAINER,
   NATIVE_PORTS_FILE,
   NativeStackController,
   POSTGRES_IMAGE,
-  postgresAnswers,
 } from "./native-stack.js";
 import type { SpawnProcess } from "./native-stack-processes.js";
 import { restartDelay, Service } from "./native-stack-processes.js";
@@ -131,6 +131,22 @@ function harness(
     }
     return child as unknown as ChildProcess;
   };
+  /** The migration runs to completion; the API, worker and web server keep running. */
+  const forkNode: ForkNode = (script) => {
+    const args = [...(script.execArgv ?? []), script.file!, ...script.args];
+    const env = script.env as Record<string, string>;
+    if (!script.file?.endsWith("migrate-database.js"))
+      return spawn("node", args, { cwd: script.cwd, env }) as unknown as NodeProcess;
+    runs.push({ binary: "node", args, env, listening: runtime.listening });
+    const child = new FakeChild(nextPid++, args, env);
+    setImmediate(() => {
+      child.exitCode = 0;
+      child.stdout.end();
+      child.stderr.end();
+      child.emit("close", 0, null);
+    });
+    return child as unknown as NodeProcess;
+  };
   const run: RunDocker = async (binary, args, options) => {
     runs.push({
       binary,
@@ -173,7 +189,7 @@ function harness(
     localWebUrl: "http://127.0.0.1:5173",
     imageTag: "v1.0.0",
     serverBundle: { version: "1.0.0", file: "/bundle.tar.xz" },
-    nodeBinary: "/Applications/Rakazo.app/Contents/MacOS/Rakazo",
+    forkNode,
     env: { HOME: "/Users/someone", OPENAI_API_KEY: "from-the-shell" },
     uid: 501,
     run,
@@ -229,6 +245,59 @@ describe("choosePort", () => {
 });
 
 describe("NativeStackController", () => {
+  it.runIf(process.platform === "darwin")(
+    "rejects a redirected stack directory before reclaiming processes",
+    async () => {
+      await symlink(resourceDir, stackDir, "dir");
+      const { deps, runs } = harness({ verifyAlias: async () => true });
+      const controller = new NativeStackController(deps);
+      expect(await controller.servesAddress("http://localhost:5173")).toBe(false);
+      expect((await controller.start()).phase).toBe("failed");
+      expect(runs).toEqual([]);
+      expect(existsSync(path.join(resourceDir, ".env"))).toBe(false);
+    },
+  );
+
+  it.runIf(process.platform === "darwin")(
+    "protects the live owner from another start or saved alias until shutdown",
+    async () => {
+      const first = harness();
+      const second = harness({ verifyAlias: async () => true });
+      const owner = new NativeStackController(first.deps);
+      const contender = new NativeStackController(second.deps);
+      const starting = owner.start();
+      const refused = contender.start();
+      expect((await refused).phase).toBe("failed");
+      expect((await starting).phase).toBe("ready");
+      expect(await contender.servesAddress("http://localhost:5173")).toBe(false);
+      expect(contender.managedStackRunning()).toBe(false);
+      await contender.stop();
+      expect(second.runs).toEqual([]);
+      expect(second.children).toEqual([]);
+      expect(owner.hasProcesses()).toBe(true);
+      await owner.stop();
+      expect((await contender.start()).phase).toBe("ready");
+      await contender.stop();
+    },
+  );
+
+  it.runIf(process.platform === "darwin")(
+    "reserves an authenticated orphan until cleanup and releases a failed start",
+    async () => {
+      const recovered = new NativeStackController(harness({ verifyAlias: async () => true }).deps);
+      const failed = new NativeStackController(
+        harness({ resourceDir: path.join(stackDir, "missing") }).deps,
+      );
+      const retry = new NativeStackController(harness({ verifyAlias: async () => true }).deps);
+      expect(await recovered.servesAddress("http://localhost:5173")).toBe(true);
+      expect(await retry.servesAddress("http://localhost:5173")).toBe(false);
+      await recovered.stop();
+      expect((await failed.start()).phase).toBe("failed");
+      expect(await retry.servesAddress("http://localhost:5173")).toBe(true);
+      await retry.stop();
+    },
+  );
+
   it("waits for the database when quitting during a stop", async () => {
     const { deps, children } = harness();
     const stack = new NativeStackController(deps);
@@ -365,7 +434,6 @@ describe("NativeStackController", () => {
 
     const [api] = byName("apps/api/dist/index.js");
     expect(api?.env).toMatchObject({
-      ELECTRON_RUN_AS_NODE: "1",
       API_HOST: "127.0.0.1",
       API_PORT: "40001",
       PHONE_CALLS_ENABLED: "true",
@@ -390,6 +458,8 @@ describe("NativeStackController", () => {
     expect(runs.at(-1)?.args).toEqual([
       "image",
       "pull",
+      "--platform",
+      "linux/arm64",
       "--progress",
       "plain",
       "ghcr.io/elie222/rakazo/computer:v1.0.0",
@@ -427,6 +497,32 @@ describe("NativeStackController", () => {
       second.runs.some((call) => call.args[1] === "pull" && call.args.at(-1) === POSTGRES_IMAGE),
     ).toBe(false);
     await again.stop();
+  });
+
+  it("clears old computer images before an update's server bundle, which a full disk would fail", async () => {
+    const { deps, runs } = harness();
+    await mkdir(stackDir, { recursive: true });
+    await writeFile(path.join(stackDir, NATIVE_PORTS_FILE), JSON.stringify({ database: "theirs" }));
+    const old = "ghcr.io/elie222/rakazo/computer:v0.9.0";
+    let clearedFirst = false;
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) => {
+        const result = await deps.run(binary, args, options);
+        return args.join(" ") === "image ls --format json"
+          ? { ...result, stdout: JSON.stringify([{ configuration: { name: old } }]) }
+          : result;
+      },
+      installers: {
+        ...deps.installers,
+        server: async () => {
+          clearedFirst = runs.some((call) => call.args.join(" ") === `image rm ${old}`);
+          throw new DownloadError("stop here");
+        },
+      },
+    });
+    await controller.start();
+    expect(clearedFirst).toBe(true);
   });
 
   it("keeps the running runtime copy when it reports its path resolved", async () => {
@@ -711,13 +807,15 @@ describe("NativeStackController", () => {
     });
     const controller = new NativeStackController({
       ...base.deps,
-      spawn: (command, args, options) => {
-        const child = base.deps.spawn!(command, args, options) as unknown as FakeChild;
-        if (!args.some((arg) => arg.endsWith("apps/api/dist/index.js")))
-          return child as unknown as ChildProcess;
-        const failed = new FakeChild(undefined, args, options.env);
+      forkNode: (script) => {
+        if (!script.file?.endsWith("apps/api/dist/index.js")) return base.deps.forkNode(script);
+        const failed = new FakeChild(
+          undefined,
+          [script.file],
+          script.env as Record<string, string>,
+        );
         failed.failToSpawn();
-        return failed as unknown as ChildProcess;
+        return failed as unknown as NodeProcess;
       },
     });
     const state = await controller.start();
@@ -827,9 +925,9 @@ describe("NativeStackController", () => {
     });
     const controller = new NativeStackController({
       ...deps,
-      run: async (binary, args, options) => {
-        if (args[0]?.endsWith("migrate-database.js")) order.push("migrate");
-        return deps.run(binary, args, options);
+      forkNode: (script) => {
+        if (script.file?.endsWith("migrate-database.js")) order.push("migrate");
+        return deps.forkNode(script);
       },
     });
     expect((await controller.start()).phase).toBe("ready");
@@ -863,8 +961,11 @@ describe("NativeStackController", () => {
       ...deps,
       run: async (binary, args, options) => {
         if (args.includes("psql")) order.push(`psql ${options.input?.trim()}`);
-        if (args[0]?.endsWith("migrate-database.js")) order.push("migrate");
         return deps.run(binary, args, options);
+      },
+      forkNode: (script) => {
+        if (script.file?.endsWith("migrate-database.js")) order.push("migrate");
+        return deps.forkNode(script);
       },
     });
     expect((await controller.start()).phase).toBe("ready");
@@ -1002,7 +1103,7 @@ describe("Service.waitForLine", () => {
         stopSignal: "SIGINT",
       },
       {
-        spawn: () => child as unknown as ChildProcess,
+        launch: () => child as unknown as ChildProcess,
         logDir,
         runDir,
         onCrash: () => false,
@@ -1018,5 +1119,24 @@ describe("Service.waitForLine", () => {
     } finally {
       await service.stop();
     }
+  });
+});
+
+describe("Service.stop", () => {
+  it("stops a process that has no PID yet instead of treating it as ended", async () => {
+    const logDir = path.join(stackDir, "logs");
+    const runDir = path.join(stackDir, "run");
+    await mkdir(logDir, { recursive: true });
+    await mkdir(runDir, { recursive: true });
+    // A utility process gets its PID only once it has started.
+    const child = new FakeChild(undefined, [], {});
+    const service = new Service(
+      { name: "api", command: "api.js", args: [], cwd: stackDir, env: {}, stopSignal: "SIGTERM" },
+      { launch: () => child as unknown as NodeProcess, logDir, runDir, onCrash: () => false },
+    );
+    service.start();
+    await service.stop();
+    expect(child.signals).toEqual(["SIGTERM"]);
+    expect(service.alive).toBe(false);
   });
 });

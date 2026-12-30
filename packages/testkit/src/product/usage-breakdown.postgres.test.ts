@@ -9,10 +9,6 @@ import { asSystem } from "../system-db.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeBreakdown = hasDb ? describe : describe.skip;
 const DAY = 24 * 60 * 60 * 1000;
@@ -362,16 +358,13 @@ describeBreakdown("usage.breakdown", () => {
     });
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
     const owner = { spaceId: thread.spaceId, userId: thread.userId };
-    const task = await prisma.task.create({
-      data: { ...owner, botId: bot.id, threadId: thread.id, prompt: "p", status: "completed" },
-    });
     const run = (routineId: string | null, delegatedFromRunId: string | null = null) =>
       prisma.run.create({
         data: {
           ...owner,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "p",
           status: "completed",
           trigger: routineId ? "routine" : "user",
           routineId,

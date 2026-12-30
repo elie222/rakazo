@@ -11,7 +11,7 @@ export interface StorePlanTerms {
 
 /**
  * USD reference prices in cents for store-managed Standard subscriptions, separated by
- * product generation so raising `BYOK_TIERS` never silently reclassifies existing store SKUs.
+ * product generation so changing plan prices in the billing configuration never silently reclassifies existing store SKUs.
  *
  * - `legacy`: $15/mo ($144/yr) BYOK-only store products (no monthly included AI credits).
  * - `unified`: $20/mo ($192/yr) Standard store products with monthly included AI credits.

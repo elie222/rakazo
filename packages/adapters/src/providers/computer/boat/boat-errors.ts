@@ -71,8 +71,13 @@ export function boatRetryAfterMs(error: unknown): number | undefined {
   return refusal instanceof BoatApiError ? refusal.retryAfterMs : undefined;
 }
 
-// Boat refuses commands without running them while a sandbox finishes booting or restoring its disk.
-const BOAT_RETRYABLE_CONFLICT_CODES = new Set(["sandbox_restoring", "sandbox_starting"]);
+// Boat refuses commands without running them while a sandbox finishes booting, restoring its disk,
+// or updating a route publication concurrently.
+const BOAT_RETRYABLE_CONFLICT_CODES = new Set([
+  "sandbox_restoring",
+  "sandbox_starting",
+  "publication_conflict",
+]);
 
 /** Boat's limit on API requests per minute from one IP address, across every endpoint. */
 const BOAT_IP_RATE_LIMIT = "IP_RATE_LIMIT_EXCEEDED";
@@ -261,6 +266,20 @@ function aborted(error: FetchError, signal: AbortSignal | undefined): boolean {
 
 function failedAtBoat(error: unknown): error is BoatApiError {
   return error instanceof BoatApiError && TRANSIENT_STATUSES.has(error.response.status);
+}
+
+/** A keyed create can recover a lost acknowledgment. Unsent requests already got
+ * their retry inside wrapBoatCall. A billing refusal is also an unresponsive error. */
+export function retryBoatCreate(error: unknown): boolean {
+  if (error instanceof BoatApiError)
+    return error.response.status === 409 && error.code === "idempotency_in_progress";
+  if (!(error instanceof SandboxUnresponsiveError)) return false;
+  return (
+    failedAtBoat(error.cause) ||
+    (error.cause instanceof Error &&
+      error.cause.name === "FetchError" &&
+      !safeToReplay(error, false))
+  );
 }
 
 function billingRequired(error: unknown): error is BoatApiError {

@@ -36,12 +36,13 @@ runs:
         POSTGRES_IMAGE: ${{ inputs.image }}
       run: |
         docker run -d --name ci-postgres \
+          --tmpfs /var/lib/postgresql:rw,noexec,nosuid,size=2g \
           -e POSTGRES_USER=postgres \
           -e POSTGRES_PASSWORD=postgres \
           -e POSTGRES_DB=rakazo \
           -p 5432:5432 \
           "$POSTGRES_IMAGE" \
-          postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=500
+          postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=500 -c timezone=UTC
         echo "CI_POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/rakazo" >> "$GITHUB_ENV"
         echo "CI_POSTGRES_CONTAINER=ci-postgres" >> "$GITHUB_ENV"
         echo "CI_POSTGRES_SCHEMA_CACHE=${{ runner.temp }}/postgres-schema-cache/schema.sql" >> "$GITHUB_ENV"

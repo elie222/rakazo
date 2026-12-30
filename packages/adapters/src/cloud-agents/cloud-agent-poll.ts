@@ -42,14 +42,19 @@ export async function pollCloudAgent(
     // Changed since the read: whatever changed it scheduled its own poll.
     const current = await deps.prisma.cloudAgent.findUnique({ where: { id: stored.id } });
     if (current?.version === stored.version)
-      await reconcile(deps, { ...current, lease }, connection.provider);
+      await reconcile(deps, { ...current, lease }, connection.provider, connection.grant);
   }).catch((error: unknown) => {
     // Another worker is reconciling it and schedules the next poll itself.
     if (!(error instanceof LeaseHeldError)) throw error;
   });
 }
 
-async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAgentProvider) {
+async function reconcile(
+  deps: CloudAgentDeps,
+  agent: Polled,
+  provider: CloudAgentProvider,
+  grant?: string,
+) {
   const context: AdapterContext = {
     operationId: agent.id,
     traceId: agent.id,
@@ -88,8 +93,22 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
         );
         return;
       }
+      // T3 Code scopes idempotency to the OAuth session. Replaying after a reconnect (or
+      // on a legacy row with no recorded grant) would create a duplicate remote thread.
+      if (agent.launchDispatched && grant && agent.launchGrant !== grant) {
+        await finishPoll(
+          deps,
+          agent,
+          { status: "expired", cancelRequested: false, launchRequest: {} },
+          abandoned,
+        );
+        return;
+      }
       // Write dispatch intent before I/O; a crash replays the same idempotent create.
-      const marked = await fenced(deps, agent, { launchDispatched: true });
+      const marked = await fenced(deps, agent, {
+        launchDispatched: true,
+        launchGrant: agent.launchGrant ?? grant ?? null,
+      });
       if (!marked.count) return;
       const request = cloudAgentLaunchSchema.parse(agent.launchRequest);
       try {
@@ -401,23 +420,13 @@ async function finishPoll(
       }
       if (terminal && saved.wakeGeneration < saved.generation) {
         // Provider text is untrusted. Wake with local identity and status only.
-        const task = await tx.task.create({
-          data: {
-            spaceId: agent.spaceId,
-            botId: agent.botId,
-            threadId: agent.threadId,
-            userId: agent.userId,
-            prompt: cloudAgentWakePrompt(agent.id, status),
-            status: "queued",
-          },
-        });
         const run = await tx.run.create({
           data: {
             spaceId: agent.spaceId,
             botId: agent.botId,
             threadId: agent.threadId,
             userId: agent.userId,
-            taskId: task.id,
+            prompt: cloudAgentWakePrompt(agent.id, status),
             status: "queued",
             trigger: "cloud_agent",
             clientNonce: `cloud-agent-wake-run:${agent.id}:${saved.generation}`,

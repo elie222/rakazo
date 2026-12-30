@@ -15,6 +15,7 @@ import {
   HELPER_RESULT_TRIGGER,
   isRunWaitingOnUser,
   plainTextFromMarkdown,
+  recordedSpeech,
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -59,7 +60,10 @@ export function activityPreview(
   if (SYSTEM_PROMPT_TRIGGERS.includes(input.trigger))
     return { promptSnippet: "", agentMessage: null };
   if (input.trigger !== "bot_message")
-    return { promptSnippet: promptSnippet(input.prompt, max), agentMessage: null };
+    return {
+      promptSnippet: promptSnippet(recordedSpeech(input.prompt) ?? input.prompt, max),
+      agentMessage: null,
+    };
   const parsed = MessageBlock.array().safeParse(input.sourceBlocks);
   const message = parsed.success ? botMessageContext(parsed.data) : undefined;
   if (!message) {
@@ -175,6 +179,7 @@ export async function listSpaceRuns(
             }
           : {}),
     },
+    omit: { prompt: false },
     include: {
       bot: {
         select: {
@@ -194,7 +199,6 @@ export async function listSpaceRuns(
           },
         },
       },
-      task: { select: { prompt: true } },
       // Scalars come back with an include; only relations go here.
       routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
@@ -245,7 +249,7 @@ export async function listSpaceRuns(
     notificationsEnabled: activityAlertsEnabled(row, actor.userId),
     ...activityPreview({
       trigger: row.trigger,
-      prompt: row.task.prompt,
+      prompt: row.prompt,
       sourceBlocks: row.sourceMessage?.blocks,
     }),
     updatedAt: (filter === "recent" && row.completedAt

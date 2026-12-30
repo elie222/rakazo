@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ReactNode } from "react";
 import { act, createElement, forwardRef, useImperativeHandle } from "react";
 import { createRoot } from "react-dom/client";

@@ -39,6 +39,7 @@ import {
   pointSourceNote,
   QUEUE_HOLDING_RUN_STATUSES,
   runReadsThreadHistory,
+  visibleTranscriptBlock,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -447,7 +448,7 @@ export async function sendThreadMessage(
           messageId: message.id,
           seq: message.seq,
           role: "user",
-          blocks,
+          blocks: blocks.map(visibleTranscriptBlock),
           author,
           callId,
           alertUserIds,
@@ -826,26 +827,16 @@ export async function sendThreadMessage(
           runs.push(active);
           continue;
         }
-        const task = await tx.task.create({
-          data: {
-            spaceId: actor.spaceId,
-            botId,
-            threadId: target.threadId,
-            userId: actor.userId,
-            prompt: buildSendPrompt(
-              picked ? picked.ownText : input.text,
-              artifacts,
-              connectorNames,
-            ),
-            status: "queued",
-          },
-        });
         const run = await tx.run.create({
           data: {
             spaceId: actor.spaceId,
             botId,
             threadId: target.threadId,
-            taskId: task.id,
+            prompt: buildSendPrompt(
+              picked ? picked.ownText : input.text,
+              artifacts,
+              connectorNames,
+            ),
             userId: actor.userId,
             status: "queued",
             trigger: "user",
@@ -951,7 +942,7 @@ export async function sendThreadMessage(
       authorUserId: actor.userId,
       messageId: committed.message.id,
       alertUserIds: "alertUserIds" in committed ? committed.alertUserIds : undefined,
-      text: text?.trim() ?? "",
+      text: (input.meetingTranscript ?? text)?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
   return sendResult(committed.message, committed.runs);

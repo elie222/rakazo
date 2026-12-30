@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -119,6 +119,7 @@ const bot = {
   id: "bot-1",
   spaceId: "space-1",
   name: "Ada",
+  conversationMode: "shared",
   title: "Helper",
   description: "Helps",
   instructions: "Helps",

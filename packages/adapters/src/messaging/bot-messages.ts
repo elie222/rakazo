@@ -202,7 +202,7 @@ export async function messageBot(
     hasSharedFiles?: boolean;
   },
   /** An automatic return to the requester, with the sender's expected run status. */
-  options?: { returnFrom?: "running" | "ended" | "waiting"; forceUnread?: boolean },
+  options?: { returnFrom?: "running" | "ended" | "waiting" },
 ) {
   const message = String(input.message ?? "").trim();
   if (!message) return { ok: false as const, error: "message is required" };
@@ -284,7 +284,6 @@ export async function messageBot(
     sourceContext.repliesToOwnUpdate &&
     quietSource &&
     isQuietPeerUpdate(intent);
-  const returningFyi = intent === "fyi" && returningUpdate;
   const proposedReplyTo =
     sourceContext?.fromBotId === target.id && (intent !== "fyi" || quietSource)
       ? sourceContext.returnToMessageId
@@ -295,7 +294,6 @@ export async function messageBot(
     toBotName: target.name,
     text: message,
     intent,
-    ...(options?.forceUnread ? { markUnread: true } : {}),
   };
 
   let committed:
@@ -388,7 +386,7 @@ export async function messageBot(
           botId: run.botId,
           runId: run.id,
           clientNonce: returnFrom === "running" ? quietReplyNonce(run.id) : undefined,
-          markUnread: options?.forceUnread === true,
+          markUnread: false,
           allowCancelledRun: returnFrom === "ended",
           lease: runLeaseFor(deps, run.id),
         });
@@ -460,14 +458,10 @@ export async function messageBot(
         const queuedStatus =
           intent === "status" &&
           !hasFiles &&
-          !options?.forceUnread &&
           returnFrom === undefined &&
           repliesToRequest &&
           replyToPeer !== undefined &&
           (await hasQueuedStatus(tx, targetThreadId, sender.id, run.userId, replyToPeer, message));
-        const markUnread =
-          options?.forceUnread === true ||
-          (openRequest === "unknown" && (stopUpdateLoop || returningFyi));
         const inReplyTo =
           repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
         const senderMessagedUser =
@@ -483,7 +477,6 @@ export async function messageBot(
           intent,
           returnToMessageId: outbound.id,
           ...(input.hasSharedFiles ? { hasSharedFiles: true } : {}),
-          ...(markUnread ? { markUnread: true } : {}),
           ...(senderMessagedUser ? { senderMessagedUser: true } : {}),
         };
         const inbound = await createThreadMessageInTransaction(tx, {
@@ -492,7 +485,7 @@ export async function messageBot(
           blocks: [inboundBlock, ...files],
           replyToMessageId,
           clientNonce: deliveryKey,
-          markUnread,
+          markUnread: false,
         });
         let nextRunId: string | undefined;
         if (!stopUpdateLoop && !queuedStatus) {
@@ -511,11 +504,10 @@ export async function messageBot(
             userId: run.userId,
             status: "queued",
           };
-          const task = await tx.task.create({ data: { ...recipient, prompt } });
           const nextRun = await tx.run.create({
             data: {
               ...recipient,
-              taskId: task.id,
+              prompt,
               trigger: "bot_message",
               sourceMessageId: inbound.id,
             },
@@ -548,8 +540,7 @@ export async function messageBot(
           lease: runLeaseFor(deps, run.id),
           payload: {
             messageId: outbound.id,
-            // Quiet sends do not anchor the New divider in a live chat.
-            ...(options?.forceUnread ? { seq: outbound.seq } : {}),
+            // No seq: a send does not anchor the New divider in a live chat.
             role: "bot",
             blocks: [outboundBlock],
           },
@@ -784,7 +775,6 @@ export async function returnBotMessageOutcome(
   text: string,
   intent: "result" | "status" = "result",
   options?: {
-    forceUnread?: boolean;
     /** The run failed even though it may already have sent a result. */
     failed?: boolean;
   },
@@ -820,7 +810,7 @@ export async function returnBotMessageOutcome(
         intent: "status",
         deliveryKey: `auto-outcome-after-result:${run.id}`,
       },
-      { returnFrom: "ended", forceUnread: options.forceUnread },
+      { returnFrom: "ended" },
     );
     if (notice.ok) await markBotOutcomeReturned(deps.prisma, run.id);
     return notice.ok;
@@ -840,7 +830,7 @@ export async function returnBotMessageOutcome(
       // One key per run so status vs result (executor vs reconciler) cannot double-deliver.
       deliveryKey: `auto-outcome:${run.id}`,
     },
-    { returnFrom: "ended", forceUnread: options?.forceUnread },
+    { returnFrom: "ended" },
   );
   if (outcome.ok) await markBotOutcomeReturned(deps.prisma, run.id);
   return outcome.ok;
@@ -887,7 +877,7 @@ async function sendWaitNotice(
       intent: "status",
       deliveryKey: `waiting:${waitId}`,
     },
-    { returnFrom: "waiting", forceUnread: true },
+    { returnFrom: "waiting" },
   );
   if (!sent.ok) getLogger().warn("bot message wait notice not sent", { error: sent.error });
 }

@@ -131,14 +131,41 @@ without memory dumps. Mobile native reporting requires a rebuilt app; Expo Go is
 For readable mobile crash stacks, build with `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`,
 and optional `SENTRY_URL` to upload symbols.
 
-Neither SDK sends cookies, headers, request bodies, user identity, console output, or log context.
-When `ANALYTICS_PSEUDONYM_SECRET` is set, reports carry a keyed hash of the signed-in user's id so
-the collector can count affected users; the raw id, email and IP address are never sent, and the
-browser receives its hash from the API. Reporting is off without a DSN; an invalid DSN logs a
-warning and stays off.
+Nothing is sent until a DSN is set. Each must be an `https` address; an invalid one logs a warning
+and stays off.
 
-Compose passes these into the API, worker, supervisor, and updater. Computer containers and updater
-child commands do not receive them.
+### What a report contains
+
+Every report has the error's name, message, stack and causes, the release or app version, and the
+environment if set. Each source adds:
+
+| Source  | Also sent                                                                                                                                                                                                                                                        |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server  | The log message; ids such as the request, job, run, space, thread and bot; the model provider and model; the host's operating system, CPU, memory, time zone and any cloud region. A model request the provider rejected adds its sizes, settings and tool names |
+| Web     | The page address without its query, which can include ids; request ids; the browser's language and time zone. Reply times are sent separately, as metrics                                                                                                        |
+| Desktop | The stopped process and its exit code; for a window, its route with ids replaced, uptime and memory use; the kind of update failure; the app channel that failed. Only release builds report                                                                     |
+| Mobile  | Request ids; iOS or Android; a general screen name; which microphone path failed; the app's loaded libraries; recent navigation, app and device state changes, and API calls (method, status, and path with ids replaced)                                        |
+
+No field carries prompts, chat messages, file contents, cookies, request headers or bodies, console
+output, email addresses or client IP addresses. Performance tracing and session replay are off.
+
+Error text is filtered by pattern, and the filter is not a guarantee. It removes email addresses,
+bearer tokens, JWTs, keys with common prefixes such as `sk-`, values labeled as a password, secret,
+token, cookie, credential or API key, logins in URLs, shared page links, and account names in home
+directory paths. Anything else an error quotes, such as a file name, a host address or a phrase from
+a message, can still appear.
+
+When `ANALYTICS_PSEUDONYM_SECRET` is set, reports can also carry a keyed hash of the signed-in user's id
+so the collector can count affected users. Leave it unset to send no user; product analytics needs
+the same secret.
+
+Web, desktop and mobile send their reports to the Rakazo server, which forwards them. Only the
+server needs to reach the collector, and the collector does not see client addresses.
+`/api/monitoring/config` is public, so anyone who can reach the server can read
+`SENTRY_BROWSER_DSN`.
+
+Compose passes `SENTRY_DSN` into the API, worker, supervisor, and updater, and `SENTRY_BROWSER_DSN`
+into the API only. Computer containers and updater child commands receive neither.
 
 ## Tracing
 

@@ -778,3 +778,17 @@ export async function noBlockingExecutionLease(
     },
   };
 }
+
+/** Provider callbacks and renewals fence on the same boot stamp. A failed write
+ * must still let the next writer check its claim. */
+export function bootClaimWrites() {
+  let bootClaimWrite = Promise.resolve();
+  return <T>(write: () => Promise<T>): Promise<T> => {
+    const next = bootClaimWrite.then(write, write);
+    bootClaimWrite = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+}

@@ -14,9 +14,9 @@ import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
 import { queryClient, refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
-import { subscribeSpaceSelection } from "./api";
+import { currentApiBase, selectedSpaceId, subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
-import { subscribeSessionGeneration } from "./session";
+import { currentSessionGeneration, subscribeSessionGeneration } from "./session";
 
 // One stream for the whole app, open while any screen holds it.
 const rosterListeners = new Set<() => void>();
@@ -27,6 +27,30 @@ function refreshCapabilities() {
 const spaceChangeListeners = new Set<(kind: SpaceChangeKind) => void>();
 let holders = 0;
 let close: (() => void) | undefined;
+let attempt = 0;
+let resumeIdentity = "";
+const resume: {
+  cursor: string;
+  telemetry?: { attempt: number; reason?: ReturnType<typeof notificationResumeState>["reason"] };
+} = { cursor: "" };
+
+function currentIdentity(): string {
+  try {
+    const base = typeof currentApiBase === "function" ? currentApiBase() : "";
+    const space = typeof selectedSpaceId === "function" ? (selectedSpaceId() ?? "") : "";
+    const session = typeof currentSessionGeneration === "function" ? currentSessionGeneration() : 0;
+    return `${base}\0${space}\0${session}`;
+  } catch {
+    return "";
+  }
+}
+
+function resetResume(): void {
+  resume.cursor = "";
+  resume.telemetry = undefined;
+  attempt = 0;
+  resumeIdentity = currentIdentity();
+}
 
 /** The stream speaks for one session and Space, so either changing reopens it. */
 function followIdentity(listener: () => void): () => void {
@@ -40,11 +64,8 @@ function followIdentity(listener: () => void): () => void {
 
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
-  let attempt = 0;
-  const resume: {
-    cursor: string;
-    telemetry?: { attempt: number; reason?: ReturnType<typeof notificationResumeState>["reason"] };
-  } = { cursor: "" };
+  // Keep the resume cursor across background→foreground pauses; reset if Space or session changed.
+  if (currentIdentity() !== resumeIdentity) resetResume();
   while (!signal.aborted) {
     let failure: unknown;
     let opened = false;
@@ -52,9 +73,7 @@ async function follow(signal: AbortSignal) {
     const abort = () => connection.abort();
     signal.addEventListener("abort", abort);
     const unfollowIdentity = followIdentity(() => {
-      resume.cursor = "";
-      resume.telemetry = undefined;
-      attempt = 0;
+      resetResume();
       abort();
     });
     try {
@@ -84,6 +103,7 @@ async function follow(signal: AbortSignal) {
           if (kind === "runs") {
             invalidateWatchChat();
             void refreshRpcQueries("mail/threads");
+            void refreshRpcQueries("dashboard/list");
           }
           if (kind === "memory") {
             void refreshRpcQueries("memory/list");

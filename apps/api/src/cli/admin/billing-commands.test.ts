@@ -48,7 +48,7 @@ const context = {
     user: { findMany: async () => [{ id: "user_fixture", email }] },
     modelCreditAccount: { findUnique: async () => ({ balanceMicros: 9_680_000n }) },
     modelCreditLot: { findUnique: async () => ({ usedMicros: 320_000n }) },
-    modelCreditEntry: {
+    billingEntry: {
       findUnique: async () => ({
         id: "entry_fixture",
         organizationId: "org_fixture",

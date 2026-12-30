@@ -33,11 +33,11 @@ import {
   findDefaultVoiceCredential,
   findVoiceCredential,
   findVoicePreference,
+  fundableSpeechMicros,
   isDatabaseUnavailable,
   lockSpaceSettings,
   newestVoiceCredentialOrder,
   Prisma,
-  remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
   selectVoicePreference,
@@ -51,7 +51,7 @@ import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
-import { deploymentVoiceStatus } from "../voice/deployment-config.js";
+import { deploymentVoiceStatus, MIN_DEPLOYMENT_LIVE_SECONDS } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import {
   decodeAudioBase64,
@@ -60,7 +60,7 @@ import {
 } from "../voice/http-audio-input.js";
 import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
-import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
+import { includedBotVoice, loadBotVoiceId, synthesizeWithFallback } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -121,6 +121,7 @@ export function toVoiceStatus(
   const status: VoiceStatus = {
     configured: Boolean(active),
     ready: Boolean(active?.voiceId),
+    ...(entry?.realtimeOnly ? { synthesize: false } : {}),
     transcribe: Boolean(entry?.transcribe) && cred?.transcriptionEnabled !== false,
     realtime: Boolean(entry?.realtime),
     ...(entry?.realtimeOnly || (cred && voiceCallModelProvider(cred.provider, cred.realtimeModel))
@@ -282,7 +283,7 @@ export function speechModelValue(speechModel: string): string | null {
   return trimmed;
 }
 
-/** A configured service is available while the organization's plan has speech allowance left. */
+/** A configured service is available while the organization's credits can pay for it. */
 export async function includedVoice(
   deps: VoiceDeps,
   actor: Pick<Actor, "userId" | "spaceId">,
@@ -292,11 +293,15 @@ export async function includedVoice(
   if (!deployment) return undefined;
   const target = await voicePreferenceTarget(deps.prisma, actor, scope);
   if (target.scope !== "account") return undefined;
-  const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
-  const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
+  const fundable = await fundableSpeechMicros(deps.prisma, actor);
+  const affords = (micros: number) => fundable === null || fundable >= micros;
+  const live = deployment.pricing.live;
   return {
     deployment,
-    live: Boolean(deployment.pricing.live && affords(deployment.pricing.live.maxRequestMicros)),
+    live: Boolean(
+      live &&
+        affords(Math.min(live.maxRequestMicros, live.microsPerUnit * MIN_DEPLOYMENT_LIVE_SECONDS)),
+    ),
     synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
     transcribe:
       Boolean(voiceCatalogEntry(deployment.provider)?.transcribe) &&
@@ -668,42 +673,7 @@ export async function persistVoiceCredential(
   return toVoiceCredential({ ...cred, ...voiceLinkOf(plaintext) });
 }
 
-export async function disconnectVoiceCredential(
-  deps: VoiceDeps,
-  actor: Actor,
-  input: { provider: string },
-): Promise<{ ok: true }> {
-  const provider = input.provider.trim();
-  if (!provider) {
-    throw new ORPCError("BAD_REQUEST", { message: "Unknown voice provider." });
-  }
-  await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        const existing = await tx.userVoiceCredential.findMany({
-          where: { userId: actor.userId, provider },
-        });
-        if (existing.length === 0) return;
-        const ids = existing.map((row) => row.id);
-        const removed = { userId: actor.userId, credentialId: { in: ids } };
-        await tx.userVoicePreference.deleteMany({ where: removed });
-        await tx.spaceVoicePreference.deleteMany({ where: removed });
-        await tx.userVoiceCredential.deleteMany({
-          where: { userId: actor.userId, id: { in: ids } },
-        });
-        for (const row of existing) {
-          await deleteUnreferencedCredentialSecret(tx, {
-            credentialKind: "voice",
-            credentialId: row.id,
-            secretId: row.secretId,
-          });
-        }
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
-  );
-  return { ok: true as const };
-}
+export { disconnectVoiceCredential } from "./disconnect-voice.js";
 
 export async function prepareVoice(
   deps: VoiceDeps,
@@ -787,7 +757,8 @@ export async function synthesizeVoice(
       target.cred.provider,
       target.linked,
       () =>
-        provider.synthesize(
+        synthesizeWithFallback(
+          provider,
           {
             text,
             voiceId,
@@ -796,6 +767,8 @@ export async function synthesizeVoice(
             signal: input.signal,
           },
           voiceContext(actor, input.signal),
+          // includedBotVoice already guards the included voice.
+          target.deployment || input.voiceId ? undefined : target.cred.voiceId,
         ),
       input.signal,
     ),
@@ -950,8 +923,8 @@ export function mountVoiceHttpRoutes(
         headers: {
           "content-type": clip.mimeType,
           "cache-control": "no-store",
-          // Set only when the provider spoke with a voice other than the one asked for.
-          ...(clip.voiceId ? { "x-voice-id": clip.voiceId } : {}),
+          // Set only when another voice spoke than the one asked for, and a header can carry its id.
+          ...(clip.voiceId && /^[ -~]+$/.test(clip.voiceId) ? { "x-voice-id": clip.voiceId } : {}),
         },
       });
     } catch (error) {

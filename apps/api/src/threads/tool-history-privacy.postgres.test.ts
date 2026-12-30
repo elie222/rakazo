@@ -61,15 +61,22 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
 
   it("reach the bot's later runs, never a snapshot, a message page, a live event or a plain read", async () => {
     const { spaceId, userId } = actor;
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "check the notes", status: "running" },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId,
+      botId,
+      threadId,
+      userId,
+      prompt: "check the notes",
+      status: "running",
+    };
     const run = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
         taskId: task.id,
+        prompt: task.prompt,
         userId,
         status: "running",
         trigger: "user",

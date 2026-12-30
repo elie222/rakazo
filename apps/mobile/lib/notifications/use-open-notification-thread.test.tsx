@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";

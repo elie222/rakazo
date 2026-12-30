@@ -482,13 +482,10 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
         clientNonce: `delivery-src-${seq}-${address}`,
       },
     });
-    const task = await system.task.create({
-      data: { ...identity, prompt: "delivery fixture", status: "completed" },
-    });
     const run = await system.run.create({
       data: {
         ...identity,
-        taskId: task.id,
+        prompt: "delivery fixture",
         status,
         trigger: "messaging",
         sourceMessageId: source.id,

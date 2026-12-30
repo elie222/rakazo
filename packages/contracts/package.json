@@ -37,6 +37,11 @@
       "development": "./src/bots/bot.ts",
       "default": "./src/bots/bot.ts"
     },
+    "./collections": {
+      "types": "./src/artifacts/collections.ts",
+      "development": "./src/artifacts/collections.ts",
+      "default": "./src/artifacts/collections.ts"
+    },
     "./bot-email": {
       "types": "./src/bots/bot-email.ts",
       "development": "./src/bots/bot-email.ts",
@@ -51,6 +56,11 @@
       "types": "./src/clients/network-host.ts",
       "development": "./src/clients/network-host.ts",
       "default": "./src/clients/network-host.ts"
+    },
+    "./phone-pairing": {
+      "types": "./src/clients/phone-pairing.ts",
+      "development": "./src/clients/phone-pairing.ts",
+      "default": "./src/clients/phone-pairing.ts"
     },
     "./groups": {
       "types": "./src/spaces/groups.ts",
@@ -142,6 +152,11 @@
       "types": "./src/account/signup-survey.ts",
       "development": "./src/account/signup-survey.ts",
       "default": "./src/account/signup-survey.ts"
+    },
+    "./app-contract": {
+      "types": "./src/rpc/app-contract.ts",
+      "development": "./src/rpc/app-contract.ts",
+      "default": "./src/rpc/app-contract.ts"
     }
   },
   "scripts": {

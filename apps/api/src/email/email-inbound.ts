@@ -199,7 +199,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     ? await findInboundRoutines(
         deps.prisma,
         { bot, threadId: thread.id },
-        { emailSenders: { in: allowed } },
+        { kind: "email", senders: allowed },
       )
     : [];
   // A routine that asks for certain words starts only on mail that has them: narrowed before the

@@ -336,22 +336,12 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     await old.billingAccount.create({
       data: { organizationId, customerId: `customer-${organizationId}` },
     });
-    const task = await current.task.create({
-      data: {
-        spaceId: seeded.team,
-        botId: bot.id,
-        threadId: thread.id,
-        userId: ids.a,
-        prompt: "summarize",
-        status: "completed",
-      },
-    });
     await current.run.create({
       data: {
         spaceId: seeded.team,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "summarize",
         userId: ids.a,
         status: "completed",
         trigger: "user",
@@ -892,6 +882,8 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     });
     await expect(remove(end.receipt!, false)).rejects.toThrow("connections (secretId)");
     await source.connection.delete({ where: { id: kept.id } });
+    // After the deferred drop, source deletion must still work without either table.
+    expect((await remove(end.receipt!, false)).deleted).toBe(false);
     const preview = await remove(end.receipt!, false);
     expect(preview.deleted).toBe(false);
     expect(preview.counts).toMatchObject({ space_invites: 1 });

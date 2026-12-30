@@ -26,10 +26,10 @@ export function useThreadPins({
   const showPages = enabled && !target.sideThreadId;
   const { data: pages } = useScreenQuery(
     rpcQuery("pages/chatPins", { botId: target.botId, groupId: target.groupId }),
-    { enabled: showPages },
+    { enabled: showPages, focusStaleTime: 30_000 },
   );
   const read = rpcQuery("threads/pins", target);
-  const { data } = useScreenQuery(read, { enabled });
+  const { data } = useScreenQuery(read, { enabled, focusStaleTime: 30_000 });
   useSpaceChanges("messagePins", () => refreshRpcQueries("threads/pins"), enabled && focused);
   const save = useSave<{ messageId: string; pinned: boolean }>({
     save: (input, send) => send("threads/setPin", { ...target, ...input }),

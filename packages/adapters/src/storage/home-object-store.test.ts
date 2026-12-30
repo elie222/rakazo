@@ -2197,6 +2197,21 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.removeFolders("team-1", "bots", ["gone"])).resolves.toBe(true);
   });
 
+  it("returns false when the stored archive is missing because the computer was deleted", async () => {
+    const { store, rows, storage } = await setup(["team-1"]);
+    await store.commit("team-1", await staged({ "bots/gone/notes.txt": "deleted bot" }), context);
+    // biome-ignore lint/correctness/useYield: test stub throws before yielding any chunks
+    storage.get = async function* () {
+      rows.splice(0, 1);
+      throw Object.assign(new Error("UnknownError"), {
+        name: "NoSuchKey",
+        $metadata: { httpStatusCode: 404 },
+      });
+    };
+
+    await expect(store.removeFolders("team-1", "bots", ["gone"])).resolves.toBe(false);
+  });
+
   it("keeps the rest of a home never stored when its first save fails", async () => {
     const { store, storage } = await setup(["team-1"]);
     await mkdir(path.join(store.pathFor("team-1"), "bots/gone"), { recursive: true });
@@ -2345,13 +2360,13 @@ describe("createAgentHomeStore", () => {
 
   it("hands the configured save limits to the home store", () => {
     expect(createAgentHomeStore("/tmp/unused", {} as PrismaClient, {}).saveLimits).toEqual({
-      maxBytes: 5 * 1024 ** 3,
+      maxBytes: 20 * 1024 ** 3,
       maxFiles: 1_000_000,
     });
     const store = createAgentHomeStore("/tmp/unused", {} as PrismaClient, {
-      WORKSPACE_SAVE_MAX_GB: "20",
+      WORKSPACE_SAVE_MAX_GB: "40",
     });
-    expect(store.saveLimits?.maxBytes).toBe(20 * 1024 ** 3);
+    expect(store.saveLimits?.maxBytes).toBe(40 * 1024 ** 3);
     expect(() =>
       createAgentHomeStore("/tmp/unused", {} as PrismaClient, { WORKSPACE_SAVE_MAX_GB: "0" }),
     ).toThrow("WORKSPACE_SAVE_MAX_GB");
@@ -2431,7 +2446,7 @@ describe("the local cache of object-backed homes", () => {
     const full = sandbox.exportWorkspace;
     sandbox.exportWorkspace = async function* (ref, ctx, budget) {
       if (budget && budget.maxBytes < limits.maxBytes)
-        throw new WorkspaceTooLargeError("bytes", { bytes: 13 * 1024 ** 3, files: 2 });
+        throw new WorkspaceTooLargeError("bytes", { bytes: 25 * 1024 ** 3, files: 2 });
       yield* full(ref, ctx, budget);
     };
     const save = (onExported?: () => void) =>

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { performance } from "node:perf_hooks";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";

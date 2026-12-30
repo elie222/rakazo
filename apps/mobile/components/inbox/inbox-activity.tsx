@@ -4,7 +4,7 @@ import { activitySections } from "@rakazo/core";
 import { activityBrowserRouteLabel, activityPreview, runStatusLabel } from "@rakazo/i18n/activity";
 import type { Href } from "expo-router";
 import type { ReactElement, ReactNode } from "react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Text, View } from "react-native";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
 import { formatActivityRelativeTime } from "../../lib/inbox/activity";
@@ -26,7 +26,7 @@ export type ActivitySwipe = RowMenuProps & {
   groupAction: (action: InboxRowAction, group: MobileGroup) => void;
 };
 
-export function ActivitySection({
+export const ActivitySection = memo(function ActivitySection({
   activity,
   status,
   bots,
@@ -51,14 +51,16 @@ export function ActivitySection({
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
   const groupsById = useMemo(() => new Map(groups.map((group) => [group.id, group])), [groups]);
   // Only chats in the inbox, so a chat archived from here leaves at once, like its inbox row.
-  const inInbox = (run: RunActivityRow) =>
-    run.groupId ? groupsById.has(run.groupId) : botsById.has(run.botId);
-  const sections = activitySections({
-    active: activity.active.filter(inInbox),
-    recent: activity.recent.filter(inInbox),
-    bots,
-    groups,
-  });
+  const sections = useMemo(() => {
+    const inInbox = (run: RunActivityRow) =>
+      run.groupId ? groupsById.has(run.groupId) : botsById.has(run.botId);
+    return activitySections({
+      active: activity.active.filter(inInbox),
+      recent: activity.recent.filter(inInbox),
+      bots,
+      groups,
+    });
+  }, [activity.active, activity.recent, bots, groups, botsById, groupsById]);
   // The inbox's swipe actions and menu.
   const swipeable = (target: SwipeTarget, row: (actions?: RowActions) => ReactElement) => {
     if (!swipe) return row();
@@ -186,6 +188,7 @@ export function ActivitySection({
                   <BotAvatar
                     identity={bot.id}
                     color={bot.color}
+                    isPrimary={bot.isPrimary}
                     avatarSet={bot.avatarSet}
                     motion="lazy"
                   />
@@ -203,7 +206,7 @@ export function ActivitySection({
       ) : null}
     </View>
   );
-}
+});
 
 function Fold({
   title,

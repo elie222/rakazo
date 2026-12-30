@@ -1,11 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import { botAllowsUserComputer, withBotUserComputer } from "@rakazo/contracts";
+import type { usePrimaryBotSettings } from "../../lib/bots/bot-setting";
 import { SettingsGroup, SettingsSwitch } from "../settings/settings-group";
 
 export function BotPermissionsGroup({
   disabledBuiltinTools,
   onDisabledBuiltinToolsChange,
   dailyCheckIns,
+  canBePrimary,
+  assistant,
   showDailyCheckIns,
   onDailyCheckInsChange,
   crossSpaceCommunication,
@@ -18,6 +21,8 @@ export function BotPermissionsGroup({
   disabledBuiltinTools: readonly string[];
   onDisabledBuiltinToolsChange: (next: string[]) => void;
   dailyCheckIns: boolean;
+  canBePrimary?: boolean;
+  assistant: ReturnType<typeof usePrimaryBotSettings>;
   showDailyCheckIns: boolean;
   onDailyCheckInsChange: (value: boolean) => void;
   crossSpaceCommunication: boolean;
@@ -38,6 +43,22 @@ export function BotPermissionsGroup({
           onDisabledBuiltinToolsChange(withBotUserComputer(disabledBuiltinTools, value))
         }
       />
+      {canBePrimary ? (
+        <SettingsSwitch
+          label={t`Primary bot`}
+          value={assistant.primary.value}
+          disabled={disabled || assistant.pending}
+          onChange={assistant.primary.set}
+        />
+      ) : null}
+      {assistant.primary.value ? (
+        <SettingsSwitch
+          label={t`Proactive suggestions`}
+          value={assistant.proactive.value}
+          disabled={disabled || assistant.pending}
+          onChange={assistant.proactive.set}
+        />
+      ) : null}
       {showDailyCheckIns ? (
         <SettingsSwitch
           label={t`Daily check-ins on unfinished work`}

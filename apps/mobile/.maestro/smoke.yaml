@@ -4,7 +4,7 @@ name: Rakazo mobile smoke
 - launchApp:
     clearState: true
 
-- assertVisible: "Sign up for Rakazo"
+- assertVisible: "Create your account"
 - assertVisible: "Name"
 - tapOn: "Sign in"
 - runFlow:
@@ -24,7 +24,7 @@ name: Rakazo mobile smoke
     timeout: 30000
 - tapOn: "Create"
 - tapOn: "New bot"
-- tapOn: "Name your Bot"
+- tapOn: "Name your bot"
 - inputText: "Smoke"
 - tapOn: "Create"
 

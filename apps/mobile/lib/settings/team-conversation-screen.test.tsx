@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -294,6 +294,7 @@ it("shows the bot's reply mode and rules until the room overrides them, then sav
       externalConversationId: "room-1",
       teamChatAmbientEnabled: true,
       teamChatRules: null,
+      teamChatAccess: "channel",
       automatedSenderPolicies: { B_GITHUB: { name: "GitHub", mode: "rollup", rollupHours: 6 } },
     },
     pinned,
@@ -444,6 +445,7 @@ it("starts another room from what was read for it, not from the last room's edit
       externalConversationId: "room-2",
       teamChatAmbientEnabled: null,
       teamChatRules: null,
+      teamChatAccess: "channel",
       automatedSenderPolicies: {},
     },
     pinned,

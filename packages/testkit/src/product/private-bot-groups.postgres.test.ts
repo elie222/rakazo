@@ -13,10 +13,6 @@ import { asSystem } from "../system-db.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeWithDatabase = hasDb ? describe : describe.skip;
 
@@ -292,7 +288,9 @@ describeWithDatabase("a private bot in a group chat", () => {
       call("message_bot", { bot_id: scout, message: "What did Alice tell you?" }),
       helper,
     );
-    expect(fromGroup.results).toEqual([{ error: expect.stringContaining("private chat") }]);
+    expect(fromGroup.results).toEqual([
+      { error: expect.stringContaining("message_bot is not available") },
+    ]);
 
     const shared = await db().message.findMany({
       where: { thread: { spaceId, memberUserId: null } },

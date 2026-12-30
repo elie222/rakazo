@@ -26,14 +26,16 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BOT_EMAIL_SEND_TEXT_MAX_CHARS,
+  BOT_EMAIL_SUBJECT_MAX_CHARS,
+} from "./bot-mail-limits.js";
+import {
   effectiveThreadId,
   makeOutboundMessageId,
   makeReplyToAddress,
 } from "./bot-mail-threading.js";
 
-export const BOT_EMAIL_SEND_RECIPIENTS_MAX = 10;
-export const BOT_EMAIL_SEND_TEXT_MAX_CHARS = 20_000;
-export const BOT_EMAIL_SUBJECT_MAX_CHARS = 500;
 const MAX_REFERENCES = 20;
 const SNIPPET_CHARS = 160;
 const SEARCHED_FIELDS = ["fromAddress", "fromName", "subject", "text"] as const;

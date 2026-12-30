@@ -59,6 +59,7 @@ import { NativeActionButton } from "../../components/native/native-action-button
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
   SettingsGroup,
+  SettingsInputRow,
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
@@ -565,40 +566,47 @@ export default function ModelConnection() {
     isOpenAiCompatible && acceptsKey ? (
       <View style={styles.keySection}>
         {compatibleKeyRequired ? (
-          <Text style={styles.sectionTitle}>{t`API key`}</Text>
+          <SettingsGroup label={t`API key`} footer={modelApiKeyAdvice()}>
+            <SettingsInputRow
+              accessibilityLabel={t`API key`}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              editable={!busy}
+              importantForAutofill="no"
+              onChangeText={updateApiKey}
+              placeholder={credential?.hasKey ? t`Paste a replacement key` : undefined}
+              secureTextEntry
+              textContentType="none"
+              value={apiKey}
+            />
+          </SettingsGroup>
         ) : (
-          <DisclosureRow
-            label={t`API key`}
-            expanded={showApiKey}
-            onPress={() => setShowApiKey((visible) => !visible)}
-          />
+          <>
+            <DisclosureRow
+              label={t`API key`}
+              expanded={showApiKey}
+              onPress={() => setShowApiKey((visible) => !visible)}
+            />
+            {showApiKey ? (
+              <SettingsGroup footer={apiKey.trim() ? modelApiKeyAdvice() : undefined}>
+                <SettingsInputRow
+                  accessibilityLabel={t`API key`}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="off"
+                  editable={!busy}
+                  importantForAutofill="no"
+                  onChangeText={updateApiKey}
+                  placeholder={credential?.hasKey ? t`Paste a replacement key` : t`Optional`}
+                  secureTextEntry
+                  textContentType="none"
+                  value={apiKey}
+                />
+              </SettingsGroup>
+            ) : null}
+          </>
         )}
-        {showApiKey || compatibleKeyRequired ? (
-          <TextInput
-            accessibilityLabel={t`API key`}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            editable={!busy}
-            importantForAutofill="no"
-            onChangeText={updateApiKey}
-            placeholder={
-              credential?.hasKey
-                ? t`Paste a replacement key`
-                : compatibleKeyRequired
-                  ? undefined
-                  : t`Optional`
-            }
-            placeholderTextColor={native.tertiaryLabel}
-            secureTextEntry
-            style={styles.keyInput}
-            textContentType="none"
-            value={apiKey}
-          />
-        ) : null}
-        {compatibleKeyRequired || (showApiKey && apiKey.trim()) ? (
-          <Text style={styles.secondary}>{modelApiKeyAdvice()}</Text>
-        ) : null}
       </View>
     ) : null;
 
@@ -677,7 +685,6 @@ export default function ModelConnection() {
                     fill
                     label={t`Open ${ph({ host: signInHost })}`}
                     onPress={() => void openSignInPage(oauth)}
-                    style={{ marginTop: 12 }}
                   />
                   <TextInput
                     accessibilityLabel={t`Code from ${ph({ host: signInHost })}`}
@@ -695,7 +702,6 @@ export default function ModelConnection() {
                     label={t`Submit`}
                     onPress={() => void submitOAuthCode()}
                     prominence="secondary"
-                    style={{ marginTop: 12 }}
                   />
                 </>
               ) : (
@@ -708,7 +714,6 @@ export default function ModelConnection() {
                     fill
                     label={t`Copy code and open`}
                     onPress={() => void openSignInPage(oauth)}
-                    style={{ marginTop: 12 }}
                   />
                   <Text style={styles.secondary}>
                     {t`Waiting for you to sign in. The code expires in about ${ph({ minutes: Math.ceil(oauth.expiresInSeconds / 60) })} minutes.`}
@@ -723,7 +728,6 @@ export default function ModelConnection() {
                   void startSubscriptionSignIn();
                 }}
                 prominence="secondary"
-                style={{ marginTop: 12 }}
               />
             </View>
           ) : needsSignInControl ? (
@@ -765,8 +769,6 @@ export default function ModelConnection() {
                 projectId={projectId}
                 region={region}
                 busy={busy}
-                sectionTitleStyle={styles.sectionTitle}
-                keyInputStyle={styles.keyInput}
                 onChangeAccountId={form.setAccountId}
                 onChangeGatewayId={form.setGatewayId}
                 onChangeProjectId={form.setProjectId}
@@ -775,11 +777,11 @@ export default function ModelConnection() {
               />
             ) : null}
             {acceptsKey ? (
-              <>
-                <Text style={styles.sectionTitle}>
-                  {!credential && subscriptionSignIn ? t`Or connect an API key` : t`API key`}
-                </Text>
-                <TextInput
+              <SettingsGroup
+                label={!credential && subscriptionSignIn ? t`Or connect an API key` : t`API key`}
+                footer={!subscriptionSignIn || apiKey.trim() ? modelApiKeyAdvice() : undefined}
+              >
+                <SettingsInputRow
                   accessibilityLabel={t`API key`}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -792,16 +794,11 @@ export default function ModelConnection() {
                       ? t`Paste a replacement key`
                       : (selected?.keyPlaceholder ?? t`sk-…`)
                   }
-                  placeholderTextColor={native.tertiaryLabel}
                   secureTextEntry
-                  style={styles.keyInput}
                   textContentType="none"
                   value={apiKey}
                 />
-                {!subscriptionSignIn || apiKey.trim() ? (
-                  <Text style={styles.secondary}>{modelApiKeyAdvice()}</Text>
-                ) : null}
-              </>
+              </SettingsGroup>
             ) : null}
             {!credential && acceptsKey && modelsForProvider.length ? (
               <SettingsGroup>
@@ -851,7 +848,6 @@ export default function ModelConnection() {
               }
               onPress={() => void connectKey()}
               prominence={credential ? "secondary" : "primary"}
-              style={{ marginTop: 12 }}
             />
           </View>
         ) : null}

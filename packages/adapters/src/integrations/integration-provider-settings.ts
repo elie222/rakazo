@@ -21,6 +21,7 @@ import {
   PipedreamConnector,
 } from "../providers/integration/pipedream/pipedream-connector.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
+import { matchesSecretRef } from "../secrets/secret-changes.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import {
   cleanUpUnsavedSecret,
@@ -78,7 +79,8 @@ export class IntegrationProviderSettings {
     private readonly factory?: (config: IntegrationProviderConfig) => ManagedConnectorProvider,
   ) {
     this.secrets.onChange?.((ref) => {
-      for (const [id, entry] of this.cache) if (entry.ciphertext === ref) this.cache.delete(id);
+      for (const [id, entry] of this.cache)
+        if (matchesSecretRef(ref, entry.ciphertext)) this.cache.delete(id);
     });
   }
 
@@ -171,7 +173,7 @@ export class IntegrationProviderSettings {
     let invalidated = false;
     const unsubscribe =
       this.secrets.onChange?.((ref) => {
-        if (ref === row.ciphertext) invalidated = true;
+        if (matchesSecretRef(ref, row.ciphertext)) invalidated = true;
       }) ?? (() => {});
     try {
       const plaintext = await this.secrets.load(row.ciphertext, integrationProviderRecord(id));

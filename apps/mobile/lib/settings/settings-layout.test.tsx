@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { HeaderBackButton } from "expo-router/react-navigation";
 import type { ReactElement, ReactNode } from "react";
@@ -43,7 +43,11 @@ vi.mock("../../components/native/glass-title", () => ({
   glassHeaderOptions: (title: string) => ({ title }),
 }));
 vi.mock("expo-router/react-navigation", () => ({ HeaderBackButton: () => null }));
-vi.mock("../native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
+vi.mock("../native/native", () => ({
+  native: {},
+  useMobileTokens: () => ({}),
+  useResolvedAppearance: () => "light",
+}));
 
 function headerOptions(page: string, pages: string[]) {
   return stack.screenOptions!({

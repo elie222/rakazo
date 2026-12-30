@@ -11,6 +11,8 @@ describe("mcpOAuthIssuerHint", () => {
     const expected = {
       name: "Google",
       accountPicker: true,
+      personalHelpUrl:
+        "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true",
       helpUrl: "https://console.cloud.google.com/auth/clients/create",
       requiresClientSecret: true,
       defaultAuthorizationParams: "access_type=offline&prompt=consent",
