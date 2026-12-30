@@ -48,6 +48,8 @@ import {
 } from "@rakazo/core/node/secrets-guard";
 import { billingConfiguration } from "@rakazo/db";
 import { getLogger, monitoringPseudonymSecret } from "@rakazo/logging";
+import type { BlockedTrialCardRule } from "./billing/blocked-trial-cards.js";
+import { parseBlockedTrialCards } from "./billing/blocked-trial-cards.js";
 import type { CreditCode } from "./billing/credit-codes.js";
 import { parseCreditCodes } from "./billing/credit-codes.js";
 import { MAX_API_KEYS_PER_ACCOUNT } from "./bot-access/api-key-routes.js";
@@ -145,6 +147,8 @@ export interface AppEnv
   stripeSecretKey: string | undefined;
   stripeWebhookSecret: string | undefined;
   stripePriceId: string | undefined;
+  /** Card rules from BILLING_BLOCKED_TRIAL_CARDS; unpaid trials matching a rule are canceled. */
+  billingBlockedTrialCards?: readonly BlockedTrialCardRule[];
   /** Reports signups and plan payments to the affiliate program; off when unset. */
   dubApiKey: string | undefined;
   emailEmulator: boolean;
@@ -415,6 +419,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     stripeSecretKey: optional(source.STRIPE_SECRET_KEY),
     stripeWebhookSecret: optional(source.STRIPE_WEBHOOK_SECRET),
     stripePriceId: optional(source.STRIPE_PRICE_ID),
+    billingBlockedTrialCards: parseBlockedTrialCards(source.BILLING_BLOCKED_TRIAL_CARDS),
     dubApiKey: optional(source.DUB_API_KEY),
     emailEmulator: source.EMAIL_EMULATOR === "true" && source.NODE_ENV !== "production",
     billingEmulator: source.BILLING_EMULATOR === "true" && source.NODE_ENV !== "production",
