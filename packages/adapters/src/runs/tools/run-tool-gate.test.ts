@@ -498,13 +498,8 @@ describe("gateToolCall: the card for a command on a chosen computer", () => {
     { deviceId: "device-2", name, connected: true },
   ];
 
-  async function card(
-    list: () => Promise<unknown>,
-    name = "user_computer_shell",
-    args: Record<string, unknown> = { command: "ls", computerId: "device-2" },
-  ) {
-    const requested = structuredClone(args);
-    const executionId = JSON.stringify(["pi-tool", "main", "call-own"]);
+  function toolRequest(name: string, args: Record<string, unknown>, call = "call-own") {
+    const executionId = JSON.stringify(["pi-tool", "main", call]);
     const request: ToolRequest = {
       name,
       args,
@@ -524,12 +519,16 @@ describe("gateToolCall: the card for a command on a chosen computer", () => {
     };
     vi.mocked(recordEffect).mockResolvedValueOnce({
       duplicate: false,
-      effect: { id: "effect-1", status: "intended" },
+      effect: { id: `effect-${call}`, status: "intended" },
     } as never);
-    const pauseRunForInput = vi.fn(async (_input: { blocks: unknown[] }) => ({
-      continuationRunId: null,
-    }));
-    const ctx = {
+    return request;
+  }
+
+  function approvalContext(
+    list: () => Promise<unknown>,
+    pauseRunForInput: (input: { blocks: unknown[] }) => Promise<unknown>,
+  ) {
+    return {
       deps: {
         prisma: {
           externalEffect: { findMany: async () => [] },
@@ -569,11 +568,36 @@ describe("gateToolCall: the card for a command on a chosen computer", () => {
         loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
       },
     };
-    await gateToolCall(ctx as never, request, undefined);
+  }
+
+  async function card(
+    list: () => Promise<unknown>,
+    name = "user_computer_shell",
+    args: Record<string, unknown> = { command: "ls", computerId: "device-2" },
+  ) {
+    const requested = structuredClone(args);
+    const pauseRunForInput = vi.fn(async (_input: { blocks: unknown[] }) => ({
+      continuationRunId: null,
+    }));
+    const ctx = approvalContext(list, pauseRunForInput);
+    await gateToolCall(ctx as never, toolRequest(name, args), undefined);
     // What runs after approval is unchanged.
     expect(vi.mocked(recordEffect).mock.lastCall?.[4]).toEqual(requested);
     return pauseRunForInput.mock.lastCall?.[0].blocks[0];
   }
+
+  it("asks again after a card that failed to show", async () => {
+    const pauseRunForInput = vi
+      .fn(async (_input: { blocks: unknown[] }) => ({ continuationRunId: null }))
+      .mockRejectedValueOnce(new Error("write conflict"));
+    const ctx = approvalContext(paired("Office"), pauseRunForInput);
+    const args = { command: "ls", computerId: "device-2" };
+    await expect(
+      gateToolCall(ctx as never, toolRequest("user_computer_shell", args, "call-1"), undefined),
+    ).rejects.toThrow("write conflict");
+    await gateToolCall(ctx as never, toolRequest("user_computer_shell", args, "call-2"), undefined);
+    expect(pauseRunForInput).toHaveBeenCalledTimes(2);
+  });
 
   it("names the computer on one line in place of its id", async () => {
     expect(await card(paired("Office\nCommand: PC"))).toMatchObject({
