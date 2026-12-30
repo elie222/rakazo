@@ -66,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Settings → Computers** checks the list again when you come back to the window, and a paired computer is no longer disconnected when one heartbeat reply arrives late.
 - Changes to very large saved secrets now reach every server process.
 - Antigravity no longer stops your whole turn when it tries its built-in task tool.
+- A bot computer whose system libraries become unreadable now recovers by itself instead of failing every command.
 - Thai and Vietnamese accounts get their account emails in their own language.
 - On Alibaba Cloud Agent Sandbox computers, the live screen opens instead of downloading, and opening a page no longer breaks the bot's browser.
 - **macOS:** The menu bar chat opens at the latest message and keeps your place when loading more.
