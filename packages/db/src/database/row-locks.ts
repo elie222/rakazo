@@ -9,6 +9,8 @@ const LOCK_ORDER = [
   ["organization", "id"],
   ["user", "id"],
   ["spaces", "id"],
+  ["mcp_servers", "id"],
+  ["secrets", "id"],
   ["chat_groups", "id"],
   ["threads", "id"],
   ["runs", "id"],
