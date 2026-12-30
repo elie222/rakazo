@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { assistantChatTools as PATHS } from "@rakazo/contracts/assistant-chat";
+import { isRecord } from "@rakazo/core";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { openMuseLedger } from "./ledger.mjs";
 
@@ -27,8 +28,6 @@ const priorOperation = {
     "Beeper accepted a send request. Check the Muse conversation for the message and reply.",
   uncertain: "The previous Muse delivery could not be verified. This operation is blocked.",
 };
-
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function createRoutes(connections) {
   const routes = new Map();
@@ -310,10 +309,10 @@ export async function startMuseServer({
     if (!body || response.destroyed || shutdown.signal.aborted) return;
     const message = body.value;
     if (
-      !isObject(message) ||
+      !isRecord(message) ||
       message.jsonrpc !== "2.0" ||
       typeof message.method !== "string" ||
-      (message.params !== undefined && !isObject(message.params)) ||
+      (message.params !== undefined && !isRecord(message.params)) ||
       (message.id !== undefined &&
         typeof message.id !== "string" &&
         !Number.isSafeInteger(message.id))
@@ -330,7 +329,7 @@ export async function startMuseServer({
       case "initialize": {
         if (
           typeof params?.protocolVersion !== "string" ||
-          !isObject(params.capabilities) ||
+          !isRecord(params.capabilities) ||
           typeof params.clientInfo?.name !== "string" ||
           typeof params.clientInfo.version !== "string"
         ) {
@@ -351,7 +350,7 @@ export async function startMuseServer({
       case "tools/call": {
         if (params?.name !== route.tool.name) return invalidParams("Unknown Muse tool.");
         const args = params.arguments;
-        if (!isObject(args) || Object.keys(args).length !== 1 || !validText(args.text)) {
+        if (!isRecord(args) || Object.keys(args).length !== 1 || !validText(args.text)) {
           return invalidParams(
             "Expected one nonempty plain text field of at most 8,000 characters.",
           );
