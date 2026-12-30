@@ -309,7 +309,7 @@ export class DockerSandboxProvider implements SandboxProvider {
   ): AsyncIterable<ProcessEvent> {
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
     // The supervisor enforces timeoutMs; this only ends a command it never answers for.
-    const streamSignal = AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs + 15_000)]);
+    const streamSignal = deadlineSignal(timeoutMs + 15_000, context.signal);
     const res = await this.send(`/computers/${computer.id}/exec`, {
       method: "POST",
       headers: { ...this.headers(context, computer.botId), "content-type": "application/json" },

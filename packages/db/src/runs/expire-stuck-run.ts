@@ -4,6 +4,7 @@ import type { ExpirableWaitStatus } from "@rakazo/core";
 import { stuckWorkStatusMessage, waitExpireAfterMs } from "@rakazo/core";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { TransactionConflictError, withTransactionRetry } from "../database/transaction-retry.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyRealtime } from "../threads/event-stream.js";
@@ -45,7 +46,7 @@ export async function expireStuckRun(
 ): Promise<ExpireStuckRunResult | null> {
   // Serialize thread writers without blocking a page action referencing this thread
   // while it waits for the routine claimed by the expiring tick.
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+  await lockRows(tx, { threads: input.threadId }, { mode: "noKeyUpdate" });
   const current = await tx.run.findUnique({
     where: { id: input.runId },
     select: { status: true, updatedAt: true, wakeAt: true, spaceId: true, botId: true },

@@ -721,3 +721,14 @@ do {
   panel.dismiss()
   precondition(panel.page(for: bots[1])?.running == true && !panel.isReading(working.key))
 }
+
+// A page mounts only the messages its reader can reach soon, however long they are.
+do {
+  let short = (0..<200).map { Message(id: "s\($0)", text: "Hi", outgoing: false) }
+  let long = Message(id: "long", text: String(repeating: "word ", count: 2000), outgoing: false)
+  let rows = TranscriptRows(messages: short + [long])
+  let latest = rows.start(before: rows.messages.count)
+  precondition(latest == 200)
+  let earlier = rows.start(before: latest)
+  precondition(earlier < latest && latest - earlier < 40 && rows.start(before: 3) == 0)
+}

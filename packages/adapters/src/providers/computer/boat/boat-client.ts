@@ -311,9 +311,8 @@ async function sandboxMissing(
   sandboxId: string,
   signal: AbortSignal | undefined,
 ): Promise<boolean> {
-  const timeout = AbortSignal.timeout(BOAT_GONE_CHECK_TIMEOUT_MS);
   try {
-    await get({ sandboxId }, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    await get({ sandboxId }, { signal: deadlineSignal(BOAT_GONE_CHECK_TIMEOUT_MS, signal) });
     return false;
   } catch (error) {
     return error instanceof BoatApiError && error.response.status === 404;

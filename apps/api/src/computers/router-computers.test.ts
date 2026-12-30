@@ -88,6 +88,8 @@ describe("computer screen url", () => {
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
       $executeRaw: endRun,
       computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -426,6 +428,8 @@ describe("computer terminal and file transfer", () => {
       },
       run: { findFirst: vi.fn().mockResolvedValue(null) },
       taughtSkill: { findFirst: vi.fn().mockResolvedValue(null) },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -1013,7 +1017,7 @@ describe("computer terminal and file transfer", () => {
       expect.anything(),
       "bots/bot-1/notes.txt",
       expect.anything(),
-      { maxBytes: 10 * 1024 * 1024 },
+      { maxBytes: 250 * 1024 * 1024 },
     );
     const stopped = setup({ state: "stopped" });
     await expect(stopped.call("downloadFile", { path: "notes.txt" })).resolves.toMatchObject({
@@ -1154,7 +1158,7 @@ describe("quarantined computer stop", () => {
         },
       } as unknown as RouterDeps;
       try {
-        const handler = new RPCHandler(createRouter(deps));
+        const handler = appHandler(deps);
         const response = await handle(
           handler,
           new Request("http://127.0.0.1/rpc/computer/stop", {

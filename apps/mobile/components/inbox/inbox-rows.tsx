@@ -281,6 +281,8 @@ export const PinnedTiles = memo(function PinnedTiles({
           const actions = inboxRowActionList(target.chat);
           const runAction = (action: InboxRowAction) =>
             chat.kind === "bot" ? onBotAction(action, chat.bot) : onGroupAction(action, chat.group);
+          const openChat = () =>
+            chat.kind === "bot" ? onOpenBot(chat.bot) : onOpenGroup(chat.group);
           const organize =
             chat.kind === "bot"
               ? onLongPressBot && (() => onLongPressBot(chat.bot))
@@ -296,23 +298,7 @@ export const PinnedTiles = memo(function PinnedTiles({
               notifyOnFinish={chat.kind === "bot" ? chat.bot.notifyOnFinish : undefined}
               sectionId={target.chat.sectionId}
               sections={sections}
-              preview={{
-                title: name,
-                message: target.chat.preview,
-                avatar:
-                  chat.kind === "bot" ? (
-                    <BotAvatar
-                      color={chat.bot.color || FALLBACK_COLOR}
-                      isPrimary={chat.bot.isPrimary}
-                      avatarSet={chat.bot.avatarSet}
-                      identity={chat.bot.id}
-                      activity={botActivity}
-                      size={32}
-                    />
-                  ) : (
-                    <GroupAvatar members={chat.group.members} size={32} />
-                  ),
-              }}
+              onPress={openChat}
               onAction={runAction}
               onOrganize={onOrganize && ((update) => onOrganize(target.kind, target.chat, update))}
               onEditSection={
@@ -338,9 +324,7 @@ export const PinnedTiles = memo(function PinnedTiles({
                   const action = actions.find((item) => item === event.nativeEvent.actionName);
                   if (action) runAction(action);
                 }}
-                onPress={() =>
-                  chat.kind === "bot" ? onOpenBot(chat.bot) : onOpenGroup(chat.group)
-                }
+                onPress={openChat}
                 onLongPress={organize ?? holdForMenu}
                 style={({ pressed }) => [
                   styles.pinnedTile,
@@ -473,7 +457,9 @@ export function ChatSwipe({
               isPrimary={target.chat.isPrimary}
               avatarSet={target.chat.avatarSet}
               identity={target.chat.id}
-              activity={parked ? logoAvatarStatusActivity(target.chat.status) : undefined}
+              activity={parked ? logoAvatarStatusActivity(target.chat.status) : "idle"}
+              motion="static"
+              frozen
               size={32}
             />
           ) : (

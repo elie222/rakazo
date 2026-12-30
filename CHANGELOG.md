@@ -6,6 +6,162 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-30
+
+### Security
+
+- Shell commands that contain no plain command, such as a lone redirection, `[[ … ]]`, `(( … ))`, a here-string or a `case` expression, now ask for approval instead of being treated as safe, along with any commands nested inside them.
+- Approval cards that can't show a whole tool call now say how much is left out and offer only **Allow once** and **Deny**.
+- Signing out of all other sessions, changing your password with other sessions signed out, resetting your password, and an admin turning off your account or resetting its password now also cut off apps signed in to Rakazo through MCP sign-in.
+- When you add an API from the address of its OpenAPI document, your API key is no longer sent to the site hosting the document unless that site asks for it.
+- **Web/Desktop:** An unsent message left behind when your session ended is now shown only to you, not to the next account that signs in on that browser.
+- The saved copy of a chat on your device is now removed when the chat is cleared or its bot or group is deleted, including when that happened on another device while this one was offline.
+- Bot web requests now block one more way of writing a private network address in IPv6.
+- **Self-host:** On Kubernetes, setting `KUBERNETES_SANDBOX_NETWORK_CHECK` (`host:allowed port:blocked port`) makes a new computer wait until its network policies take effect, so it can't briefly reach blocked addresses such as the cloud metadata address. See [sandbox providers](docs/self-host-sandbox-providers.md).
+
+### Added
+
+- Clear pending cards from the Dashboard with **Dismiss** on web and mobile. Cards that belong to another member no longer appear in your Pending list.
+- When a computer's workspace backup is skipped, the notice shows how much space is used out of the limit and offers **Ask bot to clean up**.
+- Claude Opus 5.6, Claude Sonnet 5.6 and GPT-6.3 Astra can be picked through OpenRouter, and the two Claude models through Vercel AI Gateway.
+- **Mobile:** Videos in chat have a fullscreen button. Web and mobile show a "Generating video…" placeholder while a video is being made.
+- **Mobile:** When the app can't reach a custom server at startup, the error screen offers **Change server** next to **Try again**.
+
+### Changed
+
+- Model pickers are shorter. Older versions and specialist variants sit behind **Show more**, smaller model makers behind **More providers**, and search still finds every model. Batch, voice, image-generation and safety-check models are no longer offered for chat.
+- Messages that bots send each other no longer appear as ordinary messages in the owner's chat or mark a chat you've read as unread.
+- Telegram Business replies to outside contacts now go through the same editable draft and approval flow as other outgoing messages instead of being sent automatically.
+- Specific model provider errors, such as an expired sign-in or a missing model, now show directly as the error message. **Details** appears only when there is more to see.
+- In GPT Live calls, the voice no longer repeats an answer when the bot's result arrives. It adds only what is new.
+- When a bot's memory notes are too long to load in full, relevant notes it left out are brought in during the run once a tool shows which topic is involved.
+- Your own OpenRouter connection now makes videos with Muse Video 2 by default unless you picked a video model.
+- On Linux bot computers, a background command is stopped once its folder is deleted or it has run for 24 hours. Archiving or removing a bot stops its leftover background jobs on Team Computers.
+- When a bot only reads your preferences or bot settings, the live activity says "Checking preferences" or "Checking bot settings".
+- When a bot asks to use one of your paired computers, the approval card shows the computer's name.
+- When you comment under quoted text in a reply, the approval reviewer counts those comments as part of your request.
+- Dictation lets the voice provider detect your language instead of assuming English.
+- Adding a plugin or MCP server whose sign-in Rakazo can't perform now says so instead of asking for an OAuth Client ID.
+- MCP servers that build interactive cards show their cards with data again.
+- The web, desktop and mobile apps start faster, and typing, streaming replies and scrolling are smoother.
+
+### Fixed
+
+- Read aloud keeps working after you change voice provider. Disconnecting your default voice provider makes another connected one the default.
+- You can interrupt the bot on calls that use a ChatGPT sign-in. Coughing and then muting no longer makes the bot go silent.
+- GPT Live calls no longer go silent mid-word when speech arrives slower than it plays.
+- MCP clients that ask for offline access stay connected after the browser session that approved them ends.
+- MCP tools whose input schema uses `not` can now be called, and connector tool calls no longer send default values for options the bot left out.
+- When an MCP server stops working, a bot that calls one of its tools is told the real reason.
+- Takeover, approval and choice cards now show in chats where a bot is replying to another bot's message.
+- Meeting transcripts no longer show the bot's instruction note in the chat, alerts, the chat list, Activity or search.
+- An open bot panel shows changes made in another window, and saving one setting no longer resets the others.
+- Choosing "Delete memories too" when deleting a bot now also deletes the facts it saved in Supermemory and Mnemoverse.
+- Exporting and importing a bot keeps each routine's end date.
+- Sending a quoted part of a chat with no message typed no longer tells the bot to "See attached files."
+- Plain links that a page writes itself now open when clicked or tapped.
+- A replaced computer keeps site sign-ins stored in the browser's IndexedDB, local storage or service workers.
+- When a bot changes the account time zone, your other open tabs and devices update right away.
+- Calendar entries that span several days show their real last day.
+- **Settings → Computers** checks the list again when you come back to the window, and a paired computer is no longer disconnected when one heartbeat reply arrives late.
+- Changes to very large saved secrets now reach every server process.
+- Antigravity no longer stops your whole turn when it tries its built-in task tool.
+- A bot computer whose system libraries become unreadable now recovers by itself instead of failing every command.
+- Thai and Vietnamese accounts get their account emails in their own language.
+- On Alibaba Cloud Agent Sandbox computers, the live screen opens instead of downloading, and opening a page no longer breaks the bot's browser.
+- **macOS:** The menu bar chat opens at the latest message and keeps your place when loading more.
+- **macOS:** Bots can control large browser windows and windows in full-screen Spaces, and the **Allow** prompt shows over full-screen Spaces.
+- **Desktop:** Single sign-on works with servers behind an access proxy that needs custom request headers.
+- **Web/Desktop:** When a bot is waiting for a code during a voice call, the call says "Hang up, then enter the code on screen."
+- **Web/Desktop:** Dialogs taller than the window scroll inside it, an on switch keeps its knob inside in Arabic and Hebrew, compact sidebar rows keep their height, and **Lists** is back in the account menu at phone width.
+- **Mobile:** An expired session asks you to sign in again instead of showing **Try again** over and over.
+- **Mobile:** A skill drafted on web or desktop shows in the chat, and new routines start in your account time zone.
+- **Mobile:** The server address check says when a proxy can't reach your computer, and stacked form fields no longer touch.
+- **iOS:** Long-pressing a pinned bot opens that tile's own menu, expanded helper cards no longer overlap the message below, and background noise no longer cuts syllables from the bot's voice in live calls.
+- **Self-host:** A worker or API told to stop during start-up exits at once, and a stopping process no longer hangs when the database has disappeared.
+- **Self-host:** With `MCP_ALLOW_PRIVATE_ENDPOINT=true`, a connector refusal says when a proxy's Fake-IP DNS is the likely cause.
+
+### Self-host upgrade notes
+
+- The default workspace backup limit is now 20 GiB, up from 5 GiB. Set `WORKSPACE_SAVE_MAX_GB` to keep a smaller limit.
+- If you supply your own lifecycle email copy, the copy check now reports `th` and `vi` as missing until you add them. Until then those emails use the English text.
+- Background commands that run longer than 24 hours on Linux computers are now stopped, except on computers with `SANDBOX_IDLE_MS=0`.
+- **Kubernetes:** The service named in `KUBERNETES_SANDBOX_NETWORK_CHECK` must have no network policy of its own. While it is down, computers don't start.
+- Importing an API from a private OpenAPI document host now needs that host to answer 401 or 403 to a request without the key.
+
+## [0.48.0] - 2026-12-29
+
+### Security
+
+- Shell commands a bot asks to run are now checked with a full shell parser. Commands hidden inside nested substitutions, heredocs, redirections or compound statements now ask for approval, and dangerous commands nested inside them are still blocked.
+- Bots can no longer run a built-in tool the current run was not offered, even if the model asks for it by name. A local tool call with arguments of the wrong type is refused before the approval check.
+- File writes now go through the approval check however the file path is passed. Group chats run by someone other than the owner can no longer use the bot-to-bot connection tools.
+- Bots can no longer be created by an SMS or RCS text without your approval. Creating a bot from a text now follows your approval mode.
+- Browser sync now refuses accounts that have been turned off, the way API keys already do.
+- Run attempt records, which can include why a run's setup failed, are now kept separate per Space in the database.
+
+### Added
+
+- **macOS:** On macOS 26 and later, click the Rakazo menu bar icon to read and reply to bot messages without leaving the app you're in. Right-click still opens the usual menu. **Menu bar chat** is on by default unless you turned it off before; **Show message previews in menu bar** starts off.
+- Live calls, phone calls, meeting bots and computers show "About N minutes available" before they start, and a short countdown just before your credits run out. Billing shows a notice for each kind of usage whose included amount is used up, with the date it resets.
+- Hindsight "Use Sessions" connections can now give the bot memory suggestions while it works in the owner's direct chat. **Live thoughts** is on by default; **Include tool excerpts** starts off.
+- Personal local installs can connect the Claude Code, OpenCode, Kimi Code and Mistral Vibe command-line tools from **Settings → Models → Add provider**.
+- When you ask a bot to look at one of your pages, it can now read the review comments still open on it.
+- For MCP servers that use your own sign-in client, entering `resource=` under **Authorization parameters** leaves out the resource value, so servers whose sign-in service rejects it, such as Microsoft Entra ID, can connect.
+- **Self-host:** `PUSH_PREVIEWS_ENABLED=false` makes phone alerts and alerts for a closed Mac app say only "New message", with no message text or bot names.
+- **Self-host:** Deployments that run on Claude Code now offer every Claude model in the model pickers, not just one. Mistral Vibe can also be the deployment's model.
+- **Self-host:** Web search can use your own HTTPS search endpoint that takes and returns JSON, set with `WEB_PROVIDER=json` and a cost per search.
+
+### Changed
+
+- Computer time, meeting bots, phone calls and hosted web search now spend the same credit balance as chat. A meeting bot or call that can no longer be paid for ends cleanly, and new ones are refused with a message pointing to Billing. Computers on your own connection or machine, and free search providers, are never charged. See [unified billing](docs/unified-billing.md).
+- Billing shows plans side by side whenever more than one plan is offered.
+- Connection cards in chat let you choose any of your connected accounts. **Add another account** and **Advanced** hold the extra options. **Mobile:** Input fields are easier to see, OAuth setup links sit in one menu, and the account name field is now **Nickname**.
+- The "Connect a model" step in onboarding puts Sign in with ChatGPT and Sign in with Claude first. Picking an API provider starts from a searchable list with a "Recommended" group.
+- The "How did you hear about us?" question at signup is now a set of choices with an **Other** option.
+- **macOS:** A bot's computer no longer starts if the computers running together would need all of the Mac's memory. Scheduled runs try again later.
+- When a call transcript, paid service answer, list, notes or page is too long for one result, bots can now read all of it in parts.
+- Talking over a bot in a GPT Live voice call stops its audio right away.
+- Bot browsing waits longer on slow web apps before timing out, gets recovery hints after a timeout, and gives up on browser tasks less often.
+- Scheduled routines now save their first script for reuse on their own.
+- When a file is too large to attach, the bot is told the size limit so it can make a small enough copy on the first try.
+- The bot's camera tile in video meetings has a new design.
+- **Self-host:** When `RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES` is set, the limit now also shortens older tool steps in long chats.
+
+### Removed
+
+- **Self-host:** The admin command for granting extra computer time is gone. Grant ordinary credits instead.
+- **Self-host:** `TICKET_BOARD_ENABLED` did nothing and has been removed from `.env.example` and the Compose files.
+
+### Fixed
+
+- Approval and question cards no longer show as pending after their run was cancelled, ended or timed out, including in the Dashboard, computer takeover cards and voice call transcripts.
+- When a bot continues after an approval is answered or expires, it goes back to the request it paused on instead of a different message.
+- You can stop a background helper from the group or side chat that started it.
+- Asking a bot to "remind me" now has the bot schedule the reminder itself instead of trying the device Reminders app.
+- Search finds accented words however the accent is stored, for example `ödev` finds `Ödev`.
+- When you send two messages with the same text and the first one's delivery confirmation is lost, the second one no longer disappears.
+- Web addresses inside Chinese, Japanese or Korean text now link correctly in chat.
+- Proactive suggestions no longer fail to start when a bot's saved memory is large.
+- Choosing "Delete memories too" when deleting a bot also deletes the facts it saved in Hindsight.
+- When a bot creates a GitHub issue, its card shows the finished issue instead of the form again.
+- MCP sign-in asks for the **Scopes** you entered, sends a server address Microsoft Entra ID accepts, and no longer stores an empty header when a credential field is left blank.
+- Signing in with a ChatGPT account that has no Codex access is refused with a clear message instead of saving a connection that fails.
+- A bot that keeps getting the same long answer is now stopped, as it already was for short ones.
+- Reconnecting T3 Code no longer starts a second copy of a cloud agent whose first reply was lost.
+- A saved schedule whose repeat interval is longer than the picker offers opens in Advanced mode, unchanged.
+- Trials on starter credits say "Using Rakazo credits", answering the first question card completes "Write a message" on the getting-started checklist, and a bot's first message no longer shows two "Something else" choices.
+- **iOS:** In light mode the status bar is visible again, Settings opens as a full sheet, and Integrations no longer overlaps while it loads. **Mobile:** Your balance shows in credits.
+- **Web:** Screen readers announce the pop-up message area in your app language.
+- **Self-host:** Live voice calls start again when the voice price per second is set to zero.
+- **Self-host:** With `CHAT_HISTORY_RETENTION_DAYS` set, a recent side chat is no longer deleted along with the old message it started from.
+
+### Self-host upgrade notes
+
+- If billing is on, add hourly computer prices under `kinds.computer.unitPricesUsd` (`standard-hour`, `large-hour`, `xlarge-hour`) in `BILLING_CONFIGURATION` before upgrading. Without them the API won't start.
+- `allowances.*` and `plans.*.computerAllowanceCents` are deprecated and ignored; use `limits` instead. Monthly credit plans no longer set aside a separate computer share.
+- If your deployment supplies its own `welcome` email copy, add the keys `services`, `servicesLink` and `bookingLink`.
+
 ## [0.47.0] - 2026-12-28
 
 ### Security

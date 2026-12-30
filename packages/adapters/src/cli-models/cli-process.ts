@@ -1,7 +1,8 @@
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { Stats } from "node:fs";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
-import { lstat, mkdir } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { getLogger } from "@rakazo/logging";
@@ -149,4 +150,58 @@ export function privateFolder(name: string, empty: boolean): () => string {
     own ??= mkdtempSync(join(tmpdir(), `${name}-`));
     return own;
   };
+}
+
+/**
+ * Reads `config.toml` from `profileDir` (treating ENOENT as empty), retains only `keptKeys`,
+ * merges `overrides`, and writes the result to `targetDir/config.toml` with mode `0o600`.
+ */
+export async function writeFilteredTomlConfig(options: {
+  profileDir: string;
+  targetDir: string;
+  keptKeys: readonly string[];
+  overrides: Record<string, unknown>;
+}): Promise<void> {
+  let raw = "";
+  try {
+    raw = await readFile(join(options.profileDir, "config.toml"), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  // Loaded only when an agent CLI turn starts.
+  const { parse, stringify } = await import("smol-toml");
+  const profile = parse(raw);
+  const kept = Object.fromEntries(
+    options.keptKeys.flatMap((key) => (key in profile ? [[key, profile[key]]] : [])),
+  );
+  await writeFile(
+    join(options.targetDir, "config.toml"),
+    stringify({ ...kept, ...options.overrides }),
+    { mode: 0o600 },
+  );
+}
+
+/**
+ * Spawns a CLI process in its own process group (on POSIX) with piped stdio and a bounded
+ * UTF-8 stderr tail buffer so callers can attach exit/line handling without duplicating setup.
+ */
+export function spawnDetachedPiped(
+  command: string,
+  args: readonly string[],
+  options: { cwd: string; env: Record<string, string> },
+  stderrTailChars: number,
+): { child: ChildProcessWithoutNullStreams; stderrTail: () => string } {
+  const child = spawn(command, [...args], {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+    windowsHide: true,
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => {
+    stderr = (stderr + chunk).slice(-stderrTailChars);
+  });
+  return { child, stderrTail: () => stderr.trim() };
 }

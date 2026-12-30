@@ -80,7 +80,12 @@ describe("clearEndedRunState", () => {
       data: {
         blocks: [
           { kind: "text", text: "Sending now" },
-          { ...card("effect-open", "pending"), status: "answered", expired: true },
+          {
+            ...card("effect-open", "pending"),
+            status: "answered",
+            answer: "deny",
+            expired: true,
+          },
         ],
       },
     });

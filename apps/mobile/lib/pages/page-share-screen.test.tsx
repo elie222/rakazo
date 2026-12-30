@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred, flush } from "@rakazo/core/test-async";
 import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";

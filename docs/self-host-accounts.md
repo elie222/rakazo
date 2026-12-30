@@ -192,7 +192,7 @@ Create the intended account privately (the password stays in the shell environme
 
 ```bash
 read -r -p "Account email: " OWNER_EMAIL
-read -r -s -p "Account password (at least 16 characters): " OWNER_PASSWORD
+read -r -s -p "Account password (at least 12 characters): " OWNER_PASSWORD
 export OWNER_EMAIL OWNER_PASSWORD
 docker compose --env-file .env -f docker-compose.images.yml exec -e OWNER_EMAIL -e OWNER_PASSWORD api node dist/cli/bootstrap-owner.js
 unset OWNER_EMAIL OWNER_PASSWORD
@@ -295,7 +295,9 @@ email's strings by key:
 Every key must be present, and a string must use exactly the `{placeholders}` its key lists in
 `packages/auth/src/email-copy/email-keys.ts`. An email is sent only when its file's English has a
 valid string for every key; a missing or invalid string in another language falls back to that
-English. At startup the API and worker log each email that is off and why.
+English. Older welcome files can omit the whole services paragraph. If English supplies any of
+`services`, `servicesLink` or `bookingLink`, it must supply all three. The copy checker still
+requires the current template. At startup the API and worker log each email that is off and why.
 
 The app reads the folder from `EMAIL_COPY_DIR` (`/app/email-copy` in the image), so mount yours
 there for both the `api` and `worker` services, or point `EMAIL_COPY_DIR` at it. The worker sends

@@ -1,6 +1,7 @@
 import { ClientError } from "@rakazo/core";
 import { GUEST_ROLE, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { availableInSpace, itemSecretIn } from "./availability.js";
 import { lockOrganizationMembers, organizationRole } from "./organization-members.js";
@@ -173,11 +174,16 @@ export async function lockManagedOrganization(tx: Prisma.TransactionClient, scop
   });
   if (!space) return null;
   await lockOrganizationMembers(tx, space.organizationId);
-  const [live] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "spaces"
-    WHERE "organizationId" = ${space.organizationId} AND "isDefault" AND "deletingAt" IS NULL
-    FOR SHARE
-  `;
+  const defaultSpace = await tx.space.findFirst({
+    where: { organizationId: space.organizationId, isDefault: true, deletingAt: null },
+    select: { id: true },
+  });
+  if (!defaultSpace) return null;
+  await lockRows(tx, { spaces: defaultSpace.id }, { mode: "share" });
+  const live = await tx.space.findFirst({
+    where: { id: defaultSpace.id, isDefault: true, deletingAt: null },
+    select: { id: true },
+  });
   return live ? managedOrganizationId(tx, scope) : null;
 }
 

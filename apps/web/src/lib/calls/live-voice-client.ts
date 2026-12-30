@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { LiveScreenTarget, ScreenApproval } from "@rakazo/contracts/voice-live";
 import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { LiveVoiceLinkMessage } from "@rakazo/core";
-import { bytesToBase64, LiveVoiceLink, voiceTiming } from "@rakazo/core";
+import { bytesToBase64, LiveVoiceLink, settleWithTimeout, voiceTiming } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { analyticsSurface } from "../platform/desktop.js";
 import { createSpaceRpc } from "../query/rpc.js";
@@ -427,10 +427,10 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       audioCtx ??= new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
       if (audioCtx.state === "suspended") {
         // Bound resume() so browsers requiring a fresh gesture do not wedge call startup.
-        await Promise.race([
+        await settleWithTimeout(
           bestEffort("live-voice.resume-audio", audioCtx.resume()),
-          new Promise<void>((resolve) => setTimeout(resolve, AUDIO_RESUME_TIMEOUT_MS)),
-        ]);
+          AUDIO_RESUME_TIMEOUT_MS,
+        );
       }
       sourceNode = audioCtx.createMediaStreamSource(stream);
       // ScriptProcessorNode works across all browsers and Electron without separate worklet bundling.

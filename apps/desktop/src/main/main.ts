@@ -60,6 +60,7 @@ import {
   serverWindowClosed,
   showSetupWindow,
 } from "./setup/setup-window.js";
+import { withDeferredThemeSync } from "./system/appearance.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
 import { liveWindowFrames, macControlHelper } from "./point-ask/point-backend.js";
@@ -229,6 +230,8 @@ const persistHostChoice = localComputerChoice.persist;
 const revokeLocalComputerAccess = localComputerChoice.revoke;
 const installApplicationMenu = applicationMenuInstaller({
   activatePointAsk: () => deepLinks?.activatePointAsk(),
+  isOpening: () => appOpener.busy(),
+  reopen: reopenAppWindow,
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
@@ -501,7 +504,7 @@ function commitServerSession(win: BrowserWindow) {
 
 function commitPendingAppSwitch(alongside = false) {
   const win = desktop.mainWindow;
-  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed);
+  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed, withDeferredThemeSync);
   if (win && !isSetupSaveInProgress()) commitServerSession(win);
   syncHostComputerAccess();
   void commitAppAppearance();
@@ -563,12 +566,11 @@ async function recoverFromCrashedSave(
 }
 function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
   if (isSetupSaveInProgress()) return;
-  if (desktop.currentTargetUrl === null) {
-    showSetupWindow(desktop.setupError);
-    return;
-  }
-  const joining = appOpener.busy();
-  void appOpener.open(desktop.currentTargetUrl).then((opened) => {
+  const joining = appOpener.pending();
+  const url = desktop.currentTargetUrl;
+  const opening = joining ?? (url === null ? null : appOpener.open(url));
+  if (opening === null) return showSetupWindow(desktop.setupError);
+  void opening.then((opened) => {
     if (!opened || desktop.quitting) return;
     if (!joining) commitPendingAppSwitch();
     deepLinks?.applyPending();

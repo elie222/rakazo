@@ -139,8 +139,10 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
   });
-  await page.route("**/rpc/me", (route) => enableBilling(route, "me"));
-  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me", { needsSignupSurvey: true }));
+  await page.route("**/rpc/bootstrap", (route) =>
+    enableBilling(route, "bootstrap", { needsSignupSurvey: true }),
+  );
   let status = billingStatus({
     creditPurchasesEnabled: true,
     byokPriceCents: 2000,
@@ -152,6 +154,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   });
   await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
   await page.reload();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Choose a plan" })).toBeVisible();
   await expect(page.getByText("$16", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Billed $192 yearly", { exact: true })).toBeVisible();
@@ -350,6 +353,16 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     balanceUsd: 12,
     monthlyAmountCents: null,
   });
+  // Leftover credits beside a connected key; with no key they are already in use.
+  await page.route("**/rpc/models/credentials", (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          { id: "own-key", provider: "openai", label: "OpenAI", hasKey: true, isDefault: true },
+        ],
+      },
+    }),
+  );
   await page.reload();
   const existingCredits = await openUserSettings(page, "billing");
   await page.route("**/rpc/billing/selectFunding", async (route) => {
@@ -877,9 +890,7 @@ test("computers settings set the account's computer size, and a Space can set it
   await captureScreenshot(page, testInfo, "space-computer-size");
 });
 
-test("yearly billing shows the monthly computer reset separately from renewal", async ({
-  page,
-}, testInfo) => {
+test("yearly billing shows the renewal date", async ({ page }, testInfo) => {
   await signup(page, `annual-hours-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
   await completeOnboarding(page);
   await page.route("**/api/auth/capabilities", async (route) => {
@@ -898,13 +909,10 @@ test("yearly billing shows the monthly computer reset separately from renewal", 
     state: "active",
     hasCustomer: true,
     currentPeriodEndsAt: "2031-01-15T12:00:00.000Z",
-    computerHoursLeft: 180,
-    computerHoursResetAt: "2030-02-15T12:00:00.000Z",
   });
   await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
   await page.reload();
   const settings = await openUserSettings(page, "billing");
-  await expect(settings.getByText("Resets Feb 15, 2030", { exact: true })).toBeVisible();
   await expect(settings.getByText("Renews Jan 15, 2031", { exact: true })).toBeVisible();
-  await captureScreenshot(page, testInfo, "billing-annual-computer-reset");
+  await captureScreenshot(page, testInfo, "billing-annual-renewal");
 });

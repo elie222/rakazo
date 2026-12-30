@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { GROUP_MEMBER_MAX } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";

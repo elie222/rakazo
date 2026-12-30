@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -296,6 +296,9 @@ describe("CallCard background lifetime", () => {
 
     expect(startBackground).toHaveBeenCalledWith("Ada");
     expect(activeTags.has("rakazo-call")).toBe(true);
+    expect(useKeepAwake).toHaveBeenCalledWith("rakazo-call", {
+      suppressDeactivateWarnings: true,
+    });
   });
 
   it("releases the screen awake hold once the native service starts", async () => {

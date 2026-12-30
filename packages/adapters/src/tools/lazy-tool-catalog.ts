@@ -4,8 +4,11 @@ import type {
   ConnectorRoute,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { isRecord } from "@rakazo/core";
+import { Check, Errors } from "typebox/schema";
 import { z } from "zod";
 import { catalogIdForRoute } from "../approvals/approval-effect.js";
+import { localSchemaReference } from "../models/endpoints/openai-tool-parameters.js";
 import type { CatalogNameGroup } from "./lazy-tool-catalog.tool-definition.js";
 import {
   CATALOG_EXECUTE,
@@ -386,29 +389,8 @@ export function resolveCatalogCall(
 
 type JsonObject = Record<string, unknown>;
 
-const isObject = (value: unknown): value is JsonObject =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
 function schemaTypes(schema: JsonObject): string[] {
   return [schema.type].flat().filter((type): type is string => typeof type === "string");
-}
-
-function resolveLocalRef(root: JsonObject, ref: string): unknown {
-  if (!ref.startsWith("#/")) return undefined;
-  // Decode before splitting, as hoistPointerRefs does for the validator.
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(ref.slice(2));
-  } catch {
-    return undefined;
-  }
-  let node: unknown = root;
-  for (const raw of decoded.split("/")) {
-    const segment = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (!isObject(node) || !Object.hasOwn(node, segment)) return undefined;
-    node = node[segment];
-  }
-  return node;
 }
 
 const PLAIN_INTEGER = /^-?\d+$/;
@@ -433,12 +415,12 @@ export function coerceToolArgs(
 ): unknown {
   if (depth > 32 || --budget.calls < 0) return value;
   if (typeof schema.$ref === "string") {
-    const target = resolveLocalRef(root, schema.$ref);
-    return isObject(target) ? coerceToolArgs(target, value, root, depth + 1, budget) : value;
+    const target = localSchemaReference(root, schema.$ref);
+    return isRecord(target) ? coerceToolArgs(target, value, root, depth + 1, budget) : value;
   }
   const union = schema.anyOf ?? schema.oneOf;
   if (Array.isArray(union)) {
-    const alternatives = union.filter(isObject);
+    const alternatives = union.filter(isRecord);
     const matches = (alt: JsonObject) => {
       const types = schemaTypes(alt);
       return (
@@ -473,18 +455,18 @@ export function coerceToolArgs(
     if (types.includes("number") && printsExactly(asNumber)) return asNumber;
     return value;
   }
-  if (Array.isArray(value) && isObject(schema.items)) {
+  if (Array.isArray(value) && isRecord(schema.items)) {
     const items = schema.items;
     return value.map((item) => coerceToolArgs(items, item, root, depth + 1, budget));
   }
-  if (isObject(value) && isObject(schema.properties)) {
+  if (isRecord(value) && isRecord(schema.properties)) {
     const properties = schema.properties;
     return Object.fromEntries(
       Object.entries(value).map(([key, entry]) => {
         const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
         return [
           key,
-          isObject(property) ? coerceToolArgs(property, entry, root, depth + 1, budget) : entry,
+          isRecord(property) ? coerceToolArgs(property, entry, root, depth + 1, budget) : entry,
         ];
       }),
     );
@@ -504,12 +486,24 @@ export function parseConnectorToolArgs(
       "Tool schema is unsupported: patternProperties with additionalProperties false",
     );
   }
-  const schema = z.fromJSONSchema(hoistPointerRefs(inputSchema) as never);
-  const parsed = schema.safeParse(args);
-  if (!parsed.success) {
-    throw new Error(`Tool arguments are invalid: ${z.prettifyError(parsed.error)}`);
+  const hoisted = hoistPointerRefs(inputSchema);
+  const relaxed = relaxNot(hoisted);
+  const parsed = z.fromJSONSchema(stripSchemaDefaults(relaxed ?? hoisted) as never).safeParse(args);
+  if (!parsed.success) throw invalidToolArgs(parsed.error);
+  if (relaxed && !Check(inputSchema, parsed.data)) {
+    const [, errors] = Errors(inputSchema, parsed.data);
+    throw invalidToolArgs({
+      issues: errors.map(({ instancePath, keyword, message, schemaPath }) => ({
+        message: `${message} (${schemaPath}/${keyword})`,
+        path: instancePath.split("/").slice(1),
+      })),
+    });
   }
   return parsed.data as Record<string, unknown>;
+}
+
+function invalidToolArgs(error: Parameters<typeof z.prettifyError>[0]): Error {
+  return new Error(`Tool arguments are invalid: ${z.prettifyError(error)}`);
 }
 
 // Values under these keywords are data, so a `$ref` key inside them is not a reference.
@@ -523,6 +517,55 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   "dependentSchemas",
   "dependencies",
 ]);
+
+const mapEntries = (node: object, map: (key: string, value: unknown) => unknown) =>
+  Object.fromEntries(Object.entries(node).map(([key, value]) => [key, map(key, value)]));
+
+/** Apply `walk` to the values of a schema's keywords, leaving literal data untouched. */
+const mapSubschemas = (node: object, walk: (schema: unknown) => unknown): JsonObject =>
+  mapEntries(node, (key, value) =>
+    LITERAL_KEYWORDS.has(key)
+      ? value
+      : SCHEMA_MAP_KEYWORDS.has(key) && value != null && typeof value === "object"
+        ? mapEntries(value, (_name, schema) => walk(schema))
+        : walk(value),
+  );
+
+/**
+ * JSON Schema `default` is an annotation, not a transform. Zod turns it into `.default(...)`,
+ * which injects omitted optional fields and breaks servers that reject action-irrelevant args.
+ * Strip schema-level `default` keywords while keeping properties named `"default"` and literal data.
+ */
+function stripSchemaDefaults(root: JsonObject): JsonObject {
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!isRecord(node)) return node;
+    const { default: _omitted, ...rest } = node;
+    return mapSubschemas(rest, walk);
+  };
+  return walk(root) as JsonObject;
+}
+
+/** Zod cannot express `not` (except `{}`). When a schema uses it, return a looser copy Zod can
+ * parse, or undefined when there is nothing to relax. Branches told apart only by `not` overlap
+ * without it, so `oneOf` becomes `anyOf`. The caller must check the original schema too. */
+function relaxNot(root: JsonObject): JsonObject | undefined {
+  let found = false;
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!isRecord(node)) return node;
+    const { not, oneOf, ...rest } = mapSubschemas(node, walk);
+    if (not !== undefined && !(isRecord(node.not) && Object.keys(node.not).length === 0)) {
+      found = true;
+    }
+    if (oneOf === undefined) return rest;
+    if (rest.anyOf === undefined) return { ...rest, anyOf: oneOf };
+    const allOf = Array.isArray(rest.allOf) ? rest.allOf : [];
+    return { ...rest, allOf: [...allOf, { anyOf: oneOf }] };
+  };
+  const relaxed = walk(root) as JsonObject;
+  return found ? relaxed : undefined;
+}
 
 /** Zod resolves only `#` and `#/$defs/<name>` refs, but a valid schema may point anywhere in
  * itself (`#/properties/values/anyOf/0`). Copy each such target into the definitions map and
@@ -540,40 +583,15 @@ function hoistPointerRefs(root: Record<string, unknown>): Record<string, unknown
   const hoistedNames = new Map<unknown, string>();
   const hoisted: Record<string, unknown> = {};
 
-  const resolve = (pointer: string): unknown => {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(pointer.slice(2));
-    } catch {
-      return;
-    }
-    let node: unknown = root;
-    for (const raw of decoded.split("/")) {
-      const segment = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-      if (node == null || typeof node !== "object" || !Object.hasOwn(node, segment)) return;
-      node = (node as Record<string, unknown>)[segment];
-    }
-    return node;
-  };
-
-  const mapEntries = (node: object, map: (key: string, value: unknown) => unknown) =>
-    Object.fromEntries(Object.entries(node).map(([key, value]) => [key, map(key, value)]));
-
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
     if (node == null || typeof node !== "object") return node;
-    const result = mapEntries(node, (key, value) =>
-      LITERAL_KEYWORDS.has(key)
-        ? value
-        : SCHEMA_MAP_KEYWORDS.has(key) && value != null && typeof value === "object"
-          ? mapEntries(value, (_name, schema) => walk(schema))
-          : walk(value),
-    );
+    const result = mapSubschemas(node, walk);
     const ref = result.$ref;
     if (typeof ref !== "string" || !ref.startsWith("#/")) return result;
     const segments = ref.slice(2).split("/");
     if (segments.length === 2 && segments[0] === defsKey) return result;
-    const target = resolve(ref);
+    const target = localSchemaReference(root, ref);
     if (target === undefined) return result;
     let name = hoistedNames.get(target);
     if (!name) {

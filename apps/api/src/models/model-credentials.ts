@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import {
@@ -58,6 +57,7 @@ import {
   modelSettingsDefaults,
   sanitizeModelConnectionError,
 } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import {
   deleteUnreferencedCredentialSecret,
   findNewestUserModelCredential,
@@ -65,16 +65,21 @@ import {
   modelCredentialProviderFilter,
   modelRoleTarget,
   organizationPolicyForSpace,
-  Prisma,
   runAsSystem,
   saveModelPreference,
-  withTransactionRetry,
+  transaction,
   writeModelRole,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { assertNoDanglingModelPins } from "../bots/model-pins.js";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import type { RouterDeps } from "../router.js";
+import {
+  ModelConnectionNotFoundError,
+  ModelConnectionRefusedError,
+  ModelCredentialsChangedError,
+  UnknownConnectionModelError,
+} from "./model-connection-errors.js";
 
 export function prepareAllowedThinkingLevels(
   deps: RouterDeps,
@@ -127,7 +132,7 @@ export async function modelConnectionTarget(
       provider: modelCredentialProviderFilter(provider),
     },
   });
-  if (!credential) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  if (!credential) throw new ModelConnectionNotFoundError();
   return credential;
 }
 
@@ -191,7 +196,7 @@ export async function prepareModelCredential(
     resolvedCodexModelId &&
     !(await codexLiveListsModel(codexCatalog, actor.userId, parsedSecret, resolvedCodexModelId))
   ) {
-    throw new ORPCError("BAD_REQUEST", { message: authError });
+    throw new ModelConnectionRefusedError(authError);
   }
   const defaultModel =
     resolvedCodexModelId ??
@@ -264,8 +269,7 @@ async function writeModelCredential(
       })
     : null;
   // A connection removed while this save was in flight stays removed.
-  if (input.credentialId && !existing)
-    throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  if (input.credentialId && !existing) throw new ModelConnectionNotFoundError();
   if (existing && input.expectedSecret) {
     const current = await tx.secret.findFirst({
       where: { id: existing.secretId, userId: actor.userId, spaceId: null },
@@ -275,7 +279,7 @@ async function writeModelCredential(
       existing.secretId !== input.expectedSecret.id ||
       (current?.ciphertext ?? null) !== input.expectedSecret.ciphertext
     )
-      throw new ORPCError("CONFLICT", { message: "Model credentials changed; retry." });
+      throw new ModelCredentialsChangedError();
   }
   throwIfAborted(input.signal);
   const savedSecret = parseModelSecret(input.plaintext);
@@ -386,10 +390,10 @@ export async function persistModelCredential(
 ) {
   const prepared = await prepareModelCredential(deps, actor, input, codexCatalog);
   throwIfAborted(input.signal);
-  const cred = await withTransactionRetry(() =>
-    deps.prisma.$transaction((tx) => writeModelCredential(tx, actor, input, prepared), {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    }),
+  const cred = await transaction(
+    deps.prisma,
+    (tx) => writeModelCredential(tx, actor, input, prepared),
+    { serializable: true },
   );
   (deps.providerCatalog ?? providerCatalogCache).invalidate(canonicalPiProviderId(input.provider));
   // The connection is the account's, so the routines it held are released in every Space.
@@ -416,7 +420,7 @@ export async function saveConnectionModelSettings(
     where: { id: input.credentialId, userId: actor.userId },
     include: { userPreferences: { where: { userId: actor.userId } } },
   });
-  if (!credential) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  if (!credential) throw new ModelConnectionNotFoundError();
   const defaultModel = credential.userPreferences[0]?.modelId;
   const saved = await updateStoredModelSecret(
     deps.prisma,
@@ -425,9 +429,9 @@ export async function saveConnectionModelSettings(
     credential.secretId,
     (secret) => {
       if (input.settings.apiProtocol && secret.kind !== "openai_compatible")
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Only OpenAI-compatible connections allow a protocol per model",
-        });
+        throw new ModelConnectionRefusedError(
+          "Only OpenAI-compatible connections allow a protocol per model",
+        );
       // Clearing a model's settings always works, even after the model left the connection.
       if (
         Object.keys(input.settings).length > 0 &&
@@ -435,7 +439,7 @@ export async function saveConnectionModelSettings(
         secret.enabledModelIds !== undefined &&
         !enabledOpenAiCompatibleModelIds(secret, defaultModel).includes(input.modelId)
       )
-        throw new ORPCError("BAD_REQUEST", { message: "Unknown model for that connection" });
+        throw new UnknownConnectionModelError();
       const defaults = modelSettingsDefaults(
         credential.provider,
         catalogEntryFor(listPiCatalog(), credential.provider, input.modelId) ??
@@ -448,19 +452,19 @@ export async function saveConnectionModelSettings(
           input.settings.contextWindow ?? defaults.contextWindow,
         )
       )
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Maximum output tokens must be below the context limit.",
-        });
+        throw new ModelConnectionRefusedError(
+          "Maximum output tokens must be below the context limit.",
+        );
       const next = withModelSettings(secret, input.modelId, input.settings);
       const count = (value: typeof secret) => Object.keys(value.models ?? {}).length;
       if (count(next) > MAX_MODEL_SETTINGS_PER_CONNECTION && count(next) > count(secret))
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Too many models on this connection have their own settings",
-        });
+        throw new ModelConnectionRefusedError(
+          "Too many models on this connection have their own settings",
+        );
       return next;
     },
   );
-  if (!saved) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  if (!saved) throw new ModelConnectionNotFoundError();
 }
 
 /** Keep settings and their source together so a reconnect cannot overwrite a newer save. */
@@ -562,14 +566,12 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         : await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
     const cliInfo = connectablePersonalCli(input.provider);
     if (input.cli === true && !cliInfo) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "This provider does not support local CLI connections.",
-      });
+      throw new ModelConnectionRefusedError(
+        "This provider does not support local CLI connections.",
+      );
     }
     if (cliInfo && input.cli !== true && !credential) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "This provider connects through the local CLI.",
-      });
+      throw new ModelConnectionRefusedError("This provider connects through the local CLI.");
     }
     let plaintext: string;
     let resolvedModelId = input.modelId;

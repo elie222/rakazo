@@ -1,6 +1,9 @@
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { MCP_DYNAMIC_REGISTRATION_UNSUPPORTED } from "../mcp-server-health.js";
+import {
+  MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+  mcpOAuthRequirementMessage,
+} from "../mcp-server-health.js";
 
 /** Our own text, so callers may show it as is. */
 export class McpOAuthServerMismatchError extends ClientError {
@@ -22,6 +25,14 @@ export class McpOAuthClientRequiredError extends ClientError {
   ) {
     super("BAD_REQUEST", MCP_DYNAMIC_REGISTRATION_UNSUPPORTED, MCP_OAUTH_CLIENT_REQUIRED);
     this.name = "McpOAuthClientRequiredError";
+  }
+}
+
+/** The authorization server accepts no client authentication this client can perform. */
+export class McpOAuthUnsupportedAuthError extends ClientError {
+  constructor(methods: readonly string[]) {
+    super("BAD_REQUEST", mcpOAuthRequirementMessage(methods));
+    this.name = "McpOAuthUnsupportedAuthError";
   }
 }
 

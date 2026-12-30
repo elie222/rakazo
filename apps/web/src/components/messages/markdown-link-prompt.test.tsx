@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { flush } from "@rakazo/core/test-async";

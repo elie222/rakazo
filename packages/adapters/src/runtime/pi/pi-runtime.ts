@@ -12,7 +12,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
+import { errorMessage, MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
@@ -46,6 +46,7 @@ import {
   resizeRuntimeTarget,
   resolveRuntimeModel,
   sameModelTarget,
+  targetAcceptsImages,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
@@ -427,7 +428,7 @@ export class PiAgentRuntime implements AgentRuntime {
           requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;
-            if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
+            if (prepared.hasCurrentImages && !targetAcceptsImages(target)) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
             }
             // Scope the session after fallback selects the connection, independently of history.
@@ -949,7 +950,7 @@ export class PiAgentRuntime implements AgentRuntime {
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {
         span?.setStatus({ status: "error" });
-        const message = sanitizeError(error instanceof Error ? error.message : String(error));
+        const message = sanitizeError(errorMessage(error));
         queue.fail(
           error instanceof TransientModelError
             ? new TransientModelError(message)

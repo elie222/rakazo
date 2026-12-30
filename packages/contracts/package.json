@@ -152,6 +152,11 @@
       "types": "./src/account/signup-survey.ts",
       "development": "./src/account/signup-survey.ts",
       "default": "./src/account/signup-survey.ts"
+    },
+    "./app-contract": {
+      "types": "./src/rpc/app-contract.ts",
+      "development": "./src/rpc/app-contract.ts",
+      "default": "./src/rpc/app-contract.ts"
     }
   },
   "scripts": {

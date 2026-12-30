@@ -30,6 +30,7 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, CheckCircle2, ChevronLeft, Inbox, LayoutDashboard } from "lucide-react";
@@ -41,6 +42,7 @@ import { ToolQuestionCard } from "../../components/messages/ToolQuestionCard";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
 import { AppConnectCard, ChoiceCard, McpApprovalCard } from "../shell/chat/message-cards";
 
@@ -281,7 +283,6 @@ export function DashboardPage() {
               item={selectedItem}
               onBack={() => setMobileDetailOpen(false)}
               onAnswered={() => handleAnswered(selectedItem.id)}
-              onRefresh={refresh}
             />
           ) : (
             <div className="flex flex-1 items-center justify-center p-6">
@@ -312,12 +313,10 @@ function DashboardDetailPane({
   item,
   onBack,
   onAnswered,
-  onRefresh,
 }: {
   item: DashboardCardItem;
   onBack: () => void;
   onAnswered: () => Promise<void>;
-  onRefresh: () => Promise<void>;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -327,6 +326,7 @@ function DashboardDetailPane({
   const [earlierMessages, setEarlierMessages] = useState<ThreadMessage[]>([]);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [nextCursor, setNextCursor] = useState<number | null | undefined>(undefined);
+  const [dismissing, setDismissing] = useState(false);
 
   const contextQuery = useQuery({
     ...queries.threads.messages.queryOptions({
@@ -395,6 +395,22 @@ function DashboardDetailPane({
     await onAnswered();
   };
 
+  const dismissCard = async () => {
+    if (dismissing) return;
+    setDismissing(true);
+    try {
+      await rpc.dashboard.dismiss({
+        messageId: item.messageId,
+        blockIndex: item.blockIndex,
+      });
+      await onAnswered();
+    } catch (err) {
+      toast.error(errorText(err, t`Could not dismiss this card`));
+    } finally {
+      setDismissing(false);
+    }
+  };
+
   return (
     <>
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -420,14 +436,27 @@ function DashboardDetailPane({
             </div>
           </div>
         </div>
-        <Link
-          to={chatHref(item)}
-          aria-label={t`Open chat`}
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
-        >
-          <Trans>Chat</Trans>
-          <ArrowUpRight className="size-3.5" />
-        </Link>
+        <div className="flex shrink-0 items-center gap-1">
+          {item.status === "pending" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={dismissing}
+              onClick={() => void dismissCard()}
+            >
+              {dismissing ? <Spinner className="size-3.5" /> : null}
+              <Trans>Dismiss</Trans>
+            </Button>
+          ) : null}
+          <Link
+            to={chatHref(item)}
+            aria-label={t`Open chat`}
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            <Trans>Chat</Trans>
+            <ArrowUpRight className="size-3.5" />
+          </Link>
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8">
@@ -488,7 +517,7 @@ function DashboardDetailPane({
               item={item}
               target={target}
               onAnswerAsk={answerAsk}
-              onRefresh={onRefresh}
+              onDone={onAnswered}
               rpc={rpc}
             />
           </div>
@@ -502,7 +531,7 @@ function DashboardCardRenderer({
   item,
   target,
   onAnswerAsk,
-  onRefresh,
+  onDone,
   rpc,
 }: {
   item: DashboardCardItem;
@@ -513,7 +542,7 @@ function DashboardCardRenderer({
     remember?: false,
     dismiss?: true,
   ) => Promise<void>;
-  onRefresh: () => Promise<void>;
+  onDone: () => Promise<void>;
   rpc: ReturnType<typeof useSpaceRpc>;
 }) {
   const block: MessageBlock = item.block;
@@ -539,7 +568,7 @@ function DashboardCardRenderer({
         />
       );
     case "choice":
-      return <ChoiceCard botId={item.botId} block={block} onBotChanged={onRefresh} />;
+      return <ChoiceCard botId={item.botId} block={block} onBotChanged={onDone} />;
     case "mcp_approval":
       return (
         <McpApprovalCard
@@ -547,6 +576,7 @@ function DashboardCardRenderer({
           threadId={item.threadId}
           messageId={item.messageId}
           block={block}
+          onDone={onDone}
         />
       );
     case "app_connect":
@@ -556,6 +586,7 @@ function DashboardCardRenderer({
           threadId={item.threadId}
           messageId={item.messageId}
           block={block}
+          onDone={onDone}
         />
       );
     case "tool_question":
@@ -565,6 +596,7 @@ function DashboardCardRenderer({
           messageId={item.messageId}
           target={target}
           canAnswer={item.canAnswer}
+          onDone={onDone}
         />
       );
     default:

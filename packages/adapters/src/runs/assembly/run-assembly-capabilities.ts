@@ -97,7 +97,7 @@ import type {
   RunRecords,
   SavedTurn,
 } from "./run-assembly-records.js";
-import { isFreshChat } from "./run-assembly-records.js";
+import { isFreshChat, loadRunOtherGroups, loadRunTeammates } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
 import {
   lazyRunComputer,
@@ -106,7 +106,6 @@ import {
   workspaceSaveTarget,
 } from "./run-computer.js";
 import type { loadDeviceAccess } from "./run-device-access.js";
-import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
 
@@ -767,33 +766,11 @@ export async function selectRunTools(
     // Groups use their own roster.
     parts.preloaded
       ? parts.preloaded.teammates
-      : conversationThread.groupId
-        ? []
-        : deps.prisma.bot.findMany({
-            where: {
-              spaceId: run.spaceId,
-              archivedAt: null,
-              id: { not: bot.id },
-              thread: { isNot: null },
-            },
-            select: { id: true, name: true, description: true },
-            orderBy: { createdAt: "asc" },
-            take: BOT_DIRECTORY_LIMIT,
-          }),
+      : loadRunTeammates(deps.prisma, run.spaceId, bot.id, conversationThread.groupId),
     // Another group the bot belongs to, which message_group can post into.
     parts.preloaded
       ? parts.preloaded.otherGroups
-      : deps.prisma.chatGroup.findMany({
-          where: {
-            spaceId: run.spaceId,
-            archivedAt: null,
-            thread: { isNot: null },
-            members: { some: { botId: bot.id } },
-            ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-          },
-          select: { id: true },
-          take: 1,
-        }),
+      : loadRunOtherGroups(deps.prisma, run.spaceId, bot.id, conversationThread.groupId),
     computerAvailable
       ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
       : undefined,

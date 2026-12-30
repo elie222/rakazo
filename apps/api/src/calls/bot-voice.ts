@@ -1,4 +1,5 @@
-import type { AdapterContext, VoiceProvider } from "@rakazo/adapter-kit";
+import type { AdapterContext, VoiceProvider, VoiceSynthesizeRequest } from "@rakazo/adapter-kit";
+import { VoiceProviderRefusedError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -59,4 +60,24 @@ export async function includedBotVoice(
     context.signal,
   );
   return voices.some((voice) => voice.id === id) ? id : deployment.voiceId;
+}
+
+// A saved bot voice names no provider, so a new default provider can refuse it. Speak once more
+// with the connection's default voice, and report that voice as the one used.
+export async function synthesizeWithFallback(
+  provider: VoiceProvider,
+  request: VoiceSynthesizeRequest,
+  context: AdapterContext,
+  fallbackVoiceId: string | undefined,
+) {
+  try {
+    return await provider.synthesize(request, context);
+  } catch (error) {
+    const refused =
+      error instanceof VoiceProviderRefusedError && [400, 404, 422].includes(error.status);
+    if (!refused || !fallbackVoiceId || fallbackVoiceId === request.voiceId) throw error;
+    context.signal.throwIfAborted();
+    const clip = await provider.synthesize({ ...request, voiceId: fallbackVoiceId }, context);
+    return { ...clip, voiceId: clip.voiceId ?? fallbackVoiceId };
+  }
 }

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { errorMessage } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 
 /** Offline by default. Only explicit --live --record loads a model key for a manual capture. */
@@ -99,6 +100,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(errorMessage(error));
   process.exitCode = 1;
 });

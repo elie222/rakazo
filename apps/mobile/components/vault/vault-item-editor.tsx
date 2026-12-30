@@ -40,6 +40,7 @@ import { NativeActionButton } from "../native/native-action-button";
 import { NativeSegmentedControl } from "../native/native-segmented-control";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsRow } from "../settings/settings-group";
+import { ErrorText } from "../ui/error-text";
 import { MenuPicker } from "../ui/menu-picker";
 import type { LoginFieldRow } from "./login-fields-editor";
 import { LoginFieldsEditor } from "./login-fields-editor";
@@ -607,11 +608,7 @@ export function VaultItemEditor({
           {controls.note ? <Text style={styles.label}>{controls.note}</Text> : null}
         </View>
       ) : null}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText style={styles.error}>{error}</ErrorText> : null}
       {onDismiss ? (
         <NativeActionButton
           label={t`Dismiss request`}

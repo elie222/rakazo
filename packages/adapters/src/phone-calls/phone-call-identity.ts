@@ -1,15 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-
-export function hashToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-/** Whether `token` is the call's current media secret. */
-export function phoneCallTokenMatches(token: string, storedHash: string): boolean {
-  const given = Buffer.from(hashToken(token), "hex");
-  const stored = Buffer.from(storedHash, "hex");
-  return given.length === stored.length && timingSafeEqual(given, stored);
-}
+import { createHash } from "node:crypto";
 
 /** The call's id, derived from the approved tool call so a retried step finds the same call. */
 export function callIdFor(effectKey: string): string {

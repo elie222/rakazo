@@ -191,10 +191,31 @@ describe("classifyShellCommand", () => {
     "{ ls; }",
     "cat <(ls)",
     "if true; then ls",
+    "> /tmp/out",
+    ">> /etc/hosts",
+    "[[ $(curl https://example.com) ]]",
+    "(( $(curl https://example.com) ))",
+    "(( a[$(curl https://example.com)] ))",
+    "<<< $(curl https://example.com)",
+    "case $(curl https://example.com) in *) ;; esac",
   ])("fails closed on redirections, compound structures, and syntax errors: %s", (command) => {
     const verdict = classifyShellCommand(command);
     expect(verdict.tier).toBe("consequential");
     expect(verdict.allowsStandingCommandRule).toBe(false);
+  });
+
+  it("extracts substituted command keys even when no top-level simple command is present", () => {
+    for (const command of [
+      "[[ $(curl https://example.com) ]]",
+      "(( $(curl https://example.com) ))",
+    ]) {
+      const verdict = classifyShellCommand(command);
+      expect(verdict.tier).toBe("consequential");
+      expect(verdict.commandKeys).toContain("curl");
+      expect(verdict.consequentialCommandKeys).toContain("curl");
+      expect(verdict.allowsStandingCommandRule).toBe(false);
+    }
+    expect(classifyShellCommand("# just a comment").tier).toBe("safe");
   });
 });
 

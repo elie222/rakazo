@@ -1,6 +1,5 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   buildComposerMentionOptions,
@@ -15,6 +14,7 @@ import {
   newClientId,
   newestPageCards,
   resolvePersonaColorDef,
+  runErrorDisplay,
   displayName as safeDisplayName,
   shownBotThreadId,
   workingRoutineName,
@@ -28,6 +28,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -102,8 +103,10 @@ import {
   useThreadVoiceCall,
 } from "../../lib/thread/thread-voice";
 import { liveEndRunError } from "../../lib/thread/thread-window";
+import { useScopedAgentSkills } from "../bots/bot-skills-group";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
+import { PendingVideoCard } from "../media/pending-video-card";
 import { SelectTextSheet } from "../messages/select-text-sheet";
 import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
@@ -127,7 +130,7 @@ function isActiveStatus(status: string | undefined): boolean {
   return isRunWorking(status) || isRunWaitingOnUser(status);
 }
 
-const noAgentSkills: AgentSkillCatalogEntry[] = [];
+const MemoThreadComposer = memo(ThreadComposer);
 
 /**
  * The chat screen. Hook order is effect order: the snapshot, scroll, sync and send hooks run their
@@ -413,10 +416,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     showingSaved,
   });
 
-  const agentSkills: AgentSkillCatalogEntry[] =
-    useScreenQuery(rpcQuery("agentSkills/list"), { onFocus: false, onForeground: false }).data ??
-    noAgentSkills;
-
+  const agentSkills = useScopedAgentSkills(inGroup ? null : currentBot);
   const scroll = useThreadListScroll({
     history,
     threadKey,
@@ -755,15 +755,26 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             status: bot.status,
           }))
         : [];
+  const pendingVideoCards =
+    snap?.pendingVideos?.length && !chain ? (
+      <View style={{ gap: 8 }}>
+        {snap.pendingVideos.map((video) => (
+          <PendingVideoCard key={video.id} />
+        ))}
+      </View>
+    ) : null;
   const workingFooter = (
-    <ThreadWorkingFooter
-      bots={workingBots.map((bot) => ({
-        ...bot,
-        composing: composingBots.split(",").includes(bot.id),
-      }))}
-      atBottom={!scroll.state.detached}
-      label={activityLine ?? workingFallback(snap?.messages ?? [], workingRoutine)}
-    />
+    <>
+      {pendingVideoCards}
+      <ThreadWorkingFooter
+        bots={workingBots.map((bot) => ({
+          ...bot,
+          composing: composingBots.split(",").includes(bot.id),
+        }))}
+        atBottom={!scroll.state.detached}
+        label={activityLine ?? workingFallback(snap?.messages ?? [], workingRoutine)}
+      />
+    </>
   );
 
   const loadEarlierControl =
@@ -787,26 +798,81 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   // Fetch failures stay visible at either paging edge; provider recovery belongs to the live end.
   const visibleRunError = liveEndRunError(normalizedRunError, scroll.pinnedNewerCursor);
+  const visibleRunErrorDisplay = runErrorDisplay(visibleRunError);
   const visibleRetry = visibleRunError && !readOnly ? retry : null;
   const visibleExpiringSignIn =
     !visibleRunError && !scroll.pinnedNewerCursor && !readOnly ? expiringSignIn : null;
-  const errorNotice = visibleRunError ? (
-    <ThreadErrorNotice
-      error={null}
-      summary={visibleRunError.summary}
-      resetAt={visibleRunError.kind === "rate" ? undefined : visibleRunError.resetAt}
-      onDetails={() => setDetailsOpen(true)}
-      action={runErrorAction}
-      retry={visibleRetry}
-    />
-  ) : visibleExpiringSignIn ? (
-    <ThreadErrorNotice
-      error={null}
-      summary={visibleExpiringSignIn.summary}
-      action={{ label: t`Sign in again`, onPress: visibleExpiringSignIn.open }}
-      onDismiss={visibleExpiringSignIn.dismiss}
-    />
-  ) : null;
+  const errorNotice =
+    visibleRunError && visibleRunErrorDisplay ? (
+      <ThreadErrorNotice
+        error={null}
+        summary={visibleRunErrorDisplay.headline}
+        resetAt={visibleRunError.kind === "rate" ? undefined : visibleRunError.resetAt}
+        onDetails={visibleRunErrorDisplay.hasMoreDetails ? () => setDetailsOpen(true) : undefined}
+        action={runErrorAction}
+        retry={visibleRetry}
+      />
+    ) : visibleExpiringSignIn ? (
+      <ThreadErrorNotice
+        error={null}
+        summary={visibleExpiringSignIn.summary}
+        action={{ label: t`Sign in again`, onPress: visibleExpiringSignIn.open }}
+        onDismiss={visibleExpiringSignIn.dismiss}
+      />
+    ) : null;
+
+  const snapMembers = snap?.members;
+  const authorOf = useCallback(
+    (message: Parameters<typeof messageAuthorName>[0] | null | undefined) =>
+      messageAuthorName(
+        message ?? {},
+        userId,
+        (replyBotId) => botDisplayName(snapMembers, mentionBots, replyBotId) ?? displayName,
+        { you: t`You`, bot: t`Bot` },
+      ),
+    [userId, snapMembers, mentionBots, displayName, t],
+  );
+  const onDismissReply = useCallback(() => replyToMessage(null), [replyToMessage]);
+  const onRemoveAttachment = useCallback(
+    (id: string) =>
+      attachments.setPendingAttachments((current) => current.filter((item) => item.id !== id)),
+    [attachments.setPendingAttachments],
+  );
+  const showRetry = errorFromFetch && (showingSaved || !snap);
+  const dockNotice = useMemo(
+    () => (
+      <ThreadFetchErrorNotice
+        error={error}
+        showingSaved={showingSaved && errorFromFetch}
+        retry={
+          showRetry ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending } : undefined
+        }
+      />
+    ),
+    [error, showingSaved, errorFromFetch, showRetry, retryRefresh.run, retryRefresh.pending],
+  );
+  const dockSelectionBar = useMemo(
+    () =>
+      selection.ids ? (
+        <SelectionBar
+          count={selection.count}
+          onCancel={selection.cancel}
+          onCopy={() => void selection.copy()}
+        />
+      ) : undefined,
+    [selection.ids, selection.count, selection.cancel, selection.copy],
+  );
+  const composerReplyQuotes = useMemo(
+    () =>
+      replyQuotes.map(({ message, text, comment }) =>
+        comment ? { messageId: message.id, text, comment } : { messageId: message.id, text },
+      ),
+    [replyQuotes],
+  );
+  const composerAttachmentIds = useMemo(
+    () => attachments.activePendingAttachments.map((a) => a.id),
+    [attachments.activePendingAttachments],
+  );
 
   return (
     <ThreadCartContext value={cart.context}>
@@ -861,51 +927,21 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             hidden={readOnly}
             keyboardProgress={keyboard.progress}
             columnPadding={columnPadding}
-            notice={
-              <ThreadFetchErrorNotice
-                error={error}
-                showingSaved={showingSaved && errorFromFetch}
-                retry={
-                  errorFromFetch && (showingSaved || !snap)
-                    ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending }
-                    : undefined
-                }
-              />
-            }
+            notice={dockNotice}
             onHeight={setDockHeight}
             replyTarget={replyTarget}
-            authorOf={(message) =>
-              messageAuthorName(
-                message ?? {},
-                userId,
-                (replyBotId) =>
-                  botDisplayName(snap?.members, mentionBots, replyBotId) ?? displayName,
-                { you: t`You`, bot: t`Bot` },
-              )
-            }
+            authorOf={authorOf}
             replyQuotes={replyQuotes}
             onRemoveQuote={composer.removeQuote}
             onCommentQuote={composer.setQuoteComment}
             threadTarget={artifactTarget}
-            onDismissReply={() => replyToMessage(null)}
+            onDismissReply={onDismissReply}
             attachmentNotice={attachments.attachmentNotice}
             attachments={attachments.activePendingAttachments}
-            selectionBar={
-              selection.ids ? (
-                <SelectionBar
-                  count={selection.count}
-                  onCancel={selection.cancel}
-                  onCopy={() => void selection.copy()}
-                />
-              ) : undefined
-            }
-            onRemoveAttachment={(id) =>
-              attachments.setPendingAttachments((current) =>
-                current.filter((item) => item.id !== id),
-              )
-            }
+            selectionBar={dockSelectionBar}
+            onRemoveAttachment={onRemoveAttachment}
           >
-            <ThreadComposer
+            <MemoThreadComposer
               key={shownThreadId ? `${threadKey}:${shownThreadId}` : threadKey}
               ref={composer.composerRef}
               draftScope={draftScope}
@@ -914,14 +950,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               onMentionRequested={handleMentionRequested}
               composerPrompt={composerPrompt}
               replyTargetId={replyTarget?.id}
-              replyQuotes={replyQuotes.map(({ message, text, comment }) => ({
-                messageId: message.id,
-                text,
-                ...(comment ? { comment } : {}),
-              }))}
-              attachmentIds={attachments.activePendingAttachments.map(
-                (attachment) => attachment.id,
-              )}
+              replyQuotes={composerReplyQuotes}
+              attachmentIds={composerAttachmentIds}
               botId={sideThreadId ? undefined : botId}
               onCall={call !== null}
               // Until the bot's chat is known, a send could land in a chat a mode switch replaced.

@@ -58,7 +58,7 @@ export const CollectionRecordKeyKindSchema = z.enum([
 ]);
 export type CollectionRecordKeyKind = z.infer<typeof CollectionRecordKeyKindSchema>;
 
-export const CollectionRecordKeyInputSchema = z.object({
+const CollectionRecordKeyInputSchema = z.object({
   kind: CollectionRecordKeyKindSchema,
   value: z.string().trim().min(1).max(255),
 });

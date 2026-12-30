@@ -8,6 +8,7 @@ import {
   createThreadMessageInTransaction,
   IsolationError,
   loadMessageAuthor,
+  lockRows,
   readMessageBlocks,
   runHoldsChat,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -44,10 +45,9 @@ export async function reactToThreadMessage(
   releaseTakeover?: (runId: string) => Promise<void>,
 ) {
   const committed = await deps.prisma.$transaction(async (tx) => {
-    // Group before thread, the order every group writer uses.
     const members =
       target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: target.threadId });
     const parent = await tx.message.findFirst({
       where: { id: input.messageId, threadId: target.threadId },
       select: { id: true, seq: true, role: true, botId: true, runId: true },

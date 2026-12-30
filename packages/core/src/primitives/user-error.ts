@@ -8,6 +8,12 @@ const ERROR_GUIDES: Readonly<Record<string, string>> = {
   [MCP_OAUTH_RESOURCE_REFUSED]: "https://rakazo.com/docs/self-host-integrations/#other-mcp-servers",
 };
 
+/** The message carried by an Error, or `fallback` (defaulting to `String(error)`). */
+export function errorMessage(error: unknown, fallback?: string): string {
+  if (error instanceof Error) return error.message || fallback || "";
+  return fallback ?? String(error);
+}
+
 /** The `code` an error or response body carries, if any. */
 export function errorCode(error: unknown): unknown {
   return error && typeof error === "object" && "code" in error ? error.code : undefined;
