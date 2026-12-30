@@ -353,15 +353,19 @@ async function snapshotSpace(): Promise<{ ok: true; value: string } | { ok: fals
     return { ok: false };
   }
 }
-/**
- * Hangs up an active call while its session can still authorize the hang-up. Set by the call
- * module; a server switch runs it before it discards the old server's session, which would
- * otherwise leave the old server holding an answered call with no marker.
- */
+/** Set by the call module, so this module need not import it. */
 let hangUpBeforeCredentialsCleared: (() => Promise<void>) | undefined;
-/** Registers (or clears) the hang-up that runs before an endpoint change clears credentials. */
+/** Registers (or clears) the hang-up that runs before the session in use ends. */
 export function configureSessionEndHangUp(hangUp: (() => Promise<void>) | undefined): void {
   hangUpBeforeCredentialsCleared = hangUp;
+}
+/**
+ * Hangs up an active call while its session can still authorize the hang-up. Anything that ends
+ * the session in use runs it first; otherwise the server keeps an answered call with no marker.
+ */
+export async function hangUpBeforeSessionEnd(): Promise<void> {
+  if (hangUpBeforeCredentialsCleared)
+    await bestEffort("call hang-up before session end", hangUpBeforeCredentialsCleared());
 }
 type ClearedCredentials = {
   previousToken: string;
@@ -747,8 +751,7 @@ function changeEndpoint(
   return queueEndpointChange(url, async (previous, switching) => {
     // An account switch on the same server ends the session in use just as a server switch does.
     if (!switching && !switchingAccount) return change(previous, switching);
-    if (hangUpBeforeCredentialsCleared)
-      await bestEffort("server switch call hang-up", hangUpBeforeCredentialsCleared());
+    await hangUpBeforeSessionEnd();
     return holdSessionReads(() => change(previous, switching));
   });
 }

@@ -14,6 +14,7 @@ import {
   selectedSpaceId,
 } from "../api/api.js";
 import {
+  configureSessionEndHangUp,
   loadApiBase,
   resetApiBase,
   saveApiBase,
@@ -876,6 +877,26 @@ describe("mobile API sign-in and account", () => {
     await changePassword("old-password", "new-password");
     expect(store.get("rakazo.session_token")).toBe("rotated-token");
     expect(await artifactCacheSession("rotated-token")).toBe(namespace);
+  });
+
+  it.each([
+    ["sign-out", () => signOut()],
+    ["a password change", () => changePassword("old-password", "new-password")],
+    ["account deletion", () => deleteAccount("password")],
+  ])("hangs up an active call before %s sends anything", async (_change, end) => {
+    mockSecureStore(new Map([["rakazo.session_token", "session-token"]]));
+    const fetch = vi.fn(async () => jsonResponse({}));
+    vi.stubGlobal("fetch", fetch);
+    let sentBeforeHangUp: number | undefined;
+    configureSessionEndHangUp(async () => {
+      sentBeforeHangUp = fetch.mock.calls.length;
+    });
+    try {
+      await end().catch(() => undefined);
+    } finally {
+      configureSessionEndHangUp(undefined);
+    }
+    expect(sentBeforeHangUp).toBe(0);
   });
 
   it.each([
