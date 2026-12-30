@@ -405,7 +405,11 @@ export async function traceChatSendDb(
     browser: new FakeBrowserProvider(),
     home: new LocalAgentHomeStore(dataDir),
     memory: new MarkdownMemoryStore(prisma),
-    memoryProviders: new SpaceMemoryProviderResolver(prisma, secretStore),
+    memoryProviders: new SpaceMemoryProviderResolver(
+      prisma,
+      secretStore,
+      env.mcpAllowPrivateEndpoint,
+    ),
     secretStore,
     artifacts: new LocalArtifactStore(dataDir),
     pageRevisionRuntime: runtime,
