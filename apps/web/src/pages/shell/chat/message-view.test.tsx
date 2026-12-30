@@ -408,6 +408,28 @@ it("disables starting a read while a call holds the speaker, keeping stop availa
   expect(onSpeak).toHaveBeenCalledTimes(1);
 });
 
+it("keeps a private reply readable and hides speech, reactions, reply, and quote actions", async () => {
+  renderView("bot", [], {
+    voiceReady: true,
+    message: {
+      id: "private-reply",
+      threadId: "thread",
+      seq: 1,
+      role: "bot",
+      createdAt: new Date(0).toISOString(),
+      externalChat: true,
+      blocks: [{ kind: "text", text: "Private assistant reply" }],
+    },
+  });
+
+  expect(container.textContent).toContain("Private assistant reply");
+  expect(container.querySelector('button[aria-label="React"]')).toBeNull();
+  expect(container.querySelector('button[aria-label="Reply"]')).toBeNull();
+  expect(container.querySelector("[data-quote-message-id]")).toBeNull();
+  await openMore();
+  expect(readAloudItem()).toBeUndefined();
+});
+
 it("opens one counted peer line without an inline reply toggle", () => {
   const open = vi.fn();
   renderView(

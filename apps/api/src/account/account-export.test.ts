@@ -113,6 +113,7 @@ function source(): AccountExportSource {
             threadId: "thread-1",
             seq: 0,
             role: "user",
+            externalChat: true,
             blocks: [{ kind: "text", text: "hi" }],
             botId: null,
             replyToMessageId: null,
@@ -175,15 +176,17 @@ describe("account export archive", () => {
       JSON.parse(decoder.decode(entries[0]!.data)),
     );
     expect(manifest).toMatchObject({
+      version: 2,
       exportedAt: createdAt,
       user: { name: "Ada", email: "ada@example.test" },
       spaces: [{ id: "space-a" }, { id: "space-b" }],
     });
     const lines = decoder.decode(entries[1]!.data).trimEnd().split("\n");
-    expect(lines.map((line) => AccountExportRecordSchema.parse(JSON.parse(line)).type)).toEqual([
-      "bot",
-      "thread",
-      "message",
+    const records = lines.map((line) => AccountExportRecordSchema.parse(JSON.parse(line)));
+    expect(records).toMatchObject([
+      { type: "bot" },
+      { type: "thread" },
+      { type: "message", externalChat: true, blocks: [{ kind: "text", text: "hi" }] },
     ]);
     expect(decoder.decode(entries[2]!.data)).toBe("bytes of key-artifact-1");
     expect(decoder.decode(entries[3]!.data)).toBe("ship it");

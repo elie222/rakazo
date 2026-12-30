@@ -1922,6 +1922,33 @@ function event(overrides: Partial<ProductEvent>): ProductEvent {
 
 /** Mobile reads the live stream without validating it, so events and records can be sparse. */
 describe("thread event reduction from sparse live events", () => {
+  it("keeps private provenance on a message created and then updated by the live stream", () => {
+    const initial = liveSnapshot();
+    const created = reduceThreadSnapshot(initial, {
+      type: "thread.message.created",
+      seq: 5,
+      payload: {
+        messageId: "direct-reply",
+        role: "bot",
+        externalChat: true,
+        blocks: [{ kind: "text", text: "Private reply" }],
+      },
+    });
+    expect(created?.messages).toEqual([
+      expect.objectContaining({ id: "direct-reply", externalChat: true }),
+    ]);
+
+    const blocks = [{ kind: "text", text: "Updated private reply" }];
+    const updated = reduceThreadSnapshot(created, {
+      type: "thread.message.updated",
+      seq: 6,
+      payload: { messageId: "direct-reply", role: "bot", blocks },
+    });
+    expect(updated?.messages).toEqual([
+      expect.objectContaining({ id: "direct-reply", externalChat: true, blocks }),
+    ]);
+  });
+
   it("keeps a message in its call when an update leaves the call id out", () => {
     const spoken: LiveThreadMessage = {
       ...liveMessage("message-1", [{ kind: "text", text: "Hi" }]),

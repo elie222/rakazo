@@ -57,6 +57,12 @@ function fixture({
         return {
           accounts: async () => accounts,
           chats: typeof chats === "function" ? chats : async () => chats,
+          async destination(accountId, chatId) {
+            const account = accounts.find(({ id }) => id === accountId);
+            const available = typeof chats === "function" ? await chats(accountId) : chats;
+            const chat = available.find(({ id }) => id === chatId);
+            return { accountId, chatId, label: `${chat.name} (${account.name})` };
+          },
           async ask({ accountId, chatId, text, onSent, acceptReply }) {
             sent.push({ accountId, chatId, text });
             await onSent({ pendingMessageId: "test-pending" });
@@ -260,8 +266,8 @@ test("serializes previews, requires exact approval, and separately confirms repl
   assert.deepEqual(Object.keys(connections), ["ask", "direct"]);
   const tick = () => new Promise((resolve) => setImmediate(resolve));
   const operation = async (mode, text, signal = new AbortController().signal) => {
-    await approve({ mode, text, signal });
-    return deliver({ mode, text, signal, onSent: async () => {} });
+    const destination = await approve({ mode, text, signal });
+    return deliver({ mode, text, signal, destination, onSent: async () => {} });
   };
   try {
     const ask = operation("ask", "First\nline\u001b\u009b");

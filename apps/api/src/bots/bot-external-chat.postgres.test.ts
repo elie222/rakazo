@@ -34,11 +34,11 @@ describe.skipIf(!enabled)("private assistant chat bindings (PostgreSQL)", () => 
     await Promise.all([ownerDb.pool.end(), appDb.pool.end()]);
   });
 
-  function client(actor: Actor) {
+  function client(actor: Actor, localAssistantChat = true) {
     return createRouterClient(
       createRouter({
         prisma: appDb.prisma,
-        env: {},
+        env: { localAssistantChat },
         events: createThreadEvents(appDb.prisma),
       } as RouterDeps),
       { context: { actor } },
@@ -90,12 +90,33 @@ describe.skipIf(!enabled)("private assistant chat bindings (PostgreSQL)", () => 
           botId: bot.id,
           serverId: server.id,
           allowAllTools: false,
-          allowedTools: ["muse_chat"],
+          allowedTools: ["assistant_chat"],
         },
       });
     }
     return server;
   }
+
+  it("refuses to bind without local opt-in and still lets the owner disconnect", async () => {
+    const { actor, bot, connect } = await fixture();
+    const server = await connection(bot);
+    const { bots } = client(actor, false);
+    await expect(
+      bots.update({
+        botId: bot.id,
+        externalChatId: server.id,
+        externalChatRevision: server.revision,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(system.bot.findUnique({ where: { id: bot.id } })).resolves.toMatchObject({
+      externalChatId: null,
+    });
+    await expect(connect(server)).resolves.toMatchObject({ externalChatId: server.id });
+    await expect(bots.update({ botId: bot.id, externalChatId: null })).resolves.toMatchObject({
+      externalChatId: null,
+      externalChatRevision: null,
+    });
+  });
 
   it("pins the current assigned connection and invalidates old revisions when changing or disconnecting", async () => {
     const { api, bot, connect } = await fixture();

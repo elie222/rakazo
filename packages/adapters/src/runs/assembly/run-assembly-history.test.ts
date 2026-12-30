@@ -1,7 +1,8 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
-import { readThreadHistory } from "./run-assembly-history.js";
+import { loadRunHistoryWindow, readThreadHistory } from "./run-assembly-history.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
 
@@ -30,7 +31,7 @@ async function routineHistory(messages: ReturnType<typeof reply>[], cursor: numb
       records: {
         bot: { id: "bot" },
         historyReach: "recent",
-        messages: [...messages].reverse(),
+        historyWindow: { messages: [...messages].reverse(), excludedExternalChatCount: 0 },
         thread: {
           id: "thread",
           historyCompactionSummary: "Private summary",
@@ -62,7 +63,10 @@ it.each([false, true])(
         records: {
           bot: { id: "bot" },
           historyReach: "all",
-          messages: [reply(1, "Side reply"), reply(0, "Earlier side turn")],
+          historyWindow: {
+            messages: [reply(1, "Side reply"), reply(0, "Earlier side turn")],
+            excludedExternalChatCount: 0,
+          },
           thread: {
             id: "side",
             sideChatOfMessageId: "message-9",
@@ -138,6 +142,113 @@ function chatMessage(
   };
 }
 
+it.each([
+  { scenario: "contiguous history", privateSeqs: [], firstSeq: 250 },
+  { scenario: "private rows", privateSeqs: [250, 300, 301], firstSeq: 251 },
+  {
+    scenario: "an actual gap alongside private rows",
+    privateSeqs: [300, 301],
+    missingSeq: 280,
+    firstSeq: 100,
+    useSummary: false,
+  },
+  {
+    scenario: "a full window with private rows",
+    privateSeqs: [150, 300, 301],
+    compactedCursor: 99,
+    firstSeq: 100,
+  },
+  {
+    scenario: "a truncated window with private rows",
+    privateSeqs: [150, 300, 301],
+    compactedCursor: 98,
+    firstSeq: 100,
+    useSummary: false,
+  },
+])(
+  "reads compacted history with $scenario",
+  async ({ privateSeqs, missingSeq, firstSeq, compactedCursor = 249, useSummary = true }) => {
+    const run = {
+      id: "run-1",
+      trigger: "user",
+      threadId: "thread",
+      botId: "bot",
+      userId: "user",
+      sourceMessageId: "message-302",
+    };
+    const savedSummary = "The project name is Alpaca.";
+    const privateText = "Private external chat";
+    const stored = Array.from({ length: 303 }, (_, seq) => {
+      const externalChat = seq === 10 || privateSeqs.includes(seq);
+      const blocks: MessageBlock[] = [
+        { kind: "text", text: externalChat ? privateText : `Message ${seq}` },
+      ];
+      return { ...chatMessage(seq, "user", null, blocks), threadId: run.threadId, externalChat };
+    }).filter((row) => row.seq !== missingSeq);
+    stored.push({ ...chatMessage(280, "user"), threadId: "other-thread", externalChat: true });
+    stored.push({ ...chatMessage(303, "user"), threadId: run.threadId, externalChat: true });
+    type MessageQuery = {
+      where: { threadId: string; externalChat: boolean; seq?: { gt: number; lt?: number } };
+    };
+    const matching = ({ where }: MessageQuery) =>
+      stored.filter(
+        (row) =>
+          row.threadId === where.threadId &&
+          row.externalChat === where.externalChat &&
+          row.seq > (where.seq?.gt ?? -1) &&
+          row.seq < (where.seq?.lt ?? Infinity),
+      );
+    let countQueries = 0;
+    const prisma = {
+      message: {
+        findMany: async (query: MessageQuery & { take: number }) => {
+          expect(query.where.externalChat).toBe(false);
+          return matching(query).reverse().slice(0, query.take);
+        },
+        count: async (query: MessageQuery) => {
+          countQueries += 1;
+          return matching(query).length;
+        },
+      },
+    };
+    const historyWindow = loadRunHistoryWindow(
+      prisma as unknown as Parameters<typeof loadRunHistoryWindow>[0],
+      run,
+      {
+        limit: LEGACY_HISTORY_WINDOW_SIZE,
+        includeToolHistory: false,
+        compactedCursor,
+      },
+    );
+    const { compactedHistory } = await readThreadHistory(
+      { deps: { prisma }, run } as unknown as ReadHistoryInput[0],
+      {
+        records: {
+          bot: { id: run.botId },
+          conversationRun: run,
+          historyReach: "all",
+          historyWindow,
+          thread: {
+            id: run.threadId,
+            historyCompactionSummary: savedSummary,
+            historyCompactedUpToSeq: compactedCursor,
+          },
+        } as unknown as ReadHistoryInput[1]["records"],
+      },
+    );
+
+    expect(compactedHistory.summary).toBe(useSummary ? savedSummary : null);
+    const excluded = new Set([...privateSeqs, missingSeq]);
+    const expectedSeqs = Array.from(
+      { length: 303 - firstSeq },
+      (_, index) => index + firstSeq,
+    ).filter((seq) => !excluded.has(seq));
+    expect(compactedHistory.history.map((message) => message.seq)).toEqual(expectedSeqs);
+    expect(JSON.stringify(compactedHistory)).not.toContain(privateText);
+    if (privateSeqs.length === 0) expect(countQueries).toBe(0);
+  },
+);
+
 async function conversationHistory(
   messages: Array<ReturnType<typeof chatMessage> & { toolHistory?: string }>,
   options: {
@@ -184,7 +295,7 @@ async function conversationHistory(
         conversationRun: options.helperWake ? request : run,
         historyReach: "all",
         replaysToolHistory: options.replaysToolHistory ?? false,
-        messages: [...messages].reverse(),
+        historyWindow: { messages: [...messages].reverse(), excludedExternalChatCount: 0 },
         thread: {
           id: "thread",
           externalConversationId:

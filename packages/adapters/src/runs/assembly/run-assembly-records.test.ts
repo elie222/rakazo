@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { assemblyTiming } from "./assembly-timing.js";
-import {
-  compactedHistoryCursor,
-  connectRun,
-  isContiguousAfterCursor,
-  isFreshChat,
-} from "./run-assembly-records.js";
+import { compactedHistoryCursor, connectRun, isFreshChat } from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
 
@@ -134,12 +129,5 @@ describe("skipping already-compacted history rows", () => {
         { routine: false, groupTurn: false },
       ),
     ).toBeUndefined();
-  });
-
-  it("verifies descending rows are contiguous immediately after the cursor", () => {
-    expect(isContiguousAfterCursor([], 149)).toBe(true);
-    expect(isContiguousAfterCursor([{ seq: 152 }, { seq: 151 }, { seq: 150 }], 149)).toBe(true);
-    expect(isContiguousAfterCursor([{ seq: 152 }, { seq: 151 }], 149)).toBe(false);
-    expect(isContiguousAfterCursor([{ seq: 153 }, { seq: 151 }, { seq: 150 }], 149)).toBe(false);
   });
 });

@@ -421,6 +421,51 @@ it.each([
   expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
 });
 
+it.each([
+  { localAssistantChat: undefined, billingEnabled: false, canSkip: false },
+  { localAssistantChat: false, billingEnabled: false, canSkip: false },
+  { localAssistantChat: true, billingEnabled: true, canSkip: false },
+  { localAssistantChat: true, billingEnabled: false, canSkip: true },
+])(
+  "offers first-bot setup without a model for local assistant chat ($localAssistantChat) with billing ($billingEnabled)",
+  async ({ localAssistantChat, billingEnabled, canSkip }) => {
+    const firstBot = vi.mocked(rpc.onboarding.firstBot);
+    firstBot.mockClear().mockResolvedValue({ botId: "chief-1" });
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = mountRoot(host);
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+            <Route path="/app/chief-1" element={<div>First bot</div>} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    await act(async () =>
+      account.resolve({
+        needsModel: true,
+        needsSignupSurvey: false,
+        billingEnabled,
+        localAssistantChat,
+      }),
+    );
+    const skip = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Continue without a model",
+    );
+    expect(firstBot).not.toHaveBeenCalled();
+    if (!canSkip) {
+      expect(skip).toBeUndefined();
+    } else {
+      expect(skip).toBeDefined();
+      await act(async () => skip!.click());
+      expect(firstBot).toHaveBeenCalledOnce();
+      expect(host.textContent).toBe("First bot");
+    }
+  },
+);
+
 it("keeps the linked pricing plan when onboarding takes a user with access to their first bot", async () => {
   const firstBot = deferred<{ botId: string }>();
   vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(firstBot.promise);

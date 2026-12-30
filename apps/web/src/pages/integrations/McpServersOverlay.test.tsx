@@ -32,6 +32,7 @@ const api = vi.hoisted(() => ({
   bots: { list: access.bots },
   me: vi.fn(),
   spaces: { list: vi.fn() },
+  availability: { set: vi.fn() },
 }));
 const organizations = vi.hoisted(() => ({
   current: {
@@ -1195,6 +1196,99 @@ it("adds a server for chosen bots in one call that an older API refuses", async 
     expect(host.textContent).not.toContain("Could not add MCP server");
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.agents).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each(["ask", "direct"])("adds a private %s connection in a one-space account", async (mode) => {
+  const spaceId = "space_1";
+  const endpoint = `http://127.0.0.1:23374/rakazo/assistant/${mode}`;
+  const created = { ...oauthServer(mode), endpoint, allBots: false };
+  const personal = { id: spaceId, name: "Personal", isPersonalDefault: true };
+  api.me.mockResolvedValue({ userId: "owner", spaceId });
+  api.spaces.list.mockResolvedValue({ spaces: [personal] });
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", ownerId: "owner", spaceId },
+    { id: "bot_2", name: "Grace", ownerId: "owner", spaceId },
+    { id: "bot_3", name: "Shared", ownerId: "other", spaceId },
+  ]);
+  mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([created]);
+  mocks.createInSpaces.mockReset().mockResolvedValue(created);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  function type(selector: string, value: string) {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(host.querySelector("#mcp-endpoint")).not.toBeNull());
+    await act(async () => {
+      type("#mcp-name", mode);
+      type("#mcp-endpoint", endpoint);
+    });
+    await clickToolButton(host, "Bearer token");
+    await act(async () => type("#mcp-secret", "synthetic-bearer"));
+    await clickToolButton(host, "Add server");
+    expect(mocks.createInSpaces).not.toHaveBeenCalled();
+    await clickToolButton(host, "Ada");
+    await clickToolButton(host, "Grace");
+    expect(host.textContent).toContain("Only in Personal");
+    expect(host.textContent).not.toContain("All bots");
+    expect(host.textContent).not.toContain("Shared");
+    await clickToolButton(host, "Add server");
+    expect(mocks.createInSpaces).toHaveBeenCalledExactlyOnceWith({
+      config: expect.objectContaining({ endpoint, secret: "synthetic-bearer" }),
+      access: { allBots: false, botIds: ["bot_2"] },
+      spaceIds: [spaceId],
+    });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("repairs a previously saved all-spaces assistant in a one-space account", async () => {
+  const spaceId = "space_1";
+  const broken = {
+    ...oauthServer("assistant"),
+    endpoint: "http://127.0.0.1:23374/rakazo/assistant/direct",
+    slug: "assistant",
+    description: "",
+    envKeys: [],
+    fileKeys: [],
+    allBots: false,
+    availability: { allSpaces: true, spaceIds: [spaceId] },
+  } satisfies McpServer;
+  const repaired = { ...broken, availability: { allSpaces: false, spaceIds: [spaceId] } };
+  api.me.mockResolvedValue({ userId: "owner", spaceId });
+  api.spaces.list.mockResolvedValue({
+    spaces: [{ id: spaceId, name: "Personal", isPersonalDefault: true }],
+  });
+  access.bots.mockResolvedValue([{ id: "bot_1", name: "Ada", ownerId: "owner", spaceId }]);
+  access.all.mockResolvedValue([{ botId: "bot_1", serverId: broken.id }]);
+  mocks.list.mockReset().mockResolvedValue([broken]);
+  mocks.update.mockReset().mockResolvedValue(broken);
+  api.availability.set.mockReset().mockImplementation(async () => {
+    mocks.list.mockResolvedValue([repaired]);
+    return repaired.availability;
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    await clickToolButton(host, "Fix access");
+    await vi.waitFor(() => expect(host.textContent).toContain("Only in Personal"));
+    await clickToolButton(host, "Save");
+    expect(api.availability.set).toHaveBeenCalledExactlyOnceWith({
+      kind: "mcpServer",
+      id: broken.id,
+      allSpaces: false,
+      spaceIds: [spaceId],
+    });
+    await vi.waitFor(() => expect(host.querySelector("#mcp-name")).toBeNull());
+    expect(host.textContent).not.toContain("Fix access");
   } finally {
     await act(async () => root.unmount());
   }

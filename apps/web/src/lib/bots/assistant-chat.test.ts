@@ -16,7 +16,7 @@ const assignment = {
   serverId: "muse",
   botId: "bot",
   allowAllTools: false,
-  allowedTools: ["muse_chat"],
+  allowedTools: ["assistant_chat"],
 };
 
 it("offers only a personal Muse connection assigned to this bot alone", () => {

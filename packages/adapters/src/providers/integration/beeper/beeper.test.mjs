@@ -33,6 +33,7 @@ const outbound = {
   isSender: true,
   timestamp: "2026-12-30T05:00:01.000Z",
   sendStatus: { status: "SUCCESS" },
+  text: question,
 };
 
 function reply(id, fields) {
@@ -303,6 +304,34 @@ test("without bridge send status, waits for a reply linked to the resolved messa
   assert.equal(sends.length, 1);
 });
 
+test("an unchanged pending ID without status does not confirm the outgoing message", async () => {
+  const stop = new AbortController();
+  const { ask, sends } = fixture({
+    sent() {
+      setImmediate(() => stop.abort());
+      return Response.json({ ...outbound, id: pendingId, sendStatus: undefined });
+    },
+    history(_params, current) {
+      const linked = reply("linked", { linkedMessageID: pendingId });
+      current.set(linked.id, linked);
+      return page([linked]);
+    },
+  });
+  let offered = false;
+  await assert.rejects(
+    ask({
+      signal: stop.signal,
+      async acceptReply() {
+        offered = true;
+        return true;
+      },
+    }),
+    { name: "AbortError" },
+  );
+  assert.equal(offered, false);
+  assert.deepEqual(sends, [{ text: question }]);
+});
+
 test("requires explicit acceptance of unlinked Muse text and reoffers an edited version", async () => {
   let answer = reply("unlinked", { text: "Draft" });
   const offers = [];
@@ -477,6 +506,12 @@ test("does not retry failed, uncertain, or misrouted sends", async (t) => {
     [
       "foreign confirmation",
       { sent: () => Response.json({ ...outbound, senderID: "@other:fixture" }) },
+      /receipt for a different message/,
+      true,
+    ],
+    [
+      "different outgoing text",
+      { sent: () => Response.json({ ...outbound, text: "Another message." }) },
       /receipt for a different message/,
       true,
     ],

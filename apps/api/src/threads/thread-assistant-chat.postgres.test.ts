@@ -72,7 +72,7 @@ describe.skipIf(!enabled)("private Muse turns (PostgreSQL)", () => {
           botId,
           serverId: server.id,
           allowAllTools: false,
-          allowedTools: ["muse_chat"],
+          allowedTools: ["assistant_chat"],
         },
       });
       const firstText = "Where is the delivery?";
@@ -141,7 +141,13 @@ describe.skipIf(!enabled)("private Muse turns (PostgreSQL)", () => {
         },
       );
       const api = createRouterClient(
-        createRouter({ prisma, events, jobs, sandbox, env } as unknown as RouterDeps),
+        createRouter({
+          prisma,
+          events,
+          jobs,
+          sandbox,
+          env: { ...env, localAssistantChat: true },
+        } as unknown as RouterDeps),
         { context: { actor: { ...scope, email, isDeploymentOwner: false } } },
       );
       const expectedExternalChat = { id: server.id, revision: server.revision };
@@ -170,6 +176,12 @@ describe.skipIf(!enabled)("private Muse turns (PostgreSQL)", () => {
 
       const completed = await send(firstText);
       expect(completed).toMatchObject({ status: "completed" });
+      const started = await system.event.findMany({
+        where: { threadId: completed.threadId, runId: completed.id, type: "run.started" },
+      });
+      expect(started.map(({ payload }) => payload)).toEqual([
+        expect.objectContaining({ userId, trigger: "user" }),
+      ]);
       const failed = await send(secondText);
       expect(failed).toMatchObject({ status: "failed" });
       const { messages } = await api.threads.messages({ botId });
@@ -179,6 +191,16 @@ describe.skipIf(!enabled)("private Muse turns (PostgreSQL)", () => {
       expect(messages.filter(({ role }) => role === "bot").map(({ blocks }) => blocks)).toEqual([
         [{ kind: "text", text: firstReply }],
       ]);
+      expect(messages.map(({ externalChat }) => externalChat)).toEqual([true, true, true]);
+      const createdEvents = await system.event.findMany({
+        where: { threadId: completed.threadId, type: "thread.message.created" },
+        orderBy: { seq: "asc" },
+      });
+      expect(createdEvents.map(({ payload }) => payload)).toEqual(
+        messages.map(({ id, role }) =>
+          expect.objectContaining({ messageId: id, role, externalChat: true }),
+        ),
+      );
       expect(execute.mock.calls.map(([call]) => ({ args: call.args, route: call.route }))).toEqual(
         [firstText, secondText].map((text) => ({
           args: { text },
@@ -186,7 +208,7 @@ describe.skipIf(!enabled)("private Muse turns (PostgreSQL)", () => {
             connectorId: "mcp",
             resourceId: server.id,
             resourceRevision: server.revision,
-            toolName: "muse_chat",
+            toolName: "assistant_chat",
           },
         })),
       );
@@ -198,7 +220,7 @@ describe.skipIf(!enabled)("private Muse turns (PostgreSQL)", () => {
       expect(execute).toHaveBeenCalledTimes(2);
       await system.botMcpServer.update({
         where: { id: assignment.id },
-        data: { allowedTools: ["muse_chat"] },
+        data: { allowedTools: ["assistant_chat"] },
       });
       const retry = await api.threads.retry({ botId, runId: unsent.id });
       await jobHandlers["run.continue"](retry);
@@ -208,6 +230,15 @@ describe.skipIf(!enabled)("private Muse turns (PostgreSQL)", () => {
       });
       expect(execute).toHaveBeenCalledTimes(3);
       expect(modelRun).not.toHaveBeenCalled();
+      await api.bots.update({ botId, externalChatId: null });
+      const reloaded = await api.threads.get({ botId });
+      expect(reloaded.messages).toContainEqual(
+        expect.objectContaining({
+          id: messages.find(({ role }) => role === "bot")?.id,
+          externalChat: true,
+          blocks: [{ kind: "text", text: firstReply }],
+        }),
+      );
     } finally {
       await jobs.close();
       try {

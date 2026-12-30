@@ -327,7 +327,7 @@ describe("thread stream authorization", () => {
     vi.useRealTimers();
   });
 
-  function threadStream(trigger = "bot_message") {
+  function threadStream(trigger = "bot_message", externalChatId?: string) {
     vi.useFakeTimers();
     const queued: ProductEvent[] = [];
     let waiting: Deferred<IteratorResult<ProductEvent>> | undefined;
@@ -368,7 +368,7 @@ describe("thread stream authorization", () => {
         }),
       },
       run: {
-        findUnique: vi.fn().mockResolvedValue({ trigger }),
+        findUnique: vi.fn().mockResolvedValue({ trigger, externalChatId }),
       },
     } as unknown as PrismaClient;
     const deps = {
@@ -401,6 +401,17 @@ describe("thread stream authorization", () => {
     emit(3, "", { type: "thread.message.updated", payload: payload("user-1") });
     await expect(stream.next()).resolves.toMatchObject({ value: { seq: 3 } });
     await stream.return?.();
+  });
+
+  it("marks replayed private messages written before events carried the marker", async () => {
+    const { client, emit } = threadStream("user", "assistant-connection");
+    const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
+    const blocks = [{ kind: "text", text: "Private reply" }];
+    emit(1, "", { runId: "direct", payload: { messageId: "reply", blocks, role: "bot" } });
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { payload: { messageId: "reply", blocks, externalChat: true } },
+    });
+    await stream.return(undefined);
   });
 
   it("stops delivering a busy thread once the session is revoked", async () => {

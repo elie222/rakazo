@@ -59,7 +59,7 @@ test("an abruptly exited process leaves a reservation before and after dispatch"
     execFileSync(process.execPath, ["--input-type=module", "-e", script, dir], { stdio: "pipe" });
     const ledger = openMuseLedger(dir);
     try {
-      assert.equal(ledger.reserve(request).status, "uncertain");
+      assert.equal(ledger.reserve(request).status, sent ? "dispatched" : "uncertain");
     } finally {
       ledger.close();
     }
@@ -75,7 +75,7 @@ test("another database handle sees a committed reservation before it can dispatc
     assert.equal(second.reserve(request).status, "uncertain");
     operation.markSent("fixture-pending-id");
     assert.equal(operation.releaseUnsent(), false);
-    assert.equal(second.reserve(request).status, "uncertain");
+    assert.equal(second.reserve(request).status, "dispatched");
     operation.complete();
     assert.equal(second.reserve(request).status, "completed");
   } finally {

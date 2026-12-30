@@ -917,9 +917,14 @@ describe("prepareVoice", () => {
     vi.restoreAllMocks();
   });
 
-  function depsWith(summarize?: ReturnType<typeof vi.fn>) {
+  function depsWith(summarize?: ReturnType<typeof vi.fn>, externalChatId: string | null = null) {
     const prisma = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ voiceId: "voice-1" }) },
+      bot: { findFirst: vi.fn().mockResolvedValue({ voiceId: "voice-1", externalChatId }) },
+      message: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
+          externalChat: where.id === "private-reply",
+        })),
+      },
       aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
@@ -955,13 +960,51 @@ describe("prepareVoice", () => {
 
   it("reads a long bot reply as the bot model's summary", async () => {
     const summarize = vi.fn().mockResolvedValue("Deploy done. Next, the release notes.");
-    const result = await prepareVoice(depsWith(summarize), actor, { text: long, botId: "bot-1" });
+    const result = await prepareVoice(depsWith(summarize), actor, {
+      text: long,
+      botId: "bot-1",
+      messageId: "model-reply",
+    });
     expect(summarize).toHaveBeenCalledWith(actor, "bot-1", long, undefined);
     expect(result).toEqual({
       ready: true,
       utterances: ["Deploy done.", "Next, the release notes."],
     });
   });
+
+  it("blocks older clients that omit the message ID while a private assistant is connected", async () => {
+    const summarize = vi.fn();
+    const deps = depsWith(summarize, "assistant");
+    await expect(prepareVoice(deps, actor, { botId: "bot-1", text: long })).rejects.toMatchObject({
+      kind: "BAD_REQUEST",
+    });
+    expect(summarize).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "rejects a private reply before preparing or rendering speech (summaries: %s)",
+    async (summaries) => {
+      const summarize = vi.fn().mockResolvedValue("Summary");
+      const synthesize = vi
+        .fn()
+        .mockResolvedValue({ bytes: new Uint8Array([1]), mimeType: "audio/mpeg" });
+      vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
+      const deps = depsWith(summaries ? summarize : undefined);
+      const input = { text: long, botId: "bot-1", messageId: "private-reply" };
+      await expect(prepareVoice(deps, actor, input)).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+
+      const app = new Hono();
+      mountVoiceHttpRoutes(app, deps, async () => actor, voiceOriginEnv);
+      const response = await app.request("/api/voice/speak", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      expect(response.status).toBe(400);
+      expect(summarize).not.toHaveBeenCalled();
+      expect(synthesize).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ["Chinese", "中".repeat(2400)],

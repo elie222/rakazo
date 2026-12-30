@@ -438,7 +438,7 @@ it.each(["user", "routine", "follow_up", "helper"])(
       records: {
         bot: { id: "bot" },
         thread: { id: "thread", historyCompactionSummary: null, historyCompactedUpToSeq: null },
-        messages: [reply, card],
+        historyWindow: { messages: [reply, card], excludedExternalChatCount: 0 },
         historyReach: "all",
         replaysToolHistory: true,
       },

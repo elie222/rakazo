@@ -117,6 +117,21 @@ it("auto-speaks a new reply when no call is active", () => {
   expect(speak).toHaveBeenCalledWith("second reply", { botId: "bot-b", messageId: "m2" });
 });
 
+it("skips a private reply on arrival and on manual read after disconnect", () => {
+  const first = message("m1", "first reply");
+  const privateReply = { ...message("m2", "private assistant reply"), externalChat: true } as const;
+  renderRead({ snapshot: snapshot([first]) });
+  rerenderRead({ snapshot: snapshot([first, privateReply]) });
+  act(() => latest.speakMessage(privateReply));
+  expect(speak).not.toHaveBeenCalled();
+
+  rerenderRead({ snapshot: snapshot([first, privateReply, message("m3", "model reply")]) });
+  expect(speak).toHaveBeenCalledExactlyOnceWith("model reply", {
+    botId: "bot-b",
+    messageId: "m3",
+  });
+});
+
 it("silently handles a hidden tab's remote reply and still reads new visible replies", () => {
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
   const first = message("m1", "first reply");

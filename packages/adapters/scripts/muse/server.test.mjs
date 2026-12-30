@@ -4,13 +4,14 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { mintToken } from "@rakazo/core/node/opaque-token";
 import { startMuseServer } from "./server.mjs";
 
 const version = "2025-11-25";
-const names = { ask: "ask_muse", direct: "muse_chat" };
+const names = { ask: "ask_assistant", direct: "assistant_chat" };
 
 function fixture(t, options = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "rakazo-muse-server-"));
@@ -255,7 +256,7 @@ test("a disconnect or helper close aborts delivery and blocks a retry after rest
     });
     const duplicate = await restarted.call("ask", "operation", "A question");
     assert.equal(duplicate.result.isError, true);
-    assert.match(duplicate.result.content[0].text, /could not be verified/i);
+    assert.equal(duplicate.result._meta["rakazo.dev/delivery"], "dispatched");
     assert.equal(retried, false);
   }
 });
@@ -289,28 +290,107 @@ test("the timeout answers even if delivery ignores the signal, and keeps the mod
   assert.match(retry.result.content[0].text, /could not be verified/i);
 });
 
-test("a decline and an ambiguous adapter failure both block replays without leaking error details", async (t) => {
-  const { start, connections } = fixture(t);
-  const seen = [];
-  const server = await start(async ({ operationId }) => {
-    seen.push(operationId);
-    const failure = new Error(`private error with ${connections.ask.token}`);
-    if (operationId === "decline") failure.code = "MUSE_DELIVERY_DENIED";
-    throw failure;
+test("an interrupted preview can be approved again after restart", async (t) => {
+  const entered = Promise.withResolvers();
+  let approvals = 0;
+  const { start } = fixture(t, {
+    async approve({ signal }) {
+      if (++approvals !== 1) return;
+      entered.resolve();
+      await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+    },
   });
-  for (const [id, message] of [
-    ["decline", /declined/i],
-    ["failure", /could not be verified/i],
-  ]) {
-    for (let retry = 0; retry < 2; retry++) {
-      const failed = await server.call("ask", id, "A question");
-      assert.equal(failed.result.isError, true);
-      assert.match(failed.result.content[0].text, message);
-      assert.doesNotMatch(JSON.stringify(failed), /private error/);
-      assert.equal(JSON.stringify(failed).includes(connections.ask.token), false);
-    }
+  let sends = 0;
+  const deliver = async ({ onSent }) => {
+    sends++;
+    await onSent({ pendingMessageId: "fixture-id" });
+    return "Reply";
+  };
+  const first = await start(deliver);
+  const interrupted = assert.rejects(first.call("direct", "op", "A question"));
+  await entered.promise;
+  await first.close();
+  await interrupted;
+
+  const restarted = await start(deliver);
+  const approval = await restarted.call("direct", "op", "A question");
+  assert.equal(approval.result.resultType, "input_required");
+  const continuation = {
+    ...toolCall("direct", "op", "A question"),
+    requestState: approval.result.requestState,
+  };
+  assert.equal(sends, 0);
+  const reply = await restarted.rpc("direct", "tools/call", continuation);
+  assert.equal(reply.result.content[0].text, "Reply");
+  const replay = await restarted.rpc("direct", "tools/call", continuation);
+  assert.equal(replay.result.isError, true);
+  assert.equal(sends, 1);
+});
+
+test("an expired continuation cannot send and the same operation can ask for fresh approval", async (t) => {
+  const { start } = fixture(t, { approve: async () => {} });
+  let sends = 0;
+  const server = await start(async ({ onSent }) => {
+    sends++;
+    await onSent({ pendingMessageId: "fixture-id" });
+    return "Reply";
+  });
+  const call = toolCall("direct", "op", "A question");
+  const first = await server.call("direct", "op", "A question");
+  assert.equal(first.result.resultType, "input_required");
+  const stale = { ...call, requestState: first.result.requestState };
+  await setTimeout(5_050);
+  const expired = await server.rpc("direct", "tools/call", stale);
+  assert.equal(expired.result._meta["rakazo.dev/delivery"], "not-sent");
+  const second = await server.call("direct", "op", "A question");
+  assert.equal(second.result.resultType, "input_required");
+  assert.notEqual(second.result.requestState, stale.requestState);
+  assert.equal((await server.rpc("direct", "tools/call", stale)).result.isError, true);
+  assert.equal(sends, 0);
+  const continuation = { ...call, requestState: second.result.requestState };
+  assert.equal(
+    (await server.rpc("direct", "tools/call", continuation)).result.content[0].text,
+    "Reply",
+  );
+  assert.equal(sends, 1);
+});
+
+test("a decline is durable and skips both the preview and dispatch on replay", async (t) => {
+  let approvals = 0;
+  const { start } = fixture(t, {
+    async approve() {
+      approvals++;
+      throw Object.assign(new Error("private error"), { code: "MUSE_DELIVERY_DENIED" });
+    },
+  });
+  const deliver = () => assert.fail("A declined message must not send");
+  const first = await start(deliver);
+  const declined = await first.call("ask", "decline", "A question");
+  assert.equal(declined.result.isError, true);
+  assert.equal(declined.result._meta["rakazo.dev/delivery"], "denied");
+  assert.match(declined.result.content[0].text, /declined/i);
+  assert.doesNotMatch(JSON.stringify(declined), /private error/);
+  await first.close();
+  const restarted = await start(deliver);
+  assert.deepEqual(await restarted.call("ask", "decline", "A question"), declined);
+  assert.equal(approvals, 1);
+});
+
+test("an ambiguous adapter failure blocks replays without leaking error details", async (t) => {
+  const { start, connections } = fixture(t);
+  let sends = 0;
+  const server = await start(async () => {
+    sends++;
+    throw new Error(`private error with ${connections.ask.token}`);
+  });
+  for (let retry = 0; retry < 2; retry++) {
+    const failed = await server.call("ask", "failure", "A question");
+    assert.equal(failed.result.isError, true);
+    assert.match(failed.result.content[0].text, /could not be verified/i);
+    assert.doesNotMatch(JSON.stringify(failed), /private error/);
+    assert.equal(JSON.stringify(failed).includes(connections.ask.token), false);
   }
-  assert.deepEqual(seen, ["decline", "failure"]);
+  assert.equal(sends, 1);
 });
 
 test("the Rakazo adapters' installed MCP SDK can discover and call both tools", async (t) => {

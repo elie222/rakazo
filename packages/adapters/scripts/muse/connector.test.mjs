@@ -6,7 +6,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { mintToken } from "@rakazo/core/node/opaque-token";
 import { ConnectorRegistry } from "../../src/integrations/connector-registry.ts";
-import { AssistantNotSentError, executeAssistantChat } from "../../src/mcp/assistant-chat.ts";
+import {
+  AssistantDeliveryError,
+  AssistantNotSentError,
+  executeAssistantChat,
+} from "../../src/mcp/assistant-chat.ts";
 import { McpConnector } from "../../src/mcp/mcp-connector.ts";
 import { Beeper } from "../../src/providers/integration/beeper/beeper.mjs";
 import { EncryptedSecretStore } from "../../src/secrets/secrets.ts";
@@ -124,6 +128,23 @@ test("a Beeper outage before POST permits a fresh approval for the same message"
   assert.equal(approvals, 2);
 });
 
+test("a terminal decline reaches Rakazo as a denied delivery", async (t) => {
+  let approvals = 0;
+  const { direct } = await fixture(
+    t,
+    () => assert.fail("A declined message must not send"),
+    async () => {
+      approvals++;
+      throw Object.assign(new Error("Declined in the terminal"), { code: "MUSE_DELIVERY_DENIED" });
+    },
+  );
+  const declined = (error) =>
+    error instanceof AssistantDeliveryError && error.delivery === "denied";
+  await assert.rejects(direct(), declined);
+  await assert.rejects(direct({ runId: "another attempt" }), declined);
+  assert.equal(approvals, 1);
+});
+
 test("Rakazo discovers only Ask and sends each approved Muse turn once to its paired Beeper chat", async (t) => {
   const transcript = [];
   const events = [];
@@ -141,6 +162,7 @@ test("Rakazo discovers only Ask and sends each approved Muse turn once to its pa
       hasMore: false,
     },
   }));
+  const directChat = chats.find(({ id }) => id === "second");
   const messages = new Map();
   const page = (items) => Response.json({ items, hasMore: false });
   const fetchBeeper = async (url, { method, headers, body }) => {
@@ -197,7 +219,9 @@ test("Rakazo discovers only Ask and sends each approved Muse turn once to its pa
         write: (line) => transcript.push(line),
         async ask(question) {
           const action = /\b(send|accept)\b/i.exec(question)?.[1].toLowerCase();
-          events.push({ action, preview: transcript.slice(-2) });
+          const preview = transcript.slice(-2);
+          events.push({ action, preview });
+          if (action === "send" && preview[0].includes("Personal")) directChat.title = "Work";
           return "yes";
         },
       },
@@ -225,7 +249,7 @@ test("Rakazo discovers only Ask and sends each approved Muse turn once to its pa
   const tools = await connector.discoverTools(context);
   assert.deepEqual(
     tools.map((tool) => tool.name),
-    ["mcp__ask__ask_muse"],
+    ["mcp__ask__ask_assistant"],
   );
   const call = {
     tool: tools[0].name,
@@ -240,20 +264,22 @@ test("Rakazo discovers only Ask and sends each approved Muse turn once to its pa
   assert.equal((await send(call))[0].data.isError, true);
   const spoof = await send({
     ...call,
-    route: { ...call.route, resourceId: "direct", toolName: "muse_chat" },
+    route: { ...call.route, resourceId: "direct", toolName: "assistant_chat" },
   });
   assert.equal(spoof[0].type, "error");
+  directChat.title = "Personal";
   assert.equal(await direct(), "Direct side answer");
   await assert.rejects(direct({ runId: "another attempt" }));
   assert.deepEqual(events, [
     { action: "send", preview: ['Ask Muse to "first (Muse)"', '"ask text\\n second line"'] },
     { chatID: "first", body: { text: "ask text\n second line" } },
     { action: "accept", preview: ['Reply from "first (Muse)" for Ask Muse', '"Ask side answer"'] },
-    { action: "send", preview: ['Muse Chat to "second (Muse)"', '"direct text"'] },
+    { action: "send", preview: ['Muse Chat to "Personal (Muse)"', '"direct text"'] },
+    { action: "send", preview: ['Muse Chat to "Work (Muse)"', '"direct text"'] },
     { chatID: "second", body: { text: "direct text" } },
     {
       action: "accept",
-      preview: ['Reply from "second (Muse)" for Muse Chat', '"Direct side answer"'],
+      preview: ['Reply from "Work (Muse)" for Muse Chat', '"Direct side answer"'],
     },
   ]);
 });

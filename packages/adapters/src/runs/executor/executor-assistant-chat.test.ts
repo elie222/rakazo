@@ -14,7 +14,7 @@ const dispatch =
       executionId: string;
       args: unknown;
       route: ConnectorCall["route"];
-    }) => Promise<string>
+    }) => Promise<string | Record<string, unknown>>
   >();
 
 function fixture() {
@@ -83,6 +83,15 @@ function fixture() {
     sourceRuns: { some: run },
   };
   const runtime = vi.fn();
+  const connection = vi.fn(async () => ({
+    server: {
+      id: "server-1",
+      slug: "private",
+      transport: "streamable_http",
+      endpoint: "http://127.0.0.1:3001/rakazo/assistant/direct",
+    },
+    allowAllTools: true,
+  }));
   const realtime = new InMemoryRealtimeFanout();
   const shutdown = new AbortController();
   const finalizeRun = vi.fn(async (input: FinalizeRunInput) => {
@@ -102,15 +111,7 @@ function fixture() {
         sql[0]?.includes('SELECT "computerSwitching", "externalChatId"') ? [bot] : [],
       bot: { findUniqueOrThrow: async () => bot },
       botMcpServer: {
-        findFirst: async () => ({
-          server: {
-            id: "server-1",
-            slug: "private",
-            transport: "streamable_http",
-            endpoint: "http://127.0.0.1:3001/rakazo/assistant/direct",
-          },
-          allowAllTools: true,
-        }),
+        findFirst: connection,
       },
       spaceMember: { findUnique: async () => ({ id: "member-1" }) },
       run: {
@@ -131,8 +132,10 @@ function fixture() {
     events: { finalizeRun },
     connector: {
       async *execute({ executionId, args, route }: ConnectorCall, { signal }: AdapterContext) {
-        const text = await dispatch({ executionId, args, route, signal });
-        yield { type: "result", data: { content: [{ type: "text", text }] } };
+        const result = await dispatch({ executionId, args, route, signal });
+        const data =
+          typeof result === "string" ? { content: [{ type: "text", text: result }] } : result;
+        yield { type: "result", data };
       },
     },
     runtime: fakeRuntime(runtime),
@@ -141,7 +144,19 @@ function fixture() {
   });
   const start = (shutdownSignal = shutdown.signal) =>
     createRunExecutor({ ...deps, shutdownSignal }).continueRun(run.id, "worker-1");
-  return { bot, thread, run, source, runtime, finalizeRun, realtime, shutdown, start, deps };
+  return {
+    bot,
+    thread,
+    run,
+    source,
+    runtime,
+    finalizeRun,
+    realtime,
+    shutdown,
+    start,
+    deps,
+    connection,
+  };
 }
 
 function matches(row: Record<string, unknown>, conditions: Record<string, unknown>): boolean {
@@ -173,7 +188,7 @@ describe("private assistant chat execution", () => {
         route: expect.objectContaining({
           resourceId: "server-1",
           resourceRevision: 4,
-          toolName: "muse_chat",
+          toolName: "assistant_chat",
         }),
       }),
     );
@@ -351,6 +366,30 @@ describe("private assistant chat execution", () => {
     expect(f.runtime).not.toHaveBeenCalled();
   });
 
+  it("keeps delivery uncertain when access is lost after a dispatch and shutdown", async () => {
+    const f = fixture();
+    const started = deferred<AbortSignal>();
+    const reply = deferred<string>();
+    dispatch.mockImplementationOnce(({ signal }) => {
+      started.resolve(signal);
+      return reply.promise;
+    });
+    const first = f.start();
+    await started.promise;
+    f.shutdown.abort();
+    await first;
+    f.connection.mockRejectedValue(new Error("Access revoked"));
+    await f.start(new AbortController().signal);
+    const [outcome] = f.finalizeRun.mock.calls[0]!;
+    expect(outcome).toMatchObject({
+      outcome: "failed",
+      error: expect.stringContaining("Check the connected chat"),
+    });
+    expect(outcome).not.toHaveProperty("retryable", true);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    reply.resolve("Late reply");
+  });
+
   it("reports uncertainty once without model fallback or connector error details", async () => {
     const f = fixture();
     dispatch.mockRejectedValue(new Error("UNSAFE_CONNECTOR_DETAILS"));
@@ -363,6 +402,23 @@ describe("private assistant chat execution", () => {
     expect(JSON.stringify(outcome)).not.toContain("UNSAFE_CONNECTOR_DETAILS");
     expect(outcome).not.toHaveProperty("retryable", true);
     expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(f.runtime).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["denied", "The send was declined."],
+    ["dispatched", "A send request was accepted."],
+  ])("reports a %s delivery without offering a retry", async (delivery, message) => {
+    const f = fixture();
+    dispatch.mockResolvedValue({
+      isError: true,
+      _meta: { "rakazo.dev/delivery": delivery },
+      content: [{ type: "text", text: "Private connector details" }],
+    });
+    await f.start();
+    const [outcome] = f.finalizeRun.mock.calls[0]!;
+    expect(outcome).toMatchObject({ outcome: "failed", error: expect.stringContaining(message) });
+    expect(outcome).not.toHaveProperty("retryable", true);
     expect(f.runtime).not.toHaveBeenCalled();
   });
 

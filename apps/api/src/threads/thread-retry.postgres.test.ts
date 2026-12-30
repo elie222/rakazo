@@ -35,7 +35,11 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
   let actor: Actor;
   let botId: string;
   let threadId: string;
-  let env: { agentRuntime: string; deploymentModelConfigured: boolean };
+  let env: {
+    agentRuntime: string;
+    deploymentModelConfigured: boolean;
+    localAssistantChat: boolean;
+  };
   let call: (path: string, input: Record<string, unknown>, viewer?: Actor) => Promise<Response>;
   const enqueue = vi.fn().mockResolvedValue(undefined);
 
@@ -59,7 +63,7 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     botId = identity.botId;
     actor = { spaceId: identity.spaceId, userId: identity.userId } as Actor;
     threadId = (await system.thread.findFirstOrThrow({ where: { botId } })).id;
-    env = { agentRuntime: "scripted", deploymentModelConfigured: false };
+    env = { agentRuntime: "scripted", deploymentModelConfigured: false, localAssistantChat: true };
     const deps = {
       prisma,
       events: createThreadEvents(prisma),
@@ -216,6 +220,24 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
 
   const directSend = (input: Record<string, unknown> = {}) =>
     call("send", { botId, text: "Tell me a story.", ...input });
+
+  it("refuses sends and retries on a direct binding without the local opt-in", async () => {
+    const { expected, externalChat } = await bindExternalChat();
+    const { run } = await failedReply({ externalChat });
+    env.localAssistantChat = false;
+
+    expect((await directSend({ expectedExternalChat: expected })).status).toBe(403);
+    expect((await retry(run.id)).status).toBe(403);
+    expect(await system.run.count({ where: { threadId } })).toBe(1);
+    expect(await system.message.count({ where: { threadId } })).toBe(1);
+    expect(enqueue).not.toHaveBeenCalled();
+
+    await system.bot.update({
+      where: { id: botId },
+      data: { externalChatId: null, externalChatRevision: null },
+    });
+    expect((await directSend()).status).toBe(200);
+  });
 
   it("admits a pinned owner reply without a model and replays the same nonce", async () => {
     env.agentRuntime = "pi";
@@ -387,6 +409,25 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
       await system.user.delete({ where: { id: guestId } });
     }
     expect(await system.message.count({ where: { threadId: side.id } })).toBe(0);
+  });
+
+  it.each(["rebind", "disconnect"])("removes Retry after %s", async (change) => {
+    const { externalChat } = await bindExternalChat();
+    const { run } = await failedReply({ externalChat });
+    const before = await call("get", { botId });
+    expect(await before.json()).toMatchObject({ json: { run: { id: run.id, retryable: true } } });
+    await system.bot.update({
+      where: { id: botId },
+      data:
+        change === "rebind"
+          ? { externalChatRevision: { increment: 1 } }
+          : { externalChatId: null, externalChatRevision: null },
+    });
+    const after = await call("get", { botId });
+    const body = (await after.json()) as { json: { run: { id: string; retryable?: boolean } } };
+    expect(body.json.run.id).toBe(run.id);
+    expect(body.json.run.retryable).toBeUndefined();
+    expect((await retry(run.id)).status).toBe(409);
   });
 
   it("keeps the original external route on retry and rejects it after rebinding", async () => {

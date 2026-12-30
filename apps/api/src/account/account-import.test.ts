@@ -180,9 +180,16 @@ describe("account import archive", () => {
     await expect(importBytes(bytes)).rejects.toThrow("not a readable Rakazo export");
   });
 
+  it.each([1, 2])("accepts a version %i archive", async (version) => {
+    const bytes = buildArchive([
+      ["manifest.json", JSON.stringify({ ...manifestFor([]), version })],
+    ]);
+    await expect(importBytes(bytes)).resolves.toEqual({ spaces: [] });
+  });
+
   it("rejects a newer version", async () => {
     const bytes = buildArchive([
-      ["manifest.json", JSON.stringify({ ...manifestFor([]), version: 2 })],
+      ["manifest.json", JSON.stringify({ ...manifestFor([]), version: 3 })],
     ]);
     await expect(importBytes(bytes)).rejects.toThrow("newer version of Rakazo");
   });

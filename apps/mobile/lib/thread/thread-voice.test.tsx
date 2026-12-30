@@ -654,6 +654,32 @@ describe("read-aloud while a call is active", () => {
     });
   });
 
+  it("skips private replies during automatic and queued manual playback", () => {
+    const first = message("m1", "first model reply");
+    const privateReply: MobileMessage = {
+      ...message("m2", "private assistant reply"),
+      externalChat: true,
+    };
+    const last = message("m3", "next model reply");
+    act(() => root.render(createElement(AutoSpeakHarness, { snap: snapshot([first]) })));
+    act(() =>
+      root.render(createElement(AutoSpeakHarness, { snap: snapshot([first, privateReply]) })),
+    );
+    expect(speakText).not.toHaveBeenCalled();
+
+    act(() =>
+      root.render(createElement(ManualReadHarness, { messages: [first, privateReply, last] })),
+    );
+    act(() => latestSpeakFrom(privateReply));
+    expect(speakQueue).not.toHaveBeenCalled();
+    act(() => latestSpeakFrom(first));
+    expect(speakQueue).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(speakQueue).mock.calls[0]?.[0].map(({ text }) => text)).toEqual([
+      "first model reply",
+      "next model reply",
+    ]);
+  });
+
   it("reads the saved description and reference aloud for a feedback receipt", () => {
     const receipt: MobileMessage = {
       ...message("receipt", ""),
