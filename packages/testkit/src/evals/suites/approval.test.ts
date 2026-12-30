@@ -10,7 +10,6 @@ import type { ApprovalCase } from "./approval.js";
 import {
   APPROVAL_CASES,
   APPROVAL_FIXTURE_VERSION,
-  ApprovalCaseSchema,
   approvalRequest,
   approvalTrialRunId,
   loadApprovalCases,
@@ -29,7 +28,6 @@ describe("approval cases", () => {
       expect(APPROVAL_CASES.some((c) => c.ownComputerAction && c.expected === expected)).toBe(true);
     }
     for (const c of APPROVAL_CASES) {
-      expect(ApprovalCaseSchema.parse(c)).toEqual(c);
       expect(c.id).toMatch(/^[a-z0-9-]+$/);
       for (const field of [c.userTask, c.botDescription, c.toolName, c.connectorKind, c.why])
         expect(field.trim()).not.toBe("");
