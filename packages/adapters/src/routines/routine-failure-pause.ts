@@ -1,3 +1,4 @@
+import { isComputerAllowanceUsed } from "@rakazo/contracts";
 import { isServerRunError, normalizeRunError } from "@rakazo/core";
 import type { Prisma, PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -74,7 +75,10 @@ async function failingStreak(
 }
 
 function pauseThreshold(error: string): number {
-  return normalizeRunError(error).recovery === "signIn" ? 1 : ROUTINE_FAILURE_PAUSE_AFTER;
+  if (normalizeRunError(error).recovery === "signIn" || isComputerAllowanceUsed(error)) {
+    return 1;
+  }
+  return ROUTINE_FAILURE_PAUSE_AFTER;
 }
 
 function failureCause(error: string): string {
@@ -130,7 +134,9 @@ export async function pauseRoutineAfterRepeatedFailures(
   const text =
     recovery === "signIn"
       ? `I paused the **${paused.name}** routine because your model sign-in expired.\n\nSign in again in Settings → Models, then turn the routine back on.`
-      : `I paused the **${paused.name}** routine because its last ${paused.failureCount} runs failed: ${summary}\n\nReply here and I'll help fix it.`;
+      : isComputerAllowanceUsed(paused.error)
+        ? `I paused the **${paused.name}** routine because you have no computer hours left.\n\nUpgrade your plan in Settings → Billing, or switch to a smaller computer or your own device in Settings → Computers, then turn the routine back on.`
+        : `I paused the **${paused.name}** routine because its last ${paused.failureCount} runs failed: ${summary}\n\nReply here and I'll help fix it.`;
   await postRoutineWatchMessage(deps, {
     spaceId: run.spaceId,
     threadId,
