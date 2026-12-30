@@ -72,6 +72,7 @@ export function readComputerDiskState(prisma: Pick<PrismaClient, "computer">, co
       homeSaveLimit: true,
       homeStorageRevision: true,
       homeDiskId: true,
+      restorePending: true,
       autoRecoveredAt: true,
     },
   });
@@ -85,11 +86,17 @@ async function readLockedComputerDisk(
   return readComputerDiskState(tx, computerId);
 }
 
+/**
+ * The stopped-row update for a machine its provider lost. Must run in the transaction that writes
+ * it: refusals preserve updatedAt, so the row is locked and re-read before deciding whether the
+ * reference has to stay because its disk holds the only current copy.
+ */
 export async function lostComputerDiskUpdate(
   tx: Pick<PrismaClient, "$queryRaw" | "computer">,
   computer: DiskState & { id: string },
-  ignorePendingAt?: Date,
+  opts: { control: "keep" | "release"; ignorePendingAt?: Date },
 ) {
+  const { ignorePendingAt } = opts;
   const latest = await readLockedComputerDisk(tx, computer.id);
   const pending =
     ignorePendingAt && latest?.homeBackupPendingAt?.getTime() === ignorePendingAt.getTime()
@@ -97,7 +104,7 @@ export async function lostComputerDiskUpdate(
       : {};
   const keepDisk = needsOriginalDisk({ ...computer, ...latest, ...pending });
   return {
-    ...stoppedComputer({ machine: keepDisk ? "kept" : "gone", control: "release" }),
+    ...stoppedComputer({ machine: keepDisk ? "kept" : "gone", control: opts.control }),
     ...(!keepDisk && pending),
   };
 }
