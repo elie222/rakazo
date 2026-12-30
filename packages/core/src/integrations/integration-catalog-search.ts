@@ -1,7 +1,11 @@
 import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
 import { deadlineSignal } from "../primitives/async.js";
 import { ClientError } from "../primitives/client-error.js";
-import { cancelResponseBody } from "../primitives/http-response.js";
+import {
+  cancelResponseBody,
+  ResponseTooLargeError,
+  readResponseTextWithin,
+} from "../primitives/http-response.js";
 import { isRecord } from "../primitives/records.js";
 
 export const PUBLIC_INTEGRATION_CATALOG_URL = "https://integrations.sh";
@@ -62,8 +66,15 @@ export async function searchIntegrationCatalog(input: {
   }
   let body: string;
   try {
-    body = await readBoundedResponse(response);
+    body = await readResponseTextWithin(response, {
+      maxBytes: RESPONSE_LIMIT,
+      tooLargeMessage: "Integration catalog response is too large",
+      signal: input.signal,
+    });
   } catch (error) {
+    if (error instanceof ResponseTooLargeError) {
+      throw new IntegrationCatalogUnavailableError(error.message);
+    }
     if (error instanceof IntegrationCatalogUnavailableError || input.signal.aborted) throw error;
     throw new IntegrationCatalogUnavailableError(undefined, { cause: error });
   }
@@ -81,34 +92,6 @@ function parseJson(body: string): unknown {
     return JSON.parse(body);
   } catch (error) {
     throw new IntegrationCatalogUnavailableError(INVALID_RESPONSE, { cause: error });
-  }
-}
-
-async function readBoundedResponse(response: Response): Promise<string> {
-  const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > RESPONSE_LIMIT) {
-    throw new IntegrationCatalogUnavailableError("Integration catalog response is too large");
-  }
-  if (!response.body) return "";
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let body = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > RESPONSE_LIMIT) {
-        await reader.cancel();
-        throw new IntegrationCatalogUnavailableError("Integration catalog response is too large");
-      }
-      body += decoder.decode(value, { stream: true });
-    }
-    return body + decoder.decode();
-  } finally {
-    reader.releaseLock();
   }
 }
 

@@ -1,4 +1,4 @@
-import { readJsonObjectWithin, readResponseWithin } from "../primitives/response-bytes.js";
+import { readJsonObjectWithin, readResponseWithin } from "../primitives/http-response.js";
 
 /** How long a client waits for `/api/voice/*` to answer. */
 export const VOICE_RESPONSE_TIMEOUT_MS = 70_000;

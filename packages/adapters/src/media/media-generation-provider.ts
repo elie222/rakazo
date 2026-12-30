@@ -8,7 +8,12 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  deadlineSignal,
+  ResponseTooLargeError,
+  readResponseWithin,
+} from "@rakazo/core";
 import { z } from "zod";
 import type { ResolveHostname } from "../web/web-ssrf.js";
 import { fetchSafeWebBytes } from "../web/web-ssrf.js";
@@ -54,26 +59,19 @@ export function validateGeneratedMedia(output: GeneratedMedia, kind: "image" | "
 
 async function boundedBytes(response: Response, limit: number): Promise<Uint8Array> {
   if (Number(response.headers.get("content-length")) > limit) {
-    await response.body?.cancel();
+    cancelResponseBody(response);
     throw new MediaGenerationError("output_limit");
   }
-  const reader = response.body?.getReader();
-  if (!reader) throw new MediaGenerationError("provider_failure");
-  const chunks: Uint8Array[] = [];
-  let length = 0;
+  if (!response.body) throw new MediaGenerationError("provider_failure");
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.length;
-      if (length > limit) throw new MediaGenerationError("output_limit");
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
+    return await readResponseWithin(response, {
+      maxBytes: limit,
+      tooLargeMessage: "Media response is too large",
+    });
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError) throw new MediaGenerationError("output_limit");
+    throw error;
   }
-  return Buffer.concat(chunks, length);
 }
 
 const queueJob = z.object({
