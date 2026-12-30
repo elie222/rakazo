@@ -28,6 +28,7 @@ import {
 import { parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
 import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import { z } from "zod";
+import { cardSnapshotFields, stripeCardSchema } from "./stripe-card.js";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
 const STRIPE_API_VERSION = "2026-09-30.endive";
@@ -73,10 +74,7 @@ const subscriptionSchema = z.object({
     .object({ feedback: z.string().nullish(), comment: z.string().nullish() })
     .nullish(),
   default_payment_method: z
-    .union([
-      z.string(),
-      z.object({ card: z.object({ fingerprint: z.string().nullish() }).nullish() }),
-    ])
+    .union([z.string(), z.object({ card: stripeCardSchema.nullish() })])
     .nullish(),
   latest_invoice: z
     .union([
@@ -1060,8 +1058,6 @@ function toSnapshot(
 ): BillingSubscriptionSnapshot {
   const item = subscription.items.data[0];
   if (!item) throw new Error("Stripe subscription has no items");
-  const method = subscription.default_payment_method;
-  const fingerprint = typeof method === "object" ? method?.card?.fingerprint : undefined;
   const reason = cancellationReason(subscription.cancellation_details?.feedback);
   const comment = subscription.cancellation_details?.comment?.trim();
   const invoice = subscription.latest_invoice;
@@ -1095,7 +1091,7 @@ function toSnapshot(
             : {}),
         }
       : {}),
-    ...(fingerprint ? { cardFingerprint: fingerprint } : {}),
+    ...cardSnapshotFields(subscription.default_payment_method),
     ...(reason ? { cancellationReason: reason } : {}),
     ...(comment ? { cancellationComment: comment } : {}),
   };
