@@ -71,7 +71,7 @@ describe("API request body limits", () => {
   });
 
   it("keeps the RPC allowance above the largest supported attachment envelope", () => {
-    expect(MAX_RPC_REQUEST_BYTES).toBeGreaterThan(ATTACHMENT_MAX_BASE64_LENGTH);
+    expect(rpcRequestMaxBytes()).toBeGreaterThan(ATTACHMENT_MAX_BASE64_LENGTH);
     expect(MAX_AUTH_REQUEST_BYTES).toBeLessThan(MAX_RPC_REQUEST_BYTES);
   });
 
