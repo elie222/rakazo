@@ -1,8 +1,17 @@
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem, withTransactionRetry } from "@rakazo/db";
+import {
+  advisoryLock,
+  pushDesktopLock,
+  pushDeviceLock,
+  pushExpoTokenLock,
+  pushTokenLock,
+  pushUserLock,
+  pushVoipTokenLock,
+  runAsSystem,
+  withTransactionRetry,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 
@@ -101,12 +110,12 @@ export class PrismaPushTokenStore implements PushTokenStore {
       withTransactionRetry(() =>
         this.prisma.$transaction(async (tx) => {
           // Locks are taken in sorted key order so concurrent registrations never deadlock.
-          await advisoryLock(tx, "push-device", id, "joined");
+          await advisoryLock(tx, pushDeviceLock(id));
           if (registration.expoToken)
-            await advisoryLock(tx, "push-expo", credentialDigest(registration.expoToken), "joined");
-          await advisoryLock(tx, "push-user", userId, "joined");
+            await advisoryLock(tx, pushExpoTokenLock(credentialDigest(registration.expoToken)));
+          await advisoryLock(tx, pushUserLock(userId));
           if (registration.voipToken)
-            await advisoryLock(tx, "push-voip", credentialDigest(registration.voipToken), "joined");
+            await advisoryLock(tx, pushVoipTokenLock(credentialDigest(registration.voipToken)));
           const sessions = await tx.$queryRaw<
             Array<{ id: string }>
           >`SELECT id FROM "session" WHERE id = ${sessionId} AND "userId" = ${userId} AND "expiresAt" > CURRENT_TIMESTAMP FOR UPDATE`;
@@ -183,7 +192,7 @@ export class PrismaPushTokenStore implements PushTokenStore {
       withTransactionRetry(() =>
         this.prisma.$transaction(async (tx) => {
           // Serialized with registration: concurrent invalidations each apply to the latest row.
-          await advisoryLock(tx, "push-device", id, "joined");
+          await advisoryLock(tx, pushDeviceLock(id));
           const row = await tx.callPushDevice.findUnique({ where: { id } });
           if (row?.userId !== userId) return;
           const registration =
@@ -250,8 +259,8 @@ export class PrismaPushTokenStore implements PushTokenStore {
     return runAsSystem("register a desktop notification token", () =>
       withTransactionRetry(() =>
         this.prisma.$transaction(async (tx) => {
-          await advisoryLock(tx, "push-desktop", id, "joined");
-          await advisoryLock(tx, "push-user", userId, "joined");
+          await advisoryLock(tx, pushDesktopLock(id));
+          await advisoryLock(tx, pushUserLock(userId));
           // A registration that lost a race with sign-out must not publish the token.
           const sessions = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM "session" WHERE id = ${sessionId} AND "userId" = ${userId}
@@ -472,8 +481,8 @@ export class PrismaPushTokenStore implements PushTokenStore {
         this.prisma.$transaction(async (tx) => {
           // Account locks serialize sign-out/replacement; token locks serialize device handover.
           // Keep advisory acquisition ordered; row-lock conflicts during handover are retried.
-          await advisoryLock(tx, "push-token", tokenDigest, "joined");
-          await advisoryLock(tx, "push-user", userId, "joined");
+          await advisoryLock(tx, pushTokenLock(tokenDigest));
+          await advisoryLock(tx, pushUserLock(userId));
           // Legacy files are weaker evidence than any existing database registration.
           // Use the same locks as live registration so the check and insert are atomic.
           if (
@@ -524,7 +533,7 @@ export class PrismaPushTokenStore implements PushTokenStore {
     await runAsSystem("remove an account's notification devices", () =>
       withTransactionRetry(() =>
         this.prisma.$transaction(async (tx) => {
-          await advisoryLock(tx, "push-user", userId, "joined");
+          await advisoryLock(tx, pushUserLock(userId));
           await tx.pushRegistration.deleteMany({
             where: { userId, ...(tokenDigest ? { tokenDigest } : {}) },
           });
@@ -537,7 +546,7 @@ export class PrismaPushTokenStore implements PushTokenStore {
     await runAsSystem("revoke or retarget a session's notification registration", () =>
       withTransactionRetry(() =>
         this.prisma.$transaction(async (tx) => {
-          await advisoryLock(tx, "push-user", userId, "joined");
+          await advisoryLock(tx, pushUserLock(userId));
           const where = { userId, sessionId };
           // Password changes may retarget a live installation; sign-out revokes every transport.
           if (!nextSessionId) {

@@ -18,6 +18,7 @@ import {
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { searchKey } from "../primitives/search.js";
+import { DAY_MS } from "../primitives/time.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
@@ -454,8 +455,6 @@ export type CalendarDay = { year: number; month: number; date: number; weekday: 
 export function localCalendarDay(at: Date): CalendarDay {
   return { year: at.getFullYear(), month: at.getMonth(), date: at.getDate(), weekday: at.getDay() };
 }
-
-const DAY_MS = 86_400_000;
 
 function dayNumber(day: CalendarDay): number {
   return Date.UTC(day.year, day.month, day.date) / DAY_MS;

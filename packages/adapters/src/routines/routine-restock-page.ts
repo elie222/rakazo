@@ -1,6 +1,6 @@
 import type { RestockObservation } from "@rakazo/contracts";
 import { decodeHtmlEntities, RESTOCK_VARIANT_MAX } from "@rakazo/contracts";
-import { flatProductText } from "@rakazo/core";
+import { flatProductText, isRecord } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 
 /**
@@ -261,9 +261,6 @@ function parseBounded(text: string): unknown {
 
 type Json = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Json =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
 const asArray = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : value === undefined ? [] : [value];
 
@@ -272,7 +269,7 @@ const text = (value: unknown): string | undefined =>
 
 /** A name given as text or as an object with a name, as schema.org allows for brands and sellers. */
 const nameOf = (value: unknown): string | undefined =>
-  text(value) ?? (isObject(value) ? text(value.name) : undefined);
+  text(value) ?? (isRecord(value) ? text(value.name) : undefined);
 
 /** A type's local name: "https://schema.org/Product" and "schema:Product" are both "product". */
 function localName(value: string): string {
@@ -342,7 +339,7 @@ function nodesById(documents: unknown[]): { resolve: Resolve; variantIds: Set<st
       for (const item of value) pending.push({ value: item, depth: depth + 1 });
       continue;
     }
-    if (!isObject(value)) continue;
+    if (!isRecord(value)) continue;
     const id = text(value["@id"]);
     const kind = types(value);
     if (
@@ -353,7 +350,7 @@ function nodesById(documents: unknown[]): { resolve: Resolve; variantIds: Set<st
       byId.set(id, value);
     if (kind.has("productgroup"))
       for (const variant of asArray(value.hasVariant).slice(0, MAX_OFFERS)) {
-        const variantId = isObject(variant) ? text(variant["@id"]) : undefined;
+        const variantId = isRecord(variant) ? text(variant["@id"]) : undefined;
         if (variantId) variantIds.add(variantId);
       }
     for (const [key, child] of Object.entries(value))
@@ -388,7 +385,7 @@ function jsonLdProducts(documents: unknown[]): ProductFacts[] {
       for (const item of value) pending.push({ value: item, depth: depth + 1 });
       continue;
     }
-    if (!isObject(value)) continue;
+    if (!isRecord(value)) continue;
     const kind = types(value);
     if (kind.has("productgroup")) products.push(productGroup(value, resolve, budget));
     else if (kind.has("product")) {
@@ -409,7 +406,7 @@ function jsonLdProducts(documents: unknown[]): ProductFacts[] {
 function urlsOf(node: Json, resolve: Resolve): string[] {
   const own = [text(node.url), text(node["@id"])];
   const offered = asArray(node.offers).map((offer) =>
-    isObject(offer) ? text(resolve(offer).url) : undefined,
+    isRecord(offer) ? text(resolve(offer).url) : undefined,
   );
   return [...own, ...offered].flatMap((url) => (url ? [url] : []));
 }
@@ -444,7 +441,7 @@ function productGroup(node: Json, resolve: Resolve, budget: Budget): ProductFact
   // The offers of every variant together stay within one bound.
   for (const listed of asArray(node.hasVariant).slice(0, MAX_OFFERS)) {
     if (facts.offers.length >= MAX_OFFERS) break;
-    if (!isObject(listed)) continue;
+    if (!isRecord(listed)) continue;
     const variant = resolve(listed, "product");
     const labels = labelsOf(variant, VARIANT_KEYS);
     const found = offers(
@@ -489,7 +486,7 @@ function offers(
   const seen = new Set<string>();
   for (let head = 0; head < pending.length && found.length < limit; head += 1) {
     const { item: given, depth } = pending[head]!;
-    if (!isObject(given) || depth > 4) continue;
+    if (!isRecord(given) || depth > 4) continue;
     const item = resolve(given);
     const id = text(item["@id"]);
     if (id) {
@@ -498,7 +495,7 @@ function offers(
     }
     const aggregate = item.offers !== undefined || types(item).has("aggregateoffer");
     if (item.offers !== undefined) queue(item.offers, depth + 1);
-    const spec = isObject(item.priceSpecification) ? item.priceSpecification : {};
+    const spec = isRecord(item.priceSpecification) ? item.priceSpecification : {};
     const own = labelsOf(item, OFFER_KEYS);
     found.push({
       labels: [...labels, ...(own.length ? own : fallback)],
@@ -547,8 +544,8 @@ function jsonProducts(data: unknown): ProductFacts[] {
       for (const item of value) pending.push({ value: item, depth: depth + 1 });
       continue;
     }
-    if (!isObject(value)) continue;
-    const variants = Array.isArray(value.variants) ? value.variants.filter(isObject) : [];
+    if (!isRecord(value)) continue;
+    const variants = Array.isArray(value.variants) ? value.variants.filter(isRecord) : [];
     if (!variants.length && typeof value.available !== "boolean") {
       for (const child of Object.values(value)) pending.push({ value: child, depth: depth + 1 });
       continue;

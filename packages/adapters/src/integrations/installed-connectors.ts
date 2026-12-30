@@ -8,7 +8,7 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { cancelResponseBody } from "@rakazo/core";
+import { asRecord, cancelResponseBody } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { allowedCapabilityInstallWhere, availableInSpace, itemSecretIn } from "@rakazo/db";
 import { z } from "zod";
@@ -44,7 +44,6 @@ export { applyMcpSourcePreset };
 import {
   AuthSchema,
   applyCredential,
-  asRecord,
   assertNoSensitiveQuery,
   HeaderName,
   isSensitiveHeader,

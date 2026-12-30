@@ -13,7 +13,13 @@ import {
   McpEventArgumentFieldSchema,
   McpRoutineEventTypeSchema,
 } from "@rakazo/contracts";
-import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  DAY_MS,
+  deadlineSignal,
+  isConnectionFailure,
+  withAbort,
+} from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
 import { lockRows, mcpServerIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import type { z } from "zod";
@@ -48,7 +54,6 @@ type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer" | "spacePolic
 type EventType = z.infer<typeof eventList>["events"][number];
 type EventState = { revision: number; cursor: string | null };
 const TIMEOUT_MS = 20_000;
-const DAY_MS = 24 * 60 * 60_000;
 const MAX_REPLAY_AGE_MS = 2 * DAY_MS;
 
 async function availableServers(

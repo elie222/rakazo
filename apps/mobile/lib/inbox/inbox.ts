@@ -1,8 +1,6 @@
 import { t } from "@lingui/core/macro";
-import { formatShortHistoryDate, searchKey, snoozeWakeDay } from "@rakazo/core";
+import { DAY_MS, formatShortHistoryDate, searchKey, snoozeWakeDay } from "@rakazo/core";
 import { dateLocaleForUi } from "../i18n/i18n";
-
-const DAY_MS = 86_400_000;
 
 export function filterBots<T extends { name: string; preview: string }>(
   bots: T[],

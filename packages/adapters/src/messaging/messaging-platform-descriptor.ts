@@ -68,11 +68,10 @@ export function defineMessagingPlatform<const E extends MessagingEnvBindings>(
 /** Bounds one vendor send so a hung request cannot stall the sequential outbox drain. */
 export const MESSAGING_SEND_TIMEOUT_MS = 10_000;
 
-export function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
-}
-
-export function arrayField(record: Record<string, unknown> | null, key: string): unknown[] {
+export function arrayField(
+  record: Record<string, unknown> | null | undefined,
+  key: string,
+): unknown[] {
   const value = record?.[key];
   return Array.isArray(value) ? value : [];
 }

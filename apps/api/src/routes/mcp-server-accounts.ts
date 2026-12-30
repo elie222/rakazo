@@ -10,6 +10,7 @@ import {
   ClientError,
   customMcpServerInput,
   deriveMcpSlug,
+  isRecord,
   MCP_PRESET_CONNECTOR_ID,
   mcpPresetForBlock,
   normalizeMcpEndpoint,
@@ -577,9 +578,6 @@ async function bindAccountToCard(
     payload: { messageId, role: "bot", blocks: next.blocks },
   });
 }
-
-const isRecord = (value: unknown): value is object =>
-  Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 type McpServerRow = Awaited<ReturnType<Prisma.TransactionClient["mcpServer"]["update"]>>;
 

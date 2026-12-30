@@ -1,5 +1,5 @@
 import { FEEDBACK_DESCRIPTION_MAX_LENGTH, FEEDBACK_KINDS } from "@rakazo/contracts";
-import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
+import { HOUR_MS, isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import {
   readRunDiagnostics,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -20,7 +20,6 @@ const FeedbackSchema = z
 
 /** Enough for a user reporting a few problems; stops a looping bot from filing dozens. */
 export const FEEDBACK_REPORTS_PER_HOUR = 5;
-const HOUR_MS = 60 * 60 * 1000;
 
 async function sendFeedback(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;

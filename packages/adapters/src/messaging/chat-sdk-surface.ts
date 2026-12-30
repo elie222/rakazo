@@ -18,7 +18,13 @@ import type {
 } from "@rakazo/adapter-kit";
 
 import { trimEndChars } from "@rakazo/contracts";
-import { deadlineSignal, MAX_RETRY_AFTER_MS, readRequestBodyText, withAbort } from "@rakazo/core";
+import {
+  deadlineSignal,
+  errorMessage,
+  MAX_RETRY_AFTER_MS,
+  readRequestBodyText,
+  withAbort,
+} from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
@@ -960,7 +966,7 @@ export class MessagingSendError extends Error {
     cause: unknown,
     options: { permanent: boolean; retryAfterMs: number | null; paused?: boolean },
   ) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    super(errorMessage(cause), { cause });
     this.permanent = options.permanent;
     this.retryAfterMs = options.retryAfterMs;
     this.paused = options.paused ?? false;

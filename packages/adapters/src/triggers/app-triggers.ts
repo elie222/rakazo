@@ -514,7 +514,7 @@ export class AppTriggerService {
         getLogger().warn("app trigger renewal failed", {
           triggerId: trigger.id,
           provider: trigger.provider,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }

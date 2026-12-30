@@ -24,6 +24,7 @@ import {
   provisionComputer,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { DAY_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -41,8 +42,6 @@ import { handleRpcError } from "../rpc-errors.js";
 
 const describePostgres =
   process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL ? describe : describe.skip;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 class FailingSandbox extends FakeSandboxProvider {
   saveError: Error | undefined;

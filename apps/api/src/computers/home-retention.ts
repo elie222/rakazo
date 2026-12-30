@@ -4,6 +4,7 @@ import type { RemoteDiskAgentHomeStore } from "@rakazo/adapters";
 import { EMPTY_SAVED_HOME, sandboxKindsWhere } from "@rakazo/adapters";
 import type { HomeDeletionReason } from "@rakazo/auth";
 import { emailLocale, homeDeletionEmail } from "@rakazo/auth";
+import { DAY_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertLeaseHeld,
@@ -17,7 +18,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const PLAN_ENDED_DAYS = 30;
 const UNUSED_DAYS = 90;
 const WARNING_DAYS = 7;
