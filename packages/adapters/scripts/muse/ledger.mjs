@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-
-const digest = (value) => createHash("sha256").update(value).digest("hex");
+import { sha256Hex } from "@rakazo/core/node/opaque-token";
 
 export function openMuseLedger(dataDir) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -37,8 +35,8 @@ export function openMuseLedger(dataDir) {
 
     return {
       reserve({ binding, operationId, text }) {
-        const key = digest(JSON.stringify([binding, operationId]));
-        const textDigest = digest(text);
+        const key = sha256Hex(JSON.stringify([binding, operationId]));
+        const textDigest = sha256Hex(text);
         if (insert.run(key, textDigest).changes === 0) {
           const existing = read.get(key);
           if (existing.text_digest !== textDigest) return { status: "conflict" };
@@ -54,7 +52,7 @@ export function openMuseLedger(dataDir) {
             return release.run(key).changes === 1;
           },
           markSent(pendingMessageId) {
-            if (sent.run(digest(pendingMessageId), key).changes !== 1) {
+            if (sent.run(sha256Hex(pendingMessageId), key).changes !== 1) {
               throw new Error("Muse delivery has already recorded a pending message.");
             }
           },

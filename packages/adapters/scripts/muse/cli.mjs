@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import { Beeper } from "../../src/providers/integration/beeper/beeper.mjs";
 import { startMuseServer } from "./server.mjs";
 import { openTerminal, windowsDataDir, windowsStorage } from "./windows.mjs";
@@ -152,7 +152,7 @@ async function setup({ config, storage, terminal, makeBeeper, signal }) {
     const token =
       previous?.accountId === accountId && previous.chatId === chatId
         ? previous.token
-        : randomBytes(32).toString("base64url");
+        : mintToken();
     connections[mode] = { token, accountId, chatId };
   }
   signal.throwIfAborted();

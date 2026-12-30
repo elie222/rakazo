@@ -1,6 +1,7 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { assistantChatTools as PATHS } from "@rakazo/contracts/assistant-chat";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { openMuseLedger } from "./ledger.mjs";
 
 const LOOPBACK = "127.0.0.1";
@@ -50,7 +51,7 @@ function createRoutes(connections) {
     routes.set(`/rakazo/assistant/${mode}`, {
       mode,
       binding,
-      expected: Buffer.from(`Bearer ${token}`),
+      expected: `Bearer ${token}`,
       tool: { name, inputSchema },
     });
   }
@@ -248,11 +249,9 @@ export async function startMuseServer({
 
     const route = routes.get(request.url);
     if (!route) return response.writeHead(404).end();
-    const supplied = Buffer.from(headers.authorization?.[0] ?? "");
     if (
       headers.authorization?.length !== 1 ||
-      supplied.length !== route.expected.length ||
-      !timingSafeEqual(supplied, route.expected)
+      !secretEquals(headers.authorization[0], route.expected)
     ) {
       return response.writeHead(401, { "www-authenticate": "Bearer" }).end();
     }

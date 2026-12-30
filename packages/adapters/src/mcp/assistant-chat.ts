@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
 import { assistantConnectionMode, assistantChatTools as tools } from "@rakazo/contracts";
 import { ClientError, isRecord } from "@rakazo/core";
+import { sha256Hex } from "@rakazo/core/node/opaque-token";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { personalOrganizationSlug, usableMcpServerIn } from "@rakazo/db";
 import { mcpToolAllowed, mcpToolName } from "./mcp-tool-permissions.js";
@@ -71,7 +71,7 @@ export async function requireAssistantConnection(
 }
 
 function operationId(...values: (string | number)[]) {
-  return createHash("sha256").update(JSON.stringify(values)).digest("hex");
+  return sha256Hex(JSON.stringify(values));
 }
 
 export function assistantOperation(

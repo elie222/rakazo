@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -7,17 +6,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import { startMuseServer } from "./server.mjs";
 
 const version = "2025-11-25";
 const names = { ask: "ask_muse", direct: "muse_chat" };
-const makeToken = () => randomBytes(32).toString("base64url");
 
 function fixture(t, options = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "rakazo-muse-server-"));
   const connections = {
-    ask: { token: makeToken(), binding: "ask-fixture" },
-    direct: { token: makeToken(), binding: "direct-fixture" },
+    ask: { token: mintToken(), binding: "ask-fixture" },
+    direct: { token: mintToken(), binding: "direct-fixture" },
   };
   const servers = [];
   t.after(async () => {

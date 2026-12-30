@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import { ConnectorRegistry } from "../../src/integrations/connector-registry.ts";
 import { AssistantNotSentError, executeAssistantChat } from "../../src/mcp/assistant-chat.ts";
 import { McpConnector } from "../../src/mcp/mcp-connector.ts";
@@ -34,8 +35,8 @@ async function connectorFixture(t, startHelper) {
     signal: AbortSignal.timeout(10_000),
   };
   const connections = {
-    ask: { token: randomBytes(32).toString("base64url"), binding: "first" },
-    direct: { token: randomBytes(32).toString("base64url"), binding: "second" },
+    ask: { token: mintToken(), binding: "first" },
+    direct: { token: mintToken(), binding: "second" },
   };
   helper = await startHelper({ port: 0, connections, dataDir });
   const secrets = new EncryptedSecretStore(randomBytes(32).toString("hex"));
