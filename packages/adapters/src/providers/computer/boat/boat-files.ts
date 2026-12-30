@@ -14,7 +14,7 @@ import {
   WorkspaceSaveFailedError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { parseRetryAfter, retry } from "@rakazo/core";
+import { deadlineSignal, parseRetryAfter, retry } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   RestoreFiles,
@@ -432,7 +432,7 @@ export class BoatFiles {
       ),
     );
     const url = signedFileUrl(signed, "upload", filePath);
-    const signal = AbortSignal.any([context.signal, AbortSignal.timeout(BOAT_TRANSFER_TIMEOUT_MS)]);
+    const signal = deadlineSignal(BOAT_TRANSFER_TIMEOUT_MS, context.signal);
     let response: Response;
     try {
       response = await fetch(url, {
@@ -581,8 +581,8 @@ export class BoatFiles {
           const url = signedFileUrl(signed, "download", filePath);
           lastHost = url.hostname;
           if (!timeout) {
-            timeout = AbortSignal.timeout(timeoutMs);
-            downloadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+            timeout = deadlineSignal(timeoutMs, signal);
+            downloadSignal = timeout;
             deadline = Date.now() + timeoutMs;
           }
           const activeTimeout = timeout;
@@ -665,7 +665,7 @@ export class BoatFiles {
         });
         throw error.publicError;
       }
-      if (timeout?.aborted) {
+      if (timeout?.aborted && !signal?.aborted) {
         getLogger().warn("sandbox.download_failed", {
           provider: "boat",
           "sandbox.id": sandbox.id,

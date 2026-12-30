@@ -79,7 +79,7 @@ async function measureHomeFilesystem(
       { argv: ["df", "-Pk", "."], cwd: ".", timeoutMs: MEASURE_TIMEOUT_MS },
       {
         ...context,
-        signal: AbortSignal.any([context.signal, AbortSignal.timeout(MEASURE_TIMEOUT_MS)]),
+        signal: deadlineSignal(MEASURE_TIMEOUT_MS, context.signal),
       },
     )) {
       if (event.type === "stdout") stdout += event.data;

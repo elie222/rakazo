@@ -14,6 +14,7 @@ import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   trimEndChars,
 } from "@rakazo/contracts";
+import { deadlineSignal } from "@rakazo/core";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -154,10 +155,7 @@ export async function verifyCatalogProviderApiKey(
   // Public catalogs cannot establish key validity, so only a provider's own check can.
   const check = modelProviderDefinition(provider)?.keyCheck;
   if (!check) return;
-  const requestSignal = AbortSignal.any([
-    AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-    ...(signal ? [signal] : []),
-  ]);
+  const requestSignal = deadlineSignal(MODEL_CONNECT_TIMEOUT_MS, signal);
   let response: Response;
   try {
     response = await fetchImpl(check.url, {
