@@ -98,7 +98,7 @@ function HelperMessageCard({
       ref={helperCard}
       collapsable={false}
       style={{
-        width: "90%",
+        width: "100%",
         borderRadius: 18,
         backgroundColor: tokens.card,
       }}
@@ -270,7 +270,7 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
         accessibilityLabel={`${title}: ${statusLabel}`}
         disabled={!href}
         style={{
-          width: "90%",
+          width: "100%",
           borderRadius: 18,
           backgroundColor: tokens.card,
           paddingHorizontal: 16,

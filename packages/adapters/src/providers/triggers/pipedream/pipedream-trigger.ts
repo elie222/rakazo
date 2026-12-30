@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   AppTriggerDescriptor,
   AppTriggerProvider,
@@ -8,7 +7,9 @@ import type {
   AppTriggerWebhookOutcome,
 } from "@rakazo/adapter-kit";
 import { isRecord } from "@rakazo/core";
+import { secretEquals, verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import { connectorActorId } from "../../../integrations/connector-accounts.js";
+import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
 import type { VerifyWebhookInput } from "../../../triggers/trigger-helpers.js";
 import {
   buildDeliveryEvents,
@@ -20,6 +21,7 @@ import {
 
 const API_BASE = "https://api.pipedream.com";
 const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_PIPEDREAM_RESPONSE_BYTES = 1_000_000;
 const NON_USER_CONFIGURABLE_PROP_TYPES = new Set(["app", "$.interface.db"]);
 
 interface PipedreamTriggerConfig {
@@ -31,28 +33,30 @@ interface PipedreamTriggerConfig {
   identitySecret: string;
 }
 
-export function pipedreamTriggerConfigFromEnv(env: {
-  PIPEDREAM_CLIENT_ID?: string;
-  PIPEDREAM_CLIENT_SECRET?: string;
-  PIPEDREAM_PROJECT_ID?: string;
-  PIPEDREAM_ENVIRONMENT?: string;
-  PIPEDREAM_WEBHOOK_SECRET?: string;
-  ENCRYPTION_KEY?: string;
-}): PipedreamTriggerConfig | undefined {
-  const clientId = env.PIPEDREAM_CLIENT_ID?.trim();
-  const clientSecret = env.PIPEDREAM_CLIENT_SECRET?.trim();
-  const projectId = env.PIPEDREAM_PROJECT_ID?.trim();
-  const webhookSecret = env.PIPEDREAM_WEBHOOK_SECRET?.trim();
-  const identitySecret = env.ENCRYPTION_KEY?.trim();
-  if (!clientId || !clientSecret || !projectId || !webhookSecret || !identitySecret) {
+export function pipedreamTriggerConfigFromEnv(
+  values: {
+    pipedreamClientId?: string;
+    pipedreamClientSecret?: string;
+    pipedreamProjectId?: string;
+    pipedreamEnvironment?: string;
+    encryptionKey: string;
+  },
+  webhookSecret?: string,
+): PipedreamTriggerConfig | undefined {
+  const clientId = values.pipedreamClientId?.trim();
+  const clientSecret = values.pipedreamClientSecret?.trim();
+  const projectId = values.pipedreamProjectId?.trim();
+  const secret = webhookSecret?.trim();
+  const identitySecret = values.encryptionKey.trim();
+  if (!clientId || !clientSecret || !projectId || !secret || !identitySecret) {
     return undefined;
   }
   return {
     clientId,
     clientSecret,
     projectId,
-    environment: env.PIPEDREAM_ENVIRONMENT === "production" ? "production" : "development",
-    webhookSecret,
+    environment: values.pipedreamEnvironment === "production" ? "production" : "development",
+    webhookSecret: secret,
     identitySecret,
   };
 }
@@ -72,22 +76,30 @@ interface PipedreamTriggerComponent {
 }
 
 export interface PipedreamTriggersClient {
-  listConnectedAccounts(userId: string): Promise<
+  listConnectedAccounts(
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<
     Array<{
       id: string;
       name?: string;
       app?: { name_slug?: string };
     }>
   >;
-  listComponents(app?: string): Promise<PipedreamTriggerComponent[]>;
-  getComponent(key: string): Promise<PipedreamTriggerComponent | null>;
+  listComponents(app?: string, signal?: AbortSignal): Promise<PipedreamTriggerComponent[]>;
+  getComponent(key: string, signal?: AbortSignal): Promise<PipedreamTriggerComponent | null>;
   deployTrigger(input: {
     id: string;
     externalUserId: string;
     configuredProps: Record<string, unknown>;
     webhookUrl: string;
+    signal?: AbortSignal;
   }): Promise<{ id: string }>;
-  deleteTrigger(input: { deployedTriggerId: string; externalUserId: string }): Promise<void>;
+  deleteTrigger(input: {
+    deployedTriggerId: string;
+    externalUserId: string;
+    signal?: AbortSignal;
+  }): Promise<void>;
 }
 
 function configurablePropsToSchema(
@@ -142,50 +154,52 @@ function toDescriptor(comp: PipedreamTriggerComponent, fallbackApp?: string): Ap
   };
 }
 
-function timingSafeTextEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
 function verifyPipedreamSignature(rawBody: string, headers: Headers, secret: string): boolean {
   const auth = headers.get("authorization")?.trim();
   if (auth?.startsWith("Bearer ")) {
-    return timingSafeTextEqual(auth.slice("Bearer ".length).trim(), secret);
+    return secretEquals(auth.slice("Bearer ".length).trim(), secret);
   }
   const sig =
     headers.get("x-pipedream-signature")?.trim() || headers.get("x-pd-signature")?.trim() || "";
-  if (!sig) return false;
   const normalized = sig.startsWith("sha256=") ? sig.slice("sha256=".length) : sig;
-  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  return timingSafeTextEqual(normalized, expected);
+  return verifyHexHmac(normalized, secret, rawBody);
 }
 
-class HttpPipedreamTriggersClient implements PipedreamTriggersClient {
+export class HttpPipedreamTriggersClient implements PipedreamTriggersClient {
   private token: { value: string; expiresAt: number } | undefined;
   private tokenPromise: Promise<string> | undefined;
 
-  constructor(private readonly config: PipedreamTriggerConfig) {}
+  constructor(
+    private readonly config: PipedreamTriggerConfig,
+    private readonly fetchImpl?: typeof globalThis.fetch,
+  ) {}
 
-  private async accessToken(): Promise<string> {
+  private async accessToken(signal?: AbortSignal): Promise<string> {
     if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
     if (this.tokenPromise) return this.tokenPromise;
     this.tokenPromise = (async () => {
-      const response = await fetch(`${API_BASE}/v1/oauth/token`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          grant_type: "client_credentials",
-          client_id: this.config.clientId,
-          client_secret: this.config.clientSecret,
-        }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`Pipedream auth failed (${response.status})`);
+      let body: { access_token?: string; expires_in?: number };
+      try {
+        body = await providerHttpJson<{ access_token?: string; expires_in?: number }>({
+          url: `${API_BASE}/v1/oauth/token`,
+          method: "POST",
+          body: {
+            grant_type: "client_credentials",
+            client_id: this.config.clientId,
+            client_secret: this.config.clientSecret,
+          },
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          signal,
+          maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
+          tooLargeMessage: "Pipedream auth response is too large.",
+          fetch: this.fetchImpl,
+        });
+      } catch (error) {
+        if (error instanceof ProviderHttpError) {
+          throw new Error(`Pipedream auth failed (${error.status})`);
+        }
+        throw error;
       }
-      const body = (await response.json()) as { access_token?: string; expires_in?: number };
       if (!body.access_token) throw new Error("Pipedream auth returned no access token");
       this.token = {
         value: body.access_token,
@@ -198,47 +212,55 @@ class HttpPipedreamTriggersClient implements PipedreamTriggersClient {
     return this.tokenPromise;
   }
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const token = await this.accessToken();
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "x-pd-environment": this.config.environment,
-        ...(init.body ? { "content-type": "application/json" } : {}),
-        ...init.headers,
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`Pipedream request failed (${response.status})`);
+  private async request<T>(
+    path: string,
+    options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  ): Promise<T> {
+    const token = await this.accessToken(options.signal);
+    try {
+      return await providerHttpJson<T>({
+        url: `${API_BASE}${path}`,
+        method: options.method,
+        bearerToken: token,
+        headers: { "x-pd-environment": this.config.environment },
+        body: options.body,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        signal: options.signal,
+        maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
+        tooLargeMessage: "Pipedream response is too large.",
+        fetch: this.fetchImpl,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        throw new Error(`Pipedream request failed (${error.status})`);
+      }
+      throw error;
     }
-    if (response.status === 204) return undefined as T;
-    return (await response.json()) as T;
   }
 
-  async listConnectedAccounts(userId: string) {
+  async listConnectedAccounts(userId: string, signal?: AbortSignal) {
     const query = new URLSearchParams({ external_user_id: userId });
     const res = await this.request<{
       data?: Array<{ id: string; name?: string; app?: { name_slug?: string } }>;
-    }>(`/v1/connect/${encodeURIComponent(this.config.projectId)}/accounts?${query}`);
+    }>(`/v1/connect/${encodeURIComponent(this.config.projectId)}/accounts?${query}`, { signal });
     return res.data ?? [];
   }
 
-  async listComponents(app?: string) {
+  async listComponents(app?: string, signal?: AbortSignal) {
     const query = new URLSearchParams({ component_type: "trigger" });
     if (app) query.set("app", app);
     const res = await this.request<{ data?: PipedreamTriggerComponent[] }>(
       `/v1/connect/${encodeURIComponent(this.config.projectId)}/components?${query}`,
+      { signal },
     );
     return res.data ?? [];
   }
 
-  async getComponent(key: string) {
+  async getComponent(key: string, signal?: AbortSignal) {
     try {
       const res = await this.request<{ data?: PipedreamTriggerComponent }>(
         `/v1/connect/${encodeURIComponent(this.config.projectId)}/components/${encodeURIComponent(key)}`,
+        { signal },
       );
       return res.data ?? null;
     } catch {
@@ -251,17 +273,19 @@ class HttpPipedreamTriggersClient implements PipedreamTriggersClient {
     externalUserId: string;
     configuredProps: Record<string, unknown>;
     webhookUrl: string;
+    signal?: AbortSignal;
   }) {
     const res = await this.request<{ data?: { id?: string }; id?: string }>(
       `/v1/connect/${encodeURIComponent(this.config.projectId)}/triggers/deploy`,
       {
         method: "POST",
-        body: JSON.stringify({
+        body: {
           id: input.id,
           external_user_id: input.externalUserId,
           configured_props: input.configuredProps,
           webhook_url: input.webhookUrl,
-        }),
+        },
+        signal: input.signal,
       },
     );
     const id = res.data?.id ?? res.id;
@@ -269,11 +293,15 @@ class HttpPipedreamTriggersClient implements PipedreamTriggersClient {
     return { id };
   }
 
-  async deleteTrigger(input: { deployedTriggerId: string; externalUserId: string }) {
+  async deleteTrigger(input: {
+    deployedTriggerId: string;
+    externalUserId: string;
+    signal?: AbortSignal;
+  }) {
     const query = new URLSearchParams({ external_user_id: input.externalUserId });
     await this.request(
       `/v1/connect/${encodeURIComponent(this.config.projectId)}/deployed-triggers/${encodeURIComponent(input.deployedTriggerId)}?${query}`,
-      { method: "DELETE" },
+      { method: "DELETE", signal: input.signal },
     );
   }
 }

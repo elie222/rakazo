@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { meetingTranscriptMessage } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { querySpaceSearch } from "./search.js";
@@ -305,6 +306,29 @@ it("finds text stored beside entries that are not blocks, in a bot chat and in a
     { kind: "message", botId: "bot-1", messageId: "message-1", seq: 3 },
     { kind: "message", groupId: "g-1", messageId: "message-2", seq: 4 },
   ]);
+});
+
+it("finds a meeting transcript by its recorded words, not by the note around them", async () => {
+  const { prisma } = fixture(0);
+  prisma.artifact.findMany.mockResolvedValue([]);
+  prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) =>
+    sql.text.includes('b.id AS "botId"')
+      ? [
+          {
+            id: "message-1",
+            threadId: "thread-1",
+            seq: 1,
+            botId: "bot-1",
+            botName: "Bot",
+            blocks: [{ kind: "text", text: meetingTranscriptMessage("R&D ships on Friday") }],
+          },
+        ]
+      : [],
+  );
+  const search = (query: string) =>
+    querySpaceSearch(prisma as unknown as PrismaClient, actor, query);
+  expect(await search("friday")).toMatchObject([{ snippet: "R&D ships on Friday" }]);
+  expect(await search("untrusted")).toEqual([]);
 });
 
 it("returns no hits without querying Postgres when the query contains a NUL byte", async () => {

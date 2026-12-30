@@ -79,7 +79,7 @@ async function measureHomeFilesystem(
       { argv: ["df", "-Pk", "."], cwd: ".", timeoutMs: MEASURE_TIMEOUT_MS },
       {
         ...context,
-        signal: AbortSignal.any([context.signal, AbortSignal.timeout(MEASURE_TIMEOUT_MS)]),
+        signal: deadlineSignal(MEASURE_TIMEOUT_MS, context.signal),
       },
     )) {
       if (event.type === "stdout") stdout += event.data;
@@ -141,7 +141,7 @@ export function diskNoteInstruction(disk: StoredDisk): string | undefined {
 }
 
 const saveLimitSchema = z.object({
-  limit: z.enum(["files", "bytes"]),
+  limit: z.enum(["files", "bytes", "unreadable"]),
   selected: z
     .object({
       bytes: z.number().int().nonnegative(),

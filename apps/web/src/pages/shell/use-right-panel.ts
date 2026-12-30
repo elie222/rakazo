@@ -1,4 +1,5 @@
 import type { Routine } from "@rakazo/contracts";
+import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
 import type { Panel, RightPanelState } from "./right-panel-state";
@@ -205,5 +206,64 @@ export function chatSettingsOpener(
       return;
     }
     rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+  };
+}
+
+/** Stable callbacks passed to memoized composer and side-panel subtrees. */
+export function useShellPanelCallbacks<
+  TBot extends { id: string },
+  TMe extends { sandboxProvider?: string | null; computerSettingsEnabled?: boolean | null },
+>(
+  roster: {
+    setBots: Dispatch<SetStateAction<TBot[]>>;
+    bootstrapMe: TMe | null | undefined;
+    setBootstrapMe: Dispatch<SetStateAction<TMe | null | undefined>>;
+  },
+  rightPanel: { dismissPanel: (computerOpen: boolean, hasHelper: boolean) => boolean },
+  dialogs: { setClearTarget: (target: { kind: "bot"; chat: TBot }) => void },
+  openSettings: (
+    section: "models" | "computer",
+    spaceId?: string | null,
+    provider?: string | null,
+  ) => void,
+  computerOpen: boolean,
+  hasHelper: boolean,
+  holdComputerRecovery: () => void,
+) {
+  const { setBots, bootstrapMe, setBootstrapMe } = roster;
+  const { dismissPanel } = rightPanel;
+  const { setClearTarget } = dialogs;
+  const computerSettingsEnabled = bootstrapMe?.computerSettingsEnabled === true;
+  const onBotSaved = useCallback(
+    (u: TBot) => setBots((c) => c.map((b) => (b.id === u.id ? u : b))),
+    [setBots],
+  );
+  const onDismissPanel = useCallback(
+    () => dismissPanel(computerOpen, hasHelper),
+    [dismissPanel, computerOpen, hasHelper],
+  );
+  const onConnectModelProvider = useCallback(
+    (p: string) => openSettings("models", null, p),
+    [openSettings],
+  );
+  const onClearBot = useCallback(
+    (chat: TBot) => setClearTarget({ kind: "bot", chat }),
+    [setClearTarget],
+  );
+  const onComputerRecovered = useCallback(
+    (sandboxProvider: string) => {
+      setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev));
+      holdComputerRecovery();
+    },
+    [setBootstrapMe, holdComputerRecovery],
+  );
+  const openComputerSettings = useCallback(() => openSettings("computer"), [openSettings]);
+  return {
+    onBotSaved,
+    onDismissPanel,
+    onConnectModelProvider,
+    onClearBot,
+    onComputerRecovered,
+    onOpenComputerSettings: computerSettingsEnabled ? openComputerSettings : undefined,
   };
 }

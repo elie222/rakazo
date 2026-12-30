@@ -128,15 +128,6 @@ function conversationContext(request: SemanticMemoryConversationRequest): string
   return `Chat in Rakazo between ${request.userName} and ${request.botName}, an AI assistant`;
 }
 
-/**
- * A self-hosted server needs the operator's setting unless it was checked to be public.
- * Fails closed: any mode other than an absent one or "cloud" needs the owner otherwise.
- */
-export function hindsightRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  if (settings.mode === undefined || settings.mode === "cloud") return false;
-  return settings.mode !== "local" || localServiceTrust(settings) === "private";
-}
-
 interface HindsightOptions {
   /** Other apps' banks, recalled read-only after the bot's own. */
   recallBanks: string[];
@@ -473,6 +464,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
         purgeHistory: true,
         // Clearing a chat purges what was learned there even after learning is turned off.
         purgesByThread: true,
+        deletesBotStore: true,
         sharedScope: true,
         ...(this.options.autoRecall
           ? { recallEachRun: true as const }

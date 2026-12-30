@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type {
   AgentRuntime,
   JobPublisher,
@@ -49,6 +48,7 @@ import {
   RunJobPublisher,
   RunStarter,
   resolveDeploymentModel,
+  resumeCreditPausedRoutines,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
   startServerFoundation,
@@ -61,6 +61,7 @@ import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth"
 import type { ModelCredential } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
 import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 import type { Pool, PrismaClient } from "@rakazo/db";
 import {
   configureProviderTransactionPool,
@@ -297,7 +298,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       unreferencedMachines: machineCleanupRecords(jobs),
       remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     }));
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
+  const memoryProviders = new SpaceMemoryProviderResolver(
+    prisma,
+    secrets,
+    env.mcpAllowPrivateEndpoint,
+  );
   const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
     recordSignInEnded(analytics, ended),
   );
@@ -348,6 +353,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         experiments,
         partnerProgram,
         scheduleLifecycleEmail,
+        onCreditsAdded: (organizationId) =>
+          resumeCreditPausedRoutines({ prisma, events, jobs }, organizationId).then(
+            () => undefined,
+          ),
       })
     : undefined;
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
@@ -811,9 +820,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       forwardSecret: userDeviceSecret,
       browserEgressEnabled,
       publishSpaceChange: events.publishSpaceChange,
-      pairingSecret: createHmac("sha256", env.encryptionKey)
-        .update("rakazo:user-device-pair:v1")
-        .digest("hex"),
+      pairingSecret: deriveKey(env.encryptionKey, "rakazo:user-device-pair:v1").toString("hex"),
       session: async (request) => {
         const found = await readSession(request);
         return found ? { userId: found.user.id, sessionId: found.session.id } : null;

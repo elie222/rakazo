@@ -4,6 +4,7 @@ import type {
   ModelCredentialRetireReason,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma, retireModelCredential } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -218,8 +219,7 @@ export async function resolveStoredModelAuth(
             secretId,
             "refresh",
           );
-          const timeout = AbortSignal.timeout(REFRESH_REQUEST_TIMEOUT_MS);
-          const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+          const signal = deadlineSignal(REFRESH_REQUEST_TIMEOUT_MS, opts.signal);
           let saved = false;
           // A failure after the save still commits it: the provider spent the old token.
           return resolveModelAuth(stored, provider, {

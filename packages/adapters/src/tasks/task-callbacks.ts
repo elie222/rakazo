@@ -8,6 +8,7 @@ import {
   taskSettled,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isEgressRefused } from "../network/network-address.js";
@@ -57,7 +58,7 @@ export async function assertCallbackUrl(
 
 /** The key every callback secret is derived from, so no callback secret is stored. */
 export function taskCallbackRootKey(encryptionKey: string): string {
-  return createHmac("sha256", encryptionKey).update("rakazo:task-callback:v1").digest("hex");
+  return deriveKey(encryptionKey, "rakazo:task-callback:v1").toString("hex");
 }
 
 /**

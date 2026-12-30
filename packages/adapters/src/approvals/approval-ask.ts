@@ -179,8 +179,9 @@ function approvalAskBlock(
       routineUpdate && options.reviewReason?.trim()
         ? truncate(redactSecrets(options.reviewReason.trim(), secrets), MAX_APPROVAL_SUMMARY_LENGTH)
         : undefined;
-    const lines = truncate(
-      redactSecrets(options.summary.lines.join("\n"), secrets),
+    const allLines = redactSecrets(options.summary.lines.join("\n"), secrets);
+    const lines = fitDetail(
+      allLines,
       reason
         ? Math.max(0, approvalDetailLength(toolName) - reason.length - 2)
         : approvalDetailLength(toolName),
@@ -199,7 +200,7 @@ function approvalAskBlock(
         : {}),
       status: "pending",
       actions:
-        onceOnly || options.summary.onceOnly
+        onceOnly || options.summary.onceOnly || lines !== allLines
           ? [
               // Approving a child bot's instruction replacement applies it at once, so the
               // button names the action instead of a generic allow.
@@ -281,10 +282,12 @@ function approvalAskBlock(
     secrets,
     scopePreview,
   );
-  const safeDetail = detail
-    ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
-    : undefined;
-  const fullScopeShown = !scopePreview || safeDetail?.startsWith(scopePreview);
+  const fullDetail = detail ? redactSecrets(detail, secrets) : undefined;
+  const safeDetail = fullDetail && fitDetail(fullDetail, MAX_APPROVAL_DETAIL_LENGTH);
+  // Always allow needs the whole call on the card. A scoped rule covers only the actions named at
+  // the top, so it needs just those.
+  const canAlwaysAllow =
+    !onceOnly && (scopePreview ? safeDetail?.startsWith(scopePreview) : safeDetail === fullDetail);
   return {
     kind: "ask",
     approvalEffectId: effectId,
@@ -301,9 +304,7 @@ function approvalAskBlock(
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
     // flag rather than an action, so apps that predate it keep showing the usual card.
-    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
-      ? { anySite: true as const }
-      : {}),
+    ...(toolName === "web_fetch" && fetchSite && canAlwaysAllow ? { anySite: true as const } : {}),
     status: "pending",
     actions:
       toolName === "create_space"
@@ -311,7 +312,7 @@ function approvalAskBlock(
             { id: "allow", label: "Create space", outcome: "created" },
             { id: "deny", label: "Cancel", outcome: "cancelled" },
           ]
-        : onceOnly || !fullScopeShown
+        : !canAlwaysAllow
           ? [
               { id: "allow", label: "Allow once" },
               { id: "deny", label: "Deny" },
@@ -648,6 +649,17 @@ function pickScopeLabel(args: Record<string, unknown>): string | undefined {
 
 export function truncate(value: string, maxLength: number): string {
   return value.length > maxLength ? `${sliceWellFormed(value, maxLength)}…` : value;
+}
+
+/** A card's detail within its length budget. A cut one ends by saying how much is not shown. */
+function fitDetail(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const count = (length: number) => length.toLocaleString("en-US");
+  const notice = (omitted: number) =>
+    `\n… ${count(omitted)} of ${count(text.length)} characters are not shown`;
+  // The notice fits the budget too; no count it carries is longer than the whole length.
+  const shown = sliceWellFormed(text, maxLength - notice(text.length).length);
+  return `${shown}${notice(text.length - shown.length)}`;
 }
 
 const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {

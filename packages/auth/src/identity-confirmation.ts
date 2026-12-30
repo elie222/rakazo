@@ -1,5 +1,7 @@
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { recordSecurityEvent } from "@rakazo/db";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, sessionMiddleware } from "better-auth/api";
@@ -71,7 +73,7 @@ const hashCode = (code: string) => createHash("sha256").update(code).digest("hex
 function sameHash(stored: string, candidate: string): boolean {
   const left = Buffer.from(stored, "hex");
   const right = Buffer.from(candidate, "hex");
-  return left.length === right.length && timingSafeEqual(left, right);
+  return secretEquals(right, left);
 }
 
 const invalidPassword = () =>
@@ -110,7 +112,16 @@ export function identityConfirmation(
             expiresAt: new Date(Date.now() + CODE_EXPIRES_MS),
           });
           const locale = await emailLocaleOf({ id: user.id }, ctx.headers);
-          await email.send(await identityCodeEmail(user.email, code, locale));
+          try {
+            await email.send(await identityCodeEmail(user.email, code, locale));
+          } catch (error) {
+            if (error instanceof EmailRecipientRejectedError) {
+              throw new APIError("BAD_REQUEST", {
+                message: "Could not deliver email to this address.",
+              });
+            }
+            throw error;
+          }
           return ctx.json({ success: true });
         },
       ),

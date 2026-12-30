@@ -10,7 +10,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import { z } from "zod";
-import { readBodyCapped } from "../../../web/web-ssrf.js";
+import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
 
 const agentSchema = z.object({
   id: z.string().min(1),
@@ -204,48 +204,34 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
     signal: AbortSignal,
     allowConflict = false,
   ): Promise<unknown> {
-    const boundedSignal = AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]);
-    const response = await this.fetchImpl(`https://api.cursor.com${path}`, {
-      method,
-      redirect: "error",
-      signal: boundedSignal,
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        Accept: "application/json",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!response.ok) {
-      void response.body?.cancel().catch(() => undefined);
-      if (allowConflict && response.status === 409) return null;
-      if (response.status === 404) throw new CloudAgentRequestRejected("not_found");
-      if ([400, 409, 422].includes(response.status)) throw new CloudAgentRequestRejected();
-      if (response.status === 401 || response.status === 403)
-        throw new CloudAgentRetryLater("credential");
-      if (response.status === 429)
-        throw new CloudAgentRetryLater("rate_limited", retryAfterMs(response.headers));
-      throw new Error(`Cloud agent request failed (${response.status})`);
-    }
-    if (response.status === 204) {
-      void response.body?.cancel().catch(() => undefined);
-      return {};
-    }
-    const bytes = await readBodyCapped(response, 1_000_000, boundedSignal);
     try {
-      return JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      throw new Error("Invalid cloud agent response");
+      return await providerHttpJson({
+        url: `https://api.cursor.com${path}`,
+        method,
+        bearerToken: this.apiKey,
+        headers: { Accept: "application/json" },
+        body,
+        timeoutMs: this.timeoutMs,
+        signal,
+        maxBytes: 1_000_000,
+        emptyValue: {},
+        fetch: this.fetchImpl,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        if (allowConflict && error.status === 409) return null;
+        if (error.status === 404) throw new CloudAgentRequestRejected("not_found");
+        if ([400, 409, 422].includes(error.status)) throw new CloudAgentRequestRejected();
+        if (error.status === 401 || error.status === 403)
+          throw new CloudAgentRetryLater("credential");
+        if (error.status === 429)
+          throw new CloudAgentRetryLater("rate_limited", error.retryAfterMs);
+        throw new Error(`Cloud agent request failed (${error.status})`);
+      }
+      if (error instanceof SyntaxError) throw new Error("Invalid cloud agent response");
+      throw error;
     }
   }
-}
-
-/** Retry-After is delta-seconds or an HTTP date. */
-function retryAfterMs(headers: Headers) {
-  const value = headers.get("retry-after")?.trim();
-  if (!value) return undefined;
-  const ms = /^\d+$/.test(value) ? Number(value) * 1_000 : Date.parse(value) - Date.now();
-  return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
 }
 
 export function cursorAgentId(key: string) {

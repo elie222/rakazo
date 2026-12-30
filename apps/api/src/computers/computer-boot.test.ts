@@ -207,10 +207,13 @@ describe("computer boot", () => {
   it("ignores a gone sandbox read while booting and fences running gone updates by screenGeneration", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 0 });
     const end = vi.fn();
-    const deps = routerDeps({
+    const prisma = {
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
       $executeRaw: end,
-    } as unknown as PrismaClient);
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
+    } as unknown as PrismaClient;
+    const deps = routerDeps(prisma);
     const base = {
       id: "computer-1",
       homeKey: "home",

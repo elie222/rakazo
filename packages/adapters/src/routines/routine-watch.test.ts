@@ -1868,7 +1868,14 @@ describe("tickRoutineWatch on a computer", () => {
     const shells = [
       {
         shell: { platform: "win32", shell: "powershell.exe", home: "C:\\Users\\rakazo" },
-        argv: ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+        argv: [
+          "powershell.exe",
+          "-NoLogo",
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          expect.stringMatching(new RegExp(`\n${command}$`)),
+        ],
       },
       {
         shell: { platform: "linux", shell: "/bin/bash", home: "/home/rakazo" },
@@ -1919,7 +1926,14 @@ describe("tickRoutineWatch on a computer", () => {
     expect(execute).toHaveBeenCalledWith(
       computer,
       expect.objectContaining({
-        argv: ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+        argv: [
+          "powershell.exe",
+          "-NoLogo",
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          expect.stringMatching(new RegExp(`\n${command}$`)),
+        ],
       }),
       expect.anything(),
     );

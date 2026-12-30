@@ -8,11 +8,13 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BillingScreen from "../../app/(settings)/billing";
+import { defaultApiBase } from "../api/endpoint";
 import { formRead, queryClient, rpcQuery } from "../query/query";
 import { openFromSettingsSheet } from "../settings/settings-sheet";
 import { AccessGate, AppAccess, useAppAccess } from "./access-gate";
 
 const mocks = vi.hoisted(() => ({
+  apiBase: "https://app.example.test",
   selectedSpace: "space-1",
   focused: true,
   session: { generation: 1, ready: 1 },
@@ -62,7 +64,7 @@ vi.mock("expo-router", () => ({
 vi.mock("../api/api", () => ({
   rpc: mocks.rpc,
   subscribeSpaceSelection: () => () => {},
-  currentApiBase: () => "https://app.example.test",
+  currentApiBase: () => mocks.apiBase,
   selectedSpaceId: () => mocks.selectedSpace,
   captureApiRequestContext: async (spaceId: string | null = mocks.selectedSpace) => ({
     apiBase: "https://app.example.test",
@@ -114,6 +116,7 @@ vi.mock("react-native", () => {
   return {
     View,
     ScrollView: View,
+    Text: View,
     Alert: { alert: mocks.alert },
     Linking: { openURL: mocks.openURL },
     Platform: mocks.platform,
@@ -142,6 +145,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queryClient.clear();
+  mocks.apiBase = "https://app.example.test";
   mocks.selectedSpace = "space-1";
   mocks.focused = true;
   mocks.session = { generation: 1, ready: 1 };
@@ -314,10 +318,20 @@ it.each([
 );
 
 vi.mock("../../components/ui/loading-indicator", () => ({ LoadingIndicator: () => null }));
-vi.mock("../../components/ui/load-failure", () => ({
-  LoadFailure: ({ onRetry }: { onRetry: () => void }) => (
-    <button type="button" onClick={onRetry}>
-      retry
+vi.mock("../../components/ui/unavailable-state", () => ({
+  UnavailableState: (props: { title: string; detail?: string; children?: ReactNode }) => (
+    <div>
+      <h1>{props.title}</h1>
+      <p>{props.detail}</p>
+      {props.children}
+    </div>
+  ),
+}));
+vi.mock("../native/native", () => ({ native: {}, useThemedStyles: () => ({}) }));
+vi.mock("../../components/native/native-action-button", () => ({
+  NativeActionButton: (props: { label: string; disabled?: boolean; onPress: () => void }) => (
+    <button type="button" disabled={props.disabled} onClick={props.onPress}>
+      {props.label}
     </button>
   ),
 }));
@@ -340,7 +354,7 @@ it("keeps a direct chat closed through an unavailable billing read and checkout 
   expect(container.textContent).toBe("");
   await act(async () => pending.reject(new Error("offline")));
   mocks.rpc.mockResolvedValue({ ...status, access: false, funding: null });
-  await act(async () => button("retry").click());
+  await act(async () => button("Try again").click());
   expect(mocks.push).toHaveBeenCalledWith("/paywall");
   expect(container.textContent).toBe("");
   await act(async () => {
@@ -388,18 +402,88 @@ it("keeps verified chat visible during a failed session refresh but honors a rej
   mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
   await act(async () => queryClient.refetchQueries({ queryKey }));
   expect(container.textContent).toBe("chat");
-  mocks.rpc.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
+  mocks.rpc.mockRejectedValue(Object.assign(new Error("Forbidden"), { status: 403 }));
   await act(async () => queryClient.refetchQueries({ queryKey }));
-  expect(button("retry")).toBeTruthy();
+  expect(button("Try again")).toBeTruthy();
   mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
-  await act(async () => button("retry").click());
+  await act(async () => button("Try again").click());
   await act(async () => {
     await vi.waitFor(() => expect(queryClient.isFetching({ queryKey })).toBe(0));
   });
-  expect(button("retry")).toBeTruthy();
+  expect(button("Try again")).toBeTruthy();
   mocks.rpc.mockImplementation(verified);
-  await act(async () => button("retry").click());
+  await act(async () => button("Try again").click());
   expect(container.textContent).toBe("chat");
+});
+
+it("offers Sign in instead of Try again when the access check hits an expired session", async () => {
+  mocks.rpc.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toContain("Your session expired");
+  expect(container.textContent).not.toContain("Try again");
+  await act(async () => button("Sign in")!.click());
+  expect(mocks.replace).toHaveBeenCalledWith({ pathname: "/sign-in", params: { mode: "in" } });
+});
+
+it("offers to change an unreachable custom server but not the default one", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
+    await act(async () => root.render(<ProtectedRoute />));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    await act(async () => button("Change server").click());
+    expect(mocks.push).toHaveBeenCalledWith("/server");
+
+    mocks.apiBase = defaultApiBase();
+    await act(async () => root.render(<ProtectedRoute />));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(button("Try again")).toBeTruthy();
+    expect(container.textContent).not.toContain("Change server");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the error on screen while it tries again", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
+    await act(async () => root.render(<ProtectedRoute />));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    const pending = deferred<{ billingEnabled: boolean }>();
+    mocks.rpc.mockReturnValue(pending.promise);
+    await act(async () => button("Try again").click());
+    expect(container.textContent).toContain("Could not reach the server");
+    expect(container.textContent).toContain("Reconnecting…");
+    expect(button("Try again").disabled).toBe(true);
+
+    await act(async () => pending.resolve({ billingEnabled: false }));
+    expect(container.textContent).toBe("chat");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the billing error on screen while it tries again", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.rpc.mockImplementation(async (method: string) => {
+      if (method === "me") return { billingEnabled: true };
+      throw new TypeError("Network request failed");
+    });
+    await act(async () => root.render(<ProtectedRoute />));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    const pending = deferred<typeof status>();
+    mocks.rpc.mockReturnValue(pending.promise);
+    await act(async () => button("Try again").click());
+    expect(container.textContent).toContain("Could not reach the server");
+    expect(button("Try again").disabled).toBe(true);
+
+    await act(async () => pending.resolve(status));
+    expect(container.textContent).toBe("chat");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("opens self-hosted chats without requesting billing", async () => {

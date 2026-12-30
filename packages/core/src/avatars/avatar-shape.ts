@@ -1,6 +1,8 @@
 type AvatarPoint = readonly [number, number];
 
 let organicAvatarTemplates: readonly (readonly AvatarPoint[])[] | undefined;
+const MAX_ORGANIC_PATH_CACHE = 512;
+const organicPathCache = new Map<string, string>();
 
 export function avatarIdentitySeed(identity: string): number {
   let hash = 0;
@@ -80,8 +82,12 @@ export function organicAvatarSampleIdentity(family: number): string {
 }
 
 export function organicAvatarPath(seed: number, phaseOffset = 0): string {
-  const phase = ((seed % 360) * Math.PI) / 180 + phaseOffset;
+  const angleMod = seed % 360;
   const family = seed % ORGANIC_AVATAR_FAMILY_COUNT;
+  const cacheKey = `${angleMod}:${family}:${phaseOffset}`;
+  const cached = organicPathCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const phase = (angleMod * Math.PI) / 180 + phaseOffset;
   if (!organicAvatarTemplates) {
     organicAvatarTemplates = [
       [
@@ -251,5 +257,11 @@ export function organicAvatarPath(seed: number, phaseOffset = 0): string {
     const after = points[(index + 2) % pointCount]!;
     path += `C${round(current.x + (next.x - before.x) / 6)} ${round(current.y + (next.y - before.y) / 6)} ${round(next.x - (after.x - current.x) / 6)} ${round(next.y - (after.y - current.y) / 6)} ${round(next.x)} ${round(next.y)}`;
   }
-  return `${path}Z`;
+  const result = `${path}Z`;
+  if (organicPathCache.size >= MAX_ORGANIC_PATH_CACHE) {
+    const oldest = organicPathCache.keys().next().value;
+    if (oldest !== undefined) organicPathCache.delete(oldest);
+  }
+  organicPathCache.set(cacheKey, result);
+  return result;
 }

@@ -498,8 +498,12 @@ export const MessageView = memo(function MessageView({
               )
             )
               return null;
-            const peer = peerExchange?.peerBotName ?? (sent ? block.toBotName : block.fromBotName);
             const peerBotId = sent ? block.toBotId : block.fromBotId;
+            const peer =
+              peerBot(peerBotId)?.name ??
+              memberName?.(peerBotId) ??
+              peerExchange?.peerBotName ??
+              (sent ? block.toBotName : block.fromBotName);
             const count = peerExchange?.count ?? 1;
             const label =
               count > 1

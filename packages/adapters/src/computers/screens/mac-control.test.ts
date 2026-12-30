@@ -265,4 +265,20 @@ describe("Mac window control", () => {
     expect(f.effects).toEqual(["press_key"]);
     await f.screen.close();
   });
+  it("distinguishes denied approval from a stale window on approve", async () => {
+    const f = fixture();
+    await f.observe();
+    const declined = await f.key();
+    expect(declined.completed).toBe(0);
+    expect(declined.error).toContain("Allow");
+    expect(declined.error).not.toContain("observe again");
+
+    await f.observe();
+    f.state.takeover = true;
+    const stale = await f.key();
+    expect(stale.completed).toBe(0);
+    expect(stale.error).toContain("observe again");
+    expect(stale.error).not.toContain("Allow");
+    await f.screen.close();
+  });
 });

@@ -3,7 +3,7 @@ import { imageToolResult } from "../media/tool-result-image.js";
 import { clampMaxChars, clampMaxResults, clampOffset } from "./web-limits.js";
 
 export async function webSearchFromTool(
-  search: WebSearchProvider,
+  search: Pick<WebSearchProvider, "search">,
   context: AdapterContext,
   args: Record<string, unknown>,
   reportCostUsd?: (usd: number) => void,

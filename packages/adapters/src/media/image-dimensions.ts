@@ -1,6 +1,23 @@
 const MAX_IMAGE_HEADER_BASE64 = 350_000;
 
 /**
+ * Width, height and frame count from raw image bytes' header, or undefined when the header is
+ * unsupported or malformed.
+ */
+export function imageByteDimensions(
+  bytes: Uint8Array,
+  mimeType: string,
+): [number, number, number] | undefined {
+  const buf = Buffer.isBuffer(bytes)
+    ? bytes
+    : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const dimensions = imageDimensions(buf, mimeType);
+  if (!dimensions || dimensions.some((dimension) => !Number.isInteger(dimension) || dimension < 1))
+    return;
+  return dimensions;
+}
+
+/**
  * Width, height and frame count from a base64 image's header, or undefined when the header is
  * unsupported or malformed. JPEG metadata can precede the frame header, so a bounded prefix is
  * read rather than decoding the whole image.
@@ -10,13 +27,18 @@ export function imageHeaderDimensions(
   mimeType: string,
 ): [number, number, number] | undefined {
   const header = Buffer.from(base64.slice(0, MAX_IMAGE_HEADER_BASE64), "base64");
-  const dimensions = imageDimensions(header, mimeType);
-  if (!dimensions || dimensions.some((dimension) => !Number.isInteger(dimension) || dimension < 1))
-    return;
-  return dimensions;
+  return imageByteDimensions(header, mimeType);
 }
 
 function imageDimensions(bytes: Buffer, mimeType: string): [number, number, number] | undefined {
+  if (mimeType === "image/gif") {
+    if (
+      bytes.length < 10 ||
+      (bytes.toString("ascii", 0, 6) !== "GIF87a" && bytes.toString("ascii", 0, 6) !== "GIF89a")
+    )
+      return;
+    return [bytes.readUInt16LE(6), bytes.readUInt16LE(8), 1];
+  }
   if (mimeType === "image/png") {
     if (
       bytes.length < 33 ||

@@ -12,27 +12,32 @@ export const NOTE_COPY_KEYS = {
   "plan-ended": note,
 } as const;
 
+export const WELCOME_BASE_KEYS = {
+  subject: [],
+  intro: [],
+  appsTitle: [],
+  apps: ["platforms"],
+  communityTitle: [],
+  community: ["discord"],
+  starTitle: [],
+  star: ["star"],
+  starLink: [],
+  closing: [],
+  signature: [],
+} as const;
+
+export const WELCOME_SERVICES_KEYS = {
+  services: ["services", "booking"],
+  servicesLink: [],
+  bookingLink: [],
+} as const;
+
 /**
  * The lifecycle emails whose wording a deployment supplies (deployment-copy.ts), each key's
  * `{placeholders}`. This repository holds no wording for them; adding an email or key starts here.
  */
 export const EMAIL_COPY_KEYS = {
-  welcome: {
-    subject: [],
-    intro: [],
-    appsTitle: [],
-    apps: ["platforms"],
-    communityTitle: [],
-    community: ["discord"],
-    starTitle: [],
-    star: ["star"],
-    starLink: [],
-    services: ["services", "booking"],
-    servicesLink: [],
-    bookingLink: [],
-    closing: [],
-    signature: [],
-  },
+  welcome: { ...WELCOME_BASE_KEYS, ...WELCOME_SERVICES_KEYS },
   referral: {
     subject: [],
     body: ["weeks"],
@@ -84,8 +89,10 @@ export const EMAIL_LOCALES = [
   "pl",
   "pt-BR",
   "ru",
+  "th",
   "tr",
   "uk",
+  "vi",
   "zh-CN",
   "zh-TW",
 ] as const;

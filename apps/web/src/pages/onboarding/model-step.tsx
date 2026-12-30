@@ -98,6 +98,19 @@ export function ModelStep({
   const signInOptions = providerOptions.main.filter(isAccount);
   const keyOptions = providerOptions.main.filter((option) => !isAccount(option));
   const moreOpen = showMoreProviders || selectedInRest;
+  const signIn = provider && subscriptionSignIn ? <SubscriptionSignIn model={model} /> : null;
+  const mainSignIn =
+    subscriptionSignIn && signInOptions.some((option) => option.value === providerValue);
+  const feedback = error ? (
+    <div className="mt-3">
+      <p role="alert" className="text-body text-destructive">
+        {error}
+      </p>
+      {starterCredits && !credits && provider && !model.oauthPending ? (
+        <StarterCreditRecoveryButton onClick={continueWithCredits} />
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <div>
@@ -128,6 +141,12 @@ export function ModelStep({
               value={providerValue}
               onChoose={chooseProvider}
             />
+            {mainSignIn ? (
+              <div className="font-normal">
+                {signIn}
+                {feedback}
+              </div>
+            ) : null}
             {signInOptions.length && keyOptions.length ? (
               <p className="mt-6 mb-2.5 text-muted-foreground">
                 <Trans>Or use an API key</Trans>
@@ -190,7 +209,7 @@ export function ModelStep({
           {isOpenAiCompatible && !endpointPreset ? (
             <CompatibleServerUrl model={model} fieldId={fieldId} />
           ) : null}
-          {subscriptionSignIn ? <SubscriptionSignIn model={model} /> : null}
+          {mainSignIn ? null : signIn}
           {needsRouting && acceptsKey ? (
             <div className="mt-4 grid gap-4">
               <label
@@ -305,16 +324,7 @@ export function ModelStep({
           <CreditAmountSelect monthly offered={creditAmounts} value={amount} onChange={setAmount} />
         </div>
       ) : null}
-      {error ? (
-        <div className="mt-3">
-          <p role="alert" className="text-body text-destructive">
-            {error}
-          </p>
-          {starterCredits && !credits && provider && !model.oauthPending ? (
-            <StarterCreditRecoveryButton onClick={continueWithCredits} />
-          ) : null}
-        </div>
-      ) : null}
+      {mainSignIn ? null : feedback}
       {/* A sign-in moves on by itself once it finishes. */}
       {subscriptionSignIn && !acceptsKey ? null : (
         <Button

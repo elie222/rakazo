@@ -6,9 +6,8 @@ import {
   managedOrganizationId,
   OrganizationAdminRequiredError,
   organizationModelConnectionIn,
-  Prisma,
   runAsSystem,
-  withTransactionRetry,
+  transaction,
 } from "@rakazo/db";
 import { createModelConnector } from "../models/model-credentials.js";
 import type { RouterContext } from "./context.js";
@@ -55,35 +54,34 @@ export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }
     ),
     select: procedures.select.handler(async ({ context: { actor }, input }) => {
       await runAsSystem("select an organization model for a Space member", () =>
-        withTransactionRetry(() =>
-          deps.prisma.$transaction(
-            async (tx) => {
-              const connection = input.id
-                ? await tx.organizationModelConnection.findFirst({
-                    where: { id: input.id, ...organizationModelConnectionIn(actor) },
-                    select: connectionSummary,
-                  })
-                : null;
-              if (input.id && !connection) throw new OrganizationModelConnectionNotFoundError();
-              const result = await tx.spaceMember.updateMany({
-                where: {
-                  spaceId: actor.spaceId,
-                  userId: actor.userId,
-                  ...(input.expectedId ? { organizationModelConnectionId: input.expectedId } : {}),
-                },
-                data: {
-                  organizationModelConnectionId: connection?.id ?? null,
-                  organizationModelProvider: connection?.provider ?? null,
-                  organizationModelId: connection?.modelId ?? null,
-                },
-              });
-              if (result.count) return;
-              if (input.expectedId)
-                throw new ClientError("CONFLICT", "The selected organization model changed.");
-              throw new OrganizationModelConnectionNotFoundError();
-            },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-          ),
+        transaction(
+          deps.prisma,
+          async (tx) => {
+            const connection = input.id
+              ? await tx.organizationModelConnection.findFirst({
+                  where: { id: input.id, ...organizationModelConnectionIn(actor) },
+                  select: connectionSummary,
+                })
+              : null;
+            if (input.id && !connection) throw new OrganizationModelConnectionNotFoundError();
+            const result = await tx.spaceMember.updateMany({
+              where: {
+                spaceId: actor.spaceId,
+                userId: actor.userId,
+                ...(input.expectedId ? { organizationModelConnectionId: input.expectedId } : {}),
+              },
+              data: {
+                organizationModelConnectionId: connection?.id ?? null,
+                organizationModelProvider: connection?.provider ?? null,
+                organizationModelId: connection?.modelId ?? null,
+              },
+            });
+            if (result.count) return;
+            if (input.expectedId)
+              throw new ClientError("CONFLICT", "The selected organization model changed.");
+            throw new OrganizationModelConnectionNotFoundError();
+          },
+          { serializable: true },
         ),
       );
       await deps.events?.publishSpaceChange?.(

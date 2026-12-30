@@ -1,7 +1,23 @@
-import { DevSandboxSizeSchema } from "@rakazo/contracts";
+import type { ByokInterval, ByokTier } from "@rakazo/contracts";
+import { ByokTierSchema, DevSandboxSizeSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
-import { computerHourPriceMicros } from "./billing-configuration.js";
+import {
+  activeFreeByokTier,
+  byokFreeUntil,
+  FREE_BYOK_ACCOUNT_SELECT,
+  hasBillingAccess,
+  needsBillingPortal,
+} from "./billing.js";
+import {
+  billingConfiguration,
+  byokTierComputerSize,
+  byokTierTerms,
+  computerHourPriceMicros,
+  isUnifiedPlanSubscription,
+} from "./billing-configuration.js";
+import { fundableCreditMicros } from "./model-credits.js";
+import { unifiedPlanAllowanceWindow } from "./plan-allowance.js";
 import type { HeldTime } from "./timed-holds.js";
 import {
   chargedOrganization,
@@ -16,6 +32,126 @@ import {
 
 /** A computer starts only when this much of its time can be funded. */
 const START_MIN_SECONDS = 5 * 60;
+const LEGACY_RECHECK_MS = 15 * 60_000;
+const LEGACY_STOP_BEFORE_SECONDS = 60;
+const MICROS_PER_CENT = 10_000n;
+
+function calendarMonthWindow(now: Date): { start: Date; end: Date } {
+  return {
+    start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+    end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+  };
+}
+
+/**
+ * Remaining monthly computer allowance for an organization on a legacy own-key subscription
+ * ($15/$49/$99/$199) or an active free own-key period. Unified plans, trials, and credit plans
+ * draw from their credit lots instead, so this returns null for them.
+ */
+export async function legacyComputerAllowanceLeft(
+  prisma: PrismaClient,
+  organizationId: string,
+  now = new Date(),
+): Promise<{ remainingMicros: bigint; resetsAt: Date } | null> {
+  if (!billingConfiguration()) return null;
+  if (typeof prisma.billingAccount?.findUnique !== "function") return null;
+  return runAsSystem("check legacy own-key computer allowance", async () => {
+    const [billing, credits] = await Promise.all([
+      prisma.billingAccount.findUnique({
+        where: { organizationId },
+        select: {
+          status: true,
+          byokTier: true,
+          byokInterval: true,
+          byokPriceCents: true,
+          creditAmountCents: true,
+          currentPeriodStartsAt: true,
+          currentPeriodEndsAt: true,
+        },
+      }),
+      prisma.modelCreditAccount.findUnique({
+        where: { organizationId },
+        select: { ...FREE_BYOK_ACCOUNT_SELECT, byokFreeUntil: true },
+      }),
+    ]);
+
+    let tier: ByokTier | null = null;
+    let window: { start: Date; end: Date } | null = null;
+    if (
+      billing?.status === "active" &&
+      !billing.creditAmountCents &&
+      !isUnifiedPlanSubscription(billing)
+    ) {
+      tier = ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard");
+      const interval: ByokInterval = billing.byokInterval === "year" ? "year" : "month";
+      window =
+        billing.currentPeriodStartsAt && billing.currentPeriodEndsAt
+          ? unifiedPlanAllowanceWindow(
+              billing.currentPeriodStartsAt,
+              billing.currentPeriodEndsAt,
+              interval,
+              now,
+            )
+          : calendarMonthWindow(now);
+    } else if (
+      !hasBillingAccess(billing?.status ?? null) &&
+      !needsBillingPortal(billing?.status ?? null)
+    ) {
+      const freeTier = activeFreeByokTier(credits, billing?.status ?? null, now);
+      if (freeTier || (credits && byokFreeUntil(credits, now))) {
+        tier = freeTier?.tier ?? "standard";
+        window = calendarMonthWindow(now);
+      }
+    }
+    if (!tier || !window) return null;
+
+    const terms = byokTierTerms(tier);
+    const allowanceCents = terms?.computerAllowanceCents ?? terms?.limits.computer ?? 0;
+    if (allowanceCents <= 0) return null;
+
+    const rows = await prisma.$queryRaw<Array<{ size: string | null; seconds: number }>>`
+      SELECT cr.size,
+             COALESCE(SUM(GREATEST(0, EXTRACT(EPOCH FROM (
+               LEAST(COALESCE(cr."billedFrom", cr."endedAt", ${now}), ${now}) - GREATEST(cr."startedAt", ${window.start})
+             )))), 0)::double precision AS seconds
+      FROM computer_runs cr
+      JOIN spaces s ON s.id = cr."spaceId"
+      WHERE s."organizationId" = ${organizationId}
+        AND cr."ownConnection" = false
+        AND COALESCE(cr."billedFrom", cr."endedAt", ${now}) > ${window.start}
+        AND cr."startedAt" < ${now}
+      GROUP BY cr.size`;
+
+    let usedMicros = 0n;
+    const defaultSize = byokTierComputerSize(tier);
+    for (const row of rows) {
+      if (!row.seconds || row.seconds <= 0) continue;
+      const parsed = DevSandboxSizeSchema.safeParse(row.size).data ?? defaultSize;
+      const price = computerHourPriceMicros(parsed) ?? 0;
+      if (price > 0) usedMicros += BigInt(Math.ceil((row.seconds / 3600) * price));
+    }
+    const allowanceMicros = BigInt(allowanceCents) * MICROS_PER_CENT;
+    const remainingMicros = allowanceMicros > usedMicros ? allowanceMicros - usedMicros : 0n;
+    return { remainingMicros, resetsAt: window.end };
+  });
+}
+
+/** Total computer funds available now (credit ledger + any legacy own-key computer allowance). */
+export async function fundableComputerAllowance(
+  prisma: PrismaClient,
+  organizationId: string,
+  userId: string,
+  now = new Date(),
+): Promise<{ fundsMicros: bigint; resetsAt: Date | null }> {
+  const [ledgerMicros, legacy] = await Promise.all([
+    fundableCreditMicros(prisma, "computer", organizationId, userId, now),
+    legacyComputerAllowanceLeft(prisma, organizationId, now),
+  ]);
+  return {
+    fundsMicros: ledgerMicros + (legacy?.remainingMicros ?? 0n),
+    resetsAt: legacy?.resetsAt ?? null,
+  };
+}
 
 type RunKey = { computerId: string; startedAt: Date };
 type HeldRun = RunKey & {
@@ -70,7 +206,15 @@ export async function computerFundedSeconds(
   return runAsSystem("check what computer time an organization can fund", async () => {
     const organizationId = await chargedOrganization(prisma, scope.spaceId);
     if (!organizationId) return null;
-    return fundedSeconds(prisma, "computer", organizationId, scope.userId, hourMicros);
+    const [legacy, ledgerSeconds] = await Promise.all([
+      legacyComputerAllowanceLeft(prisma, organizationId),
+      fundedSeconds(prisma, "computer", organizationId, scope.userId, hourMicros),
+    ]);
+    const legacySeconds =
+      legacy && legacy.remainingMicros > 0n
+        ? Math.floor((Number(legacy.remainingMicros) * 3600) / hourMicros)
+        : 0;
+    return legacySeconds + ledgerSeconds;
   });
 }
 
@@ -139,10 +283,24 @@ export async function holdComputerRun(
     const key = { computerId: run.computerId, startedAt: run.startedAt };
     const row = await prisma.computerRun.findUnique({
       where: { computerId_startedAt: key },
-      select: { spaceId: true },
+      select: { spaceId: true, endedAt: true, hourlyPriceMicros: true, ownConnection: true },
     });
-    const organizationId = await chargedOrganization(prisma, row?.spaceId ?? null);
+    if (!row || row.endedAt || row.hourlyPriceMicros !== null || row.ownConnection) return null;
+    const organizationId = await chargedOrganization(prisma, row.spaceId);
     if (!organizationId) return null;
+    const legacy = await legacyComputerAllowanceLeft(prisma, organizationId, now);
+    if (legacy && legacy.remainingMicros > 0n) {
+      const legacySeconds = Math.floor((Number(legacy.remainingMicros) * 3600) / hourMicros);
+      if (legacySeconds > LEGACY_STOP_BEFORE_SECONDS) {
+        return {
+          usedUp: false,
+          checkAt: new Date(
+            now.getTime() +
+              Math.min((legacySeconds - LEGACY_STOP_BEFORE_SECONDS) * 1000, LEGACY_RECHECK_MS),
+          ),
+        };
+      }
+    }
     const claimed = await prisma.computerRun.updateMany({
       where: { ...key, endedAt: null, hourlyPriceMicros: null, ownConnection: false },
       data: { hourlyPriceMicros: BigInt(hourMicros), billedFrom: from, heldUntil: from },

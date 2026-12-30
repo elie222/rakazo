@@ -3307,7 +3307,7 @@ describe("answerRunInput approvals", () => {
             : [{ id: "thread-1" }],
         ),
       ),
-      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId }) },
+      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId, revision: 2 }) },
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",
@@ -5880,7 +5880,7 @@ describe("claimSteering", () => {
     "marks a message from %s by its sender",
     async (_, originTrigger, userId, blocks, origin) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: {
           findFirst: vi
             .fn()
@@ -5926,7 +5926,7 @@ describe("claimSteering", () => {
 
   it("claims pending messages for the fenced run in message order", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: {
         findFirst: vi.fn().mockResolvedValue({ id: "run-1", spaceId: "space-1", userId: "user-1" }),
         findUnique: vi.fn().mockResolvedValue({ status: "running", startedAt: null }),
@@ -6024,7 +6024,7 @@ describe("claimSteering", () => {
 
   it("does not claim steering into a tool-free creation intro", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: { findFirst: vi.fn().mockResolvedValue({ id: "intro-run", trigger: "created" }) },
       steeringMessage: {
         findMany: vi.fn(),
@@ -6053,7 +6053,7 @@ describe("claimSteering", () => {
     "leaves pending user messages alone while a %s turn is running",
     async (trigger) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: { findFirst: vi.fn().mockResolvedValue({ id: "run-routine", trigger }) },
         steeringMessage: {
           findMany: vi.fn().mockResolvedValue([]),
@@ -6087,7 +6087,7 @@ describe("claimSteering", () => {
     "keeps held webhook deliveries out of a %s turn",
     async (trigger) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: {
           findFirst: vi.fn(async () => ({
             id: "run-1",
@@ -6123,7 +6123,7 @@ describe("claimSteering", () => {
 
   it("leaves channel and in-app pending rows for a direct-message run", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: {
         findFirst: vi.fn().mockResolvedValue({
           id: "run-dm",
@@ -6164,7 +6164,7 @@ describe("claimSteering", () => {
 
   it("retries a claim whose transaction could not get a connection in time", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     const $transaction = vi
