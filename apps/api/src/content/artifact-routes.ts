@@ -17,6 +17,7 @@ import type { RouterDeps } from "../router.js";
 import { failedOnDatabaseOutage } from "../rpc-errors.js";
 import { assertShownThread } from "../threads/chat-moved.js";
 import { assertPointUpload } from "../threads/point-chat.js";
+import { mountChunkedArtifactUploadRoutes } from "./artifact-chunked-uploads.js";
 import { createOwnedArtifactStream, openArtifactStream } from "./artifacts.js";
 
 const ARTIFACT_PATH = "/api/artifacts";
@@ -75,6 +76,11 @@ export function mountArtifactHttpRoutes(
     assertShownThread({ threadId: owner.thread?.id ?? "" }, expectedThreadId);
     return botId;
   }
+
+  mountChunkedArtifactUploadRoutes(app, ARTIFACT_PATH, deps, authenticate, env, {
+    contextBot,
+    failure,
+  });
 
   /** The bot or group a request names, if any; null when it names both, or a NUL byte. */
   function readTarget(c: Context) {

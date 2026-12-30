@@ -1,5 +1,11 @@
-/** Default for deployments and clients connected to older servers. */
-export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
+/** Largest single-request upload before clients switch to chunked `/api/artifacts/uploads`. */
+export const ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+/** Default chunk size for resumable multi-part attachment uploads (well under 100 MB proxy caps). */
+export const ATTACHMENT_UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
+/** Largest single chunk accepted by `/api/artifacts/uploads/:id/parts/:partNumber`. */
+export const ATTACHMENT_UPLOAD_CHUNK_MAX_BYTES = 32 * 1024 * 1024;
+/** Default max attachment size (served via chunked streaming above ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES). */
+export const ATTACHMENT_MAX_BYTES = 250 * 1024 * 1024;
 export const ATTACHMENT_MAX_COUNT = 4;
 /** Hard ceiling for the configurable per-message limit. */
 export const ATTACHMENT_COUNT_CEILING = 100;
