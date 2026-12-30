@@ -726,7 +726,7 @@ function fixture({
         : [];
     }),
     $transaction: vi.fn(async (action: (tx: typeof prisma) => unknown, _options?: unknown) =>
-      action(prisma),
+      action(Object.create(prisma)),
     ),
   });
   const pauseRunForInput = vi.fn(async () => {

@@ -5,7 +5,7 @@ function transaction() {
   const locked: Array<{ sql: string; ids: unknown }> = [];
   const tx = {
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      locked.push({ sql: strings.join("?"), ids: values.at(-1) });
+      locked.push({ sql: strings.join("?"), ids: values.find(Array.isArray) });
       return [];
     },
   };
@@ -27,6 +27,6 @@ describe("lockRows", () => {
     await expect(lockRows(tx, { runs: "r1" })).rejects.toThrow(
       "Row lock runs:r1 taken after bots:b2",
     );
-    await expect(lockRows(transaction().tx, { threads: "t1" })).resolves.toBeUndefined();
+    await expect(lockRows(transaction().tx, { threads: "t1" })).resolves.toEqual([]);
   });
 });
