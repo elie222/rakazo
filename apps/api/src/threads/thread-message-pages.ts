@@ -7,6 +7,8 @@ import {
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
   isPeerReplyBlock,
+  keysetPage,
+  keysetTake,
   peerReceiptHasFiles,
   visibleTranscriptBlock,
 } from "@rakazo/core";
@@ -103,10 +105,10 @@ export async function loadMessagePage(
         ...(cursor === undefined ? {} : { seq: { lt: cursor } }),
       },
       orderBy: { seq: "desc" },
-      take: pageSize + 1,
+      take: keysetTake(pageSize),
     });
-    const hasOlder = rows.length > pageSize;
-    const pageRows = rows.slice(0, pageSize).reverse();
+    const { items: fetchedRows, hasMore: hasOlder } = keysetPage(rows, pageSize);
+    const pageRows = fetchedRows.reverse();
     const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
     const lastOrdinary = visibleRows.findLastIndex(
       (row) => !isPeerReceiptBlocks(storedMessageBlocks(row)),
