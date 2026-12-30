@@ -199,6 +199,7 @@ export interface RouterDeps {
   onEmailError?: (error: unknown) => void;
   speechSummary?: VoiceDeps["speechSummary"];
   env: {
+    localAssistantChat?: boolean;
     deploymentVoice?: NonNullable<VoiceDeps["env"]>["deploymentVoice"];
     /** Domain of bots' email addresses; unset when this server receives no email. */
     inboundEmailDomain?: string;
@@ -296,6 +297,7 @@ export function createRouter(deps: RouterDeps) {
 /** What the procedures read from the deployment's settings. */
 export function routerEnv(env: AppEnv): RouterDeps["env"] {
   return {
+    localAssistantChat: env.nodeEnv === "development" && env.localAssistantChat,
     inboundEmailDomain: env.inboundEmail?.domain,
     publishedInboundOrigin: env.publishedInboundOrigin,
     deploymentLabs: env.deploymentLabs,

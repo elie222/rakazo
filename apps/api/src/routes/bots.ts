@@ -99,6 +99,7 @@ import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings, proactiveSettingsChange } from "../telemetry/bot-setting-analytics.js";
+import { assertLocalAssistantChat } from "../threads/thread-external-chat.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { botDetailsRoutes } from "./bot-details.js";
@@ -414,6 +415,8 @@ export function botsRoutes(ctx: RouterContext) {
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
         const modeChange = await botUpdateAccess(deps.prisma, context.actor, existing, input);
+        const externalChat = externalChatChange(input);
+        if (externalChat) assertLocalAssistantChat(deps.env.localAssistantChat);
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
           const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
@@ -499,7 +502,7 @@ export function botsRoutes(ctx: RouterContext) {
             botId: input.botId,
             isPrimary: input.isPrimary,
             proactiveEnabled: input.proactiveEnabled,
-            externalChat: externalChatChange(input),
+            externalChat,
             emitBotUpdated:
               input.externalChatId !== undefined ||
               input.isPrimary !== undefined ||

@@ -86,6 +86,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     isAdmin: admin,
     serverAdminSetup: deps.billing ? undefined : serverAdminSetup(user, admins, configured),
     needsModel: setup.needsModel,
+    localAssistantChat: deps.env.localAssistantChat || undefined,
     starterCredits: setup.starterCredits,
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,

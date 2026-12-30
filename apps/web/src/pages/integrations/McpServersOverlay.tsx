@@ -1,7 +1,11 @@
 import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerSignInUnsupported } from "@rakazo/contracts";
+import {
+  assistantConnectionMode,
+  MCP_OAUTH_CLIENT_REQUIRED,
+  mcpServerSignInUnsupported,
+} from "@rakazo/contracts";
 import type { CatalogMcpServer, McpToolDraft } from "@rakazo/core";
 import {
   canShareWithOrganization,
@@ -82,6 +86,15 @@ function manageable(server: McpServer): boolean {
   return server.manageable !== false;
 }
 
+function assistantScopedTo(server: McpServer, spaceId: string) {
+  return (
+    server.spaceId === spaceId &&
+    server.availability?.allSpaces === false &&
+    server.availability.spaceIds.length === 1 &&
+    server.availability.spaceIds[0] === spaceId
+  );
+}
+
 export function McpServersOverlay({
   onClose,
   startAdding,
@@ -155,15 +168,35 @@ export function McpServersOverlay({
   const servers = serversQuery.data ?? [];
   const spaces = useOwnSpaces();
   const spaceCount = spaces.length;
+  const assistant = Boolean(
+    assistantConnectionMode({ transport: draft.transport, endpoint: draft.endpoint.trim() }),
+  );
   const { organizations, activeOrganizationId } = useOrganizations();
   // The organization of the Space this overlay saves to, not the one another tab selected. An
   // overlay that follows the selection, or a shell bound to no Space, acts in the Space the
   // server resolves, which `me` names.
   const me = useQuery({
     ...queries.me.queryOptions(),
-    enabled: typeof boundSpaceId !== "string",
+    enabled: assistant || typeof boundSpaceId !== "string",
   }).data;
   const actingSpaceId = boundSpaceId ?? me?.spaceId;
+  const assistantSpace = spaces.find(
+    (space) => space.id === actingSpaceId && space.isPersonalDefault,
+  );
+  const assistantBots =
+    assistant && assistantSpace && me
+      ? bots.filter((bot) => bot.ownerId === me.userId && bot.spaceId === assistantSpace.id)
+      : [];
+  const unsupportedAssistant = Boolean(
+    editing?.organization || editing?.installId || editing?.accountOfId,
+  );
+  const canSaveAssistant =
+    assistantSpace &&
+    !unsupportedAssistant &&
+    assignmentsReady &&
+    !draft.access.allBots &&
+    draft.access.botIds.length === 1 &&
+    assistantBots.some((bot) => bot.id === draft.access.botIds[0]);
   const organization =
     boundSpaceId === undefined
       ? organizations.find((candidate) => candidate.id === activeOrganizationId)
@@ -253,6 +286,7 @@ export function McpServersOverlay({
   }, [focusOAuthClient, draft.advancedOpen]);
 
   async function saveServer() {
+    if (assistant && !canSaveAssistant) return;
     if (draft.transport === "stdio" && duplicateEnvNames(draft.envRows).size > 0) return;
     clearError();
     if (!draft.name.trim()) {
@@ -293,21 +327,31 @@ export function McpServersOverlay({
         await (sameMcpServerAccess(draft.access, accessOf(editing))
           ? rpc.mcp.servers.update(update)
           : rpc.mcp.servers.save({ ...update, access: draft.access }));
+        if (assistant && assistantSpace && !assistantScopedTo(editing, assistantSpace.id)) {
+          await rpc.availability.set({
+            kind: "mcpServer",
+            id: editing.id,
+            allSpaces: false,
+            spaceIds: [assistantSpace.id],
+          });
+        }
         await refresh();
         resetForm();
         return;
       }
-      const created = draft.organization
-        ? await rpc.mcp.servers.createForOrganization(config)
-        : draft.spaceIds
-          ? await rpc.mcp.servers.createInSpaces({
-              config,
-              access: draft.access,
-              spaceIds: draft.spaceIds,
-            })
-          : draft.access.allBots
-            ? await rpc.mcp.servers.create(config)
-            : await rpc.mcp.servers.createForBots({ config, botIds: draft.access.botIds });
+      const spaceIds = assistant && assistantSpace ? [assistantSpace.id] : draft.spaceIds;
+      const created =
+        draft.organization && !assistant
+          ? await rpc.mcp.servers.createForOrganization(config)
+          : spaceIds
+            ? await rpc.mcp.servers.createInSpaces({
+                config,
+                access: draft.access,
+                spaceIds,
+              })
+            : draft.access.allBots
+              ? await rpc.mcp.servers.create(config)
+              : await rpc.mcp.servers.createForBots({ config, botIds: draft.access.botIds });
       await refresh();
       resetForm();
       if (draft.auth === "oauth" && draft.transport !== "stdio") {
@@ -473,6 +517,7 @@ export function McpServersOverlay({
   }
 
   function renderServer(server: McpServer, account = false) {
+    const assistantServer = Boolean(assistantConnectionMode(server));
     const oauth =
       (server.transport !== "stdio" || server.oauthClientId) &&
       !needsOAuthClient(server) &&
@@ -486,6 +531,7 @@ export function McpServersOverlay({
     const testing = testingIds.has(server.id);
     const working = server.health.status === "ok" && !testing;
     const canManage = manageable(server);
+    const botAccess = canManage && !server.organization ? accessOf(server) : undefined;
     const toolCount = working ? server.health.toolCount : null;
     const shared =
       server.organization && canManage
@@ -522,7 +568,7 @@ export function McpServersOverlay({
             </p>
           )}
           <McpServerHealthLine health={server.health} checking={testing} />
-          {canManage && !server.organization ? (
+          {botAccess && !assistantServer ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 empty:hidden">
               {/* An account is available wherever its server is. */}
               {server.installId || account ? null : (
@@ -537,11 +583,24 @@ export function McpServersOverlay({
               <AgentAccessControl
                 withOneBot
                 bots={bots}
-                access={accessOf(server)}
+                access={botAccess}
                 disabled={!assignmentsReady || agentsSave.pending}
                 onChange={(access) => setServerAgents(server, access)}
               />
             </div>
+          ) : null}
+          {botAccess &&
+          assistantServer &&
+          assistantSpace &&
+          !server.installId &&
+          !account &&
+          assignmentsReady &&
+          (!assistantScopedTo(server, assistantSpace.id) ||
+            botAccess.allBots ||
+            botAccess.botIds.length !== 1) ? (
+            <Button type="button" variant="text" size="xs" onClick={() => startEditing(server)}>
+              <Trans>Fix access</Trans>
+            </Button>
           ) : null}
           {listsTools && !server.organization ? (
             <Button
@@ -597,7 +656,7 @@ export function McpServersOverlay({
                     <Trans>Tool permissions</Trans>
                   </DropdownMenuItem>
                 ) : null}
-                {mcpServerTakesAccounts(server, actingSpaceId) ? (
+                {!assistantServer && mcpServerTakesAccounts(server, actingSpaceId) ? (
                   <DropdownMenuItem onClick={() => startAddingAccount(server)}>
                     <Trans>Add account</Trans>
                   </DropdownMenuItem>
@@ -695,7 +754,21 @@ export function McpServersOverlay({
             setDraft={setDraft}
             editing={editing}
             spacePicker={
-              !editing && !draft.organization && actingSpaceId && spaces.length > 1 ? (
+              assistant ? (
+                unsupportedAssistant ? (
+                  <Notice tone="warning">
+                    <Trans>Add a personal server for this assistant.</Trans>
+                  </Notice>
+                ) : assistantSpace ? (
+                  <span className="text-body-sm text-muted-foreground">
+                    <Trans>Only in {assistantSpace.name}</Trans>
+                  </span>
+                ) : spaces.length ? (
+                  <Notice tone="warning">
+                    <Trans>Open your personal space to set up this assistant.</Trans>
+                  </Notice>
+                ) : null
+              ) : !editing && !draft.organization && actingSpaceId && spaces.length > 1 ? (
                 <AvailabilityPicker
                   spaces={spaces}
                   saving={saving}
@@ -716,9 +789,11 @@ export function McpServersOverlay({
             canGoBack={Boolean(adding && startAdding) || servers.length > 0 || excluded.length > 0}
             saving={saving}
             stdioEnabled={stdioEnabled}
-            bots={bots}
+            bots={assistant ? assistantBots : bots}
             assignmentsReady={assignmentsReady}
-            organizationName={organizationName}
+            singleBot={assistant}
+            accessInvalid={assistant && !canSaveAssistant}
+            organizationName={assistant ? null : organizationName}
             accountOfName={servers.find((server) => server.id === editing?.accountOfId)?.name}
             oauthClientIdInput={oauthClientIdInput}
             onBack={adding && startAdding ? startAdding.onBack : resetForm}

@@ -30,6 +30,7 @@ export function OnboardingPage() {
   const step = creatingBot ? "bot" : surveyDone ? "loading" : (linkedStep ?? "loading");
   const [starterCredits, setStarterCredits] = useState(false);
   const [billingEnabled, setBillingEnabled] = useState(false);
+  const [canSkipModel, setCanSkipModel] = useState(false);
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
   const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([]);
   const [catalogFailed, setCatalogFailed] = useState(false);
@@ -51,6 +52,7 @@ export function OnboardingPage() {
       .then(([me]) => {
         if (signal.aborted) return;
         setBillingEnabled(me.billingEnabled);
+        setCanSkipModel(Boolean(me.localAssistantChat && !me.billingEnabled));
         setStarterCredits(Boolean(me.starterCredits));
         const next = me.needsModel || me.starterCredits ? "model" : "bot";
         setAfterSurvey(next);
@@ -144,6 +146,14 @@ export function OnboardingPage() {
             model={model}
             fieldId={fieldId}
             onRetryCatalog={catalogFailed ? () => void loadCatalog() : undefined}
+            onSkipModel={
+              canSkipModel
+                ? () => {
+                    model.cancelOAuthAttempt("replaced");
+                    goTo("bot");
+                  }
+                : undefined
+            }
           />
         ) : null}
         {step === "bot" ? (

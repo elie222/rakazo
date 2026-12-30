@@ -62,6 +62,7 @@ export const SpaceSchema = z.object({
   inboxOrganizationId: Id.optional(),
   inboxOrganization: z.object({ id: Id, name: z.string() }).optional(),
   isDefault: z.boolean(),
+  isPersonalDefault: z.boolean().optional(),
   /** True when the space has any bot or group, including archived. */
   hasContent: z.boolean(),
   /** True only when the current member owns the space and may rename it. */

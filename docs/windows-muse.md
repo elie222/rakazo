@@ -91,10 +91,10 @@ Clear the clipboard and any clipboard history afterward.
 Keep access limited to this space and exactly one bot per connection. Turn off access
 for all bots and all spaces. Use **Your apps** and **Manage MCP servers** to test each server.
 
-1. Assign **Ask Muse** to a normal bot with a working model. Allow its `ask_muse`
+1. Assign **Ask Muse** to a normal bot with a working model. Allow its `ask_assistant`
    tool. Ask that bot to consult Muse with a short, harmless question.
 2. Assign **Muse Chat** to a different private bot you own. Keep it out of groups,
-   with no other members. Allow `muse_chat`. In the bot's settings choose **Assistant chat**,
+   with no other members. Allow `assistant_chat`. In the bot's settings choose **Assistant chat**,
    select the connection and confirm **Connect**. Send plain text from the
    main private chat. No Rakazo model is required. The connection is hidden from
    ordinary model tool discovery.

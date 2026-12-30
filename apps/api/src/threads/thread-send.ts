@@ -11,7 +11,11 @@ import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, sendModelAccess } from "../routes/shared.js";
 import { assertShownThread } from "./chat-moved.js";
 import { sendThreadMessage } from "./thread-dispatch.js";
-import { ExternalChatChangedError, hasExternalChat } from "./thread-external-chat.js";
+import {
+  assertLocalAssistantChat,
+  ExternalChatChangedError,
+  hasExternalChat,
+} from "./thread-external-chat.js";
 import { takeoverReleaser } from "./thread-takeover.js";
 import {
   groupMentionPeople,
@@ -38,6 +42,7 @@ export async function sendAsUser(
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {
+  if (input.expectedExternalChat) assertLocalAssistantChat(deps.env.localAssistantChat);
   return withQueryTiming(() =>
     withReadCache(async () => {
       const receivedAt = Date.now();

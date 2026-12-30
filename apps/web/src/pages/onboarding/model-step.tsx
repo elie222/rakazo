@@ -38,11 +38,13 @@ export function ModelStep({
   model,
   fieldId,
   onRetryCatalog,
+  onSkipModel,
 }: {
   model: OnboardingModel;
   fieldId: string;
   /** Set when the provider list failed to load. */
   onRetryCatalog?: () => void;
+  onSkipModel?: () => void;
 }) {
   const { t } = useLingui();
   const [showMoreProviders, setShowMoreProviders] = useState(false);
@@ -335,6 +337,11 @@ export function ModelStep({
           {credits && needsPlan ? <Trans>Subscribe</Trans> : <Trans>Continue</Trans>}
         </Button>
       )}
+      {onSkipModel ? (
+        <Button type="button" variant="text" className="mt-6 ms-3" onClick={onSkipModel}>
+          <Trans>Continue without a model</Trans>
+        </Button>
+      ) : null}
     </div>
   );
 }

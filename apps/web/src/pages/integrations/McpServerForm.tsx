@@ -209,6 +209,8 @@ export function McpServerForm({
   stdioEnabled,
   bots,
   assignmentsReady,
+  singleBot,
+  accessInvalid,
   organizationName,
   accountOfName,
   oauthClientIdInput,
@@ -225,6 +227,8 @@ export function McpServerForm({
   stdioEnabled: boolean;
   bots: Bot[];
   assignmentsReady: boolean;
+  singleBot: boolean;
+  accessInvalid: boolean;
   /** The organization a new server can be added for, when the member may do so. */
   organizationName: string | null;
   /** The name of the server an edited account belongs to, when this Space shows it. */
@@ -562,11 +566,12 @@ export function McpServerForm({
           </div>
         </Disclosure>
       </FieldGroup>
-      {draft.organization || editing?.organization ? null : (
+      {!singleBot && (draft.organization || editing?.organization) ? null : (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 empty:hidden">
           {spacePicker}
           <AgentAccessControl
             withOneBot
+            singleBot={singleBot}
             bots={bots}
             access={draft.access}
             disabled={saving || !assignmentsReady}
@@ -579,6 +584,7 @@ export function McpServerForm({
         className="w-full"
         disabled={
           saving ||
+          accessInvalid ||
           (!editing &&
             draft.transport !== "stdio" &&
             ((draft.auth === "bearer" && !draft.secret.trim()) ||

@@ -25,6 +25,14 @@ export class ExternalChatChangedError extends ClientError {
   }
 }
 
+export function assertLocalAssistantChat(enabled: boolean | undefined) {
+  if (!enabled)
+    throw new ClientError(
+      "FORBIDDEN",
+      "Direct assistant chat is available only in local development.",
+    );
+}
+
 export async function lockDirectChatRoute(
   tx: Prisma.TransactionClient,
   actor: Actor,

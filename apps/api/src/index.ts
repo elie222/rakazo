@@ -25,9 +25,28 @@ const stopStallWatch = watchEventLoopStalls("api.event_loop_stalled");
 
 try {
   const env = loadEnv();
+  const localAssistantChat = process.argv.includes("--local-assistant-chat");
+  if (localAssistantChat) {
+    const database = URL.parse(env.databaseUrl);
+    if (
+      process.platform !== "win32" ||
+      env.nodeEnv !== "development" ||
+      env.apiHost !== "127.0.0.1" ||
+      env.realtimeDatabaseUrl !== env.databaseUrl ||
+      !database ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(database.hostname) ||
+      !/^\/rakazo_local_assistant_[0-9a-f]{24}$/.test(database.pathname) ||
+      database.search
+    ) {
+      throw new Error(
+        "Start local assistant chat with pnpm dev --local-assistant-chat on Windows.",
+      );
+    }
+  }
   const { app, stop, handleUpgrade, handleInboundUpgrade, warmPluginMarketplace } = await createApp(
     {
       ...env,
+      localAssistantChat,
       logger,
     },
   );

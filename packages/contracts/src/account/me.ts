@@ -53,6 +53,7 @@ export const MeSchema = z.object({
     .optional(),
   isAdmin: z.boolean().default(false),
   needsModel: z.boolean(),
+  localAssistantChat: z.boolean().optional(),
   starterCredits: z.boolean().optional(),
   defaultProvider: z.string().nullable(),
   defaultModel: z.string().nullable(),

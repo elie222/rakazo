@@ -1,5 +1,5 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { AvailabilityKind, SpaceAvailability } from "@rakazo/contracts";
+import type { AvailabilityKind, Space, SpaceAvailability } from "@rakazo/contracts";
 import { DropdownMenuCheckboxItem, DropdownMenuSeparator } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -8,8 +8,7 @@ import { AccessPicker } from "./access-picker";
 
 export { reachesOtherSpaces } from "@rakazo/core";
 
-/** The user's spaces; choosing where something is available only matters with two or more. */
-export function useOwnSpaces(): Array<{ id: string; name: string }> {
+export function useOwnSpaces(): Array<Pick<Space, "id" | "name" | "isPersonalDefault">> {
   const queries = useSpaceQueries();
   const spaces = useQuery(queries.spaces.list.queryOptions());
   return spaces.data?.spaces ?? [];

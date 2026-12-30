@@ -65,6 +65,7 @@ import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
 
 export interface AppEnv extends MessagingEnvironmentValues {
+  localAssistantChat?: boolean;
   firstAccountSetup?: boolean;
   deploymentVoice?: DeploymentVoice;
   passwordAuth?: boolean;

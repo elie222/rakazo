@@ -20,7 +20,7 @@
 // https://<this machine>.<tailnet>.ts.net:<web port>. Everything still listens on loopback; the
 // Tailscale daemon forwards to it, so only devices signed in to your tailnet can reach it.
 import { execFileSync, spawn } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import {
   appendFileSync,
   constants,
@@ -68,6 +68,7 @@ const MANAGED = {
 };
 const TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 const DEV_WATCH = path.join(root, "scripts/dev-watch.mjs");
+const localAssistantChat = process.argv.includes("--local-assistant-chat");
 
 function devServices() {
   const viteBin = path.join(
@@ -81,7 +82,7 @@ function devServices() {
       name: "api",
       color: "\x1b[36m",
       cwd: path.join(root, "apps/api"),
-      args: [DEV_WATCH, "src/index.ts"],
+      args: [DEV_WATCH, "src/index.ts", ...(localAssistantChat ? ["--local-assistant-chat"] : [])],
     },
     {
       name: "worker",
@@ -126,6 +127,23 @@ if (runWith && !setting("RAKAZO_DEV_RUNNING_WITH")) {
   process.removeAllListeners(signal);
   process.kill(process.pid, signal);
   await new Promise(() => {});
+}
+
+const tailnetEnabled = /^(1|true)$/i.test(setting("RAKAZO_DEV_TAILNET") ?? "");
+if (localAssistantChat) {
+  if (process.platform !== "win32" || setting("NODE_ENV") === "production") {
+    throw new Error("--local-assistant-chat requires native Windows development.");
+  }
+  if (tailnetEnabled) {
+    throw new Error("Turn off RAKAZO_DEV_TAILNET before starting local assistant chat.");
+  }
+  if (setting("DATABASE_URL")) {
+    const runtime = localPostgresUrl(setting("DATABASE_URL"));
+    const owner = localPostgresUrl(setting("DATABASE_MIGRATION_URL") || setting("DATABASE_URL"));
+    if (runtime.host !== owner.host || runtime.pathname !== owner.pathname) {
+      throw new Error("Use the same local PostgreSQL database for both database URLs.");
+    }
+  }
 }
 
 function run(command, args, options = {}) {
@@ -182,6 +200,21 @@ function withDatabase(url, database) {
   const parsed = new URL(url);
   parsed.pathname = `/${database}`;
   return parsed.toString();
+}
+
+function localPostgresUrl(value) {
+  const url = URL.parse(value);
+  if (
+    !url ||
+    !["postgres:", "postgresql:"].includes(url.protocol) ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+    url.pathname.length < 2 ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("Local assistant chat requires loopback PostgreSQL URLs without URL options.");
+  }
+  return url;
 }
 
 function managedConnection(port) {
@@ -491,6 +524,33 @@ function branchConnection(shared, name, dataDir) {
   };
 }
 
+async function localAssistantDatabase(shared, sharedDataDir) {
+  const id = createHash("sha256")
+    .update(JSON.stringify([root, new URL(shared.migrationUrl).pathname]))
+    .digest("hex")
+    .slice(0, 24);
+  const name = `rakazo_local_assistant_${id}`;
+  const dataDir = path.join(
+    path.dirname(sharedDataDir),
+    ".rakazo-dev-local-assistant",
+    name,
+    "data",
+  );
+  const owner = new Client({ connectionString: shared.migrationUrl });
+  await owner.connect();
+  try {
+    await owner.query("SELECT pg_advisory_lock(hashtext($1))", [name]);
+    const { rowCount } = await owner.query("SELECT 1 FROM pg_database WHERE datname = $1", [name]);
+    if (!rowCount) {
+      await owner.query(`CREATE DATABASE ${owner.escapeIdentifier(name)} TEMPLATE template0`);
+    }
+  } finally {
+    await owner.end();
+  }
+  log(`Using isolated local assistant database ${name}`);
+  return branchConnection(shared, name, dataDir);
+}
+
 /**
  * Drop this repository's branch databases that nothing needs anymore: the branch was deleted, or
  * main now has all of its migrations, counting uncommitted ones in a branch's worktree. `keep`, the
@@ -713,6 +773,23 @@ if (!setting("WEB_PORT") && !setting("API_PORT")) {
   ports = await choosePorts();
   Object.assign(env, portEnv(ports));
 }
+if (localAssistantChat) {
+  ports ??= {
+    web: Number(setting("WEB_PORT") || DEFAULT_PORTS.web),
+    api: Number(setting("API_PORT") || DEFAULT_PORTS.api),
+    supervisor: Number(setting("SUPERVISOR_PORT") || DEFAULT_PORTS.supervisor),
+  };
+  Object.assign(env, portEnv(ports), {
+    NODE_ENV: "development",
+    API_HOST: "127.0.0.1",
+    RAKAZO_DEV_HOST: "127.0.0.1",
+    SUPERVISOR_HOST: "127.0.0.1",
+    RAKAZO_ALLOWED_HOSTS: "",
+    RAKAZO_EXTRA_AUTH_ORIGINS: "",
+    INGRESS_PROVIDER: "none",
+    MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+  });
+}
 
 // Checkouts that share a database also share its job queue, so any checkout's worker may write a
 // file another checkout's API reads. A relative DATA_DIR resolves in the main checkout for all.
@@ -723,21 +800,25 @@ const sharedDataDir = path.resolve(mainCheckout, setting("DATA_DIR") || "./data"
 
 const shared = { ...(await sharedDatabase()), dataDir: sharedDataDir };
 let database = shared;
-const onMain = mainMigrations();
 const localMigrations = checkoutMigrations(root);
-const pending = [...localMigrations].filter((name) => !onMain.has(name));
-if (pending.length) {
-  log(`This branch adds ${pending.length} migration(s), so it gets its own database`);
-  database = await branchDatabase(shared, sharedDataDir);
+if (localAssistantChat) {
+  database = await localAssistantDatabase(shared, sharedDataDir);
+  env.REALTIME_DATABASE_URL = database.url;
+} else {
+  const onMain = mainMigrations();
+  const pending = [...localMigrations].filter((name) => !onMain.has(name));
+  if (pending.length) {
+    log(`This branch adds ${pending.length} migration(s), so it gets its own database`);
+    database = await branchDatabase(shared, sharedDataDir);
+  }
+  // Prune after any branch template copy, so cleanup never blocks it.
+  void pruneBranchDatabases(
+    shared,
+    sharedDataDir,
+    onMain,
+    pending.length ? currentBranch() : null,
+  ).catch(() => {});
 }
-// Prune stale branch databases after any branch template copy finishes, so cleanup's connection to
-// `shared.migrationUrl` never blocks `CREATE DATABASE ... TEMPLATE`.
-void pruneBranchDatabases(
-  shared,
-  sharedDataDir,
-  onMain,
-  pending.length ? currentBranch() : null,
-).catch(() => {});
 env.DATABASE_URL = database.url;
 env.DATABASE_MIGRATION_URL = database.migrationUrl;
 env.DATA_DIR = database.dataDir;
@@ -761,7 +842,7 @@ if (!(await databaseReady(database, localMigrations))) {
 }
 
 let tailnet = null;
-if (/^(1|true)$/i.test(setting("RAKAZO_DEV_TAILNET") ?? "")) {
+if (tailnetEnabled) {
   // The emulator's inbox has no sign-in check; it is safe only while nothing but this machine
   // can reach the web server.
   if (setting("EMAIL_EMULATOR") === "true") {

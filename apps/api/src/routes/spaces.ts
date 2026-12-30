@@ -24,6 +24,7 @@ import {
   isSpaceOwner,
   leaveSpace,
   listSpaceMembers,
+  personalOrganizationSlug,
   previewSpaceInvite,
   recordAuditEvent,
   removeSpaceMember,
@@ -589,6 +590,8 @@ async function memberSpaceNavigation(
           isDefault: true,
           deletingAt: true,
           pausedAt: true,
+          createdByUserId: true,
+          organization: { select: { slug: true } },
         },
       },
     },
@@ -672,6 +675,7 @@ async function memberSpaceNavigation(
     ownsDefault && spacesWithContent.size === 0 && !(await hasChatHistory(deps.prisma, actor));
 
   const membershipCounts = new Map<string, number>();
+  const personalSlug = personalOrganizationSlug(actor.userId);
   for (const { organizationId } of memberships) {
     membershipCounts.set(organizationId, (membershipCounts.get(organizationId) ?? 0) + 1);
   }
@@ -705,6 +709,14 @@ async function memberSpaceNavigation(
         inboxOrganization: organizations?.get(membership.organizationId),
         // Another person's default Space is not this member's default.
         isDefault: membership.space.isDefault && owner,
+        ...(membership.space.isDefault &&
+        owner &&
+        membership.space.createdByUserId === actor.userId &&
+        membership.space.organization.slug === personalSlug &&
+        !membership.space.pausedAt &&
+        !membership.space.deletingAt
+          ? { isPersonalDefault: true }
+          : {}),
         hasContent: spacesWithContent.has(membership.spaceId),
         shared: (spaceMemberCounts.get(membership.spaceId) ?? 0) > 1,
         hasGuests: withGuests.has(membership.spaceId),

@@ -1,7 +1,6 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError, canRetryRun } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   findNewerReplyInput,
@@ -16,8 +15,13 @@ import {
 } from "@rakazo/db";
 import * as z from "zod";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import type { RouterDeps } from "../router.js";
 import { enqueueRunsNeedingContinue } from "./send-receipt.js";
-import { lockDirectChatRoute, sameExternalChat } from "./thread-external-chat.js";
+import {
+  assertLocalAssistantChat,
+  lockDirectChatRoute,
+  sameExternalChat,
+} from "./thread-external-chat.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { lockAndLoadGroupMembers } from "./thread-target.js";
 
@@ -93,7 +97,7 @@ export async function findRetryableReplySource(
  * repeat returns the same run.
  */
 export async function retryThreadRun(
-  deps: { prisma: PrismaClient; jobs: JobPublisher; events: ThreadEvents },
+  deps: Pick<RouterDeps, "prisma" | "jobs" | "events" | "env">,
   actor: Actor,
   target: ThreadTarget,
   runId: string,
@@ -105,6 +109,7 @@ export async function retryThreadRun(
         target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
       const externalChat =
         target.kind === "bot" ? await lockDirectChatRoute(tx, actor, target) : undefined;
+      if (externalChat) assertLocalAssistantChat(deps.env.localAssistantChat);
       if (target.kind === "group") await lockRows(tx, { threads: target.threadId });
       const assertRetryRoute = (run: {
         botId: string;
