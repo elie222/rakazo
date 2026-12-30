@@ -161,6 +161,8 @@ import { createAppTriggerService, mountWebhookHttpRoutes } from "./webhooks/webh
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
+// Leave a margin before trackConnections' hard socket destroy so 1001 close frames land.
+const DEVICE_DRAIN_MS = 15_000;
 
 export interface AppHandles extends AppLifecycle {
   app: Hono;
@@ -939,13 +941,18 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         const stoppingSeats = bestEffort("stop seat worker", seatWorker?.stop());
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
+        const devicesClosed = userDeviceHub?.close(
+          options.letRunsFinish
+            ? { graceMs: DEVICE_DRAIN_MS, signal: runDrain.signals.shutdownSignal }
+            : undefined,
+        );
         // The next release polls for chat messages now; replies from turns still running send.
         await messagingRuntime?.stopReceiving();
         await options.connectionsClosed;
         // Handlers still running would otherwise query the pool after it ends.
         const requestsSettled = settleWithTimeout(inFlight.settled(), REQUEST_DRAIN_MS);
         auth.disposeOidcDiscovery();
-        await userDeviceHub?.close();
+        await devicesClosed;
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
