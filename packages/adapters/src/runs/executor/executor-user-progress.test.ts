@@ -216,6 +216,15 @@ async function runTurn(
     }),
   };
   let failMessage = options.failMessageOnce;
+  const readThread = async () => ({
+    id: run.threadId,
+    externalConversationId: teamChatConversation?.id ?? null,
+    botId: options.ownThread ? run.botId : null,
+    groupId: options.group ? "group-1" : null,
+    historyCompactionSummary: null,
+    historyCompactedUpToSeq: null,
+    nextMessageSeq: options.nextMessageSeq ?? 3,
+  });
   const prisma = {
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
@@ -273,16 +282,8 @@ async function runTurn(
         nextMessageSeq: messages.length + 1,
         nextEventSeq: savedEvents.length + 1,
       })),
-      findUnique: vi.fn(async () => ({ externalConversationId: teamChatConversation?.id ?? null })),
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.threadId,
-        externalConversationId: teamChatConversation?.id ?? null,
-        botId: options.ownThread ? run.botId : null,
-        groupId: options.group ? "group-1" : null,
-        historyCompactionSummary: null,
-        historyCompactedUpToSeq: null,
-        nextMessageSeq: options.nextMessageSeq ?? 3,
-      })),
+      findUnique: vi.fn(readThread),
+      findUniqueOrThrow: vi.fn(readThread),
     },
     event: {
       create: vi.fn(async ({ data }: { data: AppendEventInput }) => {
