@@ -430,6 +430,28 @@ it("opens one counted peer line without an inline reply toggle", () => {
   expect(open).toHaveBeenCalledWith({ peerBotId: "peer", peerBotName: "Researcher" });
 });
 
+it("prefers the live bot name over a stale receipt name on collapsed peer lines", () => {
+  const open = vi.fn();
+  renderView(
+    "user",
+    [{ kind: "bot_message_received", fromBotId: "chief", fromBotName: "J_hVSQ", text: "Ping" }],
+    {
+      peerBot: (id) => (id === "chief" ? { name: "Chief", color: "blue" } : undefined),
+      peerExchange: {
+        peerBotId: "chief",
+        peerBotName: "J_hVSQ",
+        count: 1,
+        direction: "received",
+      },
+      onOpenPeerMessages: open,
+    },
+  );
+  const line = container.querySelector<HTMLButtonElement>('[data-testid="peer-receipt-chip"]');
+  expect(line?.getAttribute("aria-label")).toBe("Message from Chief");
+  act(() => line?.click());
+  expect(open).toHaveBeenCalledWith({ peerBotId: "chief", peerBotName: "Chief" });
+});
+
 it("sends a settings Undo through the chat's space client", async () => {
   const spaceRpc = { bots: { update: vi.fn(async () => ({})) } };
   renderView(
