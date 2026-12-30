@@ -1056,6 +1056,48 @@ describe("Telegram messaging files", () => {
   });
 });
 
+describe("Telegram round video messages", () => {
+  it("delivers a video note as an MP4 file", async () => {
+    const { surface } = createSurface();
+    const inbound: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      inbound.push(event);
+    });
+    await surface.initialize();
+    const response = await surface.handleWebhook(
+      "telegram",
+      new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-webhook-secret",
+        },
+        body: JSON.stringify({
+          update_id: 1,
+          message: {
+            message_id: 7,
+            date: 1_700_000_000,
+            chat: { id: 123, type: "private", first_name: "Ada" },
+            from: { id: 123, is_bot: false, first_name: "Ada" },
+            video_note: {
+              file_id: "note-1",
+              file_unique_id: "n1",
+              file_size: 9,
+              length: 240,
+              duration: 3,
+            },
+          },
+        }),
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(inbound).toMatchObject([
+      { attachments: [{ name: "video-note.mp4", mimeType: "video/mp4", size: 9 }] },
+    ]);
+    await surface.shutdown();
+  });
+});
+
 describe("Telegram redelivery", () => {
   it.each([
     [
