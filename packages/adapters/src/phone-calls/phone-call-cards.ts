@@ -5,6 +5,7 @@ import {
   appendEventInTransaction,
   assertLeaseHeld,
   changeMessageBlocks,
+  lockRows,
   runAsSystem,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -58,8 +59,7 @@ export async function changePhoneCallCard(
   change: (block: PhoneCallBlock) => PhoneCallBlock | null,
   afterEnd = false,
 ): Promise<{ next: PhoneCallBlock; seq: number } | null> {
-  // Match clearThread: thread first, then messages.
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: call.threadId });
   const message = await tx.message.findUnique({
     where: {
       threadId_clientNonce: { threadId: call.threadId, clientNonce: phoneCallCardNonce(call.id) },

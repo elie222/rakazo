@@ -22,7 +22,7 @@ function setupThreadStore(options: { runStatus?: string; leaseFence?: number } =
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
       const sql = strings.join("?");
-      if (sql.includes("FROM threads")) callOrder.push("lock-thread");
+      if (sql.includes("FOR UPDATE")) callOrder.push("lock-thread");
       return [{ id: "row-1" }];
     }),
     thread: {

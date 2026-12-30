@@ -5,6 +5,7 @@ import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient, runsOnComputer, ThreadEvents } from "@rakazo/db";
+import { lockRows } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { mayHaveRefusedSaveOnDisk } from "./computer-disk.js";
 import { hasLiveForeignRunLease, isAbandonedLifecycleClaim } from "./computer-execution-lease.js";
@@ -80,7 +81,7 @@ async function readLockedComputerDisk(
   tx: Pick<PrismaClient, "$queryRaw" | "computer">,
   computerId: string,
 ) {
-  await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computerId} FOR UPDATE`;
+  await lockRows(tx, { computers: computerId });
   return readComputerDiskState(tx, computerId);
 }
 

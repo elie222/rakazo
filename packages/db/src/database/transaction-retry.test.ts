@@ -1,5 +1,6 @@
 import { ClientError } from "@rakazo/core";
-import { describe, expect, it, vi } from "vitest";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { TransactionConflictError, withTransactionRetry } from "./transaction-retry.js";
 
 const conflict = (code: string) => Object.assign(new Error("transaction failed"), { code });
@@ -33,6 +34,28 @@ describe("withTransactionRetry", () => {
 
     await expect(withTransactionRetry(operation)).resolves.toBe("committed");
     expect(operation).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs each retried deadlock with the transaction that called it", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
+    const operation = vi.fn().mockRejectedValueOnce(driverConflict("40P01")).mockResolvedValue(1);
+
+    async function pauseForCard() {
+      return withTransactionRetry(operation);
+    }
+    await pauseForCard();
+    expect(sink.events).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        message: "db.transaction.conflict_retried",
+        operation: expect.stringContaining("pauseForCard"),
+        code: "40P01",
+        attempt: 1,
+      }),
+    ]);
   });
 
   it("gives up after three conflicting attempts", async () => {

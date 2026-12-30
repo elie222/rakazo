@@ -29,6 +29,7 @@ import {
   assertLeaseHeld,
   createThreadMessageInTransaction,
   holdSession,
+  lockRows,
   minuteKindHourMicros,
   runAsSystem,
   runAsTenant,
@@ -424,8 +425,7 @@ export class PhoneCallService {
   ): Promise<boolean> {
     const card = await runAsSystem("update a call's status", () =>
       this.deps.prisma.$transaction(async (tx) => {
-        // Match finish and thread deletion: lock the thread before updating the call.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
+        await lockRows(tx, { threads: call.threadId });
         const moved = await tx.phoneCall.updateMany({
           where: {
             id: call.id,
@@ -534,7 +534,7 @@ export class PhoneCallService {
           select: { threadId: true },
         });
         if (!target) return null;
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+        await lockRows(tx, { threads: target.threadId });
         await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
         // Read through the client: toLabel and outcome are sealed content.
         const call = await tx.phoneCall.findUnique({
@@ -637,7 +637,7 @@ export class PhoneCallService {
     const wake = await runAsSystem("wake after the call transcript is complete", () =>
       this.deps.prisma.$transaction(async (tx) => {
         // Serialize with a callback that saw the lease but has not committed yet.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+        await lockRows(tx, { threads: threadId });
         const call = await tx.phoneCall.findUnique({
           where: { id: callId, threadId, wakePending: true },
           select: {
