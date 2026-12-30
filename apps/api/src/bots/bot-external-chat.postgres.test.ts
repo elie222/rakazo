@@ -66,7 +66,13 @@ describe.skipIf(!enabled)("private assistant chat bindings (PostgreSQL)", () => 
     return { actor, bot, api, connect };
   }
 
-  async function connection(bot: { id: string; userId: string; spaceId: string }, assign = true) {
+  async function connection(
+    bot: { id: string; userId: string; spaceId: string },
+    {
+      assign = true,
+      mode = "direct",
+    }: { assign?: boolean; mode?: "direct" | "ask" | "ordinary" } = {},
+  ) {
     const { userId, spaceId } = bot;
     const secret = await system.secret.create({
       data: { spaceId, userId, kind: "mcp", ciphertext: "fixture" },
@@ -79,7 +85,10 @@ describe.skipIf(!enabled)("private assistant chat bindings (PostgreSQL)", () => 
         name: "Assistant",
         slug: randomUUID(),
         transport: "streamable_http",
-        endpoint: "http://127.0.0.1:3001/rakazo/assistant/direct",
+        endpoint:
+          mode === "ordinary"
+            ? "https://example.test/mcp"
+            : `http://127.0.0.1:3001/rakazo/assistant/${mode}`,
       },
     });
     if (assign) {
@@ -90,12 +99,35 @@ describe.skipIf(!enabled)("private assistant chat bindings (PostgreSQL)", () => 
           botId: bot.id,
           serverId: server.id,
           allowAllTools: false,
-          allowedTools: ["assistant_chat"],
+          allowedTools: [
+            { ask: "ask_assistant", direct: "assistant_chat", ordinary: "search" }[mode],
+          ],
         },
       });
     }
     return server;
   }
+
+  it("copies skills and ordinary tools without giving a duplicate either private assistant connection", async () => {
+    const { api, bot, connect } = await fixture();
+    const direct = await connection(bot);
+    await connection(bot, { mode: "ask" });
+    const ordinary = await connection(bot, { mode: "ordinary" });
+    await api.bots.update({ botId: bot.id, allSkills: false, allowedSkillIds: ["notes"] });
+    await connect(direct);
+
+    const copy = await api.bots.duplicate({ botId: bot.id });
+    expect(copy).toMatchObject({ allSkills: false, allowedSkillIds: ["notes"] });
+    expect(copy.externalChatId).toBeNull();
+    const assignments = await system.botMcpServer.findMany({
+      where: { botId: copy.id },
+      select: { serverId: true, allowAllTools: true, allowedTools: true },
+    });
+    expect(assignments).toEqual([
+      { serverId: ordinary.id, allowAllTools: false, allowedTools: ["search"] },
+    ]);
+    await expect(connect(direct)).resolves.toMatchObject({ externalChatId: direct.id });
+  });
 
   it("refuses to bind without local opt-in and still lets the owner disconnect", async () => {
     const { actor, bot, connect } = await fixture();
@@ -159,7 +191,7 @@ describe.skipIf(!enabled)("private assistant chat bindings (PostgreSQL)", () => 
     const { api, bot, actor, connect } = await fixture();
     const stranger = await fixture();
     const server = await connection(bot);
-    const unassigned = await connection(bot, false);
+    const unassigned = await connection(bot, { assign: false });
     await expect(connect(unassigned)).rejects.toMatchObject({ code: "CONFLICT" });
     const request = {
       botId: bot.id,

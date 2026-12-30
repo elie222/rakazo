@@ -1,5 +1,6 @@
 import { requireAssistantConnection } from "@rakazo/adapters";
 import type { Actor, UpdateBotInput } from "@rakazo/contracts";
+import { assistantConnectionMode } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { botChatMutedFor } from "@rakazo/db";
 import { lockMcpAssignments } from "../integrations/mcp-approval.js";
@@ -130,7 +131,6 @@ export function shouldEmitBotUpdated(
   );
 }
 
-/** Copies a bot's personal MCP server assignments onto a newly duplicated bot. */
 export async function copyBotMcpAssignments(
   prisma: PrismaClient,
   actor: Pick<Actor, "spaceId" | "userId">,
@@ -139,10 +139,17 @@ export async function copyBotMcpAssignments(
 ) {
   const assignments = await prisma.botMcpServer.findMany({
     where: { botId: sourceBotId, spaceId: actor.spaceId, userId: actor.userId },
+    select: {
+      serverId: true,
+      allowAllTools: true,
+      allowedTools: true,
+      server: { select: { transport: true, endpoint: true } },
+    },
   });
-  if (!assignments.length) return;
+  const copyable = assignments.filter(({ server }) => !assistantConnectionMode(server));
+  if (!copyable.length) return;
   await prisma.botMcpServer.createMany({
-    data: assignments.map((assignment) => ({
+    data: copyable.map((assignment) => ({
       spaceId: actor.spaceId,
       userId: actor.userId,
       botId: targetBotId,
