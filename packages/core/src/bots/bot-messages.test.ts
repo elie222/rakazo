@@ -7,6 +7,7 @@ import {
   BOT_MESSAGE_MAX_LENGTH,
   botMessageAllowsSilence,
   botMessageHopExhausted,
+  botMessageHopResetMs,
   clampBotMessage,
   foldedPeerUpdateBlocks,
   isQuietPeerRequest,
@@ -157,6 +158,17 @@ describe("hop numbering", () => {
     expect(nextBotMessageHop(1)).toBe(2);
     expect(nextBotMessageHop(5)).toBe(6);
     expect(nextBotMessageHop(6)).toBe(7);
+  });
+
+  it("resets a chain after BOT_MESSAGE_MAX_HOPS_RESET_MS of inactivity", () => {
+    expect(botMessageHopResetMs({})).toBe(0);
+    expect(botMessageHopResetMs({ BOT_MESSAGE_MAX_HOPS_RESET_MS: "86400000" })).toBe(86_400_000);
+    expect(() => botMessageHopResetMs({ BOT_MESSAGE_MAX_HOPS_RESET_MS: "-1" })).toThrow(
+      /BOT_MESSAGE_MAX_HOPS_RESET_MS/,
+    );
+    expect(nextBotMessageHop(50, { elapsedMs: 60_000, resetAfterMs: 0 })).toBe(51);
+    expect(nextBotMessageHop(50, { elapsedMs: 59_999, resetAfterMs: 60_000 })).toBe(51);
+    expect(nextBotMessageHop(50, { elapsedMs: 60_000, resetAfterMs: 60_000 })).toBe(1);
   });
 
   it("lets a long handoff run and refuses only past the safety ceiling", () => {

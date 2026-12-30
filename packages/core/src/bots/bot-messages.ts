@@ -33,10 +33,38 @@ export function clampBotMessage(text: string): string {
 }
 
 /**
+ * Parse `BOT_MESSAGE_MAX_HOPS_RESET_MS` (default 0 = never auto-reset).
+ * Throws if set to a negative or non-integer value.
+ */
+export function botMessageHopResetMs(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = env.BOT_MESSAGE_MAX_HOPS_RESET_MS?.trim();
+  if (!raw) return 0;
+  if (!/^\d+$/.test(raw)) {
+    throw new Error("BOT_MESSAGE_MAX_HOPS_RESET_MS must be a non-negative integer.");
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error("BOT_MESSAGE_MAX_HOPS_RESET_MS must be a non-negative safe integer.");
+  }
+  return value;
+}
+
+/**
  * The hop a delivery gets when the sender was itself woken at `sourceHop`: how deep the
  * bot-started chain is. A person's own message starts a fresh chain at hop 0.
+ * When `resetAfterMs > 0` and `elapsedMs >= resetAfterMs`, the chain resets to hop 1.
  */
-export function nextBotMessageHop(sourceHop: number | undefined): number {
+export function nextBotMessageHop(
+  sourceHop: number | undefined,
+  options?: { elapsedMs?: number; resetAfterMs?: number },
+): number {
+  const resetAfterMs = options?.resetAfterMs ?? 0;
+  const elapsedMs = options?.elapsedMs;
+  if (resetAfterMs > 0 && elapsedMs !== undefined && elapsedMs >= resetAfterMs) {
+    return 1;
+  }
   return Number.isInteger(sourceHop) && (sourceHop as number) > 0 ? (sourceHop as number) + 1 : 1;
 }
 
