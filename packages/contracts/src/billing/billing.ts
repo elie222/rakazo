@@ -307,10 +307,22 @@ export function byokTrialRenewalOffered(status: BillingStatus): boolean {
   );
 }
 
-/** Why computers ran out of hours: a trial's smaller allowance, a cancelled trial, or the plan's. */
-export function computerHoursOut(status: BillingStatus): "trial" | "cancelled_trial" | "plan" {
-  if (status.state !== "trialing") return "plan";
-  return status.cancelAtPeriodEnd ? "cancelled_trial" : "trial";
+/**
+ * Why a reply had no computer time left: a trial's smaller allowance, a cancelled trial's, a plan
+ * whose own computer limit is spent this period, or the credits that pay for computer time along
+ * with the rest of the plan, which the member may have spent elsewhere.
+ */
+export type ComputerHoursOut = "trial" | "cancelled_trial" | "plan" | "credits" | "credits_plan";
+
+export function computerHoursOut(status: BillingStatus): ComputerHoursOut {
+  if (status.state === "trialing") return status.cancelAtPeriodEnd ? "cancelled_trial" : "trial";
+  // A plan that limits what computers may spend has hours of its own; the message names them.
+  if (status.usedUpKinds?.some((entry) => entry.kind === "computer")) return "plan";
+  // Otherwise computer time draws on the same credits as everything else, so name what ran out.
+  const exhausted = creditsExhausted(status);
+  if (exhausted === "plan") return "credits_plan";
+  if (exhausted === "credits") return "credits";
+  return "plan";
 }
 
 /** The percent a yearly own-key price saves over twelve months at `monthlyCents`. */
