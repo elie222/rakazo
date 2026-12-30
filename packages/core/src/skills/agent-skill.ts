@@ -57,7 +57,8 @@ const ROUTINE_SKILL_STOP = new Set([
 ]);
 // Detection, expansion, and import renames must agree on mention boundaries.
 const ROUTINE_SKILL_LEAD = "[\\s(,，。、；：！？（【「『《]";
-const ROUTINE_SKILL_END = "(?=[\\s,.)，。、；：！？）】」』》]|$)";
+// A colon or apostrophe does not end a mention when a word follows: @db:5432, @alex's.
+const ROUTINE_SKILL_END = "(?=[\\s,.);!?\\]\"”，。、；：！？）】」』》]|[:'’](?!\\w)|$)";
 /** Fallback when no catalog is available: @Token with optional Title-case words. */
 const ROUTINE_SKILL_MENTION = new RegExp(
   `(?:^|${ROUTINE_SKILL_LEAD})@([A-Za-z][\\w-]*(?:[ ]+[A-Za-z][\\w-]*){0,5})${ROUTINE_SKILL_END}`,
