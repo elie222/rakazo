@@ -20,6 +20,16 @@ describe("web user message links", () => {
     expect(html).not.toContain("<strong");
   });
 
+  it("keeps a code span left to right in a right-to-left message", () => {
+    const html = renderToStaticMarkup(
+      <LinkifiedText parts={[{ type: "text", value: "run()", code: true }]}>
+        {"`run()`"}
+      </LinkifiedText>,
+    );
+
+    expect(html).toContain('<code dir="ltr">run()</code>');
+  });
+
   it("keeps an address link in the bubble's text colour", () => {
     const html = renderToStaticMarkup(<LinkifiedText>{"write to bob@example.com"}</LinkifiedText>);
 

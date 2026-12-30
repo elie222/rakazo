@@ -563,3 +563,9 @@ it("switches a formatted message back to its complete source and back again", as
   await choose("Show formatted");
   expect(bubble().querySelector("strong")?.textContent).toBe("Update");
 });
+
+it("lays out a typed message by the script of most of its words", () => {
+  renderView("user", [{ kind: "text", text: "API را بررسی کن و نتیجه را بنویس" }]);
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]');
+  expect(bubble?.getAttribute("dir")).toBe("rtl");
+});

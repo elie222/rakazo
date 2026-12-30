@@ -3,12 +3,14 @@ import type { ReactNode } from "react";
 
 export function ChatBubble({
   speaker,
+  dir = "auto",
   children,
   className,
   quoteMessageId,
   tint,
 }: {
   speaker: "user" | "bot";
+  dir?: "rtl" | "auto";
   children: ReactNode;
   className?: string;
   quoteMessageId?: string;
@@ -19,7 +21,7 @@ export function ChatBubble({
     <div
       data-testid={speaker === "user" ? "message-user-bubble" : "message-bot-bubble"}
       data-quote-message-id={quoteMessageId}
-      dir="auto"
+      dir={dir}
       className={cn(
         "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",
         speaker === "user" && "whitespace-pre-wrap wrap-anywhere",

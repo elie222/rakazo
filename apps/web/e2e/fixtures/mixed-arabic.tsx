@@ -73,6 +73,19 @@ const messages: ThreadMessage[] = [
     ],
     createdAt: "2026-10-26T09:03:00.000Z",
   },
+  {
+    id: "message-4",
+    threadId: "thread-1",
+    seq: 4,
+    role: "user",
+    blocks: [
+      {
+        kind: "text",
+        text: "API را بررسی کن و نتیجه را بنویس https://example.com/reports/weekly-summary-for-the-team",
+      },
+    ],
+    createdAt: "2026-10-26T09:04:00.000Z",
+  },
 ];
 
 await bootstrapI18n("en");
