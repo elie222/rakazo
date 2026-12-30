@@ -1005,11 +1005,7 @@ describe("provider connection screen", () => {
     expect(disconnect.dataset.variant).toBe("text");
     expect([...container.querySelectorAll("button")].at(-1)).toBe(disconnect);
     expect(container.querySelector(`section[aria-label="Models"]`)?.textContent).toBe(
-      `Models${catalog
-        .slice()
-        .reverse()
-        .map((entry) => entry.label)
-        .join("")}`,
+      `Models${catalog.map((entry) => entry.label).join("")}`,
     );
     const keySection = buttonWithText("Replace API key")!.parentElement!;
     expect(keySection.firstElementChild?.getAttribute("aria-label")).toBe("API key");
