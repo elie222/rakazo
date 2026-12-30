@@ -14,6 +14,8 @@ import {
   providerQuotaResetAt,
   providerRateLimitResetAt,
 } from "@rakazo/contracts";
+import { asRecord } from "../primitives/records.js";
+import { errorMessage } from "../primitives/user-error.js";
 import { stuckWorkStatusMessages } from "./stuck-work.js";
 
 export const MISSING_TOOL_FINAL_RESPONSE_ERROR =
@@ -133,7 +135,7 @@ const SERVER_FILE_PATH =
  * nothing of the query.
  */
 export function userRunError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   if (
     (error instanceof Error && /^(?:Prisma|DriverAdapter)/.test(error.name)) ||
     DATABASE_ERROR.test(message)
@@ -238,7 +240,7 @@ export function modelFallbackFailure(primaryError: string, backups: ModelBackupO
 export function parseModelFallbackFailure(
   details: string,
 ): { primaryError: string; backups: ModelBackupOutcome[] } | undefined {
-  const record = asRecord(parseJson(details.trim()));
+  const record = asRecord(parseJson(details.trim())) ?? {};
   if (
     record.modelFallbackVersion !== 1 ||
     typeof record.primaryError !== "string" ||
@@ -249,7 +251,7 @@ export function parseModelFallbackFailure(
   }
   const backups: ModelBackupOutcome[] = [];
   for (const item of record.backups) {
-    const { provider, modelId, reason, status } = asRecord(item);
+    const { provider, modelId, reason, status } = asRecord(item) ?? {};
     if (
       typeof provider !== "string" ||
       typeof modelId !== "string" ||
@@ -287,8 +289,8 @@ const PROVIDER_ERROR_PREFIX =
 export function isMalformedToolCallArguments(details: string): boolean {
   const text = details.trim().replace(PROVIDER_ERROR_PREFIX, "");
   if (MALFORMED_TOOL_CALL_ARGUMENTS.test(text)) return true;
-  const record = asRecord(parseJson(text));
-  const message = asRecord(record.error).message ?? record.message;
+  const record = asRecord(parseJson(text)) ?? {};
+  const message = asRecord(record.error)?.message ?? record.message;
   return typeof message === "string" && MALFORMED_TOOL_CALL_ARGUMENTS.test(message);
 }
 
@@ -563,7 +565,7 @@ export function normalizeRunError(
       providerMessage: message,
     };
   }
-  const metadata = asRecord(payload.metadata ?? record.metadata);
+  const metadata = asRecord(payload.metadata ?? record.metadata) ?? {};
   const signals = [
     message,
     diagnosticSignal(metadata),
@@ -907,9 +909,9 @@ function providerRequestLimit({
   if (status === 413) return "request";
   if (status !== undefined && status !== 400 && status !== 422) return undefined;
 
-  const raw = asRecord(payload.metadata ?? record.metadata).raw;
-  const upstream = asRecord(raw);
-  const diagnostics = [payload, upstream, asRecord(upstream.error)];
+  const raw = asRecord(payload.metadata ?? record.metadata)?.raw;
+  const upstream = asRecord(raw) ?? {};
+  const diagnostics = [payload, upstream, asRecord(upstream.error) ?? {}];
   if (diagnostics.some(({ param }) => isOutputLimitParam(param))) return "output";
 
   const codes = diagnostics
@@ -937,12 +939,14 @@ function readProviderError(trimmed: string) {
     /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(?:HTTP\s+)?(\d{3})(?:\s*:\s*|\s+|$))/i,
   );
   const body = trimmed.slice(prefix?.[0].length ?? 0);
-  const record = asRecord(parseJson(body));
-  const error = asRecord(record.error);
+  const record = asRecord(parseJson(body)) ?? {};
+  const error = asRecord(record.error) ?? {};
   let payload = Object.keys(error).length ? error : record;
   // Gateways in front of Google pass Google's own error envelope as a JSON string message.
   const wrapped =
-    typeof payload.message === "string" ? asRecord(asRecord(parseJson(payload.message)).error) : {};
+    typeof payload.message === "string"
+      ? (asRecord(asRecord(parseJson(payload.message))?.error) ?? {})
+      : {};
   if (Object.keys(wrapped).length) payload = wrapped;
   const message = typeof payload.message === "string" ? payload.message : body;
   const status =
@@ -981,10 +985,4 @@ function parseJson(text: string): unknown {
     // Plain text is handled by the caller; malformed HTTP envelopes still get a safe summary.
     return undefined;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

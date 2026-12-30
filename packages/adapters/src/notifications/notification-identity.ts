@@ -72,9 +72,7 @@ export async function notificationIdentity(
     cached = {
       key,
       avatar: renderAvatar(bot, page).catch((error: unknown) => {
-        getLogger().warn("notification avatar", {
-          "error.message": error instanceof Error ? error.message : String(error),
-        });
+        getLogger().warn("notification avatar", { error });
         return undefined;
       }),
     };

@@ -519,6 +519,7 @@ export function splitUserTurnInstructions(parts: {
   botDirectory: string | undefined;
   pluginLine: string | undefined;
   agentSkillsLine: string | undefined;
+  rakazoSkillAvailable?: boolean;
   taughtSkillsLine: string | undefined;
   replyGuidance: string;
   disabledBuiltinTools?: ReadonlySet<string>;
@@ -585,12 +586,13 @@ export function splitUserTurnInstructions(parts: {
       Boolean(parts.backgroundHelpersAllowed) &&
         builtinOffered(parts.disabledBuiltinTools, "run_subagent"),
     ),
-    parts.agentSkillsLine &&
-      offeredBuiltinClause(
-        parts.disabledBuiltinTools,
-        "skill_read",
-        "For anything about Rakazo itself (what it is, how it or you work, setup, its source code), read the Rakazo skill first.",
-      ),
+    parts.agentSkillsLine && (parts.rakazoSkillAvailable ?? true)
+      ? offeredBuiltinClause(
+          parts.disabledBuiltinTools,
+          "skill_read",
+          "For anything about Rakazo itself (what it is, how it or you work, setup, its source code), read the Rakazo skill first.",
+        )
+      : undefined,
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "render_plot",

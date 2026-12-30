@@ -1,9 +1,10 @@
-import type { SkillRecord, SkillSource } from "@rakazo/core";
+import type { BotSkillScope, SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
   curatedSkillDescription,
   editCuratedSkillFiles,
+  filterSkillsForBot,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -360,6 +361,7 @@ export async function skillReadFromTool(
   owner: SkillOwner,
   input: { name?: string; skillId?: string; file?: string },
   install?: (skill: SkillOnComputer) => Promise<string>,
+  botScope?: BotSkillScope,
 ): Promise<Record<string, unknown>> {
   const [keys, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
@@ -369,9 +371,12 @@ export async function skillReadFromTool(
     hiddenBuiltinSkillNames(prisma, owner.userId),
   ]);
   // Builtins already have a document. Stored entries have only a name and ID here.
-  const catalog = mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(
-    builtinAgentSkillRecords(hidden),
-    keys,
+  const catalog = filterSkillsForBot(
+    mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(
+      builtinAgentSkillRecords(hidden),
+      keys,
+    ),
+    botScope,
   );
   const key = matchSkill(catalog, input);
   if (!key) return { error: "Skill not found." };

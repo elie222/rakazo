@@ -109,9 +109,3 @@ export function readBoundedText(
 ): Promise<{ text: string; truncated: boolean }> {
   return readResponseTextPrefix(response, { maxBytes: maximumBytes });
 }
-
-export function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}

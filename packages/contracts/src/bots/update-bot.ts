@@ -61,6 +61,8 @@ export const UpdateBotInput = z
     disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
     /** Replace the disabled tools only while this set still holds. */
     expectedDisabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
+    allSkills: z.boolean().optional(),
+    allowedSkillIds: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
   })

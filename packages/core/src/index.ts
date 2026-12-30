@@ -190,10 +190,13 @@ export * from "./primitives/search.js";
 export * from "./primitives/shell-quote.js";
 export * from "./primitives/text-hash.js";
 export {
+  DAY_MS,
   formatShortHistoryDate,
+  HOUR_MS,
   isEndOfZonedDay,
   localDateOfDay,
   localDayOfIso,
+  MINUTE_MS,
   offsetDateTime,
   parseLocalDate,
   validTimezoneOrUtc,

@@ -1,4 +1,5 @@
 import type { AgentUsage, ModelUsageLookup, ProductAnalytics } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   expireModelCredits,
@@ -255,7 +256,7 @@ export function createModelCreditReconciler(deps: {
             } catch (error) {
               getLogger().warn("Credit hold could not be reconciled", {
                 callId,
-                reason: error instanceof Error ? error.message : String(error),
+                reason: errorMessage(error),
               });
               retryAt = new Date(
                 now.getTime() + Math.min(3_600_000, 30_000 * 2 ** call.reconciliationAttempts),
@@ -314,7 +315,7 @@ export function createModelCreditReconciler(deps: {
               } catch (error) {
                 // The last attempt falls back to counted tokens rather than holding the estimate.
                 if (!lastAttempt) throw error;
-                reason = error instanceof Error ? error.message : String(error);
+                reason = errorMessage(error);
               }
             }
             // Only the provider's answer settles a call whose receipt is in another shape. Without
@@ -409,7 +410,7 @@ export function createModelCreditReconciler(deps: {
               reason = usage.costUsd == null ? "cost unavailable" : "cost is not final";
             }
           } catch (error) {
-            reason = error instanceof Error ? error.message : String(error);
+            reason = errorMessage(error);
             getLogger().warn("Model credit reconciliation could not verify a call", {
               callId: call.callId,
               reason,

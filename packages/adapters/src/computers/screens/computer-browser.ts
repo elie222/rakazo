@@ -19,6 +19,7 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { SandboxRequestRejectedError } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { FakeBrowserProviderOptions } from "../../browser/fake-browser.js";
 import { FakeBrowserProvider } from "../../browser/fake-browser.js";
@@ -409,7 +410,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
           : {
               uncertain: request.command === "act" || request.command === "run",
               ok: false as const,
-              error: error instanceof Error ? error.message : String(error),
+              error: errorMessage(error),
               fallback: "computer_act" as const,
             };
       logPageBrowserFailure(computer, request, context, failed);

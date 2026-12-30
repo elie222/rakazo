@@ -9,6 +9,7 @@ import {
   IsoDate,
   UpdateCollectionInput,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { CollectionRecordChange } from "@rakazo/db";
 import {
   archiveCollectionRecord,
@@ -166,6 +167,7 @@ export const collectionTools: ToolHandlers = {
 
     const savedRecords = [];
     const recordChanges: CollectionRecordChange[] = [];
+    let refusal: string | undefined;
     try {
       if (records && targetCollectionId) {
         for (const item of records) {
@@ -225,6 +227,12 @@ export const collectionTools: ToolHandlers = {
           }
         }
       }
+    } catch (error) {
+      // A lone record with nothing else kept has no partial result to report.
+      if (!(error instanceof ClientError) || !records || (records.length === 1 && !collection))
+        throw error;
+      // Without what was kept, the bot would create the list and records again.
+      refusal = `Saved ${savedRecords.length} of ${records.length} records. Record ${savedRecords.length + 1} was refused: ${error.message}. Send only that one and any after it, with collection_id ${targetCollectionId}.`;
     } finally {
       if (recordChanges.length > 0) {
         await emitCollectionRecordChanges(
@@ -243,6 +251,8 @@ export const collectionTools: ToolHandlers = {
     }
 
     return call.finish({
+      // First, so clipping a large result cannot drop it.
+      ...(refusal ? { error: refusal } : {}),
       ...(collection ? { collection } : {}),
       ...(records ? { records: savedRecords } : {}),
     });

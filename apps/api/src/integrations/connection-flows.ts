@@ -30,6 +30,7 @@ import {
   ClientError,
   connectionLabelFrom,
   deadlineSignal,
+  errorMessage,
   isAbortError,
   isTimeoutError,
   matchFeaturedConnectorId,
@@ -65,7 +66,7 @@ import {
 function isAmbiguousRemoteRevokeFailure(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   if (isTimeoutError(error) || isAbortError(error)) return true;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return /timeout|timed out|aborted|network|ECONNRESET|ECONNREFUSED|fetch failed/i.test(message);
 }
 

@@ -85,6 +85,10 @@ export function botUpdateData(
     ...(input.disabledBuiltinTools !== undefined
       ? { disabledBuiltinTools: input.disabledBuiltinTools }
       : {}),
+    ...(input.allSkills !== undefined ? { allSkills: input.allSkills } : {}),
+    ...(input.allowedSkillIds !== undefined
+      ? { allowedSkillIds: [...new Set(input.allowedSkillIds)] }
+      : {}),
   };
 }
 
@@ -102,6 +106,51 @@ export async function ownMuteWrite(
   const muted = await botChatMutedFor(prisma, input, existing);
   if (notifyOnFinish === !muted) return undefined;
   return { userId: input.userId, notify: notifyOnFinish };
+}
+
+/** Whether a shared bot update should broadcast `bot.updated` to open clients. */
+export function shouldEmitBotUpdated(
+  input: UpdateBotInput,
+  profileLabelsChanged: boolean,
+  modeChange: boolean,
+): boolean {
+  return (
+    input.externalChatId !== undefined ||
+    input.isPrimary !== undefined ||
+    input.proactiveEnabled !== undefined ||
+    profileLabelsChanged ||
+    input.expectedSettings !== undefined ||
+    input.dailyCheckIns !== undefined ||
+    input.speakInInternalMeetings !== undefined ||
+    input.speakInExternalMeetings !== undefined ||
+    input.replyMode !== undefined ||
+    input.allSkills !== undefined ||
+    input.allowedSkillIds !== undefined ||
+    modeChange
+  );
+}
+
+/** Copies a bot's personal MCP server assignments onto a newly duplicated bot. */
+export async function copyBotMcpAssignments(
+  prisma: PrismaClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  sourceBotId: string,
+  targetBotId: string,
+) {
+  const assignments = await prisma.botMcpServer.findMany({
+    where: { botId: sourceBotId, spaceId: actor.spaceId, userId: actor.userId },
+  });
+  if (!assignments.length) return;
+  await prisma.botMcpServer.createMany({
+    data: assignments.map((assignment) => ({
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      botId: targetBotId,
+      serverId: assignment.serverId,
+      allowAllTools: assignment.allowAllTools,
+      allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
+    })),
+  });
 }
 
 /** The model settings this save must still match, when it changes the model or its level. */

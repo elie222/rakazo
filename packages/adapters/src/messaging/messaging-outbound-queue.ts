@@ -408,9 +408,7 @@ export class MessagingOutboundQueue {
           await this.retryLater(row, claimedAt, failure?.retryAfterMs ?? null, own, outcome.error);
           return;
         }
-        getLogger().warn("messaging outbound failed", {
-          reason: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
-        });
+        getLogger().warn("messaging outbound failed", { error: outcome.error });
         await this.settle(row, claimedAt, { kind: "failed" }, outcome.attachmentName);
         continue;
       }

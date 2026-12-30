@@ -1,6 +1,5 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   buildComposerMentionOptions,
@@ -104,6 +103,7 @@ import {
   useThreadVoiceCall,
 } from "../../lib/thread/thread-voice";
 import { liveEndRunError } from "../../lib/thread/thread-window";
+import { useScopedAgentSkills } from "../bots/bot-skills-group";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
 import { PendingVideoCard } from "../media/pending-video-card";
@@ -130,7 +130,6 @@ function isActiveStatus(status: string | undefined): boolean {
   return isRunWorking(status) || isRunWaitingOnUser(status);
 }
 
-const noAgentSkills: AgentSkillCatalogEntry[] = [];
 const MemoThreadComposer = memo(ThreadComposer);
 
 /**
@@ -417,10 +416,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     showingSaved,
   });
 
-  const agentSkills: AgentSkillCatalogEntry[] =
-    useScreenQuery(rpcQuery("agentSkills/list"), { onFocus: false, onForeground: false }).data ??
-    noAgentSkills;
-
+  const agentSkills = useScopedAgentSkills(inGroup ? null : currentBot);
   const scroll = useThreadListScroll({
     history,
     threadKey,

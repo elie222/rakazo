@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ToolCallStreak } from "@rakazo/core";
-import { trackToolCallStreak } from "@rakazo/core";
+import { errorMessage, trackToolCallStreak } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { toolResultError } from "./tool-result-error.js";
 
@@ -107,9 +107,7 @@ export function toolResultFingerprint(result: unknown, error?: unknown): string 
   const frameId = (record.details as { frameId?: unknown } | undefined)?.frameId;
   const seen =
     error !== undefined
-      ? error instanceof Error
-        ? error.message
-        : String(error)
+      ? errorMessage(error)
       : typeof frameId === "string"
         ? frameId
         : "content" in record

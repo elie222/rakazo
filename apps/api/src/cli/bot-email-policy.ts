@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters/key-provider";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import { createDb, lockRows, runAsSystem } from "@rakazo/db";
 
 export async function runBotEmailPolicy(
@@ -130,7 +131,7 @@ export async function runBotEmailPolicy(
     return {
       status: 1,
       stdout: "",
-      stderr: `${error instanceof Error ? error.message : String(error)}\n`,
+      stderr: `${errorMessage(error)}\n`,
     };
   } finally {
     await prisma.$disconnect();

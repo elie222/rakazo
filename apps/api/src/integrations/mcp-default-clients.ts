@@ -13,7 +13,7 @@ import {
   savedSecretIn,
 } from "@rakazo/adapters";
 import type { Actor, McpDefaultOAuthClientInput, McpDefaultOAuthClients } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, errorMessage } from "@rakazo/core";
 import { recordSecurityEvent, transaction } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
@@ -103,7 +103,7 @@ async function replaceClients(
     // The same rules as the environment's value. Errors name the field, never its value.
     clients = parseMcpOAuthDefaultClients(raw, "Default client");
   } catch (error) {
-    throw new ClientError("BAD_REQUEST", error instanceof Error ? error.message : String(error));
+    throw new ClientError("BAD_REQUEST", errorMessage(error));
   }
   const empty = Object.keys(clients).length === 0;
   if (empty && !before) return getMcpDefaultClients(deps, actor);

@@ -20,6 +20,7 @@ import {
 import {
   attachmentComputerPath,
   attachmentStoredName,
+  errorMessage,
   inferAttachmentMimeType,
   messageBlockForArtifact,
   validateAttachmentMimeType,
@@ -416,7 +417,7 @@ export async function materializeEarlierFiles(
     } catch (error) {
       if (input.context.signal.aborted) throw error;
       getLogger().warn("earlier thread attachment was not copied to the computer", {
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
       });
     }
   }

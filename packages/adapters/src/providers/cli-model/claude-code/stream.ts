@@ -27,7 +27,7 @@ import {
   splitErrorToolResultImages,
   transformMessages,
 } from "@earendil-works/pi-ai/api/transform-messages";
-import { requestDeadline, withAbort } from "@rakazo/core";
+import { errorMessage, requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeSensitiveText } from "../../../runtime/pi/pi-runtime-errors.js";
 import { modelStreamIdleTimeoutMs } from "../../../runtime/pi/pi-runtime-limits.js";
@@ -729,9 +729,7 @@ export function streamClaudeCode(
           refused = true;
           getLogger().warn(
             "Claude Code could not continue its session; replaying the conversation",
-            {
-              error: error instanceof Error ? error.message : String(error),
-            },
+            { error },
           );
           child?.stop();
         }
@@ -743,9 +741,7 @@ export function streamClaudeCode(
         ? "Request was aborted"
         : (error as NodeJS.ErrnoException)?.code === "ENOENT"
           ? CLAUDE_CODE_NOT_INSTALLED_ERROR
-          : error instanceof Error
-            ? error.message
-            : String(error);
+          : errorMessage(error);
       stream.push({ type: "error", reason: output.stopReason, error: output });
       stream.end();
     } finally {
