@@ -850,6 +850,25 @@ describe("OIDC callbacks", () => {
     });
     expect(owner.status).toBe(200);
   });
+  it("hands a challenge-free mobile callback to Expo with a valid bearer session", async () => {
+    setup();
+    const callback = await start(undefined, false, "rakazo://sign-in");
+    const authorize = `${issuer}/authorize?state=${new URL(`${origin}${callback}`).searchParams.get("state")}`;
+    const proxy = await request(
+      `/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: authorize })}`,
+    );
+    expect(proxy.headers.get("location")).toBe(authorize);
+    const returned = await request(callback);
+    const destination = new URL(returned.headers.get("location")!);
+    expect(destination.protocol).toBe("rakazo:");
+    const signed = destination.searchParams
+      .get("cookie")!
+      .match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)![1]!;
+    cookies = "";
+    const session = await request("/get-session", undefined, decodeURIComponent(signed));
+    expect(session.status).toBe(200);
+    expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+  });
   describe("Exact alpha sign-in", () => {
     const verifier = "exact-verifier-with-enough-entropy-for-the-test";
     const challenge = createHash("sha256").update(verifier).digest("base64url");
