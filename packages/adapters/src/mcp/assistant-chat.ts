@@ -28,6 +28,12 @@ class AssistantUnavailableError extends ClientError {
 
 export class AssistantNotSentError extends Error {}
 
+export class AssistantDeliveryError extends Error {
+  constructor(readonly delivery: "denied" | "dispatched") {
+    super(delivery);
+  }
+}
+
 export async function requireAssistantConnection(
   db: Pick<PrismaClient, "botMcpServer" | "spacePolicy">,
   connection: Connection,
@@ -133,13 +139,12 @@ export async function executeAssistantChat({
     if (event.type === "log") continue;
     if (event.type !== "result" || reply !== undefined) throw new AssistantUnavailableError();
     const result = event.data;
-    if (
-      isRecord(result) &&
-      result.isError === true &&
-      isRecord(result._meta) &&
-      result._meta["rakazo.dev/delivery"] === "not-sent"
-    )
-      throw new AssistantNotSentError();
+    if (isRecord(result) && result.isError === true && isRecord(result._meta)) {
+      const delivery = result._meta["rakazo.dev/delivery"];
+      if (delivery === "not-sent") throw new AssistantNotSentError();
+      if (delivery === "denied" || delivery === "dispatched")
+        throw new AssistantDeliveryError(delivery);
+    }
     if (
       !isRecord(result) ||
       result.isError ||

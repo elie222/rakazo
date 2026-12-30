@@ -10,6 +10,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 const MAX_TEXT_LENGTH = 8_000;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const OPERATION_META_KEY = "rakazo.dev/operation-id";
+const CONFIRMATION_TIMEOUT_MS = 5_000;
 
 const inputSchema = {
   type: "object",
@@ -22,6 +23,8 @@ const priorOperation = {
   completed: "This Muse operation was already delivered.",
   conflict: "This Muse operation ID belongs to different text.",
   denied: "This Muse delivery was declined.",
+  dispatched:
+    "Beeper accepted a send request. Check the Muse conversation for the message and reply.",
   uncertain: "The previous Muse delivery could not be verified. This operation is blocked.",
 };
 
@@ -99,8 +102,17 @@ async function readRequest(request, response) {
   }
 }
 
-function toolError(text) {
-  return { content: [{ type: "text", text }], isError: true };
+function toolError(text, delivery) {
+  return {
+    content: [{ type: "text", text }],
+    isError: true,
+    ...(delivery && { _meta: { "rakazo.dev/delivery": delivery } }),
+  };
+}
+
+function priorOperationError(status) {
+  const delivery = status === "completed" ? "dispatched" : status;
+  return toolError(priorOperation[status], delivery);
 }
 
 async function waitForDelivery(delivery, signal) {
@@ -146,25 +158,26 @@ export async function startMuseServer({
     if (active.has(mode)) return toolError("This Muse conversation is busy.");
     if (response.destroyed || shutdown.signal.aborted) return;
 
+    const request = { binding, operationId, text };
+    const previous = ledger.status(request);
+    if (previous) return priorOperationError(previous);
     const pending = approved.get(mode);
     if (requestState !== undefined) {
       if (
         !pending ||
         pending.state !== requestState ||
         pending.text !== text ||
-        pending.operationId !== operationId ||
-        pending.expiry.aborted ||
-        pending.deadline.aborted
+        pending.operationId !== operationId
       ) {
-        return toolError("The Muse confirmation expired or changed.");
+        return toolError(
+          "The Muse confirmation expired or changed.",
+          pending ? undefined : "not-sent",
+        );
       }
       approved.delete(mode);
     } else if (pending) {
       return toolError("This Muse conversation is busy.");
     }
-    const operation = pending?.operation ?? ledger.reserve({ binding, operationId, text });
-    if (operation.status !== "reserved") return toolError(priorOperation[operation.status]);
-
     const disconnect = new AbortController();
     const deadline = pending?.deadline ?? AbortSignal.timeout(timeoutMs);
     const signal = AbortSignal.any([disconnect.signal, deadline, shutdown.signal]);
@@ -173,53 +186,74 @@ export async function startMuseServer({
     });
     active.add(mode);
 
+    let delivery = approve && !pending ? "not-sent" : "uncertain";
+    async function requestApproval() {
+      signal.throwIfAborted();
+      const destination = await approve({ mode, text, signal });
+      signal.throwIfAborted();
+      const state = randomUUID();
+      const expiry = AbortSignal.any([signal, AbortSignal.timeout(CONFIRMATION_TIMEOUT_MS)]);
+      approved.set(mode, { state, text, operationId, destination, deadline });
+      expiry.addEventListener(
+        "abort",
+        () => {
+          if (approved.get(mode)?.state === state) approved.delete(mode);
+        },
+        { once: true },
+      );
+      return { resultType: "input_required", inputRequests: {}, requestState: state };
+    }
+
     async function runDelivery() {
-      const onSent = async ({ pendingMessageId }) => {
-        signal.throwIfAborted();
-        if (
-          typeof pendingMessageId !== "string" ||
-          pendingMessageId.length > 1024 ||
-          pendingMessageId.trim().length === 0 ||
-          !pendingMessageId.isWellFormed()
-        ) {
-          throw new Error("Invalid pending Muse message ID.");
-        }
-        operation.markSent(pendingMessageId);
-      };
       try {
-        if (approve && !pending) {
-          await approve({ mode, text, signal });
-          signal.throwIfAborted();
-          const state = randomUUID();
-          const expiry = AbortSignal.timeout(5_000);
-          approved.set(mode, { state, text, operationId, operation, deadline, expiry });
-          expiry.addEventListener(
-            "abort",
-            () => {
-              if (approved.get(mode)?.state === state) approved.delete(mode);
-            },
-            { once: true },
-          );
-          return { resultType: "input_required", inputRequests: {}, requestState: state };
-        }
-        const reply = await deliver({ mode, text, operationId, signal, onSent });
+        if (delivery === "not-sent") return await requestApproval();
         signal.throwIfAborted();
-        if (typeof reply !== "string" || reply.trim().length === 0) {
-          throw new Error("Missing Muse reply.");
+        const operation = ledger.reserve(request);
+        if (operation.status !== "reserved") return priorOperationError(operation.status);
+        const onSent = async ({ pendingMessageId }) => {
+          signal.throwIfAborted();
+          if (
+            typeof pendingMessageId !== "string" ||
+            pendingMessageId.length > 1024 ||
+            pendingMessageId.trim().length === 0 ||
+            !pendingMessageId.isWellFormed()
+          ) {
+            throw new Error("Invalid pending Muse message ID.");
+          }
+          operation.markSent(pendingMessageId);
+          delivery = "dispatched";
+        };
+        try {
+          const reply = await deliver({
+            mode,
+            text,
+            operationId,
+            signal,
+            onSent,
+            destination: pending?.destination,
+          });
+          signal.throwIfAborted();
+          if (typeof reply !== "string" || reply.trim().length === 0) {
+            throw new Error("Missing Muse reply.");
+          }
+          operation.complete();
+          return { content: [{ type: "text", text: reply }] };
+        } catch (error) {
+          if (
+            !signal.aborted &&
+            (error?.code === "MUSE_NOT_SENT" || error?.code === "MUSE_DESTINATION_CHANGED") &&
+            operation.releaseUnsent()
+          ) {
+            delivery = "not-sent";
+            if (approve && error.code === "MUSE_DESTINATION_CHANGED")
+              return await requestApproval();
+          }
+          throw error;
         }
-        operation.complete();
-        return { content: [{ type: "text", text: reply }] };
       } catch (error) {
-        if (!signal.aborted && error?.code === "MUSE_NOT_SENT" && operation.releaseUnsent()) {
-          return {
-            ...toolError(
-              "Nothing was sent. Check that Beeper and the selected chat are available.",
-            ),
-            _meta: { "rakazo.dev/delivery": "not-sent" },
-          };
-        }
-        if (!signal.aborted && error?.code === "MUSE_DELIVERY_DENIED" && operation.deny()) {
-          return toolError(priorOperation.denied);
+        if (delivery === "not-sent" && !signal.aborted && error?.code === "MUSE_DELIVERY_DENIED") {
+          delivery = "uncertain";
+          return priorOperationError(ledger.recordDenial(request));
         }
         throw error;
       } finally {
@@ -230,6 +264,12 @@ export async function startMuseServer({
     try {
       return await waitForDelivery(runDelivery(), signal);
     } catch {
+      if (delivery === "not-sent")
+        return toolError(
+          "Nothing was sent. Check that Beeper and the selected chat are available.",
+          "not-sent",
+        );
+      if (delivery === "dispatched") return priorOperationError("dispatched");
       return toolError(
         deadline.aborted
           ? "Muse delivery timed out. The outcome is unknown."

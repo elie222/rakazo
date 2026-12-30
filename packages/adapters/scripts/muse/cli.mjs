@@ -163,11 +163,10 @@ async function setup({ config, storage, terminal, makeBeeper, signal }) {
 
 function deliverViaTerminal(terminal, beeper, destinations) {
   let queue = Promise.resolve();
-  function prompt(lines, question, signal) {
+  function queuePrompt(signal, prompt) {
     const answer = queue.then(() => {
       signal.throwIfAborted();
-      for (const line of lines) terminal.write(line);
-      return terminal.ask(question, { signal });
+      return prompt();
     });
     queue = answer.then(
       () => {},
@@ -176,37 +175,50 @@ function deliverViaTerminal(terminal, beeper, destinations) {
     return answer;
   }
 
-  async function approve({ mode, text, signal }) {
-    const { label } = destinations[mode];
-    const destination = `${MODES[mode]} to ${quoted(label)}`;
-    const approval = await prompt(
-      [destination, quoted(text)],
-      "Send this exact text? Type yes to send or cancel to decline.",
-      signal,
-    );
-    signal.throwIfAborted();
-    if (approval.trim() !== "yes") {
-      throw Object.assign(new Error("Muse delivery declined."), { code: "MUSE_DELIVERY_DENIED" });
-    }
+  function approve({ mode, text, signal }) {
+    return queuePrompt(signal, async () => {
+      const { accountId, chatId } = destinations[mode];
+      const destination = await beeper.destination(accountId, chatId, signal);
+      signal.throwIfAborted();
+      terminal.write(`${MODES[mode]} to ${quoted(destination.label)}`);
+      terminal.write(quoted(text));
+      const approval = await terminal.ask(
+        "Send this exact text? Type yes to send or cancel to decline.",
+        {
+          signal,
+        },
+      );
+      signal.throwIfAborted();
+      if (approval.trim() !== "yes") {
+        throw Object.assign(new Error("Muse delivery declined."), { code: "MUSE_DELIVERY_DENIED" });
+      }
+      return destination;
+    });
   }
 
-  async function deliver({ mode, text, signal, onSent }) {
-    const { accountId, chatId, label } = destinations[mode];
+  async function deliver({ mode, text, signal, onSent, destination }) {
+    const { accountId, chatId } = destinations[mode];
     return beeper.ask({
       accountId,
       chatId,
+      approval: destination,
       text,
       signal,
       onSent,
-      async acceptReply({ text: reply, linked }) {
-        const lines = [`Reply from ${quoted(label)} for ${MODES[mode]}`, quoted(reply)];
-        if (!linked) lines.push("This reply is not linked to the outgoing message.");
-        const answer = (
-          await prompt(lines, "Type yes to accept, no to keep waiting, or cancel to stop.", signal)
-        ).trim();
-        signal.throwIfAborted();
-        if (answer === "cancel") throw new Error("Stopped waiting for the Muse reply.");
-        return answer === "yes";
+      acceptReply({ text: reply, linked }) {
+        return queuePrompt(signal, async () => {
+          terminal.write(`Reply from ${quoted(destination.label)} for ${MODES[mode]}`);
+          terminal.write(quoted(reply));
+          if (!linked) terminal.write("This reply is not linked to the outgoing message.");
+          const answer = (
+            await terminal.ask("Type yes to accept, no to keep waiting, or cancel to stop.", {
+              signal,
+            })
+          ).trim();
+          signal.throwIfAborted();
+          if (answer === "cancel") throw new Error("Stopped waiting for the Muse reply.");
+          return answer === "yes";
+        });
       },
     });
   }

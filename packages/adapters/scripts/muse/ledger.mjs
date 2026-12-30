@@ -17,7 +17,7 @@ export function openMuseLedger(dataDir) {
       ) STRICT;
     `);
     const insert = db.prepare(`
-      INSERT INTO operation (key, text_digest, status) VALUES (?, ?, 'reserved')
+      INSERT INTO operation (key, text_digest, status) VALUES (?, ?, ?)
       ON CONFLICT (key) DO NOTHING
     `);
     const read = db.prepare("SELECT text_digest, status FROM operation WHERE key = ?");
@@ -29,22 +29,32 @@ export function openMuseLedger(dataDir) {
     const complete = db.prepare(`
       UPDATE operation SET status = 'completed' WHERE key = ? AND status = 'sent'
     `);
-    const deny = db.prepare(`
-      UPDATE operation SET status = 'denied' WHERE key = ? AND status = 'reserved'
-    `);
+    const operationKey = ({ binding, operationId }) =>
+      sha256Hex(JSON.stringify([binding, operationId]));
+    function readStatus(key, textDigest) {
+      const existing = read.get(key);
+      if (!existing) return;
+      if (existing.text_digest !== textDigest) return "conflict";
+      if (existing.status === "sent") return "dispatched";
+      if (existing.status === "reserved") return "uncertain";
+      return existing.status;
+    }
 
     return {
-      reserve({ binding, operationId, text }) {
-        const key = sha256Hex(JSON.stringify([binding, operationId]));
-        const textDigest = sha256Hex(text);
-        if (insert.run(key, textDigest).changes === 0) {
-          const existing = read.get(key);
-          if (existing.text_digest !== textDigest) return { status: "conflict" };
-          if (existing.status === "completed" || existing.status === "denied") {
-            return { status: existing.status };
-          }
-          return { status: "uncertain" };
-        }
+      status(request) {
+        return readStatus(operationKey(request), sha256Hex(request.text));
+      },
+      recordDenial(request) {
+        const key = operationKey(request);
+        const textDigest = sha256Hex(request.text);
+        if (insert.run(key, textDigest, "denied").changes === 1) return "denied";
+        return readStatus(key, textDigest);
+      },
+      reserve(request) {
+        const key = operationKey(request);
+        const textDigest = sha256Hex(request.text);
+        if (insert.run(key, textDigest, "reserved").changes === 0)
+          return { status: readStatus(key, textDigest) };
 
         return {
           status: "reserved",
@@ -60,9 +70,6 @@ export function openMuseLedger(dataDir) {
             if (complete.run(key).changes !== 1) {
               throw new Error("Muse delivery has no recorded pending message.");
             }
-          },
-          deny() {
-            return deny.run(key).changes === 1;
           },
         };
       },

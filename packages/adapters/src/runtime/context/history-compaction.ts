@@ -77,14 +77,15 @@ export interface CompactedHistorySelection {
 }
 
 /**
- * Uses a local summary only when the messages following its cursor are present and contiguous.
- * Otherwise the caller keeps the complete legacy window instead of silently creating a gap. A
- * message still waiting for its own run counts as present but is left out of the history.
+ * Uses a local summary when every sequence after its cursor through the newest loaded message is
+ * present or accounted for by excluded external chat. Otherwise it keeps the legacy window.
+ * A message still waiting for its own run counts as present but is left out of the history.
  */
 export function selectCompactedHistory(options: {
   messages: CompactedHistoryMessage[];
   summary: string | null;
   historyCompactedUpToSeq: number | null;
+  excludedExternalChatCount?: number;
 }): CompactedHistorySelection {
   const loaded = [...options.messages].sort((left, right) => left.seq - right.seq);
   const messages = loaded.filter((message) => !message.waiting);
@@ -95,11 +96,10 @@ export function selectCompactedHistory(options: {
   }
 
   const uncompacted = loaded.filter((message) => message.seq > cursor);
-  for (let index = 0; index < uncompacted.length; index += 1) {
-    if (uncompacted[index]!.seq !== cursor + index + 1) {
-      return { history: messages, summary: null, usedLocalSummary: false };
-    }
-  }
+  const newestSeq = uncompacted.at(-1)?.seq ?? cursor;
+  const missingCount = newestSeq - cursor - uncompacted.length;
+  if (missingCount !== (options.excludedExternalChatCount ?? 0))
+    return { history: messages, summary: null, usedLocalSummary: false };
 
   return {
     history: uncompacted.filter((message) => !message.waiting),

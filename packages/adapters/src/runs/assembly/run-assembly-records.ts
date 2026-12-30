@@ -19,7 +19,6 @@ import {
   effectiveMemoryScope,
   expireRunToolQuestions,
   isPrivateBot,
-  loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
   measureContentRead,
@@ -84,7 +83,7 @@ import { runningHelpers } from "../../tasks/running-helpers.js";
 import { loadRunCatalog } from "../../tools/skill-tools.js";
 import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
-import { bindRunShutdown } from "../lifecycle/run-attempt.js";
+import { bindRunShutdown, publishRunStarted } from "../lifecycle/run-attempt.js";
 import { PausedTurnModelUnlistedError } from "../lifecycle/run-lifecycle.js";
 import {
   isDelegatedRun,
@@ -95,6 +94,7 @@ import { BUILTIN_AGENT_TOOL_NAMES } from "../tools/run-tool-selection.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
 import { checkpointNeedsDirectConnectorTools } from "../turn/turn-checkpoint.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
+import { loadRunHistoryWindow } from "./run-assembly-history.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 
@@ -222,11 +222,6 @@ export function compactedHistoryCursor(
   return cursor;
 }
 
-/** Whether descending `rows` cover `cursor + 1 .. cursor + rows.length` with no gaps. */
-export function isContiguousAfterCursor(rows: ReadonlyArray<{ seq: number }>, cursor: number) {
-  return rows.every((row, index) => row.seq === cursor + rows.length - index);
-}
-
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
@@ -299,47 +294,27 @@ export async function loadRunRecords(
         earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
       }
     : undefined;
-  const messagesPromise = threadPromise.then((loadedThread) =>
+  const historyWindow = threadPromise.then((loadedThread) =>
     parts.timing.measure("history_load", () =>
       measureContentRead(parts.timing.historyRead, async () => {
         const compactedCursor = compactedHistoryCursor(loadedThread, {
           routine: Boolean(historyRoutine),
           groupTurn: Boolean(historyGroupTurn),
         });
-        const rows = await loadRunHistoryMessages(
-          deps.prisma,
-          run,
-          historyLimit,
-          historyGroupTurn,
-          historyRoutine,
-          {
-            includeToolHistory: mayReplayToolHistory,
-            ...(compactedCursor !== undefined ? { afterSeq: compactedCursor } : {}),
-          },
-        );
-        const resolved =
-          compactedCursor === undefined ||
-          rows.length === historyLimit ||
-          (isContiguousAfterCursor(rows, compactedCursor) &&
-            (!run.sourceMessageId || rows.some((row) => row.id === run.sourceMessageId)))
-            ? rows
-            : // Fall back to the full legacy window if the uncompacted range has a gap or predates
-              // the current source message, matching selectCompactedHistory.
-              await loadRunHistoryMessages(
-                deps.prisma,
-                run,
-                historyLimit,
-                historyGroupTurn,
-                historyRoutine,
-                { includeToolHistory: mayReplayToolHistory },
-              );
-        parts.timing.historyRows(resolved.length);
+        const resolved = await loadRunHistoryWindow(deps.prisma, run, {
+          limit: historyLimit,
+          groupTurn: historyGroupTurn,
+          routine: historyRoutine,
+          includeToolHistory: mayReplayToolHistory,
+          compactedCursor,
+        });
+        parts.timing.historyRows(resolved.messages.length);
         return resolved;
       }),
     ),
   );
   // Observed early so an error before readThreadHistory never becomes an unhandled rejection.
-  void bestEffort("load run history", messagesPromise);
+  void bestEffort("load run history", historyWindow);
   const [
     policy,
     _organizationPolicy,
@@ -562,7 +537,7 @@ export async function loadRunRecords(
     unknownChannelSourceId,
     bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
-    messages: messagesPromise,
+    historyWindow,
     contextStrategy,
     peerMessage,
     task,
@@ -627,7 +602,6 @@ export async function connectRun(
     privateMemberUserId,
     storedConnections,
     teamChatAccess,
-    thread,
   } = parts.records;
   const runAbortController = new AbortController();
   const toolAbortController = new AbortController();
@@ -676,21 +650,7 @@ export async function connectRun(
     ? null
     : (configuredMemory?.provider ?? null);
 
-  await deps.events.append({
-    spaceId: run.spaceId,
-    threadId: thread.id,
-    botId: bot.id,
-    type: "run.started",
-    runId,
-    payload: {
-      trigger: run.trigger,
-      runCreatedAt: run.createdAt?.toISOString(),
-      // Whose cards a viewer may answer while the run runs, before the next snapshot.
-      userId: run.userId,
-      routineId: run.routineId,
-      ...(run.routine ? { routineName: run.routine.name } : {}),
-    },
-  });
+  await publishRunStarted(hold);
 
   // A question a tool asked in an earlier attempt lost its call with that attempt's process.
   if (hold.fence !== 1 || hold.current.startedAt != null)

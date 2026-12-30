@@ -1,4 +1,4 @@
-export const assistantChatTools = { ask: "ask_muse", direct: "muse_chat" } as const;
+export const assistantChatTools = { ask: "ask_assistant", direct: "assistant_chat" } as const;
 
 export function assistantConnectionMode(server: {
   transport: string;

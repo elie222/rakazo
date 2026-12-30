@@ -390,6 +390,24 @@ export interface RunHold extends RunClaim {
   dispatchHandedOff: boolean;
 }
 
+export async function publishRunStarted({ deps, run, runId }: RunHold) {
+  await deps.events.append({
+    spaceId: run.spaceId,
+    threadId: run.threadId,
+    botId: run.botId,
+    type: "run.started",
+    runId,
+    payload: {
+      trigger: run.trigger,
+      runCreatedAt: run.createdAt?.toISOString(),
+      // Whose cards a viewer may answer while the run runs, before the next snapshot.
+      userId: run.userId,
+      routineId: run.routineId,
+      ...(run.routine ? { routineName: run.routine.name } : {}),
+    },
+  });
+}
+
 // Only the drain deadline changes. Lease loss and cancellation still abort the same controller.
 export function bindRunShutdown(hold: RunHold, signal: AbortSignal | undefined) {
   hold.detachShutdown?.();

@@ -48,6 +48,48 @@ import { DELEGATED_EMPTY_NOTICE, runAllowsSilentEmpty } from "./run-replies.prom
 const ROUTINE_REPLAY_MESSAGE_MAX_CHARS = 2_000;
 const ROUTINE_RECENT_HISTORY_MAX_CHARS = 16_000;
 
+export async function loadRunHistoryWindow(
+  prisma: RunHold["deps"]["prisma"],
+  run: Parameters<typeof loadRunHistoryMessages>[1] & { sourceMessageId: string | null },
+  options: {
+    limit: number;
+    groupTurn?: Parameters<typeof loadRunHistoryMessages>[3];
+    routine?: Parameters<typeof loadRunHistoryMessages>[4];
+    includeToolHistory: boolean;
+    compactedCursor?: number;
+  },
+) {
+  const { limit, groupTurn, routine, includeToolHistory, compactedCursor } = options;
+  const load = (afterSeq?: number) =>
+    loadRunHistoryMessages(prisma, run, limit, groupTurn, routine, {
+      includeToolHistory,
+      afterSeq,
+    });
+  const messages = await load(compactedCursor);
+  if (compactedCursor === undefined) return { messages, excludedExternalChatCount: 0 };
+
+  const fullWindow = messages.length === limit;
+  const sourceAvailable =
+    fullWindow ||
+    !run.sourceMessageId ||
+    messages.some((message) => message.id === run.sourceMessageId);
+  const newestSeq = messages[0]?.seq ?? compactedCursor;
+  const missingCount = newestSeq - compactedCursor - messages.length;
+  const excludedExternalChatCount =
+    sourceAvailable && missingCount > 0
+      ? await prisma.message.count({
+          where: {
+            threadId: run.threadId,
+            externalChat: true,
+            seq: { gt: compactedCursor, lt: newestSeq },
+          },
+        })
+      : 0;
+  if (fullWindow || (sourceAvailable && missingCount === excludedExternalChatCount))
+    return { messages, excludedExternalChatCount };
+  return { messages: await load(), excludedExternalChatCount: 0 };
+}
+
 function clipRoutineReplay(text: string): string {
   const marker = "\n[clipped]";
   if (text.length <= ROUTINE_REPLAY_MESSAGE_MAX_CHARS) return text;
@@ -56,7 +98,7 @@ function clipRoutineReplay(text: string): string {
 
 /** Only standalone messages from the run can accompany its saved reply. */
 function historyTurn(
-  message: Awaited<RunRecords["messages"]>[number],
+  message: Awaited<ReturnType<typeof loadRunHistoryWindow>>["messages"][number],
   content: string,
   transcript?: string,
 ): { turn?: AgentRunRequest["history"][number]["turn"]; notice?: string } {
@@ -96,7 +138,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     replaysToolHistory,
     thread,
   } = parts.records;
-  const messages = await parts.records.messages;
+  const { messages, excludedExternalChatCount } = await parts.records.historyWindow;
   const searchThread = conversationThread ?? thread;
   const historySearchBeforeSeq =
     contextStrategy !== "current" && conversationRun?.sourceMessageId
@@ -251,6 +293,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     messages: threadContext.messages,
     summary: threadContext.summary,
     historyCompactedUpToSeq: threadContext.historyCompactedUpToSeq,
+    excludedExternalChatCount,
   });
   // The side thread's summary only covers its own turns, never the inherited prefix.
   if (thread.sideChatOfMessageId && compactedHistory.usedLocalSummary) {

@@ -19,6 +19,7 @@ import {
 } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
+import { sameExternalChat } from "./thread-external-chat.js";
 import { loadMessagePage } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
@@ -192,7 +193,13 @@ export async function threadSnapshot(
         return {
           messagePage,
           last,
-          run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
+          run: currentRun
+            ? await mapRunWithRetryEligibility(
+                tx,
+                currentRun,
+                sameExternalChat(currentRun, target.bot) ? viewerId : undefined,
+              )
+            : null,
           activeRuns: [...activeRuns, ...helperQuestionRuns],
           liveEvents,
           shared,

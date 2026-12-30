@@ -129,7 +129,7 @@ function fixture() {
       },
       attempt: { create: async () => ({ id: "attempt-1" }) },
     }),
-    events: { finalizeRun },
+    events: { append: vi.fn(), finalizeRun },
     connector: {
       async *execute({ executionId, args, route }: ConnectorCall, { signal }: AdapterContext) {
         const result = await dispatch({ executionId, args, route, signal });
@@ -180,8 +180,11 @@ describe("private assistant chat execution", () => {
   });
 
   it("sends the stored owner text and publishes the reply on the fenced run", async () => {
-    const { start, finalizeRun, runtime } = fixture();
+    const { start, finalizeRun, runtime, deps } = fixture();
     await start();
+    expect(deps.events.append).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "run.started", runId: "run-1" }),
+    );
     expect(dispatch).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         args: { text: "  Only this message.  " },

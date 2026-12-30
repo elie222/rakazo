@@ -1,10 +1,14 @@
 import { MessageBlock } from "@rakazo/contracts";
 import { redactSecrets, requestDeadline, withAbort } from "@rakazo/core";
 import type { FinalizeRunInput, Prisma } from "@rakazo/db";
-import { AssistantNotSentError, executeAssistantChat } from "../../mcp/assistant-chat.js";
+import {
+  AssistantDeliveryError,
+  AssistantNotSentError,
+  executeAssistantChat,
+} from "../../mcp/assistant-chat.js";
 import { isUnverifiedSenderClientNonce } from "../../messaging/intake/message-nonce.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
-import { bindRunShutdown } from "../lifecycle/run-attempt.js";
+import { bindRunShutdown, publishRunStarted } from "../lifecycle/run-attempt.js";
 import { watchRunLease } from "../lifecycle/run-lease-watch.js";
 import { enqueueSteeringContinuation } from "../lifecycle/run-lifecycle.js";
 
@@ -12,7 +16,9 @@ const ASSISTANT_CHAT_TIMEOUT_MS = 6 * 60_000;
 const ASSISTANT_CHAT_UNAVAILABLE = "This private assistant chat is unavailable.";
 const ASSISTANT_CHAT_TEXT_REQUIRED = "This assistant chat only accepts plain text.";
 const ASSISTANT_CHAT_UNCONFIRMED =
-  "The assistant did not confirm a reply. Check the connected chat before sending again.";
+  "Delivery could not be verified. Check the connected chat before sending again.";
+const ASSISTANT_CHAT_DISPATCHED =
+  "A send request was accepted. Check the connected chat for the message and reply.";
 
 export async function runAssistantChatTurn(hold: RunHold) {
   const { run, deps, runId, workerId, fence, lease } = hold;
@@ -27,10 +33,11 @@ export async function runAssistantChatTurn(hold: RunHold) {
     leaseFence: fence,
   };
   const { externalChatId: serverId, externalChatRevision: revision, sourceMessageId } = run;
+  const resumed = fence > 1;
   let result: FinalizeRunInput = {
     ...attemptScope,
     outcome: "failed",
-    error: ASSISTANT_CHAT_UNAVAILABLE,
+    error: resumed ? ASSISTANT_CHAT_UNCONFIRMED : ASSISTANT_CHAT_UNAVAILABLE,
   };
   if (
     serverId &&
@@ -124,10 +131,13 @@ export async function runAssistantChatTurn(hold: RunHold) {
       if (source && !source.replyQuotes && !isUnverifiedSenderClientNonce(source.clientNonce)) {
         const text = plainChatText(source.blocks);
         if (text === undefined) {
-          result = { ...attemptScope, outcome: "failed", error: ASSISTANT_CHAT_TEXT_REQUIRED };
+          if (!resumed)
+            result = { ...attemptScope, outcome: "failed", error: ASSISTANT_CHAT_TEXT_REQUIRED };
         } else {
+          await publishRunStarted(hold);
           deadline.signal.throwIfAborted();
           dispatched = true;
+          result = { ...attemptScope, outcome: "failed", error: ASSISTANT_CHAT_UNCONFIRMED };
           const reply = await withAbort(
             executeAssistantChat({
               prisma: deps.prisma,
@@ -159,15 +169,23 @@ export async function runAssistantChatTurn(hold: RunHold) {
         }
       }
     } catch (error) {
-      if (!deadline.signal.aborted && (!dispatched || error instanceof AssistantNotSentError)) {
+      if (error instanceof AssistantDeliveryError) {
+        result = {
+          ...attemptScope,
+          outcome: "failed",
+          error: error.delivery === "denied" ? "The send was declined." : ASSISTANT_CHAT_DISPATCHED,
+        };
+      } else if (
+        !resumed &&
+        !deadline.signal.aborted &&
+        (!dispatched || error instanceof AssistantNotSentError)
+      ) {
         result = {
           ...attemptScope,
           outcome: "failed",
           retryable: true,
           error: "Nothing was sent. Check the assistant connection and try again.",
         };
-      } else if (dispatched) {
-        result = { ...attemptScope, outcome: "failed", error: ASSISTANT_CHAT_UNCONFIRMED };
       }
     } finally {
       deadline.dispose();

@@ -40,6 +40,10 @@ function accountName(account) {
   return bridge.length ? `${name} (${bridge.join(" / ")})` : name;
 }
 
+function chatName(chat) {
+  return nonempty(chat.title) ? chat.title : "Muse chat";
+}
+
 function chatParticipants(chat, account) {
   if (
     !pathId(chat?.id) ||
@@ -206,10 +210,7 @@ export class Beeper {
       ...new Map(
         chats
           .filter((chat) => chatParticipants(chat, account))
-          .map((chat) => [
-            chat.id,
-            { id: chat.id, name: nonempty(chat.title) ? chat.title : "Muse chat" },
-          ]),
+          .map((chat) => [chat.id, { id: chat.id, name: chatName(chat) }]),
       ).values(),
     ];
   }
@@ -218,7 +219,7 @@ export class Beeper {
     return this.#request(`${path}/${encodeURIComponent(id)}`, { signal, allowMissing: true });
   }
 
-  async #waitForSend(path, pendingId, turn, signal) {
+  async #waitForSend(path, pendingId, turn, text, signal) {
     for (;;) {
       const sent = await this.#message(path, pendingId, signal);
       if (sent !== undefined) {
@@ -232,6 +233,7 @@ export class Beeper {
           !nonempty(sent.senderID) ||
           sent.senderID === turn.museId ||
           sent.isDeleted ||
+          (sent.text != null && sent.text !== text) ||
           turn.previousIds.has(sent.id)
         ) {
           throw new Error("Beeper Desktop returned a send receipt for a different message.");
@@ -290,15 +292,30 @@ export class Beeper {
     }
   }
 
-  async #prepare(accountId, chatId, signal) {
+  async destination(accountId, chatId, signal) {
+    if (!pathId(chatId)) throw new Error("A Muse chat must be selected in Beeper Desktop.");
     const account = await this.#account(accountId, signal);
     const chatPath = `/v1/chats/${encodeURIComponent(chatId)}`;
     const chat = await this.#request(chatPath, { signal });
     const participants = chat?.id === chatId && chatParticipants(chat, account);
     if (!participants)
       throw new Error("The selected Muse chat is unavailable or cannot receive messages.");
+    return {
+      accountId,
+      chatId,
+      label: `${chatName(chat)} (${accountName(account)})`,
+      ...participants,
+    };
+  }
 
-    const path = `${chatPath}/messages`;
+  async #prepare(accountId, chatId, approval, signal) {
+    const destination = await this.destination(accountId, chatId, signal);
+    if (approval && Object.entries(destination).some(([key, value]) => value !== approval[key])) {
+      throw Object.assign(new Error("The Muse destination changed before sending."), {
+        code: "MUSE_DESTINATION_CHANGED",
+      });
+    }
+    const path = `/v1/chats/${encodeURIComponent(chatId)}/messages`;
     const snapshot = await this.#page(path, undefined, signal);
     const cursor = snapshot.items.length ? snapshot.newestCursor : undefined;
     if (snapshot.items.length && !nonempty(cursor))
@@ -306,10 +323,10 @@ export class Beeper {
     const previousIds = new Set(
       snapshot.items.filter((item) => inChat(item, accountId, chatId)).map((item) => item.id),
     );
-    return { path, cursor, turn: { accountId, chatId, previousIds, ...participants } };
+    return { path, cursor, turn: { ...destination, previousIds } };
   }
 
-  async ask({ accountId, chatId, text, signal, onSent, acceptReply }) {
+  async ask({ accountId, chatId, approval, text, signal, onSent, acceptReply }) {
     if (
       !pathId(chatId) ||
       !nonempty(text) ||
@@ -319,12 +336,16 @@ export class Beeper {
       throw new Error("A Muse chat, question and confirmation callbacks are required.");
     }
     const operationSignal = deadlineSignal(ASK_TIMEOUT_MS, signal);
-    const { path, cursor, turn } = await this.#prepare(accountId, chatId, operationSignal).catch(
-      (error) => {
-        operationSignal.throwIfAborted();
-        throw Object.assign(error, { code: "MUSE_NOT_SENT" });
-      },
-    );
+    const { path, cursor, turn } = await this.#prepare(
+      accountId,
+      chatId,
+      approval,
+      operationSignal,
+    ).catch((error) => {
+      operationSignal.throwIfAborted();
+      if (error?.code === "MUSE_DESTINATION_CHANGED") throw error;
+      throw Object.assign(error, { code: "MUSE_NOT_SENT" });
+    });
     const receipt = await this.#request(path, { signal: operationSignal, body: { text } });
     const pendingId = receipt?.pendingMessageID;
     if (!pathId(pendingId)) throw new Error("Beeper Desktop send status is unknown.");
@@ -333,7 +354,7 @@ export class Beeper {
       throw new Error("Beeper Desktop routed the question to a different chat.");
 
     try {
-      const outbound = await this.#waitForSend(path, pendingId, turn, operationSignal);
+      const outbound = await this.#waitForSend(path, pendingId, turn, text, operationSignal);
       return await this.#waitForReply(
         path,
         cursor,
