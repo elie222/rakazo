@@ -1,7 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { Actor } from "@rakazo/contracts";
 import type { WatchCallCredential } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_WATCH_PATH } from "@rakazo/contracts/voice-live";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { PrismaClient } from "@rakazo/db";
 import { requireMembershipStatus, runAsSystem } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -43,7 +44,7 @@ export function watchCallAccess(deps: {
     if (!payload || !signature || extra !== undefined) return null;
     const given = Buffer.from(signature, "base64url");
     const expected = sign(payload);
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+    if (!secretEquals(given, expected)) return null;
     const claims = Claims.parse(JSON.parse(Buffer.from(payload, "base64url").toString()));
     return claims.expiresAt > Date.now() ? claims : null;
   };

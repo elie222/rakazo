@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   AppTriggerDescriptor,
   AppTriggerProvider,
@@ -8,6 +7,7 @@ import type {
   AppTriggerWebhookOutcome,
 } from "@rakazo/adapter-kit";
 import { isRecord } from "@rakazo/core";
+import { secretEquals, verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import { connectorActorId } from "../../../integrations/connector-accounts.js";
 import type { VerifyWebhookInput } from "../../../triggers/trigger-helpers.js";
 import {
@@ -142,23 +142,15 @@ function toDescriptor(comp: PipedreamTriggerComponent, fallbackApp?: string): Ap
   };
 }
 
-function timingSafeTextEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
 function verifyPipedreamSignature(rawBody: string, headers: Headers, secret: string): boolean {
   const auth = headers.get("authorization")?.trim();
   if (auth?.startsWith("Bearer ")) {
-    return timingSafeTextEqual(auth.slice("Bearer ".length).trim(), secret);
+    return secretEquals(auth.slice("Bearer ".length).trim(), secret);
   }
   const sig =
     headers.get("x-pipedream-signature")?.trim() || headers.get("x-pd-signature")?.trim() || "";
-  if (!sig) return false;
   const normalized = sig.startsWith("sha256=") ? sig.slice("sha256=".length) : sig;
-  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  return timingSafeTextEqual(normalized, expected);
+  return verifyHexHmac(normalized, secret, rawBody);
 }
 
 class HttpPipedreamTriggersClient implements PipedreamTriggersClient {

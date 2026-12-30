@@ -8,7 +8,7 @@ A ratchet lets a rule land before the old code is clean. Each rule freezes today
 
 ### Add a rule
 
-Add two files under `ratchets/`, in the topic folder that fits (`ui`, `tests`, `state`, `async`) or at its top level. Nothing else needs editing: rules are discovered from the directory and its topic folders, and the file name is the rule name.
+Add two files under `ratchets/`, in the topic folder that fits (`ui`, `tests`, `state`, `async`, `crypto`) or at its top level. Nothing else needs editing: rules are discovered from the directory and its topic folders, and the file name is the rule name.
 
 `<rule-name>.mjs` exports:
 
