@@ -7,8 +7,11 @@ import type {
   DevSandboxSize,
 } from "@rakazo/contracts";
 import { BillingConfigurationSchema, ByokTierSchema } from "@rakazo/contracts";
+import { createCachedJsonParser } from "@rakazo/core";
 
-let cached: { raw: string; value: BillingConfiguration } | undefined;
+const parseBillingConfiguration = createCachedJsonParser("BILLING_CONFIGURATION", (value) =>
+  BillingConfigurationSchema.parse(value),
+);
 
 /**
  * The deployment's prices and plans, from `BILLING_CONFIGURATION`. Undefined when unset: the
@@ -18,17 +21,7 @@ let cached: { raw: string; value: BillingConfiguration } | undefined;
 export function billingConfiguration(
   env: NodeJS.ProcessEnv = process.env,
 ): BillingConfiguration | undefined {
-  const raw = env.BILLING_CONFIGURATION;
-  if (raw === undefined) return undefined;
-  if (cached?.raw === raw) return cached.value;
-  try {
-    const value = BillingConfigurationSchema.parse(JSON.parse(raw));
-    cached = { raw, value };
-    return value;
-  } catch {
-    // Configuration errors must not echo input, which could contain misplaced secrets.
-    throw new Error("Invalid BILLING_CONFIGURATION configuration");
-  }
+  return parseBillingConfiguration(env.BILLING_CONFIGURATION);
 }
 
 /**

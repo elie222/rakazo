@@ -14,3 +14,25 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
+
+/**
+ * Creates a cached parser for a JSON configuration string. Throws a sanitized message (never
+ * echoing raw input) when the string is set but invalid; returns `undefined` when unset.
+ */
+export function createCachedJsonParser<T>(
+  label: string,
+  parse: (value: unknown) => T,
+): (raw: string | undefined) => T | undefined {
+  let cached: { raw: string; value: T } | undefined;
+  return (raw) => {
+    if (raw === undefined) return undefined;
+    if (cached?.raw === raw) return cached.value;
+    try {
+      const value = parse(JSON.parse(raw));
+      cached = { raw, value };
+      return value;
+    } catch {
+      throw new Error(`Invalid ${label} configuration`);
+    }
+  };
+}

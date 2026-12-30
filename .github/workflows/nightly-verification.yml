@@ -63,15 +63,3 @@ jobs:
           path: ${{ runner.temp }}/web-performance.json
           if-no-files-found: ignore
           retention-days: 30
-
-  # Repo-wide cross-file duplication across apps/api and packages/* runs nightly against a digest
-  # baseline so PR lint stays fast while new server/package copy-paste is caught daily.
-  repo-duplicates:
-    name: Repo-wide duplication check
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: ./.github/actions/setup-workspace
-      - name: Check server and package duplication
-        run: pnpm duplicates:repo

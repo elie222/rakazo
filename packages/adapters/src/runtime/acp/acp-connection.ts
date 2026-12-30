@@ -1,8 +1,7 @@
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { stopProcessTree } from "../../cli-models/cli-process.js";
+import { spawnDetachedPiped, stopProcessTree } from "../../cli-models/cli-process.js";
 import { sanitizeSensitiveText } from "../pi/pi-runtime-errors.js";
 
 /** A JSON-RPC error the agent answered a request with. */
@@ -99,18 +98,7 @@ export function startAcpAgent(
   options: { cwd: string; env: Record<string, string> },
   handlers: AcpHandlers,
 ): AcpConnection {
-  const child = spawn(command, [...args], {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ["pipe", "pipe", "pipe"],
-    detached: process.platform !== "win32",
-    windowsHide: true,
-  });
-  let stderr = "";
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-STDERR_TAIL_CHARS);
-  });
+  const { child, stderrTail } = spawnDetachedPiped(command, args, options, STDERR_TAIL_CHARS);
   let heardAt = Date.now();
   let nextId = 1;
   const pending = new Map<
@@ -235,7 +223,7 @@ export function startAcpAgent(
     },
     lastHeardAt: () => heardAt,
     exited,
-    stderrTail: () => stderr.trim(),
+    stderrTail,
     stop() {
       stopProcessTree(child);
       endConnection(new Error("stopped"));
