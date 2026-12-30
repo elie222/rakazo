@@ -1,9 +1,10 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { UserDeviceSummary } from "@rakazo/contracts";
 import { PAIRED_DEVICE_KIND, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
@@ -55,10 +56,6 @@ const STALE_AFTER_MS = 3 * PING_INTERVAL_MS;
 
 export function createUserDeviceToken(): string {
   return randomBytes(32).toString("hex");
-}
-
-export function hashUserDeviceToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 export function userDeviceBearer(header: string | null | undefined): string | null {
@@ -144,7 +141,7 @@ export class UserDeviceHub {
   ): Promise<{ device?: AuthenticatedDevice; reason?: UserDeviceRevokeReason }> {
     const token = userDeviceBearer(header);
     if (!token) return {};
-    const hash = hashUserDeviceToken(token);
+    const hash = hashToken(token);
     const device = await runAsSystem("authenticate a user device", () =>
       this.deps.prisma.userDevice.findUnique({
         where: { tokenHash: hash, kind: PAIRED_DEVICE_KIND.computer },

@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import type {
   JobPublisher,
   NotificationProvider,
@@ -23,6 +22,7 @@ import type {
   PhoneCallTranscript,
 } from "@rakazo/contracts";
 import { abortableDelay, ClientError, deadlineSignal, sliceWellFormed } from "@rakazo/core";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -52,7 +52,7 @@ import {
   phoneCallCardNonce,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
-import { callIdFor, hashToken } from "./phone-call-identity.js";
+import { callIdFor } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
   ENDED_BY,
@@ -207,7 +207,7 @@ export class PhoneCallService {
     if (funded !== null && funded < START_MIN_SECONDS) return { error: CREDITS_REFUSAL };
     const line = await userPhoneLine(this.deps, run, this.inboundUrl());
     if ("error" in line) return line;
-    const token = randomBytes(32).toString("base64url");
+    const token = mintToken();
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
     const block: PhoneCallBlock = {
       kind: "phone_call",
@@ -957,7 +957,7 @@ export class PhoneCallService {
 
   /** Points the call's audio back at this deployment under a fresh token. */
   async redirect(callId: string, externalId: string, holder: MediaHolder) {
-    const token = randomBytes(32).toString("base64url");
+    const token = mintToken();
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
         const result = await tx.phoneCall.updateMany({

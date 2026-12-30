@@ -1,10 +1,10 @@
-import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { getLogger } from "@rakazo/logging";
 
@@ -35,7 +35,7 @@ export async function startToolServer(
   tools: readonly ToolServerTool[],
   call: (tool: string, args: Record<string, unknown>) => Promise<CallToolResult>,
 ): Promise<ToolServer> {
-  const token = randomBytes(32).toString("base64url");
+  const token = mintToken();
   const authorized = (header: string | undefined) => secretEquals(header, `Bearer ${token}`);
   const protocol = () => {
     const server = new Server({ name, version: "1.0.0" }, { capabilities: { tools: {} } });
