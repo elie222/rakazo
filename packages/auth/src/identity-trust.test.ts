@@ -705,7 +705,17 @@ describe("session credentials", () => {
     expect(signedIn.status).toBe(200);
   });
 
-  it("requires the password to delete an account, even from a fresh session", async () => {
+  it("accepts recent password authentication for deletion only on the signing-in session", async () => {
+    const f = fixture({ delivery: false });
+    const initial = await f.signup();
+    const original = ((await initial.json()) as { token: string }).token;
+    const { token } = (await (await f.signin()).json()) as { token: string };
+    expect((await f.request("/delete-user", {}, original)).status).toBe(400);
+    expect((await f.request("/delete-user", {}, token)).status).toBe(200);
+    expect(f.data.user).toHaveLength(0);
+  });
+
+  it("requires the password to delete an account from a signup session", async () => {
     const f = fixture({ delivery: false });
     const { token } = (await (await f.signup()).json()) as { token: string };
     for (const body of [{}, { password: "" }, { password: "wrong-password12" }]) {
