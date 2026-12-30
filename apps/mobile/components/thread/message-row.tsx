@@ -227,7 +227,6 @@ export const MessageRow = memo(function MessageRow({
   );
   const [optimisticLike, setOptimisticLike] = useState(false);
   const likeInFlight = useRef(false);
-  const reducedMotion = useReducedMotion();
   const hasLike = messageReactions?.has("👍") ?? false;
   useEffect(() => {
     if (hasLike) setOptimisticLike(false);
@@ -727,27 +726,32 @@ export const MessageRow = memo(function MessageRow({
                 justifyContent: message.role === "user" && !authorName ? "flex-end" : "flex-start",
               }}
             >
-              {[...displayedReactions].map(([emoji, count]) => (
-                <Animated.Text
-                  entering={
-                    emoji === "👍" && optimisticLike && !reducedMotion
-                      ? ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.9 }] })
-                      : undefined
-                  }
-                  key={emoji}
-                  style={{
-                    color: tokens.foreground,
-                    backgroundColor: tokens.muted,
-                    borderRadius: 16,
-                    paddingHorizontal: 8,
-                    paddingVertical: 2,
-                    fontSize: 13,
-                  }}
-                >
-                  {emoji}
-                  {count > 1 ? ` ${count}` : ""}
-                </Animated.Text>
-              ))}
+              {[...displayedReactions].map(([emoji, count]) =>
+                emoji === "👍" && optimisticLike ? (
+                  <OptimisticLikePill
+                    key={emoji}
+                    emoji={emoji}
+                    count={count}
+                    color={tokens.foreground}
+                    backgroundColor={tokens.muted}
+                  />
+                ) : (
+                  <Text
+                    key={emoji}
+                    style={{
+                      color: tokens.foreground,
+                      backgroundColor: tokens.muted,
+                      borderRadius: 16,
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                      fontSize: 13,
+                    }}
+                  >
+                    {emoji}
+                    {count > 1 ? ` ${count}` : ""}
+                  </Text>
+                ),
+              )}
             </View>
           ) : null}
         </Animated.View>
@@ -773,3 +777,38 @@ export const MessageRow = memo(function MessageRow({
     </View>
   );
 });
+
+/** Reads useReducedMotion only during the brief optimistic 👍 pop-in instead of on every row. */
+function OptimisticLikePill({
+  emoji,
+  count,
+  color,
+  backgroundColor,
+}: {
+  emoji: string;
+  count: number;
+  color: string;
+  backgroundColor: string;
+}) {
+  const reducedMotion = useReducedMotion();
+  return (
+    <Animated.Text
+      entering={
+        reducedMotion
+          ? undefined
+          : ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.9 }] })
+      }
+      style={{
+        color,
+        backgroundColor,
+        borderRadius: 16,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        fontSize: 13,
+      }}
+    >
+      {emoji}
+      {count > 1 ? ` ${count}` : ""}
+    </Animated.Text>
+  );
+}

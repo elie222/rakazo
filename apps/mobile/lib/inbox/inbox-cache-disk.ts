@@ -223,6 +223,8 @@ function readStoredAccountInbox(apiBase: string, userId: string): StoredAccountI
   }
 }
 
+const onDiskFingerprint = new Map<string, string>();
+
 /** Epoch-fenced disk write for one signed-in account. Drops quietly if signed out before commit. */
 export function writeCachedAccountInbox(
   account: { apiBase: string; userId: string },
@@ -233,20 +235,32 @@ export function writeCachedAccountInbox(
   const entry = inboxCache.get(key);
   if (entry.source === "empty" || (!entry.active && !entry.parked)) return;
   try {
+    const active = entry.active ? sanitizeActive(entry.active) : undefined;
+    const parked = entry.parked ? sanitizeParked(entry.parked) : undefined;
     const payload: StoredAccountInbox = {
       key,
-      ...(entry.active ? { active: sanitizeActive(entry.active) } : {}),
-      ...(entry.parked ? { parked: sanitizeParked(entry.parked) } : {}),
+      ...(active ? { active } : {}),
+      ...(parked ? { parked } : {}),
     };
     if (epoch !== inboxCache.epoch(key)) return;
+    // Compare ignoring `savedAt` so an unchanged refresh skips TextEncoder + writeSync.
+    const fingerprint = JSON.stringify({
+      key,
+      ...(active ? { active: { ...active, savedAt: 0 } } : {}),
+      ...(parked ? { parked: { ...parked, savedAt: 0 } } : {}),
+    });
+    const file = accountFile(account.apiBase, account.userId);
+    if (onDiskFingerprint.get(file.uri) === fingerprint && file.exists) return;
     const text = JSON.stringify(payload);
     const bytes = new TextEncoder().encode(text).length;
     if (bytes > MAX_ACCOUNT_FILE_BYTES) return;
-    folder.write(accountFile(account.apiBase, account.userId), text, {
+    onDiskFingerprint.delete(file.uri);
+    folder.write(file, text, {
       totalBytes: MAX_TOTAL_BYTES,
       bytes,
       counts: [{ matches: () => true, max: MAX_ACCOUNTS }],
     });
+    onDiskFingerprint.set(file.uri, fingerprint);
   } catch {
     // Disk cache is best-effort; memory remains authoritative.
   }
@@ -261,6 +275,7 @@ export function forgetCachedAccountInbox(apiBase: string, userId = ""): void {
   inboxCache.forgetAccount(apiBase, userId);
   try {
     const file = accountFile(apiBase, userId);
+    onDiskFingerprint.delete(file.uri);
     if (file.exists) folder.remove(file);
   } catch {
     // Epoch bump already prevents stale reads or writes.
@@ -272,6 +287,9 @@ export function forgetCachedServerInboxes(apiBase: string): void {
   inboxCache.forgetServer(apiBase);
   try {
     const dir = new Directory(Paths.cache, ROOT, encodeURIComponent(apiBase));
+    for (const uri of [...onDiskFingerprint.keys()]) {
+      if (uri.startsWith(`${dir.uri}/`)) onDiskFingerprint.delete(uri);
+    }
     if (dir.exists) dir.delete();
   } catch {
     // Epoch bump already prevents stale reads or writes.
@@ -281,6 +299,7 @@ export function forgetCachedServerInboxes(apiBase: string): void {
 /** Forgets every account's cached inbox in memory and on disk (full sign-out). */
 export function clearAllCachedAccountInboxes(): void {
   startupSession = null;
+  onDiskFingerprint.clear();
   inboxCache.clearAll();
   try {
     folder.clear();

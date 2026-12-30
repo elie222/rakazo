@@ -62,12 +62,12 @@ import type {
   SettingsScope,
 } from "@rakazo/contracts";
 import {
-  appContract,
   canonicalPiProviderId,
   hasLab,
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
+import { appContract } from "@rakazo/contracts/app-contract";
 import { ClientError } from "@rakazo/core";
 import type { ValidatedCliConnection } from "@rakazo/db";
 import {

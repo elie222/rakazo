@@ -434,6 +434,8 @@ function forgetSavedThread(target: { botId?: string; groupId?: string }) {
   } catch {}
 }
 
+const lastListedBySpace = new Map<string, string>();
+
 /** Drops the saved copies of chats the server no longer lists in a Space it does list. */
 export function forgetUnlistedThreads(
   scope: SavedChatsScope,
@@ -443,12 +445,17 @@ export function forgetUnlistedThreads(
   try {
     for (const { id: spaceId, bots, groups } of spaces) {
       const directory = spaceDirectory({ ...scope, spaceId });
-      if (!directory.exists) continue;
-      const listed = new Set([
-        savedFileName("inbox"),
+      const listedKeys = [
         ...bots.map((bot) => savedFileName(savedChatTarget({ botId: bot.id }))),
         ...groups.map((group) => savedFileName(savedChatTarget({ groupId: group.id }))),
-      ]);
+      ];
+      const signature = listedKeys.join("\0");
+      if (lastListedBySpace.get(directory.uri) === signature) continue;
+      if (!directory.exists) {
+        lastListedBySpace.set(directory.uri, signature);
+        continue;
+      }
+      const listed = new Set([savedFileName("inbox"), ...listedKeys]);
       for (const entry of directory.list()) {
         if (entry instanceof File && !listed.has(entry.name)) {
           folder.remove(entry);
@@ -458,6 +465,7 @@ export function forgetUnlistedThreads(
           }
         }
       }
+      lastListedBySpace.set(directory.uri, signature);
     }
   } catch {}
 }
@@ -466,6 +474,7 @@ export function clearSavedChats(): void {
   createdDirs.clear();
   onDiskText.clear();
   threadMemoryCache.clear();
+  lastListedBySpace.clear();
   clearLegacySavedChats();
   try {
     folder.clear();
