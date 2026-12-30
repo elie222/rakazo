@@ -105,6 +105,30 @@ describe("Claude 5.6 compatibility models", () => {
   });
 });
 
+describe("MiniMax M4 compatibility models", () => {
+  it("adds MiniMax-M4 once for minimax and minimax-cn, even when applied twice", () => {
+    const models = applyPiModelCompatibility(applyPiModelCompatibility(builtinModels()));
+    for (const provider of ["minimax", "minimax-cn"] as const) {
+      const matches = models
+        .getProvider(provider)!
+        .getModels()
+        .filter((model) => model.id === "MiniMax-M4");
+      expect(matches).toHaveLength(1);
+    }
+  });
+
+  it("keeps a native MiniMax-M4 entry Pi already ships", () => {
+    const models = builtinModels();
+    const minimax = models.getProvider("minimax")!;
+    const base = models.getModel("minimax", "MiniMax-M3")!;
+    const native = { ...base, id: "MiniMax-M4", name: "Native MiniMax-M4" } as typeof base;
+    const listed = [...minimax.getModels(), native];
+    models.setProvider({ ...minimax, getModels: () => listed, getAllModels: () => listed });
+    const result = applyPiModelCompatibility(models).getProvider("minimax")!.getModels();
+    expect(result.filter((model) => model.id === "MiniMax-M4")).toEqual([native]);
+  });
+});
+
 describe("provider compatibility boundaries", () => {
   it("keeps other providers unchanged", () => {
     const original = builtinModels();
