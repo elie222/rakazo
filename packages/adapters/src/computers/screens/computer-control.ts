@@ -7,7 +7,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
 import { loadComputer } from "../computer-idle-policy.js";
-import { needsOriginalDisk } from "../computer-recovery.js";
+import { lostComputerDiskUpdate } from "../computer-recovery.js";
 import { isSandboxDamagedError, isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
 
@@ -85,8 +85,7 @@ export async function revokeScreenControl(
     if (opts?.clearGoneRef === false) return;
     getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
     const stopped = await deps.prisma.$transaction(async (tx) => {
-      // Refusals preserve updatedAt, so lock before reading the recovery decision.
-      await lockRows(tx, { computers: computer.id });
+      const data = await lostComputerDiskUpdate(tx, computer, { control: "keep" });
       const current = await loadComputer(tx, computer.id);
       if (
         !current ||
@@ -103,10 +102,7 @@ export async function revokeScreenControl(
           state: { notIn: ["booting", "suspending"] },
           ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
         },
-        data: stoppedComputer({
-          machine: needsOriginalDisk(current) ? "kept" : "gone",
-          control: "keep",
-        }),
+        data,
       });
       return cleared.count === 1 ? current : undefined;
     });
@@ -212,22 +208,28 @@ async function stopDamagedSandboxForRevoke(
     `computer ${computer.id} sandbox ${computer.providerRef} is ${stopGone ? "gone" : "damaged"}`,
     { error },
   );
-  const finalized = await deps.prisma.computer.updateMany({
-    where: {
-      id: computer.id,
-      providerRef: computer.providerRef,
-      state: "suspending",
-      updatedAt: claimAt,
-    },
-    data: {
-      ...stoppedComputer({
-        machine: !stopGone || needsOriginalDisk(claim.current) ? "kept" : "gone",
-        control: "keep",
-      }),
-      // Unpark controlHolder once stopped so a retry can finish releaseUserControl if it fails.
-      ...(leaseId != null ? { controlHolder: claim.current.controlHolder } : {}),
-    },
-  });
+  const where = {
+    id: computer.id,
+    providerRef: computer.providerRef,
+    state: "suspending",
+    updatedAt: claimAt,
+  };
+  // Unpark controlHolder once stopped so a retry can finish releaseUserControl if it fails.
+  const unpark = leaseId != null ? { controlHolder: claim.current.controlHolder } : {};
+  const finalized = await (stopGone
+    ? deps.prisma.$transaction(async (tx) =>
+        tx.computer.updateMany({
+          where,
+          data: {
+            ...(await lostComputerDiskUpdate(tx, claim.current, { control: "keep" })),
+            ...unpark,
+          },
+        }),
+      )
+    : deps.prisma.computer.updateMany({
+        where,
+        data: { ...stoppedComputer({ machine: "kept", control: "keep" }), ...unpark },
+      }));
   if (finalized.count === 1) {
     await recordComputerRunEnd(deps.prisma, claim.current, stopGone ? "gone" : "stopped");
   }

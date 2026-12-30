@@ -20,6 +20,7 @@ import {
   ensureComputerWorkspaceLayout,
   isSandboxGoneError,
   isSandboxPausedError,
+  lostComputerDiskUpdate,
   provisionComputer,
   queueComputerUpdate,
   rateLimitEnds,
@@ -79,7 +80,6 @@ import {
   getComputerBot,
   holdsControlWithRight,
   keepComputerAwake,
-  lostMachine,
   mayChangeComputer,
   otherActiveRunOnComputer,
   recordUnavailableSandbox,
@@ -349,24 +349,30 @@ export function computerRoutes(ctx: RouterContext) {
               gone = true;
             }
           }
-          const stopped = await deps.prisma.computer.updateMany({
-            where: {
-              id: bot.computer.id,
-              state: "suspending",
-              providerRef: bot.computer.providerRef,
-              kind: bot.computer.kind,
-            },
-            data:
-              paused && !gone && bot.computer.providerRef
-                ? {
-                    ...stoppedComputer({ machine: "kept", control: "keep" }),
-                    ...controlAfterPause(controlLeaseId),
-                  }
-                : stoppedComputer({
-                    machine: gone ? await lostMachine(deps.prisma, bot.computer) : "kept",
-                    control: "release",
-                  }),
-          });
+          const computer = bot.computer;
+          const claimed = {
+            id: computer.id,
+            state: "suspending",
+            providerRef: computer.providerRef,
+            kind: computer.kind,
+          };
+          const stopped = await (gone
+            ? deps.prisma.$transaction(async (tx) =>
+                tx.computer.updateMany({
+                  where: claimed,
+                  data: await lostComputerDiskUpdate(tx, computer, { control: "release" }),
+                }),
+              )
+            : deps.prisma.computer.updateMany({
+                where: claimed,
+                data:
+                  paused && computer.providerRef
+                    ? {
+                        ...stoppedComputer({ machine: "kept", control: "keep" }),
+                        ...controlAfterPause(controlLeaseId),
+                      }
+                    : stoppedComputer({ machine: "kept", control: "release" }),
+              }));
           if (stopped.count !== 1) return computerStatus(deps, context.actor, input.botId);
           await recordComputerRunEnd(
             deps.prisma,
