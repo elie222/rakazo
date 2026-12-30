@@ -95,9 +95,9 @@ interface LiveDevice {
 }
 
 function closeReasonText(reason: Buffer | string | undefined): string {
-  if (typeof reason === "string") return reason;
-  if (Buffer.isBuffer(reason)) return reason.toString("utf8");
-  return "";
+  const text =
+    typeof reason === "string" ? reason : Buffer.isBuffer(reason) ? reason.toString("utf8") : "";
+  return text.replace(/\p{Cc}+/gu, " ").trim();
 }
 
 /** Why a device was revoked, as the device is told. */

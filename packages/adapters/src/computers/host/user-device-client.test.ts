@@ -504,7 +504,7 @@ describe("user device client", () => {
       ),
     );
     rejectStatus = 503;
-    ws.close(1012, "Server restarting");
+    ws.close(1012, "Server\r\nrestarting");
     await until(() =>
       warn.mock.calls.some(([message]) => message === "user device client socket closed"),
     );

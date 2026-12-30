@@ -661,14 +661,14 @@ describe("user device gateway in the holding process", () => {
     const firstId = await hub.attach(device, first);
     const pending = collect(devices.request("user-1", environment, new AbortController().signal));
     await first.nextRequest();
-    first.close(1006, "network drop");
+    first.close(1006, "network drop\r\nforged line\x1b[31m");
     await expect(pending).rejects.toThrow("Your computer disconnected");
     expect(warn).toHaveBeenCalledWith("user device socket closed", {
       "device.id": device.id,
       "connection.id": firstId,
       platform: device.platform,
       code: 1006,
-      reason: "network drop",
+      reason: "network drop forged line [31m",
       durationMs: expect.any(Number),
       inFlightCount: 1,
     });

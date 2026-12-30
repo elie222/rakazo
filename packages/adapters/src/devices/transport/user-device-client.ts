@@ -217,7 +217,10 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       if (!stopped) {
         getLogger().warn("user device client socket closed", {
           code,
-          reason: reason.toString("utf8"),
+          reason: reason
+            .toString("utf8")
+            .replace(/\p{Cc}+/gu, " ")
+            .trim(),
           durationMs,
           inFlightCount,
         });
