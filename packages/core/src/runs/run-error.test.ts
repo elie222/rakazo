@@ -1253,3 +1253,21 @@ it("reads a reset date after spacing and a separator, and stays fast on long spa
     normalizeRunError(`429: weekly limit reached, resets${" \t".repeat(100_000)}x`),
   );
 });
+
+it("classifies Azure missing base URL, Bedrock invalid model id, and xAI beta access errors", () => {
+  expect(
+    normalizeRunError(
+      "Azure OpenAI base URL is required. Set AZURE_OPENAI_BASE_URL or AZURE_OPENAI_RESOURCE_NAME, or pass azureBaseUrl, azureResourceName, or model.baseUrl.",
+    ),
+  ).toMatchObject({ kind: "auth", recovery: "connection" });
+
+  expect(
+    normalizeRunError("Validation error: The provided model identifier is invalid."),
+  ).toMatchObject({ kind: "model", recovery: "model" });
+
+  expect(
+    normalizeRunError(
+      'xai API error (400): 400 "Client-side tools for multi-agent models require beta access"',
+    ),
+  ).toMatchObject({ kind: "access", recovery: "model" });
+});

@@ -5,7 +5,7 @@ import {
   SERVER_BUILD_HEADER,
 } from "@rakazo/contracts";
 import { toast } from "@rakazo/ui-web";
-import { voiceWorkInProgress } from "../calls/call-activity";
+import { voiceWorkInProgress } from "../calls/call-runtime-hooks";
 import {
   composerBlocksRequiredReload,
   composerHoldsUnsavedWork,

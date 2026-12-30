@@ -1,7 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { canonicalPiProviderId } from "@rakazo/contracts";
-import { modelCatalogSearchText, newestModelsFirst } from "@rakazo/core";
+import type { ChatModelChoice } from "@rakazo/core";
+import {
+  collapseOlderModels,
+  collapseVendorSections,
+  groupModelChoices,
+  modelCatalogSearchText,
+} from "@rakazo/core";
 import {
   Command,
   CommandEmpty,
@@ -86,6 +92,8 @@ export function RoleModelPicker({
   const { t } = useLingui();
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [showAllProviders, setShowAllProviders] = useState(false);
   const rows = [
     ...options.map((option) => ({ option, provider: undefined })),
     ...providers.map((provider) => ({ option: undefined, provider })),
@@ -104,23 +112,7 @@ export function RoleModelPicker({
     searched.current = true;
     setSearch(next);
   };
-  const groups = useMemo(() => {
-    const grouped = new Map<string, RoleModelOption[]>();
-    for (const row of visible) {
-      if (!row.option) continue;
-      const option = row.option;
-      const name = option.providerName ?? option.provider;
-      grouped.set(name, [...(grouped.get(name) ?? []), option]);
-    }
-    return [...grouped].map(([name, entries]) => [name, newestModelsFirst(entries)] as const);
-  }, [visible]);
   const needle = query.trim();
-  const matchingProviders = visible.flatMap((row) => (row.provider ? [row.provider] : []));
-  const values = [
-    ...(defaultOption && !needle ? ["default"] : []),
-    ...groups.flatMap(([, entries]) => entries.map(optionValue)),
-    ...matchingProviders.map((provider) => `connect:${provider.id}:${provider.baseUrl ?? ""}`),
-  ];
   // The model in use is the row with the same connection or credit offering; no connection
   // matches only a row with none, so an included model never marks someone's own connection.
   // Provider ids compare canonically, so a choice saved under a provider's older id still matches.
@@ -134,6 +126,59 @@ export function RoleModelPicker({
         option.creditOfferingId === current.creditOfferingId,
     );
   const currentValue = currentOption ? optionValue(currentOption) : undefined;
+  const { sections, hasMoreProviders } = useMemo(() => {
+    const byKey = new Map<string, RoleModelOption>();
+    const choices: ChatModelChoice[] = [];
+    for (const row of visible) {
+      if (!row.option) continue;
+      const option = row.option;
+      const key = optionValue(option);
+      byKey.set(key, option);
+      choices.push({
+        key,
+        label: option.label,
+        provider: option.provider,
+        modelId: option.id,
+        providerLabel: option.providerName ?? option.provider,
+        modelLabel: option.label,
+      });
+    }
+    const grouped = groupModelChoices(choices, "");
+    const collapsed = needle
+      ? {
+          sections: grouped.map((section) => ({ ...section, collapsed: false })),
+          collapsed: false,
+        }
+      : (() => {
+          const vendorSections = collapseVendorSections(
+            grouped,
+            currentValue ?? "",
+            showAllProviders,
+          );
+          return {
+            sections: collapseOlderModels(vendorSections.sections, currentValue ?? "", expanded),
+            collapsed: vendorSections.collapsed,
+          };
+        })();
+    return {
+      sections: collapsed.sections.map((section) => ({
+        key: section.key,
+        heading: section.heading,
+        collapsed: section.collapsed,
+        entries: section.data.flatMap((choice) => {
+          const option = byKey.get(choice.key);
+          return option ? [{ option, title: choice.title ?? option.label }] : [];
+        }),
+      })),
+      hasMoreProviders: collapsed.collapsed,
+    };
+  }, [visible, needle, currentValue, expanded, showAllProviders]);
+  const matchingProviders = visible.flatMap((row) => (row.provider ? [row.provider] : []));
+  const values = [
+    ...(defaultOption && !needle ? ["default"] : []),
+    ...sections.flatMap((section) => section.entries.map(({ option }) => optionValue(option))),
+    ...matchingProviders.map((provider) => `connect:${provider.id}:${provider.baseUrl ?? ""}`),
+  ];
   // The model in use is active when opened, else the first row, so Enter always picks something;
   // searching moves it to the first match.
   const [activeValue, setActiveValue] = useState("");
@@ -144,6 +189,8 @@ export function RoleModelPicker({
   const fromReopen = useRef(false);
   const close = () => {
     setOpen(false);
+    setExpanded(new Set());
+    setShowAllProviders(false);
     if (!fromReopen.current) return;
     fromReopen.current = false;
     reopened.current?.();
@@ -233,9 +280,9 @@ export function RoleModelPicker({
                 </CommandItem>
               </CommandGroup>
             ) : null}
-            {groups.map(([name, entries]) => (
-              <CommandGroup key={name} heading={name}>
-                {entries.map((option) => (
+            {sections.map((section) => (
+              <CommandGroup key={section.key} heading={section.heading}>
+                {section.entries.map(({ option, title }) => (
                   <CommandItem
                     key={optionValue(option)}
                     value={optionValue(option)}
@@ -246,12 +293,32 @@ export function RoleModelPicker({
                       close();
                     }}
                   >
-                    <span className="min-w-0 wrap-anywhere">{option.label}</span>
+                    <span className="min-w-0 wrap-anywhere">{title}</span>
                   </CommandItem>
                 ))}
+                {section.collapsed ? (
+                  <CommandItem
+                    value={`more:${section.key}`}
+                    className="text-muted-foreground"
+                    onSelect={() => setExpanded(new Set(expanded).add(section.key))}
+                  >
+                    {t`Show more`}
+                  </CommandItem>
+                ) : null}
               </CommandGroup>
             ))}
-            {matchingProviders.length && groups.length ? <CommandSeparator /> : null}
+            {hasMoreProviders ? (
+              <CommandGroup>
+                <CommandItem
+                  value="more-providers"
+                  className="text-muted-foreground"
+                  onSelect={() => setShowAllProviders(true)}
+                >
+                  {t`More providers`}
+                </CommandItem>
+              </CommandGroup>
+            ) : null}
+            {matchingProviders.length && sections.length ? <CommandSeparator /> : null}
             {matchingProviders.length ? (
               <CommandGroup>
                 {matchingProviders.map((provider) => (

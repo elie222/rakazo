@@ -17,7 +17,7 @@ import {
   removeComposerSlashQuery,
 } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { slashActionLabel } from "./composer-mentions";
 
 type Composition = { text: string; bindings: ComposerMentionBinding[] };
@@ -69,7 +69,13 @@ export function useComposerTriggers({
   const mentionListboxId = useId();
   const slashListboxId = useId();
 
-  const knownMentions = [...(mentionTargets ?? []), ...selectedMentions];
+  const knownMentions = useMemo(
+    () =>
+      selectedMentions.length
+        ? [...(mentionTargets ?? []), ...selectedMentions]
+        : (mentionTargets ?? []),
+    [mentionTargets, selectedMentions],
+  );
 
   function updatePickers(
     value: string,
@@ -83,6 +89,9 @@ export function useComposerTriggers({
     updateSlashQuery(value, caret, end, bindings);
   }
 
+  const slashLoadedRef = useRef(Boolean(agentSkills?.length));
+  if (agentSkills?.length) slashLoadedRef.current = true;
+
   function updateSlashQuery(
     value: string,
     start: number,
@@ -90,8 +99,14 @@ export function useComposerTriggers({
     bindings: typeof mentionBindings,
   ) {
     const next = composerSlashQuery(value, start, end, bindings);
-    // Only a menu opened at the start refreshes skills, so a path typed mid-sentence never refetches.
-    if (next?.start === 0 && slashQuery?.start !== 0) onSlashOpen?.();
+    // Load skills once on the first slash trigger (including mid-message); after that, only a
+    // menu opened at the start refreshes skills so a path typed mid-sentence never refetches.
+    if (next && !slashQuery && !slashLoadedRef.current) {
+      slashLoadedRef.current = true;
+      onSlashOpen?.();
+    } else if (next?.start === 0 && slashQuery?.start !== 0) {
+      onSlashOpen?.();
+    }
     setSlashQuery(next);
   }
 

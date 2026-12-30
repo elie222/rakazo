@@ -43,7 +43,8 @@ vi.mock("../api/user-error", () => ({
   errorText: (cause: unknown, fallback: string) =>
     cause instanceof Error && cause.message ? cause.message : fallback,
 }));
-vi.mock("./routine", () => ({
+vi.mock("./routine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./routine")>()),
   deviceTimeZone: () => "UTC",
   routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
     "Every day at 9:00 AM",

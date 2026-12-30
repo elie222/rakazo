@@ -797,6 +797,7 @@ export function VoiceSettingsOverlay({
                             <Trans>Turn on</Trans>
                           ) : credential &&
                             selected.optionalTranscription &&
+                            !draft.speechConnectionId &&
                             draft.transcriptionEnabled !== credential.transcribe ? (
                             <Trans>Reconnect to apply</Trans>
                           ) : credential && selfHosted ? (

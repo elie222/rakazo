@@ -165,14 +165,15 @@ async function save(query: Query, meta: RpcReadMeta, data: unknown): Promise<voi
   const answer = JSON.stringify(identitySource(data));
   if (onDisk.get(target.file.uri) === answer && target.file.exists) return;
   const text = `{"key":${JSON.stringify(target.key)},"savedAt":${Date.now()},"data":${answer}}`;
-  if (new TextEncoder().encode(text).length > SAVED_READ_MAX_BYTES) return;
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes > SAVED_READ_MAX_BYTES) return;
   clearLegacy();
   if (!isCurrent(meta) || latestSave.get(query.queryHash) !== started) return;
   if (!target.directory.exists) target.directory.create({ intermediates: true, idempotent: true });
   // The reads seen longest ago make room for this one.
   // An interrupted overwrite can leave the file empty.
   onDisk.delete(target.file.uri);
-  folder.write(target.file, text, { totalBytes: SAVED_READS_MAX_BYTES });
+  folder.write(target.file, text, { totalBytes: SAVED_READS_MAX_BYTES, bytes });
   onDisk.set(target.file.uri, answer);
 }
 
@@ -206,8 +207,11 @@ export function keepSavedReads(client: QueryClient): void {
   });
 }
 
+let legacyCleared = false;
+
 /** Forgets every saved read; the session registers this so sign-out leaves none behind. */
 export function clearSavedReads(): void {
+  legacyCleared = false;
   clearLegacy();
   onDisk.clear();
   latestSave.clear();
@@ -215,6 +219,8 @@ export function clearSavedReads(): void {
 }
 
 function clearLegacy(): void {
+  if (legacyCleared) return;
+  legacyCleared = true;
   const legacy = new Directory(Paths.cache, LEGACY_ROOT);
   if (legacy.exists) legacy.delete();
 }

@@ -271,3 +271,28 @@ describe("primed space isolation", () => {
     expect(listener).toHaveBeenCalledOnce();
   });
 });
+
+describe("returning web users on root", () => {
+  it("speculatively primes bootstrap on / only when the browser has signed in before", async () => {
+    const initial = { me: {} } as Awaited<ReturnType<typeof rpc.bootstrap>>;
+    vi.mocked(rpc.bootstrap).mockReset().mockResolvedValue(initial);
+    vi.stubGlobal("window", {
+      location: { pathname: "/" },
+      localStorage: { getItem: () => null },
+    });
+    await import("./bootstrap");
+    expect(rpc.bootstrap).not.toHaveBeenCalled();
+
+    vi.resetModules();
+    vi.stubGlobal("window", {
+      location: { pathname: "/" },
+      localStorage: { getItem: (key: string) => (key === "rakazo.signed-in-before" ? "1" : null) },
+    });
+    const { peekInitialBootstrap, takeInitialBootstrap } = await import("./bootstrap");
+    expect(rpc.bootstrap).toHaveBeenCalledTimes(1);
+    expect(rpc.bootstrap).toHaveBeenCalledWith({ inbox: true });
+    await expect(peekInitialBootstrap()).resolves.toBe(initial);
+    await expect(takeInitialBootstrap()).resolves.toBe(initial);
+    expect(rpc.bootstrap).toHaveBeenCalledTimes(1);
+  });
+});

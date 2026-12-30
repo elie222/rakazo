@@ -12,7 +12,7 @@ import { DesktopUpdatesProvider } from "./components/DesktopUpdates";
 import { I18nBootstrap } from "./components/I18nBootstrap";
 import { captureReferral } from "./lib/billing/referral";
 import { webLogoAvatarActivity } from "./lib/bots/logo-avatar-activity";
-import { voiceWorkInProgress } from "./lib/calls/call-activity";
+import { voiceWorkInProgress } from "./lib/calls/call-runtime-hooks";
 import { applyUiDirection } from "./lib/locale/apply-ui-direction";
 import { resolveUiLocale } from "./lib/locale/ui-locale";
 import { clientUpdates } from "./lib/platform/client-update";
@@ -57,7 +57,7 @@ function ClientUpdateOnNavigate() {
 function SignupAttributionOnNavigate() {
   const { pathname, search } = useLocation();
   useLayoutEffect(() => {
-    rememberSignupAttribution(window);
+    void rememberSignupAttribution(window);
   }, [pathname, search]);
   return null;
 }

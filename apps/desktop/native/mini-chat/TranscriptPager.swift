@@ -36,8 +36,6 @@ struct TranscriptPager: View {
     .clipped()
     .mask {
       VStack(spacing: 0) {
-        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-          .frame(height: MenuFlight.chatHeader)
         Color.black
         LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
           .frame(height: 20)
@@ -46,7 +44,7 @@ struct TranscriptPager: View {
     }
     .overlay(alignment: .top) {
       // Keep the glass rim outside the fade so it doesn't draw a bar.
-      let height = MenuFlight.chatHeader + 14
+      let height = MenuFlight.chatFade
       let margin: CGFloat = 32
       Color.clear
         .frame(width: flight.width + 2 * margin, height: height + 2 * margin)
@@ -54,8 +52,10 @@ struct TranscriptPager: View {
         .frame(width: flight.width, height: height)
         .mask {
           LinearGradient(
-            stops: [.init(color: .black, location: 0.74), .init(color: .clear, location: 1)],
-            startPoint: .top, endPoint: .bottom)
+            stops: [
+              .init(color: .black, location: 0.6), .init(color: .black.opacity(0.6), location: 0.75),
+              .init(color: .black.opacity(0.2), location: 0.88), .init(color: .clear, location: 1),
+            ], startPoint: .top, endPoint: .bottom)
         }
         .allowsHitTesting(false)
     }

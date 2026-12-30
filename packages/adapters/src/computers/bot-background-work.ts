@@ -26,6 +26,7 @@ export async function stopBotBackgroundWork(
   deps: Deps,
   bot: { id: string; spaceId: string },
   context: AdapterContext,
+  options?: { excludeRunId?: string },
 ): Promise<void> {
   const label = "stop a removed bot's background work";
   await bestEffort(
@@ -46,7 +47,10 @@ export async function stopBotBackgroundWork(
         });
         await Promise.all(
           computers.map((computer) =>
-            bestEffort(label, stopOnComputer(deps, bot.id, computer, cleanupContext)),
+            bestEffort(
+              label,
+              stopOnComputer(deps, bot.id, computer, cleanupContext, options?.excludeRunId),
+            ),
           ),
         );
       },
@@ -59,6 +63,7 @@ async function stopOnComputer(
   botId: string,
   computer: Parameters<typeof toComputerRef>[0] & { id: string },
   context: AdapterContext,
+  excludeRunId?: string,
 ) {
   // Native shells leave no markers.
   if (sandboxKindCapabilities(computer.kind).nativeShell) return;
@@ -76,6 +81,7 @@ async function stopOnComputer(
       .split("\n")
       .flatMap((marker) => MARKER_RUN_ID.exec(marker.slice(prefix.length))?.[1] ?? []),
   );
+  if (excludeRunId) runIds.delete(excludeRunId);
   if (runIds.size === 0) return;
   // Any bot on the computer can name a file there, so only this bot's own runs go further.
   const runs = await deps.prisma.run.findMany({
