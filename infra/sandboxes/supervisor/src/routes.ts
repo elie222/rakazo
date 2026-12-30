@@ -8,6 +8,7 @@ import type Docker from "dockerode";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { mountComputerFileWriteRoutes } from "./binary-file-write.js";
 import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
 import { computerGpuMatches, resolveComputerGpu } from "./computer-gpu.js";
 import {
@@ -85,7 +86,7 @@ import {
 import { pageBrowserRequestSchema, pageBrowserTimeoutMs } from "./page-browser-schema.js";
 import { publishedScreenUrl } from "./readiness.js";
 import { logRequestFailure } from "./request-failures.js";
-import { limitSupervisorRequestBody, supervisorFileWriteSchema } from "./request-limits.js";
+import { limitSupervisorRequestBody } from "./request-limits.js";
 import {
   computerScreenBoots,
   computerScreens,
@@ -763,25 +764,11 @@ app.get("/computers/:id/files", async (c) => {
   }
 });
 
-app.post("/computers/:id/files", async (c) => {
-  const headers = identityHeaders(c);
-  const body = supervisorFileWriteSchema().parse(await c.req.json());
-  try {
-    const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
-    const target = workspaceTarget(normalizeWorkspaceRelative(body.path));
-    await writeContainerFile(
-      container,
-      target,
-      Buffer.from(body.content, "base64"),
-      c.req.raw.signal,
-      body.executable,
-    );
-    return c.json({ ok: true });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ error: message }, 400);
-  }
+mountComputerFileWriteRoutes(app, {
+  managedContainer,
+  writeContainerFile,
+  identityHeaders,
+  logRequestFailure,
 });
 
 app.get("/computers/:id/screen", async (c) => {

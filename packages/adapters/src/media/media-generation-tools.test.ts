@@ -1,12 +1,14 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { toolRequiresApproval } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { clearOpenRouterMediaModelsForTest } from "../providers/media/openrouter/openrouter-media-models.js";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
-import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
+import {
+  FakeMediaGenerationProvider,
+  GENERATED_IMAGE_MAX_BYTES,
+} from "./media-generation-provider.js";
 import { generateMediaFromTool, IMAGE_EDITS_UNAVAILABLE } from "./media-generation-tools.js";
 
 const run = { id: "run", threadId: "thread", botId: "bot", spaceId: "space", userId: "owner" };
@@ -598,7 +600,7 @@ describe("bot media tools", () => {
     const { options, provider, attach, externalEffect } = setup();
     vi.spyOn(provider, "generateImage")
       .mockResolvedValueOnce({
-        bytes: new Uint8Array(ATTACHMENT_MAX_BYTES + 1),
+        bytes: new Uint8Array(GENERATED_IMAGE_MAX_BYTES + 1),
         mimeType: "image/png",
       })
       .mockResolvedValueOnce({ bytes: new Uint8Array([1]), mimeType: "video/mp4" });

@@ -176,7 +176,7 @@ describeAttachments("chat attachments", () => {
       botId: bot.id,
       name: "big.zip",
       mimeType: "application/zip",
-      contentBase64: Buffer.alloc(50 * 1024 * 1024 + 1, 1).toString("base64"),
+      contentBase64: Buffer.alloc(10 * 1024 * 1024 + 1, 1).toString("base64"),
     });
     expect(oversize.status).toBeGreaterThanOrEqual(400);
   });
