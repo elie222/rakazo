@@ -335,13 +335,19 @@ it("names the expired sign-in, then offers the reply again once it is renewed", 
 });
 
 it.each([
-  ["active", false, "This month's computer hours are used up.", "Upgrade"],
-  ["trialing", false, "Your trial's computer hours are used up.", "Start plan now"],
-  ["trialing", true, "Cancelled trials have no computer hours.", "Renew plan"],
+  ["active", false, false, "This month's computer hours are used up.", "Upgrade"],
+  ["active", false, true, "This month's computer hours are used up.", "Add extra credits"],
+  ["trialing", false, true, "Your trial's computer hours are used up.", "Start plan now"],
+  ["trialing", true, true, "Cancelled trials have no computer hours.", "Renew plan"],
 ] as const)(
-  "says why computer hours ran out on a %s plan (cancelling: %s) and opens billing",
-  (state, cancelAtPeriodEnd, summary, label) => {
-    billing.status = { state, cancelAtPeriodEnd, canManage: true } as BillingStatus;
+  "says why computer hours ran out on a %s plan (cancelling: %s, top-up: %s) and opens billing",
+  (state, cancelAtPeriodEnd, creditPurchasesEnabled, summary, label) => {
+    billing.status = {
+      state,
+      cancelAtPeriodEnd,
+      canManage: true,
+      creditPurchasesEnabled,
+    } as BillingStatus;
     const onOpenBilling = vi.fn();
     renderComposer(async () => true, {
       runError: "No computer hours left.",

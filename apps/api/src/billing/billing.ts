@@ -39,7 +39,7 @@ import {
   ensureUnifiedPlanAllowance,
   evictReadCache,
   expireModelCredits,
-  fundableCreditMicros,
+  fundableComputerAllowance,
   hasBillingAccess,
   hasModelAccess,
   holdsUnspentCreditGrant,
@@ -695,7 +695,7 @@ export function createBillingService(deps: {
         const [
           credits,
           account,
-          computerFunds,
+          computerAllowance,
           mediaLimits,
           days,
           hadTrial,
@@ -706,7 +706,7 @@ export function createBillingService(deps: {
           unexpiredCreditAccount(prisma, organizationId),
           billingAccountForOrganization(prisma, organizationId),
           deps.sandbox && hourMicros > 0
-            ? fundableCreditMicros(prisma, "computer", organizationId, actor.userId)
+            ? fundableComputerAllowance(prisma, organizationId, actor.userId)
             : null,
           media && (media.prices.imageMicros > 0 || media.prices.videoMicros > 0)
             ? includedKindLimits(prisma, organizationId, ["image", "video"])
@@ -819,11 +819,11 @@ export function createBillingService(deps: {
           currentPeriodEndsAt: account?.currentPeriodEndsAt?.toISOString() ?? null,
           cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false,
           hasCustomer: Boolean(account),
-          // How long the credits this member may spend run a computer.
-          computerHoursLeft:
-            computerFunds === null ? null : sandboxHoursLeft(Number(computerFunds), hourMicros),
+          computerHoursLeft: computerAllowance
+            ? sandboxHoursLeft(Number(computerAllowance.fundsMicros), hourMicros)
+            : null,
           ...(sized && { standardComputerHours: true as const }),
-          computerHoursResetAt: null,
+          computerHoursResetAt: computerAllowance?.resetsAt?.toISOString() ?? null,
           ...(mediaLimit > 0n && {
             media: {
               // A cent is 10,000 micros; a part-spent cent shows as spent.
