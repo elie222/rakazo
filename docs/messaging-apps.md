@@ -44,8 +44,8 @@ may need to upload and allow the app in that tenant's app catalog. A public Team
 is not required for this installation. Cross-company distribution is not yet verified.
 
 In **Settings → Messaging**, choose **Connect** next to Microsoft Teams and pick your bot. Send
-the code to the Rakazo app in a Teams direct message within 10 minutes. Until you link it, an
-unlinked personal chat does not answer ordinary messages by default.
+the code to the Rakazo app in a Teams direct message within 10 minutes. Until you link it, a
+personal chat answers ordinary messages only with how to link it, once a day.
 
 Each person links their own Rakazo account and bot. Installing the shared Teams app does not
 choose one bot for everyone. Teams channels and group chats are not supported.

@@ -4634,7 +4634,7 @@ describe("createMessagingInboundHandler linking", () => {
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
     expect(deps.outboundRows).toEqual([
       expect.objectContaining({
-        kind: "intro",
+        kind: "link",
         threadId: "sendblue:dm-1",
         body: MESSAGING_LINK_HINT,
       }),
@@ -4664,6 +4664,15 @@ describe("createMessagingInboundHandler linking", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("sends no link hint to a sender another message has just linked", async () => {
+    const deps = createDeps();
+    deps.openSignup = false;
+    // Not linked yet when this message is looked up, linked by the time the hint is recorded.
+    vi.mocked(deps.prisma.messagingIdentity.findUnique).mockResolvedValueOnce(null);
+    await createMessagingInboundHandler(deps)(dmEvent);
+    expect(deps.outboundRows).toHaveLength(0);
   });
 
   it("sends no link hint to bots or for empty events", async () => {

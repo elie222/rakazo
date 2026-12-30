@@ -20,15 +20,21 @@ export async function sendLinkHint(
   const day = new Date().toISOString().slice(0, 10);
   const address = createHash("sha256").update(event.from).digest("hex").slice(0, 32);
   const lane: OutboundLane = { identityId: null, threadId: event.threadId };
-  const added = await deps.prisma.$transaction((tx) =>
-    deps.delivery.recordIn(tx, lane, [
+  const added = await deps.prisma.$transaction(async (tx) => {
+    // Another message of theirs may have linked them since this one was looked up.
+    const linked = await tx.messagingIdentity.findUnique({
+      where: { provider_address: { provider: event.provider, address: event.from } },
+      select: { id: true },
+    });
+    if (linked) return [];
+    return deps.delivery.recordIn(tx, lane, [
       {
         idempotencyKey: `link-hint:${event.provider}:${address}:${day}`,
-        kind: "intro",
+        kind: "link",
         threadId: event.threadId,
         body: MESSAGING_LINK_HINT,
       },
-    ]),
-  );
+    ]);
+  });
   if (added.length > 0) await deps.delivery.send([lane]);
 }
