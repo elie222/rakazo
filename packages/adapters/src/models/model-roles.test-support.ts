@@ -24,6 +24,8 @@ type MockClient = {
   userModelRoleChoice?: unknown;
   spaceModelRoleChoice?: unknown;
   spaceSettingOverride?: unknown;
+  spaceMember?: { findUnique?: (args: unknown) => Promise<unknown> };
+  aiDataDecision?: unknown;
   $transaction?: ((...args: unknown[]) => Promise<unknown>) & { modelRoles?: true };
 };
 
@@ -95,10 +97,14 @@ export function withModelRoles<T>(prisma: T, rows: RoleRow[] = []): T {
             ...own,
             modelRoles: true,
             findMany: vi.fn((args: { where: RoleWhere }) =>
-              args.where.role || !own.findMany ? roleTable.findMany(args) : own.findMany(args),
+              typeof args.where.role === "string" || !own.findMany
+                ? roleTable.findMany(args)
+                : own.findMany(args),
             ),
           }
         : (own ?? roleTable);
+    target.spaceMember ??= {};
+    target.spaceMember.findUnique ??= vi.fn(async () => null);
     target.spaceSettingOverride ??= {
       findUnique: vi.fn(async () => null),
       findMany: vi.fn(async () => []),
@@ -107,6 +113,8 @@ export function withModelRoles<T>(prisma: T, rows: RoleRow[] = []): T {
       findMany: vi.fn(async () => []),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     };
+    // Backups skip the providers a member declined.
+    target.aiDataDecision ??= { findMany: vi.fn(async () => []) };
     return target;
   };
   augment(client);

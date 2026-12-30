@@ -1,19 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
-import type { AnalyticsModelSignInStep, ModelOAuthBegin, ThinkingLevel } from "@rakazo/contracts";
+import { useModelSignIn } from "@rakazo/chat-ui/model-sign-in";
+import type { ModelOAuthBegin, ThinkingLevel } from "@rakazo/contracts";
 import { clampCatalogThinkingLevel } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import type { RefObject } from "react";
-import { useCallback, useRef, useState } from "react";
-import { Linking } from "react-native";
+import { useCallback, useRef } from "react";
 import type { rpc as apiRpc } from "../api/api";
 import type { MobileModel, MobileModelCredential } from "../api/mobile-types";
 import { errorText } from "../api/user-error";
-import {
-  cancelModelOAuthAttempt,
-  finishModelOAuthAttempt,
-  waitForModelOAuth,
-} from "../models/model-auth";
-import { analyticsSurface } from "../native/analytics-surface";
+import { waitForModelOAuth } from "../models/model-auth";
+import { analyticsClient } from "../native/analytics-surface";
+import { openProviderPage } from "../platform/open-url";
 import type { SettingsTarget } from "../query/settings-target";
 
 type SubscriptionSignInOptions = {
@@ -52,94 +49,77 @@ export function useSubscriptionSignIn({
   clearFeedback,
 }: SubscriptionSignInOptions) {
   const { t } = useLingui();
-  const [oauth, setOauth] = useState<ModelOAuthBegin | null>(null);
-  const [pasteCode, setPasteCode] = useState("");
-  const [oauthPending, setOauthPending] = useState(false);
-  const oauthAbortRef = useRef<AbortController | null>(null);
-  const oauthLoginIdRef = useRef<string | null>(null);
-  const oauthCodeSubmittingRef = useRef(false);
-  const [codeCopied, setCodeCopied] = useState(false);
-  const codeCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openingLoginIdRef = useRef<string | null>(null);
 
-  const reportedStepsRef = useRef(new Set<string>());
-
-  /** Tells the server a step only this app sees, once per sign-in. The caller names the
-   *  sign-in it began with, so a newer one never inherits a step that settles late. */
-  const reportSignInStep = useCallback(
-    (step: AnalyticsModelSignInStep, loginId: string | null) => {
-      const key = `${loginId}:${step}`;
-      if (!loginId || reportedStepsRef.current.has(key)) return;
-      reportedStepsRef.current.add(key);
-      void rpc("analytics/modelSignInStep", { loginId, step }).catch(() => undefined);
+  const {
+    start,
+    isCurrent,
+    reportSignInStep,
+    cancelOAuthAttempt: cancelOAuth,
+    ...signIn
+  } = useModelSignIn({
+    cancel: (loginId, reason) => rpc("models/cancelOAuth", { loginId, reason }),
+    report: (loginId, step) => rpc("analytics/modelSignInStep", { loginId, step }),
+    submit: (loginId, code, signal) => rpc("models/submitOAuthCode", { loginId, code }, { signal }),
+    async finish(login, signal) {
+      await waitForModelOAuth(login, signal, rpc);
+      if (signal.aborted) return;
+      return rpc("models/finishOAuth", { loginId: login.loginId }, { signal });
     },
-    [rpc],
-  );
-
-  const openSignInPage = useCallback(
-    async (url: string) => {
-      const loginId = oauthLoginIdRef.current;
-      await Linking.openURL(url);
+    open: openSignInPage,
+    clearError: clearFeedback,
+    onExpired: () => publishFeedback("connection", { error: t`This code expired. Start again.` }),
+    onError: (err, phase) =>
+      publishFeedback("connection", {
+        error: errorText(
+          err,
+          phase === "start" ? t`Could not start sign-in` : t`Could not finish sign-in`,
+        ),
+      }),
+    async onFinished(controller, saved) {
+      credentialIdRef.current = saved.id;
+      setCredentialId(saved.id);
+      onSaved?.(saved);
+      // A new subscription can save a stronger model than the one the form showed.
+      const savedModelId = saved.modelId ?? selected?.id ?? modelId;
+      if (await finishConnecting(savedModelId, saved.id)) return;
+      await load({ modelId: savedModelId });
+      if (controller.signal.aborted) return;
+      publishFeedback("connection", { notice: t`Subscription connected.` });
+    },
+  });
+  const leaveSignIn = useCallback(() => cancelOAuth("left"), [cancelOAuth]);
+  async function openSignInPage(login: ModelOAuthBegin) {
+    const { loginId } = login;
+    if (!isCurrent(loginId) || openingLoginIdRef.current === loginId) return;
+    openingLoginIdRef.current = loginId;
+    clearFeedback();
+    let error = t`Could not copy the code. Try again.`;
+    try {
+      // Finish copying while Rakazo is still in the foreground, before switching apps.
+      if (login.mode === "device-code") {
+        const copied = await Clipboard.setStringAsync(login.userCode);
+        if (!isCurrent(loginId)) return;
+        if (!copied) {
+          publishFeedback("connection", { error });
+          return;
+        }
+        reportSignInStep("code_copied", loginId);
+      }
+      error = t`Could not open the sign-in page. Try again.`;
+      await openProviderPage(login.verificationUri);
       reportSignInStep("page_opened", loginId);
-    },
-    [reportSignInStep],
-  );
-
-  const copyOAuthCode = useCallback(
-    (code: string) => {
-      const loginId = oauthLoginIdRef.current;
-      void Clipboard.setStringAsync(code)
-        .then(() => {
-          reportSignInStep("code_copied", loginId);
-          setCodeCopied(true);
-          if (codeCopiedTimerRef.current) clearTimeout(codeCopiedTimerRef.current);
-          codeCopiedTimerRef.current = setTimeout(() => setCodeCopied(false), 1600);
-        })
-        .catch(() => undefined);
-    },
-    [reportSignInStep],
-  );
-
-  const cancelOAuth = useCallback(() => {
-    const loginId = oauthLoginIdRef.current;
-    oauthLoginIdRef.current = null;
-    cancelModelOAuthAttempt(oauthAbortRef, () => {
-      setOauth(null);
-      setOauthPending(false);
-    });
-    if (loginId) void rpc("models/cancelOAuth", { loginId }).catch(() => undefined);
-  }, [rpc]);
-
-  /** Cancels a sign-in in progress and the pending reset of the Copied label. */
-  const cancelSignIn = useCallback(() => {
-    cancelOAuth();
-    if (codeCopiedTimerRef.current) clearTimeout(codeCopiedTimerRef.current);
-  }, [cancelOAuth]);
-
-  async function finishSubscriptionSignIn(loginId: string, controller: AbortController) {
-    await waitForModelOAuth(loginId, controller.signal, rpc);
-    if (controller.signal.aborted) return;
-    const saved = await rpc("models/finishOAuth", { loginId }, { signal: controller.signal });
-    if (controller.signal.aborted) return;
-    oauthLoginIdRef.current = null;
-    credentialIdRef.current = saved.id;
-    setCredentialId(saved.id);
-    onSaved?.(saved);
-    setOauth(null);
-    if (await finishConnecting(selected?.id ?? modelId, saved.id)) return;
-    await load({ modelId });
-    if (controller.signal.aborted) return;
-    publishFeedback("connection", { notice: t`Saved.` });
+    } catch {
+      if (isCurrent(loginId)) publishFeedback("connection", { error });
+    } finally {
+      if (openingLoginIdRef.current === loginId) openingLoginIdRef.current = null;
+    }
   }
 
   async function startSubscriptionSignIn() {
     if (!selected) return;
-    clearFeedback();
-    setOauthPending(true);
-    const controller = new AbortController();
-    oauthAbortRef.current = controller;
-    let waitingForCode = false;
-    try {
-      const started = await rpc(
+    return start((signal) =>
+      rpc(
         "models/beginOAuth",
         {
           provider: selected.provider,
@@ -153,85 +133,17 @@ export function useSubscriptionSignIn({
           label: selected.providerName ?? selected.provider,
           credentialId: credentialIdRef.current,
           codePage: true,
-          surface: analyticsSurface(),
+          ...analyticsClient(),
         },
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted) return;
-      oauthLoginIdRef.current = started.loginId;
-      setPasteCode("");
-      setOauth(started);
-      await openSignInPage(started.verificationUri);
-      waitingForCode = started.mode === "auth-url";
-      if (!waitingForCode) await finishSubscriptionSignIn(started.loginId, controller);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      const loginId = oauthLoginIdRef.current;
-      oauthLoginIdRef.current = null;
-      if (loginId) void rpc("models/cancelOAuth", { loginId }).catch(() => undefined);
-      publishFeedback("connection", {
-        error: errorText(err, t`Could not start sign-in`),
-      });
-      setOauth(null);
-    } finally {
-      if (!waitingForCode) {
-        finishModelOAuthAttempt(oauthAbortRef, controller, () => setOauthPending(false));
-      }
-    }
+        { signal },
+      ),
+    );
   }
-
-  async function submitOAuthCode() {
-    if (oauth?.mode !== "auth-url" || oauthCodeSubmittingRef.current) return;
-    const controller = oauthAbortRef.current;
-    const code = pasteCode.trim();
-    if (!controller || !code) return;
-    oauthCodeSubmittingRef.current = true;
-    setPasteCode("");
-    clearFeedback();
-    let submitted = false;
-    let retryable = false;
-    try {
-      await rpc(
-        "models/submitOAuthCode",
-        { loginId: oauth.loginId, code },
-        {
-          signal: controller.signal,
-        },
-      );
-      submitted = true;
-      await finishSubscriptionSignIn(oauth.loginId, controller);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      if (submitted) {
-        oauthLoginIdRef.current = null;
-        setOauth(null);
-        void rpc("models/cancelOAuth", { loginId: oauth.loginId }).catch(() => undefined);
-      } else {
-        retryable = true;
-        setPasteCode(code);
-      }
-      publishFeedback("connection", {
-        error: errorText(err, t`Could not finish sign-in`),
-      });
-    } finally {
-      oauthCodeSubmittingRef.current = false;
-      if (!retryable) {
-        finishModelOAuthAttempt(oauthAbortRef, controller, () => setOauthPending(false));
-      }
-    }
-  }
-
   return {
-    oauth,
-    pasteCode,
-    setPasteCode,
-    oauthPending,
-    codeCopied,
-    copyOAuthCode,
+    ...signIn,
     cancelOAuth,
-    cancelSignIn,
+    leaveSignIn,
     openSignInPage,
     startSubscriptionSignIn,
-    submitOAuthCode,
   };
 }

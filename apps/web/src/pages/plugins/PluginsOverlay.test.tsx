@@ -1,21 +1,26 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
+import { i18n } from "@lingui/core";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
-import { act } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { act, cloneElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PluginsOverlay } from "./PluginsOverlay";
 import { SourceFormView, useSourceForm } from "./source-form";
+import { usePluginConnections } from "./use-plugin-connections";
 
 const api = vi.hoisted(() => ({
   connections: {
     catalog: vi.fn(),
     list: vi.fn(),
     tools: vi.fn(),
+    rename: vi.fn(),
   },
-  capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
+  capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn(), install: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
+  me: vi.fn(),
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -24,20 +29,15 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => api,
   selectedSpaceId: () => null,
 }));
-vi.mock("../../lib/integrations/mcp-connect", () => ({ connectMcpOauth: vi.fn() }));
+vi.mock("../../lib/integrations/mcp-connect", () => ({
+  connectMcpOauth: vi.fn(),
+  mcpOAuthRedirectUri: () => "https://app.example.test/mcp/oauth/callback",
+}));
 vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityControl: () => null,
   AvailabilityLabel: () => null,
   reachesOtherSpaces: () => false,
   useOwnSpaces: () => [],
-}));
-vi.mock("@lingui/react/macro", () => ({
-  Plural: () => null,
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, i) => text + (i ? String(values[i - 1]) : "") + part, ""),
-  }),
 }));
 vi.mock("@rakazo/ui-web", async () => {
   const { createElement } = await import("react");
@@ -47,23 +47,37 @@ vi.mock("@rakazo/ui-web", async () => {
     ...[
       "Badge",
       "Dialog",
-      "DialogClose",
       "DialogContent",
       "DialogHeader",
       "DialogTitle",
       "Disclosure",
       "DropdownMenu",
       "DropdownMenuContent",
-      "DropdownMenuItem",
       "DropdownMenuSeparator",
-      "DropdownMenuTrigger",
       "Field",
       "FieldDescription",
       "FieldLabel",
+      "FormActions",
       "OptionSelect",
       "SectionHeading",
       "Spinner",
     ].map((name) => [name, container]),
+    ["useCopyText", () => [false, () => {}]],
+    [
+      "DropdownMenuItem",
+      ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>
+        createElement("div", { role: "menuitem", onClick }, children),
+    ],
+    [
+      "DropdownMenuTrigger",
+      ({ children, render }: { children?: ReactNode; render?: ReactElement }) =>
+        render ? cloneElement(render, undefined, children) : createElement("div", null, children),
+    ],
+    [
+      "DialogClose",
+      ({ children, render }: { children?: ReactNode; render: ReactElement }) =>
+        cloneElement(render, undefined, children),
+    ],
     [
       "Button",
       ({
@@ -88,6 +102,8 @@ vi.mock("@rakazo/ui-web", async () => {
     [
       "Input",
       (props: {
+        id?: string;
+        type?: string;
         value?: string;
         disabled?: boolean;
         placeholder?: string;
@@ -95,6 +111,8 @@ vi.mock("@rakazo/ui-web", async () => {
         "aria-label"?: string;
       }) =>
         createElement("input", {
+          id: props.id,
+          type: props.type,
           value: props.value,
           disabled: props.disabled,
           placeholder: props.placeholder,
@@ -110,6 +128,9 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  // The plugin catalog text both apps share is translated at run time, so it needs a locale.
+  i18n.load("en", {});
+  i18n.activate("en");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   api.connections.catalog.mockReset().mockResolvedValue([]);
@@ -117,6 +138,7 @@ beforeEach(() => {
   api.connections.tools.mockReset().mockResolvedValue([]);
   api.capabilities.list.mockReset().mockResolvedValue([]);
   api.capabilities.sourcePresets.mockReset().mockResolvedValue([]);
+  api.capabilities.install.mockReset().mockResolvedValue({ id: "cap-1" });
   api.capabilities.catalogSearch
     .mockReset()
     .mockImplementation(async (input: { usePublicCatalog?: boolean }) =>
@@ -170,21 +192,24 @@ async function type(input: HTMLInputElement, value: string) {
 
 function publicCatalogRow() {
   return Array.from(host.querySelectorAll("button")).find((button) =>
-    button.textContent?.startsWith("Search MCP servers for"),
+    button.textContent?.startsWith("Search public MCP directory for"),
   );
 }
 
 function publicSearches() {
-  return api.capabilities.catalogSearch.mock.calls.filter(
-    (call) => (call[0] as { usePublicCatalog?: boolean }).usePublicCatalog,
-  );
+  return api.capabilities.catalogSearch.mock.calls
+    .map(([input]) => input as { usePublicCatalog?: boolean })
+    .filter((input) => input.usePublicCatalog);
 }
 
-it("offers the public catalog for a search and sends nothing there until it is picked", async () => {
+it("auto-searches the public catalog when local catalogs have no match, and waits for a click when they do", async () => {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <PluginsOverlay onClose={() => {}} />
+        <PluginsOverlay
+          onClose={() => {}}
+          renderMcpForm={(catalog) => <output>{catalog?.source}</output>}
+        />
       </QueryClientProvider>,
     ),
   );
@@ -198,15 +223,76 @@ it("offers the public catalog for a search and sends nothing there until it is p
   expect(publicCatalogRow()).toBeUndefined();
 
   await type(searchBox(), " canva ");
-  expect(host.textContent).toContain("No apps match your search.");
-  expect(publicCatalogRow()?.textContent).toBe("Search MCP servers for “canva”");
-  expect(publicSearches()).toHaveLength(0);
+  await vi.waitFor(() => expect(host.textContent).toContain("Canva"));
+  expect(host.textContent).not.toContain("No matches in your current catalogs.");
+  expect(searchBox().value).toBe(" canva ");
+  expect(publicSearches()).toEqual([{ query: "canva", usePublicCatalog: true }]);
+
+  const add = host.querySelector<HTMLButtonElement>('button[aria-label="Add Canva"]');
+  expect(add).not.toBeNull();
+  await act(async () => add?.click());
+  expect(host.querySelector("output")?.textContent).toBe("https://mcp.canva.example.test/mcp");
+});
+
+it("shows progress while retrying a failed public directory search", async () => {
+  const retry = deferred<{ enabled: true; results: [] }>();
+  let searches = 0;
+  api.capabilities.catalogSearch.mockImplementation(async ({ usePublicCatalog }) => {
+    if (!usePublicCatalog) return { enabled: false, results: [] };
+    if (++searches === 1) throw new Error("Lookup failed");
+    return retry.promise;
+  });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
+  await type(searchBox(), "tracker");
+  await act(async () => publicCatalogRow()?.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Could not load MCP servers."));
 
   await act(async () => publicCatalogRow()?.click());
-  await vi.waitFor(() => expect(host.textContent).toContain("Canva"));
-  expect(host.textContent).toContain("Add MCP server");
-  expect(searchBox().value).toBe("canva");
-  expect(publicSearches()).toEqual([[{ query: "canva", usePublicCatalog: true }]]);
+  await act(flush);
+  const searching = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Searching…",
+  );
+  expect(searching?.disabled).toBe(true);
+  expect(host.textContent).not.toContain("Could not load MCP servers.");
+
+  await act(async () => retry.resolve({ enabled: true, results: [] }));
+  await vi.waitFor(() => expect(host.textContent).toContain("No apps match your search."));
+});
+
+it("opens Manage for an already-added direct MCP source", async () => {
+  const managedCatalog = deferred<[]>();
+  api.connections.catalog.mockReturnValue(managedCatalog.promise);
+  const url = "https://mcp.tracker.example.test/mcp";
+  api.capabilities.sourcePresets.mockResolvedValue([
+    { id: "tracker", name: "Tracker", url, featured: true },
+  ]);
+  api.capabilities.list.mockResolvedValue([
+    { id: "tracker-source", kind: "mcp", source: url, name: "Tracker" },
+  ]);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+  expect(api.capabilities.sourcePresets).toHaveBeenCalled();
+  expect(host.querySelector('button[aria-label="Add Tracker"]')).toBeNull();
+
+  await act(async () => managedCatalog.resolve([]));
+  const added = () => host.querySelector<HTMLButtonElement>('button[aria-label="Added: Tracker"]');
+  await vi.waitFor(() => expect(added()).not.toBeNull());
+  await act(async () => added()?.click());
+  expect(host.querySelector('[data-testid="integrations-source-form"]')).toBeNull();
+  expect(host.textContent).toContain("Remove");
 });
 
 it("keeps complete Unicode initials in the connected-app marks", async () => {
@@ -284,13 +370,18 @@ it("opens both Unicode fallback screenshot targets through browse and manage", a
   expect(
     [...apps.querySelectorAll(".place-items-center")].some((el) => el.textContent === "𠮷"),
   ).toBe(true);
-  const added = [...apps.querySelectorAll("button")].find(
-    (button) => button.textContent === "Added",
+  const appRow = [...apps.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("𠮷野"),
   )!;
-  await act(async () => added.click());
+  await act(async () => appRow.click());
   expect(
     host.querySelector('[data-testid="connection-detail"] .place-items-center')?.textContent,
   ).toBe("𠮷");
+  const back = host.querySelector<HTMLButtonElement>(
+    '[data-testid="connection-detail"] button[aria-label="Back"]',
+  )!;
+  await act(async () => back.click());
+  expect(host.querySelector('[data-testid="connection-detail"]')).toBeNull();
 });
 
 it("opens a sign-in preset with its address filled in and no token to paste", async () => {
@@ -353,4 +444,117 @@ it("leads from an app that is also a chat app here to messaging, and says nothin
   ]);
   await act(async () => hints[0]!.querySelector("button")!.click());
   expect(onOpenMessaging).toHaveBeenCalledOnce();
+});
+
+it("keeps Close outside the wrapping action group so narrow screens still reach it", async () => {
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
+  const close = host.querySelector('button[aria-label="Close integrations"]');
+  expect(close).not.toBeNull();
+  const addCustom = host.querySelector('button[aria-label="Add custom"]')!;
+  expect(addCustom.parentElement!.contains(close!)).toBe(false);
+  expect(close!.compareDocumentPosition(addCustom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("leaves no empty action row above a form that has no header actions", async () => {
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
+  const github = [...host.querySelectorAll('[role="menuitem"]')].find(
+    (item) => item.textContent === "From GitHub",
+  )!;
+  await act(async () => (github as HTMLElement).click());
+  const close = host.querySelector('button[aria-label="Close integrations"]')!;
+  expect(close.parentElement!.querySelector(":scope > div:empty")).toBeNull();
+  expect(host.querySelector('button[aria-label="Add custom"]')).toBeNull();
+});
+
+it("keeps edits made while an earlier account rename is saving", async () => {
+  const saved = deferred<{ id: string }>();
+  api.connections.rename.mockReturnValueOnce(saved.promise);
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const row = { id: "row", displayName: "Original" } as Parameters<typeof state.renameAccount>[0];
+  await act(async () => state.setLabelDrafts({ row: "First" }));
+  await act(async () => state.renameAccount(row));
+  await act(async () => state.setLabelDrafts({ row: "Second" }));
+  await act(async () => saved.resolve({ id: row.id }));
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  expect(state.labelDrafts.row).toBe("Second");
+});
+
+it("installs a self-hosted Postiz API preset with an encrypted API key instead of MCP OAuth", async () => {
+  api.capabilities.sourcePresets.mockResolvedValue([
+    {
+      id: "postiz-api",
+      name: "Postiz",
+      kind: "api",
+      description: "Schedule and publish social media posts",
+      site: "https://postiz.com",
+      url: "https://api.postiz.com/public/v1",
+      credentialHelpUrl: "https://platform.postiz.com/settings",
+    },
+  ]);
+
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Postiz"));
+
+  const postizButton = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Postiz"),
+  )!;
+  await act(async () => postizButton.click());
+
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="integrations-source-form"]')).not.toBeNull(),
+  );
+  expect(host.textContent).toContain("https://api.postiz.com/public/v1");
+  expect(host.textContent).toContain("API key");
+  expect(host.textContent).toContain("Get your API key");
+  expect(host.textContent).not.toContain("Save and sign in");
+  expect(host.querySelector('a[href="https://platform.postiz.com/settings"]')).not.toBeNull();
+
+  const keyInput = host.querySelector<HTMLInputElement>("input#source-credential")!;
+  expect(keyInput.type).toBe("password");
+  await type(keyInput, "synthetic-postiz-api-key");
+
+  const submit = [...host.querySelectorAll("button")].find(
+    (button) => button.getAttribute("type") === "submit",
+  )!;
+  await act(async () => submit.click());
+  await flush();
+
+  expect(api.capabilities.install).toHaveBeenCalledWith({
+    kind: "api",
+    name: "Postiz",
+    source: "https://api.postiz.com/public/v1",
+    credential: "synthetic-postiz-api-key",
+    config: { preset: "postiz-api" },
+  });
 });

@@ -1,5 +1,34 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# Some VM runtimes ignore the image's USER. Drop privileges before reading the workspace.
+if (( EUID == 0 )); then
+  exec /usr/bin/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs /bin/bash "$0" "$@"
+fi
+# Some Kubernetes network plugins apply a pod's policies a moment after it starts. Anything here could
+# reach what they block until then, and keep that connection, so nothing from the home runs before. The
+# blocked port is served beside the allowed one: only the policies can be why just one of them answers.
+if [[ -n "${RAKAZO_NETWORK_CHECK:-}" ]]; then
+  IFS=: read -r check_host allowed_port blocked_port <<<"$RAKAZO_NETWORK_CHECK"
+  trap 'exit 143' TERM INT
+  port_opens() {
+    timeout "$1" bash -c ': <"/dev/tcp/$0/$1"' "$check_address" "$2" 2>/dev/null
+  }
+  # Tried twice, so that one lost packet does not look like a closed port.
+  policies_hold() {
+    check_address=$(getent ahosts "$check_host" | awk 'NR == 1 { print $1 }')
+    [[ -n "$check_address" ]] || return 1
+    port_opens 2 "$allowed_port" || return 1
+    if port_opens 0.3 "$blocked_port" || port_opens 0.3 "$blocked_port"; then return 1; fi
+    port_opens 2 "$allowed_port"
+  }
+  until policies_hold; do
+    if (( SECONDS >= 60 )); then
+      echo "Not starting: $check_host must answer on port $allowed_port and not on port $blocked_port" >&2
+      exit 1
+    fi
+    sleep 0.05
+  done
+fi
 source /usr/local/lib/rakazo-user-env.sh
 export DISPLAY="${DISPLAY:-:1}"
 export HOME="${HOME:-/home/rakazo}"
@@ -54,18 +83,19 @@ if [[ "$ready" -ne 1 ]]; then
   exit 1
 fi
 
-if command -v dbus-launch >/dev/null 2>&1; then
-  eval "$(dbus-launch --sh-syntax)"
-  # rakazo-browser is launched later without this session's environment; the
-  # file-chooser portals only work if the browser finds the same bus.
-  printf 'export DBUS_SESSION_BUS_ADDRESS=%s\n' "$DBUS_SESSION_BUS_ADDRESS" \
+rm -f /tmp/rakazo/session-bus /tmp/rakazo/dbus-session
+# The image sets this; keep a default for runtimes that drop image ENV.
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/tmp/rakazo/session-bus}"
+if dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS"; then
+  # Keep the address file for browser launchers with a minimal environment.
+  printf 'export DBUS_SESSION_BUS_ADDRESS=%q\n' "$DBUS_SESSION_BUS_ADDRESS" \
     > /tmp/rakazo/dbus-session
 fi
 
 # Chromium's file chooser talks to xdg-desktop-portal over the session bus.
 # Without a running portal backend, the select-file dialog opens but the
 # chosen file never reaches the page — uploads silently do nothing. The
-# daemons install as flat files in /usr/libexec on Debian bookworm.
+# daemons install as flat files in /usr/libexec on Debian trixie.
 if [ -x /usr/libexec/xdg-desktop-portal ] && [ -x /usr/libexec/xdg-desktop-portal-gtk ]; then
   /usr/libexec/xdg-desktop-portal >/tmp/rakazo/portal.log 2>&1 &
   /usr/libexec/xdg-desktop-portal-gtk >/tmp/rakazo/portal-gtk.log 2>&1 &
@@ -92,16 +122,49 @@ register_browser_handler() {
     exit 1
   fi
 }
-register_browser_handler x-scheme-handler/http
-register_browser_handler x-scheme-handler/https
-register_browser_handler text/html
-if ! xdg-settings set default-web-browser rakazo-browser.desktop >/dev/null 2>&1 \
-  || [[ "$(xdg-settings get default-web-browser 2>/dev/null || true)" != "rakazo-browser.desktop" ]]; then
-  echo "failed to set default web browser to rakazo-browser" >&2
-  exit 1
+# xdg-mime and xdg-settings are long shell scripts. Under gVisor the calls below took about
+# 20 s of every boot, before the screen gateway opened. The image's /etc/xdg/mimeapps.list
+# already names rakazo-browser for every type they set, and xdg-mime reads the user's file
+# first, then that one. When the user's file leaves those types alone or names
+# rakazo-browser too, there is nothing to change and the calls are skipped.
+browser_handlers_set() {
+  local user="$AGENT_HOME/.config/mimeapps.list" system=/etc/xdg/mimeapps.list
+  [[ -z "${BROWSER:-}" && -z "${XDG_CONFIG_HOME:-}" && -z "${XDG_CONFIG_DIRS:-}" && -z "${XDG_CURRENT_DESKTOP:-}" ]] || return 1
+  [[ -f "$system" && ! -L "$user" ]] || return 1
+  local files=("$system")
+  [[ -e "$user" ]] && files=("$user" "$system")
+  awk '
+    FNR == 1 { section = "" }
+    /^\[/ { section = $0; next }
+    # Spaced keys or a removed association: leave those to the registration.
+    section == "[Removed Associations]" && /rakazo-browser/ { odd = 1 }
+    index($0, "=") > 1 && substr($0, index($0, "=") - 1, 1) ~ /[ 	]/ { odd = 1 }
+    section == "[Default Applications]" && index($0, "=") > 1 {
+      type = substr($0, 1, index($0, "=") - 1)
+      if (!(type in first)) first[type] = substr($0, index($0, "=") + 1)
+    }
+    END {
+      if (odd) exit 1
+      n = split("x-scheme-handler/http x-scheme-handler/https text/html x-scheme-handler/about x-scheme-handler/unknown", types, " ")
+      for (i = 1; i <= n; i++) {
+        value = first[types[i]]
+        if (value != "rakazo-browser.desktop" && value != "rakazo-browser.desktop;") exit 1
+      }
+    }
+  ' "${files[@]}"
+}
+if ! browser_handlers_set; then
+  register_browser_handler x-scheme-handler/http
+  register_browser_handler x-scheme-handler/https
+  register_browser_handler text/html
+  if ! xdg-settings set default-web-browser rakazo-browser.desktop >/dev/null 2>&1 \
+    || [[ "$(xdg-settings get default-web-browser 2>/dev/null || true)" != "rakazo-browser.desktop" ]]; then
+    echo "failed to set default web browser to rakazo-browser" >&2
+    exit 1
+  fi
 fi
 
-x11vnc -display :1 -forever -shared -viewonly -nopw -listen 127.0.0.1 -rfbport 5900 -xkb -ncache 0 >/tmp/rakazo/x11vnc.log 2>&1 &
+x11vnc -display :1 -forever -shared -viewonly -repeat -nopw -listen 127.0.0.1 -rfbport 5900 -xkb -ncache 0 >/tmp/rakazo/x11vnc.log 2>&1 &
 
 NOVNC_ROOT=/usr/share/novnc
 if [[ ! -d "$NOVNC_ROOT" ]]; then

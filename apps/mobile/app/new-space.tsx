@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { Stack, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, ScrollView, Text, TextInput } from "react-native";
+import { AccessibilityInfo, Alert, ScrollView, Text, TextInput } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
-import { selectSpace } from "../lib/api/api-server";
+import { ErrorText } from "../components/ui/error-text";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { hapticSuccess } from "../lib/native/haptics";
@@ -12,32 +12,38 @@ import { native, useMobileTokens } from "../lib/native/native";
 import { useSave } from "../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../lib/query/settings-target";
 import { isSearchInboxSession, searchInboxSession } from "../lib/search/search-inbox";
-import { refreshOrganizations } from "../lib/spaces/organizations";
+import { refreshOrganizations, selectSpaceAcrossOrganizations } from "../lib/spaces/organizations";
 
 export default function NewSpace() {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
+  const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
   const navigation = useNavigation();
   const [name, setName] = useState("");
+  const creationError = (failure: Error) => errorText(failure, t`Could not create space`);
   const creation = useSave({
-    // A new Space belongs to the account, so opening it does not end the save that made it.
-    target: ACCOUNT_SETTINGS,
+    target: spaceId ? { scope: "space", spaceId } : ACCOUNT_SETTINGS,
     save: async (ask: { name: string; askedIn: ReturnType<typeof searchInboxSession> }, send) => {
       const space = await send("spaces/create", { name: ask.name });
-      if (navigation.isFocused() && isSearchInboxSession(ask.askedIn)) hapticSuccess();
+      if (!isSearchInboxSession(ask.askedIn)) return;
+      if (navigation.isFocused()) hapticSuccess();
       void refreshOrganizations();
       // The Space exists by now, so it is opened even when this sheet has been closed meanwhile.
-      if (!(await selectSpace(space.id)))
+      const opened = await selectSpaceAcrossOrganizations(space.id);
+      if (!isSearchInboxSession(ask.askedIn)) return;
+      if (!opened)
         Alert.alert(t`Space created`, t`It could not be opened. Try again from the sidebar.`);
       router.dismissAll();
       router.replace("/");
     },
+    // VoiceOver and TalkBack keep focus on the button, so the failure is spoken here as well.
+    onFailed: (failure) => AccessibilityInfo.announceForAccessibility(creationError(failure)),
     closesScreen: true,
   });
   const pending = creation.pending;
-  const error = creation.error ? errorText(creation.error, t`Could not create space`) : null;
+  const error = creation.error ? creationError(creation.error) : null;
 
   function create() {
     const trimmed = name.trim();
@@ -73,7 +79,7 @@ export default function NewSpace() {
             fontSize: 16,
           }}
         />
-        {error ? <Text style={{ color: tokens.destructive, marginTop: 14 }}>{error}</Text> : null}
+        {error ? <ErrorText style={{ marginTop: 14 }}>{error}</ErrorText> : null}
         <NativeActionButton
           disabled={!name.trim() || pending}
           label={pending ? t`Creating…` : t`Create space`}

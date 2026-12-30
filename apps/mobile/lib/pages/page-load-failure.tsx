@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { emptyStateActionLayout } from "../layout/empty-state-layout";
 import { useMobileTokens } from "../native/native";
 import { pageLoadProblem } from "./pages";
 
@@ -13,14 +14,18 @@ export function PageLoadFailure({
   fallback,
   gone,
   onRetry,
+  retrying,
 }: {
   error: unknown;
   fallback: string;
   gone?: string;
   onRetry: () => void;
+  retrying?: boolean;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
+  const { fontScale } = useWindowDimensions();
+  const actionLayout = emptyStateActionLayout(fontScale);
   const problem = pageLoadProblem(error);
   const message =
     problem === "gone" && gone
@@ -34,7 +39,14 @@ export function PageLoadFailure({
         {message}
       </Text>
       {message === gone ? null : (
-        <NativeActionButton label={t`Try again`} prominence="secondary" onPress={onRetry} />
+        <NativeActionButton
+          label={t`Try again`}
+          prominence="secondary"
+          fill={actionLayout.fill}
+          style={actionLayout.style}
+          busy={retrying}
+          onPress={onRetry}
+        />
       )}
     </View>
   );

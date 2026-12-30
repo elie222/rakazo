@@ -8,10 +8,10 @@ describe("ChatMarkdown", () => {
       <ChatMarkdown>{"## Capabilities\n\n- **Write files**\n- Run `commands`"}</ChatMarkdown>,
     );
 
-    expect(html).toContain("<h2>Capabilities</h2>");
+    expect(html).toContain('<h2 dir="auto">Capabilities</h2>');
     expect(html).toContain("<ul>");
     expect(html).toContain("<strong>Write files</strong>");
-    expect(html).toContain("<code>commands</code>");
+    expect(html).toContain('<code dir="ltr">commands</code>');
   });
 
   it("does not inject raw HTML or unsafe link protocols", () => {
@@ -185,10 +185,9 @@ describe("ChatMarkdown", () => {
     expect(html).toContain('aria-label="Sort by Product"');
     expect(html).not.toContain("aria-sort");
     expect(html).toContain('aria-label="Copy rows"');
-    expect(html).toContain('aria-label="Download CSV"');
     expect(html).toContain('aria-label="Expand table"');
     expect(html).toContain("Alpha");
-    expect(html).toContain("2 rows");
+    expect(html).not.toContain("2 rows");
   });
 
   it("right-aligns numeric table columns", () => {
@@ -248,7 +247,7 @@ describe("ChatMarkdown", () => {
     const html = renderToStaticMarkup(
       <ChatMarkdown>{`| Description |\n| --- |\n| ${image} |`}</ChatMarkdown>,
     );
-    expect(html).toContain(">Chart</span>");
+    expect(html).toContain(">Chart</td>");
     expect(html).not.toContain("Decorative");
     expect(html).not.toContain("<img");
   });

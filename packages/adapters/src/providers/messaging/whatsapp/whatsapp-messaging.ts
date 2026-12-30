@@ -1,14 +1,14 @@
 import type { AttachmentTransport } from "@chat-adapter/shared";
 import { downloadAttachment, NetworkError } from "@chat-adapter/shared";
 import { WhatsAppAdapter, WhatsAppApiError } from "@chat-adapter/whatsapp";
-import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { deadlineSignal, uploadSizeFromEnv } from "@rakazo/core";
+import type { MessagingOutbound, MessagingOutboundStatus } from "@rakazo/adapter-kit";
+import { ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
+import { asRecord, deadlineSignal, uploadSizeFromEnv } from "@rakazo/core";
 import type { Attachment } from "chat";
 import { ConsoleLogger, convertEmojiPlaceholders } from "chat";
+import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import {
   arrayField,
-  asRecord,
   defineMessagingPlatform,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
@@ -28,17 +28,21 @@ export const whatsappMessaging = defineMessagingPlatform({
     // The defaults createWhatsAppAdapter applies, which the subclass does not get for free.
     const adapter = new WhatsAppGraph({
       accessToken: env.whatsappAccessToken,
-      apiUrl: env.whatsappApiUrl,
+      apiUrl: validatedApiUrl(env.whatsappApiUrl),
       appSecret: env.whatsappAppSecret,
       logger: new ConsoleLogger("info").child("whatsapp"),
       // Values built by hand rather than read from the environment may leave it out.
-      mediaMaxBytes: env.whatsappMediaMaxBytes ?? ATTACHMENT_MAX_BYTES,
+      mediaMaxBytes: Math.min(
+        env.whatsappMediaMaxBytes ?? ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
+        ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
+      ),
       phoneNumberId: env.whatsappPhoneNumberId,
       userName: env.whatsappBotUsername ?? "whatsapp-bot",
       verifyToken: env.whatsappVerifyToken,
     });
     return {
       provider: "whatsapp",
+      outbound: whatsappOutbound,
       capabilities: { direct: true, groups: false, receipt: null, files: true },
       adapter,
       attachmentSize: (attachment, signal) => adapter.mediaSize(attachment, signal),
@@ -49,6 +53,25 @@ export const whatsappMessaging = defineMessagingPlatform({
     };
   },
 });
+
+// The SDK appends the API version and sends the bearer token to this base.
+function validatedApiUrl(value: string | undefined) {
+  const base = value?.trim();
+  if (!base) return undefined;
+  const url = URL.parse(base);
+  if (
+    url?.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    base.includes("?") ||
+    base.includes("#")
+  ) {
+    throw new Error(
+      "WHATSAPP_API_URL must be an HTTPS URL without credentials, a query or a fragment.",
+    );
+  }
+  return base;
+}
 
 /** WhatsApp's media hosts, which the adapter lets its token reach but does not export. */
 const WHATSAPP_MEDIA_HOSTS = ["fbcdn.net", "fbsbx.com"];
@@ -192,6 +215,14 @@ export function whatsappPayloads(markdown: string): string[] {
   });
   return [whatsappRenderer.render(markdown)];
 }
+
+/**
+ * WhatsApp renders Markdown as its own formatting, and splits at the 4,096-character limit.
+ */
+export const whatsappOutbound: MessagingOutbound = {
+  markdown: true,
+  split: (body) => splitMarkdown(body, { limit: 4096, sent: whatsappPayloads }),
+};
 
 /**
  * WhatsApp reports asynchronous delivery (including 24-hour-window failures

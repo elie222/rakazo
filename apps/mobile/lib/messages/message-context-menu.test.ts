@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { MessageMenuEntry, MessageMenuSymbol } from "./message-context-menu";
+import type { MessageMenuEntry } from "./message-context-menu";
 import { buildMessageContextMenu, messageMenuReaction } from "./message-context-menu";
 
-const labels: Record<MessageMenuSymbol, string> = {
+const labels = {
   reply: "Reply",
   copy: "Copy",
+  copyId: "Copy id",
   react: "React",
   quote: "Quote",
   speak: "Speak message",
@@ -35,6 +36,15 @@ describe("message context menu", () => {
       menu.find((entry) => entry.id === "react")?.subactions?.map((entry) => entry.title),
     ).toEqual([...reactions]);
     expect(ids(menu)).not.toContain("cancel");
+  });
+
+  it("puts copying the message id last in the inline section", () => {
+    const menu = buildMessageContextMenu({
+      labels,
+      reactions,
+      include: { quote: false, react: false, speak: true, select: false, copyId: true },
+    });
+    expect(ids(menu)).toEqual(["reply", "copy", "secondary", "speak", "copyId"]);
   });
 
   it("keeps read-only history copyable without reply, quote, or reaction actions", () => {

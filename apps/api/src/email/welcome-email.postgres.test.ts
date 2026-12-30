@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EmailEmulator, FakeSandboxProvider } from "@rakazo/adapters";
+import { previousWelcomeCopy, writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import { runAsSystem } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
@@ -10,10 +11,12 @@ const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_U
 const webOrigin = "http://127.0.0.1:5173";
 
 it.skipIf(!databaseUrl)(
-  "welcomes a new account once and honors its one-click unsubscribe",
+  "welcomes a new account once with the previous template and honors one-click unsubscribe",
   async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "rakazo-welcome-"));
     const email = new EmailEmulator();
+    const copyDir = writeEmailCopyDir({ welcome: previousWelcomeCopy });
+    vi.stubEnv("EMAIL_COPY_DIR", copyDir);
     const handles = await createApp({
       databaseUrl: databaseUrl!,
       dataDir,
@@ -25,7 +28,6 @@ it.skipIf(!databaseUrl)(
       signupAllowlist: "",
       webOrigin,
       authUrl: webOrigin,
-      welcomeEmailEnabled: true,
       email,
     });
     const address = `welcome-${Date.now()}@example.test`;
@@ -36,7 +38,7 @@ it.skipIf(!databaseUrl)(
         headers: { "content-type": "application/json", origin: webOrigin },
         body: JSON.stringify(body),
       });
-    const welcomes = () => email.sent.filter((message) => message.subject === "Welcome to Rakazo");
+    const welcomes = () => email.sent.filter((message) => message.subject === "Test subject");
     try {
       expect((await post("/api/auth/sign-up/email", { ...credentials, name: "New" })).status).toBe(
         200,
@@ -83,7 +85,9 @@ it.skipIf(!databaseUrl)(
       expect((await post("/api/auth/sign-in/email", older)).status).toBe(200);
       expect(welcomes()).toHaveLength(3);
     } finally {
+      vi.unstubAllEnvs();
       await handles.stop();
+      await rm(copyDir, { recursive: true, force: true });
       await rm(dataDir, { recursive: true, force: true });
     }
   },

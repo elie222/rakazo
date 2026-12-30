@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { AdapterContext, SemanticMemoryConversationRequest } from "@rakazo/adapter-kit";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolveHostname } from "../../../network/network-address.js";
 import { MemoryProviderPrivateEndpointRequiredError } from "../serenity/serenity-memory-provider.js";
@@ -41,9 +41,10 @@ interface RecordedRequest {
 function hindsightFake(
   options: {
     banks?: string[];
+    sessions?: boolean;
     /** "down" makes the server unreachable for that bank, like a request that timed out. */
     recall?: Record<string, object[] | number | "down">;
-    reflect?: Record<string, string>;
+    reflect?: Record<string, string | number>;
     documents?: Record<string, string[]>;
     operations?: string[];
     /** Banks whose writes answer 500. */
@@ -99,6 +100,11 @@ function hindsightFake(
     if (method === "GET" && rest === "/config") {
       return banks.has(bank) ? Response.json({}) : new Response("{}", { status: 404 });
     }
+    if (rest.startsWith("/sessions/")) {
+      if (!options.sessions) return new Response("{}", { status: 404 });
+      if (options.failWrites?.includes(bank)) return new Response("{}", { status: 503 });
+      return Response.json({});
+    }
     if (method === "POST" && rest === "/memories") {
       if (options.failWrites?.includes(bank)) return new Response("{}", { status: 500 });
       const appends = body.items.some(
@@ -151,6 +157,7 @@ function hindsightFake(
     }
     if (method === "POST" && rest === "/reflect") {
       const text = options.reflect?.[bank];
+      if (typeof text === "number") return new Response("{}", { status: text });
       return text === undefined
         ? new Response("{}", { status: 404 })
         : Response.json({ text, based_on: null });
@@ -162,6 +169,11 @@ function hindsightFake(
         tags.get(`${bank}\n${id}`)?.includes(tag),
       );
       return Response.json({ items: ids.slice(0, 100).map((id) => ({ id })) });
+    }
+    if (method === "DELETE" && rest === "") {
+      if (options.failWrites?.includes(bank)) return new Response("{}", { status: 503 });
+      documents.delete(bank);
+      return banks.delete(bank) ? Response.json({}) : new Response("{}", { status: 404 });
     }
     const document = rest.match(/^\/documents\/([^/]+)$/);
     if (document && method === "DELETE") {
@@ -178,6 +190,7 @@ function hindsightFake(
 function provider(
   fetch: typeof globalThis.fetch,
   options: {
+    useSessions?: boolean;
     recallBanks?: string[];
     retainConversations?: boolean;
     recallBudget?: string;
@@ -190,6 +203,7 @@ function provider(
   return new HindsightMemoryProvider(
     { baseUrl: HINDSIGHT_CLOUD_BASE_URL, apiKey: options.apiKey ?? "hsk-test-key", fetch },
     {
+      useSessions: options.useSessions ?? false,
       recallBanks: options.recallBanks ?? [],
       retainConversations: options.retainConversations ?? true,
       autoRecall: true,
@@ -265,6 +279,30 @@ describe("Hindsight saves", () => {
       async: false,
       operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
+  });
+
+  it("saves a fact at the byte limit unchanged", async () => {
+    const fake = hindsightFake();
+    const content = "a".repeat(32_768);
+    await expect(
+      provider(fake.fetch).save({ ...save, content, scope: "isolated" }, context),
+    ).resolves.toEqual({ ok: true, value: undefined });
+    const [write] = writes(fake.requests);
+    expect((write!.body as { items: [{ content: string }] }).items[0].content).toBe(content);
+  });
+
+  it("refuses a fact over the byte limit instead of cutting it short", async () => {
+    const fake = hindsightFake();
+    // CJK characters are three bytes each, so this is under the limit in characters only.
+    const content = "记".repeat(32_768);
+    await expect(
+      provider(fake.fetch).save({ ...save, content, scope: "isolated" }, context),
+    ).resolves.toEqual({
+      ok: false,
+      error:
+        "Hindsight save skipped: memory content is longer than 32768 bytes. Save a shorter fact.",
+    });
+    expect(fake.requests).toHaveLength(0);
   });
 
   it("reuses the operation id when the same operation saves the same fact again", async () => {
@@ -429,6 +467,20 @@ describe("Hindsight recall", () => {
     ).resolves.toMatchObject({ ok: true, value: [{ memory: "Shared fact" }] });
   });
 
+  it("hands a refused account back to the caller without logging it", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const fake = hindsightFake({ recall: { [OWN_BANK]: 402, [TEAM_BANK]: [] } });
+      await expect(
+        provider(fake.fetch).recall({ ...recall, scope: "shared" }, context),
+      ).resolves.toMatchObject({ ok: false, accountRefused: true });
+      expect(sink.events).toEqual([]);
+    } finally {
+      installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+    }
+  });
+
   it("asks every bank for observations", async () => {
     const fake = hindsightFake({ recall: { [OWN_BANK]: [] } });
     await provider(fake.fetch).recall(
@@ -449,7 +501,7 @@ describe("Hindsight recall", () => {
     const fake = hindsightFake({ recall: { [OWN_BANK]: [] }, reflect: { [OWN_BANK]: "" } });
     const memory = provider(fake.fetch, { recallBudget: "high", recallFacts: true });
     await memory.recall({ ...recall, scope: "isolated" }, context);
-    await memory.reflect({ query: "Drinks?", botId: "bot-1" }, context);
+    await memory.reflect({ query: "Drinks?", botId: "bot-1", scope: "isolated" }, context);
     expect(fake.requests.map((request) => request.body)).toEqual([
       {
         query: "tea?",
@@ -703,9 +755,50 @@ describe("Hindsight conversations", () => {
     return memory.retainedConversationSettled(submitted.value.pending, context);
   }
 
+  it("retries a partially stored session with stable message ids and never falls back on a server error", async () => {
+    const failing = [TEAM_BANK];
+    const fake = hindsightFake({ sessions: true, failWrites: failing });
+    const memory = provider(fake.fetch, { useSessions: true, recallBanks: ["external"] });
+    const shared = { ...turn, scope: "shared" as const };
+    await expect(memory.retainConversation!(shared, context)).resolves.toMatchObject({ ok: false });
+    failing.length = 0;
+    await expect(memory.retainConversation!(shared, context)).resolves.toEqual({
+      ok: true,
+      value: {},
+    });
+    expect(fake.requests.map((r) => r.bank)).toEqual([OWN_BANK, TEAM_BANK, OWN_BANK, TEAM_BANK]);
+    const first = fake.requests[0]!;
+    expect(first).toMatchObject({
+      rest: `/sessions/${SESSION}`,
+      body: {
+        session: {
+          document_id: SESSION,
+          document: true,
+          thoughts: false,
+          observation_scopes: "shared",
+        },
+        turn_end: true,
+        messages: [
+          { role: "user", content: "User: I'm moving to Lisbon." },
+          { role: "user", content: "Bob: Bring wine." },
+          { role: "assistant", content: "Assistant: Congratulations!" },
+        ],
+      },
+    });
+    const messages = first.body!.messages as { id: string }[];
+    expect(new Set(messages.map((m) => m.id)).size).toBe(3);
+    for (const request of fake.requests) expect(request.body).toEqual(first.body);
+    await expect(
+      memory.purgeHistory(
+        { botId: turn.botId, threadId: turn.threadId, generations: [turn.generation] },
+        context,
+      ),
+    ).resolves.toMatchObject({ ok: true, recheck: true });
+  });
+
   it("appends the turn to the conversation's document in the bot's own bank", async () => {
     const fake = hindsightFake();
-    const memory = provider(fake.fetch);
+    const memory = provider(fake.fetch, { useSessions: true });
     const submitted = await memory.retainConversation?.(turn, context);
     await memory.retainConversation?.(turn, context);
     const [first, retry] = writes(fake.requests);
@@ -800,7 +893,7 @@ describe("Hindsight conversations", () => {
       const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
         const signal = init!.signal!;
         signals.push(signal);
-        if (signals.length === 1) return Response.json({ success: true });
+        if (signals.length === 1) return Response.json({ success: true, thoughts: [] });
         deadline.abort(new Error("write deadline"));
         signal.throwIfAborted();
         throw new Error("shared write outlived deadline");
@@ -1061,10 +1154,11 @@ describe("Hindsight conversations", () => {
 
   it("does not learn from conversations when turned off, yet still purges cleared chats", () => {
     const memory = createHindsightProvider(
-      { retainConversations: "false" },
+      { retainConversations: "false", useSessions: "true" },
       { apiKey: "hsk-test-key" },
     );
     expect(memory.retainConversation).toBeUndefined();
+    expect(memory.conversationStorage).toBe("turn");
     expect(memory.describe().capabilities).toMatchObject({ purgesByThread: true });
   });
 
@@ -1088,6 +1182,10 @@ describe("Hindsight conversations", () => {
         .sort(),
     ).toEqual(
       [
+        `${OWN_BANK}/sessions/rakazo-thread-1-2-bot-1`,
+        `${TEAM_BANK}/sessions/rakazo-thread-1-2-bot-1`,
+        `${OWN_BANK}/sessions/rakazo-thread-1-3-bot-1`,
+        `${TEAM_BANK}/sessions/rakazo-thread-1-3-bot-1`,
         `${OWN_BANK}/documents/rakazo-thread-1-2-bot-1`,
         `${TEAM_BANK}/documents/rakazo-thread-1-2-bot-1`,
         `${OWN_BANK}/documents/rakazo-thread-1-3-bot-1`,
@@ -1097,6 +1195,36 @@ describe("Hindsight conversations", () => {
     expect(fake.requests.filter((request) => request.method === "GET")).toHaveLength(4);
     expect([...(fake.documents.get(OWN_BANK) ?? [])]).toEqual(["rakazo-thread-1-4-bot-1"]);
     expect([...(fake.documents.get(TEAM_BANK) ?? [])]).toEqual(["rakazo-thread-1-2-bot-2"]);
+  });
+
+  it("deletes a deleted bot's own bank, saved facts included, and only its chats elsewhere", async () => {
+    const request = {
+      botId: "bot-1",
+      threadId: "thread-1",
+      generations: [3],
+      botDeleted: true as const,
+    };
+    const fake = hindsightFake({
+      banks: [TEAM_BANK],
+      documents: { [TEAM_BANK]: ["rakazo-thread-1-3-bot-1", "rakazo-thread-1-3-bot-2"] },
+    });
+    const memory = provider(fake.fetch);
+    await memory.save(
+      { content: "Prefers tea.", botId: "bot-1", scope: "isolated", source: { kind: "durable" } },
+      context,
+    );
+    await expect(memory.purgeHistory(request, context)).resolves.toMatchObject({ ok: true });
+    // At-least-once delivery repeats it once the bank is gone.
+    await expect(memory.purgeHistory(request, context)).resolves.toMatchObject({ ok: true });
+    const deleted = fake.requests.filter((sent) => sent.method === "DELETE" && !sent.rest);
+    expect(deleted.map((sent) => sent.bank)).toEqual([OWN_BANK, OWN_BANK]);
+    expect([...fake.documents.get(TEAM_BANK)!]).toEqual(["rakazo-thread-1-3-bot-2"]);
+
+    const down = hindsightFake({ failWrites: [OWN_BANK] });
+    await expect(provider(down.fetch).purgeHistory(request, context)).resolves.toMatchObject({
+      ok: false,
+      error: "Hindsight request failed: 503",
+    });
   });
 
   it("shares one cleanup deadline across deletes and later document listings", async () => {
@@ -1120,7 +1248,7 @@ describe("Hindsight conversations", () => {
       await listingsStarted.promise;
       deadline.abort();
       expect((await purging).ok).toBe(false);
-      expect(fetch.mock.calls).toHaveLength(4);
+      expect(fetch.mock.calls).toHaveLength(6);
       expect(fetch.mock.calls.every(([, init]) => init?.signal?.aborted)).toBe(true);
       expect(timeout).toHaveBeenNthCalledWith(1, 10_000);
     } finally {
@@ -1160,10 +1288,14 @@ describe("Hindsight conversations", () => {
 });
 
 describe("Hindsight reflect", () => {
-  it("reflects over the bot's own bank", async () => {
-    const fake = hindsightFake({ reflect: { [OWN_BANK]: "They prefer tea." } });
+  const request = { query: " Drinks? ", botId: "bot-1" };
+
+  it("reflects only over the bot's own bank in isolated scope", async () => {
+    const fake = hindsightFake({
+      reflect: { [OWN_BANK]: "They prefer tea.", [TEAM_BANK]: "The team prefers coffee." },
+    });
     await expect(
-      provider(fake.fetch).reflect({ query: " Drinks? ", botId: "bot-1" }, context),
+      provider(fake.fetch).reflect({ ...request, scope: "isolated" }, context),
     ).resolves.toEqual({ ok: true, value: "They prefer tea." });
     expect(fake.requests).toEqual([
       {
@@ -1178,8 +1310,74 @@ describe("Hindsight reflect", () => {
   it("answers empty for a bank nothing was written to", async () => {
     const fake = hindsightFake();
     await expect(
-      provider(fake.fetch).reflect({ query: "Drinks?", botId: "bot-1" }, context),
+      provider(fake.fetch).reflect({ ...request, scope: "isolated" }, context),
     ).resolves.toEqual({ ok: true, value: "" });
+  });
+
+  it("combines the own and Space bank answers in shared scope", async () => {
+    const fake = hindsightFake({
+      reflect: {
+        [OWN_BANK]: "They prefer tea.",
+        [TEAM_BANK]: "The team prefers coffee.",
+        "other-app": "They prefer juice.",
+      },
+    });
+    await expect(
+      provider(fake.fetch, { recallBanks: ["other-app"], recallBudget: "high" }).reflect(
+        { ...request, scope: "shared" },
+        context,
+      ),
+    ).resolves.toEqual({ ok: true, value: "They prefer tea.\n\nThe team prefers coffee." });
+    expect(fake.requests).toEqual(
+      [OWN_BANK, TEAM_BANK].map((bank) => ({
+        method: "POST",
+        bank,
+        rest: "/reflect",
+        body: { query: "Drinks?", budget: "high" },
+      })),
+    );
+  });
+
+  it.each([
+    { name: "only the Space bank answers", banks: { [TEAM_BANK]: "Coffee." }, value: "Coffee." },
+    {
+      name: "only the own bank answers",
+      banks: { [OWN_BANK]: "Tea.", [TEAM_BANK]: "" },
+      value: "Tea.",
+    },
+    { name: "both banks are empty", banks: { [OWN_BANK]: "", [TEAM_BANK]: "" }, value: "" },
+    {
+      name: "the own bank fails",
+      banks: { [OWN_BANK]: 500, [TEAM_BANK]: "Coffee." },
+      value: "Coffee.",
+    },
+  ])("returns the available shared answer when $name", async ({ banks, value }) => {
+    const fake = hindsightFake({ reflect: banks });
+    await expect(
+      provider(fake.fetch).reflect({ ...request, scope: "shared" }, context),
+    ).resolves.toEqual({ ok: true, value });
+  });
+
+  it("warns and keeps the own bank answer when the Space bank fails", async () => {
+    const fake = hindsightFake({ reflect: { [OWN_BANK]: "Tea.", [TEAM_BANK]: 500 } });
+    const sink = createTestSink();
+    const previousLogger = getLogger();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await expect(
+        provider(fake.fetch).reflect({ ...request, scope: "shared" }, context),
+      ).resolves.toEqual({ ok: true, value: "Tea." });
+      expect(sink.events).toMatchObject([{ level: "warn", bank: TEAM_BANK }]);
+    } finally {
+      installLogger(previousLogger);
+    }
+  });
+
+  it("returns the own bank failure when shared reflection has no answer", async () => {
+    const fake = hindsightFake({ reflect: { [OWN_BANK]: 500 } });
+    await expect(
+      provider(fake.fetch).reflect({ ...request, scope: "shared" }, context),
+    ).resolves.toEqual({ ok: false, error: "Hindsight request failed: 500" });
   });
 
   it("has no forget", () => {
@@ -1522,6 +1720,20 @@ describe("Hindsight connection", () => {
         },
       ),
     ).resolves.toEqual({ settings: changed, credentials: { apiKey: "hsk-test-key" } });
+  });
+
+  it("does not restore live access from hidden or stale settings", async () => {
+    const key = { apiKey: "hsk-test-key" };
+    expect(createHindsightProvider({ useSessions: "true" }, key).live?.toolExcerpts).toBe(false);
+    const settings = { useSessions: "true", liveThoughts: "true", toolExcerpts: "true" };
+    for (const disabled of ["retainConversations", "useSessions", "liveThoughts"]) {
+      const input = { ...settings, [disabled]: "false" };
+      const saved = await prepareHindsightConnection(input, key, { fetch: hindsightFake().fetch });
+      expect(saved.settings).not.toHaveProperty("toolExcerpts");
+      expect(createHindsightProvider(saved.settings, key).live).toBeUndefined();
+    }
+    const saved = await prepareHindsightConnection(settings, key, { fetch: hindsightFake().fetch });
+    expect(createHindsightProvider(saved.settings, key).live?.toolExcerpts).toBe(true);
   });
 
   it("recalls before every run unless automatic recall is off", () => {

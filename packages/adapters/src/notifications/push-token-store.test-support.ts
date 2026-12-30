@@ -1,10 +1,69 @@
 import { credentialDigest } from "../secrets/credential-digest.js";
-import type { PushRecord, PushTokenStore } from "./push-token-store.js";
+import type { DesktopPushTarget, PushRecord, PushTokenStore } from "./push-token-store.js";
 
 type Row = PushRecord & { userId: string };
 
 export class MemoryPushTokenStore implements PushTokenStore {
   private rows: Row[] = [];
+  private revision = 0;
+  readonly desktop = new Map<
+    string,
+    {
+      userId: string;
+      token: string;
+      sessionId: string;
+      revision: string;
+      live?: { spaceId: string; since: Date; until: Date };
+    }
+  >();
+  async saveDesktop(userId: string, token: string, sessionId: string) {
+    this.desktop.set(credentialDigest(token), {
+      userId,
+      token,
+      sessionId,
+      revision: String(++this.revision),
+    });
+    return true;
+  }
+  async desktopTargets(
+    userId: string,
+    spaceId: string,
+    publishedAt?: Date | null,
+  ): Promise<DesktopPushTarget[]> {
+    return [...this.desktop.entries()]
+      .filter(
+        ([, row]) =>
+          row.userId === userId &&
+          !(
+            row.live?.spaceId === spaceId &&
+            row.live.until.getTime() > Date.now() &&
+            (publishedAt === undefined || (publishedAt !== null && row.live.since < publishedAt))
+          ),
+      )
+      .map(([id, row]) => ({ id, token: row.token, revision: row.revision }));
+  }
+  async hasDesktopTarget(userId: string, spaceId: string) {
+    return (await this.desktopTargets(userId, spaceId)).length > 0;
+  }
+  async removeDesktop(userId: string, { id, revision }: DesktopPushTarget) {
+    const row = this.desktop.get(id);
+    if (row?.userId === userId && row.revision === revision) this.desktop.delete(id);
+  }
+  async markDesktopLive(
+    userId: string,
+    sessionId: string,
+    live: { spaceId: string; since: Date; until: Date } | null,
+    written?: Date,
+  ) {
+    for (const row of this.desktop.values())
+      if (
+        row.userId === userId &&
+        row.sessionId === sessionId &&
+        (!live || !row.live || row.live.since <= live.since) &&
+        (!written || row.live?.until.getTime() === written.getTime())
+      )
+        row.live = live ?? undefined;
+  }
   async list(userId: string) {
     return this.rows
       .filter((row) => row.userId === userId)

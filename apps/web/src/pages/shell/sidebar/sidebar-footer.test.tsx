@@ -1,20 +1,13 @@
-// @vitest-environment jsdom
-import type { DesktopUpdateState, NavLink } from "@rakazo/contracts";
+// @vitest-environment ctrl-dom
+import type { DesktopUpdateState, NavLink, WorkspaceAppDescriptor } from "@rakazo/contracts";
+import { CHANGELOG_URL, WORKSPACE_APPS } from "@rakazo/contracts";
 import { Toaster } from "@rakazo/ui-web";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DesktopUpdatesProvider } from "../../../components/DesktopUpdates";
 import { SidebarFooter, sidebarMarkCount } from "./sidebar-footer";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -32,7 +25,7 @@ async function render(
   name = "Demo User",
   image?: string,
   onIntegrations = vi.fn(),
-  onBoard?: () => void,
+  workspaceApps?: readonly WorkspaceAppDescriptor[],
   logos?: Array<{ name: string; logo?: string }>,
   menu: {
     links?: NavLink[];
@@ -61,7 +54,8 @@ async function render(
           onLink={menu.onLink}
           onIntegrations={onIntegrations}
           onSkills={vi.fn()}
-          onBoard={onBoard}
+          workspaceApps={workspaceApps}
+          onWorkspaceApp={workspaceApps ? vi.fn() : undefined}
           onArtifacts={() => {}}
           onSettings={() => {}}
           onLogOut={() => {}}
@@ -73,12 +67,12 @@ async function render(
     ),
   );
 }
-function bridge(phase: DesktopUpdateState["phase"]) {
+function bridge(phase: DesktopUpdateState["phase"], percent: number | null = null) {
   const state: DesktopUpdateState = {
     phase,
     currentVersion: "0.1.0",
     availableVersion: "0.2.0",
-    percent: null,
+    percent,
     message: null,
     checkedAt: null,
   };
@@ -106,7 +100,7 @@ it("hides update controls without a desktop bridge", async () => {
   expect(document.querySelector('[aria-label="Install update"]')).toBeNull();
   expect(document.body.textContent).not.toContain("New update available");
 });
-it.each(["unsupported", "idle", "available", "downloading", "checking", "error"] as const)(
+it.each(["unsupported", "idle", "checking", "error"] as const)(
   "hides install controls in phase %s",
   async (phase) => {
     bridge(phase);
@@ -115,7 +109,23 @@ it.each(["unsupported", "idle", "available", "downloading", "checking", "error"]
     expect(document.body.textContent).not.toContain("New update available");
   },
 );
-it("installs the ready update only through the footer button", async () => {
+it("shows determinate download progress in the footer circle", async () => {
+  const install = bridge("downloading", 50);
+  await render("Ada Lovelace");
+  const progress = document.querySelector<HTMLButtonElement>(
+    '[aria-label="Downloading update… 50%"]',
+  )!;
+  expect(progress).not.toBeNull();
+  expect(progress.getAttribute("aria-disabled")).toBe("true");
+  expect(progress.getAttribute("aria-busy")).toBe("true");
+  const arc = progress.querySelectorAll("circle")[1]!;
+  const dashArray = Number(arc.getAttribute("stroke-dasharray"));
+  const dashOffset = Number(arc.getAttribute("stroke-dashoffset"));
+  expect(dashOffset).toBeCloseTo(dashArray / 2, 1);
+  await act(async () => progress.click());
+  expect(install).not.toHaveBeenCalled();
+});
+it("installs the ready update only through the footer button and shows progress", async () => {
   const install = bridge("ready");
   await render("Ada Lovelace");
   const icon = document.querySelector<HTMLButtonElement>('[aria-label="Install update"]')!;
@@ -123,9 +133,27 @@ it("installs the ready update only through the footer button", async () => {
   expect(document.body.textContent).not.toContain("New update available");
   await act(async () => icon.click());
   expect(install).toHaveBeenCalledTimes(1);
+  const progress = document.querySelector<HTMLButtonElement>(
+    '[aria-label="Restarting to update…"]',
+  )!;
+  expect(progress).not.toBeNull();
+  expect(progress.getAttribute("aria-disabled")).toBe("true");
+  expect(progress.getAttribute("aria-busy")).toBe("true");
+  await act(async () => progress.click());
+  expect(install).toHaveBeenCalledTimes(1);
   expect(
     [...document.querySelectorAll("button")].some((button) => button.textContent === "Install"),
   ).toBe(false);
+});
+it("shows progress in the footer circle while the desktop shell reports installing", async () => {
+  bridge("installing");
+  await render("Ada Lovelace");
+  const progress = document.querySelector<HTMLButtonElement>(
+    '[aria-label="Restarting to update…"]',
+  )!;
+  expect(progress).not.toBeNull();
+  expect(progress.getAttribute("aria-disabled")).toBe("true");
+  expect(progress.getAttribute("aria-busy")).toBe("true");
 });
 it("shows the account image and falls back to the initial after a load error", async () => {
   await render("Ada Lovelace", "https://example.test/avatar.png");
@@ -139,7 +167,7 @@ it("shows the account image and falls back to the initial after a load error", a
 
 it("opens integrations and keeps the existing account actions and links", async () => {
   const onIntegrations = vi.fn();
-  await render("Demo User", undefined, onIntegrations, vi.fn());
+  await render("Demo User", undefined, onIntegrations, WORKSPACE_APPS);
   const connect = [...host.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Connect apps"),
   )!;
@@ -150,19 +178,57 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Settings",
     "Skills",
     "Artifacts",
-    "Board",
+    "Dashboard",
+    "Mail",
+    "Calendar",
+    "Lists",
     "Get the mobile app",
     "Docs",
+    "Changelog",
     "Log out",
   ]);
+  const changelog = [...menu.querySelectorAll("a")].find(
+    (link) => link.textContent === "Changelog",
+  );
+  expect(changelog?.getAttribute("href")).toBe(CHANGELOG_URL);
   expect(host.querySelector('[data-testid="user-menu-trigger"]')?.getAttribute("aria-label")).toBe(
     "Account menu for Demo User",
   );
 });
+
+it("triggers onFeedback when Send feedback is clicked", async () => {
+  const onFeedback = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onFeedback={onFeedback}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+        />
+        <Toaster />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  const button = [...document.querySelectorAll("button")].find(
+    (row) => row.textContent === "Send feedback",
+  )!;
+  await act(async () => button.click());
+  expect(onFeedback).toHaveBeenCalledOnce();
+});
 it("omits Board when unavailable", async () => {
   await render();
   expect(document.querySelector('[data-slot="popover-content"]')?.textContent).not.toContain(
-    "Board",
+    "Tasks",
   );
 });
 
@@ -250,16 +316,48 @@ it.each(["throw", "state"] as const)(
     await vi.waitFor(() => expect(notice()).toBeNull());
   },
 );
+it("reopens the toast when a repeated install retry fails with the same message", async () => {
+  const install = bridge("ready");
+  const failed = {
+    ...(await window.rakazoDesktop!.update.state()),
+    phase: "ready" as const,
+    message: "Update could not be installed",
+  };
+  install.mockResolvedValue(failed);
+  await render();
+  const notice = () => document.querySelector('[aria-label="Desktop update"]');
+  const later = () =>
+    [...notice()!.querySelectorAll("button")].find((button) => button.textContent === "Later")!;
+  await vi.waitFor(() => expect(notice()).not.toBeNull());
+  await act(async () => later().click());
+  await vi.waitFor(() => expect(notice()).toBeNull());
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Install update"]')!.click(),
+  );
+  await vi.waitFor(() =>
+    expect(notice()?.querySelector('[role="status"]')?.textContent).toBe(
+      "Update could not be installed",
+    ),
+  );
+  await act(async () => later().click());
+  await vi.waitFor(() => expect(notice()).toBeNull());
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Install update"]')!.click(),
+  );
+  await vi.waitFor(() =>
+    expect(notice()?.querySelector('[role="status"]')?.textContent).toBe(
+      "Update could not be installed",
+    ),
+  );
+});
 
 it.each([
   [-20, 0],
-  [0, 0],
-  [25, 0],
-  [26, 1],
-  [47, 1],
-  [48, 2],
-  [69, 2],
-  [70, 3],
+  [21, 0],
+  [22, 1],
+  [40, 2],
+  [57, 2],
+  [58, 3],
   [200, 3],
 ])("fits marks into %ipx without consuming label or padding space", (width, count) => {
   expect(sidebarMarkCount(width)).toBe(count);
@@ -274,7 +372,6 @@ it("keeps at most three marks with the same tile and a missing-logo fallback", a
   ]);
   const tiles = [...host.querySelectorAll('span[aria-hidden="true"] > span')];
   expect(tiles).toHaveLength(3);
-  expect(new Set(tiles.map((tile) => tile.className)).size).toBe(1);
   expect(tiles[1]!.textContent).toBe("N");
 });
 
@@ -357,4 +454,123 @@ it("lists organizations in a submenu with the active one checked, then New organ
   expect(onSwitch).toHaveBeenCalledWith(work);
   await act(async () => items[2]!.click());
   expect(onCreate).toHaveBeenCalled();
+});
+
+it("switches to another signed-in account or adds one from the account row", async () => {
+  const other = { id: "user-other", name: "Other", email: "other@rakazo.test", image: null };
+  const onSwitchAccount = vi.fn();
+  const onAddAccount = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          email="account@rakazo.test"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+          accounts={[other]}
+          onSwitchAccount={onSwitchAccount}
+          onAddAccount={onAddAccount}
+        />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  expect(document.body.textContent).toContain("Log out of all accounts");
+  await act(async () =>
+    (document.querySelector('[data-testid="account-menu-header"]') as HTMLElement).click(),
+  );
+  const menus = document.querySelectorAll('[data-slot="popover-content"]');
+  const items = [...menus[menus.length - 1]!.querySelectorAll("button")];
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Demo Useraccount@rakazo.test",
+    "Otherother@rakazo.test",
+    "Add another account",
+  ]);
+  expect(items[0]!.getAttribute("aria-current")).toBe("true");
+  await act(async () => items[1]!.click());
+  expect(onSwitchAccount).toHaveBeenCalledWith(other);
+  await act(async () => items[2]!.click());
+  expect(onAddAccount).toHaveBeenCalled();
+});
+
+it("lists the desktop app's other servers even where accounts cannot be switched", async () => {
+  const onSwitchServer = vi.fn();
+  const onOpenServerWindow = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          email="account@rakazo.test"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+          servers={["https://rakazo.example.test"]}
+          onSwitchServer={onSwitchServer}
+          onOpenServerWindow={onOpenServerWindow}
+        />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  await act(async () =>
+    (document.querySelector('[data-testid="account-menu-header"]') as HTMLElement).click(),
+  );
+  const menus = document.querySelectorAll('[data-slot="popover-content"]');
+  const items = [...menus[menus.length - 1]!.querySelectorAll("button")];
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Demo Useraccount@rakazo.test",
+    "rakazo.example.test",
+    "",
+  ]);
+  await act(async () => items[2]!.click());
+  expect(onOpenServerWindow).toHaveBeenCalledWith("https://rakazo.example.test");
+  expect(onSwitchServer).not.toHaveBeenCalled();
+  await act(async () => items[1]!.click());
+  expect(onSwitchServer).toHaveBeenCalledWith("https://rakazo.example.test");
+});
+
+it("ends with Quit and stop bots where the desktop app offers it", async () => {
+  const onQuitAndStopBots = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+          onQuitAndStopBots={onQuitAndStopBots}
+        />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  const items = [...document.querySelectorAll('[data-slot="popover-content"] button')];
+  expect(items.slice(-2).map((item) => item.textContent)).toEqual([
+    "Log out",
+    "Quit and stop bots",
+  ]);
+  await act(async () => (items.at(-1) as HTMLElement).click());
+  expect(onQuitAndStopBots).toHaveBeenCalledOnce();
 });

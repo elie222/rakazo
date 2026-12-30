@@ -1,21 +1,9 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
-import type { ReactNode } from "react";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CompatibleModelFields } from "./compatible-model-fields";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 
 const rows = (count: number) => Array.from({ length: count }, (_, index) => `model-${index + 1}`);
 
@@ -41,6 +29,8 @@ function props(compatibleRows: string[], enabledModelIds: string[], modelId = ""
     headerRows: null,
     setHeaderRows: () => {},
     savedHeaderEndpointMatches: false,
+    sessionAffinity: false,
+    setSessionAffinity: () => {},
     credential: undefined,
     baseUrl: "http://127.0.0.1:8000/v1",
     endpointPreset: undefined,
@@ -50,8 +40,11 @@ function props(compatibleRows: string[], enabledModelIds: string[], modelId = ""
     enabledModelIds,
     modelId,
     setModelId: () => {},
+    typingAt: null,
+    setTypingAt: () => {},
     discoverModels: () => {},
     probeError: null,
+    probeLabels: undefined,
     probeModels: [],
     probing: false,
     selectionRevisionRef: { current: 0 },
@@ -64,7 +57,11 @@ function props(compatibleRows: string[], enabledModelIds: string[], modelId = ""
   };
 }
 
-async function renderFields(initialRows: string[], modelId = "") {
+async function renderFields(
+  initialRows: string[],
+  modelId = "",
+  probeLabels?: Record<string, string>,
+) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -76,6 +73,7 @@ async function renderFields(initialRows: string[], modelId = "") {
     return (
       <CompatibleModelFields
         {...props(compatibleRows, enabled, modelId)}
+        probeLabels={probeLabels}
         setEnabledModelIds={(update) =>
           setEnabled((current) => (typeof update === "function" ? update(current) : update))
         }
@@ -129,6 +127,18 @@ it("leaves a short discovered list without a search field", async () => {
   try {
     expect(visibleRows(view.container)).toEqual(["model-1", "model-2", "model-3"]);
     expect(search()).toBeNull();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("finds a server model by name or id and shows its name", async () => {
+  const view = await renderFields(rows(12), "", { "model-7": "Fast Chat" });
+  try {
+    for (const query of ["Fast", "model-7"]) {
+      await typeInto(search() as HTMLInputElement, query);
+      expect(visibleRows(view.container)).toEqual(["Fast Chat"]);
+    }
   } finally {
     await view.unmount();
   }

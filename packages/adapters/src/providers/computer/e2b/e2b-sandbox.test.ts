@@ -14,9 +14,10 @@ import {
   TimeoutError,
 } from "@e2b/desktop";
 import type { CommandRequest, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
+import { SandboxRateLimitError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import { sandboxIdleMs } from "../../../computers/computer-idle.js";
+import { sandboxIdleMs, sleepDeferReason } from "../../../computers/computer-idle.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../computers/computer-workspace.js";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { assertSandboxReadLimit } from "../../../computers/sandbox/sandbox-test-support.js";
@@ -379,21 +380,31 @@ describe("E2B computer backend", () => {
   });
 
   it("creates once when the real SDK answers 503, leaving retries to the lifecycle", async () => {
-    const requests = await withApiAnswering(503, async () => {
-      const provider = new E2BSandboxProvider("e2b_test");
-      await expect(
-        provider.provision({ botId: "bot-1", homePath: "/unused" }, context),
-      ).rejects.toMatchObject({ statusCode: 503 });
-    });
+    const bodies: unknown[] = [];
+    const requests = await withApiAnswering(
+      503,
+      async () => {
+        const provider = new E2BSandboxProvider("e2b_test");
+        await expect(
+          provider.provision({ botId: "bot-1", homePath: "/unused" }, context),
+        ).rejects.toMatchObject({ statusCode: 503 });
+      },
+      (body) => bodies.push(body),
+    );
     // A replayed create could start a second sandbox if the first 503 came after it started.
     expect(requests).toEqual(["POST /v2/sandboxes"]);
+    expect(bodies).toEqual([
+      expect.objectContaining({
+        network: expect.objectContaining({ allowPublicTraffic: false }),
+      }),
+    ]);
   });
 
   it.each([
     { method: "destroy", status: 404, outcome: "resolves" },
     { method: "destroy", status: 503, outcome: "rejects" },
     { method: "stop", status: 409, outcome: "resolves" },
-    { method: "stop", status: 429, outcome: "rejects" },
+    { method: "stop", status: 429, outcome: "rate_limited" },
     { method: "stop", status: 404, outcome: "gone" },
   ] as const)(
     "$method maps a real SDK $status without resuming the sandbox",
@@ -410,6 +421,8 @@ describe("E2B computer backend", () => {
         if (outcome === "resolves") await expect(result).resolves.toBeUndefined();
         else if (outcome === "rejects")
           await expect(result).rejects.toMatchObject({ statusCode: status });
+        else if (outcome === "rate_limited")
+          await expect(result).rejects.toBeInstanceOf(SandboxRateLimitError);
         else await expect(result).rejects.toSatisfy(isSandboxGoneError);
       });
       // One request: the lifecycle owns retries, and a stop or destroy never resumes the sandbox.
@@ -500,9 +513,11 @@ describe("E2B computer backend", () => {
       if (value.includes("ln -s")) profilesConfigured = true;
       return { stdout: "", stderr: "", exitCode: 0 };
     });
+    const writeFile = vi.fn(async () => []);
     const desktop = {
       sandboxId: "reused-e2b-box",
       commands: { run: command },
+      files: { write: writeFile },
       launch: vi.fn(async () => undefined),
       open: vi.fn(async () => undefined),
     } as unknown as Sandbox;
@@ -526,7 +541,11 @@ describe("E2B computer backend", () => {
     await provider.prepare(computer, context);
     await provider.prepare(computer, context);
 
-    expect(command.mock.calls.every(([value]) => value.includes("apt-get"))).toBe(true);
+    const setup = command.mock.calls.filter(([value]) => !value.includes("rakazo-page-browser"));
+    expect(setup).toHaveLength(2);
+    expect(setup.every(([value]) => value.includes("apt-get"))).toBe(true);
+    // Each start installs the page tools, so a computer that predates them gets them too.
+    expect(writeFile).toHaveBeenCalledTimes(2);
     expect(desktop.launch).not.toHaveBeenCalled();
   });
 
@@ -634,7 +653,7 @@ describe("E2B computer backend", () => {
     const command = vi.fn(async (value: string, _options?: Record<string, unknown>) => {
       const response = respond(value);
       if (response) return response;
-      if (value.includes("hang")) {
+      if (value === "'hang'") {
         throw new TimeoutError(
           "deadline_exceeded: This error is likely due to exceeding 'timeoutMs' — the total time a long running request (like command execution or directory watch) can be active.",
         );
@@ -968,7 +987,11 @@ describe("sandbox-gone detection", () => {
 });
 
 /** Runs `work` against a local API that answers every request with `status`; returns the requests. */
-async function withApiAnswering(status: number, work: () => Promise<void>): Promise<string[]> {
+async function withApiAnswering(
+  status: number,
+  work: () => Promise<void>,
+  onBody?: (body: unknown) => void,
+): Promise<string[]> {
   const requests: string[] = [];
   const server = createServer((request, response) => {
     // Local tools can probe any listening loopback port; the SDK never calls the root.
@@ -976,9 +999,16 @@ async function withApiAnswering(status: number, work: () => Promise<void>): Prom
       response.writeHead(404).end();
       return;
     }
-    requests.push(`${request.method} ${request.url}`);
-    response.writeHead(status, { "content-type": "application/json" });
-    response.end(JSON.stringify({ code: status, message: "sandbox unavailable" }));
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      if (onBody && chunks.length > 0) {
+        onBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      }
+      requests.push(`${request.method} ${request.url}`);
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify({ code: status, message: "sandbox unavailable" }));
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
@@ -1217,17 +1247,52 @@ describe("E2B sandbox lifecycle", () => {
     expect(create).toHaveBeenCalledTimes(created);
   });
 
+  it.each([
+    { status: async () => true, started: undefined },
+    { status: async () => false, started: true },
+    { status: async () => Promise.reject(new Error("fetch failed")), started: undefined },
+  ])("reports a computer it resumed as started", async ({ status, started }) => {
+    const fake = new FakeE2B();
+    const isRunning = vi.fn(status);
+    const provider = new E2BSandboxProvider("e2b_test", { ...fake.sdk, isRunning });
+    const computer = await provider.provision(
+      { botId: "bot-1", homePath: "/unused", providerRef: "box-1", providerKind: "e2b" },
+      context,
+    );
+    expect(computer.fresh).toBe(false);
+    expect(computer.started).toBe(started);
+    expect(isRunning).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes a computer that another process put to sleep a moment ago", async () => {
+    const fake = new FakeE2B();
+    const isRunning = async () => fake.state === "running";
+    const provider = new E2BSandboxProvider("e2b_test", { ...fake.sdk, isRunning });
+    const request = {
+      botId: "bot-1",
+      homePath: "/unused",
+      providerRef: "box-1",
+      providerKind: "e2b" as const,
+    };
+    await provider.provision(request, context);
+    fake.state = "paused";
+    await expect(provider.provision(request, context)).resolves.toMatchObject({ started: true });
+    expect(fake.state).toBe("running");
+  });
+
   it("does not replace a sandbox when connecting is rate limited", async () => {
     const fake = new FakeE2B();
     fake.connectError = new RateLimitError("429: rate limited");
     const create = vi.spyOn(fake.sdk, "create");
     const provider = new E2BSandboxProvider("e2b_test", fake.sdk);
-    await expect(
-      provider.provision(
+    const error = await provider
+      .provision(
         { botId: "bot-1", homePath: "/unused", providerRef: "box-1", providerKind: "e2b" },
         context,
-      ),
-    ).rejects.toBe(fake.connectError);
+      )
+      .catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SandboxRateLimitError);
+    expect((error as SandboxRateLimitError).cause).toBe(fake.connectError);
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -1265,7 +1330,7 @@ describe("E2B sandbox lifecycle", () => {
     const { fake, provider, computer } = await started();
     fake.setTimeoutError = apiError(400, "timeout too long");
     fake.connectError = new RateLimitError("429: rate limited");
-    await expect(provider.keepAlive(computer)).rejects.toBe(fake.connectError);
+    await expect(provider.keepAlive(computer)).rejects.toBeInstanceOf(SandboxRateLimitError);
 
     fake.connectError = undefined;
     fake.setTimeoutError = undefined;
@@ -1428,8 +1493,46 @@ describe("E2B sandbox lifecycle", () => {
   it("surfaces a rate-limited pause so the computer is not marked stopped while billing", async () => {
     const { fake, provider, computer } = await started();
     fake.pauseError = new RateLimitError("429: rate limited");
-    await expect(provider.stop(computer, context)).rejects.toBe(fake.pauseError);
+    const error = await provider.stop(computer, context).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SandboxRateLimitError);
+    expect((error as SandboxRateLimitError).cause).toBe(fake.pauseError);
     expect(fake.state).toBe("running");
+  });
+
+  it("reports every lifecycle call's rate limit as a computer rate limit", async () => {
+    const limit = new RateLimitError("429: rate limited");
+    const computer = { id: "box-1", providerRef: "box-1", kind: "e2b" as const, botId: "bot" };
+    const provider = new E2BSandboxProvider("test-key");
+    const spies = [
+      vi.spyOn(Sandbox, "create").mockRejectedValue(limit),
+      vi.spyOn(Sandbox, "connect").mockRejectedValue(limit),
+      vi.spyOn(Sandbox, "getInfo").mockRejectedValue(limit),
+      vi.spyOn(Sandbox, "pause").mockRejectedValue(limit),
+      vi.spyOn(Sandbox, "kill").mockRejectedValue(limit),
+    ];
+    try {
+      const failures = [
+        await provider
+          .provision({ botId: "bot", homePath: "/unused" }, context)
+          .catch((failure: unknown) => failure),
+        await provider
+          .provision(
+            { botId: "bot", homePath: "/unused", providerRef: "box-1", providerKind: "e2b" },
+            context,
+          )
+          .catch((failure: unknown) => failure),
+        await provider.isRunning(computer, context).catch((failure: unknown) => failure),
+        await provider.stop(computer, context).catch((failure: unknown) => failure),
+        await provider.destroy(computer, context).catch((failure: unknown) => failure),
+      ];
+      for (const failure of failures) {
+        expect(failure).toBeInstanceOf(SandboxRateLimitError);
+        expect((failure as SandboxRateLimitError).cause).toBe(limit);
+        expect(sleepDeferReason(failure)).toBe("rate_limited");
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   it.each(["running", "paused", "killed"] as const)(

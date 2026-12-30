@@ -47,27 +47,55 @@ describe("computer screen url", () => {
   const callScreenUrl = async (
     connectScreen: () => Promise<unknown>,
     updateMany = vi.fn().mockResolvedValue({ count: 1 }),
-    input: { preview?: boolean } = {},
+    input: {
+      preview?: boolean;
+      viewOnly?: boolean;
+      controlLeaseId?: string;
+      existingLease?: "reject" | "replace";
+    } = {},
+    holdingControl = false,
+    route: "screenUrl" | "takeover" = "screenUrl",
   ) => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const endRun = vi.fn().mockResolvedValue(1);
+    let active = holdingControl;
+    const releaseUserControl = vi.fn(async () => {
+      active = false;
+      return true;
+    });
     const prisma = {
+      spaceMember: {
+        count: vi.fn(async () => 1),
+        findUnique: vi.fn(async () => ({ role: "owner" })),
+      },
       bot: {
-        findFirst: vi.fn().mockResolvedValue({
+        findFirst: vi.fn().mockImplementation(async () => ({
           id: "bot-1",
           screenGeneration: 2,
           thread: { id: "thread-1" },
-          computer: computerRow,
-        }),
+          computer: active
+            ? {
+                ...computerRow,
+                controlHolder: "user",
+                controlUserId: actor.userId,
+                controlBotId: "bot-1",
+                controlLeaseId: "lease-1",
+                controlLeaseExpiresAt: new Date(Date.now() + 60_000),
+              }
+            : computerRow,
+        })),
       },
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
       $executeRaw: endRun,
       computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = {
       prisma,
       sandbox: { connectScreen },
-      jobs: { enqueue },
+      events: { releaseUserControl, append: vi.fn().mockResolvedValue(undefined) },
+      jobs: { enqueue, cancel: vi.fn().mockResolvedValue(undefined) },
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -80,14 +108,14 @@ describe("computer screen url", () => {
     const handler = appHandler(deps);
     const response = await handle(
       handler,
-      new Request("http://127.0.0.1/rpc/computer/screenUrl", {
+      new Request(`http://127.0.0.1/rpc/computer/${route}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ json: { botId: "bot-1", ...input } }),
       }),
       { prefix: "/rpc", context: { actor } },
     );
-    return { response, updateMany, endRun, enqueue };
+    return { response, updateMany, endRun, enqueue, releaseUserControl };
   };
 
   it("pushes back the computer's sleep for a full-window read but not for a preview", async () => {
@@ -98,6 +126,92 @@ describe("computer screen url", () => {
     const preview = await callScreenUrl(connectScreen, undefined, { preview: true });
     expect(preview.response.status).toBe(200);
     expect(preview.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("opens a view-only screen even for the person holding control", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(connectScreen, undefined, { viewOnly: true }, true);
+    expect(response.status).toBe(200);
+    expect(connectScreen).toHaveBeenCalledWith(
+      expect.anything(),
+      { view: "stream", interactive: false, controlToken: undefined },
+      expect.anything(),
+    );
+    const { json } = await response.json();
+    const url = new URL(json.url);
+    expect(openScreenCapability(url.pathname, "fake-test-secret")?.target.interactive).toBe(false);
+  });
+
+  it("rejects a screen request from an earlier control lease", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "old-lease" },
+      true,
+    );
+    expect(response.status).toBe(409);
+    expect(connectScreen).not.toHaveBeenCalled();
+  });
+
+  it("lets a person explicitly move their control to a new page", async () => {
+    const { response, releaseUserControl } = await callScreenUrl(
+      async () => ({ url: "https://screen.example/vnc.html" }),
+      undefined,
+      { existingLease: "replace" },
+      true,
+      "takeover",
+    );
+    expect(response.status).toBe(200);
+    expect(releaseUserControl).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseId: "lease-1" }),
+    );
+    const { json } = await response.json();
+    expect(json.leaseId).not.toBe("lease-1");
+  });
+
+  it("keeps another page's lease on the first request to take control", async () => {
+    const { response, releaseUserControl } = await callScreenUrl(
+      async () => ({ url: "https://screen.example/vnc.html" }),
+      undefined,
+      { existingLease: "reject" },
+      true,
+      "takeover",
+    );
+    expect(response.status).toBe(409);
+    expect(releaseUserControl).not.toHaveBeenCalled();
+  });
+
+  it("accepts the matching lease on a read-only request without sending input rights", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "lease-1", viewOnly: true },
+      true,
+    );
+    expect(response.status).toBe(200);
+    expect(connectScreen).toHaveBeenCalledWith(
+      expect.anything(),
+      { view: "stream", interactive: false, controlToken: undefined },
+      expect.anything(),
+    );
+  });
+
+  it("opens an interactive screen for the matching control lease", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "lease-1" },
+      true,
+    );
+    expect(response.status).toBe(200);
+    expect(connectScreen).toHaveBeenCalledWith(
+      expect.anything(),
+      { view: "stream", interactive: true, controlToken: "lease-1" },
+      expect.anything(),
+    );
   });
 
   it("issues lifecycle-bound capabilities for managed-provider screens too", async () => {
@@ -144,6 +258,26 @@ describe("computer screen url", () => {
     });
   });
 
+  it("advertises a top-level read-only viewer on the configured web origin", async () => {
+    const { response } = await callScreenUrl(
+      async () => ({
+        url: "embedded-screen://desktop?code=once",
+        singleUseSignIn: { screen: "desktop-1" },
+      }),
+      undefined,
+      { viewOnly: true },
+      true,
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      json: {
+        url: "embedded-screen://desktop?code=once&view_only=true",
+        externalUrl: "http://127.0.0.1:5173/computer-screen/screen.html#code=once&view_only=true",
+        singleUseSignIn: { screen: "desktop-1:view" },
+      },
+    });
+  });
+
   it("clears the row instead of 500ing when the provider says the sandbox is gone", async () => {
     const { response, updateMany, endRun } = await callScreenUrl(() =>
       Promise.reject(
@@ -155,8 +289,21 @@ describe("computer screen url", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ json: { url: null } });
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", providerRef: null },
+      where: {
+        id: "computer-1",
+        providerRef: "sandbox-ref-1",
+        kind: "e2b",
+        state: "running",
+        screenGeneration: 3,
+        maintenanceId: null,
+      },
+      data: {
+        state: "stopped",
+        runningSince: null,
+        awakeUntil: null,
+        lastForegroundAt: null,
+        providerRef: null,
+      },
     });
     expect(endRun.mock.calls.map(([, , reason]) => reason)).toEqual(["gone"]);
   });
@@ -241,10 +388,16 @@ describe("computer terminal and file transfer", () => {
       writeFile: vi.fn().mockResolvedValue(undefined),
     };
     const prisma = {
-      spaceMember: { count: vi.fn(async () => 1) },
+      spaceMember: {
+        count: vi.fn(async () => 1),
+        findUnique: vi.fn(async () => ({ role: "owner" })),
+      },
       bot: {
+        findUnique: vi.fn(async () => prisma.bot.findFirst({} as never)),
         findFirst: vi.fn().mockResolvedValue({
           id: "bot-1",
+          spaceId: "workspace-1",
+          archivedAt: null,
           screenGeneration: 2,
           thread: { id: "thread-1" },
           computer: {
@@ -265,12 +418,18 @@ describe("computer terminal and file transfer", () => {
       },
       computer: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi.fn().mockResolvedValue(null),
         findUniqueOrThrow: vi.fn(),
         findUnique: vi.fn().mockResolvedValue(null),
       },
-      computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
+      computerExecutionLease: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
       run: { findFirst: vi.fn().mockResolvedValue(null) },
       taughtSkill: { findFirst: vi.fn().mockResolvedValue(null) },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -309,6 +468,50 @@ describe("computer terminal and file transfer", () => {
     return { sandbox, prisma, deps, call };
   }
 
+  it.each(["space", "selected"])("denies timed holds to a %s bot viewer", async (access) => {
+    const { sandbox, call, prisma } = setup({ kind: "e2b", ownConnection: true });
+    Object.assign(sandbox, { billsWhileRunning: () => true });
+    const viewer = { role: "user" };
+    Object.assign(prisma, {
+      botMember: { findFirst: async () => viewer },
+      spaceMember: { count: async () => 1, findUnique: async () => ({ role: "member" }) },
+    });
+    Object.assign((await prisma.bot.findFirst())!, {
+      userId: "another-user",
+      access,
+      spaceRole: "user",
+      members: access === "selected" ? [viewer] : [],
+    });
+    expect((await call("keepAwake", { computerId: "computer-1", hours: 4 })).status).toBe(403);
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("bounds a timed hold to the running computer and refuses a stale request", async () => {
+    const { sandbox, call, prisma } = setup({
+      kind: "e2b",
+      ownConnection: true,
+      homeRevision: "rev",
+    });
+    Object.assign(sandbox, { billsWhileRunning: () => true });
+    const before = Date.now();
+    const request = { computerId: "computer-1", hours: 4 };
+    expect((await call("keepAwake", request)).status).toBe(200);
+    const write = vi.mocked(prisma.computer.updateMany).mock.calls[0]![0];
+    expect(write.where).toMatchObject({
+      state: "running",
+      providerRef: "sandbox-ref-1",
+      maintenanceId: null,
+    });
+    expect((write.data.awakeUntil as Date).getTime()).toBeGreaterThanOrEqual(before + 4 * 3600000);
+    expect((write.data.awakeUntil as Date).getTime()).toBeLessThanOrEqual(Date.now() + 4 * 3600000);
+    expect((await call("keepAwake", { ...request, hours: 0 })).status).toBe(200);
+    expect(vi.mocked(prisma.computer.updateMany).mock.calls[1]![0].data.awakeUntil).toBeNull();
+    vi.mocked(prisma.computer.updateMany).mockResolvedValueOnce({ count: 0 });
+    expect((await call("keepAwake", request)).status).toBe(409);
+    expect((await call("keepAwake", { ...request, computerId: "other" })).status).not.toBe(200);
+    expect(prisma.computer.updateMany).toHaveBeenCalledTimes(3);
+  });
+
   it("prepares an unused bot's folders before listing a running Team Computer", async () => {
     const { sandbox, call } = setup();
     let prepared = false;
@@ -343,6 +546,21 @@ describe("computer terminal and file transfer", () => {
       status: 409,
       body: { json: { message: "Someone else is using this computer" } },
     });
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("judges Take control on the computer the bot uses when control is granted", async () => {
+    const { prisma, call } = setup();
+    vi.mocked(prisma.spaceMember.findUnique).mockResolvedValue({ role: "member" } as never);
+    const onTeam = (await prisma.bot.findFirst({} as never)) as unknown as {
+      computer: Record<string, unknown>;
+    };
+    // The bot was on this member's own computer when they asked, then moved to the Team Computer.
+    vi.mocked(prisma.bot.findFirst).mockResolvedValueOnce({
+      ...onTeam,
+      computer: { ...onTeam.computer, scope: "member", userId: "user-1" },
+    } as never);
+    await expect(call("takeover", {})).resolves.toMatchObject({ status: 403 });
     expect(prisma.computer.updateMany).not.toHaveBeenCalled();
   });
 
@@ -474,6 +692,23 @@ describe("computer terminal and file transfer", () => {
     });
   });
 
+  it("records input only for the current controller and the lease that saw it", async () => {
+    const { prisma, call } = setup({ ...controlled, controlUserId: "user-1" });
+    const activity = () =>
+      vi
+        .mocked(prisma.computer.updateMany)
+        .mock.calls.filter(([write]) => write.data.lastForegroundAt);
+    const input = { controlLeaseId: "lease-1", userInput: true };
+    expect((await call("heartbeat", { controlLeaseId: input.controlLeaseId })).status).toBe(200);
+    expect((await call("heartbeat", { ...input, controlLeaseId: "old" })).status).not.toBe(200);
+    expect(activity()).toHaveLength(0);
+    expect((await call("heartbeat", input)).status).toBe(200);
+    expect(activity()).toHaveLength(1);
+    const watcher = setup({ ...controlled, controlUserId: "user-2" });
+    expect((await watcher.call("heartbeat", input)).status).not.toBe(200);
+    expect(watcher.prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
   it("does not renew someone else's control from a watcher's check-in", async () => {
     const { prisma, call } = setup({ ...controlled, controlUserId: "user-2" });
     await expect(call("heartbeat", {})).resolves.toMatchObject({ status: 200 });
@@ -482,6 +717,31 @@ describe("computer terminal and file transfer", () => {
         data: { controlLeaseExpiresAt: expect.any(Date) },
       }),
     );
+  });
+
+  it("includes a dedicated computer’s repair conflict in status", async () => {
+    const { prisma, call } = setup({ scope: "dedicated", state: "error" });
+    vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
+    await expect(call("status", {})).resolves.toMatchObject({
+      status: 200,
+      body: { json: { canUpdate: true, repairBlocked: true } },
+    });
+  });
+
+  it("reports a stranded screen lease as a repair conflict", async () => {
+    const { call } = setup({ state: "error", controlLeaseId: "revoking-lease" });
+    await expect(call("status", {})).resolves.toMatchObject({
+      status: 200,
+      body: { json: { controlHolder: "none", repairBlocked: true } },
+    });
+  });
+
+  it.each(["recover", "reset"])("refuses %s after the bot changes computers", async (action) => {
+    const { prisma, call } = setup({ state: "error" });
+    await expect(call(action, { expectedComputerId: "old-computer" })).resolves.toMatchObject({
+      status: 409,
+    });
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
   });
 
   it("prepares the bot's folders when boot reuses an already running Team Computer", async () => {
@@ -508,8 +768,21 @@ describe("computer terminal and file transfer", () => {
 
     await expect(call("boot", {})).resolves.toMatchObject({ status: 409 });
     expect(prisma.computer.updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", providerRef: null },
+      where: {
+        id: "computer-1",
+        providerRef: "sandbox-ref-1",
+        kind: "docker",
+        state: "running",
+        screenGeneration: 3,
+        maintenanceId: null,
+      },
+      data: {
+        state: "stopped",
+        runningSince: null,
+        awakeUntil: null,
+        lastForegroundAt: null,
+        providerRef: null,
+      },
     });
     expect(findUniqueOrThrow).toHaveBeenCalledWith({ where: { id: "computer-1" } });
   });
@@ -556,15 +829,36 @@ describe("computer terminal and file transfer", () => {
       body: { json: { url: null } },
     });
     expect(gone.prisma.computer.updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", providerRef: null },
+      where: {
+        id: "computer-1",
+        providerRef: "sandbox-ref-1",
+        kind: "docker",
+        state: "running",
+        screenGeneration: 3,
+        maintenanceId: null,
+      },
+      data: {
+        state: "stopped",
+        runningSince: null,
+        awakeUntil: null,
+        lastForegroundAt: null,
+        providerRef: null,
+      },
     });
 
     const blip = setup(controlled);
     blip.sandbox.connectTerminal.mockRejectedValueOnce(new Error("fetch failed"));
     await expect(blip.call("terminalUrl", {})).resolves.toMatchObject({ status: 500 });
     expect(blip.prisma.computer.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({ data: { state: "stopped", providerRef: null } }),
+      expect.objectContaining({
+        data: {
+          state: "stopped",
+          runningSince: null,
+          awakeUntil: null,
+          lastForegroundAt: null,
+          providerRef: null,
+        },
+      }),
     );
   });
 
@@ -624,6 +918,18 @@ describe("computer terminal and file transfer", () => {
     );
   });
 
+  it.each(["files", "readFile", "downloadFile"] as const)(
+    "answers 400 when %s is given a path that leaves the workspace",
+    async (procedure) => {
+      const { sandbox, call } = setup(controlled);
+      await expect(call(procedure, { path: "../../../x" })).resolves.toMatchObject({
+        status: 400,
+        body: { json: { code: "BAD_REQUEST", message: "Path escapes the computer workspace" } },
+      });
+      expect(sandbox.readFile).not.toHaveBeenCalled();
+    },
+  );
+
   it("rejects team uploads into another bot workspace", async () => {
     const contentBase64 = Buffer.from("x").toString("base64");
     const { sandbox, call } = setup(controlled);
@@ -668,6 +974,20 @@ describe("computer terminal and file transfer", () => {
     }
   });
 
+  it("answers 400 when a stopped computer's path is a directory", async () => {
+    const home = new LocalAgentHomeStore(tmpdir());
+    vi.spyOn(home, "readFile").mockRejectedValueOnce(
+      Object.assign(new Error("EISDIR: illegal operation on a directory, read"), {
+        code: "EISDIR",
+      }),
+    );
+    const { call } = setup({ state: "stopped" }, undefined, home);
+    await expect(call("readFile", { path: "subdir" })).resolves.toMatchObject({
+      status: 400,
+      body: { json: { code: "BAD_REQUEST", message: "path is a directory" } },
+    });
+  });
+
   it("answers 400 when a stopped computer's file is too large to preview", async () => {
     const home = new LocalAgentHomeStore(tmpdir());
     vi.spyOn(home, "readFile").mockRejectedValueOnce(new SandboxFileTooLargeError(1024));
@@ -697,7 +1017,7 @@ describe("computer terminal and file transfer", () => {
       expect.anything(),
       "bots/bot-1/notes.txt",
       expect.anything(),
-      { maxBytes: 10 * 1024 * 1024 },
+      { maxBytes: 250 * 1024 * 1024 },
     );
     const stopped = setup({ state: "stopped" });
     await expect(stopped.call("downloadFile", { path: "notes.txt" })).resolves.toMatchObject({
@@ -711,6 +1031,44 @@ describe("computer terminal and file transfer", () => {
     await expect(call("downloadFile", { path: "big.zip" })).resolves.toMatchObject({
       status: 400,
       body: { json: { code: "BAD_REQUEST", message: "File exceeds the 10 MiB download limit." } },
+    });
+  });
+
+  it("reports the limit the sandbox itself enforced when a download is too large", async () => {
+    const { sandbox, call } = setup();
+    sandbox.readFile.mockRejectedValueOnce(new SandboxFileTooLargeError(8 * 1024 * 1024));
+    await expect(call("downloadFile", { path: "big.zip" })).resolves.toMatchObject({
+      status: 400,
+      body: { json: { message: "File exceeds the 8 MiB download limit." } },
+    });
+  });
+
+  it("holds host computers to their transfer limit and other kinds to the server limit", async () => {
+    const hostLimit = adapters.sandboxKindCapabilities("desktop").maxFileBytes ?? 0;
+    expect(hostLimit).toBeGreaterThan(0);
+    expect(hostLimit).toBeLessThan(10 * 1024 * 1024);
+    const over = Buffer.alloc(hostLimit + 1).toString("base64");
+    const host = setup({ ...controlled, kind: "desktop" });
+    await expect(
+      host.call("uploadFile", { path: "a.bin", contentBase64: over }),
+    ).resolves.toMatchObject({
+      status: 400,
+      body: { json: { message: "File exceeds the 8 MiB upload limit." } },
+    });
+    expect(host.sandbox.writeFile).not.toHaveBeenCalled();
+    await host.call("downloadFile", { path: "a.bin" });
+    expect(host.sandbox.readFile).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      { maxBytes: hostLimit },
+    );
+
+    const other = setup(controlled);
+    await expect(
+      other.call("uploadFile", { path: "a.bin", contentBase64: over }),
+    ).resolves.toMatchObject({
+      status: 200,
     });
   });
 
@@ -752,7 +1110,10 @@ describe("quarantined computer stop", () => {
         return { count: 1 };
       });
       const prisma = {
-        spaceMember: { count: vi.fn(async () => 1) },
+        spaceMember: {
+          count: vi.fn(async () => 1),
+          findUnique: vi.fn(async () => ({ role: "owner" })),
+        },
         bot: {
           findFirst: vi.fn(async () => {
             const snapshot = { ...row };
@@ -766,7 +1127,11 @@ describe("quarantined computer stop", () => {
             };
           }),
         },
-        computer: { updateMany, findUnique: vi.fn(async () => null) },
+        computer: {
+          updateMany,
+          findUnique: vi.fn(async () => null),
+          findFirst: vi.fn(async () => null),
+        },
         computerRun: { updateMany: endRun },
         computerExecutionLease: {
           updateMany: vi.fn(async () => ({ count: 0 })),
@@ -778,6 +1143,7 @@ describe("quarantined computer stop", () => {
         .spyOn(adapters, "checkpointAndStopComputer")
         .mockImplementation(async () => {
           if (race === "during-stop") row.state = "quarantined";
+          return "stopped" as const;
         });
       const deps = {
         prisma,
@@ -792,7 +1158,7 @@ describe("quarantined computer stop", () => {
         },
       } as unknown as RouterDeps;
       try {
-        const handler = new RPCHandler(createRouter(deps));
+        const handler = appHandler(deps);
         const response = await handle(
           handler,
           new Request("http://127.0.0.1/rpc/computer/stop", {
@@ -846,6 +1212,7 @@ describe("bot restore computer quota", () => {
       bot: botApi,
       computer,
       routine: { findMany: vi.fn(async () => []) },
+      botTemplateShare: { findFirst: vi.fn(async () => null) },
       $queryRaw,
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({ $queryRaw, computer, bot: botApi }),

@@ -1,4 +1,8 @@
-import type { VoiceVerifyResult } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  VoiceTranscribeRequest,
+  VoiceVerifyResult,
+} from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { VoiceAccountErrorCode } from "@rakazo/contracts";
 import {
@@ -12,6 +16,9 @@ import { readBodyCapped } from "../web/web-ssrf.js";
 
 export const MAX_SPEAK_CHARS = 2000;
 export const MAX_VOICE_JSON_BYTES = 1024 * 1024;
+/** A JSON reply that carries a whole clip as base64, which is a third longer than its bytes. */
+export const MAX_VOICE_AUDIO_JSON_BYTES =
+  Math.ceil(MAX_VOICE_AUDIO_BYTES / 3) * 4 + MAX_VOICE_JSON_BYTES;
 const VOICE_RESPONSE_TOO_LARGE = "Voice response is too large.";
 
 /** Header-safe speech model id. A connection override wins over the deployment default. */
@@ -65,11 +72,11 @@ export async function readVoiceText(res: Response): Promise<string | null> {
 
 export async function readVoiceJson(
   res: Response,
-  options: { requireValid?: boolean; rawOnInvalid?: boolean } = {},
+  options: { requireValid?: boolean; rawOnInvalid?: boolean; maxBytes?: number } = {},
 ): Promise<unknown> {
   let bytes: Uint8Array;
   try {
-    bytes = await readVoiceBytes(res, MAX_VOICE_JSON_BYTES);
+    bytes = await readVoiceBytes(res, options.maxBytes ?? MAX_VOICE_JSON_BYTES);
   } catch (error) {
     if (error instanceof ResponseTooLargeError) throw error;
     if (options.requireValid) throw new Error("Voice provider response could not be read.");
@@ -174,8 +181,10 @@ export function voiceAccountIssue(
 ): VoiceAccountErrorCode | undefined {
   if (status === 402) return "VOICE_OUT_OF_CREDIT";
   if (status === 429) {
-    return openAiErrorCode(body) === "insufficient_quota" ||
-      BILLING_MESSAGE.test(voiceErrorDetail(body))
+    const code = openAiErrorCode(body);
+    // A rate limit passes with time, even when its message points to billing to raise it.
+    if (code === "rate_limit_exceeded") return undefined;
+    return code === "insufficient_quota" || BILLING_MESSAGE.test(voiceErrorDetail(body))
       ? "VOICE_OUT_OF_CREDIT"
       : undefined;
   }
@@ -214,7 +223,24 @@ export function voiceRequestError(
   // The provider's own text stays in the cause: a server error can carry its internals.
   if (status >= 500)
     return new VoiceProviderUnavailableError(undefined, { cause: new Error(message) });
-  return new Error(message);
+  // Only the display-safe response may contribute a reason to logs.
+  return new VoiceProviderRefusedError(message, status, reasonCode(body));
+}
+
+/** The provider refused a request it could not serve, such as a voice the chosen model lacks. */
+export class VoiceProviderRefusedError extends Error {
+  /** The provider's machine-readable reason, safe to log, unlike its message. */
+  readonly reason: string | undefined;
+
+  constructor(
+    message: string,
+    readonly status: number,
+    reason?: string,
+  ) {
+    super(message);
+    this.name = "VoiceProviderRefusedError";
+    this.reason = reason && /^[\w.-]{1,64}$/.test(reason) ? reason : undefined;
+  }
 }
 
 export async function requireOk(res: Response, provider: string, what: string): Promise<Response> {
@@ -230,6 +256,7 @@ export async function verifyVoiceHttpGet(options: {
 }): Promise<VoiceVerifyResult> {
   try {
     const res = await fetch(options.url, {
+      redirect: "error",
       headers: options.headers,
       signal: deadlineSignal(20_000, options.signal),
     });
@@ -260,4 +287,36 @@ const LANGUAGE_TAG = /^([A-Za-z]{2,3})(?:-[A-Za-z0-9]{2,8})*$/;
 export function voiceLanguageHint(language: string | undefined): string | undefined {
   const match = LANGUAGE_TAG.exec(language?.trim() ?? "");
   return match?.[1] ? match[1].toLowerCase() : undefined;
+}
+
+/** Sends an OpenAI-shaped multipart audio transcription request and parses its JSON response. */
+export async function postVoiceTranscription(options: {
+  url: string;
+  provider: string;
+  model: string;
+  request: VoiceTranscribeRequest;
+  context: AdapterContext;
+  responseFormat?: string;
+}): Promise<{ res: Response; body: unknown }> {
+  const form = new FormData();
+  form.set("model", options.model);
+  if (options.responseFormat) form.set("response_format", options.responseFormat);
+  const language = voiceLanguageHint(options.request.language);
+  if (language?.length === 2) form.set("language", language);
+  form.set(
+    "file",
+    new Blob([new Uint8Array(options.request.audio)], {
+      type: options.request.mimeType || "audio/webm",
+    }),
+    speechUploadName(options.request.mimeType),
+  );
+  const res = await fetch(options.url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${options.request.apiKey}` },
+    body: form,
+    signal: deadlineSignal(60_000, options.request.signal ?? options.context.signal),
+  });
+  const body = await readVoiceJson(res, { requireValid: res.ok });
+  if (!res.ok) throw voiceRequestError(res.status, options.provider, "transcribing", body);
+  return { res, body };
 }

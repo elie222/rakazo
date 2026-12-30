@@ -1,8 +1,10 @@
 import type { Routine } from "@rakazo/contracts";
+import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
 import type { Panel, RightPanelState } from "./right-panel-state";
 import {
+  panelClosesOnEscape,
   readRightPanelState,
   rightPanelStorageKey,
   writeRightPanelState,
@@ -18,6 +20,8 @@ export function useRightPanel({
 }) {
   const [modelFocusRequest, setModelFocusRequest] = useState(0);
   const [panel, setPanelState] = useState<Panel>(null);
+  const [panelCoversChat, setPanelCoversChat] = useState(false);
+  const [panelOverlays, setPanelOverlays] = useState(false);
   const [restoredPanelKey, setRestoredPanelKey] = useState<string | null>(null);
   const panelStorageKeyRef = useRef<string | null>(null);
   const observedPanelKey = useRef<string | null>(null);
@@ -51,10 +55,25 @@ export function useRightPanel({
     setRestoredPanelKey(destKey);
   }
 
+  const dismissPanel = useCallback(
+    (computerOpen: boolean, hasHelper: boolean) => {
+      if ((panel === "helper" && !hasHelper) || !panelClosesOnEscape(panel, computerOpen))
+        return false;
+      setPanel(null);
+      return true;
+    },
+    [panel, setPanel],
+  );
+
   return {
     panel,
     setPanel,
     setPanelState,
+    panelCoversChat,
+    setPanelCoversChat,
+    panelOverlays,
+    setPanelOverlays,
+    dismissPanel,
     openPanelInChat,
     modelFocusRequest,
     setModelFocusRequest,
@@ -123,7 +142,7 @@ export function useRightPanelRestore({
 
   useEffect(() => {
     if (!panelStorageKey) return;
-    if (observedPanelKey.current !== panelStorageKey) {
+    if (observedPanelKey.current !== panelStorageKey || pendingExplicitPanel.current) {
       observedPanelKey.current = panelStorageKey;
       if (pendingExplicitPanel.current || explicitPanelTarget.current === panelStorageKey) {
         pendingExplicitPanel.current = false;
@@ -143,7 +162,10 @@ export function useRightPanelRestore({
       pendingPanelRestore.current = null;
       return;
     }
-    if (saved.panel === "routine" && saved.routineId && routinesBotId !== activeId) return;
+    if (saved.panel === "routine" && saved.routineId && routinesBotId !== activeId) {
+      setPanelState(null);
+      return;
+    }
     let next = saved.panel;
     if (next === "routine") {
       const routine = saved.routineId
@@ -165,4 +187,83 @@ export function useRightPanelRestore({
       return;
     writeRightPanelState(panelStorageKey, panel, editingRoutineId);
   }, [panelStorageKey, restoredPanelKey, panel, editingRoutineId]);
+}
+
+export function chatSettingsOpener(
+  rightPanel: RightPanel,
+  userId: string | undefined,
+  currentSpaceId: string | undefined,
+  openSpaceChat: (spaceId: string, path: string) => void,
+  navigate: (path: string) => void,
+) {
+  return function openChatSettings(kind: "bot" | "group", id: string, spaceId = currentSpaceId) {
+    const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
+    const nextPanel = kind === "bot" ? "settings" : "group-settings";
+    const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
+    if (spaceId && spaceId !== currentSpaceId) {
+      if (destKey) writeRightPanelState(destKey, nextPanel);
+      openSpaceChat(spaceId, path);
+      return;
+    }
+    rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+  };
+}
+
+/** Stable callbacks passed to memoized composer and side-panel subtrees. */
+export function useShellPanelCallbacks<
+  TBot extends { id: string },
+  TMe extends { sandboxProvider?: string | null; computerSettingsEnabled?: boolean | null },
+>(
+  roster: {
+    setBots: Dispatch<SetStateAction<TBot[]>>;
+    bootstrapMe: TMe | null | undefined;
+    setBootstrapMe: Dispatch<SetStateAction<TMe | null | undefined>>;
+  },
+  rightPanel: { dismissPanel: (computerOpen: boolean, hasHelper: boolean) => boolean },
+  dialogs: { setClearTarget: (target: { kind: "bot"; chat: TBot }) => void },
+  openSettings: (
+    section: "models" | "computer",
+    spaceId?: string | null,
+    provider?: string | null,
+  ) => void,
+  computerOpen: boolean,
+  hasHelper: boolean,
+  holdComputerRecovery: () => void,
+) {
+  const { setBots, bootstrapMe, setBootstrapMe } = roster;
+  const { dismissPanel } = rightPanel;
+  const { setClearTarget } = dialogs;
+  const computerSettingsEnabled = bootstrapMe?.computerSettingsEnabled === true;
+  const onBotSaved = useCallback(
+    (u: TBot) => setBots((c) => c.map((b) => (b.id === u.id ? u : b))),
+    [setBots],
+  );
+  const onDismissPanel = useCallback(
+    () => dismissPanel(computerOpen, hasHelper),
+    [dismissPanel, computerOpen, hasHelper],
+  );
+  const onConnectModelProvider = useCallback(
+    (p: string) => openSettings("models", null, p),
+    [openSettings],
+  );
+  const onClearBot = useCallback(
+    (chat: TBot) => setClearTarget({ kind: "bot", chat }),
+    [setClearTarget],
+  );
+  const onComputerRecovered = useCallback(
+    (sandboxProvider: string) => {
+      setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev));
+      holdComputerRecovery();
+    },
+    [setBootstrapMe, holdComputerRecovery],
+  );
+  const openComputerSettings = useCallback(() => openSettings("computer"), [openSettings]);
+  return {
+    onBotSaved,
+    onDismissPanel,
+    onConnectModelProvider,
+    onClearBot,
+    onComputerRecovered,
+    onOpenComputerSettings: computerSettingsEnabled ? openComputerSettings : undefined,
+  };
 }

@@ -1,22 +1,25 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
-import { credentialForModel, modelThinkingLevels } from "@rakazo/core";
+import {
+  connectionForModelChoice,
+  modelDefaultThinkingLevel,
+  modelThinkingLevels,
+} from "@rakazo/core";
+import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
+  Checkbox,
+  Field,
+  FieldLabel,
   OptionSelect,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Switch,
 } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
-import {
-  connectedModelOptions,
-  parseModelOptionKey,
-  thinkingLevelLabel,
-} from "../../../lib/models/model-catalog";
-import { rpc } from "../../../lib/query/rpc";
+import { connectedModelOptions, parseModelOptionKey } from "../../../lib/models/model-catalog";
+import { useSpaceQueries } from "../../../lib/query/query";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 
 /** The advanced popover that picks a model and thinking level for this routine. */
@@ -24,22 +27,20 @@ export function RoutineModelSettings({
   draft,
   onChange,
   fieldId,
+  messagingApp,
+  computerOffered = false,
 }: {
   draft: RoutineDraftState;
   onChange: (next: RoutineDraftState) => void;
   fieldId: string;
+  /** The viewer owns the routine and its bot and has a computer paired. */
+  messagingApp?: string;
+  computerOffered?: boolean;
 }) {
   const { t } = useLingui();
-  const [credentials, setCredentials] = useState<ModelCredential[]>([]);
-  const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([]);
-  useEffect(() => {
-    void Promise.all([rpc.models.credentials(), rpc.models.list()])
-      .then(([nextCredentials, nextCatalog]) => {
-        setCredentials(nextCredentials);
-        setCatalog(nextCatalog);
-      })
-      .catch(() => undefined);
-  }, []);
+  const queries = useSpaceQueries();
+  const credentials = useQuery(queries.models.credentials.queryOptions()).data ?? [];
+  const catalog = useQuery(queries.models.list.queryOptions()).data ?? [];
   const modelOptions = connectedModelOptions(credentials, catalog);
   const selectedModel = draft.modelKey ? parseModelOptionKey(draft.modelKey) : null;
   const selectedEntry = selectedModel
@@ -47,17 +48,19 @@ export function RoutineModelSettings({
         (entry) => entry.provider === selectedModel.provider && entry.id === selectedModel.modelId,
       )
     : undefined;
-  const selectedCredential = credentialForModel(
-    credentials,
-    selectedModel?.provider,
-    selectedModel?.modelId,
-  );
+  const selectedCredential = selectedModel
+    ? connectionForModelChoice(credentials, selectedModel)
+    : undefined;
   const thinkingOptions = modelThinkingLevels(
     selectedCredential,
     selectedEntry,
     selectedModel?.modelId,
   ).filter((level) => level !== "off");
-  const defaultThinkingLevel = selectedCredential?.thinkingLevel ?? "medium";
+  const defaultThinkingLevel = modelDefaultThinkingLevel(
+    selectedCredential,
+    selectedModel?.modelId,
+    thinkingOptions,
+  );
 
   return (
     <Popover>
@@ -73,19 +76,20 @@ export function RoutineModelSettings({
         }
       >
         <SlidersHorizontal />
-        {draft.modelKey || (draft.inChat && !draft.watch) ? (
+        {draft.modelKey || (!draft.watch && (draft.inChat || draft.useComputer)) ? (
           <span
             aria-hidden
             className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-muted-foreground"
           />
         ) : null}
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] p-4">
-        <label htmlFor={`${fieldId}-model`} className="block text-body text-muted-foreground">
-          <Trans>Model</Trans>
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] space-y-5 p-4">
+        <Field>
+          <FieldLabel htmlFor={`${fieldId}-model`} className="font-normal text-muted-foreground">
+            <Trans>Model</Trans>
+          </FieldLabel>
           <OptionSelect
             id={`${fieldId}-model`}
-            className="mt-2"
             value={draft.modelKey}
             onValueChange={(modelKey) => onChange({ ...draft, modelKey, thinkingLevel: "" })}
             options={[
@@ -96,17 +100,18 @@ export function RoutineModelSettings({
               ...modelOptions.map((option) => ({ value: option.key, label: option.label })),
             ]}
           />
-        </label>
+        </Field>
 
         {thinkingOptions.length ? (
-          <label
-            htmlFor={`${fieldId}-thinking`}
-            className="mt-5 block text-body text-muted-foreground"
-          >
-            <Trans>Thinking</Trans>
+          <Field>
+            <FieldLabel
+              htmlFor={`${fieldId}-thinking`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Thinking</Trans>
+            </FieldLabel>
             <OptionSelect
               id={`${fieldId}-thinking`}
-              className="mt-2"
               value={draft.thinkingLevel}
               onValueChange={(thinkingLevel) => onChange({ ...draft, thinkingLevel })}
               options={[
@@ -117,22 +122,55 @@ export function RoutineModelSettings({
                 })),
               ]}
             />
-          </label>
+          </Field>
         ) : null}
 
+        {messagingApp ? (
+          <Field orientation="horizontal">
+            <Switch
+              id={`${fieldId}-messaging-app`}
+              checked={draft.sendToMessagingApp ?? true}
+              onCheckedChange={(sendToMessagingApp) => onChange({ ...draft, sendToMessagingApp })}
+            />
+            <FieldLabel
+              htmlFor={`${fieldId}-messaging-app`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Also send replies to {messagingApp}</Trans>
+            </FieldLabel>
+          </Field>
+        ) : null}
         {draft.watch ? null : (
-          <label
-            htmlFor={`${fieldId}-in-chat`}
-            className="mt-5 flex items-center gap-2.5 text-body text-muted-foreground"
-          >
+          <Field orientation="horizontal">
             <Switch
               id={`${fieldId}-in-chat`}
               checked={draft.inChat}
               onCheckedChange={(inChat) => onChange({ ...draft, inChat })}
             />
-            <Trans>Run in the chat</Trans>
-          </label>
+            <FieldLabel
+              htmlFor={`${fieldId}-in-chat`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Run in the chat</Trans>
+            </FieldLabel>
+          </Field>
         )}
+
+        {computerOffered ? (
+          <Field orientation="horizontal">
+            <Switch
+              id={`${fieldId}-computer`}
+              checked={draft.useComputer}
+              onCheckedChange={(useComputer) => onChange({ ...draft, useComputer })}
+            />
+            <FieldLabel
+              htmlFor={`${fieldId}-computer`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Use my computer</Trans>
+            </FieldLabel>
+          </Field>
+        ) : null}
       </PopoverContent>
     </Popover>
   );

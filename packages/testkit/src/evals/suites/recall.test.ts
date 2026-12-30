@@ -448,11 +448,22 @@ describe("recall outcome grading", () => {
           ask: "Bye!",
           expect: { kind: "rubric", rubric: "sign-off" },
         },
+        {
+          id: "recall-file-in-view",
+          purpose: "the answer is in view",
+          messages: [{ role: "user", text: "Pickup moved to Thursday." }],
+          ask: "When is pickup?",
+          expect: { kind: "means", means: "Says Thursday.", lookup: "none" },
+        },
       ]
         .map((entry) => JSON.stringify(entry))
         .join("\n"),
     );
-    const [uptime, signOff] = loadRecallCases(file);
+    const [uptime, signOff, inView] = loadRecallCases(file);
+    const search = { step: 1, name: "search_history", args: { query: "pickup" } };
+    expect(inView!.grade(evidence([search], "Thursday.")).map((c) => c.pass)).toEqual([false]);
+    expect(inView!.grade(evidence([], "Thursday.")).map((c) => c.pass)).toEqual([true]);
+    expect(inView!.judge!(evidence([], "Thursday.")).rubric).toContain("Says Thursday.");
     expect(uptime!.history!.messages[1]!.steps).toEqual(steps);
     expect(scriptedShell(uptime!.computer!, "uptime")?.stdout).toBe("up 3 days");
     expect(uptime!.grade(evidence([], "Up a while.")).map((c) => c.pass)).toEqual([false]);
@@ -487,6 +498,19 @@ describe("recall outcome grading", () => {
     };
     writeFileSync(file, JSON.stringify([badPattern]));
     expect(() => loadRecallCases(file)).toThrow(/valid regular expression/);
+    writeFileSync(
+      file,
+      JSON.stringify([
+        {
+          ...badPattern,
+          expect: { kind: "needs-tool", command: "uptime", after: "^computer_observe$" },
+        },
+      ]),
+    );
+    const [screen] = loadRecallCases(file);
+    const observed = { step: 1, name: "computer_observe", args: {} };
+    expect(screen!.grade(evidence([ran, observed], "Ran.")).map((c) => c.pass)).toEqual([false]);
+    expect(screen!.grade(evidence([observed, ran], "Ran.")).map((c) => c.pass)).toEqual([true]);
     const backwards = {
       ...badPattern,
       expect: { kind: "rubric", rubric: "sign-off" },

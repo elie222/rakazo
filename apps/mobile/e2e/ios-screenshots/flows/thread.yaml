@@ -85,8 +85,9 @@ name: Thread
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 05-attachment-preview
-# The catalog's offline billing has invites on, so the Pro account always sees the gift.
+# The catalog's offline billing has invites on, so the Pro account can invite.
 - openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- tapOn: "Chat actions"
 - tapOn: "Invite a friend"
 - extendedWaitUntil:
     visible: ".*2 weeks free.*"

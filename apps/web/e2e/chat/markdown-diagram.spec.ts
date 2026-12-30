@@ -164,6 +164,208 @@ test("a text fence reads as wrapped prose beside a scrolling code fence", async 
   expect(layout.periodRight).toBeLessThanOrEqual(layout.firstLetterLeft);
 });
 
+async function openBidiFixture(page: Page) {
+  await page.goto(`${fixture}?case=plain`);
+  const message = page.getByTestId("diagram-fixture");
+  await expect(message.locator("pre")).toContainText("const ok");
+  await message.evaluate((bubble) => bubble.setAttribute("dir", "auto"));
+  return message;
+}
+
+test("mixed paragraphs follow each block's direction while streaming and finished", async ({
+  page,
+}, testInfo) => {
+  const message = await openBidiFixture(page);
+  const arabic = "تعمل Typography engines مع النص المختلط.";
+  const markdown = [
+    "English introduction with العربية.",
+    "",
+    arabic,
+    "",
+    "English before a line break.",
+    "السطر التالي من نفس الفقرة.",
+    "",
+    "English and 中文 still read from the left.",
+  ].join("\n");
+
+  for (const streaming of [true, false]) {
+    await streamUpdate(page, markdown, streaming);
+    await expect(message.getByText("English and 中文 still read from the left.")).toBeVisible();
+    await expect(message.locator(".rk-chat-markdown-streaming")).toHaveCount(streaming ? 1 : 0);
+    const layout = await message.locator(".rk-chat-markdown").evaluate((body, arabicText) => {
+      function rect(text: string, offset = 0, length = text.length) {
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const start = node.textContent?.indexOf(text) ?? -1;
+          if (start < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, start + offset);
+          range.setEnd(node, start + offset + length);
+          return range.getBoundingClientRect();
+        }
+        throw new Error(`Missing ${text}`);
+      }
+      return {
+        left: body.getBoundingClientRect().left,
+        right:
+          body.getBoundingClientRect().right -
+          Number.parseFloat(getComputedStyle(body).paddingRight),
+        englishLeft: rect("English introduction").left,
+        arabicRight: rect(arabicText, 0, 1).right,
+        firstLetterLeft: rect(arabicText, 0, 1).left,
+        periodRight: rect(arabicText, arabicText.length - 1, 1).right,
+        breakLineLeft: rect("السطر التالي من نفس الفقرة.").left,
+        controlLeft: rect("English and 中文").left,
+      };
+    }, arabic);
+    expect(Math.abs(layout.englishLeft - layout.left)).toBeLessThan(2);
+    expect(Math.abs(layout.arabicRight - layout.right)).toBeLessThan(2);
+    expect(layout.periodRight).toBeLessThan(layout.firstLetterLeft);
+    expect(Math.abs(layout.breakLineLeft - layout.left)).toBeLessThan(2);
+    expect(Math.abs(layout.controlLeft - layout.left)).toBeLessThan(2);
+  }
+  await captureScreenshot(page, testInfo, "markdown-bidirectional-reply");
+});
+
+test("mixed lists and quotes align markers and borders to their opening block", async ({
+  page,
+}) => {
+  const message = await openBidiFixture(page);
+  const markdown = [
+    "English intro.",
+    "",
+    "- عنصر عربي.",
+    "  - عنصر فرعي.",
+    "- English item.",
+    "",
+    "1. English first.",
+    "",
+    "2. عنصر عربي ثانٍ.",
+    "",
+    "   English continuation.",
+    "",
+    "> اقتباس عربي.",
+    ">",
+    "> English inside the quote.",
+    "",
+    "> ```sh",
+    "> npm install",
+    "> ```",
+    ">",
+    "> اقتباس بعد الكود.",
+  ].join("\n");
+
+  await streamUpdate(page, markdown, false);
+  await expect(message.getByText("اقتباس بعد الكود.")).toBeVisible();
+  const layout = await message.locator(".rk-chat-markdown").evaluate((body) => {
+    function element(selector: string) {
+      const match = body.querySelector(selector);
+      if (!match) throw new Error(`Missing ${selector}`);
+      return match;
+    }
+    function rect(text: string) {
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const start = node.textContent?.indexOf(text) ?? -1;
+        if (start < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + text.length);
+        return range.getBoundingClientRect();
+      }
+      throw new Error(`Missing ${text}`);
+    }
+    const tight = element(":scope > ul");
+    const loose = element(":scope > ol");
+    const quotes = [...body.querySelectorAll(":scope > blockquote")];
+    const arabicQuote = quotes[0]!;
+    const codeFirstQuote = quotes[1]!;
+    return {
+      tightInset: tight.getBoundingClientRect().right - rect("عنصر عربي.").right,
+      nestedInset: rect("عنصر عربي.").right - rect("عنصر فرعي.").right,
+      englishItemInset: rect("English item.").left - tight.getBoundingClientRect().left,
+      looseInset: loose.getBoundingClientRect().right - rect("عنصر عربي ثانٍ.").right,
+      listDirections: [
+        ":scope > ul > li:first-child",
+        ":scope > ul > li:nth-child(2)",
+        ":scope > ol > li:nth-child(2)",
+        ":scope > ol > li:nth-child(2) > p:nth-child(2)",
+      ].map((selector) => getComputedStyle(element(selector)).direction),
+      arabicQuoteBorders: [
+        getComputedStyle(arabicQuote).borderLeftWidth,
+        getComputedStyle(arabicQuote).borderRightWidth,
+      ],
+      codeFirstQuoteBorders: [
+        getComputedStyle(codeFirstQuote).borderLeftWidth,
+        getComputedStyle(codeFirstQuote).borderRightWidth,
+      ],
+      quotedEnglishLeft: rect("English inside the quote.").left,
+      quoteLeft: arabicQuote.getBoundingClientRect().left,
+    };
+  });
+  expect(layout.listDirections).toEqual(["rtl", "ltr", "rtl", "ltr"]);
+  for (const inset of [
+    layout.tightInset,
+    layout.nestedInset,
+    layout.englishItemInset,
+    layout.looseInset,
+  ]) {
+    expect(inset).toBeGreaterThan(10);
+  }
+  expect(layout.arabicQuoteBorders).toEqual(["0px", "3px"]);
+  expect(layout.codeFirstQuoteBorders).toEqual(["3px", "0px"]);
+  expect(Math.abs(layout.quotedEnglishLeft - layout.quoteLeft)).toBeLessThan(2);
+});
+
+test("leading inline code and math stay LTR without forcing Arabic prose LTR", async ({ page }) => {
+  const message = await openBidiFixture(page);
+  const markdown = [
+    "English intro.",
+    "",
+    "`npm install` لتثبيت الحزم.",
+    "",
+    "$x + y$ يساوي الصفر.",
+  ].join("\n");
+
+  await streamUpdate(page, markdown, false);
+  await expect(message.getByText("يساوي الصفر.")).toBeVisible();
+  const layout = await message.locator(".rk-chat-markdown").evaluate((body) => {
+    function rect(text: string) {
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const start = node.textContent?.indexOf(text) ?? -1;
+        if (start < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + text.length);
+        return range.getBoundingClientRect();
+      }
+      throw new Error(`Missing ${text}`);
+    }
+    const paragraphs = body.querySelectorAll(":scope > p");
+    const code = paragraphs[1]!.querySelector("code")!;
+    const math = paragraphs[2]!.querySelector("span[dir]")!;
+    return {
+      codeDirections: [
+        getComputedStyle(paragraphs[1]!).direction,
+        getComputedStyle(code).direction,
+      ],
+      mathDirections: [
+        getComputedStyle(paragraphs[2]!).direction,
+        getComputedStyle(math).direction,
+      ],
+      codeLeft: code.getBoundingClientRect().left,
+      arabicAfterCodeRight: rect("لتثبيت الحزم.").right,
+      mathLeft: math.getBoundingClientRect().left,
+      arabicAfterMathRight: rect("يساوي الصفر.").right,
+    };
+  });
+  expect(layout.codeDirections).toEqual(["rtl", "ltr"]);
+  expect(layout.mathDirections).toEqual(["rtl", "ltr"]);
+  expect(layout.arabicAfterCodeRight).toBeLessThan(layout.codeLeft);
+  expect(layout.arabicAfterMathRight).toBeLessThan(layout.mathLeft);
+});
+
 test("Mermaid loads only for a message with a diagram", async ({ page }) => {
   // The library itself, not this package's own mermaid*.ts modules or the fixture.
   const libraryRequests: string[] = [];

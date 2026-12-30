@@ -7,8 +7,10 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Field,
+  FieldError,
+  FieldLabel,
   Input,
-  Label,
 } from "@rakazo/ui-web";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -17,7 +19,7 @@ import {
   requestIdentityCode,
 } from "../../lib/auth/account-security";
 import { authClient } from "../../lib/auth/auth";
-import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { runSessionSsoFlow } from "../../lib/auth/sso-flow";
 import { authErrorText } from "../../lib/query/user-error";
 
 /**
@@ -104,10 +106,10 @@ export function ConfirmIdentityDialog({
           }}
         >
           {security?.hasPassword ? (
-            <div>
-              <Label htmlFor="confirm-identity-password">
+            <Field>
+              <FieldLabel htmlFor="confirm-identity-password">
                 <Trans>Password</Trans>
-              </Label>
+              </FieldLabel>
               <Input
                 id="confirm-identity-password"
                 type="password"
@@ -116,7 +118,7 @@ export function ConfirmIdentityDialog({
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-            </div>
+            </Field>
           ) : security ? (
             <>
               {identityConfirmationProviders(security).map((provider) => (
@@ -128,7 +130,7 @@ export function ConfirmIdentityDialog({
                   disabled={pending}
                   onClick={() =>
                     void action(async () => {
-                      const result = await runSsoFlow(
+                      const result = await runSessionSsoFlow(
                         (disableRedirect, callbackURL) =>
                           authClient.signIn.social({
                             disableRedirect,
@@ -148,10 +150,10 @@ export function ConfirmIdentityDialog({
                 </Button>
               ))}
               {security.emailDeletion && sent ? (
-                <div>
-                  <Label htmlFor="confirm-identity-code">
+                <Field>
+                  <FieldLabel htmlFor="confirm-identity-code">
                     <Trans>Code</Trans>
-                  </Label>
+                  </FieldLabel>
                   <Input
                     id="confirm-identity-code"
                     inputMode="numeric"
@@ -160,7 +162,7 @@ export function ConfirmIdentityDialog({
                     value={code}
                     onChange={(event) => setCode(event.target.value)}
                   />
-                </div>
+                </Field>
               ) : null}
               {/* Stays available after sending, as a code expires and locks after three tries. */}
               {security.emailDeletion ? (
@@ -181,11 +183,7 @@ export function ConfirmIdentityDialog({
               ) : null}
             </>
           ) : null}
-          {error ? (
-            <p role="alert" className="text-body text-destructive">
-              {error}
-            </p>
-          ) : null}
+          <FieldError>{error}</FieldError>
           {security?.hasPassword || sent ? (
             <Button type="submit" className="w-full" disabled={pending || !proof}>
               <Trans>Continue</Trans>
@@ -224,8 +222,11 @@ export function useIdentityConfirmation() {
     setOpen(false);
   }, []);
   useEffect(() => () => settle.current?.(false), []);
+  /** Closes a confirmation still on screen, as if the person had dismissed it. */
+  const cancel = useCallback(() => onDone(false), [onDone]);
   return {
     withIdentityConfirmation,
+    cancel,
     identityDialog: <ConfirmIdentityDialog open={open} onDone={onDone} />,
   };
 }

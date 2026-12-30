@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HastNode } from "./table-utils";
 import {
+  columnMinWidths,
   columnSortLabel,
   compareCellText,
   extractTable,
@@ -293,6 +294,18 @@ describe("sortRows", () => {
     expect(sortRows(rows, 1, "asc").at(-1)).toEqual(["Gamma", ""]);
   });
 
+  it.each(["$", "¥", "￥", "₹", "₩", "₱", "₪", "฿", "₦"])("sorts %s amounts by value", (symbol) => {
+    const prices = [`${symbol}1,200`, `${symbol}980`, `${symbol}15,000`].map((price) => [price]);
+    expect(sortRows(prices, 0, "asc")).toEqual([prices[1], prices[0], prices[2]]);
+    expect(isNumericColumn(prices, 0)).toBe(true);
+  });
+
+  it("keeps amounts that may use a decimal comma in text order", () => {
+    const prices = [["100 ₺"], ["12,50 ₺"]];
+    expect(sortRows(prices, 0, "asc")).toEqual([["12,50 ₺"], ["100 ₺"]]);
+    expect(parseNumericText("1.200 ₺")).toBeNull();
+  });
+
   it("sorts leading-dot decimals with other numbers in both directions", () => {
     const values = [[".5"], [""], ["2"], ["-.5"], [".25"], ["0.1"]];
     expect(sortRows(values, 0, "asc")).toEqual([["-.5"], ["0.1"], [".25"], [".5"], ["2"], [""]]);
@@ -322,6 +335,21 @@ describe("sortRows", () => {
 
   it("sorts text columns with locale compare", () => {
     expect(sortRows(rows, 0, "asc").map((r) => r[0])).toEqual(["Alpha", "Beta", "Delta", "Gamma"]);
+  });
+
+  it("uses the provided locale for collation order", () => {
+    const cities = [["上海"], ["北京"], ["广州"]];
+    expect(sortRows(cities, 0, "asc", "zh-CN").map((r) => r[0])).toEqual(["北京", "广州", "上海"]);
+
+    const letters = [["z"], ["ä"]];
+    expect(sortRows(letters, 0, "asc", "en").map((r) => r[0])).toEqual(["ä", "z"]);
+    expect(sortRows(letters, 0, "asc", "sv").map((r) => r[0])).toEqual(["z", "ä"]);
+  });
+
+  it("keeps case and accent variants stable when text compares equal", () => {
+    const rows = [["résumé"], ["RESUME"], ["Resume"]];
+    expect(sortRows(rows, 0, "asc")).toEqual(rows);
+    expect(sortRows(rows, 0, "desc")).toEqual(rows);
   });
 });
 
@@ -393,10 +421,31 @@ describe("serialization", () => {
       ["=Name", "+Note"],
       [
         ["=1+1", "+SUM(A1)"],
-        ["@lookup", "-9"],
+        ["@lookup", "-@x"],
       ],
     );
     for (const cell of csv.split(/[,\n]/)) expect(cell.startsWith("'")).toBe(true);
+  });
+
+  it("keeps plain numbers and a lone dash unquoted but still neutralizes formulas", () => {
+    expect(tableToCsv(["A"], [["-12.5"], ["-3%"], ["+4"], ["-1,234.5"], ["-"], [" -7"]])).toBe(
+      'A\n-12.5\n-3%\n+4\n"-1,234.5"\n-\n -7',
+    );
+    expect(tableToTsv(["A"], [["-12.5"], ["-"]])).toBe("A\n-12.5\n-");
+    for (const value of [
+      "-1+cmd|' /C calc'!A0",
+      "+SUM(1)",
+      "-@x",
+      "=1+1",
+      "+1 1",
+      "- 5",
+      "-$5",
+      "-5 5",
+      "-1e5",
+      "+1-1",
+    ]) {
+      expect(tableToCsv(["A"], [[value]])).toBe(`A\n'${value}`);
+    }
   });
 
   it("quotes CSV cells containing carriage returns", () => {
@@ -443,7 +492,7 @@ describe("serialization", () => {
     expect(tsv.split("\n")).toHaveLength(3);
     expect(tsv).toContain('a,b\t"say ""hi"""');
     expect(tsv).toContain("'=cmd\tline break");
-    expect(tableToTsv(["=A", "+B"], [["@x", "-9"]])).toBe("'=A\t'+B\n'@x\t'-9");
+    expect(tableToTsv(["=A", "+B"], [["@x", "-@y"]])).toBe("'=A\t'+B\n'@x\t'-@y");
   });
 
   it("pads short rows to the column count", () => {
@@ -455,5 +504,20 @@ describe("compareCellText", () => {
   it("compares numerically when both parse", () => {
     expect(compareCellText("2", "10")).toBeLessThan(0);
     expect(compareCellText("$5", "5")).toBe(0);
+  });
+});
+
+describe("columnMinWidths", () => {
+  it("counts CJK and fullwidth characters as 2ch and caps at 16ch", () => {
+    const widths = columnMinWidths(
+      ["项目", "English", "超长中文内容".repeat(10)],
+      [["简体中文", "value", "日本語と한국어"]],
+    );
+    // 4 wide CJK characters => 8ch
+    expect(widths[0]).toBe("calc(8ch + 1rem)");
+    // 7 ASCII characters => 7ch
+    expect(widths[1]).toBe("calc(7ch + 1rem)");
+    // 60 wide characters (120ch) capped at 16ch
+    expect(widths[2]).toBe("calc(16ch + 1rem)");
   });
 });

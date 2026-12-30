@@ -1,13 +1,14 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type { MessagingInstallProvider } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import { readBoundedJsonResponse } from "@rakazo/core";
+import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import {
   ChatSdkMessagingSurface,
   MESSAGING_WEBHOOK_MAX_BODY_BYTES,
   readBoundedText,
 } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
+import { SLACK_MESSAGING_CAPABILITIES, slackOutbound } from "./slack-messaging.js";
 
 const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
 /** What Slack answers for a code the person can get again by starting over. */
@@ -16,6 +17,7 @@ const SLACK_REFUSED_CODES = new Set(["invalid_code", "code_already_used"]);
 const SCOPES = [
   "app_mentions:read",
   "chat:write",
+  "chat:write.customize",
   "channels:read",
   "channels:history",
   "groups:read",
@@ -33,7 +35,8 @@ const SCOPES = [
 
 export class SlackInstallProvider implements MessagingInstallProvider {
   readonly provider = "slack";
-  readonly capabilities = { direct: true, groups: true, receipt: "reaction" as const };
+  readonly capabilities = SLACK_MESSAGING_CAPABILITIES;
+  readonly outbound = slackOutbound;
   constructor(
     private readonly config: {
       clientId: string;
@@ -113,11 +116,7 @@ export class SlackInstallProvider implements MessagingInstallProvider {
     const signature = request.headers.get("x-slack-signature") ?? "";
     if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300)
       throw new Error("Invalid webhook");
-    const expected = `v0=${createHmac("sha256", this.config.signingSecret).update(`v0:${timestamp}:${body}`).digest("hex")}`;
-    if (
-      signature.length !== expected.length ||
-      !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
-    )
+    if (!verifyHexHmac(signature, this.config.signingSecret, `v0:${timestamp}:${body}`, "v0="))
       throw new Error("Invalid webhook");
     const payload = JSON.parse(body) as {
       type?: string;

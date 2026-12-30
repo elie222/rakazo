@@ -1,9 +1,10 @@
 import { routineWakeupJob } from "@rakazo/adapter-kit";
+import { ChatPreferencesSchema } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
 import { preferenceTools } from "./run-tools-preferences.js";
 
-function fakeAccount(ownerStartedRun = true, tainted = false, nextApprovedTool?: string) {
+function fakeAccount(ownerStartedRun = true, nextApprovedTool?: string) {
   const users = {
     starter: { timezone: "UTC" as string | null, marketingEmailOptOutAt: null as Date | null },
     other: { timezone: "UTC" as string | null, marketingEmailOptOutAt: null as Date | null },
@@ -11,6 +12,7 @@ function fakeAccount(ownerStartedRun = true, tainted = false, nextApprovedTool?:
   type Id = keyof typeof users;
   const routines: Record<string, unknown>[] = [];
   const enqueue = vi.fn(async () => undefined);
+  const publishSpaceChange = vi.fn(async () => undefined);
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
     Object.entries(where).every(([key, value]) =>
       value && typeof value === "object" && "in" in value
@@ -65,11 +67,12 @@ function fakeAccount(ownerStartedRun = true, tainted = false, nextApprovedTool?:
     deps: {
       prisma,
       jobs: { enqueue, cancel: async () => undefined },
+      events: { publishSpaceChange },
     },
     run: { userId: "starter" },
     source: { ownerStartedRun },
     runId: "run-1",
-    state: { tainted, earlierAttempt: Promise.resolve(false) },
+    state: {},
     trust: { receivedOutsideMessage: async () => false },
   };
   const call = (args: Record<string, unknown>) =>
@@ -83,40 +86,75 @@ function fakeAccount(ownerStartedRun = true, tainted = false, nextApprovedTool?:
         finish: async (result: unknown) => result,
       } as never,
     );
-  return { users, routines, enqueue, userUpdate, call };
+  return { users, routines, enqueue, userUpdate, publishSpaceChange, call };
 }
 
 describe("update_preferences", () => {
   it("reads the current values when called with no fields", async () => {
     const { call } = fakeAccount();
-    await expect(call({})).resolves.toEqual({ timezone: "UTC", marketingEmails: true });
+    await expect(call({})).resolves.toEqual({
+      timezone: "UTC",
+      marketingEmails: true,
+      ...ChatPreferencesSchema.parse({}),
+    });
+  });
+
+  it("changes only the requested chat preferences and signals the signed-in user's apps", async () => {
+    const { call, users, publishSpaceChange } = fakeAccount();
+    await expect(call({ composerModelPicker: true, streamReplies: true })).resolves.toMatchObject({
+      composerModelPicker: true,
+      streamReplies: true,
+    });
+    await expect(call({ composerModelPicker: false })).resolves.toMatchObject({
+      composerModelPicker: false,
+      streamReplies: true,
+    });
+    await expect(call({})).resolves.toMatchObject({
+      composerModelPicker: false,
+      streamReplies: true,
+    });
+    expect(users.other).not.toHaveProperty("composerModelPicker");
+    expect(publishSpaceChange.mock.calls).toEqual([
+      ["preferences:starter", "preferences"],
+      ["preferences:starter", "preferences"],
+    ]);
   });
 
   it("patches only the starter's own timezone and marketing emails", async () => {
     const { users, call } = fakeAccount();
-    await expect(call({ timezone: "Europe/Berlin", marketingEmails: false })).resolves.toEqual({
+    await expect(
+      call({ timezone: "Europe/Berlin", marketingEmails: false }),
+    ).resolves.toMatchObject({
       timezone: "Europe/Berlin",
       marketingEmails: false,
     });
     expect(users.starter.marketingEmailOptOutAt).toBeInstanceOf(Date);
     expect(users.other).toEqual({ timezone: "UTC", marketingEmailOptOutAt: null });
-    await expect(call({ marketingEmails: true })).resolves.toEqual({
+    await expect(call({ marketingEmails: true })).resolves.toMatchObject({
       timezone: "Europe/Berlin",
       marketingEmails: true,
     });
   });
 
-  it("saves the timezone and the email preference in one write", async () => {
-    const { users, userUpdate, call } = fakeAccount();
-    await expect(call({ timezone: "Europe/Berlin", marketingEmails: false })).resolves.toEqual({
+  it("saves the timezone and other preferences in one write and signals once", async () => {
+    const { users, userUpdate, call, publishSpaceChange } = fakeAccount();
+    await expect(
+      call({ timezone: "Europe/Berlin", marketingEmails: false, composerModelPicker: true }),
+    ).resolves.toMatchObject({
       timezone: "Europe/Berlin",
       marketingEmails: false,
+      composerModelPicker: true,
     });
     expect(userUpdate).toHaveBeenCalledTimes(1);
     expect(userUpdate).toHaveBeenCalledWith({
       where: { id: "starter" },
-      data: { timezone: "Europe/Berlin", marketingEmailOptOutAt: expect.any(Date) },
+      data: {
+        timezone: "Europe/Berlin",
+        marketingEmailOptOutAt: expect.any(Date),
+        composerModelPicker: true,
+      },
     });
+    expect(publishSpaceChange.mock.calls).toEqual([["preferences:starter", "preferences"]]);
     expect(users.other).toEqual({ timezone: "UTC", marketingEmailOptOutAt: null });
   });
 
@@ -155,7 +193,7 @@ describe("update_preferences", () => {
         },
       );
 
-      await expect(call({ timezone: "Europe/London" })).resolves.toEqual({
+      await expect(call({ timezone: "Europe/London" })).resolves.toMatchObject({
         timezone: "Europe/London",
         marketingEmails: true,
       });
@@ -190,6 +228,8 @@ describe("update_preferences", () => {
     { password: "hunter2" },
     { deleteAccount: true },
     { autoReview: false },
+    { showToolActivity: false },
+    { openLinksWithoutPrompt: true },
   ])("refuses fields that stay in the app's settings: %o", async (args) => {
     const { users, call } = fakeAccount();
     const result = await call({ ...args, timezone: "Asia/Tokyo" });
@@ -198,25 +238,22 @@ describe("update_preferences", () => {
   });
 
   it("refuses a run the user did not start", async () => {
-    const { users, call } = fakeAccount(false);
-    await expect(call({ timezone: "Asia/Tokyo" })).resolves.toHaveProperty("error");
+    const { users, call, publishSpaceChange } = fakeAccount(false);
+    await expect(
+      call({ timezone: "Asia/Tokyo", composerModelPicker: true }),
+    ).resolves.toHaveProperty("error");
     expect(users.starter.timezone).toBe("UTC");
+    expect(users.starter).not.toHaveProperty("composerModelPicker");
+    expect(publishSpaceChange).not.toHaveBeenCalled();
   });
 
-  it("still writes once outside content entered the run; the approval mode decides", async () => {
-    const { users, call } = fakeAccount(true, true);
-    await expect(call({ marketingEmails: false })).resolves.toMatchObject({
-      marketingEmails: false,
-    });
-    expect(users.starter.marketingEmailOptOutAt).not.toBeNull();
-  });
-
-  it("applies a change the owner approved after outside content", async () => {
-    const { users, call } = fakeAccount(true, true, "update_preferences");
+  it("signals the owner's apps when they approve changing only the timezone", async () => {
+    const { users, call, publishSpaceChange } = fakeAccount(true, "update_preferences");
     await expect(call({ timezone: "Asia/Tokyo" })).resolves.toMatchObject({
       timezone: "Asia/Tokyo",
     });
     expect(users.starter.timezone).toBe("Asia/Tokyo");
+    expect(publishSpaceChange.mock.calls).toEqual([["preferences:starter", "preferences"]]);
   });
 
   it("is offered only on runs the account owner started, routines and their own chat app included", () => {
@@ -230,7 +267,6 @@ describe("update_preferences", () => {
         followUpFromUser,
       }).some((tool) => tool.name === "update_preferences");
     expect(offered("user")).toBe(true);
-    expect(offered("call_end")).toBe(true);
     expect(offered("follow_up", true)).toBe(true);
     expect(offered("routine")).toBe(true);
     for (const trigger of [

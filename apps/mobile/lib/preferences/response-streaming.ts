@@ -4,53 +4,21 @@ import {
   RESPONSE_STREAMING_STORAGE_KEY,
   responseStreamingEnabled,
 } from "@rakazo/core";
-import * as SecureStore from "expo-secure-store";
+import { createDevicePreference } from "./device-preference";
 
 export type { ResponseStreamingPreference };
 
-let memoryPreference: ResponseStreamingPreference | null = null;
-const listeners = new Set<() => void>();
+const preference = createDevicePreference<ResponseStreamingPreference>({
+  key: RESPONSE_STREAMING_STORAGE_KEY,
+  parse: normalizeResponseStreamingPreference,
+  serialize: (value) => value,
+});
 
-function notify() {
-  for (const listener of listeners) listener();
-}
-
-export function getCachedResponseStreamingPreference(): ResponseStreamingPreference {
-  return memoryPreference ?? "off";
-}
+export const loadResponseStreamingPreference = preference.load;
+export const setResponseStreamingPreference = preference.set;
+export const subscribeResponseStreaming = preference.subscribe;
+export const getCachedResponseStreamingPreference = preference.get;
 
 export function getCachedResponseStreamingEnabled(): boolean {
   return responseStreamingEnabled(getCachedResponseStreamingPreference());
-}
-
-export async function loadResponseStreamingPreference(): Promise<ResponseStreamingPreference> {
-  try {
-    const stored = await SecureStore.getItemAsync(RESPONSE_STREAMING_STORAGE_KEY);
-    memoryPreference = normalizeResponseStreamingPreference(stored);
-  } catch {
-    memoryPreference = memoryPreference ?? "off";
-  }
-  notify();
-  return memoryPreference;
-}
-
-export async function setResponseStreamingPreference(
-  preference: ResponseStreamingPreference,
-): Promise<ResponseStreamingPreference> {
-  memoryPreference = preference;
-  // Paint the switch before SecureStore resolves.
-  notify();
-  try {
-    await SecureStore.setItemAsync(RESPONSE_STREAMING_STORAGE_KEY, preference);
-  } catch {
-    // Keep the in-memory preference when SecureStore is unavailable.
-  }
-  return preference;
-}
-
-export function subscribeResponseStreaming(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }

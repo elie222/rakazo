@@ -1,4 +1,5 @@
 import { isIPv4 } from "node:net";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import type Docker from "dockerode";
 
 /**
@@ -42,6 +43,15 @@ export const EGRESS_NOT_ENFORCED =
 export class EgressNotEnforced extends Error {
   constructor(reason: string) {
     super(`${EGRESS_NOT_ENFORCED} (${reason})`);
+  }
+}
+
+/** A completed probe that found the rules in place but no configured DNS server answering. */
+export class EgressDnsUnreachable extends Error {
+  constructor() {
+    super(
+      "No SANDBOX_COMPUTER_DNS server answered from a restricted computer network; set servers reachable from there, such as public resolvers (see docs/self-host-docker-computers.md)",
+    );
   }
 }
 
@@ -124,12 +134,18 @@ export async function verifyRestrictedEgress(docker: Docker, image: string, dns?
       },
     });
     await container.start();
-    const result = await Promise.race([
-      container.wait() as Promise<{ StatusCode?: number }>,
-      new Promise<undefined>((resolve) =>
-        setTimeout(() => resolve(undefined), PROBE_DEADLINE_MS).unref(),
-      ),
-    ]);
+    const probeDeadline = requestDeadline(PROBE_DEADLINE_MS, "Egress probe timed out");
+    let result: { StatusCode?: number } | undefined;
+    try {
+      result = await withAbort(
+        container.wait() as Promise<{ StatusCode?: number }>,
+        probeDeadline.signal,
+      );
+    } catch (error) {
+      if (!probeDeadline.signal.aborted) throw error;
+    } finally {
+      probeDeadline.dispose();
+    }
     const verdict = egressProbeVerdict(result?.StatusCode);
     if (verdict === "host-reachable") {
       throw new EgressNotEnforced("a computer bridge reached the host");
@@ -138,9 +154,7 @@ export async function verifyRestrictedEgress(docker: Docker, image: string, dns?
       throw new EgressNotEnforced("a computer bridge reached the metadata endpoint");
     }
     if (verdict === "dns-unreachable") {
-      throw new Error(
-        "No SANDBOX_COMPUTER_DNS server answered from a restricted computer network; set servers reachable from there, such as public resolvers (see docs/self-host-docker-computers.md)",
-      );
+      throw new EgressDnsUnreachable();
     }
     if (verdict === "inconclusive") {
       throw new Error(

@@ -1,4 +1,4 @@
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { projectMessageReactions } from "./message-reactions.js";
 import {
@@ -83,6 +83,22 @@ describe("user-visible messages", () => {
     expect(
       userVisibleMessages(peerExchange, { includePeerReceipts: true }).map((item) => item.id),
     ).toEqual(["user", "sent", "received", "answer"]);
+  });
+
+  it("keeps the collapsed work of a quiet turn in its transcript", () => {
+    const work = message("work", "run-peer", [
+      { kind: "steps", peerInline: true, steps: [{ label: "Shell", count: 1 }] },
+    ]);
+    const transcript = foldPeerReplies([received, work], { includePeerReceipts: true });
+    expect(transcript.messages).toEqual([received, work]);
+  });
+
+  it("shows an undelivered peer answer inline so a person can read it", () => {
+    const answer = message("undelivered", "run-peer", [
+      { kind: "text", text: "The invoice is due Friday.", peerInline: true },
+    ]);
+    const transcript = foldPeerReplies([received, answer], { includePeerReceipts: true });
+    expect(transcript.messages).toEqual([received, answer]);
   });
 
   it("folds peer-run replies under their received marker", () => {
@@ -211,10 +227,14 @@ describe("user-visible messages", () => {
     ]);
   });
 
-  it("folds chart-only peer replies under their received marker and expands them", () => {
-    const chartReply = message("chart_reply", "run-peer", [
-      { kind: "chart", name: "Results", spec: {}, data: [] },
-    ]);
+  it.each<MessageBlock>([
+    { kind: "chart", name: "Results", spec: {}, data: [] },
+    {
+      kind: "products",
+      items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+    },
+  ])("folds $kind-only peer replies under their received marker and expands them", (block) => {
+    const chartReply = message("chart_reply", "run-peer", [block]);
     const activity = message("activity", "run-peer", [
       { kind: "steps", steps: [{ label: "Work", count: 1 }] },
     ]);

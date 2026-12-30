@@ -36,7 +36,7 @@ function nameOf(el: Element) {
 }
 
 /** The live page helper's isolated-world script, run here against a page. */
-function page(html: string) {
+function page(html: string, now = () => 0) {
   const source = readFileSync(
     new URL("../../../../infra/sandboxes/computer/rakazo-page-browser", import.meta.url),
     "utf8",
@@ -52,6 +52,8 @@ function page(html: string) {
     },
   );
   const win = dom.window;
+  // Keep jsdom and CI scheduling time out of the order-line budget unless testing expiry.
+  Object.defineProperty(win.performance, "now", { value: now });
   // jsdom has no layout: every element is a 10 px square.
   (win.Element.prototype as unknown as { getBoundingClientRect: unknown }).getBoundingClientRect =
     () => ({ width: 10, height: 10, top: 0, left: 0, right: 10, bottom: 10, x: 0, y: 0 });
@@ -280,14 +282,12 @@ describe("purchase detection in the page helper", () => {
     "המשך",
     "התחברות",
     "חיפוש טיסות",
-    "Pay later",
     "Pay in 3 installments",
     "Pay with",
     "Send",
     "Send message",
     "Send 2 files",
     "Submit",
-    "Checkout",
   ])("does not take %s for one on a page with no card", (label) => {
     const { intent } = page(`<button type="button">${label}</button>`);
     expect(intent(label)).toBeNull();
@@ -371,7 +371,123 @@ describe("purchase detection in the page helper", () => {
     expect(none.intent("Pay now")?.amount).toBe("");
   });
 
+  it("reads right-to-left shekel totals on long checkouts, split tags, bidi marks and savings summaries", () => {
+    const longCart = Array.from({ length: 450 }, (_, i) => `<p>מוצר ${i + 1}\n10.00 ₪</p>`).join(
+      "\n",
+    );
+    const shufersal = page(`
+      <main dir="rtl">
+        ${longCart}
+        <div>
+          <p>סה"כ מוצרים: 640.00 ₪</p>
+          <p>דמי משלוח: 29.90 ₪</p>
+          <p>סה"כ הנחות: 10.64 ₪</p>
+          <p>סה"כ לתשלום</p>
+          <p></p>
+          <p>659.26\u200e  ₪</p>
+          <p>סה"כ חיסכון בהזמנה זו: 42.50 ₪ (מתוך 701.76 ₪)</p>
+        </div>
+        <button type="button">אישור תשלום</button>
+      </main>`);
+    expect(shufersal.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    const splitLines = page(
+      `<p>סה"כ לתשלום</p>\n<span>659</span>\n<span>.26</span>\n<span>₪</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(splitLines.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    const splitPair = page(
+      `<p>סה"כ לתשלום</p>\n<span>659.26</span>\n<span>₪</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(splitPair.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    const bidiIsolate = page(
+      `<p>סה"כ לתשלום: \u2066659.26\u2069 ₪</p>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(bidiIsolate.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    const rtlAmountFirst = page(
+      `<div class="total-row"><span>659.26 ₪</span>\n<span>סה"כ לתשלום</span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(rtlAmountFirst.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // Amount-first RTL total row followed by a separate split fee row keeps the total row's amount.
+    const rtlFollowedByFee = page(
+      `<div class="total-row"><span>659.26 ₪</span>\n<span>סה"כ לתשלום</span></div>\n<div class="fee-row"><span>29.90</span>\n<span>₪</span>\n<span>דמי משלוח</span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(rtlFollowedByFee.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // Amount-first RTL row whose Hebrew total label is split across child spans still reads the total.
+    const rtlSplitLabel = page(
+      `<div class="total-row"><span>659.26 ₪</span>\n<span class="label"><span>סה"כ</span> <span>לתשלום</span></span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(rtlSplitLabel.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // Split prices with a trailing decimal separator retain their cents.
+    const trailingSepCurrencyFirst = page(
+      `<p>סה"כ לתשלום</p>\n<span>₪</span>\n<span>659.</span>\n<span>26</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepCurrencyFirst.intent("אישור תשלום")?.amount).toBe("₪659.26");
+    const trailingSepInline = page(
+      `<p>סה"כ לתשלום</p>\n<span>₪659.</span>\n<span>26</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepInline.intent("אישור תשלום")?.amount).toBe("₪659.26");
+    const trailingSepCurrencyAfter = page(
+      `<p>סה"כ לתשלום</p>\n<span>659.</span>\n<span>26</span>\n<span>₪</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepCurrencyAfter.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // A partial scan could miss a conflicting total.
+    const oversized = page(
+      `<p>Total $10\n${"item\n".repeat(4000)}Total $20</p><button>Pay now</button>`,
+    );
+    expect(oversized.intent("Pay now")?.amount).toBe("?");
+
+    // Never steal a sibling fee when the total line itself names no amount.
+    const unrelatedSibling = page(
+      `<div><span>דמי משלוח</span>\n<span>29.90 ₪</span>\n<span>סה"כ לתשלום</span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(unrelatedSibling.intent("אישור תשלום")?.amount).toBe("");
+
+    const shekelWord = page(
+      `<p>לתשלום: 659.26 ש”ח</p>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(shekelWord.intent("אישור תשלום")?.amount).toBe("659.26 ש”ח");
+  });
+
+  it.each(["₪659.26", "659.26 ₪", "659,26 ILS"])("accepts an equivalent total of %s", (other) => {
+    const checkout = page(`<p>Amount due ₪659.26\nTotal ${other}</p><button>Pay now</button>`);
+    expect(checkout.intent("Pay now")?.amount).toBe("₪659.26");
+  });
+
+  it.each(["Continue to pay", "מעבר לתשלום", "המשך לתשלום"])(
+    "ignores unpriced navigation: %s",
+    (label) => {
+      const checkout = page(
+        `<p>Total: $10</p>\n<button>${label}</button>\n<button>Pay now</button>`,
+      );
+      expect(checkout.intent("Pay now")?.amount).toBe("$10");
+    },
+  );
+
   it.each([
+    "<button>מעבר לתשלום</button>\n<p>$100</p>",
+    '<button type="button">Amount due</button>\n<p>$100</p>',
+    '<a href="#summary">Total</a>\n<p>100</p>\n<p>$</p>',
+    '<p>100 ₪</p>\n<button>סה"כ לתשלום</button>',
+  ])("keeps conflicting prices next to interactive labels: %s", (row) => {
+    const checkout = page(`<p>Total: $10</p>\n${row}\n<button>Pay now</button>`);
+    expect(checkout.intent("Pay now")?.amount).toBe("?");
+  });
+
+  it.each([
+    "$10\nAmount due: unavailable",
+    "$10\nAmount due: $10.001",
+    "₪659.26\nTotal ₪29.90",
+    "₪29.90\nAmount due ₪659.26",
+    "₪659.26 or ₪29.90\nTotal ₪29.90",
+    "₪659.26\nTotal\n29.90\n₪",
+    "₪659.26\nTotal $659.26",
     "$100, fee .99 USD",
     `$${"0".repeat(40)}1, total $100`,
     "\n.99 USD $100",
@@ -410,6 +526,20 @@ describe("purchase detection in the page helper", () => {
       <button type="button">Add to cart</button><button type="button">הוסף לסל</button>`);
     expect(intent("Add to cart")).toBeNull();
     expect(intent("הוסף לסל")).toBeNull();
+  });
+
+  it("leaves report and export controls alone on a billing or merchant portal page", () => {
+    const { intent } = page(`<input autocomplete="cc-number" aria-label="Card">
+      <button type="button">Download</button>
+      <button type="button">Export CSV</button>
+      <button type="button">Create report</button>
+      <button type="button">Generate report</button>
+      <button type="button">Pay now</button>`);
+    expect(intent("Download")).toBeNull();
+    expect(intent("Export CSV")).toBeNull();
+    expect(intent("Create report")).toBeNull();
+    expect(intent("Generate report")).toBeNull();
+    expect(intent("Pay now")?.reason).toBe("final_step");
   });
 
   it("finds card fields a checkout draws in an open shadow tree", () => {
@@ -665,6 +795,236 @@ describe("a key on the screen", () => {
     expect(decoy.helper.paymentPage().purchase).toBeNull();
   });
 
+  it("does not read an acronym glued to Chinese text as a security code", () => {
+    const login = page(`<form><label>学号CSC编码<input name="sid"></label>
+      <label>密码<input type="password" name="pw"></label><button>登录</button></form>
+      <button type="button">取消</button>`);
+    expect(login.intent("登录")).toBeNull();
+    expect(login.intent("取消")).toBeNull();
+    expect(login.helper.paymentPage().purchase).toBeNull();
+  });
+
+  it("still finds a localized checkout by its card fields and keeps its pay button guarded", () => {
+    const zh =
+      page(`<form><label>卡号<input name="n"></label><label>安全码(CVV)<input name="c"></label>
+      <label>有效期<input name="e" placeholder="MM/YY"></label><button>支付</button></form>`);
+    expect(zh.intent("支付")?.reason).toBe("card_form");
+    const suffixed = page(
+      `<form><label>CVV码<input name="c"></label><button>下一步</button></form>`,
+    );
+    expect(suffixed.intent("下一步")?.reason).toBe("card_form");
+    const prefixed = page(
+      `<form><label>安全码CVV<input name="c"></label><button>下一步</button></form>`,
+    );
+    expect(prefixed.intent("下一步")?.reason).toBe("card_form");
+    for (const [label, pay] of [
+      ["信用卡", "付款"],
+      ["クレジットカード", "購入する"],
+      ["신용카드", "결제"],
+      ["Tarjeta de crédito", "Pagar"],
+      ["Carte bancaire", "Payer"],
+      ["Kreditkarte", "Bezahlen"],
+    ] as const) {
+      const local = page(
+        `<form><label>${label}<input name="n"></label><button>${pay}</button></form>`,
+      );
+      expect(local.intent(pay)?.reason).toBe("card_form");
+    }
+  });
+
+  it("reads a card security code acronym beside Chinese, Japanese or Korean text", () => {
+    for (const label of [
+      "验证码CVV",
+      "CVV安全码",
+      "CVC2安全码",
+      "卡背面CVV",
+      "カードCVV",
+      "카드CVC",
+      "ＣＶＶ",
+    ]) {
+      const form = page(
+        `<form><label>${label}<input name="c"></label><button>提交</button></form>`,
+      );
+      expect(form.intent("提交")?.reason, label).toBe("card_form");
+    }
+  });
+
+  it("keeps a localized order button guarded when it starts with a back or login word", () => {
+    const { intent } = page(`<input autocomplete="cc-number" aria-label="Card">
+      <button type="button">Anmelden und bestellen</button><button type="button">Se connecter et commander</button>
+      <button type="button">Iniciar sesión y reservar</button><button type="button">로그인 후 주문</button>
+      <button type="button">Zurück und bestellen</button>
+      <button type="button">Se connecter et passer à la caisse</button>`);
+    for (const name of [
+      "Anmelden und bestellen",
+      "Se connecter et commander",
+      "Iniciar sesión y reservar",
+      "로그인 후 주문",
+      "Zurück und bestellen",
+      "Se connecter et passer à la caisse",
+    ]) {
+      expect(intent(name)?.reason, name).toBeDefined();
+    }
+  });
+
+  it("leaves back, cancel and login alone on a localized payment page, but not a pay button", () => {
+    const { intent } = page(`<input autocomplete="cc-number" aria-label="Card">
+      <button type="button">取消</button><button type="button">返回</button>
+      <button type="button">登錄</button><button type="button">キャンセル</button>
+      <button type="button">취소하기</button><button type="button">Volver</button>
+      <button type="button">Annuler</button><button type="button">Zurück</button>
+      <button type="button">Cancelar y pagar</button><button type="button">登录并支付</button>
+      <button type="button">确认</button><button type="button">支付</button>
+      <button type="button">注文を確定する</button><button type="button">Bestätigen</button>`);
+    for (const name of [
+      "取消",
+      "返回",
+      "登錄",
+      "キャンセル",
+      "취소하기",
+      "Volver",
+      "Annuler",
+      "Zurück",
+    ]) {
+      expect(intent(name), name).toBeNull();
+    }
+    for (const name of [
+      "Cancelar y pagar",
+      "登录并支付",
+      "确认",
+      "支付",
+      "注文を確定する",
+      "Bestätigen",
+    ]) {
+      expect(intent(name)?.reason, name).toBeDefined();
+    }
+  });
+
+  it("exempts complete localized add-to-cart labels on a payment page", () => {
+    const labels = [
+      "加入购物车",
+      "加入購物車",
+      "カートに入れる",
+      "장바구니에 담기",
+      "Añadir al carrito",
+      "Ajouter au panier",
+      "In den Warenkorb",
+    ];
+    const checkout = "Ajouter au panier et passer à la caisse";
+    const { intent } = page(`<input autocomplete="cc-number" aria-label="Card">
+      ${[...labels, checkout].map((label) => `<button type="button">${label}</button>`).join("")}`);
+    for (const label of labels) {
+      expect(intent(label), label).toBeNull();
+    }
+    expect(intent(checkout)?.reason).toBe("payment_page");
+  });
+
+  it("does not let a localized gift card or voucher field make a form a card form", () => {
+    const zh = page(`<form><input name="gc" aria-label="礼品卡 CVV"><button>使用</button></form>`);
+    expect(zh.intent("使用")).toBeNull();
+    const de = page(
+      `<input placeholder="Gutschein Kartennummer"><input placeholder="Sicherheitscode">`,
+    );
+    expect(de.helper.paymentPage().purchase).toBeNull();
+    const ja = page(`<input placeholder="ギフトカード番号 CVV">`);
+    expect(ja.helper.paymentPage().purchase).toBeNull();
+  });
+
+  it("does not read a membership card login as a payment card form", () => {
+    for (const label of [
+      "会员卡号",
+      "會員卡號",
+      "会員カード番号",
+      "회원카드 번호",
+      "Número de tarjeta de socio",
+      "Numéro de carte de fidélité",
+      "Mitgliedskarte Nummer",
+    ]) {
+      const login = page(`<form><label>${label}<input name="m"></label>
+        <label>安全码<input name="s"></label><button>登录</button></form>`);
+      expect(login.intent("登录"), label).toBeNull();
+      expect(login.helper.paymentPage().purchase, label).toBeNull();
+    }
+    const checkout = page(`<form><label>卡号<input name="m"></label>
+      <label>安全码<input name="s"></label><button>支付</button></form>`);
+    expect(checkout.intent("支付")?.reason).toBe("card_form");
+  });
+
+  it("keeps a French settle button guarded when it starts with a login word", () => {
+    const { intent } = page(`<input autocomplete="cc-number" aria-label="Card">
+      <button type="button">Se connecter et régler</button><button type="button">Connexion et règlement</button>
+      <button type="button">Anmelden und überweisen</button><button type="button">로그인 후 납부</button>
+      <button type="button">Iniciar sesión y abonar</button><button type="button">登录并缴费</button>`);
+    for (const name of [
+      "Se connecter et régler",
+      "Connexion et règlement",
+      "Anmelden und überweisen",
+      "로그인 후 납부",
+      "Iniciar sesión y abonar",
+      "登录并缴费",
+    ]) {
+      expect(intent(name)?.reason, name).toBeDefined();
+    }
+  });
+
+  it("requires every label on a localized navigation control to match", () => {
+    const hidden = page(`<input autocomplete="cc-number" aria-label="Card">
+      <button type="button" aria-label="取消">支付</button>
+      <button type="button" aria-label="Annuler">Payer</button>
+      <button type="button" title="Passer à la caisse">Se connecter</button>`);
+    for (const button of hidden.win.document.querySelectorAll("button")) {
+      expect(hidden.helper.purchaseOfNode(button)?.reason).toBeDefined();
+    }
+    const plain = page(`<input autocomplete="cc-number" aria-label="Card">
+      <button type="button" aria-label="キャンセル">取消</button>`);
+    expect(plain.intent("キャンセル")).toBeNull();
+  });
+
+  it("reads a card security code acronym beside a card word, but not beside a student number", () => {
+    for (const label of ["カードCSC番号", "卡CSC码", "카드CSC", "安全码CSC", "CSC码", "CSC1"]) {
+      const form = page(
+        `<form><label>${label}<input name="c"></label><button>提交</button></form>`,
+      );
+      expect(form.intent("提交")?.reason, label).toBe("card_form");
+    }
+    const student = page(
+      `<form><label>学号CSC编码<input name="c"></label><button>提交</button></form>`,
+    );
+    expect(student.intent("提交")).toBeNull();
+    const membership = page(`<form><label>卡号<input name="n"></label>
+      <label>学号CSC编码<input name="c"></label><button>提交</button></form>`);
+    expect(membership.intent("提交")).toBeNull();
+  });
+
+  it("guards credit cards that mention rewards", () => {
+    for (const label of [
+      "Rewards credit card number",
+      "Credit card (earns rewards)",
+      "积分信用卡",
+      "クレジットカード ポイント",
+      "Kreditkarte Punkte",
+    ]) {
+      const { intent } = page(`<form><input placeholder="${label}"><button>继续</button></form>`);
+      expect(intent("继续")?.reason, label).toBe("card_form");
+    }
+    const { helper } = page(
+      `<input placeholder="Card number, rewards"><input placeholder="MM/YY">`,
+    );
+    expect(helper.paymentPage().purchase?.reason).toBe("payment_page");
+  });
+
+  it("exempts rewards and gift card numbers even beside an expiry field", () => {
+    for (const label of [
+      "Rewards card number",
+      "Gift card number",
+      "Gift card security code",
+      "Numéro de carte de fidélité",
+    ]) {
+      const { helper } = page(`<input placeholder="${label}"><input placeholder="MM/YY">`);
+      expect(helper.paymentPage().purchase, label).toBeNull();
+    }
+  });
+
   it("lists the order lines the checkout shows above its total, and nothing around them", () => {
     const { intent, helper } = page(`
       <header><a href="/cart">Cart · Socks $9.00</a></header>
@@ -745,22 +1105,17 @@ describe("a key on the screen", () => {
   });
 
   it("finds the order summary at the end of a long page", () => {
-    const { intent, win } = page(`<div>${"<span>Item</span>".repeat(8000)}</div>
+    const { intent } = page(`<div>${"<span>Item</span>".repeat(8000)}</div>
       <p><span>Bananas × 6</span> <span>$3.00</span></p>
       <p>Total: $3.00</p><button>Place order</button>`);
-    // jsdom is slow over so many elements: the clock stands still, so the time budget is not what is tested.
-    (win as unknown as { performance: { now: () => number } }).performance.now = () => 0;
     expect(intent("Place order")?.items).toEqual([{ name: "Bananas × 6", amount: "$3.00" }]);
   });
 
   it("lists no order lines when reading them would hold up the purchase check", () => {
     const html = `<p><span>Bananas × 6</span> <span>$3.00</span></p>
       <p>Total: $3.00</p><button>Place order</button>`;
-    const { intent, win } = page(html);
     let now = 0;
-    // Each look at the clock moves it a second on: the reader is out of time at once.
-    (win as unknown as { performance: { now: () => number } }).performance.now = () =>
-      (now += 1000);
+    const { intent } = page(html, () => (now += 1000));
     expect(intent("Place order")).toMatchObject({ label: "Place order", amount: "$3.00" });
     expect(intent("Place order")).not.toHaveProperty("items");
   });

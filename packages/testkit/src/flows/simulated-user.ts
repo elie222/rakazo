@@ -5,6 +5,7 @@ import type {
   AgentRunRequest,
   AgentRuntime,
 } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import type { TranscriptEntry } from "./flow.js";
 
 /** A card the bot is waiting on, as the person would see it. */
@@ -20,7 +21,8 @@ export type PendingAsk = {
 
 /** What the person is looking at when they move. */
 export type Situation =
-  | { kind: "chat" }
+  /** `newConversation`: the person just cleared the chat and opens a fresh conversation. */
+  | { kind: "chat"; newConversation?: boolean }
   | { kind: "card"; ask: PendingAsk }
   /** The bot handed over its screen; the person holds control and sees this frame. */
   | { kind: "screen"; image: AgentInputImage; width: number; height: number; steps: string[] };
@@ -97,9 +99,11 @@ export function createSimulatedUser(
               ? "Take your next action on the screen."
               : situation.kind === "card"
                 ? "The assistant is waiting on the pending card. Answer it."
-                : transcript.length
-                  ? "The assistant finished its turn. Reply, or finish."
-                  : "Start the conversation with your first message.",
+                : situation.kind === "chat" && situation.newConversation
+                  ? "You just cleared the chat to start a new conversation. Start it with your first message."
+                  : transcript.length
+                    ? "The assistant finished its turn. Reply, or finish."
+                    : "Start the conversation with your first message.",
             ...(correction ? { yourPreviousReplyWasInvalid: correction } : {}),
           }),
           history: [],
@@ -126,7 +130,7 @@ export function createSimulatedUser(
       } catch (error) {
         // A person re-reads the screen; repeated misses are a harness failure, not a bot one.
         if (signal.aborted || attempt >= MOVE_ATTEMPTS) throw error;
-        correction = error instanceof Error ? error.message : String(error);
+        correction = errorMessage(error);
       }
     }
   };

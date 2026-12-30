@@ -4,6 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import { deferred } from "@rakazo/core/test-async";
+import type { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COMPUTER_IMAGE,
@@ -43,6 +44,7 @@ vi.mock("dockerode", () => ({
 }));
 vi.mock("./home-ownership.js", () => ({ assertComputerHomeWritable: mocks.assertHomeWritable }));
 vi.mock("./egress-probe.js", () => ({
+  EgressDnsUnreachable: class EgressDnsUnreachable extends Error {},
   EgressNotEnforced: class EgressNotEnforced extends Error {},
   verifyRestrictedEgress: mocks.verifyRestrictedEgress,
 }));
@@ -224,7 +226,7 @@ describe("computer loopback provision lifecycle", () => {
 
   it("stops a discarded computer while a stuck screen command holds its screen lock", async () => {
     const { supervisorApp } = await import("./index.js");
-    const { withComputerScreenLock } = await import("./locks.js");
+    const { withComputerScreenLock } = await import("./screens.js");
     const container = {
       inspect: vi.fn(async () => ({
         Config: {
@@ -424,22 +426,25 @@ describe("provisioning network rollback", () => {
     return { network, container };
   }
 
-  async function provision(homePath = path.join(process.env.DATA_DIR!, "homes", "bot")) {
+  async function provision(
+    homePath = path.join(process.env.DATA_DIR!, "homes", "bot"),
+    botId = "bot",
+  ) {
     const { supervisorApp } = await import("./index.js");
     return supervisorApp.request("/computers", {
       method: "POST",
       headers: {
         authorization: `Bearer ${resolveSupervisorToken(process.env)}`,
         "content-type": "application/json",
-        "x-rakazo-bot-id": "bot",
+        "x-rakazo-bot-id": botId,
         "x-rakazo-space-id": "space",
       },
-      body: JSON.stringify({ botId: "bot", spaceId: "space", homePath }),
+      body: JSON.stringify({ botId, spaceId: "space", homePath }),
     });
   }
 
   it.each(["1.44", "1.45"])(
-    "provisions named-volume homes only with subpath support (%s)",
+    "provisions named-volume homes with a subpath only when the API supports it (%s)",
     async (apiVersion) => {
       fixture();
       vi.stubEnv("SANDBOX_SCREEN_NETWORK", "internal");
@@ -459,12 +464,16 @@ describe("provisioning network rollback", () => {
         }),
       });
       const response = await provision();
+      expect(response.status).toBe(200);
       if (apiVersion === "1.44") {
-        expect(response.status).toBe(500);
-        expect(mocks.docker.createContainer).not.toHaveBeenCalled();
-        expect(mocks.docker.createNetwork).not.toHaveBeenCalled();
+        expect(mocks.docker.createContainer).toHaveBeenCalledWith(
+          expect.objectContaining({
+            HostConfig: expect.objectContaining({
+              Binds: ["/var/lib/docker/volumes/example_appdata/_data/homes/bot:/home/rakazo"],
+            }),
+          }),
+        );
       } else {
-        expect(response.status).toBe(200);
         expect(mocks.docker.createContainer).toHaveBeenCalledWith(
           expect.objectContaining({
             User: "1000:1000",
@@ -547,6 +556,64 @@ describe("provisioning network rollback", () => {
     expect(await response.json()).toEqual({ error: "address pools exhausted" });
     expect(existing.remove).not.toHaveBeenCalled();
     expect(mocks.docker.createContainer).not.toHaveBeenCalled();
+  });
+
+  it("retries a Docker address-pool race while creating a computer network", async () => {
+    fixture();
+    mocks.docker.createNetwork
+      .mockRejectedValueOnce(
+        new Error(
+          "(HTTP code 403) unexpected - invalid pool request: Pool overlaps with other one on this address space",
+        ),
+      )
+      .mockResolvedValueOnce({ remove: vi.fn().mockResolvedValue(undefined) });
+    const response = await provision();
+    expect(response.status).toBe(200);
+    expect(mocks.docker.createNetwork).toHaveBeenCalledTimes(2);
+    expect(mocks.docker.createNetwork.mock.calls.map(([options]) => options.IPAM)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(mocks.docker.listNetworks).not.toHaveBeenCalled();
+  });
+
+  it("creates computer networks one at a time across bots", async () => {
+    fixture();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mocks.docker.createNetwork.mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      inFlight -= 1;
+      return { remove: vi.fn().mockResolvedValue(undefined) };
+    });
+    const [first, second] = await Promise.all([
+      provision(path.join(process.env.DATA_DIR!, "homes", "bot-a"), "bot-a"),
+      provision(path.join(process.env.DATA_DIR!, "homes", "bot-b"), "bot-b"),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(mocks.docker.createNetwork).toHaveBeenCalledTimes(2);
+    expect(maxInFlight).toBe(1);
+  });
+
+  it("picks the computer network's subnet itself once Docker's pools run out", async () => {
+    fixture();
+    mocks.docker.listNetworks.mockResolvedValue([
+      { IPAM: { Config: [{ Subnet: "10.213.0.0/26" }, { Subnet: "fd00::/64" }] } },
+      { IPAM: { Config: [{ Subnet: "10.213.0.64/26" }] } },
+    ]);
+    mocks.docker.createNetwork
+      .mockRejectedValueOnce(new Error("all predefined address pools have been fully subnetted"))
+      .mockRejectedValueOnce(new Error("invalid pool request: Pool overlaps with other one"))
+      .mockResolvedValueOnce({});
+    const response = await provision();
+    expect(response.status).toBe(200);
+    const subnets = mocks.docker.createNetwork.mock.calls.map(
+      ([options]) => options.IPAM?.Config?.[0]?.Subnet,
+    );
+    expect(subnets).toEqual([undefined, "10.213.0.128/26", "10.213.0.128/26"]);
   });
 
   it("starts the computer on an IPv4-only network when the daemon cannot do IPv6", async () => {
@@ -929,11 +996,9 @@ describe("space computer limit enforcement", () => {
     mocks.docker.listContainers.mockImplementation(
       async (opts?: { filters?: { label?: string[] } }) => {
         const labels = opts?.filters?.label ?? [];
-        // For findBotContainer check
         if (labels.some((l: string) => l.startsWith("rakazo.botId="))) {
           return [];
         }
-        // For countSpaceContainers
         return [
           { Id: "c1", Labels: { "rakazo.managed": "true", "rakazo.spaceId": "space-1" } },
           { Id: "c2", Labels: { "rakazo.managed": "true", "rakazo.spaceId": "space-1" } },
@@ -1271,6 +1336,42 @@ describe("screen release status", () => {
     };
   }
 
+  function screenWhoseTeardownCanFail(app: Hono, id: string, stderr = "") {
+    const commands: string[] = [];
+    const state = { failCommands: false };
+    const container = managedContainer(
+      vi.fn(async ({ Cmd }: { Cmd?: string[] }) => {
+        commands.push(Cmd?.join(" ") ?? "");
+        const failing = state.failCommands;
+        const payload = Buffer.from(failing ? stderr : "");
+        const header = Buffer.alloc(8);
+        header[0] = 2;
+        header.writeUInt32BE(payload.length, 4);
+        return {
+          start: async () => Readable.from([Buffer.concat([header, payload])]),
+          inspect: async () => ({ ExitCode: failing ? 1 : 0 }),
+        };
+      }),
+    );
+    const withLease = (leaseId: string) => ({ ...headers, "x-rakazo-screen-lease-id": leaseId });
+    return {
+      commands,
+      container,
+      state,
+      open: (leaseId: string) =>
+        app.request(`/computers/${id}/screen-mode`, {
+          method: "POST",
+          headers: withLease(leaseId),
+          body: JSON.stringify({ interactive: false, revokeControl: false }),
+        }),
+      cancel: (leaseId: string) =>
+        app.request(`/computers/${id}/screen`, {
+          method: "DELETE",
+          headers: { ...withLease(leaseId), "x-rakazo-cancel-run-work": "1" },
+        }),
+    };
+  }
+
   it("returns 404 only when the computer is already missing", async () => {
     const { supervisorApp } = await import("./index.js");
     const missing = {
@@ -1346,7 +1447,9 @@ describe("screen release status", () => {
         .map(([options]) => options.Cmd.join(" "))
         .join("\n");
       expect(setupCommand).toContain("browser-profile-1");
-      expect(setupCommand).toContain("browser_running || launch_browser");
+      expect(setupCommand).toContain(
+        "if browser_running; then found_open=1; else launch_browser; fi",
+      );
       expect(setupCommand).not.toContain("Browser.close");
       expect(setupCommand).not.toContain("for marker in /tmp/rakazo/browser-profile-*");
     },
@@ -1447,6 +1550,55 @@ describe("screen release status", () => {
     });
     expect(released.status).toBe(500);
     await expect(released.json()).resolves.toEqual({ error: "computer screen failed to stop" });
+  });
+
+  it("retries a release whose teardown failed", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const screen = screenWhoseTeardownCanFail(supervisorApp, "release-retried");
+    mocks.docker.getContainer.mockReturnValue(screen.container);
+    expect((await screen.open("run-1:1")).status).toBe(200);
+
+    screen.state.failCommands = true;
+    expect((await screen.cancel("run-1:1")).status).toBe(500);
+
+    screen.state.failCommands = false;
+    const before = screen.commands.length;
+    expect((await screen.cancel("run-1:1")).status).toBe(200);
+    expect(screen.commands.slice(before)).toHaveLength(1);
+    expect(screen.commands.at(-1)).toContain("Browser.close");
+  });
+
+  it("sets a screen up again when the next request retries its failed teardown", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const screen = screenWhoseTeardownCanFail(supervisorApp, "stuck-teardown");
+    mocks.docker.getContainer.mockReturnValue(screen.container);
+    expect((await screen.open("run-1:1")).status).toBe(200);
+    screen.state.failCommands = true;
+    expect((await screen.cancel("run-1:1")).status).toBe(500);
+    const before = screen.commands.length;
+
+    screen.state.failCommands = false;
+    const reopened = await screen.open("run-2:2");
+    expect(reopened.status).toBe(200);
+    expect(
+      screen.commands.slice(before).map((command) => command.includes("Browser.close")),
+    ).toEqual([true, false]);
+  });
+
+  it("answers the next request with the stop's error while the retried teardown keeps failing", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const forkFailure = "bash: fork: retry: Resource temporarily unavailable\n";
+    const screen = screenWhoseTeardownCanFail(supervisorApp, "stuck-teardown-error", forkFailure);
+    mocks.docker.getContainer.mockReturnValue(screen.container);
+    expect((await screen.open("run-1:1")).status).toBe(200);
+    screen.state.failCommands = true;
+    expect((await screen.cancel("run-1:1")).status).toBe(500);
+    const before = screen.commands.length;
+
+    const reopened = await screen.open("run-2:2");
+    expect(reopened.status).toBe(400);
+    await expect(reopened.json()).resolves.toEqual({ error: forkFailure });
+    expect(screen.commands.slice(before)).toHaveLength(1);
   });
 
   it("fully tears down a screen when control revocation is uncertain", async () => {
@@ -1612,6 +1764,41 @@ describe("computer deletion", () => {
     expect((await view()).status).toBe(200);
     expect(resets()).toBe(2);
   });
+
+  it("completes a forced stop queued behind a delete while its screen lock stays stuck", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const { withComputerScreenLock } = await import("./screens.js");
+    const { container } = computer();
+    const removeStarted = deferred();
+    const releaseRemove = deferred();
+    container.remove.mockImplementation(async () => {
+      removeStarted.resolve();
+      await releaseRemove.promise;
+      container.inspect.mockRejectedValue(dockerError(404));
+    });
+    const lockHeld = deferred();
+    const held = withComputerScreenLock("computer", () => lockHeld.promise);
+    try {
+      const deleting = supervisorApp.request("/computers/computer", {
+        method: "DELETE",
+        headers,
+      });
+      await removeStarted.promise;
+      const stopping = supervisorApp.request("/computers/computer/stop", {
+        method: "POST",
+        headers: { ...headers, "x-rakazo-discard-unsaved": "1" },
+      });
+      releaseRemove.resolve();
+      expect((await deleting).status).toBe(200);
+      const stopped = await stopping;
+      expect(stopped.status).toBe(404);
+      await expect(stopped.json()).resolves.toEqual({ error: "computer not found" });
+    } finally {
+      releaseRemove.resolve();
+      lockHeld.resolve();
+      await held;
+    }
+  });
 });
 
 describe("screen registry across run boundaries", () => {
@@ -1769,7 +1956,7 @@ describe("screen registry across run boundaries", () => {
     },
   );
 
-  it("waits for screen setup before replacing a container and clears its metadata", async () => {
+  it("replaces a container before blocked screen setup finishes and clears late metadata", async () => {
     const logic = await import("./supervisor-logic.js");
     const clearRegistry = vi.spyOn(logic, "clearComputerScreenRegistry");
     const { supervisorApp } = await import("./index.js");
@@ -1833,11 +2020,12 @@ describe("screen registry across run boundaries", () => {
         homePath: path.join(process.env.DATA_DIR!, "homes", "bot"),
       }),
     });
-    await vi.waitFor(() => expect(mocks.docker.createNetwork).toHaveBeenCalled());
-    expect(existing.remove).not.toHaveBeenCalled();
-    gate.resolve();
+    try {
+      expect((await replacement).status).toBe(200);
+    } finally {
+      gate.resolve();
+    }
     expect((await claim).status).toBe(200);
-    expect((await replacement).status).toBe(200);
     expect(existing.remove).toHaveBeenCalledWith({ force: true });
     const cleanup = clearRegistry.mock.calls.find(([, , id]) => id === existing.id);
     expect(cleanup).toBeDefined();
@@ -2225,6 +2413,59 @@ describe("computer network reclaim", () => {
   }
 
   describe("on stop", () => {
+    function forceStop(app: typeof import("./index.js").supervisorApp, signal: AbortSignal) {
+      return app.request("/computers/computer/stop", {
+        method: "POST",
+        headers: { ...headers, "x-rakazo-discard-unsaved": "1" },
+        signal,
+      });
+    }
+
+    it("finishes a late force stop and network cleanup before the same bot can start", async () => {
+      const { supervisorApp } = await import("./index.js");
+      const { withBotLifecycleLock } = await import("./locks.js");
+      const container = computer();
+      const network = botNetwork();
+      mocks.docker.getNetwork.mockReturnValue(network);
+      const stopStarted = deferred();
+      const releaseStop = deferred();
+      const finish = container.stop.getMockImplementation()!;
+      container.stop.mockImplementationOnce(async () => {
+        stopStarted.resolve();
+        await releaseStop.promise;
+        await finish();
+      });
+      const caller = new AbortController();
+      const stopping = forceStop(supervisorApp, caller.signal);
+      await stopStarted.promise;
+      caller.abort();
+      const start = vi.fn(async () => {});
+      const next = withBotLifecycleLock("bot", start);
+      try {
+        await withBotLifecycleLock("other", async () => {});
+        expect(start).not.toHaveBeenCalled();
+      } finally {
+        releaseStop.resolve();
+        await Promise.all([stopping, next]);
+      }
+      expect(network.remove).toHaveBeenCalledBefore(start);
+    });
+
+    it("skips a queued force stop if the caller already gave up", async () => {
+      const { supervisorApp } = await import("./index.js");
+      const { withBotLifecycleLock } = await import("./locks.js");
+      const container = computer();
+      const caller = new AbortController();
+      const release = deferred();
+      const holder = withBotLifecycleLock("bot", () => release.promise);
+      const stopping = forceStop(supervisorApp, caller.signal);
+      caller.abort();
+      release.resolve();
+      await Promise.all([holder, stopping]);
+      expect(container.inspect).not.toHaveBeenCalled();
+      expect(container.stop).not.toHaveBeenCalled();
+    });
+
     it("disconnects the stopped computer, then gives its network back to Docker", async () => {
       const container = computer();
       const network = botNetwork();
@@ -2492,13 +2733,20 @@ describe("computer network reclaim", () => {
     it("disconnects the Compose screen peers from an orphaned isolated network", async () => {
       vi.stubEnv("SANDBOX_SCREEN_NETWORK", "isolated");
       vi.stubEnv("HOSTNAME", "supervisor");
-      mocks.docker.getContainer.mockReturnValue({
+      const supervisor = {
         inspect: vi.fn().mockResolvedValue({
           Id: "supervisor-id",
           Config: { Labels: { "com.docker.compose.project": "example" } },
           Mounts: [],
         }),
-      });
+      };
+      // A stopped web container keeps its attachment but needs no restart.
+      const web = {
+        inspect: vi.fn().mockResolvedValue({ Id: "web-id", State: { Running: false } }),
+      };
+      mocks.docker.getContainer.mockImplementation((id: string) =>
+        id === "web-id" ? web : supervisor,
+      );
       const network = botNetwork();
       mocks.docker.getNetwork.mockReturnValue(network);
       mocks.docker.listNetworks.mockResolvedValue([

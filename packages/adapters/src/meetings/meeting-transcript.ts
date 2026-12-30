@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { MeetingTurn } from "@rakazo/contracts";
-import { MeetingTurnSchema } from "@rakazo/contracts";
+import type { MeetingAttendance, MeetingTurn } from "@rakazo/contracts";
+import { MeetingAttendanceSchema, MeetingTurnSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
 
@@ -57,9 +57,51 @@ export function readMeetingTurns(id: string, transcript: string) {
 
 export function meetingTranscriptText(turns: readonly MeetingTurn[]) {
   return turns
-    .map(({ speaker, startMs, text }) => {
-      const seconds = Math.floor(startMs / 1_000);
-      return `[${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}] ${speaker}: ${text}`;
-    })
+    .map(({ speaker, startMs, text }) => `[${clock(startMs)}] ${speaker}: ${text}`)
     .join("\n");
+}
+
+/** Attendees as the model reads them, with the same clock as the transcript lines. */
+const MODEL_ATTENDEES = 50;
+const MODEL_STAYS = 10;
+
+export function meetingAttendeesForModel({ attendees, complete }: MeetingAttendance) {
+  const cut =
+    attendees.length > MODEL_ATTENDEES ||
+    attendees.some(({ intervals }) => intervals.length > MODEL_STAYS);
+  return {
+    attendees: attendees.slice(0, MODEL_ATTENDEES).map(({ name, host, intervals }) => ({
+      name,
+      ...(host && { host }),
+      in_call: intervals
+        .slice(0, MODEL_STAYS)
+        .map(
+          ({ joinedMs, leftMs }) =>
+            `${clock(joinedMs)}-${leftMs === undefined ? "end" : clock(leftMs)}`,
+        ),
+    })),
+    attendees_complete: complete && !cut,
+  };
+}
+
+function clock(ms: number) {
+  const seconds = Math.floor(ms / 1_000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** Who attended, or null when nobody was recorded or what is stored cannot be read. */
+export function readMeetingAttendance(id: string, attendees: string | null) {
+  if (attendees === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(attendees);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  return readJsonColumn<MeetingAttendance | null>(
+    MeetingAttendanceSchema,
+    value,
+    { table: "meeting_sessions", column: "attendees", id },
+    { fallback: null },
+  );
 }

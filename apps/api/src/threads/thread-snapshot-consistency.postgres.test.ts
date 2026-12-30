@@ -174,11 +174,14 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     const scope = { spaceId, userId, botId, threadId: idle.threadId };
     const runId = randomUUID();
     const started = await snapshotBehindWriter(idle, async (tx) => {
-      const task = await tx.task.create({
-        data: { ...scope, prompt: "Summarize the sample notes", status: "running" },
-      });
       await tx.run.create({
-        data: { ...scope, id: runId, taskId: task.id, status: "running", trigger: "user" },
+        data: {
+          ...scope,
+          id: runId,
+          prompt: "Summarize the sample notes",
+          status: "running",
+          trigger: "user",
+        },
       });
       const event = await appendEventInTransaction(tx, {
         ...scope,
@@ -226,16 +229,81 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
     expect(finished.snapshot.activeRuns).toEqual([]);
   }, 20_000);
 
+  it("ranks group failures by end time across late writes, missing end times and hidden peers", async () => {
+    const target = await groupTarget();
+    const scope = { spaceId, userId, botId, threadId: target.threadId };
+
+    const base = { ...scope, prompt: "Example", trigger: "user" };
+    const time = (second: number) => new Date(Date.UTC(2100, 0, 1, 0, 0, second));
+    const read = () => runAsTenant(actor, () => threadSnapshot({ prisma }, target, userId));
+    const failure = await system.run.create({
+      data: {
+        ...base,
+        status: "failed",
+        error: "failed",
+        createdAt: time(1),
+        completedAt: time(4),
+        updatedAt: time(4),
+      },
+    });
+    await system.run.createMany({
+      data: Array.from({ length: 51 }, () => ({
+        ...base,
+        status: "cancelled",
+        createdAt: time(2),
+        updatedAt: time(5),
+      })),
+    });
+    await system.run.create({
+      data: {
+        ...base,
+        status: "completed",
+        trigger: "bot_message",
+        createdAt: time(6),
+        completedAt: time(7),
+      },
+    });
+    expect((await read()).run?.id).toBe(failure.id);
+    const cancelled = await system.run.create({
+      data: { ...base, status: "cancelled", createdAt: time(5) },
+    });
+    const snapshot = await read();
+    expect(snapshot.run).toBeNull();
+    expect(snapshot.latestTerminal?.id).toBe(cancelled.id);
+    expect(
+      reduceThreadSnapshot(snapshot, {
+        type: "run.failed",
+        runId: failure.id,
+        seq: snapshot.cursor + 1,
+        payload: {
+          trigger: "user",
+          error: "late",
+          runCreatedAt: time(1).toISOString(),
+          completedAt: time(4).toISOString(),
+        },
+      })?.run,
+    ).toBeNull();
+    await system.run.update({ where: { id: failure.id }, data: { completedAt: time(8) } });
+    expect((await read()).run?.id).toBe(failure.id);
+    await system.run.create({
+      data: { ...base, status: "completed", createdAt: time(3), completedAt: time(9) },
+    });
+    expect((await read()).run).toBeNull();
+  });
+
   it("shows a takeover request made after the bot was resolved", async () => {
     const target = await botTarget();
     const scope = { spaceId, userId, botId, threadId: target.threadId };
     const runId = randomUUID();
     const { snapshot, seq } = await snapshotBehindWriter(target, async (tx) => {
-      const task = await tx.task.create({
-        data: { ...scope, prompt: "Sign in to the sample site", status: "running" },
-      });
       await tx.run.create({
-        data: { ...scope, id: runId, taskId: task.id, status: "waiting_takeover", trigger: "user" },
+        data: {
+          ...scope,
+          id: runId,
+          prompt: "Sign in to the sample site",
+          status: "waiting_takeover",
+          trigger: "user",
+        },
       });
       const event = await appendEventInTransaction(tx, {
         ...scope,

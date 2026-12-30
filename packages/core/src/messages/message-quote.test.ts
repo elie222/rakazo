@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
+import { meetingTranscriptMessage, REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   deriveMessageQuote,
@@ -22,6 +22,30 @@ describe("visibleTextFromMarkdown", () => {
   it("keeps literal code content but drops fence metadata", () => {
     expect(visibleTextFromMarkdown("```text\nalpha\n---\nomega\n```")).toBe("alpha\n---\nomega\n");
   });
+});
+
+it("quotes the spoken words when replying to an entire meeting", () => {
+  const speech = "Review R&D <draft> today";
+  expect(messageReplyPreview(textBlock(meetingTranscriptMessage(speech)), "user").text).toBe(
+    speech,
+  );
+});
+
+it("uses product titles in a reply preview", () => {
+  expect(
+    messageReplyExcerpt(
+      [
+        {
+          kind: "products",
+          items: [
+            { title: "Kettle", images: ["https://images.example.test/photo.png"] },
+            { title: "Mug", images: ["https://images.example.test/photo.png"] },
+          ],
+        },
+      ],
+      "bot",
+    ),
+  ).toBe("Kettle, Mug");
 });
 
 describe("deriveMessageQuote", () => {
@@ -95,6 +119,13 @@ describe("deriveMessageQuote", () => {
     ).toBe("Review the diff\nRun the tests");
   });
 
+  it("matches shortened links in plain messages even when Markdown would parse indented code", () => {
+    const hint = "See example.test/docs now";
+    expect(
+      deriveMessageQuote(textBlock("    See https://example.test/docs now"), hint, "plain-text"),
+    ).toBe(hint);
+  });
+
   it("keeps markup literal for plain-text message roles", () => {
     expect(
       deriveMessageQuote(
@@ -141,6 +172,45 @@ describe("deriveMessageQuote", () => {
     const blocks = textBlock(`| Description |\n| --- |\n| ${html} |`);
     expect(deriveMessageQuote(blocks, "Chart", "markdown")).toBe("Chart");
     expect(deriveMessageQuote(blocks, "Decorative", "markdown")).toBeUndefined();
+  });
+
+  describe("bare links", () => {
+    const blocks = textBlock(
+      "The docs are at https://docs.example.com/guide/setup and also www.example.org today.",
+    );
+    it.each([
+      ["a URL", "at docs.example.com/guide/setup and", "at docs.example.com/guide/setup and"],
+      ["a www link", "also example.org today.", "also example.org today."],
+      [
+        "two links",
+        "docs.example.com/guide/setup and also example.org",
+        "docs.example.com/guide/setup and also example.org",
+      ],
+    ])("matches the label the apps draw for %s", (_name, hint, expected) => {
+      expect(deriveMessageQuote(blocks, hint, "markdown")).toBe(expected);
+    });
+
+    it("matches a long address by its trimmed label", () => {
+      const long = textBlock(
+        "See https://github.com/example-org/example-repository/pull/12345/files now.",
+      );
+      expect(
+        deriveMessageQuote(long, "See github.com/example-org/example-reposito… now.", "markdown"),
+      ).toBe("See github.com/example-org/example-reposito… now.");
+    });
+
+    it("still matches a hint that holds the raw address", () => {
+      expect(
+        deriveMessageQuote(blocks, "at https://docs.example.com/guide/setup and", "markdown"),
+      ).toBe("at https://docs.example.com/guide/setup and");
+    });
+
+    it("leaves an author's own link words alone", () => {
+      const named = textBlock("Read [the guide](https://docs.example.com/guide) first.");
+      expect(deriveMessageQuote(named, "Read the guide first.", "markdown")).toBe(
+        "Read the guide first.",
+      );
+    });
   });
 
   it("truncates a whitespace-heavy excerpt to the cap instead of dropping it", () => {

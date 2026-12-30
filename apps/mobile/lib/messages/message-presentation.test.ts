@@ -1,8 +1,10 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
 import type * as MessageQuote from "@rakazo/core/message-quote";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyLocalChoiceDismissals,
+  askOptions,
   choiceCardOptions,
   DISMISSED_CHOICE_ANSWER_ID,
   hasQuotableText,
@@ -227,11 +229,11 @@ describe("quotableMessageSegments", () => {
     expect(segments).toEqual(['run pnpm dev -- --watch ... say "hi" -- soon...']);
   });
 
-  it("keeps user text verbatim since replies validate it as plain text", () => {
+  it("offers the formatted text of human messages", () => {
     const segments = quotableMessageSegments("user", [
       { kind: "text", text: "look at **this** commit" } as MessageBlock,
     ]);
-    expect(segments).toEqual(["look at **this** commit"]);
+    expect(segments).toEqual(["look at this commit"]);
   });
 
   it("keeps text blocks as separate segments and drops non-text blocks", () => {
@@ -337,4 +339,17 @@ describe("messageHasInlineControls", () => {
       ]),
     ).toBe(true);
   });
+});
+
+it("leaves out the agent import option, which only web and desktop can open", () => {
+  expect(
+    askOptions({
+      kind: "ask",
+      text: "Which city?",
+      actions: [
+        { id: "choice-1", label: "Paris" },
+        { id: AGENT_IMPORT_ASK_ACTION_ID, label: "Move from another assistant" },
+      ],
+    }),
+  ).toEqual([{ id: "choice-1", label: "Paris" }]);
 });

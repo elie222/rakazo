@@ -35,6 +35,19 @@ const namedCall = {
 const namelessCall = { type: "toolCall", id: "call_nameless", name: "", arguments: {} } as const;
 
 describe("withoutNamelessToolCalls", () => {
+  it("keeps the result when a named call reuses a dropped call id", () => {
+    const valid = fauxAssistantMessage(namedCall);
+    const result = toolResult(namedCall.id, "");
+    expect(
+      withoutNamelessToolCalls([
+        fauxAssistantMessage({ ...namelessCall, id: namedCall.id }),
+        toolResult(namedCall.id, ""),
+        valid,
+        result,
+      ]),
+    ).toEqual([valid, { ...result, toolName: namedCall.name }]);
+  });
+
   it("drops a tool call without a name together with its result", () => {
     const assistant = fauxAssistantMessage([fauxText("planning"), namedCall, namelessCall]);
     const messages: Message[] = [

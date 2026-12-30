@@ -1,4 +1,6 @@
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes } from "node:crypto";
+import { isRecord } from "@rakazo/core";
+import { openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
 
 /**
  * Versioned content ciphertext: `rkz1:<space key id>:<base64url(iv | ciphertext | tag)>`.
@@ -56,37 +58,29 @@ export function ciphertextKeyId(value: unknown): string | undefined {
 }
 
 export function encryptText(key: DataKey, location: ContentLocation, plaintext: string): string {
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", key.key, iv);
-  cipher.setAAD(contentAad(location, key.spaceId));
-  const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const body = Buffer.concat([iv, enc, cipher.getAuthTag()]).toString("base64url");
-  return `${CIPHERTEXT_PREFIX}${key.id}:${body}`;
+  const body = sealAesGcm(
+    Buffer.from(plaintext, "utf8"),
+    key.key,
+    contentAad(location, key.spaceId),
+    {
+      layout: "nonce-ciphertext-tag",
+    },
+  );
+  return `${CIPHERTEXT_PREFIX}${key.id}:${body.toString("base64url")}`;
 }
 
 export function decryptText(key: DataKey, location: ContentLocation, value: string): string {
   const keyId = ciphertextKeyId(value);
   if (keyId !== key.id) throw new ContentDecryptionError("Encrypted content names another key");
   const body = Buffer.from(value.slice(CIPHERTEXT_PREFIX.length + keyId.length + 1), "base64url");
-  if (body.length < IV_BYTES + TAG_BYTES) throw new ContentDecryptionError();
-  try {
-    const decipher = createDecipheriv("aes-256-gcm", key.key, body.subarray(0, IV_BYTES));
-    decipher.setAAD(contentAad(location, key.spaceId));
-    decipher.setAuthTag(body.subarray(body.length - TAG_BYTES));
-    return Buffer.concat([
-      decipher.update(body.subarray(IV_BYTES, body.length - TAG_BYTES)),
-      decipher.final(),
-    ]).toString("utf8");
-  } catch {
-    throw new ContentDecryptionError();
-  }
+  const plaintext = openAesGcm(body, key.key, contentAad(location, key.spaceId), {
+    layout: "nonce-ciphertext-tag",
+  });
+  if (!plaintext) throw new ContentDecryptionError();
+  return plaintext.toString("utf8");
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
 
 function isSealedJson(value: unknown): value is { [SEALED_FIELD]: string } {
   return isRecord(value) && isCiphertext(value[SEALED_FIELD]);
@@ -138,14 +132,16 @@ export function jsonNeedsSealing(value: unknown): boolean {
 }
 
 // Blind index for search over encrypted messages. Tokens are keyed HMACs of
-// normalized words (and word prefixes), truncated to 32 bits: equality and
-// frequency within a space are visible to a database reader, words are not.
+// normalized words, word prefixes, and Han pairs, truncated to 32 bits.
+// Equality and frequency within a space are visible to a database reader.
 // Collisions only cost a false candidate, which callers filter after decryption.
 
-export type SearchTokenDomain = "word" | "prefix";
+export type SearchTokenDomain = "word" | "prefix" | "han-pair";
 
 const MAX_PREFIX = 10;
 const MIN_PREFIX = 2;
+const MAX_HAN_PAIRS = 512;
+const HAN = /\p{Script=Han}/u;
 
 function searchKey(key: DataKey): Buffer {
   return Buffer.from(hkdfSync("sha256", key.key, Buffer.alloc(0), "rakazo/search/v1", 32));
@@ -166,20 +162,48 @@ function token(hmacKey: Buffer, domain: SearchTokenDomain, term: string): number
   return createHmac("sha256", hmacKey).update(`${domain}\0${term}`).digest().readInt32BE(0);
 }
 
-/** Word tokens for history text plus prefix tokens for every string in the value. */
-export function searchTokens(key: DataKey, input: { words: string; strings: string[] }): number[] {
+/** Keep the first 512 distinct pairs per message to bound hashing and index size. */
+function hanPairs(terms: string[]): Set<string> {
+  const pairs = new Set<string>();
+  for (const term of terms) {
+    if (!HAN.test(term)) continue;
+    let previous = "";
+    let previousIsHan = false;
+    for (const char of term) {
+      const charIsHan = HAN.test(char);
+      if (previous && (previousIsHan || charIsHan)) {
+        pairs.add(previous + char);
+        if (pairs.size === MAX_HAN_PAIRS) return pairs;
+      }
+      previous = char;
+      previousIsHan = charIsHan;
+    }
+  }
+  return pairs;
+}
+
+/** History words and searchable prefixes, with optional adjacent pairs for chat messages. */
+export function searchTokens(
+  key: DataKey,
+  input: { words: string; strings: string[] },
+  options?: { hanPairs?: boolean },
+): number[] {
   const hmacKey = searchKey(key);
   const tokens = new Set<number>();
   for (const term of searchTerms(input.words)) tokens.add(token(hmacKey, "word", term));
-  for (const term of searchTerms(input.strings.join("\n")))
+  const terms = searchTerms(input.strings.join("\n"));
+  for (const term of terms)
     for (let length = MIN_PREFIX; length <= Math.min(term.length, MAX_PREFIX); length += 1)
       tokens.add(token(hmacKey, "prefix", term.slice(0, length)));
+  if (options?.hanPairs)
+    for (const pair of hanPairs(terms)) tokens.add(token(hmacKey, "han-pair", pair));
   return [...tokens].sort((a, b) => a - b);
 }
 
 /**
  * Tokens every match must contain. Prefix queries use each term's indexed prefix;
  * terms shorter than the minimum prefix cannot be indexed and return none.
+ * Han pair queries use adjacent letters or numbers with at least one Han character.
  */
 export function querySearchTokens(
   key: DataKey,
@@ -189,6 +213,8 @@ export function querySearchTokens(
   const hmacKey = searchKey(key);
   const terms = searchTerms(query);
   if (domain === "word") return terms.map((term) => token(hmacKey, "word", term));
+  if (domain === "han-pair")
+    return Array.from(hanPairs(terms), (pair) => token(hmacKey, domain, pair));
   return terms
     .filter((term) => term.length >= MIN_PREFIX)
     .map((term) => token(hmacKey, "prefix", term.slice(0, MAX_PREFIX)));
@@ -251,9 +277,10 @@ export async function* sealArtifact(
   let counter = 0;
   let previous: Buffer | undefined;
   const emit = (plaintext: Buffer, final: boolean) => {
-    const cipher = createCipheriv("aes-256-gcm", key.key, crypto.nonce(counter++));
-    cipher.setAAD(crypto.aad(final));
-    return Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
+    return sealAesGcm(plaintext, key.key, crypto.aad(final), {
+      layout: "ciphertext-tag",
+      nonce: crypto.nonce(counter++),
+    });
   };
   // A full final segment would be indistinguishable from a truncation point, so
   // the last segment is always shorter than a full one (possibly empty).
@@ -289,17 +316,12 @@ export async function* openArtifact(
   const open = (sealed: Buffer, final: boolean) => {
     if (sealed.length < TAG_BYTES)
       throw new ContentDecryptionError("Encrypted artifact is truncated");
-    try {
-      const decipher = createDecipheriv("aes-256-gcm", key!.key, crypto!.nonce(counter++));
-      decipher.setAAD(crypto!.aad(final));
-      decipher.setAuthTag(sealed.subarray(sealed.length - TAG_BYTES));
-      return Buffer.concat([
-        decipher.update(sealed.subarray(0, sealed.length - TAG_BYTES)),
-        decipher.final(),
-      ]);
-    } catch {
-      throw new ContentDecryptionError("Encrypted artifact failed authentication");
-    }
+    const plaintext = openAesGcm(sealed, key!.key, crypto!.aad(final), {
+      layout: "ciphertext-tag",
+      nonce: crypto!.nonce(counter++),
+    });
+    if (!plaintext) throw new ContentDecryptionError("Encrypted artifact failed authentication");
+    return plaintext;
   };
   for await (const chunk of source) {
     pending = pending.length ? Buffer.concat([pending, chunk]) : Buffer.from(chunk);

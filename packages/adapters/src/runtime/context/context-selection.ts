@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
-import type { AgentContextStrategy, CacheCapabilities } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy } from "@rakazo/adapter-kit";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   shortenedTextLength,
+  sliceWellFormed,
   textBoundary,
   truncatePlainText,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
@@ -10,10 +11,20 @@ import {
 import type { VerbatimMcpServers } from "../../mcp/verbatim-mcp-result.js";
 import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
 import {
+  SECRET_PAGE_GET_ONLY_NOTE,
+  SECRET_PAGE_READ_ON_NOTE,
+} from "../../secrets/bot-secret-request.prompt.js";
+import { USE_TOOL } from "../../tools/bridge-tool-names.js";
+import { snapHistoryAnchor } from "./context-anchor.js";
+import { providerContextPrefix } from "./context-cache-tracker.js";
+import {
   OMITTED_AFTER_USE,
   OMITTED_BEFORE_USE,
   OMITTED_TEXT_BEFORE_USE,
 } from "./runtime-context.prompt.js";
+import { shortenToolResultPage } from "./tool-result-recovery.js";
+import { RECOVERABLE_TEXT_OMITTED } from "./tool-result-recovery.prompt.js";
+import { READ_TOOL_RESULT } from "./tool-result-recovery.tool-definition.js";
 
 export type ContextStrategy = AgentContextStrategy;
 export interface ContextMessage {
@@ -30,42 +41,60 @@ export interface ContextBudget {
   outputReserve: number;
   systemPrompt: string;
   tools: unknown;
-  /** Additional instructions, snapshots, retrieved passages or task state outside messages. */
-  extraContext?: string;
+  /** Additional context the runtime sends outside the selected messages. */
+  extraContext?: string | ContextMessage;
   /** Adapter-specific image planning estimate. Images without one count their serialized bytes. */
   imageTokens?: number | ((image: object) => number | undefined);
+  /** The estimate of everything above but the images, when the caller already has it. */
+  fixedTokens?: number;
 }
 export interface ContextSelectionOptions {
   budget: ContextBudget;
+  /** One message's estimate, for a caller that keeps them between selections. */
+  messageTokens?: (message: ContextMessage) => number;
   strategy: ContextStrategy;
   /** Never drop current request, steering, approvals or authoritative constraints. */
   protectedIndexes?: readonly number[];
+  toolResultRecoveryNotice?: (toolCallId: string, shortenedFrom?: string) => string | undefined;
   recentExchanges?: number;
+  /** A user message that rides along with an exchange (a recalled-memory note) without being one. */
+  notAnExchange?: (message: ContextMessage) => boolean;
   /**
    * Exchanges older than recentExchanges stay while the messages before index `before`, where
-   * the current request starts, fit `tokens`.
+   * the current request starts, fit `tokens`. With `anchor`, the kept history starts at the
+   * latest message it accepts at or before where it would start, up to `tokens` further back,
+   * so the start holds across requests instead of moving with every new exchange.
    */
-  earlier?: { before: number; tokens: number };
+  earlier?: { before: number; tokens: number; anchor?: (message: ContextMessage) => boolean };
   cacheWarmth?: "likely-warm" | "likely-cold" | "unknown";
+  /** Cost of the synthetic user opener if the selected transcript starts with an assistant. */
+  leadingUserTokens?: number;
   /** Keep tool protocol intact while shortening oversized result bodies. */
   truncateToolResults?: boolean;
   /** Servers that asked to keep tool results whole. Those results are never cut. */
   verbatimMcpServers?: VerbatimMcpServers;
 }
+const CONTEXT_OVERFLOW_ERRORS = {
+  instructions_and_tools: MODEL_CONTEXT_TOO_SMALL_ERROR,
+  protected_turn: MODEL_REQUIRED_CONTEXT_ERROR,
+  whole_tool_result: VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
+};
+
+type ContextOverflowReason = keyof typeof CONTEXT_OVERFLOW_ERRORS;
+interface ContextOverflow {
+  reason: ContextOverflowReason;
+  contextWindow: number;
+  outputReserve: number;
+  fixedTokens: number;
+  protectedTokens: number;
+  protectedToolStepTokens: number;
+  protectedToolResults: number;
+  protectedHistoryResults: number;
+}
+
 export class ContextBudgetError extends Error {
-  constructor(
-    public readonly estimatedTokens: number,
-    public readonly availableTokens: number,
-    /** Instructions and tools alone fill the window, so no conversation can fit. */
-    modelTooSmall = false,
-    message?: string,
-  ) {
-    super(
-      message ??
-        (modelTooSmall
-          ? MODEL_CONTEXT_TOO_SMALL_ERROR
-          : "Required context exceeds the model context budget"),
-    );
+  constructor(public readonly budget: ContextOverflow) {
+    super(CONTEXT_OVERFLOW_ERRORS[budget.reason]);
     this.name = "ContextBudgetError";
   }
 }
@@ -182,10 +211,30 @@ function fixedTokens(budget: ContextBudget): number {
   if (typeof budget.imageTokens === "number" && budget.imageTokens < 1)
     throw new Error("Invalid image token bound");
   return (
+    budget.fixedTokens ??
     estimateContextTokens(budget.systemPrompt) +
-    estimateContextTokens(budget.tools) +
-    (budget.extraContext ? estimateContextTokens(budget.extraContext) : 0)
+      estimateContextTokens(budget.tools) +
+      (budget.extraContext ? estimateContextTokens(budget.extraContext) : 0)
   );
+}
+/** Computes `value` once per message; a message is never changed after a policy has seen it. */
+export function oncePerMessage<M extends object, V>(value: (message: M) => V): (message: M) => V {
+  const known = new WeakMap<M, { value: V }>();
+  return (message) => {
+    let entry = known.get(message);
+    if (!entry) {
+      entry = { value: value(message) };
+      known.set(message, entry);
+    }
+    return entry.value;
+  };
+}
+/** What one message adds to the model's input. */
+export function estimateMessageTokens(
+  message: ContextMessage,
+  imageTokens?: ContextBudget["imageTokens"],
+): number {
+  return estimateContextTokens(providerContextPrefix("", [], [message]).messages[0], imageTokens);
 }
 interface HistoryTextReference {
   text: string;
@@ -263,7 +312,24 @@ function shortenHistoryResult(
   return encoded;
 }
 
-/** Keep control fields and JSON shape while marking omitted long evidence strings. */
+/** Base64, base64url or hex with no whitespace: encoded bytes, not text a model can read. */
+const ENCODED_DATA = /^[A-Za-z0-9+/_-]{129,}={0,2}$/;
+/** Strings this short are never cut, and a cut string keeps at least this many characters. */
+const SHORT_LEAF = 128;
+const KEPT_WHEN_CUT = 64;
+
+interface Leaf {
+  parent: Record<string, unknown> | unknown[];
+  key: string | number;
+  depth: number;
+  original: string;
+}
+
+/**
+ * Keep control fields and JSON shape while marking omitted long evidence strings. Encoded data
+ * goes first, then the most deeply nested strings (raw structure such as headers and parts), so
+ * the readable fields a result leads with are cut last, and only by as much as the size needs.
+ */
 function shortenStructuredResult(
   source: string,
   size: number,
@@ -276,98 +342,93 @@ function shortenStructuredResult(
     return;
   }
   const holder: Record<string, unknown> = { payload };
-  const leaves: Array<{ parent: Record<string, unknown> | unknown[]; key: string | number }> = [];
-  const visit = (value: unknown) => {
+  const leaves: Leaf[] = [];
+  const visit = (value: unknown, depth: number) => {
     if (!value || typeof value !== "object") return;
     for (const [key, child] of Object.entries(value)) {
       // IDs, cursors and routing/action metadata must remain usable exactly as returned.
       if (
         typeof child === "string" &&
         !/(?:id|cursor|token|url|path|name|status|type|query)$/i.test(key)
-      )
-        leaves.push({ parent: value as Record<string, unknown>, key });
-      else if (child && typeof child === "object") visit(child);
+      ) {
+        if (child.length > SHORT_LEAF)
+          leaves.push({ parent: value as Record<string, unknown>, key, depth, original: child });
+      } else if (child && typeof child === "object") visit(child, depth + 1);
     }
   };
-  if (typeof payload === "string") leaves.push({ parent: holder, key: "payload" });
-  else visit(payload);
+  if (typeof payload === "string") {
+    if (payload.length > SHORT_LEAF)
+      leaves.push({ parent: holder, key: "payload", depth: 0, original: payload });
+  } else visit(payload, 1);
   if (payload && typeof payload === "object" && !Array.isArray(payload))
     (payload as Record<string, unknown>).contextTruncated = true;
-  // Re-encoding the whole payload and rescanning every leaf per cut blocked the event loop for
-  // tens of seconds on large connector results, so track the length and the longest leaf instead.
+  // Track the encoded length by difference: re-encoding the whole payload per cut blocked the
+  // event loop for tens of seconds on large connector results.
   let encodedLength = JSON.stringify(holder.payload).length;
-  const leafText = (index: number) =>
-    (leaves[index]!.parent as Record<string, unknown>)[leaves[index]!.key] as string;
-  const longest = new LongestFirst(
-    leaves.flatMap((_, index) =>
-      leafText(index).length > 128 ? [[index, leafText(index).length] as const] : [],
-    ),
-  );
-  while (encodedLength > size) {
-    const index = longest.peek();
-    if (index === undefined) break; // Required metadata alone may still need explicit budget failure.
-    const value = leafText(index);
-    // Keep a quarter at each end when that still shrinks the field. Otherwise size the ends net
-    // of the marker, so each pass on a medium-length field halves what is left to cut.
-    const preferredKeep = Math.max(8, Math.floor(value.length / 4));
-    const keep =
-      2 * preferredKeep + marker.length + 2 < value.length
-        ? preferredKeep
-        : Math.floor((value.length - marker.length) / 4);
-    if (keep < 1) break;
-    const shortened = `${value.slice(0, keep)}\n${marker}\n${value.slice(-keep)}`;
-    if (shortened.length >= value.length) break;
-    (leaves[index]!.parent as Record<string, unknown>)[leaves[index]!.key] = shortened;
-    encodedLength += JSON.stringify(shortened).length - JSON.stringify(value).length;
-    longest.pop();
-    if (shortened.length > 128) longest.push(index, shortened.length);
+  const write = (leaf: Leaf, text: string) => {
+    const parent = leaf.parent as Record<string, unknown>;
+    const current = parent[leaf.key] as string;
+    if (text === current) return;
+    encodedLength += JSON.stringify(text).length - JSON.stringify(current).length;
+    parent[leaf.key] = text;
+  };
+  const encoded = new Set(leaves.filter((leaf) => ENCODED_DATA.test(leaf.original)));
+  for (const leaf of [...encoded].sort((a, b) => b.original.length - a.original.length)) {
+    if (encodedLength <= size) break;
+    write(leaf, marker);
+  }
+  const readable = leaves.filter((leaf) => !encoded.has(leaf));
+  const depths = [...new Set(readable.map((leaf) => leaf.depth))].sort((a, b) => b - a);
+  for (const depth of depths) {
+    if (encodedLength <= size) break;
+    const tier = readable
+      .filter((leaf) => leaf.depth === depth)
+      .sort((a, b) => b.original.length - a.original.length);
+    let previousKeep: number | undefined;
+    // Escaping makes the encoded saving differ a little from the character count, so re-measure.
+    for (let attempt = 0; attempt < 8 && encodedLength > size; attempt++) {
+      const saved = tier.reduce(
+        (total, leaf) =>
+          total +
+          leaf.original.length -
+          ((leaf.parent as Record<string, unknown>)[leaf.key] as string).length,
+        0,
+      );
+      const keep = evenKeep(
+        tier.map((leaf) => leaf.original.length),
+        saved + encodedLength - size,
+        marker.length + 2,
+      );
+      if (keep === previousKeep) break;
+      previousKeep = keep;
+      for (const leaf of tier) write(leaf, cutMiddle(leaf.original, keep, marker) ?? leaf.original);
+    }
   }
   return JSON.stringify(holder.payload);
 }
 
-/** Max-heap of leaf indexes by string length; ties go to the earlier leaf. */
-class LongestFirst {
-  private readonly heap: Array<readonly [index: number, length: number]> = [];
-
-  constructor(entries: ReadonlyArray<readonly [index: number, length: number]>) {
-    for (const [index, length] of entries) this.push(index, length);
+/**
+ * The most characters each string can keep when the longest ones are cut to the same length and
+ * together save `needed`. `lengths` is sorted longest first; a cut costs `markerCost` characters.
+ */
+function evenKeep(lengths: readonly number[], needed: number, markerCost: number): number {
+  let total = 0;
+  for (let count = 1; count <= lengths.length; count++) {
+    total += lengths[count - 1]!;
+    const keep = Math.floor((total - needed) / count) - markerCost;
+    const next = lengths[count];
+    if (next === undefined || keep >= next - markerCost)
+      return Math.max(KEPT_WHEN_CUT, Math.min(keep, lengths[0]!));
   }
+  return KEPT_WHEN_CUT;
+}
 
-  peek(): number | undefined {
-    return this.heap[0]?.[0];
-  }
-
-  push(index: number, length: number) {
-    const heap = this.heap;
-    heap.push([index, length]);
-    for (let child = heap.length - 1; child > 0; ) {
-      const parent = (child - 1) >> 1;
-      if (!this.before(child, parent)) break;
-      [heap[child], heap[parent]] = [heap[parent]!, heap[child]!];
-      child = parent;
-    }
-  }
-
-  pop() {
-    const heap = this.heap;
-    const last = heap.pop();
-    if (!last || heap.length === 0) return;
-    heap[0] = last;
-    for (let parent = 0; ; ) {
-      let first = parent;
-      for (const child of [2 * parent + 1, 2 * parent + 2])
-        if (child < heap.length && this.before(child, first)) first = child;
-      if (first === parent) return;
-      [heap[first], heap[parent]] = [heap[parent]!, heap[first]!];
-      parent = first;
-    }
-  }
-
-  private before(a: number, b: number) {
-    const [indexA, lengthA] = this.heap[a]!;
-    const [indexB, lengthB] = this.heap[b]!;
-    return lengthA > lengthB || (lengthA === lengthB && indexA < indexB);
-  }
+/** The start and end of `text` around the marker, or undefined when that would not shrink it. */
+function cutMiddle(text: string, keep: number, marker: string): string | undefined {
+  if (text.length <= keep + marker.length + 2) return;
+  const head = textBoundary(text, Math.ceil(keep / 2));
+  const tail = textBoundary(text, text.length - Math.floor(keep / 2));
+  return `${text.slice(0, head)}\n${marker}\n${text.slice(tail)}`;
 }
 
 /**
@@ -376,7 +437,7 @@ class LongestFirst {
  * control-preserving rules, shrink sibling parts and outer metadata the same way, and re-wrap.
  * Non-JSON envelopes fall through to the generic path.
  */
-function isJsonTextPart(part: { type?: string; text?: unknown } | undefined): part is {
+export function isJsonTextPart(part: { type?: string; text?: unknown } | undefined): part is {
   type: "text";
   text: string;
 } {
@@ -425,35 +486,54 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
 
   const structuredSource =
     payload.structuredContent === undefined ? undefined : JSON.stringify(payload.structuredContent);
-  let parts = originalParts.map((part) => ({ ...part }));
-  const emptyJsonShell = parts.map((part) => (isJsonTextPart(part) ? { ...part, text: "" } : part));
-  let budget = Math.max(128, size - wrap(emptyJsonShell).length);
-  let encoded = wrap(parts);
+  // Compute the shell without structuredContent or large shrinkable parts so a large
+  // structuredContent (or sibling prose block) does not make `size - shell` negative and
+  // collapse the initial budget to 128 characters.
+  const emptyShell = JSON.stringify({
+    ...payload,
+    content: originalParts.map((part) =>
+      isJsonTextPart(part) ? { ...part, text: "" } : JSON.stringify(part).length > 128 ? {} : part,
+    ),
+    ...(structuredSource !== undefined ? { structuredContent: null } : {}),
+  });
+  const bodyLengths = [
+    ...originalParts.filter(isJsonTextPart).map((part) => JSON.stringify(part.text).length),
+    ...(structuredSource !== undefined ? [structuredSource.length] : []),
+  ];
+  const available = Math.max(128, size - emptyShell.length);
+  const equalShare = Math.floor(available / Math.max(1, bodyLengths.length));
+  const smallTotal = bodyLengths.reduce((sum, len) => (len <= equalShare ? sum + len : sum), 0);
+  const largeCount = bodyLengths.filter((len) => len > equalShare).length;
+  let budget = Math.max(
+    128,
+    largeCount > 0 ? Math.floor((available - smallTotal) / largeCount) : available,
+  );
+  let encoded = wrap(originalParts);
 
   for (let attempt = 0; attempt < 6 && encoded.length > size; attempt++) {
     let changed = false;
-    parts = parts.map((part) => {
+    const nextParts = originalParts.map((part) => {
       if (isJsonTextPart(part)) {
         const shortened = shortenStructuredResult(part.text, budget, marker);
-        if (shortened === undefined || shortened === part.text) return part;
+        if (shortened === undefined || shortened === part.text) return { ...part };
         changed = true;
         return { ...part, text: shortened };
       }
       const serialized = JSON.stringify(part);
-      if (serialized.length <= 128) return part;
+      if (serialized.length <= 128) return { ...part };
       const shortened = shortenStructuredResult(
         serialized,
         Math.min(budget, Math.max(128, Math.floor(size / 4))),
         marker,
       );
-      if (shortened === undefined || shortened === serialized) return part;
+      if (shortened === undefined || shortened === serialized) return { ...part };
       try {
         const parsed = JSON.parse(shortened) as typeof part;
-        if (!parsed || typeof parsed !== "object") return part;
+        if (!parsed || typeof parsed !== "object") return { ...part };
         changed = true;
         return parsed;
       } catch {
-        return part;
+        return { ...part };
       }
     });
     if (structuredSource !== undefined) {
@@ -467,14 +547,68 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
       }
     }
     if (changed) payload.contextTruncated = true;
-    encoded = wrap(parts);
-    if (encoded.length <= size) break;
-    if (!changed) break;
+    const nextEncoded = wrap(nextParts);
+    if (nextEncoded.length <= size) {
+      encoded = nextEncoded;
+      break;
+    }
+    if (!changed || nextEncoded === encoded) {
+      encoded = nextEncoded;
+      break;
+    }
+    encoded = nextEncoded;
     budget = Math.max(128, Math.floor(budget * (size / encoded.length)) - 1);
   }
   // Soft target may still be exceeded by protected ids. Keep the envelope on this path even when
   // nothing could shrink: the generic shortener would cut the JSON text and drop its ids.
   return encoded;
+}
+
+/**
+ * A secret_request response cut before the model reads it keeps the start of its body, and
+ * nextOffset points just past the kept text, so reading on with it skips nothing. Body offsets
+ * count in the same text secret_request pages: a string body as is, any other as its JSON.
+ */
+function shortenSecretRequestResult(
+  source: string,
+  size: number,
+  tool: { name?: string; arguments?: unknown },
+): string | undefined {
+  if (tool.name !== "secret_request") return;
+  let result: Record<string, unknown>;
+  try {
+    result = JSON.parse(source);
+  } catch {
+    return;
+  }
+  if (!result || typeof result !== "object" || !("body" in result)) return;
+  const text = typeof result.body === "string" ? result.body : JSON.stringify(result.body);
+  const offset = Number.isSafeInteger(result.offset) ? (result.offset as number) : 0;
+  const method = (tool.arguments as { method?: unknown } | undefined)?.method ?? "GET";
+  // Reading on repeats the request, so the method decides, even for a cut last page.
+  const readOn = method === "GET";
+  const encode = (length: number) => {
+    const body = sliceWellFormed(text, length);
+    return JSON.stringify({
+      ...result,
+      body,
+      offset,
+      totalChars: result.totalChars ?? text.length,
+      truncated: true,
+      ...(readOn
+        ? { nextOffset: offset + body.length, note: SECRET_PAGE_READ_ON_NOTE }
+        : { note: SECRET_PAGE_GET_ONLY_NOTE }),
+    });
+  };
+  if (!text || encode(0).length > size) return;
+  let low = 0;
+  let high = text.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (encode(middle).length <= size) low = middle;
+    else high = middle - 1;
+  }
+  return encode(low);
 }
 
 /**
@@ -485,16 +619,47 @@ export function shortenToolResultText(
   source: string,
   size: number,
   tool: { name?: string; arguments?: unknown } = {},
-  options: { afterUse?: boolean } = {},
+  options: { afterUse?: boolean; recoveryNotice?: string; requireFit?: boolean } = {},
 ): string {
+  // A tool loaded by find_tool runs through use_tool; its result is shortened as that tool's.
+  if (tool.name === USE_TOOL) {
+    const call = tool.arguments as { name?: unknown; arguments?: unknown } | undefined;
+    if (typeof call?.name === "string")
+      return shortenToolResultText(
+        source,
+        size,
+        { name: call.name, arguments: call.arguments },
+        options,
+      );
+  }
+  if (tool.name === READ_TOOL_RESULT) {
+    const page = shortenToolResultPage(source, size);
+    if (page) return page;
+  }
+  const { recoveryNotice } = options;
+  const lead = recoveryNotice ? `${recoveryNotice}\n` : "";
+  const budget = recoveryNotice ? Math.max(128, size - lead.length) : size;
+  const evidence = lead && source.startsWith(lead) ? source.slice(lead.length) : source;
   const afterUse = options.afterUse || source.includes(OMITTED_AFTER_USE);
-  const marker = afterUse ? OMITTED_AFTER_USE : OMITTED_BEFORE_USE;
-  return (
-    shortenHistoryResult(source, size, tool) ??
-    shortenMcpEnvelope(source, size, marker) ??
-    shortenStructuredResult(source, size, marker) ??
-    shortenPlainText(source, size, afterUse ? OMITTED_AFTER_USE : OMITTED_TEXT_BEFORE_USE)
-  );
+  const page = afterUse ? undefined : shortenSecretRequestResult(evidence, budget, tool);
+  if (page) return lead + page;
+  const marker = recoveryNotice
+    ? RECOVERABLE_TEXT_OMITTED
+    : afterUse
+      ? OMITTED_AFTER_USE
+      : OMITTED_BEFORE_USE;
+  const preview =
+    shortenHistoryResult(evidence, budget, tool) ??
+    shortenMcpEnvelope(evidence, budget, marker) ??
+    shortenStructuredResult(evidence, budget, marker) ??
+    shortenPlainText(
+      evidence,
+      budget,
+      recoveryNotice || afterUse ? marker : OMITTED_TEXT_BEFORE_USE,
+    );
+  return recoveryNotice && options.requireFit && lead.length + preview.length > size
+    ? recoveryNotice
+    : lead + preview;
 }
 
 /** Keep the head and tail halves of plain text around an omission marker. */
@@ -514,7 +679,7 @@ interface Group {
 /** A tool request and all results form an indivisible group. User exchanges may contain several groups. */
 function messageGroups(
   messages: readonly ContextMessage[],
-  imageTokens?: ContextBudget["imageTokens"],
+  messageTokens: (message: ContextMessage) => number,
 ): Group[] {
   const groups: Group[] = [];
   for (let index = 0; index < messages.length; index++) {
@@ -543,17 +708,11 @@ function messageGroups(
       )
         throw new Error("Duplicate tool result in context");
       group.indexes.push(index);
-      group.tokens += estimateContextTokens(
-        providerContextPrefix("", [], [message]).messages[0],
-        imageTokens,
-      );
+      group.tokens += messageTokens(message);
     } else {
       groups.push({
         indexes: [index],
-        tokens: estimateContextTokens(
-          providerContextPrefix("", [], [message]).messages[0],
-          imageTokens,
-        ),
+        tokens: messageTokens(message),
       });
     }
   }
@@ -589,7 +748,11 @@ export function selectContext<T extends ContextMessage>(
 } {
   const fixed = fixedTokens(options.budget);
   const available = Math.floor(options.budget.contextWindow - options.budget.outputReserve - fixed);
-  const groups = messageGroups(messages, options.budget.imageTokens);
+  const groups = messageGroups(
+    messages,
+    options.messageTokens ??
+      ((message) => estimateMessageTokens(message, options.budget.imageTokens)),
+  );
   // Pi can carry mandatory instructions and tool schemas in system messages.
   // A new conversation cannot make either representation fit a smaller model.
   const requiredFixed =
@@ -597,12 +760,35 @@ export function selectContext<T extends ContextMessage>(
     groups
       .filter((group) => messages[group.indexes[0]!]!.role === "system")
       .reduce((total, group) => total + group.tokens, 0);
+  const overflowError = (reason: ContextOverflowReason, protectedGroups: Iterable<Group>) => {
+    let protectedTokens = 0;
+    let protectedToolStepTokens = 0;
+    let protectedToolResults = 0;
+    let protectedHistoryResults = 0;
+    for (const group of protectedGroups) {
+      if (messages[group.indexes[0]!]!.role === "system") continue;
+      protectedTokens += group.tokens;
+      const results = group.indexes.filter((index) => messages[index]!.role === "toolResult");
+      if (results.length) protectedToolStepTokens += group.tokens;
+      protectedToolResults += results.length;
+      protectedHistoryResults += results.filter((index) => {
+        const name = messages[index]!.toolName;
+        return name === "read_history" || name === "search_history";
+      }).length;
+    }
+    return new ContextBudgetError({
+      reason,
+      contextWindow: options.budget.contextWindow,
+      outputReserve: options.budget.outputReserve,
+      fixedTokens: requiredFixed,
+      protectedTokens,
+      protectedToolStepTokens,
+      protectedToolResults,
+      protectedHistoryResults,
+    });
+  };
   if (requiredFixed > options.budget.contextWindow - options.budget.outputReserve) {
-    throw new ContextBudgetError(
-      requiredFixed,
-      options.budget.contextWindow - options.budget.outputReserve,
-      true,
-    );
+    throw overflowError("instructions_and_tools", []);
   }
   // A result followed by any assistant message has been read, with or without a later tool call.
   const latestAssistant = messages.findLastIndex((message) => message.role === "assistant");
@@ -634,74 +820,80 @@ export function selectContext<T extends ContextMessage>(
   }
   if (used > available) {
     if (options.truncateToolResults !== false) {
-      let shortenedCount = 0;
       let keptVerbatimWhole = false;
-      const shortened = messages.map((message, index) => {
-        if (!protectedGroupIndexes.has(index) || message.role !== "toolResult") return message;
-        const parts = Array.isArray(message.content) ? message.content : undefined;
-        const images =
-          parts?.filter((part) => part && typeof part === "object" && part.type === "image") ?? [];
-        const serialized = parts?.every(
-          (part) =>
-            part && typeof part === "object" && (part.type === "text" || part.type === "image"),
-        )
-          ? parts
-              .filter((part) => part.type === "text" && typeof part.text === "string")
-              .map((part) => part.text)
-              .join("\n")
-          : typeof message.content === "string"
-            ? message.content
-            : JSON.stringify(message.content);
-        if (!serialized || serialized.length <= 256) return message;
-        const group = groups.find((group) => group.indexes.includes(index));
-        const assistant = group ? messages[group.indexes[0]!] : undefined;
-        const nativeCall = Array.isArray(assistant?.content)
-          ? assistant.content.find(
-              (part) => part?.type === "toolCall" && part.id === message.toolCallId,
-            )
-          : undefined;
-        const call = toolCallIdentity(nativeCall, message.toolName);
-        if (isVerbatimMcpResult(call.name, call.arguments, options.verbatimMcpServers)) {
-          keptVerbatimWhole = true;
-          return message;
+      // Shorten long results first. Give up protected fields only when the step still cannot fit
+      // and the bot can read those fields through the recovery reference.
+      for (const { floor, requireFit } of [
+        { floor: 256, requireFit: false },
+        { floor: 0, requireFit: false },
+        ...(options.toolResultRecoveryNotice ? [{ floor: 0, requireFit: true }] : []),
+      ]) {
+        let shortenedCount = 0;
+        const shortened = messages.map((message, index) => {
+          if (!protectedGroupIndexes.has(index) || message.role !== "toolResult") return message;
+          const parts = Array.isArray(message.content) ? message.content : undefined;
+          const images =
+            parts?.filter((part) => part && typeof part === "object" && part.type === "image") ??
+            [];
+          const serialized = parts?.every(
+            (part) =>
+              part && typeof part === "object" && (part.type === "text" || part.type === "image"),
+          )
+            ? parts
+                .filter((part) => part.type === "text" && typeof part.text === "string")
+                .map((part) => part.text)
+                .join("\n")
+            : typeof message.content === "string"
+              ? message.content
+              : JSON.stringify(message.content);
+          if (!serialized || serialized.length <= floor) return message;
+          const group = groups.find((group) => group.indexes.includes(index));
+          const assistant = group ? messages[group.indexes[0]!] : undefined;
+          const nativeCall = Array.isArray(assistant?.content)
+            ? assistant.content.find(
+                (part) => part?.type === "toolCall" && part.id === message.toolCallId,
+              )
+            : undefined;
+          const call = toolCallIdentity(nativeCall, message.toolName);
+          if (isVerbatimMcpResult(call.name, call.arguments, options.verbatimMcpServers)) {
+            keptVerbatimWhole = true;
+            return message;
+          }
+          const size = Math.max(
+            128,
+            Math.min(Math.floor(serialized.length / 2), Math.floor(available / 4)),
+          );
+          const text = shortenToolResultText(
+            serialized,
+            size,
+            nativeCall ?? { name: message.toolName },
+            {
+              afterUse: index < latestAssistant,
+              requireFit,
+              recoveryNotice: message.toolCallId
+                ? options.toolResultRecoveryNotice?.(message.toolCallId, serialized)
+                : undefined,
+            },
+          );
+          if (text.length >= serialized.length) return message;
+          shortenedCount += 1;
+          return { ...message, content: [{ type: "text", text }, ...images] } as T;
+        });
+        if (shortenedCount) {
+          const retry = selectContext(shortened, options);
+          return {
+            ...retry,
+            truncatedToolResults: Math.max(retry.truncatedToolResults, shortenedCount),
+          };
         }
-        const size = Math.max(
-          128,
-          Math.min(Math.floor(serialized.length / 2), Math.floor(available / 4)),
-        );
-        const text = shortenToolResultText(
-          serialized,
-          size,
-          nativeCall ?? { name: message.toolName },
-          { afterUse: index < latestAssistant },
-        );
-        if (text.length >= serialized.length) return message;
-        shortenedCount += 1;
-        return { ...message, content: [{ type: "text", text }, ...images] } as T;
-      });
-      if (shortenedCount) {
-        const retry = selectContext(shortened, options);
-        return {
-          ...retry,
-          truncatedToolResults: Math.max(retry.truncatedToolResults, shortenedCount),
-        };
       }
       if (keptVerbatimWhole) {
         // Throws the generic error when shortening the kept results would not make it fit either.
         selectContext(messages, { ...options, verbatimMcpServers: undefined });
-        throw new ContextBudgetError(
-          used + fixed,
-          options.budget.contextWindow - options.budget.outputReserve,
-          false,
-          VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
-        );
+        throw overflowError("whole_tool_result", selected);
       }
     }
-    throw new ContextBudgetError(
-      used + fixed,
-      options.budget.contextWindow - options.budget.outputReserve,
-      available <= 0,
-    );
+    throw overflowError(available <= 0 ? "instructions_and_tools" : "protected_turn", selected);
   }
   const keepPrefix =
     options.strategy === "current" ||
@@ -715,20 +907,60 @@ export function selectContext<T extends ContextMessage>(
   const currentStart = options.earlier?.before ?? 0;
   let earlierTokens = 0;
   // Retain a contiguous recent suffix. Skip no holes inside a retained tool group.
+  let windowEnd = -1;
+  let recentFloorIndex = groups.length;
   for (let index = groups.length - 1; index >= 0; index--) {
     const group = groups[index]!;
-    if (group.indexes.some((i) => messages[i]!.role === "user")) exchanges += 1;
+    if (
+      group.indexes.some(
+        (i) => messages[i]!.role === "user" && !options.notAnExchange?.(messages[i]!),
+      )
+    )
+      exchanges += 1;
     if (selected.has(group)) continue;
     const earlier = group.indexes[0]! < currentStart;
     if (
       exchanges > exchangeLimit &&
       (!earlier || earlierTokens + group.tokens > (options.earlier?.tokens ?? 0))
-    )
+    ) {
+      windowEnd = index;
       break;
+    }
     if (used + group.tokens > available) break;
     selected.add(group);
     used += group.tokens;
+    if (exchanges <= exchangeLimit) recentFloorIndex = index;
     if (earlier) earlierTokens += group.tokens;
+  }
+  // Moving the start with every exchange would rewrite the provider's cached prefix each time.
+  const anchor = options.earlier?.anchor;
+  if (anchor) {
+    used = snapHistoryAnchor({
+      groups,
+      messages,
+      selected,
+      protectedGroupIndexes,
+      windowEnd,
+      recentFloorIndex,
+      currentStart,
+      earlierTokens: options.earlier?.tokens ?? 0,
+      available,
+      used,
+      anchor,
+    });
+  }
+  const opening = options.leadingUserTokens ?? 0;
+  // Drop optional leading replies before asking the caller to reserve space for a synthetic
+  // opener. If protected content still needs that opener, the caller can budget for it.
+  for (const group of groups) {
+    if (used + opening <= available) break;
+    if (!selected.has(group)) continue;
+    const index = group.indexes[0]!;
+    const role = messages[index]!.role;
+    if (role === "system") continue;
+    if (role === "user" || protectedGroupIndexes.has(index)) break;
+    selected.delete(group);
+    used -= group.tokens;
   }
   const selectedIndexes = new Set([...selected].flatMap((group) => group.indexes));
   return {
@@ -741,110 +973,5 @@ export function selectContext<T extends ContextMessage>(
   };
 }
 
-export interface CacheRequest {
-  /** Opaque server-side scope including provider account/routing identity. Never sent in prompts. */
-  accountScope: string;
-  connectionId: string;
-  modelId: string;
-  prefix: unknown;
-  prefixTokens: number;
-  capabilities?: CacheCapabilities;
-  /** Tracker-clock request start, kept outside the provider payload and prefix identity. */
-  startedAt?: number;
-}
-export function providerContextPrefix<T extends ContextMessage>(
-  systemPrompt: string,
-  tools: unknown,
-  messages: readonly T[],
-) {
-  return {
-    systemPrompt,
-    tools,
-    messages: messages.map((message) => ({
-      role: message.role,
-      content: message.content,
-      ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
-      ...(message.toolName ? { toolName: message.toolName } : {}),
-      ...(message.sections ? { sections: message.sections } : {}),
-      ...(message.toolsAdded ? { toolsAdded: message.toolsAdded } : {}),
-      ...(message.toolsRemoved ? { toolsRemoved: message.toolsRemoved } : {}),
-    })),
-  };
-}
-interface CacheEntry {
-  at: number;
-}
-/** Bounded in-memory metadata only. Store hashes, never instruction text or credentials. */
-export class ContextCacheTracker {
-  private readonly entries = new Map<string, CacheEntry>();
-  constructor(
-    private readonly now: () => number = Date.now,
-    private readonly maxEntries = 256,
-  ) {
-    if (!Number.isInteger(maxEntries) || maxEntries < 1)
-      throw new Error("Invalid cache metadata limit");
-  }
-  private key(request: CacheRequest, prefix = request.prefix): string {
-    return createHash("sha256")
-      .update(
-        JSON.stringify([
-          request.accountScope,
-          request.connectionId,
-          request.modelId,
-          request.capabilities?.retentionMode,
-          prefix,
-        ]),
-      )
-      .digest("hex");
-  }
-  private matchingEntry(request: CacheRequest): CacheEntry | undefined {
-    const direct = this.entries.get(this.key(request));
-    if (direct) return direct;
-    const prefix = request.prefix;
-    if (
-      !prefix ||
-      typeof prefix !== "object" ||
-      !("messages" in prefix) ||
-      !Array.isArray(prefix.messages)
-    )
-      return;
-    // Exact previously requested prefix may be followed by new exchanges. Hash only;
-    // ignore transient Pi timestamps through providerContextPrefix at the caller.
-    for (
-      let count = prefix.messages.length - 1;
-      count >= Math.max(0, prefix.messages.length - 256);
-      count--
-    ) {
-      const candidate = { ...prefix, messages: prefix.messages.slice(0, count) };
-      const entry = this.entries.get(this.key(request, candidate));
-      if (entry) return entry;
-    }
-    return;
-  }
-  predict(request: CacheRequest): "likely-warm" | "likely-cold" | "unknown" {
-    if (request.capabilities?.retentionMode === "none") return "likely-cold";
-    const retention = request.capabilities?.retentionMs;
-    if (!retention || retention <= 0 || !Number.isFinite(retention)) return "unknown";
-    if (request.prefixTokens < (request.capabilities?.minimumTokens ?? 0)) return "likely-cold";
-    const entry = this.matchingEntry(request);
-    if (!entry) return "likely-cold";
-    return this.now() - entry.at < retention ? "likely-warm" : "likely-cold";
-  }
-  stamp(request: CacheRequest): CacheRequest {
-    return { ...request, startedAt: this.now() };
-  }
-  /** Record actual matching requests, including background calls. Cache reads confirm, zero disproves reuse. */
-  record(request: CacheRequest, observedCacheReadTokens?: number | null) {
-    const key = this.key(request);
-    const startedAt = request.startedAt;
-    const at = typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : this.now();
-    const previousAt = this.entries.get(key)?.at;
-    this.entries.delete(key);
-    this.entries.set(key, {
-      at: previousAt === undefined ? at : Math.max(previousAt, at),
-    });
-    while (this.entries.size > this.maxEntries)
-      this.entries.delete(this.entries.keys().next().value!);
-    return { observedReuse: observedCacheReadTokens == null ? null : observedCacheReadTokens > 0 };
-  }
-}
+export type { CacheRequest, ContextPrefixMessage } from "./context-cache-tracker.js";
+export { ContextCacheTracker, providerContextPrefix } from "./context-cache-tracker.js";

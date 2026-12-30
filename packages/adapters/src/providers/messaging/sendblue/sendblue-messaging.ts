@@ -1,8 +1,13 @@
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import type { SendblueAdapterConfig, SendblueThreadId } from "chat-adapter-sendblue";
+import { isPermanentHttpSendError } from "../../../messaging/http-send-error.js";
+import {
+  IMESSAGE_BASE_CAPABILITIES,
+  imessageTransport,
+} from "../../../messaging/imessage-platform.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import {
-  asRecord,
   defineMessagingPlatform,
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
@@ -24,8 +29,11 @@ export const sendblueMessaging = defineMessagingPlatform({
       webhookSecret: env.sendblueSigningSecret,
       allowedServices: ["iMessage", "SMS", "RCS"],
       // Delivery-status callbacks need a public HTTPS origin; local setups skip them.
-      ...(options.apiUrl?.startsWith("https://")
-        ? { statusCallbackUrl: new URL("/api/v1/messaging/webhook/sendblue", options.apiUrl).href }
+      ...(options.inboundOrigin?.startsWith("https://")
+        ? {
+            statusCallbackUrl: new URL("/api/v1/messaging/webhook/sendblue", options.inboundOrigin)
+              .href,
+          }
         : {}),
     };
     // chat@4.39 derives thread.isDM solely from the optional Adapter.isDM
@@ -53,12 +61,13 @@ export const sendblueMessaging = defineMessagingPlatform({
     );
     return {
       provider: "sendblue",
-      capabilities: { direct: true, groups: true, receipt: "typing" },
+      capabilities: IMESSAGE_BASE_CAPABILITIES,
       adapter,
       address: lineNumber,
       directThreadId: (address) =>
         encodeSendblueThreadId({ fromNumber: lineNumber, contactNumber: address }),
       peekStatuses: parseSendblueStatuses,
+      isPermanentSendError: isPermanentHttpSendError,
       participants: (raw) => sendblueParticipants(raw, lineNumber),
       rosterAt: (raw) => sendblueRosterAt(raw),
       channelName: (raw) => sendblueGroupName(raw),
@@ -121,6 +130,5 @@ function sendblueGroupName(raw: unknown): string | null {
 
 function sendblueTransport(raw: unknown): string | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const service = (raw as { service?: unknown }).service;
-  return service === "iMessage" || service === "SMS" || service === "RCS" ? service : null;
+  return imessageTransport((raw as { service?: unknown }).service);
 }

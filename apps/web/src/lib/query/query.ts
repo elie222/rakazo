@@ -1,13 +1,20 @@
 import type { RouterUtils } from "@orpc/tanstack-query";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
+import { useScopedSave } from "@rakazo/chat-ui/scoped-save";
 import type { AppBootstrap } from "@rakazo/contracts";
 import { isRetryableError, retryDelayMs } from "@rakazo/core";
+import type { SaveCacheWriter } from "@rakazo/core/query";
+import { applySaveWrites } from "@rakazo/core/query";
+import { toast } from "@rakazo/ui-web";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext } from "react";
+import { resetOptimisticUnread } from "../chat/optimistic-unread";
+import { notifyQueryUserChange } from "./query-user";
 import type { RpcClient } from "./rpc";
 import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "./rpc";
 import { useBoundSpaceId } from "./space-rpc";
+import { errorText } from "./user-error";
 
 /**
  * Screens paint what they last saw and refresh it in the background, so moving between
@@ -32,6 +39,19 @@ export type SpaceQueries = RouterUtils<RpcClient>;
 
 function scopePath(userId: string | null, spaceId: string | null): string[] {
   return [`user:${userId ?? ""}`, `space:${spaceId ?? ""}`];
+}
+
+/** Extracts `{ userId, spaceId }` from a scoped query key created by `spaceQueries`. */
+export function scopeIdsFromQueryKey(queryKey: readonly unknown[]): {
+  userId: string | null;
+  spaceId: string | null;
+} {
+  const path = Array.isArray(queryKey[0]) ? queryKey[0] : [];
+  const rawUser =
+    typeof path[0] === "string" && path[0].startsWith("user:") ? path[0].slice(5) : "";
+  const rawSpace =
+    typeof path[1] === "string" && path[1].startsWith("space:") ? path[1].slice(6) : "";
+  return { userId: rawUser || null, spaceId: rawSpace || null };
 }
 
 const scopes = new Map<string, SpaceQueries>();
@@ -95,9 +115,11 @@ export function seedOnLeave(
   latest: Omit<AppBootstrap, "thread" | "routines" | "firstBotDue">,
   chat: ChatTarget | undefined,
   snapshot: AppBootstrap["thread"],
+  pinnedThreadId?: string,
 ): AppBootstrap {
   const selected =
     snapshot &&
+    (!pinnedThreadId || snapshot.threadId !== pinnedThreadId) &&
     chat &&
     (chat.groupId
       ? snapshot.groupId === chat.groupId
@@ -114,11 +136,16 @@ export function useQueryUserId(): string | null {
   return useContext(QueryUserContext);
 }
 
-/** Query helpers for the space these components act on: a bound settings space or the selected one. */
-export function useSpaceQueries(): SpaceQueries {
+/** Query helpers for the space these components act on: a pinned space, a bound settings space, or the selected one. */
+export function useSpaceQueries(pinnedSpaceId?: string | null): SpaceQueries {
   const userId = useQueryUserId();
   const boundSpaceId = useBoundSpaceId();
-  const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
+  const spaceId =
+    pinnedSpaceId !== undefined
+      ? pinnedSpaceId
+      : boundSpaceId === undefined
+        ? selectedSpaceId()
+        : boundSpaceId;
   return spaceQueries(userId, spaceId);
 }
 
@@ -136,93 +163,63 @@ export function useSpaceQueries(): SpaceQueries {
  * cancelled.
  */
 export function useSave<Input = void, Saved = unknown>(options: {
+  /** Pin this action to the space that supplied its data, even outside a space provider. */
+  spaceId?: string | null;
+  /** Keep credentials out of the pending and settled state exposed to the screen. */
+  sensitive?: boolean;
   save: (input: Input, rpc: RpcClient) => Promise<Saved>;
+  /**
+   * Writes the saved result into cached reads before any `stale` invalidation runs, canceling
+   * older in-flight reads of each updated key first and running even after unmount or scope switch.
+   */
+  write?: (saved: Saved, input: Input, set: SaveCacheWriter) => unknown;
   /** The reads the save makes out of date, which may depend on what was saved. */
   stale?: readonly QueryKey[] | ((input: Input) => readonly QueryKey[]);
   onSaved?: (saved: Saved, input: Input) => unknown;
-  /** For a toast or undoing an optimistic change; `error` is for showing the failure inline. */
+  /** What a failure toast says when the error carries no message the user can act on. */
+  failed?: string;
+  /** For undoing an optimistic change; `error` is for a failure a field or section must keep showing. */
   onFailed?: (error: Error, input: Input) => unknown;
   /** `onSaved` leaves the screen, so a success stays pending instead of offering the controls again. */
   closesScreen?: boolean;
 }) {
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
-  const boundSpaceId = useBoundSpaceId();
+  const inheritedSpaceId = useBoundSpaceId();
+  const boundSpaceId = options.spaceId === undefined ? inheritedSpaceId : options.spaceId;
   const scopeNow = () => {
     const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
     return { spaceId, key: scopePath(userId, spaceId).join("\n") };
   };
-  const [saves, setSaves] = useState<
-    Record<string, { input: Input; pending: boolean; error: Error | null }>
-  >({});
-  // React state is a render behind; this is what a second call in the same tick is checked against.
-  const inFlight = useRef(new Set<string>());
-  // What the screen shows by the time a save ends, which can differ from what it was started for.
-  const shownScope = useRef(scopeNow);
-  shownScope.current = scopeNow;
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const current = saves[scopeNow().key];
-  return {
-    run(input: Input) {
-      const { spaceId, key } = scopeNow();
-      if (inFlight.current.has(key)) return;
-      inFlight.current.add(key);
-      setSaves((now) => ({ ...now, [key]: { input, pending: true, error: null } }));
-      const { save, stale = [], onSaved, onFailed, closesScreen } = options;
-      const shown = () => mounted.current && shownScope.current().key === key;
-      const finish = (error: Error | null) => {
-        inFlight.current.delete(key);
-        if (mounted.current)
-          setSaves((now) => ({ ...now, [key]: { input, pending: false, error } }));
-      };
-      const rpc = spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null);
-      void (async () => save(input, rpc))().then(
-        async (saved) => {
-          const reads = typeof stale === "function" ? stale(input) : stale;
-          await Promise.allSettled(
-            reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-          );
-          if (!closesScreen || !shown()) finish(null);
-          if (!shown()) return;
-          try {
-            await onSaved?.(saved, input);
-          } catch (error) {
-            // The save went through; what failed came after it, such as leaving the screen. The
-            // controls come back with the reason instead of staying held.
-            finish(error as Error);
-          }
-        },
-        (error: Error) => {
-          finish(error);
-          if (shown()) void onFailed?.(error, input);
-        },
+  const { save, write, stale = [], failed } = options;
+  return useScopedSave<Input, Saved, ReturnType<typeof scopeNow>>({
+    ...options,
+    scopeNow,
+    async save(input, { spaceId }) {
+      const saved = await save(input, spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null));
+      if (write) await applySaveWrites(queryClient, write, saved, input);
+      const reads = typeof stale === "function" ? stale(input) : stale;
+      await Promise.allSettled(
+        reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
+      return saved;
     },
-    pending: current?.pending ?? false,
-    /** What the pending or failed save was sent with. */
-    input: current?.input,
-    error: current?.error ?? null,
-    /** Forgets a failure, as when the draft it was about changes. */
-    reset: () => {
-      const { key } = scopeNow();
-      setSaves((now) => {
-        const { [key]: shown, ...rest } = now;
-        return shown && !shown.pending ? rest : now;
-      });
-    },
-  };
+    onError: failed ? (error) => toast.error(errorText(error, failed)) : undefined,
+  });
 }
 
 let cachedUserId: string | null | undefined;
 
 /** Forgets everything cached for another user, so sign-out or a switch never shows their data. */
 export function setQueryUser(userId: string | null): void {
-  if (cachedUserId !== undefined && cachedUserId !== userId) queryClient.clear();
+  const previous = cachedUserId;
+  if (previous !== undefined && previous !== userId) {
+    queryClient.clear();
+    resetOptimisticUnread();
+  }
   cachedUserId = userId;
+  const notified = notifyQueryUserChange(userId);
+  if (!userId && notified === 0) {
+    void import("../cache/local-cache").then(({ localCache }) => localCache.setUser(null));
+  }
 }

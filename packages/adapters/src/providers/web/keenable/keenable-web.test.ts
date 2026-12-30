@@ -1,4 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWebProvider, resolveWebProviderKind } from "../../../web/web-provider-factory.js";
@@ -34,7 +35,14 @@ describe("optional Keenable web provider", () => {
     expect(
       await webSearchFromTool(provider, context, { query: "current question", maxResults: 1 }),
     ).toEqual({
-      results: [{ title: "Source", url: "https://example.test/page", snippet: "Useful evidence" }],
+      results: [
+        {
+          title: "Source",
+          url: "https://example.test/page",
+          snippet: "Useful evidence",
+          published: "2026-07-28",
+        },
+      ],
     });
     expect(peer.calls[0]).toEqual({
       name: "search_web_pages",
@@ -91,6 +99,39 @@ describe("optional Keenable web provider", () => {
         maxResults: 1,
       }),
     ).toEqual({
+      results: [
+        {
+          title: "Source",
+          url: "https://example.test/page",
+          snippet: "Useful evidence",
+          published: "2026-07-28",
+        },
+      ],
+    });
+  });
+
+  it("ignores the session hint Keenable sends after the JSON result", async () => {
+    const data = {
+      query: "current question",
+      results: [{ url: "https://example.test/page", title: "Source", snippet: "Useful evidence" }],
+    };
+    const peer = keenableMcpFixture({
+      result: {
+        content: [
+          { type: "text", text: JSON.stringify(data) },
+          {
+            type: "text",
+            text: "session_id: ks_example (send this as session_id on your next Keenable search or fetch call)",
+          },
+        ],
+      },
+    });
+    expect(
+      await webSearchFromTool(new KeenableWebProvider(peer.network), context, {
+        query: "current question",
+        maxResults: 1,
+      }),
+    ).toEqual({
       results: [{ title: "Source", url: "https://example.test/page", snippet: "Useful evidence" }],
     });
   });
@@ -110,7 +151,7 @@ describe("optional Keenable web provider", () => {
     });
     expect(peer.calls[0]).toEqual({
       name: "fetch_page_content",
-      arguments: { url: "https://example.test/page", max_chars: 101, output_format: "json" },
+      arguments: { urls: ["https://example.test/page"], max_chars: 101, output_format: "json" },
     });
   });
 
@@ -304,5 +345,48 @@ describe("optional Keenable web provider", () => {
     expect(peer.requests.findLast((request) => request.method === "POST")!.signal.aborted).toBe(
       true,
     );
+  });
+
+  it("types a call over the limit with the wait it gives", async () => {
+    const peer = keenableMcpFixture({
+      result: {
+        isError: true,
+        content: [{ type: "text", text: "Error: Too many requests Retry after: 12s" }],
+      },
+    });
+    const failure = await new KeenableWebProvider(peer.network)
+      .fetch({ url: "https://example.test/page" }, context)
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(WebProviderBusyError);
+    expect(failure).toMatchObject({ code: "WEB_PROVIDER_BUSY", retryAfterMs: 12_000 });
+  });
+
+  it("types an HTTP 429 as busy", async () => {
+    const peer = keenableMcpFixture({
+      call: async () => Response.json({ error: "limited" }, { status: 429 }),
+    });
+    await expect(
+      new KeenableWebProvider(peer.network).search({ query: "q" }, context),
+    ).rejects.toBeInstanceOf(WebProviderBusyError);
+  });
+
+  it("reads the page directly when the selected provider is rate limited", async () => {
+    vi.stubEnv("KEENABLE_API_KEY", "");
+    const peer = keenableMcpFixture({
+      result: { isError: true, content: [{ type: "text", text: "Error: limit Retry after: 5s" }] },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) =>
+      String(input).startsWith("https://example.test/")
+        ? new Response("plain page text", { headers: { "content-type": "text/plain" } })
+        : peer.fetch(input, init),
+    );
+    const provider = createWebProvider("keenable", { ...peer.network, fetch });
+    expect(
+      await webFetchFromTool(provider, context, { url: "https://example.test/page" }),
+    ).toMatchObject({ url: "https://example.test/page", text: "plain page text" });
+    expect(peer.calls).toHaveLength(1);
+
+    await webFetchFromTool(provider, context, { url: "https://example.test/other" });
+    expect(peer.calls).toHaveLength(1);
   });
 });

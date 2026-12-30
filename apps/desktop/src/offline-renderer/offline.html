@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'"
+    />
+    <title>Rakazo</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="offline.css" />
+  </head>
+  <body>
+    <header class="titlebar">
+      <span class="titlebar-name">Rakazo</span>
+    </header>
+
+    <main class="shell">
+      <h1 id="heading" class="heading">Can’t reach Rakazo Cloud</h1>
+      <p id="detail" class="detail"></p>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <button id="retry" class="button button-primary" type="button">Retry</button>
+        <button id="switch-server" class="button button-secondary" type="button">Switch server</button>
+      </div>
+    </main>
+
+    <script src="offline.js"></script>
+  </body>
+</html>

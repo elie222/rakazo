@@ -1,16 +1,13 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   Button: ({
@@ -19,6 +16,11 @@ vi.mock("@rakazo/ui-web", () => ({
     ...props
   }: ComponentProps<"button"> & { variant?: string; size?: string }) => (
     <button type="button" {...props} />
+  ),
+}));
+vi.mock("../../../components/computers/SaveScreenshotButton", () => ({
+  SaveScreenshotButton: ({ botId }: { botId: string }) => (
+    <button type="button" data-testid="save-screenshot" data-bot={botId} />
   ),
 }));
 vi.mock("../../../components/teach/TeachCaptureOverlay", () => ({
@@ -61,24 +63,28 @@ function computer(state: ComputerStatus["state"]): ComputerStatus {
 async function render(
   state: ComputerStatus["state"],
   onStart = vi.fn(),
-  options: { hasControl?: boolean; shared?: boolean } = {},
+  options: { hasControl?: boolean; shared?: boolean; error?: string; ownMachine?: boolean } = {},
 ) {
   await act(async () => {
     root.render(
       <ComputerOverlay
         bot={bot}
-        computer={{ ...computer(state), ...(options.shared ? { shared: true } : {}) }}
+        computer={{
+          ...computer(state),
+          ...(options.shared ? { shared: true } : {}),
+          ...(options.ownMachine ? { runsOnUserMachine: true } : {}),
+        }}
         computerViewport={null}
         recordingSkill={null}
         teachBusy={false}
         hasControl={options.hasControl ?? false}
         composerRunning={false}
-        sending={false}
+        stopping={false}
         booting={false}
         sendError={null}
         embeddedScreenUrl={null}
         screenFrameRef={() => undefined}
-        computerScreenError={null}
+        computerScreenError={options.error ?? null}
         computerBooting={null}
         onStopTeaching={() => undefined}
         onStopRun={() => undefined}
@@ -135,4 +141,24 @@ it("says sign-ins are shared while someone in a shared space has control", async
   expect(note()).toBeNull();
   await render("running", vi.fn(), { shared: true });
   expect(note()).toBeNull();
+});
+
+it("offers to save a screenshot of a running computer, whatever its frame is doing", async () => {
+  const save = () => container.querySelector<HTMLElement>('[data-testid="save-screenshot"]');
+  await render("running");
+  expect(save()?.dataset.bot).toBe("bot-1");
+  await render("running", vi.fn(), { hasControl: true });
+  expect(save()).not.toBeNull();
+  await render("running", vi.fn(), { error: "The screen did not respond." });
+  expect(save()).not.toBeNull();
+  // Nothing to capture on a computer that is not running.
+  await render("suspended");
+  expect(save()).toBeNull();
+  await render("stopped");
+  expect(save()).toBeNull();
+});
+
+it("offers no screenshot of the user's own machine, which has no screen in the app", async () => {
+  await render("running", vi.fn(), { ownMachine: true });
+  expect(container.querySelector('[data-testid="save-screenshot"]')).toBeNull();
 });

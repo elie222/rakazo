@@ -1,5 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { modelCatalogSearchText, newestModelsFirst } from "@rakazo/core";
+import { useListSearch } from "@rakazo/chat-ui/hooks";
+import { canonicalPiProviderId } from "@rakazo/contracts";
+import type { ChatModelChoice } from "@rakazo/core";
+import {
+  collapseOlderModels,
+  collapseVendorSections,
+  groupModelChoices,
+  modelCatalogSearchText,
+} from "@rakazo/core";
 import {
   Command,
   CommandEmpty,
@@ -13,19 +21,34 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@rakazo/ui-web";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
-import { useListSearch } from "../../lib/use-list-search";
 
 /** `baseUrl` presets an OpenAI-compatible server, such as a hosted preset. */
-export type ConnectableProvider = { id: string; name: string; baseUrl?: string };
+export type ConnectableProvider = { id: string; name: string; baseUrl?: string; auth?: string };
 
 /** A model on one connection; `providerName` is that connection's name. */
 export type RoleModelOption = ModelCatalogEntry & {
   credentialId?: string;
   creditOfferingId?: string;
 };
+
+/** The row that opens a role's picker: the model's mark and name, and what runs it beside. */
+export function rolePickerTrigger(label: string, sub?: string, leading?: ReactNode) {
+  return (
+    <button
+      type="button"
+      className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {leading}
+      <span className="min-w-0 wrap-anywhere text-body-lg text-foreground">{label}</span>
+      {sub ? (
+        <span className="min-w-0 wrap-anywhere text-body-sm text-muted-foreground">{sub}</span>
+      ) : null}
+    </button>
+  );
+}
 
 const optionValue = (option: RoleModelOption) =>
   `${option.provider}:${option.id}:${option.creditOfferingId ? `credits:${option.creditOfferingId}` : (option.credentialId ?? "")}`;
@@ -40,6 +63,7 @@ export function RoleModelPicker({
   options,
   providers,
   defaultOption,
+  current,
   disabled,
   onPick,
   onConnect,
@@ -52,6 +76,8 @@ export function RoleModelPicker({
   providers: ConnectableProvider[];
   /** The deployment's model, offered to clear the slot back to it; `included` when it pays. */
   defaultOption?: { label: string; included?: boolean };
+  /** The model in use; its row is checked and active when the picker opens, and picking it only closes. */
+  current?: { provider: string; modelId: string; credentialId?: string; creditOfferingId?: string };
   disabled?: boolean;
   onPick: (option: RoleModelOption | null) => void;
   onConnect: (provider: ConnectableProvider) => void;
@@ -66,39 +92,105 @@ export function RoleModelPicker({
   const { t } = useLingui();
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [showAllProviders, setShowAllProviders] = useState(false);
   const rows = [
     ...options.map((option) => ({ option, provider: undefined })),
     ...providers.map((provider) => ({ option: undefined, provider })),
   ];
-  const { query, setQuery, showSearch, visible } = useListSearch(rows, {
+  // Set when the search changes, until cmdk's own answer to it (or the next key) is handled.
+  const searched = useRef(false);
+  const {
+    query,
+    setQuery: setSearch,
+    showSearch,
+    visible,
+  } = useListSearch(rows, {
     text: (row) => (row.option ? modelCatalogSearchText(row.option) : row.provider!.name),
   });
-  const groups = useMemo(() => {
-    const grouped = new Map<string, RoleModelOption[]>();
+  const setQuery = (next: string) => {
+    searched.current = true;
+    setSearch(next);
+  };
+  const needle = query.trim();
+  // The model in use is the row with the same connection or credit offering; no connection
+  // matches only a row with none, so an included model never marks someone's own connection.
+  // Provider ids compare canonically, so a choice saved under a provider's older id still matches.
+  const currentOption =
+    current &&
+    options.find(
+      (option) =>
+        canonicalPiProviderId(option.provider) === canonicalPiProviderId(current.provider) &&
+        option.id === current.modelId &&
+        option.credentialId === current.credentialId &&
+        option.creditOfferingId === current.creditOfferingId,
+    );
+  const currentValue = currentOption ? optionValue(currentOption) : undefined;
+  const { sections, hasMoreProviders } = useMemo(() => {
+    const byKey = new Map<string, RoleModelOption>();
+    const choices: ChatModelChoice[] = [];
     for (const row of visible) {
       if (!row.option) continue;
       const option = row.option;
-      const name = option.providerName ?? option.provider;
-      grouped.set(name, [...(grouped.get(name) ?? []), option]);
+      const key = optionValue(option);
+      byKey.set(key, option);
+      choices.push({
+        key,
+        label: option.label,
+        provider: option.provider,
+        modelId: option.id,
+        providerLabel: option.providerName ?? option.provider,
+        modelLabel: option.label,
+      });
     }
-    return [...grouped].map(([name, entries]) => [name, newestModelsFirst(entries)] as const);
-  }, [visible]);
-  const needle = query.trim();
+    const grouped = groupModelChoices(choices, "");
+    const collapsed = needle
+      ? {
+          sections: grouped.map((section) => ({ ...section, collapsed: false })),
+          collapsed: false,
+        }
+      : (() => {
+          const vendorSections = collapseVendorSections(
+            grouped,
+            currentValue ?? "",
+            showAllProviders,
+          );
+          return {
+            sections: collapseOlderModels(vendorSections.sections, currentValue ?? "", expanded),
+            collapsed: vendorSections.collapsed,
+          };
+        })();
+    return {
+      sections: collapsed.sections.map((section) => ({
+        key: section.key,
+        heading: section.heading,
+        collapsed: section.collapsed,
+        entries: section.data.flatMap((choice) => {
+          const option = byKey.get(choice.key);
+          return option ? [{ option, title: choice.title ?? option.label }] : [];
+        }),
+      })),
+      hasMoreProviders: collapsed.collapsed,
+    };
+  }, [visible, needle, currentValue, expanded, showAllProviders]);
   const matchingProviders = visible.flatMap((row) => (row.provider ? [row.provider] : []));
   const values = [
     ...(defaultOption && !needle ? ["default"] : []),
-    ...groups.flatMap(([, entries]) => entries.map(optionValue)),
+    ...sections.flatMap((section) => section.entries.map(({ option }) => optionValue(option))),
     ...matchingProviders.map((provider) => `connect:${provider.id}:${provider.baseUrl ?? ""}`),
   ];
-  // The first row is active whenever the list changes, so Enter always picks something.
+  // The model in use is active when opened, else the first row, so Enter always picks something;
+  // searching moves it to the first match.
   const [activeValue, setActiveValue] = useState("");
-  const firstValue = values[0] ?? "";
+  const startValue = (!needle && currentValue) || values[0] || "";
   useEffect(() => {
-    setActiveValue(firstValue);
-  }, [firstValue]);
+    if (open) setActiveValue(startValue);
+  }, [startValue, open]);
   const fromReopen = useRef(false);
   const close = () => {
     setOpen(false);
+    setExpanded(new Set());
+    setShowAllProviders(false);
     if (!fromReopen.current) return;
     fromReopen.current = false;
     reopened.current?.();
@@ -147,7 +239,16 @@ export function RoleModelPicker({
           shouldFilter={false}
           loop
           value={activeValue}
-          onValueChange={setActiveValue}
+          onKeyDown={() => {
+            searched.current = false;
+          }}
+          onValueChange={(value) => {
+            // cmdk moves the active row to its first row after a search changes, which would
+            // lose the model in use when the box is cleared; the first answer is ours to replace.
+            const settled = searched.current;
+            searched.current = false;
+            setActiveValue(settled ? startValue : value);
+          }}
         >
           {showSearch ? (
             <ListSearchInput
@@ -179,23 +280,45 @@ export function RoleModelPicker({
                 </CommandItem>
               </CommandGroup>
             ) : null}
-            {groups.map(([name, entries]) => (
-              <CommandGroup key={name} heading={name}>
-                {entries.map((option) => (
+            {sections.map((section) => (
+              <CommandGroup key={section.key} heading={section.heading}>
+                {section.entries.map(({ option, title }) => (
                   <CommandItem
                     key={optionValue(option)}
                     value={optionValue(option)}
+                    data-checked={optionValue(option) === currentValue}
                     onSelect={() => {
-                      onPick(option);
+                      // The model in use is already saved; picking it again changes nothing.
+                      if (optionValue(option) !== currentValue) onPick(option);
                       close();
                     }}
                   >
-                    <span className="min-w-0 truncate">{option.label}</span>
+                    <span className="min-w-0 wrap-anywhere">{title}</span>
                   </CommandItem>
                 ))}
+                {section.collapsed ? (
+                  <CommandItem
+                    value={`more:${section.key}`}
+                    className="text-muted-foreground"
+                    onSelect={() => setExpanded(new Set(expanded).add(section.key))}
+                  >
+                    {t`Show more`}
+                  </CommandItem>
+                ) : null}
               </CommandGroup>
             ))}
-            {matchingProviders.length && groups.length ? <CommandSeparator /> : null}
+            {hasMoreProviders ? (
+              <CommandGroup>
+                <CommandItem
+                  value="more-providers"
+                  className="text-muted-foreground"
+                  onSelect={() => setShowAllProviders(true)}
+                >
+                  {t`More providers`}
+                </CommandItem>
+              </CommandGroup>
+            ) : null}
+            {matchingProviders.length && sections.length ? <CommandSeparator /> : null}
             {matchingProviders.length ? (
               <CommandGroup>
                 {matchingProviders.map((provider) => (

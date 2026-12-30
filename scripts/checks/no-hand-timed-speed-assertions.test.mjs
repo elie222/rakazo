@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pattern } from "./ratchets/no-hand-timed-speed-assertions.mjs";
+import { pattern } from "./ratchets/tests/no-hand-timed-speed-assertions.mjs";
 
 const hits = (text) => text.match(new RegExp(pattern.source, pattern.flags))?.length ?? 0;
 

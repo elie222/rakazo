@@ -1,4 +1,4 @@
-import { typeScale } from "@rakazo/ui-tokens";
+import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { Children, Fragment, isValidElement } from "react";
 import type { PressableProps, TextInputProps } from "react-native";
@@ -180,6 +180,9 @@ export function SettingsRow({
   return (
     <Pressable
       {...props}
+      accessibilityRole={
+        props.accessibilityRole ?? (props.role === undefined ? "button" : undefined)
+      }
       android_ripple={androidRipple()}
       style={({ pressed }) => [
         styles.row,
@@ -248,7 +251,7 @@ function createSettingsStyles() {
       paddingHorizontal: 16,
     },
     card: {
-      borderRadius: 16,
+      borderRadius: mobileRadius.group,
       borderCurve: "continuous",
       overflow: "hidden",
       backgroundColor: native.groupedCell,

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -13,6 +13,7 @@ const rpcMock = vi.hoisted(() => ({
   autoReview: { get: vi.fn(), set: vi.fn() },
   spendingLimit: { get: vi.fn(), set: vi.fn(), payments: vi.fn() },
 }));
+const toastError = vi.hoisted(() => vi.fn());
 /** The space each mode change named. */
 const wrote = vi.hoisted(() => [] as (string | null)[]);
 vi.mock("../../lib/query/rpc", () => {
@@ -32,14 +33,6 @@ vi.mock("../../lib/query/rpc", () => {
     createSpaceRpc: clientFor,
     selectedSpaceId: () => null,
   };
-});
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => text + part + (index < values.length ? values[index] : ""),
-      "",
-    );
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 // Menus and popovers render open and inline, so a test clicks straight through them.
 vi.mock("@rakazo/ui-web", async () => {
@@ -92,6 +85,8 @@ vi.mock("@rakazo/ui-web", async () => {
         </button>
       );
     },
+    SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+    toast: { error: toastError },
     Popover: Plain,
     PopoverTrigger: Trigger,
     PopoverContent: Plain,
@@ -157,7 +152,20 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.approvalRules.list.mockResolvedValue([]);
   rpcMock.autoReview.get.mockResolvedValue({ ...settings, checkerAvailable: false });
-  rpcMock.autoReview.set.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
+  rpcMock.autoReview.set.mockResolvedValueOnce({
+    ...settings,
+    checkerAvailable: false,
+    mode: "never",
+    awayMode: "ask",
+    skipApprovals: true,
+  });
+  rpcMock.autoReview.set.mockResolvedValueOnce({
+    ...settings,
+    checkerAvailable: false,
+    mode: "never",
+    awayMode: "never",
+    skipApprovals: true,
+  });
   const { container, root } = await render();
   try {
     await vi.waitFor(() =>
@@ -167,13 +175,40 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
       "Asks before sending, spending or changing anything in your apps.",
     );
     expect(button(container, "Auto")).toBeUndefined();
-    await act(async () => button(container, "Never ask")?.click());
-    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({ scope: "account", mode: "never" });
+    // Ask mode hides the second row (progressive disclosure).
+    expect(container.querySelector('[data-testid="approval-away-mode"]')).toBeNull();
+    await act(async () => button(container, "Never ask", '[data-testid="approval-mode"]')?.click());
+    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({
+      scope: "account",
+      mode: "never",
+      awayMode: "ask",
+    });
     await vi.waitFor(() =>
-      expect(button(container, "Never ask")?.getAttribute("aria-pressed")).toBe("true"),
+      expect(
+        button(container, "Never ask", '[data-testid="approval-mode"]')?.getAttribute(
+          "aria-pressed",
+        ),
+      ).toBe("true"),
     );
+    expect(container.querySelector('[data-testid="approval-away-mode"]')).not.toBeNull();
+    expect(
+      button(container, "Ask", '[data-testid="approval-away-mode"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
     expect(container.textContent).toContain(
-      "Asks only before purchases and the first use of your computer. Only Block rules apply.",
+      "In your chats, asks only before purchases and the first use of your computer.",
+    );
+    // Flipping When you're away to Never ask saves only awayMode.
+    await act(async () =>
+      button(container, "Never ask", '[data-testid="approval-away-mode"]')?.click(),
+    );
+    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({
+      scope: "account",
+      awayMode: "never",
+    });
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(
+        "Asks only before purchases and the first use of your computer. Only Block rules apply.",
+      ),
     );
     // No rules yet, so no rule groups.
     expect(container.querySelector('[data-testid^="approval-rules-"]')).toBeNull();
@@ -262,7 +297,7 @@ it("offers Ask and Block, not Allow, for a tool a person approves every time", a
       id: "s",
       effect: "require_approval",
       matchKind: "tool",
-      matchValue: "set_child_instructions",
+      matchValue: "suggest_approval_rule",
     },
   ]);
   rpcMock.autoReview.get.mockResolvedValue(settings);
@@ -383,7 +418,11 @@ it("reads and writes a Space's own approvals apart from the account's", async ()
     await vi.waitFor(() => expect(button(container, "Remove Send email")).toBeDefined());
     expect(rpcMock.autoReview.get).toHaveBeenCalledWith({ scope: "space" }, expect.anything());
     await act(async () => button(container, "Auto")?.click());
-    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({ scope: "space", mode: "auto" });
+    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({
+      scope: "space",
+      mode: "auto",
+      awayMode: "auto",
+    });
     await act(async () => button(container, "Remove Send email")?.click());
     expect(rpcMock.approvalRules.remove).toHaveBeenLastCalledWith({
       scope: "space",
@@ -421,7 +460,9 @@ it("adds a tool from the searchable picker, which leaves out tools that have a r
   try {
     await vi.waitFor(() => expect(button(container, "Add rule")!.disabled).toBe(false));
     expect(pickerItems(container)).not.toContain("Write file");
-    const search = container.querySelector<HTMLInputElement>('input[aria-label="Search tools"]')!;
+    const search = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search tools or commands"]',
+    )!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
         search,
@@ -456,7 +497,7 @@ it("shows why adding a rule failed", async () => {
   try {
     await vi.waitFor(() => expect(button(container, "Add rule")!.disabled).toBe(false));
     await act(async () => button(container, "Shell")!.click());
-    await vi.waitFor(() => expect(container.textContent).toContain("Could not save"));
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not save"));
     expect(container.querySelector('[data-testid^="approval-rules-"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
@@ -493,7 +534,9 @@ it("saves a change once for two clicks in one tick, in the Space the page is bou
       button(container, "Never ask")?.click();
       button(container, "Never ask")?.click();
     });
-    expect(rpcMock.autoReview.set.mock.calls).toEqual([[{ scope: "space", mode: "never" }]]);
+    expect(rpcMock.autoReview.set.mock.calls).toEqual([
+      [{ scope: "space", mode: "never", awayMode: "ask" }],
+    ]);
     expect(wrote).toEqual(["space-b"]);
     expect(button(container, "Add rule")!.disabled).toBe(true);
     await act(async () => saved?.resolve({ ...settings, mode: "never", skipApprovals: true }));
@@ -506,7 +549,7 @@ it("saves a change once for two clicks in one tick, in the Space the page is bou
   }
 });
 
-it("names the change that failed, and forgets it when the next one starts", async () => {
+it("names the change that failed", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.approvalRules.list.mockResolvedValue([
     { id: "rule-1", effect: "deny", matchKind: "tool", matchValue: "shell" },
@@ -518,16 +561,11 @@ it("names the change that failed, and forgets it when the next one starts", asyn
   try {
     await vi.waitFor(() => expect(button(container, "Remove Shell")).toBeDefined());
     await act(async () => button(container, "Remove Shell")?.click());
-    await vi.waitFor(() => expect(container.textContent).toContain("Could not remove rule"));
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not remove rule"));
     expect(button(container, "Remove Shell")!.disabled).toBe(false);
 
     await act(async () => button(container, "Ask", group("deny"))?.click());
-    await vi.waitFor(() => expect(container.textContent).toContain("Could not save rule"));
-    expect(container.textContent).not.toContain("Could not remove rule");
-
-    rpcMock.autoReview.set.mockReturnValue(new Promise(() => undefined));
-    await act(async () => button(container, "Never ask")?.click());
-    expect(container.textContent).not.toContain("Could not save rule");
+    await vi.waitFor(() => expect(toastError).toHaveBeenLastCalledWith("Could not save rule"));
   } finally {
     await act(async () => root.unmount());
     container.remove();

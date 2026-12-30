@@ -1,7 +1,3 @@
-export function ticketWakePrompt(ticket: string): string {
-  return `Work on ticket ${ticket}. Read it with ticket_get. Keep progress in ticket comments and update its status with ticket_update. Use ask or approval cards when user input is needed.`;
-}
-
 export function purchaseWakePrompt(purchaseId: string, status: string): string {
   return `Purchase ${purchaseId} is ${status}. Use purchase_status to continue.`;
 }
@@ -18,3 +14,7 @@ export function cloudAgentWakePrompt(agentId: string, status: string): string {
 
 /** Appended to a cloud agent's task when the bot asks it to open a pull request. */
 export const CLOUD_AGENT_OPEN_PR = "When you finish, open a pull request with your changes.";
+
+export function phoneCallWakePrompt(callId: string, toLabel: string, reason: string): string {
+  return `Your phone call ${callId} to ${toLabel} ended (${reason}). Read it with read_phone_call, then tell the user the outcome and any next steps.`;
+}

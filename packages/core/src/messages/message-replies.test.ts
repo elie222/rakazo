@@ -3,17 +3,21 @@ import { ReplyPreviewSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { deriveMessageQuote, messageReplyPreview } from "./message-quote.js";
 import {
+  blocksWithoutQuoteComments,
   channelMessageSender,
   isPageOriginReply,
   memberMessageAlerts,
+  messageAuthorName,
   messageUnreadFor,
   otherAuthor,
   payloadAuthor,
   previewMessageText,
   replyAttachment,
   replyLabel,
+  replyLineLabel,
   replyLineText,
   replyMetadata,
+  replyTextWithComments,
 } from "./message-replies.js";
 
 describe("shared reply presentation", () => {
@@ -207,6 +211,59 @@ describe("channelMessageSender", () => {
   });
 });
 
+describe("messageAuthorName", () => {
+  const labels = { you: "You", bot: "Bot" };
+  const botName = (botId: string | undefined) => (botId === "b1" ? "Research" : undefined);
+  const relayed = [
+    {
+      kind: "channel_message" as const,
+      provider: "telegram",
+      channelId: "channel",
+      fromAddress: "ada",
+      fromLabel: "Ada",
+      text: "On my way",
+    },
+  ];
+
+  it("names a bot by its lookup, and the viewer or another member for a person", () => {
+    expect(messageAuthorName({ role: "bot", botId: "b1" }, "me", botName, labels)).toBe("Research");
+    expect(messageAuthorName({ role: "bot", botId: "b2" }, "me", botName, labels)).toBe("Bot");
+    expect(messageAuthorName({}, "me", botName, labels)).toBe("Bot");
+    const ana = { id: "user-a", name: "Ana" };
+    expect(messageAuthorName({ role: "user", author: ana }, "me", botName, labels)).toBe("Ana");
+    expect(messageAuthorName({ role: "user", author: ana }, "user-a", botName, labels)).toBe("You");
+  });
+
+  it("names a relayed message's sender only when its blocks are given", () => {
+    expect(messageAuthorName({ role: "user", blocks: relayed }, "me", botName, labels)).toBe("Ada");
+    expect(messageAuthorName({ role: "user" }, "me", botName, labels)).toBe("You");
+  });
+});
+
+describe("replyLineLabel", () => {
+  const labels = { photo: "Photo", attachment: "Attachment" };
+
+  it("prefers the quote, then the server's preview, then the parent's text", () => {
+    const preview = { role: "bot" as const, text: "From server" };
+    expect(replyLineLabel({ replyQuote: "Quoted", replyPreview: preview }, "Local", labels)).toBe(
+      "Quoted",
+    );
+    expect(replyLineLabel({ replyPreview: preview }, "Local", labels)).toBe("From server");
+    expect(replyLineLabel({}, "Local", labels)).toBe("Local");
+  });
+
+  it("names an attachment rather than the parent's text when the server sends one", () => {
+    const attachment = {
+      kind: "image" as const,
+      artifactId: "a1",
+      mimeType: "image/png",
+      name: "x.png",
+    };
+    const preview = { role: "user" as const, text: "", attachment };
+    expect(replyLineLabel({ replyPreview: preview }, "Local", labels)).toBe("Photo");
+  });
+});
+
 describe("previewMessageText", () => {
   it("never previews or quotes a delivery's hidden prompt", () => {
     const blocks: MessageBlock[] = [
@@ -381,5 +438,30 @@ describe("page card replies", () => {
     const text = messageReplyPreview([{ kind: "text", text: "hi" }], "bot");
     expect(text.page).toBeUndefined();
     expect(isPageOriginReply({ replyPreview: text })).toBe(false);
+  });
+});
+
+describe("blocksWithoutQuoteComments", () => {
+  const quotes = [
+    { messageId: "m-1", quote: "one", comment: "Why?" },
+    { messageId: "m-2", quote: "two" },
+    { messageId: "m-3", quote: "three", comment: "Agreed." },
+  ];
+  const text = (value: string) => [{ kind: "text" as const, text: value }];
+
+  it("leaves a reply's own words once its quotes' comments are taken out", () => {
+    expect(
+      blocksWithoutQuoteComments(
+        text(replyTextWithComments(["Why?", undefined, "Agreed."], "Thanks")),
+        quotes,
+      ),
+    ).toEqual(text("Thanks"));
+    expect(blocksWithoutQuoteComments(text("Why?\n\nAgreed."), quotes)).toEqual([]);
+  });
+
+  it("keeps text that does not start with the comments", () => {
+    expect(blocksWithoutQuoteComments(text("Agreed.\n\nWhy?"), quotes)).toEqual(
+      text("Agreed.\n\nWhy?"),
+    );
   });
 });

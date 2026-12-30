@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { hiddenPersonalOrganizationId } from "../spaces/personal-organization.js";
 import type { PrismaClient } from "./client.js";
 import { runAsSystem } from "./row-security.js";
 
@@ -29,27 +30,40 @@ export interface MembershipSession {
  * first given, which is the one the user was last active in, so its requests never drift
  * between organizations as runs finish elsewhere.
  */
-export async function requireMembership(
+export async function requireMembershipStatus(
   prisma: PrismaClient,
   user: { id: string; email: string },
   requestedSpaceId?: string | null,
   session?: MembershipSession,
-): Promise<Actor> {
+): Promise<{ actor: Actor; spacePaused?: boolean }> {
   const membership = requestedSpaceId
     ? await prisma.spaceMember.findFirst({
         where: { userId: user.id, spaceId: requestedSpaceId },
-        select: { spaceId: true },
+        select: { spaceId: true, space: { select: { pausedAt: true } } },
       })
     : await openedMembership(prisma, user.id, session);
   if (!membership) {
     throw new IsolationError("No personal space");
   }
   return {
-    userId: user.id,
-    spaceId: membership.spaceId,
-    email: user.email,
-    isDeploymentOwner: false,
+    actor: {
+      userId: user.id,
+      spaceId: membership.spaceId,
+      email: user.email,
+      isDeploymentOwner: false,
+    },
+    spacePaused: membership.space ? Boolean(membership.space.pausedAt) : undefined,
   };
+}
+
+export async function requireMembership(
+  prisma: PrismaClient,
+  user: { id: string; email: string },
+  requestedSpaceId?: string | null,
+  session?: MembershipSession,
+): Promise<Actor> {
+  const { actor } = await requireMembershipStatus(prisma, user, requestedSpaceId, session);
+  return actor;
 }
 
 async function openedMembership(
@@ -72,8 +86,14 @@ async function openedMembership(
 function firstMembership(prisma: PrismaClient, userId: string, organizationId: string | null) {
   return prisma.spaceMember.findFirst({
     where: { userId, ...(organizationId ? { organizationId } : {}), space: { deletingAt: null } },
-    orderBy: [{ space: { isDefault: "desc" } }, { createdAt: "asc" }, { id: "asc" }],
-    select: { spaceId: true },
+    // A paused Space is opened only when it is the member's last.
+    orderBy: [
+      { space: { pausedAt: { sort: "asc", nulls: "first" } } },
+      { space: { isDefault: "desc" } },
+      { createdAt: "asc" },
+      { id: "asc" },
+    ],
+    select: { spaceId: true, space: { select: { pausedAt: true } } },
   });
 }
 
@@ -117,7 +137,10 @@ async function opensInOrganization(
   return membership !== null;
 }
 
-/** The organization of the user's latest finished run, else of the Space they would open first. */
+/**
+ * The organization of the user's latest finished run, else of the Space they would open first,
+ * which is never their untouched sign-up organization while they belong to another.
+ */
 async function recentOrganizationId(prisma: PrismaClient, userId: string): Promise<string | null> {
   const spaceId = await lastActiveSpaceId(prisma, userId);
   if (spaceId) {
@@ -127,8 +150,13 @@ async function recentOrganizationId(prisma: PrismaClient, userId: string): Promi
     });
     if (space) return space.organizationId;
   }
+  const hidden = await hiddenPersonalOrganizationId(prisma, userId);
   const first = await prisma.spaceMember.findFirst({
-    where: { userId, space: { deletingAt: null } },
+    where: {
+      userId,
+      space: { deletingAt: null },
+      ...(hidden ? { organizationId: { not: hidden } } : {}),
+    },
     orderBy: [{ space: { isDefault: "desc" } }, { createdAt: "asc" }, { id: "asc" }],
     select: { organizationId: true },
   });

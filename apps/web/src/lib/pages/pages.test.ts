@@ -1,7 +1,7 @@
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import { createPageSession } from "./pages";
-
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
+import { pendingVoiceConsent } from "../calls/voice-consent";
+import { askPageBot, createPageSession, readPageSource } from "./pages";
 
 const card = {
   id: "m1",
@@ -45,5 +45,86 @@ describe("page replies", () => {
     stop();
     session.offerReply("after unsubscribe");
     expect(received).toEqual(["Watch the shirt", "x".repeat(300)]);
+  });
+});
+
+describe("reading a live page source", () => {
+  it("asks only for the page, its version and the source id, and keeps the answer to itself", async () => {
+    const read = vi.fn(async () => ({ value: [1], asOf: "2026-10-31T12:00:00.000Z" }));
+    const answer = await readPageSource(
+      { pages: { readSource: read } } as never,
+      { id: "p1", version: 3, viewerSpaceId: "original" },
+      "sales",
+    );
+    expect(read).toHaveBeenCalledWith(
+      { pageId: "p1", version: 3, sourceId: "sales" },
+      { signal: undefined, context: { spaceId: "original" } },
+    );
+    expect(answer).toEqual({ value: [1], asOf: "2026-10-31T12:00:00.000Z" });
+  });
+
+  it("reduces a failure to a code, whatever the server's message held", async () => {
+    const failing = (code: string) =>
+      ({
+        pages: {
+          readSource: async () => {
+            throw Object.assign(new Error("acct_9 belongs to Alice"), { code });
+          },
+        },
+      }) as never;
+    const page = { id: "p1", version: 3 };
+    expect(await readPageSource(failing("PAGE_SOURCE_NOT_CONNECTED"), page, "a")).toEqual({
+      error: "not_connected",
+    });
+    expect(await readPageSource(failing("PAGE_SOURCE_RATE_LIMITED"), page, "a")).toEqual({
+      error: "rate_limited",
+    });
+    expect(await readPageSource(failing("SOMETHING_ELSE"), page, "a")).toEqual({ error: "failed" });
+  });
+});
+
+describe("page questions", () => {
+  it("keeps a shared grant alive when the first page closes after approval", async () => {
+    const grant = deferred<void>();
+    const status = async () => ({
+      scope: "space",
+      version: "v1",
+      recipients: [{ key: "model", use: "model", allowed: false }],
+    });
+    const allow = vi.fn((_input, options) => {
+      options?.signal?.addEventListener("abort", () => grant.reject(new Error("cancelled")));
+      return grant.promise;
+    });
+    const ask = vi.fn(async () => [{ kind: "answer", text: "ok" }]);
+    const rpc = { aiConsent: { status, allow }, pages: { ask } } as never;
+    const first = new AbortController();
+    const page = { id: "p1", botId: "b1", groupId: null };
+    const closed = askPageBot(rpc, page, "one", first.signal);
+    const open = askPageBot(rpc, { ...page, id: "p2" }, "two");
+    await flush();
+    pendingVoiceConsent()!.finish(true);
+    await flush();
+    first.abort();
+    grant.resolve();
+    expect(await Promise.all([closed, open])).toEqual([null, "ok"]);
+    expect(allow).toHaveBeenCalledOnce();
+    expect(ask).toHaveBeenCalledOnce();
+  });
+
+  it("skips consent and ask RPCs when askPageBot receives an already-aborted signal", async () => {
+    const status = vi.fn();
+    const ask = vi.fn();
+    const rpc = { aiConsent: { status }, pages: { ask } } as never;
+
+    const answer = await askPageBot(
+      rpc,
+      { id: "p1", botId: "b1", groupId: null },
+      "hello",
+      AbortSignal.abort(),
+    );
+
+    expect(answer).toBeNull();
+    expect(status).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
   });
 });

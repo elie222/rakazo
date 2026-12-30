@@ -25,6 +25,7 @@ describe("a run whose sender has left the space", () => {
       leaseFence: 0,
     };
     const tx = {
+      $queryRaw: vi.fn(async () => []),
       run: {
         findUnique: vi.fn(async () => run),
         findMany: vi.fn(async () => [run]),
@@ -35,13 +36,13 @@ describe("a run whose sender has left the space", () => {
       secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       attempt: { updateMany: vi.fn(async () => ({ count: 0 })) },
-      task: { updateMany: vi.fn(async () => ({ count: 1 })) },
     };
     const prisma = {
       run: {
         findUnique: vi.fn(async () => run),
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
+      space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
       $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
@@ -60,7 +61,9 @@ describe("a run whose sender has left the space", () => {
     await executor.continueRun(run.id, "worker-1");
 
     expect(prisma.spaceMember.findUnique).toHaveBeenCalledWith({
-      where: { spaceId_userId: { spaceId: "space-1", userId: "former-member" } },
+      where: {
+        spaceId_userId: { spaceId: "space-1", userId: "former-member" },
+      },
       select: { id: true },
     });
     // Never claimed, never ran.
@@ -72,10 +75,6 @@ describe("a run whose sender has left the space", () => {
         data: expect.objectContaining({ status: "cancelled", leaseOwner: null }),
       }),
     );
-    expect(tx.task.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["task-1"] } },
-      data: { status: "cancelled" },
-    });
     expect(appendEventInTransaction).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ runId: "run-1", type: "run.cancelled" }),

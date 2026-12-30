@@ -60,6 +60,12 @@ describe("search helpers", () => {
     ]);
   });
 
+  it("ignores bare schemes left after trimming punctuation and wrappers", () => {
+    expect(extractLinksFromText("https://. (http://) ‘HTTPS://’ https://example.com.")).toEqual([
+      "https://example.com",
+    ]);
+  });
+
   it("ignores a bare scheme inside bold markers", () => {
     expect(extractLinksFromText("**https://** https://example.com/docs")).toEqual([
       "https://example.com/docs",
@@ -157,9 +163,63 @@ describe("search helpers", () => {
     expect(extractLinksFromText(wrapped.repeat(50_000))).toEqual([url]);
   });
 
+  it.each([
+    ["详情见https://a.com/x。后面", "https://a.com/x"],
+    ["请访问（https://a.com/x）。", "https://a.com/x"],
+    ["「https://a.com/x」", "https://a.com/x"],
+    ["『https://a.com/x』", "https://a.com/x"],
+    ["【https://a.com/x】", "https://a.com/x"],
+    ["《https://a.com/x》", "https://a.com/x"],
+    ["见https://a.com/x，或https://b.com/y、https://c.com/z；", "https://a.com/x"],
+    ["‘https://a.com/x’", "https://a.com/x"],
+    ["“https://a.com/x”", "https://a.com/x"],
+    ["«https://a.com/x»", "https://a.com/x"],
+  ])("stops a link at CJK punctuation and quotes: %s", (text, url) => {
+    expect(extractLinksFromText(text)[0]).toBe(url);
+  });
+
+  it("splits full-width separated links without merging them", () => {
+    expect(extractLinksFromText("见https://a.com/x，或https://b.com/y、https://c.com/z；")).toEqual(
+      ["https://a.com/x", "https://b.com/y", "https://c.com/z"],
+    );
+  });
+
+  it.each([
+    "https://zh.wikipedia.org/wiki/中文",
+    "https://ja.wikipedia.org/wiki/東京",
+    "https://ko.wikipedia.org/wiki/서울",
+  ])("keeps CJK letters inside a link path: %s", (url) => {
+    expect(extractLinksFromText(`阅读${url}。`)).toEqual([url]);
+  });
+
+  it("keeps an apostrophe inside a bare link path", () => {
+    expect(extractLinksFromText("see https://example.com/O’Connor.")).toEqual([
+      "https://example.com/O’Connor",
+    ]);
+    expect(extractLinksFromText("see ‘https://example.com/O’Connor’.")).toEqual([
+      "https://example.com/O’Connor",
+    ]);
+  });
+
   it("matches case-insensitive substrings", () => {
     expect(matchesSearchQuery("Venue", "Research venues")).toBe(true);
     expect(matchesSearchQuery("missing", "Research venues")).toBe(false);
+  });
+
+  it.each([
+    ["ödev", "Ödev.pdf"],
+    ["한글", "한글 문서"],
+    // Only the lowercase letter has a composed form.
+    ["ǰ", "J\u030c"],
+  ])("matches %s whichever way its accents are stored", (query, text) => {
+    for (const from of ["NFC", "NFD"])
+      for (const to of ["NFC", "NFD"])
+        expect(matchesSearchQuery(query.normalize(from), text.normalize(to))).toBe(true);
+  });
+
+  it.each(["NFC", "NFD"])("keeps accents significant in %s text", (form) => {
+    expect(matchesSearchQuery("cafe", "café".normalize(form))).toBe(false);
+    expect(matchesSearchQuery("café".normalize(form), "cafe")).toBe(false);
   });
 
   it("escapes the characters a SQL LIKE pattern treats as wildcards", () => {
@@ -223,6 +283,13 @@ describe("search helpers", () => {
     const text = `${"İ".repeat(50)} ΟΣ result details`;
     expect(matchesSearchQuery("ος", text)).toBe(true);
     expect(snippetAroundMatch(text, "ος")).toBe(`…${"İ".repeat(39)} ΟΣ result details`);
+  });
+
+  it("cuts decomposed text around the match without separating a letter from its accent", () => {
+    const text = `${"J\u030c".repeat(60)}${"é".repeat(60)} Ödev ${"ü".repeat(200)}`;
+    expect(snippetAroundMatch(text.normalize("NFD"), "ödev")).toBe(
+      `…${"é".repeat(39)} Ödev ${"ü".repeat(75)}…`,
+    );
   });
 
   it.each(["", "   ", "missing"])("keeps the leading fallback for %j", (query) => {

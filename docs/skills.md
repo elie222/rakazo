@@ -24,7 +24,8 @@ repository or folder URL, then **Preview** and **Add**. Adding a catalog install
 skills in one action.
 
 > [!NOTE]
-> Skills added from GitHub or a plugin are instructions only. Any scripts they include are not run.
+> When a skill from GitHub or a plugin includes scripts, the bot copies the skill to its computer
+> when it uses it and runs the scripts there like any other command, with your usual approvals.
 
 ## Bots save skills too
 

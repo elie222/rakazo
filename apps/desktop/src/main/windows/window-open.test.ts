@@ -24,13 +24,20 @@ describe("desktop child windows", () => {
     "rakazo-mcp-oauth",
     "rakazo-mcp-oauth:session",
     "rakazo-sso-oauth",
-    "rakazo-app-connect",
-    "rakazo-plugin-connect",
   ])("keeps the intentional %s flow in an Electron popup", (frameName) => {
     expect(
       shouldOpenInAppPopup(appOrigin, "https://provider.example.com/authorize", frameName),
     ).toBe(true);
   });
+
+  it.each(["rakazo-app-connect", "rakazo-plugin-connect"])(
+    "opens %s in the user's regular browser",
+    (frameName) => {
+      expect(
+        shouldOpenInAppPopup(appOrigin, "https://provider.example.com/authorize", frameName),
+      ).toBe(false);
+    },
+  );
 
   it("rejects malformed URLs and non-HTTPS third-party targets", () => {
     expect(shouldOpenInAppPopup(appOrigin, "not a url", "rakazo-model-oauth")).toBe(false);

@@ -90,6 +90,8 @@ class MatchingWindowTest(unittest.TestCase):
             self.assertEqual(
                 helper.matching_window(listing, "chromium", "/profiles/mine"), "0x01800004"
             )
+            for bundled in ("google-chrome", "brave-browser"):
+                self.assertEqual(helper.matching_window(listing, bundled, "/profiles/mine"), "0x01800004")
             self.assertEqual(helper.matching_window(listing, "chromium", "/profiles/missing"), "")
         # No profile request keeps the first class match, including when profiles are unreadable.
         self.assertEqual(helper.matching_window(listing, "chromium"), "0x01800003")

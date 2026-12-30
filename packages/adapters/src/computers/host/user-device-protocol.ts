@@ -8,6 +8,12 @@ export const userDeviceRevokeReason = z.enum(["session-ended"]);
 export const USER_DEVICE_REVOKED_HEADER = "x-rakazo-device-revoked";
 export type UserDeviceRevokeReason = z.infer<typeof userDeviceRevokeReason>;
 
+export function closeReasonText(reason: Buffer | string | undefined): string {
+  const text =
+    typeof reason === "string" ? reason : Buffer.isBuffer(reason) ? reason.toString("utf8") : "";
+  return text.replace(/\p{Cc}+/gu, " ").trim();
+}
+
 export const userDeviceServerMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("request"),
@@ -33,14 +39,16 @@ export interface UserDevice {
   screenOnly?: boolean;
 }
 
+export type UserComputerSummary = UserDeviceSummary & Pick<UserDevice, "screenOnly">;
+
 /** How runs reach the requesting user's connected device, from any API or worker process. */
 export interface UserDeviceGateway {
   /** The earliest-paired connected computer when omitted; an explicit unavailable id never falls back. */
   connected(userId: string, deviceId?: string): Promise<UserDevice | null>;
   /** Paired, allowed computers, including connection status and the omitted-id binding. */
-  list(userId: string): Promise<UserDeviceSummary[]>;
-  /** When the oldest device still paired was paired, connected or not; null when none is. */
-  pairedSince(userId: string): Promise<Date | null>;
+  list(userId: string): Promise<UserComputerSummary[]>;
+  /** Start of the selected pairing, or the oldest current pairing when the id is omitted. */
+  pairedSince(userId: string, deviceId?: string): Promise<Date | null>;
   /**
    * Streams HostComputerFrame values for one request. Throws when the device is offline,
    * revoked, or disconnects mid-request; a command is never retried after a lost response.

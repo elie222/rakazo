@@ -1,16 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { RunActivityRow } from "@rakazo/contracts";
 import { activitySections } from "@rakazo/core";
+import { activityBrowserRouteLabel, activityPreview, runStatusLabel } from "@rakazo/i18n/activity";
 import type { Href } from "expo-router";
 import type { ReactElement, ReactNode } from "react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Text, View } from "react-native";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
-import {
-  activityPreview,
-  activityStatusLabel,
-  formatActivityRelativeTime,
-} from "../../lib/inbox/activity";
+import { formatActivityRelativeTime } from "../../lib/inbox/activity";
 import type { InboxRowAction } from "../../lib/inbox/inbox-swipe";
 import { inboxRowActionList } from "../../lib/inbox/inbox-swipe";
 import type { SpaceActivityStatus } from "../../lib/inbox/use-space-activity";
@@ -29,7 +26,7 @@ export type ActivitySwipe = RowMenuProps & {
   groupAction: (action: InboxRowAction, group: MobileGroup) => void;
 };
 
-export function ActivitySection({
+export const ActivitySection = memo(function ActivitySection({
   activity,
   status,
   bots,
@@ -54,14 +51,16 @@ export function ActivitySection({
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
   const groupsById = useMemo(() => new Map(groups.map((group) => [group.id, group])), [groups]);
   // Only chats in the inbox, so a chat archived from here leaves at once, like its inbox row.
-  const inInbox = (run: RunActivityRow) =>
-    run.groupId ? groupsById.has(run.groupId) : botsById.has(run.botId);
-  const sections = activitySections({
-    active: activity.active.filter(inInbox),
-    recent: activity.recent.filter(inInbox),
-    bots,
-    groups,
-  });
+  const sections = useMemo(() => {
+    const inInbox = (run: RunActivityRow) =>
+      run.groupId ? groupsById.has(run.groupId) : botsById.has(run.botId);
+    return activitySections({
+      active: activity.active.filter(inInbox),
+      recent: activity.recent.filter(inInbox),
+      bots,
+      groups,
+    });
+  }, [activity.active, activity.recent, bots, groups, botsById, groupsById]);
   // The inbox's swipe actions and menu.
   const swipeable = (target: SwipeTarget, row: (actions?: RowActions) => ReactElement) => {
     if (!swipe) return row();
@@ -91,28 +90,31 @@ export function ActivitySection({
       : { kind: "bot", chat: botsById.get(run.botId) as MobileBot };
   };
   const openRun = (run: RunActivityRow) => {
+    const target = run.waitingMessageId ? { messageId: run.waitingMessageId } : {};
     if (run.groupId) {
       openChat({
         pathname: "/group-thread",
-        params: { groupId: run.groupId, name: run.groupName ?? t`Group` },
+        params: { ...target, groupId: run.groupId, name: run.groupName ?? t`Group` },
       });
       return;
     }
-    openChat({ pathname: "/thread", params: { botId: run.botId, name: run.botName } });
+    openChat({ pathname: "/thread", params: { ...target, botId: run.botId, name: run.botName } });
   };
   const runRows = (runs: RunActivityRow[], detailed = false) =>
-    runs.map((run) =>
-      swipeable(runTarget(run), (actions) => (
+    runs.map((run) => {
+      const target = runTarget(run);
+      return swipeable(target, (actions) => (
         <ActivityRow
           key={run.runId}
           run={run}
+          unread={target.chat.unread}
           bot={botsById.get(run.botId)}
           detailed={detailed}
           onPress={() => openRun(run)}
           {...actions}
         />
-      )),
-    );
+      ));
+    });
   const fold = (key: string, title: string, count: number, defaultOpen: boolean) => ({
     title,
     count,
@@ -145,7 +147,7 @@ export function ActivitySection({
         </Fold>
       ) : null}
       {unreadCount > 0 ? (
-        <Fold {...fold("unread", t`Unread`, unreadCount, false)}>
+        <Fold {...fold("unread", t`Unread`, unreadCount, true)}>
           {sections.unreadGroups.map((group) =>
             swipeable({ kind: "group", chat: group }, (actions) => (
               <ConversationRow
@@ -153,7 +155,10 @@ export function ActivitySection({
                 title={group.name}
                 preview={group.preview}
                 time={formatActivityRelativeTime(group.updatedAt)}
-                accessibilityLabel={group.name}
+                unread={group.unread}
+                accessibilityLabel={[group.name, group.unread ? t`unread` : null]
+                  .filter(Boolean)
+                  .join(", ")}
                 onPress={() =>
                   openChat({
                     pathname: "/group-thread",
@@ -172,7 +177,10 @@ export function ActivitySection({
                 title={bot.name}
                 preview={bot.preview}
                 time={formatActivityRelativeTime(bot.updatedAt)}
-                accessibilityLabel={bot.name}
+                unread={bot.unread}
+                accessibilityLabel={[bot.name, bot.unread ? t`unread` : null]
+                  .filter(Boolean)
+                  .join(", ")}
                 onPress={() =>
                   openChat({ pathname: "/thread", params: { botId: bot.id, name: bot.name } })
                 }
@@ -180,6 +188,7 @@ export function ActivitySection({
                   <BotAvatar
                     identity={bot.id}
                     color={bot.color}
+                    isPrimary={bot.isPrimary}
                     avatarSet={bot.avatarSet}
                     motion="lazy"
                   />
@@ -197,7 +206,7 @@ export function ActivitySection({
       ) : null}
     </View>
   );
-}
+});
 
 function Fold({
   title,
@@ -225,6 +234,7 @@ function Fold({
 
 function ActivityRow({
   run,
+  unread,
   bot,
   detailed,
   onPress,
@@ -232,22 +242,33 @@ function ActivityRow({
   onAction,
 }: Partial<RowActions> & {
   run: RunActivityRow;
+  unread: boolean;
   bot?: MobileBot;
   /** Recent mixes outcomes, so its rows say how each run ended and when. */
   detailed: boolean;
   onPress: () => void;
 }) {
-  const status = activityStatusLabel(run.status);
+  const { t } = useLingui();
+  const status = runStatusLabel(run.status);
   const snippet = activityPreview(run);
   const preview = detailed ? (snippet ? `${status}: ${snippet}` : status) : snippet;
   // Compact rows hide tags, so the group stays in the title.
   const title = [run.botName, run.groupName].filter(Boolean).join(", ");
+  const label = [
+    title,
+    unread ? t`unread` : null,
+    status,
+    activityBrowserRouteLabel(run.browserEgressRoute),
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <ConversationRow
       title={title}
+      unread={unread}
       preview={preview}
       time={detailed ? formatActivityRelativeTime(run.updatedAt) : ""}
-      accessibilityLabel={`${title}, ${status}`}
+      accessibilityLabel={label}
       onPress={onPress}
       actions={actions}
       onAction={onAction}

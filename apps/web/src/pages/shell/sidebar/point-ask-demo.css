@@ -1,0 +1,51 @@
+.point-demo {
+  aspect-ratio: 2 / 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .point-pointer {
+    animation: point-move 5s ease-in-out infinite;
+  }
+  .point-target {
+    animation: point-select 5s ease-in-out infinite;
+  }
+  .point-question {
+    animation: point-question 5s ease-in-out infinite;
+  }
+}
+@keyframes point-move {
+  0%,
+  100% {
+    transform: translate(-170%, 100%);
+  }
+  30%,
+  86% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes point-select {
+  0%,
+  25%,
+  95%,
+  100% {
+    border-color: transparent;
+    background: transparent;
+  }
+  35%,
+  86% {
+    border-color: var(--foreground);
+  }
+}
+@keyframes point-question {
+  0%,
+  40%,
+  95%,
+  100% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  50%,
+  85% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

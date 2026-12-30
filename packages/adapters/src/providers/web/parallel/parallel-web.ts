@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type {
   AdapterContext,
   WebFetchRequest,
@@ -7,25 +6,30 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
-import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
+import { withAbort } from "@rakazo/core";
 import { z } from "zod";
-import { combineSignals } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
+import { publishedDay } from "../../../web/json-web-search.js";
+import { rethrowWebProviderBusy } from "../../../web/web-fetch-fallback.js";
 import {
   clampMaxChars,
   clampMaxResults,
   clampOffset,
+  describeMcpWebProvider,
+  MCP_WEB_USER_AGENT,
   pageWindow,
+  publicPageUrl,
+  webRequestSignal,
 } from "../../../web/web-limits.js";
-import { assertSafeWebUrl, withAbort } from "../../../web/web-ssrf.js";
+import { assertSafeWebUrl } from "../../../web/web-ssrf.js";
 
-const ENDPOINT = "https://search.parallel.ai/mcp";
-const USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
+const ENDPOINT = "https://mcp.parallel.ai/mcp";
 const MAX_SNIPPET_CHARS = 8_000;
 const pageSchema = z.object({
   url: z.string().max(8_192),
   title: z.string().nullable().optional(),
+  publish_date: z.unknown().transform(publishedDay).optional(),
   excerpts: z.array(z.string()),
   full_content: z.string().nullable().optional(),
 });
@@ -39,35 +43,30 @@ export type ParallelWebOptions = RemoteTransportDependencies & {
   fetchTimeoutMs?: number;
 };
 
-/** Optional anonymous MCP backend for the existing builtin web tools. */
+/** Optional MCP backend for the existing builtin web tools; keyless unless PARALLEL_API_KEY is set. */
+/** Parallel's list price for one search on its higher-accuracy tiers, with an API key. */
+const SEARCH_COST_USD = 0.005;
+
 export class ParallelWebProvider implements WebProvider {
-  private readonly sessionKey = resolveEncryptionKey();
+  private readonly apiKey = process.env.PARALLEL_API_KEY?.trim();
 
   constructor(private readonly options: ParallelWebOptions = {}) {}
 
   describe() {
-    return {
-      id: "parallel",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: { search: true, fetch: true, keyless: true, native: false, readability: true },
-    };
+    return describeMcpWebProvider("parallel", this.apiKey ? SEARCH_COST_USD : undefined);
   }
 
   async search(request: WebSearchRequest, context: AdapterContext): Promise<WebSearchHit[]> {
     const query = request.query.trim();
     if (!query) throw new Error("query is required");
-    const signal = this.signal(
-      combineSignals(request.signal, context.signal),
-      this.options.searchTimeoutMs,
-    );
+    const signal = webRequestSignal([request.signal, context.signal], this.options.searchTimeoutMs);
     const response = await this.call(
       "web_search",
       { objective: query, search_queries: [query] },
-      context,
       signal,
       clampMaxResults(request.maxResults),
     );
+    if (this.apiKey) request.reportCostUsd?.(SEARCH_COST_USD);
     return response.results
       .filter((page) => publicPageUrl(page.url) !== undefined)
       .slice(0, clampMaxResults(request.maxResults))
@@ -75,22 +74,19 @@ export class ParallelWebProvider implements WebProvider {
         url: publicPageUrl(page.url)!,
         title: page.title?.trim() || page.url,
         snippet: page.excerpts.join("\n\n"),
+        ...(page.publish_date && { published: page.publish_date }),
       }));
   }
 
   async fetch(request: WebFetchRequest, context: AdapterContext): Promise<WebFetchResult> {
     const maxChars = clampMaxChars(request.maxChars);
     const offset = clampOffset(request.offset);
-    const signal = this.signal(
-      combineSignals(request.signal, context.signal),
-      this.options.fetchTimeoutMs,
-    );
+    const signal = webRequestSignal([request.signal, context.signal], this.options.fetchTimeoutMs);
     // Validate before disclosing the requested URL to the remote extraction service.
     const url = await assertSafeWebUrl(request.url, this.options.resolveHostname, signal);
     const response = await this.call(
       "web_fetch",
       { urls: [url.href], full_content: true },
-      context,
       signal,
       1,
       maxChars,
@@ -111,38 +107,32 @@ export class ParallelWebProvider implements WebProvider {
     };
   }
 
-  private signal(parent: AbortSignal, timeoutMs = 30_000) {
-    parent.throwIfAborted();
-    return combineSignals(parent, AbortSignal.timeout(timeoutMs));
-  }
-
   /** Parse and project complete MCP results while the guarded transport owns them. */
   private async call(
     name: string,
     args: Record<string, unknown>,
-    context: AdapterContext,
     signal: AbortSignal,
     maxResults: number,
     maxChars?: number,
     offset = 0,
   ) {
     signal.throwIfAborted();
-    // Scope conversation accounting to this deployment without disclosing raw IDs.
-    const sessionId = createHmac("sha256", this.sessionKey)
-      .update("rakazo:parallel:web-session:v1\0")
-      .update(
-        JSON.stringify([
-          context.spaceId,
-          context.userId,
-          context.botId ?? context.runId ?? context.operationId,
-        ]),
-      )
-      .digest("hex");
+    const headers: Record<string, string> = { "User-Agent": MCP_WEB_USER_AGENT };
+    if (this.apiKey) {
+      headers.Authorization = `Bearer ${this.apiKey}`;
+      if (name === "web_search") {
+        headers["X-Parallel-Mcp-Config"] = JSON.stringify({
+          web_search: {
+            override: { mode: "fast", advanced_settings: { max_results: maxResults } },
+          },
+        });
+      }
+    }
     const raw = await withAbort(
       callRemoteMcpTool(
-        { ...this.options, endpoint: ENDPOINT, headers: { "User-Agent": USER_AGENT }, signal },
+        { ...this.options, endpoint: ENDPOINT, headers, signal },
         name,
-        { ...args, session_id: sessionId },
+        args,
         (raw) => {
           const response = parseParallelResponse(raw);
           const page = response.results[0];
@@ -161,6 +151,7 @@ export class ParallelWebProvider implements WebProvider {
               .map((page) => ({
                 url: page.url,
                 title: page.title?.slice(0, 1_000),
+                publish_date: page.publish_date,
                 excerpts: [
                   joinPrefix(
                     page.excerpts,
@@ -179,7 +170,7 @@ export class ParallelWebProvider implements WebProvider {
               .map((error) => ({ error_type: error.error_type.slice(0, 1_000) })),
           };
         },
-      ),
+      ).catch(rethrowWebProviderBusy),
       signal,
     );
     const response = responseSchema.safeParse(raw);
@@ -226,16 +217,4 @@ function joinPrefix(parts: string[], maxChars: number, separator = "\n\n"): stri
     text += part.slice(0, maxChars - text.length);
   }
   return text;
-}
-
-/** Keep citations public HTTP(S) URLs without embedded credentials. */
-function publicPageUrl(value: string): string | undefined {
-  try {
-    const url = new URL(value);
-    if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password)
-      return url.href;
-  } catch {
-    /* Malformed provider URLs are not usable citations. */
-  }
-  return undefined;
 }

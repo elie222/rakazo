@@ -1,6 +1,11 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
 import { isRetiredImportSetup, isToolActivityBlock } from "@rakazo/core";
-import { MAX_QUOTABLE_SOURCE_LENGTH, visibleTextFromMarkdown } from "@rakazo/core/message-quote";
+import {
+  MAX_QUOTABLE_SOURCE_LENGTH,
+  visibleTextFromMarkdown,
+  visibleUserText,
+} from "@rakazo/core/message-quote";
 
 export function isCenteredAgentEvent(blocks: readonly MessageBlock[]): boolean {
   return blocks.some(
@@ -20,8 +25,11 @@ export function messageHasInlineControls(blocks: readonly MessageBlock[]): boole
       block.kind === "ask" ||
       block.kind === "app_connect" ||
       block.kind === "mcp_approval" ||
+      block.kind === "trial_upgrade" ||
       block.kind === "tool_question" ||
-      block.kind === "import_setup",
+      block.kind === "import_setup" ||
+      block.kind === "phone_call" ||
+      block.kind === "products",
   );
 }
 
@@ -36,6 +44,7 @@ function isCardBlock(block: MessageBlock): boolean {
     block.kind === "app_connect" ||
     block.kind === "choice" ||
     block.kind === "computer" ||
+    block.kind === "trial_upgrade" ||
     block.kind === "import_setup"
   );
 }
@@ -47,11 +56,51 @@ export function messagePresentationSegments(
   return content.length > 0 ? [{ kind: "content", blocks: content }] : [];
 }
 
+/** Keep standalone cards between the contiguous bubble content around them. */
+export function splitMessageBlocks(
+  blocks: MessageBlock[],
+  isStandalone: (block: MessageBlock) => boolean,
+): MessageBlock[][] {
+  if (!blocks.some(isStandalone)) return [blocks];
+  const pieces: MessageBlock[][] = [];
+  for (const block of blocks) {
+    const previous = pieces.at(-1);
+    if (isStandalone(block) || !previous || isStandalone(previous[0]!)) {
+      pieces.push([block]);
+    } else {
+      previous.push(block);
+    }
+  }
+  return pieces;
+}
+
+export function hasMessageSenderContent(blocks: readonly MessageBlock[]): boolean {
+  if (blocks.some((block) => block.kind === "ask") || isCenteredAgentEvent(blocks)) return false;
+  if (
+    blocks.every(
+      (block) =>
+        block.kind === "app_connect" ||
+        block.kind === "mcp_approval" ||
+        block.kind === "trial_upgrade",
+    )
+  ) {
+    return false;
+  }
+  return messagePresentationSegments(blocks).length > 0;
+}
+
 export function hasVisibleMessagePresentation(blocks: readonly MessageBlock[]): boolean {
   return blocks.some(
     (block) =>
       !isToolActivityBlock(block) && !isDismissedChoice(block) && !isRetiredImportSetup(block),
   );
+}
+
+type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
+
+/** The options a question offers here: the agent import is in the web and desktop apps only. */
+export function askOptions(block: AskBlock): NonNullable<AskBlock["actions"]> {
+  return (block.actions ?? []).filter((action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID);
 }
 
 type ChoiceBlock = Extract<MessageBlock, { kind: "choice" }>;
@@ -126,7 +175,8 @@ export function quotableMessageSegments(
       segments.length = 0;
       break;
     }
-    const text = role === "user" ? block.text : visibleTextFromMarkdown(block.text);
+    const text =
+      role === "user" ? visibleUserText(block.text) : visibleTextFromMarkdown(block.text);
     if (text.trim()) segments.push(text);
   }
   let byRole = quotableSegmentsCache.get(blocks);

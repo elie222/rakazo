@@ -1,7 +1,7 @@
 import { Dialog, DialogContent } from "@rakazo/ui-web/components/ui/dialog";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { cn } from "@rakazo/ui-web/lib/utils";
-import type { ReactNode } from "react";
+import type { KeyboardEventHandler, ReactNode } from "react";
 import { useRef } from "react";
 
 /**
@@ -13,6 +13,7 @@ export function CallWindow({
   children,
   ...attributes
 }: {
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   "data-testid": string;
   role: "dialog" | "alertdialog";
   "aria-label": string;
@@ -45,7 +46,7 @@ export function CallWindow({
         showCloseButton={false}
         {...attributes}
         className={cn(
-          "max-w-none translate-none gap-0 rounded-none p-0 ring-0 sm:max-w-none",
+          "max-h-none max-w-none translate-none gap-0 overflow-visible rounded-none p-0 ring-0 sm:max-w-none",
           className,
         )}
       >

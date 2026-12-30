@@ -8,6 +8,7 @@ import {
   isNonPublicAddress,
   normalizeHost,
 } from "@rakazo/contracts";
+import { withAbort } from "@rakazo/core";
 import type { SafeRemoteFetch } from "../mcp/remote-mcp.js";
 import {
   createPrivateNetworkFetch,
@@ -15,7 +16,6 @@ import {
   isPrivateRemoteMcpHostname,
 } from "../mcp/remote-mcp.js";
 import { MemoryProviderPrivateEndpointRequiredError } from "../providers/memory/serenity/serenity-memory-provider.js";
-import { withAbort } from "../web/web-ssrf.js";
 import type { ResolvedAddress, ResolveHostname } from "./network-address.js";
 import { egressRefused } from "./network-address.js";
 
@@ -91,9 +91,73 @@ export function localServiceTrust(settings: Record<string, string>): LocalServic
   return settings.endpointTrust === "public" ? "public" : "private";
 }
 
+/**
+ * A self-hosted server needs the operator's private-endpoint setting unless it was checked to be
+ * public. Fails closed: any mode other than an absent one or "cloud" needs it too.
+ */
+export function localServiceRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
+  if (settings.mode === undefined || settings.mode === "cloud") return false;
+  return settings.mode !== "local" || localServiceTrust(settings) === "private";
+}
+
 /** The settings a checked connection saves so later requests keep the same trust. */
 export function localServiceTrustSettings(pin?: LocalServicePin): Record<string, string> {
   return pin?.trust === "public" ? { endpointTrust: "public" } : {};
+}
+
+export interface LocalServicePrepareOptions {
+  allowPrivateEndpoint?: boolean;
+  resolveHostname?: ResolveHostname;
+  fetch?: typeof globalThis.fetch;
+  signal?: AbortSignal;
+}
+
+/**
+ * Parses `mode` ("cloud" | "local") and `baseUrl` for a service with both cloud and self-hosted
+ * endpoints, rejecting the cloud origin in local mode and checking sync SSRF guards.
+ */
+export function parseLocalOrCloudBaseUrl(
+  settings: Record<string, string>,
+  options: { cloudBaseUrl: string; cloudLabel: string; defaultMode?: "cloud" },
+): { mode: "cloud" | "local"; local: boolean; baseUrl: string; trust?: LocalServiceTrust } {
+  const mode = settings.mode ?? options.defaultMode;
+  if (mode !== "cloud" && mode !== "local") throw new Error("mode must be cloud or local");
+  const local = mode === "local";
+  const baseUrl = local ? settings.baseUrl?.trim() : options.cloudBaseUrl;
+  if (!baseUrl) throw new Error("baseUrl is required");
+  if (local) {
+    // The cloud origin takes the unpinned cloud transport, so it cannot be a local endpoint.
+    if (parseServiceBaseUrl(baseUrl).origin === new URL(options.cloudBaseUrl).origin) {
+      throw new Error(`Local mode cannot use the ${options.cloudLabel} URL.`);
+    }
+    assertLocalServiceBaseUrlSync(baseUrl);
+  } else {
+    parseServiceBaseUrl(baseUrl);
+  }
+  return {
+    mode,
+    local,
+    baseUrl,
+    ...(local ? { trust: localServiceTrust(settings) } : {}),
+  };
+}
+
+/** Pins a self-hosted host when `local` is true and attaches test seams for a probe request. */
+export async function preparePinnedLocalService<T extends LocalServiceConnection>(
+  connection: T,
+  local: boolean,
+  options?: LocalServicePrepareOptions,
+): Promise<{ pin: LocalServicePin | undefined; probeConnection: T }> {
+  const pin = local ? await pinLocalServiceHost(connection.baseUrl, options) : undefined;
+  return {
+    pin,
+    probeConnection: {
+      ...connection,
+      fetch: options?.fetch,
+      resolveHostname: options?.resolveHostname,
+      ...pin,
+    },
+  };
 }
 
 /** Metadata names and link-local literals. Everything else is classified by its addresses. */
@@ -262,7 +326,11 @@ export async function fetchLocalService(
   }
 }
 
-function releaseTransportWithBody(response: Response, close: () => Promise<void>): Response {
+/**
+ * Hands the caller a response whose body is still arriving, and runs `close` once that body is
+ * read to its end, fails or is cancelled. Closing the dispatcher first would wait on the body.
+ */
+export function releaseTransportWithBody(response: Response, close: () => Promise<void>): Response {
   let closed = false;
   const release = () => {
     if (closed) return;
@@ -322,14 +390,20 @@ export class LocalServiceHost {
     // One successful check per provider. Repeating it would let a DNS blip block
     // a host this provider already reached, and multi-request recall would redo it.
     if (this.hostReady) return null;
-    this.pinTask ??= this.resolvePin();
+    if (!this.pinTask) {
+      const task = this.resolvePin();
+      this.pinTask = task;
+      // Clear a failed pin even after every caller aborted, so the next check retries.
+      // Caller cancellation alone keeps the still-bounded pin shared by other requests.
+      task.catch(() => {
+        if (this.pinTask === task) this.pinTask = undefined;
+      });
+    }
     try {
       await withAbort(this.pinTask, signal);
       this.hostReady = true;
       return null;
     } catch (error) {
-      // Caller cancellation must not discard a still-bounded pin shared by other requests.
-      if (!signal?.aborted) this.pinTask = undefined;
       return error instanceof Error ? error.message : BLOCKED_TARGET_ERROR;
     }
   }

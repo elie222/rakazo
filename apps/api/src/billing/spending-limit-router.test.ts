@@ -28,6 +28,7 @@ function spendingDeps({ card = false, payments = [] as Array<typeof paid> } = {}
   // The fake runs a transaction on itself.
   let self: unknown;
   const prisma = {
+    space: { findUnique: vi.fn(async () => null) },
     spendingLimit: {
       findUnique: vi.fn(async () => limit),
       upsert: vi.fn(async ({ create, update }: { create: object; update: object }) => {

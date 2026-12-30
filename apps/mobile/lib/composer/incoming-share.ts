@@ -1,3 +1,5 @@
+import { createListeners } from "@rakazo/core";
+import Constants from "expo-constants";
 import type { Directory } from "expo-file-system";
 import { File, Paths } from "expo-file-system";
 import type { SharePayload } from "expo-sharing";
@@ -15,17 +17,27 @@ const MAX_AGE_MS = 5 * 60 * 1000;
 let generation = 0;
 let copyId = 0;
 let pending: IncomingShare | null = null;
+// The chat the picker opened for a share. A newer share or a cancel changes the generation.
+let chosen: { generation: number; threadKey: string } | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
-/** The app group in app.json where the iOS share extension copies shared files. */
-export const IOS_SHARE_APP_GROUP = "group.com.rakazo.app";
+const DEFAULT_IOS_SHARE_APP_GROUP = "group.com.rakazo.app";
+
+/** The app group where the iOS share extension copies shared files: app.json's, or the
+ * self-signed build's own (app.config.ts sets extra.iosAppGroup for RAKAZO_IOS_BUNDLE_ID). */
+function iosShareAppGroup(): string {
+  const configured = Constants.expoConfig?.extra?.iosAppGroup;
+  return typeof configured === "string" && configured.trim()
+    ? configured.trim()
+    : DEFAULT_IOS_SHARE_APP_GROUP;
+}
 
 /** Only iOS builds that include the share extension have its container. */
 function iosShareContainer(): Directory | null {
   if (Platform.OS !== "ios") return null;
   try {
-    return Paths.appleSharedContainers[IOS_SHARE_APP_GROUP] ?? null;
+    return Paths.appleSharedContainers[iosShareAppGroup()] ?? null;
   } catch {
     return null;
   }
@@ -76,14 +88,11 @@ function publish(share: IncomingShare | null) {
       cancelIncomingShare,
       Math.max(0, share.arrivedAt + MAX_AGE_MS - Date.now()),
     );
-  for (const listener of listeners) listener();
+  listeners.emit();
 }
 
 export function subscribeIncomingShare(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return listeners.subscribe(listener);
 }
 
 export function getIncomingShare() {
@@ -141,13 +150,28 @@ export function receiveIncomingShare(isShare: boolean, initial: boolean) {
   if (initial) sweepIosShareContainer(share.files);
 }
 
+/** Binds the share to one chat and lets the picker undo that choice if opening it stalls. */
+export function chooseIncomingShareThread(
+  threadKey: string,
+  preview: IncomingShare | null,
+): (() => void) | undefined {
+  // A space switch can finish after the picker has received another share.
+  if (!pending || pending !== preview) return undefined;
+  const choice = { generation: pending.generation, threadKey };
+  chosen = choice;
+  return () => {
+    if (chosen === choice) chosen = null;
+  };
+}
+
 /** Claim synchronously: a second chat/effect cannot take the same share. */
-export function takeIncomingShare(): IncomingShare | null {
+export function takeIncomingShare(threadKey: string): IncomingShare | null {
   if (!supported()) return null;
   const share = pending;
+  if (!share || chosen?.generation !== share.generation || chosen.threadKey !== threadKey)
+    return null;
   clearSharedPayloads();
   publish(null);
-  if (!share) return null;
   if (Date.now() - share.arrivedAt < MAX_AGE_MS) return share;
   releaseIncomingShareFiles(share.files);
   return null;

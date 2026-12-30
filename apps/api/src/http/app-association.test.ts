@@ -49,6 +49,18 @@ describe("native app association", () => {
     );
   });
 
+  it("vouches for the configured Android package and rejects invalid ones", async () => {
+    const app = association({
+      PASSKEY_ANDROID_CERT_SHA256: fingerprint,
+      PASSKEY_ANDROID_PACKAGE: " org.example.chat ",
+    });
+    const [link] = await (await app.request("/.well-known/assetlinks.json")).json();
+    expect(link.target.package_name).toBe("org.example.chat");
+    expect(() => association({ PASSKEY_ANDROID_PACKAGE: "chat" })).toThrow(
+      "PASSKEY_ANDROID_PACKAGE must be an Android application ID",
+    );
+  });
+
   it("serves only the files a deployment configures", async () => {
     const app = association({});
     expect((await app.request("/.well-known/apple-app-site-association")).status).toBe(404);

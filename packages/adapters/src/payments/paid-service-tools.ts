@@ -6,27 +6,26 @@ import type {
   PaidServiceCallResult,
   PaidServiceProvider,
 } from "@rakazo/adapter-kit";
+import { BillingKindLimitError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  customerPriceUsd,
   organizationForMember,
-  recordModelCreditReceipt,
+  recordCreditReceipt,
   recordUsage,
-  reserveModelCredits,
+  reserveCredits,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 
-/** Hosted calls are billed at the provider's cost plus this share. */
-export const PAID_SERVICE_MARKUP = 1.2;
 /** Usage and credit rows of these calls share this provider value; the model is the service id. */
 export const PAID_SERVICE_USAGE_PROVIDER = "services";
 export const MAX_PAID_SERVICE_CALL_USD = 2;
 const RESULT_MAX_CHARS = 50_000;
 const BODY_MAX_CHARS = 20_000;
 const QUERY_MAX_CHARS = 4_000;
-const SEARCH_RESULTS = 10;
+export const PAID_SERVICE_SEARCH_LIMIT = 10;
 
-const searchArgs = z.object({ query: z.string().trim().min(1).max(200) });
 const callArgs = z.object({
   service: z.string().trim().min(1).max(300),
   query: z
@@ -40,7 +39,8 @@ type Scope = { userId: string; spaceId: string; runId: string; botId: string };
 type Deps = { prisma: PrismaClient; provider: PaidServiceProvider; billing: boolean };
 
 const roundUsd = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
-const factor = (billing: boolean) => (billing ? PAID_SERVICE_MARKUP : 1);
+/** Billed calls cost the provider's price times the deployment's `paid_service` multiple. */
+const factor = (billing: boolean) => (billing ? customerPriceUsd("paid_service", 1) : 1);
 
 function shownService(service: PaidService, billing: boolean) {
   return {
@@ -53,33 +53,36 @@ function shownService(service: PaidService, billing: boolean) {
   };
 }
 
-export async function serviceSearchFromTool(
+/** The services a query finds that one call can afford, as the bot is shown them. */
+export async function findPaidServices(
   provider: PaidServiceProvider,
+  query: string,
   context: AdapterContext,
-  args: Record<string, unknown>,
   billing: boolean,
 ) {
-  const parsed = searchArgs.safeParse(args);
-  if (!parsed.success) return { error: "query must be 1-200 characters." };
-  try {
-    const services = await provider.search(parsed.data.query, context);
-    return {
-      services: services
-        .filter(
-          (service) =>
-            service.priceUsd === null ||
-            service.priceUsd * factor(billing) <= MAX_PAID_SERVICE_CALL_USD,
-        )
-        .slice(0, SEARCH_RESULTS)
-        .map((service) => shownService(service, billing)),
-    };
-  } catch (error) {
-    context.signal.throwIfAborted();
-    getLogger().warn("paid_services.search_failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return { error: "Service search is unavailable right now." };
-  }
+  return affordable(await provider.search(query, context), billing)
+    .slice(0, PAID_SERVICE_SEARCH_LIMIT)
+    .map((service) => shownService(service, billing));
+}
+
+/** One service by id, as the bot is shown it, or undefined when it cannot be called. */
+export async function describePaidService(
+  provider: PaidServiceProvider,
+  serviceId: string,
+  context: AdapterContext,
+  billing: boolean,
+) {
+  const service = await provider.describe(serviceId, context);
+  return service && affordable([service], billing).length
+    ? shownService(service, billing)
+    : undefined;
+}
+
+function affordable(services: PaidService[], billing: boolean) {
+  return services.filter(
+    (service) =>
+      service.priceUsd === null || service.priceUsd * factor(billing) <= MAX_PAID_SERVICE_CALL_USD,
+  );
 }
 
 function boundedResult(data: unknown) {
@@ -128,13 +131,11 @@ export async function serviceCallFromTool(
     return { error: "query is too large." };
   const service = await deps.provider.describe(serviceId, context).catch((error: unknown) => {
     context.signal.throwIfAborted();
-    getLogger().warn("paid_services.describe_failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    getLogger().warn("paid_services.describe_failed", { error });
     return undefined;
   });
   if (service === undefined) return { error: "Service search is unavailable right now." };
-  if (!service) return { error: "Unknown service. Use service_search to find one." };
+  if (!service) return { error: "Unknown service. Use find_tool to find one." };
 
   const markup = factor(deps.billing);
   const maxUsd = roundUsd(max_cost_usd);
@@ -146,15 +147,23 @@ export async function serviceCallFromTool(
   let reservationId: string | undefined;
   if (membership) {
     try {
-      reservationId = await reserveModelCredits(deps.prisma, membership.organizationId, maxUsd, {
-        callId,
-        userId: scope.userId,
-        spaceId: scope.spaceId,
-        runId: scope.runId,
-        provider: PAID_SERVICE_USAGE_PROVIDER,
-        model: service.id,
-      });
+      reservationId = await reserveCredits(
+        deps.prisma,
+        "paid_service",
+        membership.organizationId,
+        maxUsd,
+        {
+          callId,
+          userId: scope.userId,
+          spaceId: scope.spaceId,
+          botId: scope.botId,
+          runId: scope.runId,
+          provider: PAID_SERVICE_USAGE_PROVIDER,
+          model: service.id,
+        },
+      );
     } catch (error) {
+      if (error instanceof BillingKindLimitError) return { error: error.message };
       if (error instanceof Error && error.message.startsWith("Not enough"))
         return { error: "Not enough credits for this service. Add credits in Billing." };
       throw error;
@@ -176,7 +185,7 @@ export async function serviceCallFromTool(
   } catch (error) {
     getLogger().warn("paid_services.call_unfinished", {
       service: service.id,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     context.signal.throwIfAborted();
     return {
@@ -200,11 +209,11 @@ export async function serviceCallFromTool(
     };
     if (reservationId) {
       try {
-        await recordModelCreditReceipt(deps.prisma, reservationId, usage);
+        await recordCreditReceipt(deps.prisma, reservationId, usage);
       } catch (error) {
         getLogger().error("paid_services.receipt_unrecorded", {
           service: service.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }
@@ -229,7 +238,7 @@ export async function serviceCallFromTool(
     } catch (error) {
       getLogger().error("paid_services.usage_unrecorded", {
         service: service.id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
   }

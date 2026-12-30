@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
@@ -9,10 +9,6 @@ import { usePagedPages } from "./use-paged-pages";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
 vi.mock("../api/session", () => ({ registerSessionDiskCache: () => undefined }));
-vi.mock("expo-router", async () => {
-  const { useEffect } = await import("react");
-  return { useFocusEffect: (effect: () => void) => useEffect(effect, [effect]) };
-});
 
 const page = (id: string) => ({ id, title: id, pinned: false });
 let hook: ReturnType<typeof usePagedPages>;
@@ -63,6 +59,29 @@ it("runs one Show more at a time, drops a page that started before a reload, and
   expect(items()).toEqual(["f", "a"]);
 });
 
+it("ignores a refresh retained by a pending change to another bot's pages", async () => {
+  const read = vi.mocked(rpc);
+  read.mockReset();
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  read.mockResolvedValueOnce({ items: [page("b")], nextCursor: null } as never);
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  function List({ botId }: { botId: string }) {
+    hook = usePagedPages({ botId });
+    return null;
+  }
+  await act(async () => root.render(createElement(List, { botId: "b1" })));
+  const change = deferred();
+  const done = change.promise.then(hook.refresh);
+  await act(async () => root.render(createElement(List, { botId: "b2" })));
+  expect(items()).toEqual(["b"]);
+  await act(async () => {
+    change.resolve();
+    await done;
+  });
+  expect(items()).toEqual(["b"]);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it("waits for the refreshed cursor before reading another page", async () => {
   const read = vi.mocked(rpc);
   read.mockReset();
@@ -94,23 +113,34 @@ it("drops a Show more failure that started before a reload", async () => {
   read.mockResolvedValueOnce({ items: [page("a")], nextCursor: "c1" } as never);
   await act(async () => root.render(createElement(Probe)));
   const late = deferred<unknown>();
-  read.mockReturnValueOnce(late.promise.then(() => Promise.reject(new Error("offline"))) as never);
-  let shown: unknown = "pending";
-  await act(async () => {
-    hook.showMore().then(
-      () => {
-        shown = "quiet";
-      },
-      (error: unknown) => {
-        shown = error;
-      },
-    );
-  });
-  read.mockResolvedValueOnce({ items: [page("b")], nextCursor: null } as never);
+  read.mockReturnValueOnce(late.promise as never);
+  await act(async () => void hook.showMore());
+  read.mockResolvedValueOnce({ items: [page("b")], nextCursor: "c2" } as never);
   await act(async () => hook.refresh());
-  await act(async () => late.resolve(undefined));
-  expect(shown).toBe("quiet");
+  await act(async () => late.reject(new Error("offline")));
+  expect(hook.listed).toMatchObject({ status: "ready", paginationFailed: false });
   expect(items()).toEqual(["b"]);
+});
+
+it("reports a Show more failure until a retry succeeds or the list is read again", async () => {
+  const read = vi.mocked(rpc);
+  read.mockReset();
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: "c1" } as never);
+  await act(async () => root.render(createElement(Probe)));
+  read.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => hook.showMore());
+  expect(hook.listed).toMatchObject({ status: "ready", paginationFailed: true });
+  read.mockResolvedValueOnce({ items: [page("b")], nextCursor: "c2" } as never);
+  await act(async () => hook.showMore());
+  expect(read).toHaveBeenLastCalledWith("pages/list", { botId: "b1", limit: 5, cursor: "c1" });
+  expect(hook.listed).toMatchObject({ status: "ready", paginationFailed: false });
+  expect(items()).toEqual(["a", "b"]);
+
+  read.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => hook.showMore());
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: "c1" } as never);
+  await act(async () => hook.refresh());
+  expect(hook.listed).toMatchObject({ status: "ready", paginationFailed: false });
 });
 
 it("keeps the pages shown when the list comes back on screen, newest first", async () => {
@@ -170,4 +200,22 @@ it("starts from five again when the screen moves to another bot or a group", asy
   await act(async () => root.render(createElement(Owner, { owner: { groupId: "g1" } })));
   expect(read).toHaveBeenLastCalledWith("pages/list", { groupId: "g1", limit: 5 });
   read.mockReset();
+});
+
+it("hides the previous owner's pages while the next list is loading", async () => {
+  const read = vi.mocked(rpc);
+  read.mockReset();
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  const next = deferred<unknown>();
+  read.mockReturnValueOnce(next.promise as never);
+  function List({ group }: { group: boolean }) {
+    hook = usePagedPages(group ? { groupId: "g1" } : { botId: "b1" });
+    return null;
+  }
+  await act(async () => root.render(createElement(List, { group: false })));
+  expect(items()).toEqual(["a"]);
+  await act(async () => root.render(createElement(List, { group: true })));
+  expect(hook.listed.status).toBe("loading");
+  await act(async () => next.resolve({ items: [page("b")], nextCursor: null }));
+  expect(items()).toEqual(["b"]);
 });

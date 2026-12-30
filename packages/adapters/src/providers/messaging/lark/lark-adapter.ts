@@ -1,7 +1,8 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 import type * as LarkSdk from "@larksuiteoapi/node-sdk";
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type {
   Adapter,
   AdapterPostableMessage,
@@ -12,6 +13,7 @@ import type {
 import { Message, parseMarkdown } from "chat";
 import type { LarkAdapterConfig } from "./lazy-adapter.js";
 import { LarkAdapterBase } from "./lazy-adapter.js";
+import { larkPostContent } from "./post-content.js";
 import type { LarkTextPart } from "./text-parts.js";
 import { setLarkTextParts } from "./text-parts.js";
 
@@ -102,7 +104,10 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
       const expected = createHash("sha256")
         .update((timestamp ?? "") + (nonce ?? "") + this.config.encryptKey + body)
         .digest("hex");
-      if (!timestamp || !nonce || !equal(signature ?? "", expected)) return forbidden();
+      if (!timestamp || !nonce || !secretEquals(signature, expected)) return forbidden();
+      // The signature covers the timestamp, so an old delivery would stay valid forever without
+      // this: bound it the way Standard Webhooks does, as the other signed webhooks here do.
+      if (!withinSignatureWindow(timestamp)) return forbidden();
     }
     if (payload.encrypt) {
       if (!this.config.encryptKey) return forbidden();
@@ -116,7 +121,7 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
     }
     if (!payload || typeof payload !== "object") return forbidden();
     const token = payload.header?.token ?? payload.token;
-    if (typeof token !== "string" || !equal(token, this.config.verificationToken))
+    if (typeof token !== "string" || !secretEquals(token, this.config.verificationToken))
       return forbidden();
     if (payload.type === "url_verification") return Response.json({ challenge: payload.challenge });
     if (payload.header?.event_type !== "im.message.receive_v1") return Response.json({});
@@ -128,10 +133,7 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
     if (!this.chat) throw new Error("Lark adapter is not initialized");
     this.chat.processMessage(
       this,
-      this.encodeThreadId({
-        chatId: raw.message.chat_id,
-        ...(raw.message.thread_id ? { threadId: raw.message.thread_id } : {}),
-      }),
+      this.encodeThreadId({ chatId: raw.message.chat_id }),
       async () => {
         const message = this.parseMessage(raw);
         const id = message.author.userId;
@@ -179,7 +181,9 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
         path: { message_id: messageId, file_key: imageKey },
         params: { type: "image" },
       });
-      const bytes = await readCapped(resource.getReadableStream(), ATTACHMENT_MAX_BYTES);
+      // Bound per-image buffering on Lark webhooks because up to ATTACHMENT_MAX_COUNT images
+      // are downloaded concurrently per message.
+      const bytes = await readCapped(resource.getReadableStream(), 10 * 1024 * 1024);
       const format = imageFormat(bytes);
       if (!format) throw new Error("Lark image has an unsupported format");
       return {
@@ -213,7 +217,7 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
       id: msg.message_id,
       threadId: this.encodeThreadId({
         chatId: msg.chat_id,
-        ...(msg.thread_id ? { threadId: msg.thread_id } : {}),
+        ...(msg.chat_type !== "p2p" && msg.thread_id ? { threadId: msg.thread_id } : {}),
       }),
       text,
       formatted,
@@ -260,11 +264,7 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
             ? this.renderFormatted(message.ast)
             : null;
     if (markdown) {
-      // Rich text accepts a whole Markdown body as one md block.
-      return {
-        msgType: "post",
-        content: JSON.stringify({ zh_cn: { content: [[{ tag: "md", text: markdown }]] } }),
-      };
+      return { msgType: "post", content: larkPostContent(markdown) };
     }
     const text = typeof message === "string" ? message : "raw" in message ? message.raw : "";
     if (typeof text !== "string" || !text)
@@ -274,7 +274,8 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
   /** `idempotencyKey` makes Lark drop a repeat of this send for an hour. */
   async postMessage(threadId: string, message: AdapterPostableMessage, idempotencyKey?: string) {
     const decoded = this.decodeThreadId(threadId);
-    if (decoded.threadId) throw new Error("Lark group thread replies are not supported");
+    if (decoded.threadId && !this.directChats.has(decoded.chatId))
+      throw new Error("Lark group thread replies are not supported");
     const { msgType, content } = this.payload(message);
     const result = checked(
       await this.client.im.message.create({
@@ -316,13 +317,17 @@ function checked<T extends { code?: number; msg?: string }>(result: T): T {
     throw new Error(`Lark API error ${result.code}: ${result.msg ?? "Request failed"}`);
   return result;
 }
-function equal(a: string, b: string) {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
 function forbidden() {
   return new Response("Forbidden", { status: 403 });
+}
+
+/** How far a signed delivery's timestamp may sit from the server clock, either way. */
+const SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
+
+function withinSignatureWindow(timestamp: string, nowMs = Date.now()): boolean {
+  if (!/^\d{1,12}$/.test(timestamp)) return false;
+  const age = Math.abs(Math.floor(nowMs / 1000) - Number(timestamp));
+  return age <= SIGNATURE_TOLERANCE_SECONDS;
 }
 
 function inboundText(

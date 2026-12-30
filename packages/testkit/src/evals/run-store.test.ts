@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { dispatcherFetch, PiAgentRuntime } from "@rakazo/adapters";
@@ -12,14 +12,16 @@ import {
   caseKey,
   firstRequestFetch,
   runFingerprint,
+  runtimeSourceVersion,
 } from "./fingerprint.js";
-import { regradeTrial } from "./grading.js";
+import { judgeInputHash, regradeTrial } from "./grading.js";
 import type { EvalJudge } from "./judge.js";
+import type { JudgeSettings, RecordedJudge } from "./judge-identity.js";
 import { SpendBudget } from "./measurement.js";
 import type { TrialResult } from "./report.js";
 import { emptyTrial, evidenceSnapshot } from "./report.js";
 import type { StoredReport } from "./run-store.js";
-import { judgeIdentity, RunStore } from "./run-store.js";
+import { RunStore } from "./run-store.js";
 
 const connection: ModelConnectInput = {
   provider: "openai-compatible",
@@ -59,6 +61,7 @@ const request = (bot: string, now: string, ask = "What notice does the lease nee
 const fingerprint = (overrides: Partial<Parameters<typeof caseFingerprint>[0]> = {}) =>
   caseFingerprint({
     request: request("cmwefwegzhl1v9sliefxpnyu2", "2026-11-13T03:51:18Z"),
+    runtimeSource: "runtime-v1",
     connection,
     caseVersion: "recall-v1",
     scenario,
@@ -88,6 +91,7 @@ describe("run fingerprint", () => {
     ).toBe(base);
     for (const changed of [
       fingerprint({ request: request("cmwefwegzhl1v9sliefxpnyu2", "2026-11-13T03:51:18Z", "Hi") }),
+      fingerprint({ runtimeSource: "runtime-v2" }),
       fingerprint({ connection: { ...connection, modelId: "other-model" } }),
       fingerprint({ connection: { ...connection, maxTokens: 1024 } }),
       fingerprint({ caseVersion: "recall-v2" }),
@@ -107,6 +111,47 @@ describe("run fingerprint", () => {
       fingerprint({ maxToolCalls: 8 }),
     ])
       expect(changed).not.toBe(base);
+  });
+
+  it("hashes the source that runs tools and builds history, not apps or tests", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "runtime-source-"));
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    };
+    try {
+      write("packages/adapters/src/runs/tools/run-tools-files.ts", "return head;");
+      write("packages/adapters/src/runs/tools/run-tools-files.prompt.ts", "Attach a file.");
+      write("packages/core/src/runs/action-approval.ts", "approve();");
+      const base = runtimeSourceVersion(root);
+      for (const file of [
+        "apps/web/src/chat.tsx",
+        "apps/mobile/app/chat.tsx",
+        "packages/ui-web/src/button.tsx",
+        "packages/adapters/src/runs/tools/run-tools-files.test.ts",
+        "packages/adapters/src/runs/tools/run-tools-files.postgres.test.ts",
+        "packages/core/src/primitives/async.test-support.ts",
+        "packages/adapters/src/computers/sandbox/sandbox-test-support.ts",
+        "packages/db/src/generated/client.ts",
+      ])
+        write(file, "changed");
+      expect(runtimeSourceVersion(root)).toBe(base);
+      for (const [file, text] of [
+        ["packages/adapters/src/runs/tools/run-tools-files.ts", "return head + tail;"],
+        ["packages/adapters/src/runs/tools/run-tools-files.prompt.ts", "Attach any file."],
+        ["packages/core/src/runs/action-approval.ts", "deny();"],
+        ["packages/memory/src/index.ts", "remember();"],
+        ["packages/contracts/src/files.ts", "maxBytes: 10;"],
+        ["packages/db/src/history/search.ts", "orderBy: 'asc';"],
+        ["packages/db/prisma/migrations/1_learning/migration.sql", "ALTER TABLE x;"],
+      ] as const) {
+        const before = runtimeSourceVersion(root);
+        write(file, text);
+        expect(runtimeSourceVersion(root)).not.toBe(before);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("combines case fingerprints in any order and leaves out cases without one", () => {
@@ -211,14 +256,30 @@ function trial(n: number, overrides: Partial<TrialResult> = {}): TrialResult {
       { id: "semantic-outcome", pass: true },
     ],
     judgment: { pass: true, reason: "Says 90 days" },
+    judgedOn: judgeInputHash(scenario, evidence("90 days"))!,
     evidence: evidence("90 days"),
     costUsd: 0.01,
     ...overrides,
   };
 }
+const settings: JudgeSettings = {
+  endpoint: "0123456789ab",
+  maxOutputTokens: 2048,
+  reasoning: null,
+  thinkingLevel: null,
+};
+const judgeOf = (
+  rubricVersion = "meaning-v1",
+  overrides: Partial<RecordedJudge> = {},
+): RecordedJudge => ({ model: "judge-model", rubricVersion, settings, ...overrides });
 const report = (
   trials: TrialResult[],
-  options: { fingerprint?: string | null; rubric?: string; startedAt?: string } = {},
+  options: {
+    fingerprint?: string | null;
+    rubric?: string;
+    startedAt?: string;
+    judge?: RecordedJudge & { costUsd?: number | null };
+  } = {},
 ): StoredReport => ({
   suite: "recall",
   startedAt: options.startedAt ?? "2026-11-13T00:00:00.000Z",
@@ -227,7 +288,7 @@ const report = (
   fixtureVersion: "recall-v1",
   caseFixtureVersions: { lease: "recall-v1" },
   codeRevision: "abc",
-  judge: { model: "judge-model", rubricVersion: options.rubric ?? "meaning-v1" },
+  judge: options.judge ?? judgeOf(options.rubric),
   ...(options.fingerprint === null
     ? {}
     : {
@@ -253,7 +314,7 @@ describe("run store", () => {
       trials: 3,
       strategy: "current",
       fingerprint,
-      judge: judgeIdentity({ model: "judge-model", rubricVersion: rubric }),
+      judge: judgeOf(rubric),
     });
 
   it("indexes each run with its counts and keeps a rerun beside the first", () => {
@@ -277,6 +338,11 @@ describe("run store", () => {
     expect(s.read(first).trials).toHaveLength(2);
   });
 
+  it("leaves new spend unknown when the judge's cost is unknown", () => {
+    const run = report([trial(1)], { judge: { ...judgeOf(), costUsd: null } });
+    expect(store().save(run).costUsd.new).toBeNull();
+  });
+
   it("reuses under the same judge, regrades under another, and runs on a new fingerprint", () => {
     const s = store();
     s.save(report([trial(1), trial(2)]));
@@ -290,16 +356,33 @@ describe("run store", () => {
         trials: 3,
         strategy: "current",
         fingerprint: "f1",
-        judge: judgeIdentity({
-          provider: "other",
-          model: "judge-model",
-          rubricVersion: "meaning-v1",
-        }),
+        judge: judgeOf("meaning-v1", { provider: "other" }),
       }),
     ).toMatchObject({ kind: "regrade" });
     // Once a regrade is stored, the newer judge reuses it.
     s.save(report([trial(1), trial(2)], { rubric: "meaning-v2" }));
     expect(plan(s, "f1", "meaning-v2")).toMatchObject({ kind: "reuse" });
+  });
+
+  it("regrades under other judge settings, and when the stored run never recorded them", () => {
+    const s = store();
+    s.save(report([trial(1)]));
+    const planWith = (judge: RecordedJudge) =>
+      s.plan({ scenario, trials: 3, strategy: "current", fingerprint: "f1", judge });
+    expect(planWith(judgeOf())).toMatchObject({ kind: "reuse" });
+    expect(
+      planWith(judgeOf("meaning-v1", { settings: { ...settings, thinkingLevel: "high" } })),
+    ).toMatchObject({ kind: "regrade" });
+    expect(
+      planWith(judgeOf("meaning-v1", { settings: { ...settings, endpoint: null } })),
+    ).toMatchObject({ kind: "regrade" });
+
+    // A run from before judge settings were recorded may have been graded under others.
+    const { settings: _, ...unrecorded } = judgeOf();
+    s.save(report([trial(1)], { fingerprint: "f2", judge: unrecorded }));
+    expect(
+      s.plan({ scenario, trials: 3, strategy: "current", fingerprint: "f2", judge: judgeOf() }),
+    ).toMatchObject({ kind: "regrade" });
   });
 
   it("never reuses legacy reports, infrastructure failures, or trials it cannot regrade", () => {
@@ -347,7 +430,7 @@ describe("run store", () => {
         trials: 3,
         strategy: "current",
         fingerprint: "f1",
-        judge: judgeIdentity({ model: "judge-model", rubricVersion: "meaning-v1" }),
+        judge: judgeOf(),
       });
     expect(planFor(scenario)).toMatchObject({ kind: "reuse" });
     const stricter: EvalCase = {
@@ -365,6 +448,29 @@ describe("run store", () => {
     });
     // A judge is asked about meaning only once the checks hold.
     expect(judge).not.toHaveBeenCalled();
+  });
+
+  it("regrades a stored verdict when the case asks the judge something else", () => {
+    const s = store();
+    s.save(report([trial(1), trial(2, { judgedOn: undefined })]));
+    const planFor = (current: EvalCase) =>
+      s.plan({
+        scenario: current,
+        trials: 1,
+        strategy: "current",
+        fingerprint: "f1",
+        judge: judgeOf(),
+      });
+    expect(planFor(scenario)).toMatchObject({ kind: "reuse" });
+    const reworded: EvalCase = {
+      ...scenario,
+      judge: (e) => ({ rubric: "States 60 days", evidence: e.text }),
+    };
+    expect(planFor(reworded)).toMatchObject({ kind: "regrade" });
+    // A verdict stored before the judge's question was recorded is graded again too.
+    expect(
+      s.plan({ scenario, trials: 2, strategy: "current", fingerprint: "f1", judge: judgeOf() }),
+    ).toMatchObject({ kind: "regrade" });
   });
 
   it("keeps stored trial numbers when an earlier trial is not usable", () => {

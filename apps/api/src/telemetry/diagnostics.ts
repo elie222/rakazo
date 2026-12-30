@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runTimingFields } from "@rakazo/db";
 import type { AppEnv } from "../env.js";
 
 /*
@@ -7,12 +8,14 @@ import type { AppEnv } from "../env.js";
  * Names, endpoints, commands, env values and message content are never read into it.
  */
 
-export type DiagnosticsBot = { id: string; spaceId: string; userId: string; archived: boolean };
+type DiagnosticsBot = { id: string; spaceId: string; userId: string; archived: boolean };
 
 export type DiagnosticsServer = {
   id: string;
-  spaceId: string;
-  userId: string;
+  /** Both null for an organization's server. */
+  spaceId: string | null;
+  userId: string | null;
+  organizationId: string | null;
   transport: string;
   enabled: boolean;
   allSpaces: boolean;
@@ -23,20 +26,28 @@ export type DiagnosticsServer = {
   healthCheckedAt: Date | null;
 };
 
-export type DiagnosticsAssignment = {
+type DiagnosticsAssignment = {
   botId: string;
   spaceId: string;
   userId: string;
   server: DiagnosticsServer;
 };
 
-export type DiagnosticsRun = {
+type DiagnosticsRun = Parameters<typeof runTimingFields>[0] & {
   id: string;
   botId: string;
   status: string;
-  trigger: string;
-  createdAt: Date;
 };
+
+export type DiagnosticsJobQueue = {
+  dueUnclaimed: number;
+  oldestDueSeconds: number | null;
+  lockedOverAnHour: number;
+  failedPermanentlyLastDay: number;
+};
+
+/** A failed run's error, reduced to the fixed kind and provider status it was classified as. */
+type DiagnosticsRunFailure = { kind?: string; status?: number };
 
 export type DiagnosticsInput = {
   env: Pick<
@@ -70,6 +81,10 @@ export type DiagnosticsInput = {
   assignments: DiagnosticsAssignment[];
   unassignedServers: DiagnosticsServer[];
   runs: DiagnosticsRun[];
+  /** Undefined when the app's database login may not read the job queue. */
+  jobQueue?: DiagnosticsJobQueue;
+  failedRunsLastDay: number;
+  runFailures: DiagnosticsRunFailure[];
 };
 
 export function renderDiagnostics(input: DiagnosticsInput): string {
@@ -90,7 +105,6 @@ export function renderDiagnostics(input: DiagnosticsInput): string {
     `- MCP_STDIO_ENABLED: ${onOff(env.mcpStdioEnabled)}`,
     `- MCP_STDIO_ALLOWED_COMMANDS: ${env.mcpStdioAllowedCommands.length}`,
     `- MCP_ALLOW_PRIVATE_ENDPOINT: ${onOff(env.mcpAllowPrivateEndpoint)}`,
-    `- Ticket board for everyone: ${onOff(env.deploymentLabs.includes("board"))}`,
     `- User devices: ${onOff(env.userDevicesEnabled)}`,
     `- Phone calls: ${onOff(env.phoneCallsEnabled)}`,
     "",
@@ -99,6 +113,8 @@ export function renderDiagnostics(input: DiagnosticsInput): string {
     ...databaseLines(input.database),
   ];
   if (!input.database.reachable) return `${lines.join("\n")}\n`;
+
+  lines.push("", "### Job queue", "", ...jobQueueLines(input.jobQueue));
 
   const archived = input.bots.filter((bot) => bot.archived).length;
   lines.push("", `### Bots`, "", `- Bots: ${input.bots.length} (${archived} archived)`);
@@ -130,16 +146,18 @@ export function renderDiagnostics(input: DiagnosticsInput): string {
     );
   }
 
+  lines.push("", "### Failed runs in the last 24 hours", "", ...runFailureLines(input));
+
   lines.push("", "### Latest runs", "");
   if (!input.runs.length) lines.push("- None");
   else
     lines.push(
-      "| Run | Bot | Status | Trigger | Created |",
-      "| --- | --- | --- | --- | --- |",
-      ...input.runs.map(
-        (run) =>
-          `| ${opaque(run.id)} | ${opaque(run.botId)} | ${word(run.status)} | ${word(run.trigger)} | ${run.createdAt.toISOString()} |`,
-      ),
+      "| Run | Bot | Status | Trigger | Created | Before run (ms) | Queue (ms) | First response (ms) | Total (ms) |",
+      "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+      ...input.runs.map((run) => {
+        const times = runTimingFields(run);
+        return `| ${opaque(run.id)} | ${opaque(run.botId)} | ${word(run.status)} | ${word(run.trigger)} | ${run.createdAt.toISOString()} | ${times["run.pre_run_wait_ms"]} | ${times["run.queue_wait_ms"] ?? "-"} | ${times["run.first_response_ms"] ?? "-"} | ${times["run.total_ms"] ?? "-"} |`;
+      }),
     );
   return `${lines.join("\n")}\n`;
 }
@@ -165,12 +183,50 @@ function databaseLines(database: DiagnosticsInput["database"]): string[] {
   return lines;
 }
 
+function jobQueueLines(queue: DiagnosticsJobQueue | undefined): string[] {
+  if (!queue) return ["- Not readable"];
+  return [
+    `- Due and unclaimed: ${queue.dueUnclaimed}`,
+    `- Oldest due job waiting: ${queue.oldestDueSeconds === null ? "-" : duration(queue.oldestDueSeconds)}`,
+    `- Locked over an hour: ${queue.lockedOverAnHour}`,
+    `- Failed permanently in the last 24 hours: ${queue.failedPermanentlyLastDay}`,
+  ];
+}
+
+function runFailureLines(input: DiagnosticsInput): string[] {
+  if (!input.failedRunsLastDay) return ["- None"];
+  const counts = new Map<string, number>();
+  for (const failure of input.runFailures) {
+    const key = `| ${failure.kind ? word(failure.kind) : "unclassified"} | ${failure.status ?? "-"} |`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const lines = [`- Failed runs: ${input.failedRunsLastDay}`];
+  if (input.runFailures.length < input.failedRunsLastDay)
+    lines.push(`- Grouped: latest ${input.runFailures.length}`);
+  lines.push(
+    "",
+    "| Kind | Provider status | Runs |",
+    "| --- | --- | --- |",
+    ...[...counts].sort((a, b) => b[1] - a[1]).map(([row, count]) => `${row} ${count} |`),
+  );
+  return lines;
+}
+
+function duration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
 /** Why `McpConnector.authorizedTools` would drop this assignment for the bot's runs. */
 function assignmentProblems(assignment: DiagnosticsAssignment, bot: DiagnosticsBot): string[] {
   const { server } = assignment;
   const problems: string[] = [];
+  // A member can let any bot in the Space use their own server, so the bot's maker may differ.
   if (assignment.spaceId !== bot.spaceId) problems.push("space differs from bot");
-  if (assignment.userId !== bot.userId) problems.push("user differs from bot");
+  // An organization's server reaches its members' bots in every one of its Spaces.
+  if (server.organizationId) return problems;
   if (server.userId !== assignment.userId) problems.push("user differs from server");
   if (
     server.spaceId !== assignment.spaceId &&

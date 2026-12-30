@@ -46,7 +46,7 @@ describe("chat delivery while the database is unavailable", () => {
   it("logs one outage for many direct sends that cannot reach the database, then its recovery", async () => {
     let down = true;
     const tx = {
-      $queryRaw: vi.fn(async () => []),
+      $queryRaw: vi.fn(async () => [{ now: new Date(0) }]),
       $executeRaw: vi.fn(async () => 0),
       messagingOutbound: { findFirst: vi.fn(async () => null) },
     };
@@ -55,6 +55,7 @@ describe("chat delivery while the database is unavailable", () => {
         if (down) throw new Error("timeout exceeded when trying to connect");
         return fn(tx);
       }),
+      messagingIdentity: { findUnique: vi.fn(async () => null) },
     };
     const outage = new DatabaseOutage();
     const sender = delivery(prisma, outage);
@@ -84,7 +85,7 @@ describe("chat delivery while the database is unavailable", () => {
     };
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const tx = {
-      $queryRaw: vi.fn(async () => []),
+      $queryRaw: vi.fn(async () => [{ now: new Date(0) }]),
       $executeRaw: vi.fn(async () => 0),
       messagingOutbound: {
         // No claim of the previous release in the conversation; this row is its head.

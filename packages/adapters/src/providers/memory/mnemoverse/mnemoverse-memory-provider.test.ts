@@ -606,3 +606,18 @@ describe("Mnemoverse connection", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("Mnemoverse emoji limits", () => {
+  it("does not cut an emoji in half in the recall query", async () => {
+    const { calls } = mnemoverse();
+    await recallOf("isolated", `${"q".repeat(4999)}😀 tail`);
+    expect(calls.map((call) => (call.body as { query: string }).query)).toEqual(["q".repeat(4999)]);
+  });
+
+  it("returns a recalled memory whole for the shared recall path to cut", async () => {
+    const content = `${"m".repeat(9999)}😀 tail`;
+    mnemoverse([{ id: "a", domain: BOT, content }]);
+    const result = await recallOf("isolated");
+    expect(result).toEqual({ ok: true, value: [expect.objectContaining({ memory: content })] });
+  });
+});

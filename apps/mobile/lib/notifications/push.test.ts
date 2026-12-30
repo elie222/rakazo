@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
@@ -106,7 +106,9 @@ describe("push registration on iOS", () => {
 
   it("registers the token once permission is granted", async () => {
     void registerPushToken();
-    await settled(Promise.resolve());
+    await vi.waitFor(() => expect(Notifications.requestPermissionsAsync).toHaveBeenCalled());
+    await flush();
+    expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalledWith(
       expect.stringMatching(/notifications\/registerPush$/),
       expect.anything(),
@@ -192,6 +194,23 @@ it("does not restore a signed-out session while push registration loads its toke
   }
 
   expect(resumeLiveNotifications).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalledWith(
+    expect.stringMatching(/notifications\/registerPush$/),
+    expect.anything(),
+  );
+});
+
+it("skips registration if the account changes during native sync", async () => {
+  Platform.OS = "android";
+  vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: true } as never);
+  vi.mocked(resumeLiveNotifications).mockImplementationOnce(async () => {
+    await restoreSessionToken("replacement-session");
+    return true;
+  });
+
+  await registerPushToken();
+
+  expect(resumeLiveNotifications).toHaveBeenCalledOnce();
   expect(fetch).not.toHaveBeenCalledWith(
     expect.stringMatching(/notifications\/registerPush$/),
     expect.anything(),

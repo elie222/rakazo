@@ -147,7 +147,7 @@ export function attachMobilePaste(rfb, options = {}) {
  * (ServerCutText). navigator.clipboard.writeText needs a secure context and
  * can be denied without a gesture, so failures are silent.
  * @param {{ addEventListener?: (type: string, listener: (event: object) => void) => void, removeEventListener?: (type: string, listener: (event: object) => void) => void } | null | undefined} rfb
- * @param {{ clipboard?: { writeText?: (text: string) => Promise<void> } | null }} [options]
+ * @param {{ accepts?: () => boolean, clipboard?: { writeText?: (text: string) => Promise<void> } | null }} [options]
  * @returns {() => void} detach
  */
 export function attachRemoteClipboardCopy(rfb, options = {}) {
@@ -156,7 +156,7 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
   if (!clipboard || typeof clipboard.writeText !== "function") return () => {};
   const onClipboard = async (event) => {
     const text = event?.detail?.text;
-    if (typeof text !== "string") return;
+    if (typeof text !== "string" || options.accepts?.() === false) return;
     try {
       await clipboard.writeText(text);
     } catch {
@@ -171,22 +171,22 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
 
 /**
  * @param {{ viewOnly?: boolean, clipboardPasteFrom?: (text: string) => void, sendKey?: Function, _rfbConnectionState?: string }} rfb
- * @param {{ target?: EventTarget }} [options]
+ * @param {{ target?: EventTarget, accepts?: (event: Event) => boolean }} [options]
  * @returns {() => void} detach
  */
 export function attachHostClipboardPaste(rfb, options = {}) {
   const target = options.target ?? globalThis;
   const onKeyDown = (event) => {
-    if (rfb.viewOnly || !isPasteChord(event)) return;
+    if (rfb.viewOnly || options.accepts?.(event) === false || !isPasteChord(event)) return;
     // Keep default so the browser still fires `paste` with clipboardData.
     event.stopPropagation();
   };
   const onKeyUp = (event) => {
-    if (rfb.viewOnly || !isPasteChord(event)) return;
+    if (rfb.viewOnly || options.accepts?.(event) === false || !isPasteChord(event)) return;
     event.stopPropagation();
   };
   const onPaste = (event) => {
-    if (rfb.viewOnly) return;
+    if (rfb.viewOnly || options.accepts?.(event) === false) return;
     const text = clipboardTextFromPaste(event);
     if (!text) return;
     if (!pasteHostText(rfb, text)) return;

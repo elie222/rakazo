@@ -1,4 +1,24 @@
-import type { RunStatus } from "@rakazo/contracts";
+import type { RunStatus, RunTrigger, ThreadMessage } from "@rakazo/contracts";
+
+export const LIVE_HELPER_PREFIX = "subagent:";
+export const HELPER_LABELS = {
+  running: "Running",
+  stopped: "Stopped",
+  failed: "Failed",
+  done: "Completed",
+} as const;
+
+/** Only persisted running cards identify independent background helpers. */
+export function isRunningHelperCard(
+  message: Pick<ThreadMessage, "id" | "blocks"> | null | undefined,
+) {
+  return (
+    !!message &&
+    !message.id.startsWith(LIVE_HELPER_PREFIX) &&
+    !message.id.startsWith("progress:") &&
+    message.blocks.some((block) => block.kind === "subagent" && block.status === "running")
+  );
+}
 
 /** Runs the bot is working on, which the chat shows as working. */
 export const WORKING_RUN_STATUSES = [
@@ -19,6 +39,25 @@ export const ACTIVE_RUN_STATUSES = [
 export const QUEUE_HOLDING_RUN_STATUSES = ACTIVE_RUN_STATUSES.filter(
   (status) => status !== "waiting_input",
 );
+export const GROUP_HANDOFF_NONCE_PREFIX = "group-stage:";
+export function groupHandoffStage(nonce: string | null) {
+  if (!nonce?.startsWith(GROUP_HANDOFF_NONCE_PREFIX)) return;
+  const [requestId, , stage] = nonce.slice(GROUP_HANDOFF_NONCE_PREFIX.length).split(":");
+  if (requestId && stage) return { requestId, stage: Number(stage) };
+}
+export const APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX = "app-connected:";
+/** Turns that wait for their chat to be free instead of joining the run working in it. */
+export const CHAT_WAITING_RUN_TRIGGERS = [
+  "routine",
+  "bot_message",
+] as const satisfies readonly RunTrigger[];
+
+export function isAppConnectionFollowUp(run: { trigger: string; clientNonce: string | null }) {
+  return (
+    run.trigger === "follow_up" &&
+    run.clientNonce?.startsWith(APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX) === true
+  );
+}
 const TERMINAL: RunStatus[] = ["completed", "failed", "cancelled"];
 /**
  * These turns carry their own prompt and must not take a user message as steering.
@@ -48,10 +87,27 @@ export function isBackgroundRunTrigger(trigger: string | null | undefined): bool
   return BACKGROUND_RUN_TRIGGER_SET.has(trigger ?? "");
 }
 
+/** Turns started by a person talking to the bot right now, who is waiting for its answer. */
+export const PERSON_RUN_TRIGGERS = [
+  "user",
+  "follow_up",
+  "reaction",
+  "messaging",
+] as const satisfies readonly RunTrigger[];
+
 const allowed: Record<RunStatus, RunStatus[]> = {
-  queued: ["leased", "cancelled"],
+  // completed: a queued schedule handed to the run already working in its chat as steering.
+  queued: ["leased", "completed", "cancelled"],
   leased: ["running", "queued", "cancelled"],
-  running: ["waiting_input", "waiting_takeover", "completed", "failed", "cancelled", "leased"],
+  running: [
+    "waiting_input",
+    "waiting_takeover",
+    "completed",
+    "failed",
+    "cancelled",
+    "leased",
+    "queued",
+  ],
   waiting_input: ["queued", "leased", "cancelled"],
   waiting_takeover: ["queued", "leased", "cancelled"],
   completed: [],
@@ -61,6 +117,13 @@ const allowed: Record<RunStatus, RunStatus[]> = {
 
 export function canTransition(from: RunStatus, to: RunStatus): boolean {
   return allowed[from]?.includes(to) ?? false;
+}
+
+/** The statuses a run may move to `to` from, for the `where` of a write that sets its status. */
+export function runStatusSources(to: RunStatus): { in: RunStatus[] } {
+  return {
+    in: (Object.keys(allowed) as RunStatus[]).filter((from) => allowed[from].includes(to)),
+  };
 }
 
 export function assertTransition(from: RunStatus, to: RunStatus): void {
@@ -100,6 +163,23 @@ export function isRunWaitingOnUser(status: string | null | undefined): boolean {
 
 export function isTerminal(status: string): boolean {
   return TERMINAL.includes(status as RunStatus);
+}
+
+/** A failed reply to a typed message, which its sender can run again. */
+export function canRetryRun(
+  run:
+    | { status: string; trigger?: string | null; userId?: string | null; retryable?: boolean }
+    | null
+    | undefined,
+  userId: string | null | undefined,
+): boolean {
+  return (
+    run?.status === "failed" &&
+    run.trigger === "user" &&
+    run.retryable === true &&
+    Boolean(userId) &&
+    run.userId === userId
+  );
 }
 
 /**

@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelHeaderRow } from "@rakazo/contracts";
 import { Button, Input } from "@rakazo/ui-web";
 import { X } from "lucide-react";
+import { useId } from "react";
 
 export function ModelHeadersEditor({
   rows,
@@ -16,15 +17,21 @@ export function ModelHeadersEditor({
 }) {
   const { t } = useLingui();
   const visible = rows ?? savedNames.map((name) => ({ name, value: "" }));
+  const ids = useId();
+  const nameId = (index: number) => `${ids}-${index}`;
   return (
     <fieldset className="mt-4 space-y-2" disabled={disabled}>
       <legend className="text-body">
         <Trans>Headers</Trans>
       </legend>
       {visible.map((row, index) => (
-        <div className="flex items-center gap-2" key={index}>
+        <div className="flex items-center gap-2" key={`${visible.length}:${index}`}>
+          <span id={nameId(index)} className="sr-only">
+            {row.name}
+          </span>
           <Input
             aria-label={t`Header name`}
+            placeholder={t`Header name`}
             value={row.name}
             autoComplete="off"
             maxLength={256}
@@ -38,8 +45,10 @@ export function ModelHeadersEditor({
           />
           <Input
             aria-label={t`Header value`}
+            aria-describedby={nameId(index)}
             type="password"
-            placeholder={savedNames.includes(row.name) ? "••••••••" : undefined}
+            disabled={disabled}
+            placeholder={savedNames.includes(row.name) ? "••••••••" : t`Header value`}
             value={row.value}
             autoComplete="new-password"
             maxLength={1024}
@@ -54,8 +63,9 @@ export function ModelHeadersEditor({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             aria-label={t`Remove header`}
+            aria-describedby={nameId(index)}
             onClick={() => onChange(visible.filter((_, i) => i !== index))}
           >
             <X />
@@ -64,7 +74,7 @@ export function ModelHeadersEditor({
       ))}
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         size="sm"
         disabled={visible.length >= 8}
         onClick={() => onChange([...visible, { name: "", value: "" }])}

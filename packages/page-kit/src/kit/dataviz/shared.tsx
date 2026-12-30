@@ -111,9 +111,9 @@ export const finite = (value: unknown): value is number =>
 export const numbers = (values: unknown): number[] =>
   Array.isArray(values) ? values.filter(finite) : [];
 
-/** Three named hues, then everything else in one neutral grey. */
+/** Five named hues, then everything else in one neutral grey. */
 export function seriesColor(index: number): string {
-  return index < 3 ? `var(--rk-c${index + 1})` : "var(--rk-other)";
+  return index < 5 ? `var(--rk-c${index + 1})` : "var(--rk-other)";
 }
 
 /** Round tick steps (1, 2, 2.5 or 5 times a power of ten) covering the domain. */
@@ -162,12 +162,18 @@ export function formatValue(
       // A broken formatter falls back to the plain figure rather than losing the chart.
     }
   }
-  const text = words.number(
-    value,
-    Math.abs(value) >= 100_000
-      ? { notation: "compact", maximumFractionDigits: 1 }
-      : { maximumFractionDigits: 2 },
-  );
+  const magnitude = Math.abs(value);
+  let options: Intl.NumberFormatOptions = { maximumFractionDigits: 2 };
+  if (magnitude >= 100_000) {
+    options = { notation: "compact", maximumFractionDigits: 1 };
+  } else if (magnitude > 0 && magnitude < 0.01) {
+    // Keep tiny values distinct from zero without letting their leading zeros fill the axis.
+    options = {
+      notation: magnitude < 0.000001 ? "scientific" : "standard",
+      maximumSignificantDigits: 3,
+    };
+  }
+  const text = words.number(value, options);
   return unit ? withUnit(text, unit) : text;
 }
 

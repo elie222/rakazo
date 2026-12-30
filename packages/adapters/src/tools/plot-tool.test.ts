@@ -21,6 +21,35 @@ const penguinish = [
 ];
 
 describe("render_plot", () => {
+  it("rounds the top corners of vertical bars and keeps the baseline flat", () => {
+    const { plotted } = buildPlotParts(
+      { marks: [{ type: "barY", options: { x: "quarter", y: "sales" } }] },
+      [{ quarter: "Q1", sales: 120 }],
+      dom(),
+    );
+    const path = plotted.querySelector('[aria-label="bar"] path')?.getAttribute("d");
+    // Plot draws the four corner arcs clockwise from the top left.
+    const rounded = Array.from(path?.matchAll(/A([\d.]+),/g) ?? [], ([, r]) => Number(r) > 0);
+    expect(rounded).toEqual([true, true, false, false]);
+  });
+
+  it("keeps explicit colours and distinct categories beyond the Page palette", () => {
+    const marks = [{ type: "dot", options: { x: "x", y: "y", fill: "team" } }];
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      x: i,
+      y: i,
+      team: String.fromCharCode(65 + i),
+    }));
+    const custom = buildPlotParts(
+      { marks, color: { range: ["red", "green"] } },
+      rows.slice(0, 2),
+      dom(),
+    );
+    expect(custom.swatches.map((s) => s.color)).toEqual(["red", "green"]);
+    const many = buildPlotParts({ marks }, rows, dom());
+    expect(new Set(many.swatches.map((s) => s.color)).size).toBe(rows.length);
+  });
+
   it.each(["axisX", "axisY", "gridX", "gridY"])(
     "rejects excessive generated ticks in a %s mark without input rows",
     (type) => {
@@ -585,7 +614,9 @@ describe("render_plot", () => {
     const data = [{ quarter: "Q1" }, { quarter: "Q2", sales: 185 }];
 
     for (const rows of [data, [...data].reverse()]) {
-      expect(renderPlotSpecToSvg(spec, rows, dom())).toContain("<rect");
+      expect(
+        buildPlotParts(spec, rows, dom()).svg.querySelector('[aria-label="bar"] path'),
+      ).not.toBeNull();
     }
     expect(() =>
       renderPlotSpecToSvg(spec, [{ quarter: "Q1" }, { quarter: "Q2", returns: 4 }], dom()),
@@ -644,7 +675,7 @@ describe("render_plot", () => {
       undefined,
       dom(),
     );
-    expect(svg).toContain("rect");
+    expect(svg).toContain('aria-label="bar"');
     expect(svg).toContain("Q2");
   });
 
@@ -688,6 +719,21 @@ describe("render_plot", () => {
     expect(hist.length).toBeLessThan(CHART_CATALOG.length);
     expect(searchChartCatalog("qzx-no-match")).toHaveLength(CHART_CATALOG.length);
     expect(searchChartCatalog(undefined)).toHaveLength(CHART_CATALOG.length);
+  });
+
+  it("rasterizes different ASCII plot titles as distinct glyphs", async () => {
+    const { default: sharp } = await import("sharp");
+    const document = dom();
+    const titleBlock = async (title: string) => {
+      const svg = renderPlotSpecToSvg({ title, marks: [{ type: "frame" }] }, undefined, document);
+      const png = await plotSvgToPng(svg);
+      return sharp(png).extract({ left: 0, top: 0, width: 64, height: 48 }).raw().toBuffer();
+    };
+    const one = await titleBlock("1");
+    const eight = await titleBlock("8");
+    expect(one.some((channel) => channel !== 255)).toBe(true);
+    expect(eight.some((channel) => channel !== 255)).toBe(true);
+    expect(one.equals(eight)).toBe(false);
   });
 
   it("rasterizes to a fully opaque PNG (no transparent background)", async () => {

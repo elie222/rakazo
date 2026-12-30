@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { searchKey } from "@rakazo/core";
 import { useState } from "react";
 import { AccessibilityInfo, Pressable, Text, TextInput, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
@@ -20,13 +21,10 @@ export function BotChipPicker({
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
+  const needle = searchKey(query.trim());
   const remove = (id: string) => onChange(selected.filter((value) => value !== id));
   const available = bots.filter(
-    (bot) =>
-      !bot.archivedAt &&
-      !selected.includes(bot.id) &&
-      (!needle || bot.name.toLowerCase().includes(needle)),
+    (bot) => !selected.includes(bot.id) && (!needle || searchKey(bot.name).includes(needle)),
   );
   return (
     <View>

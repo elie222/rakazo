@@ -1,7 +1,23 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Routine } from "@rakazo/contracts";
-import { defaultCronPreset, draftFromRoutine, emptyRoutineDraft } from "@rakazo/core";
+import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  botChatApps,
+  chatConnections,
+  cronFromPreset,
+  defaultCronPreset,
+  defaultRoutineEndDay,
+  draftFromRoutine,
+  emptyRoutineDraft,
+  formatRoutineEnd,
+  isOneShotRoutineCrons,
+  routineCanEnd,
+  routineCopy,
+  routineMessagingApp,
+  wallClock,
+} from "@rakazo/core";
+import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, View } from "react-native";
@@ -9,6 +25,7 @@ import { useBotEmail } from "../components/bots/bot-email";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { RoutineEmailTrigger } from "../components/routines/routine-email-trigger";
+import { RoutineEndDate } from "../components/routines/routine-end-date";
 import { RoutineScheduleEditor } from "../components/routines/routine-schedule-editor";
 import {
   SettingsGroup,
@@ -17,22 +34,34 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../components/settings/settings-group";
+import { WebhookKeyButton } from "../components/thread/routine-event-row";
 import { GrowingTextInput } from "../components/ui/growing-text-input";
 import { MenuPickerMenu } from "../components/ui/menu-picker";
-import { rpc } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
-import { dateLocaleForUi, useUiLocale } from "../lib/i18n/i18n";
+import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
-import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
+import { accountRpcQuery, rpcQuery, useSave } from "../lib/query/query";
+import { useScreenQuery } from "../lib/query/screen-query";
+import type { RoutineWebTrigger } from "../lib/routines/routine";
+import {
+  deviceTimeZone,
+  newRoutineTimeZone,
+  routineTriggerRows,
+  routineWebTriggers,
+} from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
+  draftWebTriggers,
+  routineAppTriggers,
   routineDraftChanged,
+  routineDraftEventTriggered,
   routineSaveRequest,
   routineScheduleLocked,
-  routineWithDraftTriggers,
+  routineSpaceEvents,
+  WebhookKeyForbiddenError,
 } from "../lib/routines/routine-draft";
 import {
   removeBotRoutine,
@@ -46,11 +75,13 @@ export default function RoutineDetail() {
   const sideInsets = useSideInsets();
   const tokens = useMobileTokens();
   const { t } = useLingui();
-  const { botId, botName, routineId, origin } = useLocalSearchParams<{
+  const { botId, botName, routineId, origin, copyOf } = useLocalSearchParams<{
     botId?: string;
     botName?: string;
     routineId?: string;
     origin?: string;
+    /** A new routine that starts as a copy of this one, usually another member's. */
+    copyOf?: string;
   }>();
   const router = useRouter();
   const deletionContext = useMemo(() => ({ active: false }), [botId, routineId]);
@@ -71,8 +102,13 @@ export default function RoutineDetail() {
     failedSinceShown,
   } = useBotRoutines(botId ?? "");
   const [editing, setEditing] = useState(false);
-  const creating = Boolean(botId) && !routineId;
   const routine = routines?.find((item) => item.id === routineId) ?? null;
+  const copySource = (copyOf && routines?.find((item) => item.id === copyOf)) || null;
+  const template = copySource
+    ? routineCopy(copySource, t`${ph({ name: copySource.name })} (copy)`)
+    : null;
+  // A copy waits for the routine it copies, so its form never starts empty.
+  const creating = Boolean(botId) && !routineId && (!copyOf || template !== null);
   const error = !botId
     ? t`Routine link is incomplete`
     : creating || routine
@@ -102,7 +138,11 @@ export default function RoutineDetail() {
           botId={botId}
           botName={botName ?? ""}
           routine={routine}
-          onCancel={() => setEditing(false)}
+          template={template}
+          onCancel={() => {
+            if (creating) router.back();
+            else setEditing(false);
+          }}
           onSaved={(saved) => {
             if (creating) router.setParams({ routineId: saved.id });
             setEditing(false);
@@ -119,6 +159,12 @@ export default function RoutineDetail() {
           editable={editable}
           showConversation={origin !== "profile"}
           onEdit={() => setEditing(true)}
+          onCopy={() =>
+            router.push({
+              pathname: "/routine",
+              params: { botId, botName: botName ?? "", copyOf: routine.id },
+            })
+          }
         />
       ) : null}
     </ScrollView>
@@ -133,44 +179,41 @@ function RoutineView({
   editable,
   showConversation,
   onEdit,
+  onCopy,
 }: {
   botId: string;
   botName: string | undefined;
   routine: Routine;
+  /** False for another member's routine: only its owner changes it, anyone may turn it on or off. */
   editable: boolean;
   showConversation: boolean;
   onEdit: () => void;
+  onCopy: () => void;
 }) {
   const tokens = useMobileTokens();
   const { t } = useLingui();
-  const locale = useUiLocale();
+  const dateLocale = useDateLocale();
   const router = useRouter();
-  const [running, setRunning] = useState(false);
+  const testRun = useSave({
+    save: (_, send) => send("routines/testRun", { routineId: routine.id }),
+    onFailed: (cause) => Alert.alert(t`Could not run routine`, errorText(cause, t`Try again.`)),
+  });
   const triggers = routineTriggerRows(routine, deviceTimeZone());
+  const webhookLabel = routineWebTriggers(routine).find(
+    (trigger) => trigger.key === "webhookEnabled",
+  )?.label;
   const nextRun =
     !routine.active || !routine.nextRunAt
       ? null
       : routine.scheduleDelayed
         ? t`Schedule delayed`
-        : new Date(routine.nextRunAt).toLocaleString(dateLocaleForUi(locale), {
+        : new Date(routine.nextRunAt).toLocaleString(dateLocale, {
             weekday: "short",
             month: "short",
             day: "numeric",
             hour: "numeric",
             minute: "2-digit",
           });
-
-  async function testRun() {
-    if (running) return;
-    setRunning(true);
-    try {
-      await rpc("routines/testRun", { routineId: routine.id });
-    } catch (cause) {
-      Alert.alert(t`Could not run routine`, errorText(cause, t`Try again.`));
-    } finally {
-      setRunning(false);
-    }
-  }
 
   return (
     <>
@@ -184,31 +227,29 @@ function RoutineView({
           headerRight: undefined,
           unstable_headerLeftItems: undefined,
           unstable_headerRightItems: undefined,
-          ...(editable
-            ? iosAtLeast(26)
-              ? {
-                  unstable_headerRightItems: () => [
-                    {
-                      type: "button" as const,
-                      label: t`Run now`,
-                      icon: { type: "sfSymbol" as const, name: "play" },
-                      disabled: running,
-                      onPress: () => void testRun(),
-                    },
-                  ],
-                }
-              : {
-                  headerRight: () => (
-                    <GlassIconButton
-                      accessibilityLabel={t`Run now`}
-                      ios="play"
-                      android="play"
-                      disabled={running}
-                      onPress={() => void testRun()}
-                    />
-                  ),
-                }
-            : {}),
+          ...(iosAtLeast(26)
+            ? {
+                unstable_headerRightItems: () => [
+                  {
+                    type: "button" as const,
+                    label: t`Run now`,
+                    icon: { type: "sfSymbol" as const, name: "play" },
+                    disabled: testRun.pending,
+                    onPress: () => testRun.run(),
+                  },
+                ],
+              }
+            : {
+                headerRight: () => (
+                  <GlassIconButton
+                    accessibilityLabel={t`Run now`}
+                    ios="play"
+                    android="play"
+                    disabled={testRun.pending}
+                    onPress={() => testRun.run()}
+                  />
+                ),
+              }),
         }}
       />
       <SettingsGroup>
@@ -216,14 +257,15 @@ function RoutineView({
           key="active"
           label={t`Active`}
           value={routine.active}
-          // Only the routine's creator can pause or resume it.
-          disabled={!editable}
           onChange={(active) =>
             setRoutineActive(botId, routine, active, (cause) =>
               Alert.alert(t`Could not update routine`, errorText(cause, t`Try again.`)),
             )
           }
         />
+        {routine.runsAs && !routine.runsAs.isViewer ? (
+          <SettingsRow key="owner" title={t`Owner`} value={routine.runsAs.name} />
+        ) : null}
       </SettingsGroup>
       <View style={{ gap: 7 }}>
         <SettingsLabel>{t`Instruction`}</SettingsLabel>
@@ -245,9 +287,29 @@ function RoutineView({
       </View>
       <SettingsGroup label={t`When to run`}>
         {triggers.map((trigger) => (
-          <SettingsRow key={trigger} title={trigger} />
+          <SettingsRow
+            key={trigger}
+            title={trigger}
+            trailing={
+              // The key is the bot creator's, whoever owns the routine, as in the chat row.
+              trigger === webhookLabel ? (
+                <WebhookKeyButton
+                  botId={botId}
+                  title={routine.name}
+                  color={tokens.mutedForeground}
+                />
+              ) : undefined
+            }
+          />
         ))}
         {nextRun ? <SettingsRow key="next" title={t`Next run`} value={nextRun} /> : null}
+        {routine.endsAt ? (
+          <SettingsRow
+            key="ends"
+            title={t`Ends`}
+            value={formatRoutineEnd(routine.endsAt, routine.timezone, dateLocale)}
+          />
+        ) : null}
       </SettingsGroup>
       <SettingsGroup>
         <SettingsRow
@@ -284,7 +346,18 @@ function RoutineView({
             onPress={onEdit}
           />
         </SettingsGroup>
-      ) : null}
+      ) : isOneShotRoutineCrons(routine.crons) ? null : (
+        // A one-time routine is set up from chat, so it has no copy here.
+        <SettingsGroup>
+          <SettingsRow
+            key="copy"
+            accessibilityRole="button"
+            tinted
+            title={t`Make a copy`}
+            onPress={onCopy}
+          />
+        </SettingsGroup>
+      )}
     </>
   );
 }
@@ -294,6 +367,7 @@ function RoutineEditor({
   botId,
   botName,
   routine,
+  template,
   onCancel,
   onSaved,
   onDeleted,
@@ -301,6 +375,8 @@ function RoutineEditor({
   botId: string;
   botName: string;
   routine: Routine | null;
+  /** For a new routine: the one it starts as a copy of. */
+  template: Routine | null;
   onCancel: () => void;
   onSaved: (routine: Routine) => void;
   onDeleted: () => void;
@@ -310,17 +386,33 @@ function RoutineEditor({
   // The routine as it was when Edit opened; a save sends only what changed since.
   const [base] = useState(routine);
   const [draft, setDraft] = useState<MobileRoutineDraft>(() =>
-    base ? draftFromRoutine(base) : emptyRoutineDraft(),
+    base ? draftFromRoutine(base) : template ? draftFromRoutine(template) : emptyRoutineDraft(),
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const busy = useRef(false);
   const email = useBotEmail(botId);
+  // Messages in a chat app connected to this bot, directly or through a workspace, can start it.
+  const messaging = useScreenQuery(rpcQuery("messaging/status")).data;
+  const messagingApp = routineMessagingApp(botId, messaging?.identities);
+  const installations = useScreenQuery(rpcQuery("messaging/installations/list")).data;
+  const me = useScreenQuery(accountRpcQuery("me")).data;
+  const chatApps = botChatApps(
+    botId,
+    chatConnections(messaging, installations?.installations),
+    messaging?.providers ?? [],
+  );
   const dirty = routineDraftChanged(draft, base);
   const locked = routineScheduleLocked(base);
   // Triggers set up on web stay listed here so the person sees them and can remove them.
-  const kept = base ? routineWithDraftTriggers(base, draft) : null;
-  const webTriggers = kept ? routineWebTriggers(kept) : [];
+  const source = base ?? template;
+  const kept = draftWebTriggers(source, draft);
+  const webTriggers = routineWebTriggers(kept);
+  const draftCrons = draft.schedules.map(cronFromPreset);
+  const repeats =
+    !locked &&
+    routineCanEnd(draftCrons, Boolean(kept.watch), routineDraftEventTriggered(draft, source));
+  const zone = draft.timezone ?? newRoutineTimeZone(me?.timezone);
 
   // On Android, back leaves the form for the routine instead of leaving the routine.
   useEffect(() => {
@@ -339,15 +431,17 @@ function RoutineEditor({
 
   async function save() {
     if (busy.current) return;
-    const timezone = base?.timezone ?? deviceTimeZone() ?? "UTC";
-    const request = routineSaveRequest(draft, base, botId, timezone);
+    const timezone = newRoutineTimeZone(me?.timezone);
+    const request = routineSaveRequest(draft, base, botId, timezone, template);
     if ("error" in request) {
       setSaveError(
         request.error === "name"
           ? t`Name this routine.`
           : request.error === "prompt"
             ? t`Write what this routine should do.`
-            : t`Add a trigger to run this routine.`,
+            : request.error === "topic"
+              ? t`Enter a valid event topic.`
+              : t`Add a trigger to run this routine.`,
       );
       return;
     }
@@ -355,13 +449,18 @@ function RoutineEditor({
       onCancel();
       return;
     }
+    const addsWebhook = Boolean(draft.webhookEnabled && !base?.webhookEnabled);
     busy.current = true;
     setSaving(true);
     setSaveError(null);
     try {
-      onSaved(await saveBotRoutine(botId, request));
+      onSaved(await saveBotRoutine(botId, request, { addsWebhook }));
     } catch (cause) {
-      setSaveError(errorText(cause, t`Could not save routine`));
+      setSaveError(
+        cause instanceof WebhookKeyForbiddenError
+          ? t`Only the bot's creator can set its webhook key.`
+          : errorText(cause, t`Could not save routine`),
+      );
     } finally {
       busy.current = false;
       setSaving(false);
@@ -399,6 +498,51 @@ function RoutineEditor({
   const awaitingAddress =
     Boolean(draft.emailSenders) && !base?.emailSenders && !email.address?.address;
   const canSave = dirty && !saving && !awaitingAddress;
+  const addChoices = [
+    // A change trigger checks on its own interval, so it never shares a schedule.
+    ...(kept.watch ? [] : [{ key: "schedule", label: t`On a schedule` }]),
+    ...(email.address && !draft.emailSenders
+      ? [{ key: "email", label: t({ message: "Email", context: "routine trigger" }) }]
+      : []),
+    ...(!kept.messageProvider
+      ? chatApps.map((provider) => ({
+          key: `chat:${provider}`,
+          label: routineMessageTriggerLabel(provider),
+        }))
+      : []),
+    ...(kept.webhookEnabled ? [] : [{ key: "webhook", label: t`Webhook` }]),
+    { key: "event", label: t`Space event` },
+  ];
+  function removeWebTrigger(trigger: { key: RoutineWebTrigger; label: string }) {
+    const remove = () =>
+      update(
+        trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
+          ? { [trigger.key]: false }
+          : { [trigger.key]: null },
+      );
+    // The server drops a chat filter with its chat app, so say so before the trigger widens.
+    if (trigger.key !== "messageProvider" || !source?.eventFilters.chat) return remove();
+    Alert.alert(
+      t`Remove ${ph({ name: trigger.label })}?`,
+      t`This also removes its message filter.`,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        { text: t`Remove`, style: "destructive", onPress: remove },
+      ],
+    );
+  }
+  function addTrigger(key: string) {
+    if (key === "schedule") update({ schedules: [...draft.schedules, defaultCronPreset()] });
+    if (key === "email") update({ emailSenders: "owner" });
+    if (key === "webhook") update({ webhookEnabled: true });
+    if (key === "event") {
+      const current = draft.spaceEvents ?? routineSpaceEvents(source);
+      update({ spaceEvents: [...current, { topic: "" }] });
+    }
+    if (key.startsWith("chat:")) {
+      update({ messageProvider: key.slice("chat:".length) });
+    }
+  }
   return (
     <>
       <Stack.Screen
@@ -427,18 +571,14 @@ function RoutineEditor({
           ),
           ...(iosAtLeast(26)
             ? {
-                ...(base
-                  ? {
-                      unstable_headerLeftItems: () => [
-                        {
-                          type: "button" as const,
-                          label: t`Cancel`,
-                          icon: { type: "sfSymbol" as const, name: "xmark" },
-                          onPress: onCancel,
-                        },
-                      ],
-                    }
-                  : {}),
+                unstable_headerLeftItems: () => [
+                  {
+                    type: "button" as const,
+                    label: t`Cancel`,
+                    icon: { type: "sfSymbol" as const, name: "xmark" },
+                    onPress: onCancel,
+                  },
+                ],
                 unstable_headerRightItems: () => [
                   {
                     type: "button" as const,
@@ -462,7 +602,7 @@ function RoutineEditor({
           key="name"
           accessibilityLabel={t`Name`}
           placeholder={t`Name`}
-          maxLength={80}
+          maxLength={ROUTINE_NAME_MAX_LENGTH}
           value={draft.name}
           onChangeText={(name) => update({ name })}
         />
@@ -512,13 +652,7 @@ function RoutineEditor({
                       destructive: true,
                     },
                   ]}
-                  onChange={() =>
-                    update(
-                      trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
-                        ? { [trigger.key]: false }
-                        : { [trigger.key]: null },
-                    )
-                  }
+                  onChange={() => removeWebTrigger(trigger)}
                 >
                   <SettingsRow
                     title={trigger.label}
@@ -530,27 +664,79 @@ function RoutineEditor({
               ))}
             </SettingsGroup>
           ) : null}
-          {locked ? null : (
+          {(draft.spaceEvents ?? routineSpaceEvents(source)).map((eventSub, index, list) => (
+            <SettingsGroup key={`space-event-${index}`}>
+              <SettingsInputRow
+                accessibilityLabel={t`Space event topic`}
+                placeholder="server.cpu.high"
+                value={eventSub.topic}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={(topic) =>
+                  update({
+                    spaceEvents: list.map((item, at) => (at === index ? { ...item, topic } : item)),
+                  })
+                }
+              />
+              <SettingsRow
+                title={t`Remove Space event`}
+                destructive
+                onPress={() => update({ spaceEvents: list.filter((_, at) => at !== index) })}
+              />
+            </SettingsGroup>
+          ))}
+          {(draft.appTriggers ?? routineAppTriggers(source)).length > 0 ? (
             <SettingsGroup>
-              {/* A change trigger checks on its own interval, so it never shares a schedule. */}
-              {kept?.watch ? null : (
+              {(draft.appTriggers ?? routineAppTriggers(source)).map((appSub, index, list) => (
+                <MenuPickerMenu
+                  key={`app-trigger-${index}`}
+                  label={appSub.app}
+                  value=""
+                  choices={[
+                    {
+                      key: "remove",
+                      label: t`Remove ${ph({ name: appSub.app })}`,
+                      destructive: true,
+                    },
+                  ]}
+                  onChange={() => update({ appTriggers: list.filter((_, at) => at !== index) })}
+                >
+                  <SettingsRow
+                    title={appSub.app}
+                    value={appSub.event}
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={appSub.app}
+                  />
+                </MenuPickerMenu>
+              ))}
+            </SettingsGroup>
+          ) : null}
+          {repeats ? (
+            <RoutineEndDate
+              endsOn={draft.endsOn}
+              today={wallClock(new Date(), zone).slice(0, 10)}
+              firstDay={defaultRoutineEndDay(draftCrons, zone)}
+              onChange={(endsOn) => update({ endsOn })}
+            />
+          ) : null}
+          {locked || !addChoices.length ? null : (
+            <SettingsGroup>
+              <MenuPickerMenu
+                key="add"
+                label={t`Add trigger`}
+                value=""
+                choices={addChoices}
+                onChange={addTrigger}
+              >
                 <SettingsRow
-                  key="add"
-                  accessibilityRole="button"
+                  title={t`Add trigger`}
                   tinted
-                  title={t`Add schedule`}
-                  onPress={() => update({ schedules: [...draft.schedules, defaultCronPreset()] })}
-                />
-              )}
-              {email.address && !draft.emailSenders ? (
-                <SettingsRow
-                  key="email"
+                  accessible
                   accessibilityRole="button"
-                  tinted
-                  title={t`Add email trigger`}
-                  onPress={() => update({ emailSenders: "owner" })}
+                  accessibilityLabel={t`Add trigger`}
                 />
-              ) : null}
+              </MenuPickerMenu>
             </SettingsGroup>
           )}
         </View>
@@ -564,6 +750,25 @@ function RoutineEditor({
           onChange={(emailSenders) => update({ emailSenders })}
           onRemove={() => update({ emailSenders: null })}
         />
+      ) : null}
+      {messagingApp ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            label={t`Also send replies to ${ph({ messagingApp })}`}
+            value={draft.sendToMessagingApp ?? true}
+            onChange={(sendToMessagingApp) => update({ sendToMessagingApp })}
+          />
+        </SettingsGroup>
+      ) : null}
+      {base?.useComputer !== undefined ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            key="computer"
+            label={t`Use my computer`}
+            value={draft.useComputer ?? base.useComputer}
+            onChange={(useComputer) => update({ useComputer })}
+          />
+        </SettingsGroup>
       ) : null}
       {base ? (
         <SettingsGroup>

@@ -16,6 +16,7 @@ const result: FlowResult = {
   observations: {},
   runs: [],
   routines: [],
+  pages: [],
   toolCalls: 3,
   toolCounts: {},
   durationMs: 10_000,

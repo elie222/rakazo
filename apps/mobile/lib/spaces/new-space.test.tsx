@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -10,9 +10,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import NewSpace from "../../app/new-space";
 
 const state = vi.hoisted(() => ({
+  target: undefined as string | undefined,
   focused: true,
   selectedSpace: "space-1",
   alert: vi.fn(),
+  announce: vi.fn(),
   rpc: vi.fn(),
   selectSpace: vi.fn(),
   hapticSuccess: vi.fn(),
@@ -33,20 +35,21 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
-vi.mock("../api/api-server", () => ({
-  selectSpace: state.selectSpace,
-}));
 vi.mock("../native/haptics", () => ({ hapticSuccess: state.hapticSuccess }));
 vi.mock("../search/search-inbox", () => ({
   searchInboxSession: () => ({ ...state.session }),
   isSearchInboxSession: (askedIn: typeof state.session) =>
     askedIn.generation === state.session.generation && askedIn.apiBase === state.session.apiBase,
 }));
-vi.mock("./organizations", () => ({ refreshOrganizations: state.refreshOrganizations }));
+vi.mock("./organizations", () => ({
+  selectSpaceAcrossOrganizations: state.selectSpace,
+  refreshOrganizations: state.refreshOrganizations,
+}));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("../../components/native/sheet-header", () => ({ cancelHeaderOptions: () => ({}) }));
 vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ spaceId: state.target }),
   useNavigation: () => ({ isFocused: () => state.focused }),
   Stack: { Screen: () => null },
   useRouter: () => ({
@@ -56,9 +59,12 @@ vi.mock("expo-router", () => ({
   }),
 }));
 vi.mock("react-native", () => ({
+  AccessibilityInfo: { announceForAccessibility: state.announce },
   Alert: { alert: state.alert },
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  Text: ({ accessibilityRole, children }: { accessibilityRole?: string; children?: ReactNode }) => (
+    <span role={accessibilityRole}>{children}</span>
+  ),
   TextInput: ({
     accessibilityLabel,
     placeholder,
@@ -113,6 +119,7 @@ let root: Root;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  state.target = undefined;
   state.focused = true;
   state.selectedSpace = "space-1";
   Object.assign(state.session, { generation: 4, apiBase: "http://api.test" });
@@ -151,6 +158,15 @@ it.each(["", "Work"])("keeps the Name label when the field contains %j", async (
   expect(state.rpc).not.toHaveBeenCalled();
 });
 
+it("creates a private Space in the filtered organization", async () => {
+  state.target = "work";
+  await act(async () => root.render(<NewSpace />));
+  await type("Projects");
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.rpc).toHaveBeenCalledWith("spaces/create", { name: "Projects" }, sentFrom("work"));
+  expect(state.selectSpace).toHaveBeenCalledWith("space-new");
+});
+
 it("confirms space creation once after the server accepts the trimmed name", async () => {
   let finish!: Deferred<{ id: string; name: string }>;
   state.rpc.mockImplementation(() => {
@@ -175,6 +191,50 @@ it("does not confirm a failed space creation and permits retry", async () => {
   expect(state.selectSpace).not.toHaveBeenCalled();
   expect(container.textContent).toContain("Creation failed");
   expect(container.querySelector("button")?.disabled).toBe(false);
+});
+
+it("announces a failed space creation as an alert, again when a retry fails", async () => {
+  state.rpc.mockRejectedValue(new Error("Creation failed"));
+  await type("Work");
+  await act(async () => container.querySelector("button")!.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Creation failed");
+  expect(state.announce).toHaveBeenCalledOnce();
+  expect(state.announce).toHaveBeenLastCalledWith("Creation failed");
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.announce).toHaveBeenCalledTimes(2);
+  expect(state.announce).toHaveBeenLastCalledWith("Creation failed");
+});
+
+it("speaks the server's refusal as the same text the screen shows", async () => {
+  state.rpc.mockRejectedValue(new Error("That name is already used"));
+  await type("Work");
+  await act(async () => container.querySelector("button")!.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("That name is already used");
+  expect(state.announce).toHaveBeenCalledWith("That name is already used");
+});
+
+it("does not announce anything when a retry succeeds", async () => {
+  state.rpc.mockRejectedValueOnce(new Error("Creation failed"));
+  await type("Work");
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.announce).toHaveBeenCalledOnce();
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.selectSpace).toHaveBeenCalledWith("space-new");
+  expect(state.announce).toHaveBeenCalledOnce();
+});
+
+it("announces a failure only once the creation has failed, not while it is pending", async () => {
+  let fail!: Deferred<{ id: string; name: string }>;
+  state.rpc.mockImplementation(() => {
+    fail = deferred<{ id: string; name: string }>();
+    return fail.promise;
+  });
+  await type("Work");
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.announce).not.toHaveBeenCalled();
+  await act(async () => fail.reject(new Error("Creation failed")));
+  expect(state.announce).toHaveBeenCalledOnce();
+  expect(state.announce).toHaveBeenLastCalledWith("Creation failed");
 });
 
 it("does not confirm or submit an empty name", async () => {

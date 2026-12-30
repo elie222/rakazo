@@ -1,46 +1,14 @@
+import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentImportNeed, AgentImportStatus } from "@rakazo/contracts";
+import { englishImportNeed, importNeedMessage } from "@rakazo/i18n/import-need";
 
 /** Short labels for what an imported item needs, shared by the preview and the chat checklist. */
 export function useImportStatusText() {
   const { t } = useLingui();
   const need = (item: AgentImportNeed): string => {
-    switch (item.kind) {
-      case "api_key": {
-        const provider = item.provider;
-        return t`API key for ${provider}`;
-      }
-      case "credentials": {
-        const names = item.names.join(", ");
-        return t`Credentials: ${names}`;
-      }
-      case "env": {
-        const names = item.names.join(", ");
-        return t`Environment variables: ${names}`;
-      }
-      case "program": {
-        const name = item.name;
-        return t`Program: ${name}`;
-      }
-      case "local_paths":
-        return t`Uses paths on your computer`;
-      case "requires": {
-        const names = item.names.join(", ");
-        return t`Needs: ${names}`;
-      }
-      case "turn_on":
-        return t`Paused`;
-      case "webhook":
-        return t`Point its source at the new webhook`;
-      case "email_address":
-        return t`Needs an email address`;
-      case "chat_app": {
-        const app = item.provider;
-        return t`Connect it to ${app}`;
-      }
-      case "bundled_files":
-        return t`Uses files that are not imported`;
-    }
+    const message = importNeedMessage(item);
+    return i18n.locale ? i18n._(message) : englishImportNeed(message);
   };
   const status = (value: AgentImportStatus): string => {
     switch (value.kind) {

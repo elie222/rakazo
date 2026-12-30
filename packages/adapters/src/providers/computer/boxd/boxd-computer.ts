@@ -1,16 +1,10 @@
-import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
+import { REMOTE_LINUX_COMPUTER_CAPABILITIES } from "../../../computers/computer-provider-descriptor.js";
 
 export const boxdComputer: ComputerProviderDefinition = {
   capabilities: {
-    terminal: true,
-    inPlaceUpdate: true,
-    nativeShell: false,
-    runsOnUserMachine: false,
-    screen: DEFAULT_COMPUTER_SCREEN,
-    serverHomeMount: "never",
-    serverOwnsStoredTeamHome: true,
-    storedHomeIsBackup: false,
+    ...REMOTE_LINUX_COMPUTER_CAPABILITIES,
+    remoteDiskMount: "in-guest",
   },
   env: {
     boxdApiKey: { name: "BOXD_API_KEY", required: true },

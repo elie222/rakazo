@@ -1,8 +1,9 @@
+import { linkLabel } from "@rakazo/contracts";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
 import { useCallback, useContext, useMemo, useState } from "react";
-import { Platform } from "react-native";
+import { I18nManager, Platform } from "react-native";
 import type {
   LinkPillContent,
   MarkdownCodeBlock,
@@ -16,7 +17,6 @@ import {
   inlineMarkdownImageSrc,
   isProseFence,
   linkFaviconOrigin,
-  linkLabel,
   markdownMentionId,
   markdownPageId,
   RemoteImagesContext,
@@ -28,6 +28,8 @@ import {
 import { isMermaidFence } from "../mermaid";
 import { CodeFence, MermaidDiagramContext, MermaidFence, ProseFence } from "./code";
 import { RemoteMarkdownImage } from "./images";
+import { markBlockDirections, wrapBareLinks } from "./markdown-blocks";
+import { reorderRtlTables, separateTablesFromParagraphs } from "./rtl-tables";
 import type { FenceStyles } from "./styles";
 
 const MONO_FONT = Platform.select({ ios: "Menlo", default: "monospace" });
@@ -129,15 +131,40 @@ function nativeMarkdownStyle(
     list: { ...text, bulletColor: palette.faintForeground, markerColor: palette.faintForeground },
     table: {
       ...block,
-      fontSize: typeScale.caption.fontSize,
-      color: palette.mutedForeground,
+      fontSize: typeScale.secondary.fontSize,
+      cellPaddingHorizontal: 6,
+      cellPaddingVertical: 8,
+      color: palette.foreground,
       headerTextColor: palette.foreground,
-      borderColor: palette.input,
-      borderWidth: 0.5,
+      headerBackgroundColor: "transparent",
+      rowEvenBackgroundColor: "transparent",
+      rowOddBackgroundColor: "transparent",
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 0,
     },
-    taskList: { checkedColor: palette.foreground, borderColor: palette.faintForeground },
+    taskList: {
+      checkedColor: palette.foreground,
+      borderColor: palette.faintForeground,
+      checkmarkColor: palette.background,
+      checkedTextColor: palette.mutedForeground,
+    },
     thematicBreak: { color: palette.border },
   };
+}
+
+const EMPTY_MENTION_COLORS = new Map<string, string>();
+
+function sameLinks(
+  a: readonly MarkdownLinkOccurrence[],
+  b: readonly MarkdownLinkOccurrence[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i]!.url !== b[i]!.url || a[i]!.label !== b[i]!.label) return false;
+  }
+  return true;
 }
 
 /** Bot Markdown drawn as native text, with the app's own views for code, diagrams and images. */
@@ -161,6 +188,9 @@ export function NativeMarkdown({
   onOpenLink: (url: string) => void;
 }) {
   const [links, setLinks] = useState<readonly MarkdownLinkOccurrence[]>([]);
+  const handleLinksChange = useCallback((next: readonly MarkdownLinkOccurrence[]) => {
+    setLinks((prev) => (sameLinks(prev, next) ? prev : next));
+  }, []);
   const websiteLinks = useMemo(
     () => links.filter((link) => linkFaviconOrigin(link.url) !== undefined),
     [links],
@@ -168,39 +198,51 @@ export function NativeMarkdown({
   const websiteHrefs = useMemo(() => websiteLinks.map((link) => link.url), [websiteLinks]);
   const favicons = useLinkFavicons(websiteHrefs);
   // The bubble hands a new lookup each render; the colors it gives decide the style.
-  const mentionColorList = JSON.stringify(
-    links.flatMap((link) => {
-      const id = markdownMentionId(link.url);
-      const color = id ? mentionLink?.(id)?.color : undefined;
-      return color ? [[link.url, color]] : [];
-    }),
-  );
+  const mentionColorList = links.length
+    ? JSON.stringify(
+        links.flatMap((link) => {
+          const id = markdownMentionId(link.url);
+          const color = id ? mentionLink?.(id)?.color : undefined;
+          return color ? [[link.url, color]] : [];
+        }),
+      )
+    : "[]";
   const mentionColors = useMemo(
-    () => new Map<string, string>(JSON.parse(mentionColorList)),
+    () =>
+      mentionColorList === "[]"
+        ? EMPTY_MENTION_COLORS
+        : new Map<string, string>(JSON.parse(mentionColorList)),
     [mentionColorList],
   );
   const style = useMemo(
     () => nativeMarkdownStyle(palette, mentionColors, Boolean(onOpenPage)),
     [palette, mentionColors, onOpenPage],
   );
+  // A pill label applies to every occurrence of its URL. Preserve the original text
+  // everywhere if even one occurrence has a label of its own.
+  const labels = useMemo(() => {
+    const shortened = new Map<string, string>();
+    const authored = new Set<string>();
+    for (const { url, label } of websiteLinks) {
+      const display = linkLabel(label, url);
+      if (display === label) authored.add(url);
+      else shortened.set(url, display);
+    }
+    for (const url of authored) shortened.delete(url);
+    return shortened;
+  }, [websiteLinks]);
   const pillContent = useMemo(() => {
     const content: Record<string, LinkPillContent> = {};
-    // Content is keyed by address, so a short label is used only when no link to that address
-    // has words of its own.
-    const authored = new Set(
-      websiteLinks
-        .filter((link) => linkLabel(link.label, link.url) === link.label)
-        .map((link) => link.url),
-    );
-    for (const link of websiteLinks) {
-      const icon = favicons.get(link.url);
-      content[link.url] = {
-        ...(authored.has(link.url) ? {} : { label: linkLabel(link.label, link.url) }),
+    for (const { url } of websiteLinks) {
+      const icon = favicons.get(url);
+      const label = labels.get(url);
+      content[url] = {
+        ...(label ? { label } : {}),
         ...(icon ? { iconUri: icon } : {}),
       };
     }
     return content;
-  }, [websiteLinks, favicons]);
+  }, [websiteLinks, labels, favicons]);
 
   const loadRemote = useContext(RemoteImagesContext);
   const Diagram = useContext(MermaidDiagramContext);
@@ -209,7 +251,7 @@ export function NativeMarkdown({
       // Code stays native; only a diagram the app can draw and a plain-text fence, which wraps in
       // the body font, are drawn by the app.
       code: ({ code, language }: MarkdownCodeBlock): ReactElement | undefined => {
-        if (isProseFence(language)) {
+        if (isProseFence(language, code)) {
           return <ProseFence code={code} language={language} styles={fenceStyles} />;
         }
         if (!Diagram || streaming || !isMermaidFence(language) || !code.trim()) return undefined;
@@ -272,15 +314,27 @@ export function NativeMarkdown({
     [mentionLink, onOpenPage, onOpenLink],
   );
 
+  // iOS lays table columns out left-to-right regardless of app direction; Android follows isRTL.
+  const nativeLayoutRtl = Platform.OS !== "ios" && I18nManager.isRTL;
+  const renderedMarkdown = useMemo(
+    () =>
+      reorderRtlTables(
+        markBlockDirections(separateTablesFromParagraphs(wrapBareLinks(markdown)), labels),
+        nativeLayoutRtl,
+      ),
+    [markdown, labels, nativeLayoutRtl],
+  );
+
   return (
     <EnrichedMarkdownText
       // A new resolver only applies to a fresh view, so allowing remote images remounts it.
       key={loadRemote ? "remote" : "local"}
       flavor="github"
-      markdown={markdown}
+      md4cFlags={{ hardSoftBreaks: true }}
+      markdown={renderedMarkdown}
       markdownStyle={style}
       linkPillContent={pillContent}
-      onLinksChange={setLinks}
+      onLinksChange={handleLinksChange}
       onLinkPress={onLinkPress}
       renderers={renderers}
       resolveImageSource={resolveImageSource}

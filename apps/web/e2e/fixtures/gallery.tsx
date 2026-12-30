@@ -11,7 +11,10 @@ import { bootstrapI18n, i18n } from "../../src/lib/locale/i18n";
 import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
+import { toolApproval } from "./tool-approval";
 import "../../src/styles.css";
+import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
+import { hotelCards, productCards, restockChat } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -110,11 +113,11 @@ const options = bot([
     kind: "ask",
     text: "Hi there! I'm Chief. What do you want me to help with?",
     status: "pending",
+    multiple: true,
     actions: [
       { id: "lead", label: "Lead and coordinate my team's work" },
       { id: "research", label: "Research and summarize information" },
       { id: "plan", label: "Plan and track projects" },
-      { id: "other", label: "Something else (I'll type it)" },
     ],
   },
 ]);
@@ -172,6 +175,21 @@ const questions: Scenario = {
     ]),
     bot([
       {
+        kind: "ask",
+        text: "Acme Deals (deals@example.test): “Spring sale”, today 10:01 AM. What should happen?",
+        detail:
+          "**Sender verified:** SPF, DKIM and DMARC pass.\n\nNothing happens unless you pick an option.\n- **Delete:** moves this newsletter to Deleted Items\n- **Approve:** adds deals@example.test to your approved list",
+        detailFormat: "text",
+        detailMarkdown: true,
+        status: "pending",
+        actions: [
+          { id: "choice-1", label: "Delete" },
+          { id: "choice-2", label: "Approve" },
+        ],
+      },
+    ]),
+    bot([
+      {
         kind: "choice",
         question: "What do you want me on first?",
         options: [
@@ -200,35 +218,33 @@ const approvalActions = [
   { id: "always", label: "Always allow this tool" },
   { id: "deny", label: "Deny" },
 ];
+const batchedAppAction: Scenario = {
+  id: "batched-app-action",
+  label: "Batched app action",
+  messages: [
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "batch-effect",
+        text: "Allow Googledrive create file, Gmail send email?",
+        detail:
+          "Googledrive create file\nFile name: Workshop notes.txt\n\nGmail send email\nTo email: sam@example.test\n\nGoogledrive create file\nText content: The workshop starts at ten on Friday. We will review the sample designs and choose two to prototype. Please bring a sketch and one question for the group. After the session, we will collect feedback and share the next steps.",
+        status: "pending",
+        actions: approvalActions,
+      },
+    ]),
+  ],
+};
+const postDraft: Scenario = {
+  id: "post-draft",
+  label: "Post draft",
+  messages: [bot([postDraftAsk], { runId: "post-run" })],
+};
 const approvals: Scenario = {
   id: "approvals",
   label: "Approvals",
   messages: [
-    bot(
-      [
-        {
-          kind: "ask",
-          text: "Gmail",
-          approvalEffectId: "draft-effect",
-          status: "pending",
-          actions: [
-            { id: "allow", label: "Send" },
-            { id: "deny", label: "Discard" },
-          ],
-          outgoingDraft: {
-            source: "Gmail",
-            keys: { to: "recipient_email", subject: "subject", body: "body" },
-            values: {
-              kind: "email",
-              to: "sam@example.test",
-              subject: "Friday handoff",
-              body: "Hi Sam,\n\nThe report is ready for review. Could you take a look before Friday?\n\nThanks!",
-            },
-          },
-        },
-      ],
-      { runId: "draft-run" },
-    ),
+    bot([emailDraftAsk], { runId: "draft-run" }),
     // A tool's server asking mid-call; its text is the server's, so markdown stays literal.
     bot([
       {
@@ -259,7 +275,7 @@ const approvals: Scenario = {
           ],
         },
         status: "pending",
-        expiresAt: "2026-10-26T09:10:00.000Z",
+        expiresAt: "2099-10-26T09:10:00.000Z",
         publicKey: "gallery-key",
       },
     ]),
@@ -272,6 +288,7 @@ const approvals: Scenario = {
         publicKey: "gallery-key",
       },
     ]),
+    bot([toolApproval]),
     bot([
       {
         kind: "ask",
@@ -290,6 +307,21 @@ const approvals: Scenario = {
         site: "example.test",
         status: "pending",
         actions: approvalActions,
+      },
+    ]),
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "scoped-batch",
+        text: "Allow Notes rename note, Notes archive note?",
+        detail:
+          "Notes Personal\ntools.notes.renameNote\ntools.notes.archiveNote\nNotes rename note\nTitle: Trip notes",
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Allow once" },
+          { id: "always", label: "Always allow these tools" },
+          { id: "deny", label: "Deny" },
+        ],
       },
     ]),
     bot([
@@ -359,6 +391,29 @@ const approvals: Scenario = {
     bot([
       {
         kind: "ask",
+        approvalEffectId: "effect-6",
+        text: "Update “Groceries”?",
+        routineUpdate: {
+          changes: [
+            {
+              field: "schedule",
+              before: "Every Monday at 10:00 AM",
+              after: "Every Monday at 11:00 AM",
+            },
+            {
+              field: "prompt",
+              before: "Order the usual groceries",
+              after: "Order the usual groceries\nSkip cheddar when it is out of stock",
+            },
+          ],
+        },
+        status: "pending",
+        actions: approvalActions,
+      },
+    ]),
+    bot([
+      {
+        kind: "ask",
         text: "Instructions updated",
         status: "answered",
         answer: "allow",
@@ -392,6 +447,7 @@ const approvals: Scenario = {
         kind: "ask",
         approvalEffectId: "effect-4",
         text: "Delete 12 archived files?",
+        detail: "These files are in the Archive folder. This action cannot be undone.",
         status: "answered",
         answer: "deny",
         actions: approvalActions,
@@ -416,10 +472,10 @@ const secrets: Scenario = {
     bot([
       {
         kind: "ask",
-        text: "I need an API key for the analytics service.",
+        text: "Repository access token for example/project (needs permission to read issues, edit files, and open pull requests)",
         input: "secret",
         purpose: "api_key",
-        credential: { name: "ANALYTICS_KEY", origin: "", auth: { type: "command" } },
+        credential: { name: "repo-token", origin: "", auth: { type: "command" } },
         status: "pending",
       },
     ]),
@@ -565,7 +621,7 @@ const team: Scenario = {
         kind: "handoff",
         fromBotId: BOT.botId,
         toBotId: LEDGER.botId,
-        text: "Budget check",
+        text: "## Budget check\nCan you confirm the **offsite budget**?\n\n1. Review `venues.csv`.\n2. Share the three best options.",
       },
     ]),
     say("The Loft fits the budget.", { botId: LEDGER.botId }),
@@ -604,6 +660,22 @@ const routines: Scenario = {
   ],
 };
 
+const feedback: Scenario = {
+  id: "feedback",
+  label: "Feedback receipt",
+  messages: [
+    user("Send a bug report about the blank preview."),
+    bot([
+      {
+        kind: "feedback_receipt",
+        reportId: "example-report-1",
+        reportKind: "bug",
+        description: "The preview stayed blank after I opened a file.",
+      },
+    ]),
+  ],
+};
+
 const rich: Scenario = {
   id: "rich",
   label: "Rich content",
@@ -632,6 +704,8 @@ const rich: Scenario = {
         ],
       },
     ]),
+    bot([productCards]),
+    bot([hotelCards]),
     bot([
       {
         kind: "app_connect",
@@ -658,8 +732,8 @@ const rich: Scenario = {
         name: "Weather",
         serverId: "server-1",
         transport: "streamable_http",
-        endpoint: "https://weather.example.test/mcp",
-        needsOAuth: false,
+        endpoint: "https://mcp.workspace.example.test/oauth/v2/servers/weather/mcp",
+        needsOAuth: true,
         status: "pending",
       },
     ]),
@@ -758,6 +832,8 @@ const textStyles: Scenario = {
         "### Heading 3",
         "A plain paragraph that runs long enough to wrap, so line height and measure show the way a real answer reads.",
         "**Bold**, *italic*, ***bold italic***, ~~strikethrough~~, `inline code` and a [link](https://example.test).",
+        String.raw`The area of a circle with radius $r$ is $A = \pi r^2$. Its circumference is:`,
+        String.raw`\[C = 2\pi r\]`,
         "> A blockquote that also runs long enough to wrap onto a second line.",
         "- A bullet\n- Another bullet\n  - A nested bullet",
         "1. **A bold lead-in:** then the rest of the item, long enough to wrap.\n2. A second item",
@@ -770,17 +846,22 @@ const textStyles: Scenario = {
   ],
 };
 
+const restock: Scenario = { id: "restock", label: "Restock", messages: restockChat(user, bot) };
 const SCENARIOS: Scenario[] = [
   conversation,
   textStyles,
   questions,
   approvals,
+  postDraft,
+  batchedAppAction,
   secrets,
   working,
   team,
   routines,
+  feedback,
   rich,
   calls,
+  restock,
 ];
 
 const IMAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#d4d4d4"/><circle cx="160" cy="150" r="70" fill="#a3a3a3"/><rect x="250" y="90" width="150" height="120" rx="12" fill="#737373"/></svg>`;
@@ -792,10 +873,8 @@ const SCREEN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height=
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-  if (url.pathname === "/rpc/artifacts/get")
-    return Response.json({
-      json: { contentBase64: btoa(IMAGE_SVG), mimeType: "image/svg+xml" },
-    });
+  if (url.pathname.startsWith("/api/artifacts/"))
+    return new Response(IMAGE_SVG, { headers: { "content-type": "image/svg+xml" } });
   if (url.pathname === "/rpc/computer/preview")
     return Response.json({ json: { image: `data:image/svg+xml;base64,${btoa(SCREEN_SVG)}` } });
   if (url.pathname.startsWith("/rpc/"))

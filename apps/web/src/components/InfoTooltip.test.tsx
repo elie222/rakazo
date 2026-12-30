@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -6,17 +6,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InfoTooltip } from "./InfoTooltip";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 let trigger: HTMLButtonElement;
-const explanation = "Get notified when this Bot finishes or needs input";
+const explanation = "Get notified when this bot finishes or needs input";
 const tooltip = () => document.querySelector('[data-slot="tooltip-content"]');
 const description = () => document.getElementById(trigger.getAttribute("aria-describedby") ?? "");
 

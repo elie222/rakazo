@@ -1,20 +1,22 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
-import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
+import { withAllowedConnections } from "../../integrations/connection-context.js";
 import {
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../integrations/connector-safety.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
-import { addMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
-import { serviceCallFromTool, serviceSearchFromTool } from "../../payments/paid-service-tools.js";
+import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
+import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
-import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
+import { webSearchWithCredits } from "../../web/web-search-billing.js";
+import { webFetchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationGroupId } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { runScopedToolExecutionId } from "../lifecycle/run-effects.js";
 import {
@@ -25,6 +27,8 @@ import {
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
+import { connectorExecutionName } from "./run-tool-selection.js";
+import { connectorFileReader } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -47,12 +51,24 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     let result: unknown = { error: `unknown tool ${name}` };
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
+    // An app the Space's owner stopped allowing since the run started is gone for this call.
+    const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(
-      { ...connectorCall, tool: name, args, executionId: effectKey, withApp },
-      { ...context, askPerson: toolAskFor(ctx) },
+      {
+        ...connectorCall,
+        tool: connectorExecutionName(name, connectorCall.route),
+        args,
+        executionId: effectKey,
+        withApp,
+      },
+      {
+        ...allowedContext,
+        askPerson: toolAskFor(ctx),
+        readComputerFile: connectorFileReader(ctx, call),
+      },
     )) {
       if (event.type === "app") {
-        await showConnectorApp(ctx, call, event.app, result);
+        await showConnectorApp(ctx, call, event.app);
         continue;
       }
       if (event.type === "result") {
@@ -71,6 +87,14 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       }
       if (event.type === "error") {
         result = { error: event.message };
+        // Without this a broken integration goes unnoticed: the model sees the error and may work
+        // around it. The message stays out because provider errors can echo the user's content.
+        getLogger().warn("connector.tool_failed", {
+          "tool.name": connectorCall.route?.toolName ?? name,
+          "connector.id": connectorCall.route?.connectorId,
+          "run.id": run.id,
+          "space.id": run.spaceId,
+        });
         for (const logId of event.logIds ?? []) {
           await deps.events.append({
             spaceId: run.spaceId,
@@ -92,13 +116,8 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
  * Posts an MCP server's app for this call as a card above the bot's reply. The card is extra:
  * storing or posting it failing leaves the call's result, which the bot already has, as it is.
  */
-async function showConnectorApp(
-  ctx: RunContext,
-  call: ToolCall,
-  app: ConnectorApp,
-  result: unknown,
-): Promise<void> {
-  const { deps, run, bot, thread } = ctx;
+async function showConnectorApp(ctx: RunContext, call: ToolCall, app: ConnectorApp): Promise<void> {
+  const { deps, run, bot } = ctx;
   if (!deps.artifacts) return;
   try {
     const artifactId = await storeMcpAppHtml(
@@ -107,7 +126,7 @@ async function showConnectorApp(
         spaceId: run.spaceId,
         userId: run.userId,
         botId: bot.id,
-        groupId: thread.groupId ?? undefined,
+        groupId: conversationGroupId(ctx) ?? undefined,
         runId: run.id,
         server: app.server,
         html: redactSecrets(app.html, ctx.secrets),
@@ -124,7 +143,7 @@ async function showConnectorApp(
         toolArguments: mcpAppViewArguments(
           redactConnectorPayload(call.args, ctx.secrets) as Record<string, unknown>,
         ),
-        toolResult: mcpAppViewResult(redactConnectorPayload(result, ctx.secrets)),
+        toolResult: mcpAppViewResult(redactConnectorPayload(app.result, ctx.secrets)),
         ...(app.csp.connectDomains || app.csp.resourceDomains ? { csp: app.csp } : {}),
         ...(app.prefersBorder !== undefined ? { prefersBorder: app.prefersBorder } : {}),
       },
@@ -159,33 +178,23 @@ export async function callPaidService(ctx: RunContext, call: ToolCall) {
 /** Web, cloud agents, MCP servers, app connections and connector tools. */
 export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
-    const { context } = ctx;
-    const { args } = call;
-    const found = await webSearchFromTool(ctx.providers.web, context, args);
-    // A result's exact URL was chosen by the search index, not by text in this run.
-    for (const hit of ("results" in found && found.results) || []) {
-      const url = normalizedHttpUrl(hit.url);
-      if (url) ctx.trust.searchResultUrls.add(url);
-    }
-    return call.finish(found);
+    const { deps, run, bot, context } = ctx;
+    return call.finish(
+      await webSearchWithCredits(
+        { prisma: deps.prisma, billing: () => modelCreditBillingEnabled(deps) },
+        { userId: run.userId, spaceId: run.spaceId, runId: run.id, botId: bot.id },
+        ctx.providers.web,
+        context,
+        call.args,
+        call.effectKey,
+      ),
+    );
   },
   async web_fetch(ctx, call) {
     const { context } = ctx;
     const { args } = call;
-    return call.finish(await webFetchFromTool(ctx.providers.web, context, args));
-  },
-  async service_search(ctx, call) {
-    const provider = ctx.providers.paidServices;
-    if (!provider || !paidServicesOffered(ctx)) {
-      return call.finish({ error: "Paid services are unavailable." });
-    }
     return call.finish(
-      await serviceSearchFromTool(
-        provider,
-        ctx.context,
-        call.args,
-        await modelCreditBillingEnabled(ctx.deps),
-      ),
+      await webFetchFromTool(ctx.providers.web, context, args, ctx.computer.modelSeesImages),
     );
   },
   async service_call(ctx, call) {
@@ -197,11 +206,15 @@ export const integrationTools: ToolHandlers = {
     const { args, executionId } = call;
     return call.finish(await addMcpServerFromTool(deps, run, bot.id, args, executionId));
   },
+  async remove_mcp_server(ctx, call) {
+    return call.finish(await removeMcpServerFromTool(ctx.deps, ctx.run, call.args));
+  },
   async connect_app(ctx, call) {
     const { deps, run, runId, context } = ctx;
     const { args, executionId, applied } = call;
     await flushProgress(ctx);
     await showNarrationStatus(ctx, await publishMidTurnNarration(ctx, true));
+    const presets = (await deps.mcpSourcePresets?.()) ?? [];
     return call.finish(
       await connectApp(
         deps,
@@ -210,6 +223,7 @@ export const integrationTools: ToolHandlers = {
         run,
         args.app,
         applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
+        presets,
       ),
     );
   },

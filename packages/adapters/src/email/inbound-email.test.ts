@@ -7,6 +7,7 @@ import {
   INBOUND_EMAIL_TEXT_MAX_CHARS,
   readInboundEmail,
 } from "./inbound-email.js";
+import { inboundEmailBodyText } from "./inbound-email-text.js";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privatePem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -375,6 +376,92 @@ describe("readInboundEmail", () => {
     const email = await readInboundEmail(bytes(raw), { resolver });
 
     expect(email.text).toBe(`${"a".repeat(INBOUND_EMAIL_TEXT_MAX_CHARS - 1)}\n[…]`);
+  });
+
+  it("reads a long body whole for the inbox, beside the cut text that keys it", async () => {
+    const body = "word ".repeat(INBOUND_EMAIL_TEXT_MAX_CHARS).trim();
+    const email = await readInboundEmail(bytes(message(plain, `${body}\r\n`)), { resolver });
+    const short = await readInboundEmail(
+      bytes(message(plain, `${body.slice(0, INBOUND_EMAIL_TEXT_MAX_CHARS)} other end\r\n`)),
+      { resolver },
+    );
+
+    expect(email.wholeText).toBe(body);
+    expect(email.text).toHaveLength(INBOUND_EMAIL_TEXT_MAX_CHARS + "\n[…]".length);
+    expect(email.key).toBe(short.key);
+  });
+
+  it("marks an HTML body whose markup was longer than is read", async () => {
+    const paragraph = "<p>Stock is steady.</p>";
+    const { wholeText } = await inboundEmailBodyText(undefined, paragraph.repeat(10_000));
+
+    expect(wholeText.endsWith("\n[…]")).toBe(true);
+    expect((await inboundEmailBodyText(undefined, paragraph)).wholeText).toBe("Stock is steady.");
+  });
+
+  it("prefers readable HTML in a multipart email and preserves its deduplication key", async () => {
+    const fallback = "Open this message in your browser.";
+    const html = [
+      '<div style="display:none !important">Inbox preview</div>',
+      '<div style="visibility:hidden">Hidden details</div>',
+      '<div style="font-size:0">Spacer text</div>',
+      "<div hidden>More hidden text</div>",
+      "<p>Delivery on <strong>Tuesday</strong>.</p>",
+      '<p><a href="https://example.test/order">Track the order</a></p>',
+      "<blockquote>The original order is attached.</blockquote>",
+      '<div class="gmail_signature">Signature details</div>',
+    ].join("");
+    const raw = message(
+      [
+        ...plain.filter((line) => !line.startsWith("Content-Type")),
+        'Content-Type: multipart/alternative; boundary="alternative"',
+      ],
+      [
+        "--alternative",
+        "Content-Type: text/plain",
+        "",
+        fallback,
+        "--alternative",
+        "Content-Type: text/html",
+        "",
+        html,
+        "--alternative--",
+        "",
+      ].join("\r\n"),
+    );
+    const email = await readInboundEmail(bytes(raw), { resolver });
+    const previous = await readInboundEmail(bytes(message(plain, fallback)), { resolver });
+
+    expect(email.key).toBe(previous.key);
+    expect(email.previousText).toBe(fallback);
+    expect(email.wholeText).toBe(
+      "Delivery on Tuesday.\nTrack the order (https://example.test/order)\nThe original order is attached.\nSignature details",
+    );
+    expect(email.modelText).toBe(
+      "Delivery on Tuesday.\nTrack the order (https://example.test/order)\nThe original order is attached.",
+    );
+  });
+
+  it("uses plain text when the HTML body has no readable content", async () => {
+    const { text, modelText } = await inboundEmailBodyText(
+      "Delivery on Tuesday.",
+      '<p style="display:none">Inbox preview</p><img src="logo.png">',
+    );
+
+    expect(text).toBe("Delivery on Tuesday.");
+    expect(modelText).toBe(text);
+  });
+
+  it("uses a complete plain-text alternative when the HTML would cut the delivery prompt", async () => {
+    const request = "Please confirm delivery on Tuesday.";
+    const hiddenPreview = "preview ".repeat(3_000);
+    const { modelText, wholeText } = await inboundEmailBodyText(
+      request,
+      `<style>.preview{display:none}</style><div class="preview">${hiddenPreview}</div><p>${request}</p>`,
+    );
+
+    expect(modelText).toBe(request);
+    expect(wholeText).toContain(request);
   });
 
   it("refuses mail with more parts than real mail has", async () => {

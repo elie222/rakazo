@@ -30,6 +30,8 @@ export interface Exec {
   input: Buffer[];
   inputClosed: boolean;
   closed: Set<string>;
+  /** File descriptors whose sockets have been asked to stop reading. */
+  paused: Set<string>;
   handlers: Map<string, IncusSocketHandlers>;
   finish: (code: number) => void;
 }
@@ -159,6 +161,12 @@ export class FakeIncus implements IncusClient {
           this.maybeStart(exec);
         }
       },
+      pause: () => {
+        exec.paused.add(fd);
+      },
+      resume: () => {
+        exec.paused.delete(fd);
+      },
     };
   }
 
@@ -194,6 +202,7 @@ export class FakeIncus implements IncusClient {
       input: [],
       inputClosed: false,
       closed: new Set(),
+      paused: new Set(),
       handlers: new Map(),
       finish: (code) => done.resolve(code),
     };
@@ -233,8 +242,10 @@ export class FakeIncus implements IncusClient {
     } else {
       emit("1", result.stdout);
       emit("2", result.stderr);
-      exec.handlers.get("1")?.close();
-      exec.handlers.get("2")?.close();
+      // Incus 7 ends each of these streams with an empty text frame and leaves it open for
+      // the client to close, exactly as it does for a terminal.
+      exec.handlers.get("1")?.message(Buffer.alloc(0), false);
+      exec.handlers.get("2")?.message(Buffer.alloc(0), false);
     }
     exec.finish(result.code ?? 0);
   }

@@ -88,12 +88,7 @@ export function createModelsStyles() {
       backgroundColor: native.fill,
       padding: 16,
       marginTop: 8,
-    },
-    link: {
-      color: native.label,
-      fontSize: 14,
-      textDecorationLine: "underline",
-      marginTop: 6,
+      gap: 12,
     },
     code: {
       color: native.label,
@@ -109,6 +104,7 @@ export function createModelsStyles() {
     },
     keySection: {
       marginTop: 4,
+      gap: 12,
     },
     keyInput: {
       minHeight: 48,

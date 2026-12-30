@@ -67,6 +67,9 @@ describe.skipIf(!enabled)("MCP catalog connect (PostgreSQL, offline providers)",
           createdAt: new Date(),
         },
       });
+      await prisma.member.create({
+        data: { id: randomUUID(), userId, organizationId, role: "member", createdAt: new Date() },
+      });
       await prisma.space.create({
         data: {
           id: spaceId,
@@ -101,6 +104,36 @@ describe.skipIf(!enabled)("MCP catalog connect (PostgreSQL, offline providers)",
   );
 
   it(
+    "skips an older blocked personal server at the shared endpoint",
+    asActor(async () => {
+      const endpoint = "https://shared.example.test/mcp";
+      const config = { name: "Shared", slug: "shared", transport: "streamable_http", endpoint };
+      await prisma.mcpServer.create({
+        data: { ...config, userId: actor.userId, spaceId: actor.spaceId, createdAt: new Date(0) },
+      });
+      const shared = await runAsSystem("share the same endpoint", async () => {
+        await prisma.organization.update({
+          where: { id: organizationId },
+          data: { allowPersonalMcp: false },
+        });
+        return prisma.mcpServer.create({ data: { ...config, organizationId } });
+      });
+      try {
+        const result = await client().mcp.servers.connect({ name: config.name, endpoint });
+        expect(result.server.id).toBe(shared.id);
+      } finally {
+        await runAsSystem("restore connection policy", async () => {
+          await prisma.mcpServer.delete({ where: { id: shared.id } });
+          await prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalMcp: true },
+          });
+        });
+      }
+    }),
+  );
+
+  it(
     "adds one server when two sign-ins to the same new address start together",
     asActor(async () => {
       vi.spyOn(mcpOAuth, "begin").mockResolvedValue({ status: "authorization_not_requested" });
@@ -128,6 +161,22 @@ describe.skipIf(!enabled)("MCP catalog connect (PostgreSQL, offline providers)",
       const again = await rpc.mcp.servers.connect({ name: "Tracker", endpoint });
 
       expect(again.server.id).not.toBe(server.id);
+    }),
+  );
+
+  it(
+    "never connects a bot to another account of a disabled server at that address",
+    asActor(async () => {
+      vi.spyOn(mcpOAuth, "begin").mockResolvedValue({ status: "authorization_not_requested" });
+      const rpc = client();
+      const endpoint = "https://mcp.tracker.example.test/mcp";
+      const { server } = await rpc.mcp.servers.connect({ name: "Tracker", endpoint });
+      const team = await rpc.mcp.servers.addAccount({ id: server.id, name: "Team" });
+      await prisma.mcpServer.update({ where: { id: server.id }, data: { enabled: false } });
+
+      const again = await rpc.mcp.servers.connect({ name: "Tracker", endpoint });
+
+      expect(again.server.id).not.toBe(team.id);
     }),
   );
 

@@ -1,7 +1,12 @@
 import * as z from "zod";
+import { PAGE_WEB_APP_SPACE_PARAM } from "../artifacts/page-apps.js";
 import { Id } from "../ids.js";
+import { ThreadMessageSchema } from "./thread-message.js";
 
 export const TEAM_CHAT_RULES_MAX_LENGTH = 4000;
+const TEAM_CHAT_ACCESS_LEVELS = ["channel", "knowledge", "knowledge_and_apps"] as const;
+export const TeamChatAccessSchema = z.enum(TEAM_CHAT_ACCESS_LEVELS);
+export type TeamChatAccess = z.infer<typeof TeamChatAccessSchema>;
 export const AutomatedSenderPolicyModeSchema = z.enum(["ignore", "rollup", "action", "user"]);
 export type AutomatedSenderPolicyMode = z.infer<typeof AutomatedSenderPolicyModeSchema>;
 
@@ -38,12 +43,16 @@ export type AutomatedSender = z.infer<typeof AutomatedSenderSchema>;
 export const ExternalConversationPolicySchema = z.object({
   teamChatAmbientEnabled: z.boolean().nullable(),
   teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).nullable(),
+  teamChatAccess: TeamChatAccessSchema.default("channel"),
   automatedSenderPolicies: AutomatedSenderPoliciesSchema,
 });
 export type ExternalConversationPolicy = z.infer<typeof ExternalConversationPolicySchema>;
 
 export const UpdateExternalConversationPolicyInput = ExternalConversationPolicySchema.extend({
   externalConversationId: Id,
+  previousPolicy: ExternalConversationPolicySchema.optional(),
+  /** Another of the linking member's bots to answer this conversation; one of its `botChoices`. */
+  botId: Id.optional(),
 });
 export type UpdateExternalConversationPolicyInput = z.infer<
   typeof UpdateExternalConversationPolicyInput
@@ -58,6 +67,7 @@ export const ExternalConversationSchema = z.object({
   participantNames: z.array(z.string()),
   teamChatAmbientEnabled: z.boolean().nullable(),
   teamChatRules: z.string().nullable(),
+  teamChatAccess: TeamChatAccessSchema.default("channel"),
   automatedSenderPolicies: AutomatedSenderPoliciesSchema,
   automatedSenders: z.array(AutomatedSenderSchema),
   threadId: Id,
@@ -66,3 +76,14 @@ export const ExternalConversationSchema = z.object({
   updatedAt: z.string(),
 });
 export type ExternalConversation = z.infer<typeof ExternalConversationSchema>;
+
+/** Where the web app answers what a team-chat conversation's runs wait on, in its Space. */
+export function externalConversationAsksPath(externalConversationId: string, spaceId: string) {
+  return `/app/c/${encodeURIComponent(externalConversationId)}?${PAGE_WEB_APP_SPACE_PARAM}=${encodeURIComponent(spaceId)}`;
+}
+
+/** A team-chat conversation's waiting requests, which its linking member answers in the app. */
+export const ExternalConversationAsksSchema = z.object({
+  title: z.string(),
+  messages: z.array(ThreadMessageSchema),
+});

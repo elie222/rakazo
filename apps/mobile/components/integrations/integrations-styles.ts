@@ -1,3 +1,4 @@
+import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
 import { StyleSheet } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native } from "../../lib/native/native";
@@ -58,7 +59,14 @@ export function createIntegrationsStyles() {
     secondary: { color: native.secondaryLabel, fontSize: 13 },
     inlineLink: { color: native.label, fontSize: 13, textDecorationLine: "underline" },
     pressed: { backgroundColor: native.fillPressed },
-    categoryPicker: { alignSelf: "flex-start" },
+    rowLink: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 },
+    dimmed: { opacity: 0.6 },
+    categoryRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
     sectionHeader: {
       marginTop: 10,
       flexDirection: "row",
@@ -106,7 +114,22 @@ export function createIntegrationsStyles() {
       gap: 8,
     },
     toolsBody: { gap: 8, paddingTop: 4 },
+    toolSummary: { flex: 1, minWidth: 0 },
+    toolPicker: { width: 100 },
     toolName: { color: native.label, fontSize: 14 },
-    addCustom: { alignSelf: "flex-end", padding: 12 },
+    addCustom: { padding: 12 },
   });
+}
+
+export function connectionInputStyle(tokens: ReturnType<typeof mobileTokens>) {
+  return {
+    color: native.label,
+    ...typeScale.body,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: mobileRadius.input,
+    borderWidth: 1,
+    borderColor: tokens.input,
+    backgroundColor: tokens.background,
+  };
 }

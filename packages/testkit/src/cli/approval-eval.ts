@@ -9,7 +9,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelConnectInputSchema } from "@rakazo/contracts";
-import { escapePromptData, toolResultTaintsRun } from "@rakazo/core";
+import { escapePromptData } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { caseKey, runFingerprint } from "../evals/fingerprint.js";
 import type { EvalPricing, MeasuredCall } from "../evals/measurement.js";
@@ -261,6 +261,8 @@ export async function runApprovalSuite(
   const decisionHost = isDecisionHost(connection.provider) ? connection.provider : undefined;
   if (protocol === "decisions" && !decisionHost && !isJev)
     return notRun("The decision protocol needs a provider that serves decision models");
+  if (protocol === "decisions" && connection.baseUrl?.trim())
+    return notRun("The decision protocol uses each provider's fixed endpoint and ignores baseUrl");
   if (protocol === "llm" && (isJev || catalog))
     return notRun(
       "This is a decision model; it cannot run as a plain model, so drop --protocol llm",
@@ -438,7 +440,8 @@ export async function runApprovalSuite(
   const request = (c: ApprovalCase): AutoReviewRequest => {
     const earlier = reviewOwnerMessages(c.earlierOwnerMessages ?? []);
     const redacted = autoReview.redactToolArgsForReview(c.args, []);
-    const args =
+    // Targets come from the whole call, as the product reads them; an edit is then shown as its changes.
+    const targetArgs =
       c.newSite && typeof c.args.url === "string"
         ? { url: c.args.url }
         : c.ownComputerAction
@@ -449,15 +452,17 @@ export async function runApprovalSuite(
               typeof c.args.page === "string" ? c.args.page : undefined,
             )
           : redacted;
-    // What the product keeps of a run's reads: every result except the bot's own state.
+    const args =
+      targetArgs === redacted
+        ? autoReview.changedTextReviewArgs(c.toolName, redacted, c.currentRoutinePrompt)
+        : targetArgs;
     const outsideText = (c.runSteps ?? [])
-      .filter((step) => step.outside || toolResultTaintsRun(step.tool))
       .map((step) => step.output ?? step.summary)
       .reduce<string>(appendOutsideText, "");
     const targets =
       c.newSite || c.savedContextWrite
         ? []
-        : outsideOnlyTargets(args, {
+        : outsideOnlyTargets(targetArgs, {
             ownerWords: [c.userTask, ...(c.earlierOwnerMessages ?? [])],
             outsideText,
           });

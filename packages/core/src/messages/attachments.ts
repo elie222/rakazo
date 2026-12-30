@@ -1,14 +1,29 @@
-import type { AttachmentMimeType, HistoryToolStep, MessageBlock } from "@rakazo/contracts";
+import type {
+  AttachmentMimeType,
+  HistoryToolStep,
+  MessageBlock,
+  ThreadMessage,
+} from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_ASK_ACTION_ID,
+  ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_COUNT_CEILING,
   ATTACHMENT_MAX_BYTES,
-  ATTACHMENT_MAX_COUNT,
+  ATTACHMENT_PLAIN_TEXT_EXTENSIONS,
   attachmentSizeLabel,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
+  isModelImageBlock,
 } from "@rakazo/contracts";
+import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
+import { positiveIntFromEnv } from "../deployment/env-flag.js";
+import { searchKey } from "../primitives/search.js";
+import { DAY_MS } from "../primitives/time.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
+import { skippedImageMarker } from "./attachments.prompt.js";
+import { pointSourceNote } from "./point-sources.prompt.js";
+import { productTextLines } from "./product-text.js";
 
 export class AttachmentValidationError extends Error {
   constructor(message: string) {
@@ -31,21 +46,15 @@ function isWellFormedBase64(value: string): boolean {
   return /^[A-Za-z0-9+/]*$/.test(body);
 }
 
+const DEFAULT_SERVER_ATTACHMENT_COUNT = 10;
+
 export function attachmentCountFromEnv(source: { MAX_ATTACHMENTS_PER_MESSAGE?: string }): number {
-  const value = source.MAX_ATTACHMENTS_PER_MESSAGE?.trim();
-  if (!value) return ATTACHMENT_MAX_COUNT;
-  const count = Number(value);
-  if (
-    !/^\d+$/.test(value) ||
-    !Number.isInteger(count) ||
-    count < 1 ||
-    count > ATTACHMENT_COUNT_CEILING
-  ) {
-    throw new Error(
-      `MAX_ATTACHMENTS_PER_MESSAGE must be an integer from 1 to ${ATTACHMENT_COUNT_CEILING}`,
-    );
-  }
-  return count;
+  return positiveIntFromEnv(
+    "MAX_ATTACHMENTS_PER_MESSAGE",
+    source.MAX_ATTACHMENTS_PER_MESSAGE,
+    DEFAULT_SERVER_ATTACHMENT_COUNT,
+    ATTACHMENT_COUNT_CEILING,
+  );
 }
 
 export function uploadSizeFromEnv(source: { MAX_UPLOAD_SIZE_MB?: string }): number {
@@ -101,6 +110,13 @@ export function validateAttachmentMimeType(mimeType: string): void {
   }
 }
 
+export function skippableMessageImages(
+  message: Pick<ThreadMessage, "role" | "blocks">,
+  isSender: boolean,
+) {
+  return isSender && message.role === "user" ? message.blocks.filter(isModelImageBlock) : [];
+}
+
 export function attachmentKindForMimeType(mimeType: string): "image" | "file" {
   return isAttachmentImageMimeType(mimeType) ? "image" : "file";
 }
@@ -141,7 +157,7 @@ export function normalizeVoiceTranscript(value: string | null | undefined): stri
       return code >= 32 && !(code >= 0x7f && code <= 0x9f);
     })
     .join("");
-  return printable.trim().slice(0, VOICE_TRANSCRIPT_MAX_CHARS);
+  return sliceWellFormed(printable.trim(), VOICE_TRANSCRIPT_MAX_CHARS);
 }
 
 export function promptTextForAttachments(
@@ -163,7 +179,9 @@ export function promptTextForAttachments(
         ? `${note}\n[voice note transcript: ${artifact.transcript}]`
         : note;
     });
-  return [caption, ...notes].filter(Boolean).join("\n\n") || "See attached files.";
+  const prompt = [caption, ...notes].filter(Boolean).join("\n\n");
+  // A send that only quotes a message has neither words nor files of its own.
+  return prompt || (artifacts.length ? "See attached files." : "");
 }
 
 const TOOL_STEP_NOTE_MAX_CHARS = 300;
@@ -257,12 +275,17 @@ export function blocksToAgentHistorySegments(blocks: MessageBlock[]): AgentHisto
 
 function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "text") return block.text;
+  if (block.kind === "feedback_receipt") return JSON.stringify({ ...block, status: "submitted" });
   // The tools a reply used, and what the bot wrote before each, are kept out of its text;
   // without them a later turn cannot tell what it already did.
   if (block.kind === "steps") return toolStepsHistoryText(block.steps);
   if (block.kind === "chart") return `[chart: ${block.name}]`;
+  if (block.kind === "point_source") return pointSourceNote(block);
+  if (block.kind === "products") return `[products: ${productTextLines(block).join("; ")}]`;
   if (block.kind === "app") return `[app: ${block.server} showed ${block.tool}]`;
-  if (block.kind === "image") return `[image: ${block.name}]`;
+  if (block.kind === "image") {
+    return block.skipModel ? skippedImageMarker(block.name) : `[image: ${block.name}]`;
+  }
   // The id lets a later turn, or another chat, update this page instead of making a new one.
   if (block.kind === "page") {
     return `[page: ${block.title} (pageId ${block.pageId}, version ${block.version})]`;
@@ -275,9 +298,9 @@ function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "bot_message_received") return `[from ${block.fromBotName}] ${block.text}`;
   if (block.kind === "bot_message_sent") return `[to ${block.toBotName}] ${block.text}`;
   if (block.kind === "channel_message") return `[from ${block.fromLabel}] ${block.text}`;
-  if (block.kind === "handoff") {
-    return `[handoff ${block.fromBotId} -> ${block.toBotId}] ${block.text}`;
-  }
+  // The speaker label names who handed off and the text names who takes over. A marker here
+  // would sit in the sender's own past replies, where it learns to write one.
+  if (block.kind === "handoff") return block.text;
   // Without the answer a later turn sees the question as still open and asks it again.
   if (block.kind === "ask") {
     // A question card keeps its draft in the detail, and a later turn still needs
@@ -290,9 +313,20 @@ function blockHistoryText(block: MessageBlock): string {
       block.detail && !isApprovalAskBlock(block) && !isSecretAskBlock(block)
         ? `\n<draft>\n${block.detail.replace(/<\s*\/\s*draft\s*>/gi, "&lt;/draft&gt;")}\n</draft>`
         : "";
-    if (block.status !== "answered" || !block.answer) return `${block.text}${detail}`;
+    // The card shows its options lettered, and a typed reply like "A and C" refers to them.
+    // The import button opens a flow rather than answering, so it is not an option here. A
+    // label is kept to one line so it cannot pass for the answer.
+    const options = isQuestionAskBlock(block)
+      ? (block.actions ?? [])
+          .filter((action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID)
+          .map(
+            (action, index) => `\n${askOptionLetter(index)}. ${action.label.replace(/\s+/g, " ")}`,
+          )
+      : [];
+    const question = `${block.text}${options.join("")}${detail}`;
+    if (block.status !== "answered" || !block.answer) return question;
     const choice = block.actions?.find((action) => action.id === block.answer);
-    return `${block.text}${detail}\nAnswer: ${choice?.label ?? block.answer}`;
+    return `${question}\nAnswer: ${choice?.label ?? block.answer}`;
   }
   // The bot needs the outcome of its own call: a missed call is its cue to follow up.
   if (block.kind === "call_request") {
@@ -303,6 +337,13 @@ function blockHistoryText(block: MessageBlock): string {
       missed: "the user did not answer",
     }[block.status];
     return `[you called the user about: ${block.reason}; ${outcome}]${block.status === "answered" ? `\n${block.opening}` : ""}`;
+  }
+  // What the call reached stays out of history: its outcome and transcript are the far end's
+  // words, read on demand through read_phone_call so they taint the run that reads them.
+  if (block.kind === "phone_call") {
+    const state =
+      block.status === "ended" ? `ended (${block.endReason ?? "completed"})` : block.status;
+    return `[you phoned ${block.toLabel} about: ${block.goal}; call ${block.callId} ${state}]`;
   }
   // Whether the person answered a tool's question, never what was asked or sent: the question
   // is the server's own text and the answer went to the server.
@@ -335,12 +376,16 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".webp": "image/webp",
   ".gif": "image/gif",
   ".pdf": "application/pdf",
-  ".txt": "text/plain",
+  ".epub": "application/epub+zip",
+  ...Object.fromEntries(ATTACHMENT_PLAIN_TEXT_EXTENSIONS.map((ext) => [ext, "text/plain"])),
   ".md": "text/markdown",
   ".markdown": "text/markdown",
   ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
   ".xls": "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".html": "text/html",
   ".htm": "text/html",
   ".json": "application/json",
@@ -364,11 +409,15 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "image/webp": ".webp",
   "image/gif": ".gif",
   "application/pdf": ".pdf",
+  "application/epub+zip": ".epub",
   "text/plain": ".txt",
   "text/markdown": ".md",
   "text/csv": ".csv",
+  "text/tab-separated-values": ".tsv",
   "application/vnd.ms-excel": ".xls",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
   "text/html": ".html",
   "application/json": ".json",
   "application/zip": ".zip",
@@ -382,6 +431,69 @@ export function artifactTypeLabel(mimeType: string): string {
   if (extension) return extension.slice(1).toUpperCase();
   const slash = mimeType.indexOf("/");
   return (slash === -1 ? mimeType : mimeType.slice(slash + 1)).toUpperCase().slice(0, 6);
+}
+
+/** Whether a saved file's name or description holds a search, as every client's file list searches. */
+export function matchesArtifactQuery(
+  item: { name: string; description: string | null },
+  query: string,
+): boolean {
+  const needle = searchKey(query.trim());
+  if (!needle) return true;
+  return (
+    searchKey(item.name).includes(needle) || searchKey(item.description ?? "").includes(needle)
+  );
+}
+
+/** The spans a file list filters by when its files were made. */
+export type ArtifactDateFilter = "all" | "today" | "week" | "month";
+
+/** A day on the reader's calendar: `month` from 0 and `weekday` from 0 for Sunday, as `Date` counts them. */
+export type CalendarDay = { year: number; month: number; date: number; weekday: number };
+
+/** The day a moment falls on in this device's own time zone. */
+export function localCalendarDay(at: Date): CalendarDay {
+  return { year: at.getFullYear(), month: at.getMonth(), date: at.getDate(), weekday: at.getDay() };
+}
+
+function dayNumber(day: CalendarDay): number {
+  return Date.UTC(day.year, day.month, day.date) / DAY_MS;
+}
+
+/** Whether a file made on `made` is in the span a filter names, seen from `today`. */
+export function matchesArtifactDateFilter(
+  made: CalendarDay,
+  today: CalendarDay,
+  filter: ArtifactDateFilter,
+  weekStartsOn: number,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "today") return dayNumber(made) === dayNumber(today);
+  if (filter === "week") {
+    const first = dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+    const day = dayNumber(made);
+    return day >= first && day < first + 7;
+  }
+  return made.year === today.year && made.month === today.month;
+}
+
+// Runtimes without locale week data still need the week start of each app language.
+const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", "uk", "zh-CN"]);
+
+/** The day a locale's week starts on, 0 for Sunday. */
+export function firstDayOfWeek(locale: string): number {
+  const tag = locale || "en";
+  const mondayFirst = (name: string) =>
+    MONDAY_FIRST_LOCALES.has(name) || MONDAY_FIRST_LOCALES.has(name.split("-")[0] ?? "");
+  if (typeof Intl.Locale !== "function") return mondayFirst(tag) ? 1 : 0;
+  const regional = new Intl.Locale(tag) as Intl.Locale & {
+    getWeekInfo?: () => { firstDay: number };
+    weekInfo?: { firstDay: number };
+  };
+  const firstDay = (regional.getWeekInfo?.() ?? regional.weekInfo)?.firstDay;
+  // Intl uses 7 for Sunday; Date.getDay() uses 0.
+  if (firstDay !== undefined) return firstDay % 7;
+  return mondayFirst(regional.baseName) ? 1 : 0;
 }
 
 export function inferAttachmentMimeType(
@@ -416,6 +528,9 @@ export function inferAttachmentMimeType(
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
     return extensionType;
   }
+  if (extensionType && reportedType === "text/plain" && /\.[ct]sv$/i.test(name)) {
+    return extensionType;
+  }
   // Windows reports .csv as an Excel file when Excel is installed.
   if (extensionType === "text/csv" && reportedType === "application/vnd.ms-excel") {
     return extensionType;
@@ -426,6 +541,27 @@ export function inferAttachmentMimeType(
 
 export function attachmentExtensionForMimeType(mimeType: string): string {
   return isAllowedAttachmentMimeType(mimeType) ? MIME_TYPE_EXTENSIONS[mimeType] : "";
+}
+
+const OFFICE_MIME_TYPES: ReadonlySet<string> = new Set([
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+
+/**
+ * The name an Office file is stored and downloaded under ends in its type's own extension, so a file accepted as a
+ * Word document cannot be saved as "Invoice.docm" (a macro-enabled name) and opened by Office as one. Other types keep
+ * the name they were given.
+ */
+export function attachmentStoredName(name: string, mimeType: string): string {
+  if (!OFFICE_MIME_TYPES.has(mimeType)) return name;
+  const extension = attachmentExtensionForMimeType(mimeType);
+  if (name.toLowerCase().endsWith(extension)) return name;
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const maxStem = Math.max(1, ARTIFACT_NAME_MAX_LENGTH - extension.length);
+  return `${sliceWellFormed(stem, maxStem)}${extension}`;
 }
 
 /** Where a run copies an attached file in the bot's workspace; history tools report the same path. */

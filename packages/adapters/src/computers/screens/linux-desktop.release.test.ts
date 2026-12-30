@@ -1,4 +1,5 @@
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
+import { SandboxDamagedError } from "@rakazo/adapter-kit";
 import {
   BROWSER_STILL_RUNNING_EXIT,
   SCREEN_NOT_READY_EXIT,
@@ -83,6 +84,23 @@ describe("LinuxDesktop.releaseScreen", () => {
     },
   );
 
+  it("retires the route without tearing down a completed run's viewer", async () => {
+    const commands: string[] = [];
+    const desktop = new LinuxDesktop(host({ code: 0, stdout: "" }, commands));
+
+    await desktop.releaseScreen(computer, {
+      ...context,
+      keepScreenWarm: true,
+      browserEgressActive: true,
+    });
+
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toContain("browser-egress-");
+    expect(commands[0]).toContain("control-token-");
+    expect(commands[0]).not.toContain("view-target");
+    expect(commands[0]).not.toContain("RAKAZO_DESKTOP_RELEASED");
+  });
+
   it("tears the screen down when control revocation fails", async () => {
     const commands: string[] = [];
     const desktop = new LinuxDesktop(
@@ -123,6 +141,21 @@ describe("LinuxDesktop.connectScreen", () => {
     expect(error.message).toBe("computer desktop operation failed");
     expect(error.cause.message).toBe("exit 137");
   });
+
+  it("reports a read-only desktop filesystem as a damaged sandbox", async () => {
+    const desktop = new LinuxDesktop(
+      host({
+        code: 1,
+        stdout: "",
+        stderr:
+          "bash: line 4: /tmp/rakazo/desktop-assignments/deadbeef.lifecycle-lock: Read-only file system\n",
+      }),
+    );
+
+    await expect(desktop.setScreenControl(computer, false, context, "lease-1")).rejects.toThrow(
+      SandboxDamagedError,
+    );
+  });
 });
 
 describe("LinuxDesktop.stopBrowsers", () => {
@@ -157,6 +190,7 @@ describe("screen startup", () => {
         expect.objectContaining({
           level: "warn",
           message: "computer.screen_not_ready",
+          "sandbox.id": computer.id,
           reason: "computer browser CDP not ready on 9241 (running=yes)",
         }),
       ]);

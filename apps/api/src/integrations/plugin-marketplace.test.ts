@@ -33,11 +33,19 @@ function setup(approvedRows: (typeof approved)[] = [], pluginRepoFetcher?: Plugi
   });
   const router = createRouter({
     prisma: {
+      space: { findUnique: async () => null },
       pluginSubmission: { findMany: async () => approvedRows },
       user: { findUnique: async () => ({ email: actor.email, emailVerified: true }) },
     } as never,
     pluginMarketplaceRead: read,
     pluginRepoFetcher,
+    // Plugin servers are not reachable offline.
+    mcpOAuth: {
+      inspectOAuthRequirements: async () => ({
+        oauthClientRequired: false,
+        authorizationServer: null,
+      }),
+    } as never,
     env: {
       webOrigin: "http://localhost:5173",
       defaultProvider: "fake",
@@ -83,12 +91,12 @@ describe("marketplace RPC", () => {
       files: [
         { path: "notes/.cursor-plugin/plugin.json", content: JSON.stringify({ name: "notes" }) },
         { path: "notes/skills/plan/SKILL.md", content: skill("plan") },
-        { path: "notes/skills/interrogate/SKILL.md", content: skill("Interrogate") },
+        { path: "notes/skills/grill-me/SKILL.md", content: skill("Grill Me") },
       ],
     }));
     const [entry] = (await client(actor).marketplace.catalog({ query: "notes" })).entries;
     const preview = await client(actor).capabilities.pluginPreview({ source: entry!.source });
-    expect(preview.builtinNames).toEqual(["Interrogate"]);
+    expect(preview.builtinNames).toEqual(["Grill Me"]);
     const after = await client(actor).marketplace.catalog({ query: "notes" });
     expect(after.entries.map((row) => row.source)).toContain(entry!.source);
   });

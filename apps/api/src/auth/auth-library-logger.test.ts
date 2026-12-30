@@ -1,7 +1,7 @@
 import type { TestSink } from "@rakazo/logging";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { authLibraryLogger, withAuthLibraryFailures } from "../app.js";
+import { authLibraryLogger, withAuthLibraryFailures } from "./auth-library-failures.js";
 
 let sink: TestSink;
 beforeEach(() => {
@@ -33,4 +33,12 @@ it("reports the auth library's failure with its error when the request answers 5
   expect(sink.events).toMatchObject([
     { level: "error", message: "auth.request.failed", error: { message: "Unexpected origin" } },
   ]);
+});
+
+it.each([
+  [401, "warn"],
+  [500, "error"],
+])("logs a failure outside a request by its own status %s", (statusCode, level) => {
+  logger.log("error", "Failed", Object.assign(new Error("Failed"), { statusCode }));
+  expect(sink.events).toMatchObject([{ level, message: "auth.request.failed" }]);
 });

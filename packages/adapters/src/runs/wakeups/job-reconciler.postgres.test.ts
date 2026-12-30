@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
+import { routineWakeupJob } from "@rakazo/adapter-kit";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
 import { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import { createJobReconciler, createPostgresReconciliationLeadership } from "./job-reconciler.js";
+import { GraphileJobPublisher } from "./wakeup.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -34,13 +36,14 @@ describePostgres("bounded routine reconciliation (PostgreSQL contract)", () => {
     const db = createDb(databaseUrl!);
     const system = asSystem(db.prisma);
     const address = `reconciler-${randomUUID()}@example.test`;
+    const queue = new GraphileJobPublisher(db.pool);
+    const prefix = `routine-${randomUUID()}-`;
     let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> | undefined;
     try {
       identity = await runAsSystem("reconciliation fixture", () =>
         provisionMessagingIdentity(db.prisma, { provider: "email", address }),
       );
       const nextRunAt = new Date(Date.now() - 1_000);
-      const prefix = `routine-${randomUUID()}-`;
       await system.routine.createMany({
         data: Array.from({ length: 250 }, (_, i) => ({
           spaceId: identity!.spaceId,
@@ -60,7 +63,7 @@ describePostgres("bounded routine reconciliation (PostgreSQL contract)", () => {
         enqueue: async (job) => {
           published.push(job);
         },
-        enqueueIn: async () => undefined,
+        enqueueIn: async (_, job) => jobs.enqueue(job),
         enqueueManyIn: async () => undefined,
         cancelIn: async () => undefined,
         cancel: async () => undefined,
@@ -78,11 +81,22 @@ describePostgres("bounded routine reconciliation (PostgreSQL contract)", () => {
       await run(10);
       const routines = published.filter((job) => job.replaceKey?.startsWith(`routine:${prefix}`));
       expect(routines).toHaveLength(250);
+      // A publisher outside Graphile must still receive repairs when unused jobs remain.
+      await queue.enqueue(routineWakeupJob(`${prefix}0000`, new Date(Date.now() + 3600000)));
+      await queue.enqueue(routineWakeupJob(`${prefix}0001`, nextRunAt));
+      published.length = 0;
+      await run(10);
+      const repairs = published.map((job) => job.replaceKey);
+      expect(repairs).toContain(`routine:${prefix}0000`);
+      expect(repairs).toContain(`routine:${prefix}0001`);
       expect(new Set(routines.map((job) => job.replaceKey)).size).toBe(250);
       expect(routines.every((job) => job.availableAt?.getTime() === nextRunAt.getTime())).toBe(
         true,
       );
     } finally {
+      await queue.cancel(`routine:${prefix}0000`);
+      await queue.cancel(`routine:${prefix}0001`);
+      await queue.close();
       if (identity) {
         await system.messagingIdentity.deleteMany({ where: { address } });
         await system.organization.deleteMany({ where: { id: identity.spaceId } });

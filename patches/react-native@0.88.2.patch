@@ -1,0 +1,30 @@
+diff --git a/ReactCommon/react/utils/SimpleThreadSafeCache.h b/ReactCommon/react/utils/SimpleThreadSafeCache.h
+--- a/ReactCommon/react/utils/SimpleThreadSafeCache.h
++++ b/ReactCommon/react/utils/SimpleThreadSafeCache.h
+@@ -39,3 +39,17 @@
+   {
++    std::unique_lock lock(mutex_);
++#ifdef __APPLE__
++    // UIKit text measurement can block the main thread if another layout holds this lock.
++    if (auto it = map_.find(key); it != map_.end()) {
++      list_.splice(list_.begin(), list_, it->second);
++      return it->second->second;
++    }
++    lock.unlock();
++    auto value = generator();
++    lock.lock();
++    // A concurrent layout may have filled the entry. Copy the result before unlocking.
++    return getMapIterator(key, [&]() { return std::move(value); })->second->second;
++#else
+     return getMapIterator(key, std::move(generator))->second->second;
++#endif
+   }
+@@ -51,2 +65,3 @@
+   {
++    std::lock_guard<std::mutex> lock(mutex_);
+     auto it = getMapIterator(key, std::move(generator));
+@@ -79,4 +94,2 @@
+   {
+-    std::lock_guard<std::mutex> lock(mutex_);
+-
+     if (auto it = map_.find(key); it != map_.end()) {

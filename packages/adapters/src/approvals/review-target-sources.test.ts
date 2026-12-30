@@ -6,6 +6,7 @@ import {
   MAX_OUTSIDE_TEXT_CHARS,
   outsideOnlyTargets,
   outsideTextOf,
+  replayOutsideText,
 } from "./review-target-sources.js";
 
 const read = (...content: unknown[]) => content.reduce<string>(appendOutsideText, "");
@@ -161,6 +162,47 @@ describe("actionTargets", () => {
     expectLinearTime(() => actionTargets({ to: value }));
   });
 
+  it("reads a recipient under a key that only contains a free-text word", () => {
+    expect(
+      actionTargets({
+        context_email: "a@x.example",
+        footnoteUrl: "https://notes.example/page",
+        keynote_contact: "b@x.example",
+        entitled_user: "c@x.example",
+        value: "d@x.example",
+        context: "e@x.example",
+        footnote: "f@x.example",
+      }).map((target) => target.value),
+    ).toEqual([
+      "a@x.example",
+      "notes.example",
+      "b@x.example",
+      "c@x.example",
+      "d@x.example",
+      "e@x.example",
+      "f@x.example",
+    ]);
+  });
+
+  it.each([
+    "body",
+    "html_body",
+    "htmlBody",
+    "comment.text",
+    "notes",
+    "Subject",
+    "htmlbody",
+    "plaintext",
+    "values",
+  ])("skips an address in the free-text key %s", (key) => {
+    expect(actionTargets({ [key]: "a@x.example" })).toEqual([]);
+  });
+
+  it("reads a long one-run key in linear time", () => {
+    expectLinearTime(() => actionTargets({ [`${"a".repeat(200_000)}x`]: "a@x.example" }));
+    expectLinearTime(() => actionTargets({ [`${"aA".repeat(100_000)}x`]: "a@x.example" }));
+  });
+
   it("reads recipients from nested batches", () => {
     expect(
       actionTargets({
@@ -184,4 +226,21 @@ describe("appendOutsideText", () => {
     expect(kept).toHaveLength(MAX_OUTSIDE_TEXT_CHARS);
     expect(kept.startsWith("old")).toBe(false);
   });
+});
+
+it("keeps exactly the sequential review suffix and stops before evicted results", () => {
+  for (const size of [
+    1,
+    MAX_OUTSIDE_TEXT_CHARS - 1,
+    MAX_OUTSIDE_TEXT_CHARS,
+    MAX_OUTSIDE_TEXT_CHARS + 1,
+  ]) {
+    const results = [{ value: "Ａ".repeat(size) }, " ", "B"];
+    expect(replayOutsideText(["prefix"], results.toReversed())).toBe(read("prefix", ...results));
+  }
+  function* results() {
+    yield "a".repeat(MAX_OUTSIDE_TEXT_CHARS);
+    throw new Error("older transcript should not be read");
+  }
+  expect(replayOutsideText([], results())).toHaveLength(MAX_OUTSIDE_TEXT_CHARS);
 });

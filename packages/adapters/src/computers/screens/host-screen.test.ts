@@ -1,13 +1,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
 import type { HostComputerFrame } from "../host/host-computer-protocol.js";
 import { hostComputerDeadlineMs } from "../host/host-computer-protocol.js";
 import { createHostComputerRunner } from "../host/host-computer-runner.js";
 import type { HostScreen } from "./host-screen.js";
-import { HostScreenError } from "./host-screen.js";
+import { actThenObserve, HostScreenError, LIVE_SCREEN_ACTION_MS } from "./host-screen.js";
 
 const observation = { app: "TextEdit", tree: "- [0] AXWindow" };
 
@@ -154,4 +155,33 @@ describe("host computer refusals", () => {
       readFrames({ method: "readFile", botId: "bot-1", path: "notes.txt" }),
     ).resolves.toContainEqual({ error: "Local computer operation failed" });
   });
+});
+
+it("returns a completed click even when the live refresh ignores cancellation", async () => {
+  vi.useFakeTimers();
+  const perform = vi.fn(async () => {
+    vi.advanceTimersByTime(2000);
+  });
+  const stalled = deferred<typeof observation>();
+  const reading = deferred<AbortSignal>();
+  try {
+    const result = actThenObserve(
+      new AbortController().signal,
+      [{ kind: "click", element: 1 }],
+      perform,
+      (signal) => {
+        reading.resolve(signal);
+        return stalled.promise;
+      },
+      true,
+    );
+    const signal = await reading.promise;
+    await vi.advanceTimersByTimeAsync(LIVE_SCREEN_ACTION_MS - 2000 - 1);
+    expect(signal.aborted).toBe(true);
+    expect(await result).toEqual({ completed: 1 });
+    expect(perform).toHaveBeenCalledOnce();
+  } finally {
+    stalled.resolve(observation);
+    vi.useRealTimers();
+  }
 });

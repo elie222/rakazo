@@ -1,16 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { ORPCError, onError, os } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import {
   SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
+  SandboxMemoryFullError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   VoiceAccountError,
 } from "@rakazo/adapter-kit";
 import { ThreadMessagePageSchema } from "@rakazo/contracts";
-import { ClientError, MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
+import { ClientError, MODEL_IMAGE_INPUT_ERROR, userErrorMessage } from "@rakazo/core";
 import { IsolationError, SpaceDeletionInProgressError } from "@rakazo/db";
 import {
   createLogger,
@@ -147,6 +149,9 @@ describe("logUnexpectedRpcError", () => {
   it("names the fields a procedure's output got wrong, without their values", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    // The whole report event is scanned for the value, and its stack carries this checkout's
+    // path, so generate a fresh value that no checkout path can contain.
+    const privateFieldValue = `private-output-${randomUUID()}`;
     const router = {
       messages: os.output(ThreadMessagePageSchema).handler(() => ({
         threadId: "thread-1",
@@ -157,7 +162,9 @@ describe("logUnexpectedRpcError", () => {
             threadId: "thread-1",
             seq: 1,
             role: "user" as const,
-            blocks: [{ kind: "text" as const, text: 42 as unknown as string, private: "secret" }],
+            blocks: [
+              { kind: "text" as const, text: 42 as unknown as string, private: privateFieldValue },
+            ],
             createdAt: "2026-11-06T00:00:00.000Z",
           },
         ],
@@ -184,7 +191,7 @@ describe("logUnexpectedRpcError", () => {
           "messages.0.blocks.0.text: Invalid input: expected string, received number",
       }),
     ]);
-    expect(JSON.stringify(sink.events)).not.toContain("secret");
+    expect(JSON.stringify(sink.events)).not.toContain(privateFieldValue);
   });
 
   it("names the procedure and every cause behind an opaque failure", () => {
@@ -282,6 +289,19 @@ describe("logUnexpectedRpcError", () => {
         reason: "sandbox did not become ready",
       }),
     ]);
+  });
+
+  it("shows why a computer without memory to start did not, not an unreachable server", () => {
+    const error = new SandboxMemoryFullError();
+    let thrown: unknown;
+    try {
+      handleRpcError(error, ["computer", "boot"]);
+    } catch (failure) {
+      thrown = failure;
+    }
+    expect(userErrorMessage(thrown, { offline: "offline", fallback: "fallback" })).toBe(
+      error.message,
+    );
   });
 
   it("returns an unreachable computer provider as a retryable 503 without an error report", () => {
@@ -501,7 +521,10 @@ describe("handleHttpError with a client error its thrower already logged", () =>
     const response = await app.request("/inbound", { method: "POST" });
 
     expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toEqual({ error: "Try again in a moment." });
+    await expect(response.json()).resolves.toEqual({
+      error: "Try again in a moment.",
+      code: "SERVICE_UNAVAILABLE",
+    });
     expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
   });
 });

@@ -43,6 +43,7 @@ export async function registerPushToken() {
     } catch {
       return;
     }
+    if (generation !== currentSessionGeneration() || apiBase !== currentApiBase()) return;
     await rpc("notifications/registerPush", {
       token,
       ...(Platform.OS === "android" &&
@@ -57,10 +58,6 @@ export async function registerPushToken() {
     // Expo Go without an EAS project id and Android builds without a Firebase config
     // cannot mint an Expo push token.
   }
-}
-
-export async function unregisterPushToken() {
-  await rpc("notifications/unregisterPush").catch(() => undefined);
 }
 
 let callTokens: { expoToken?: string; voipToken?: string } = {};

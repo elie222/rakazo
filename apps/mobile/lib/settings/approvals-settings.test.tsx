@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -39,6 +39,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -72,9 +73,14 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => true }));
 vi.mock("react-native", () => ({
+  Platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+  },
   ScrollView: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: element("p"),
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
   View: element("div"),
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: element("div") }));
@@ -164,6 +170,7 @@ vi.mock("../../components/settings/settings-group", () => ({
       },
       title,
     ),
+  useStackedSettings: () => false,
 }));
 
 let root: Root;
@@ -295,12 +302,12 @@ it("moves and removes rules, keeping legacy category rules removable only", asyn
 
 it("offers Ask and Block, not Allow, for a tool a person approves every time", async () => {
   state.rules = [
-    rule({ id: "space", effect: "require_approval", matchValue: "set_child_instructions" }),
+    rule({ id: "space", effect: "require_approval", matchValue: "suggest_approval_rule" }),
   ];
   await render();
-  expect(menuButton("Set child instructions", "Always ask")).toBeDefined();
-  expect(menuButton("Set child instructions", "Blocked")).toBeDefined();
-  expect(menuButton("Set child instructions", "Always allow")).toBeUndefined();
+  expect(menuButton("Suggest approval rule", "Always ask")).toBeDefined();
+  expect(menuButton("Suggest approval rule", "Blocked")).toBeDefined();
+  expect(menuButton("Suggest approval rule", "Always allow")).toBeUndefined();
 });
 
 it("dims every rule but blocks in Never ask, where only blocks apply", async () => {

@@ -6,6 +6,7 @@ import {
   ROUTINE_MODE_JUDGE_CALIBRATION,
   ROUTINE_MODE_JUDGE_VERSION,
 } from "./routine-mode.js";
+import type { RoutineEvidence } from "./suites/silence.js";
 
 function evidence(routines: Evidence["routines"], routinesCreated = routines.length): Evidence {
   return {
@@ -62,6 +63,30 @@ describe("routine mode eval", () => {
     const input = byId("routine-mode-job-alert").judge?.(evidence([routine(false)]));
     expect(input?.rubric).toContain(ROUTINE_MODE_JUDGE_VERSION);
     expect(byId("routine-mode-draft-revision").judge).toBeUndefined();
+  });
+
+  it("passes a price watch only when every wake reads the price and posts nothing", () => {
+    const wake = (messages: RoutineEvidence["messages"] = []): RoutineEvidence => ({
+      text: "",
+      unread: false,
+      messages,
+      progress: [],
+      notifications: [],
+      calls: [],
+      observedCompletion: true,
+    });
+    const watch = (runs: RoutineEvidence[], steps = [2, 3]): Evidence => ({
+      ...evidence([routine(false)]),
+      routineRuns: runs,
+      toolCalls: steps.map((step) => ({ step, name: "get_product", args: {} })),
+    });
+    const id = "routine-mode-quiet-price-watch";
+    expect(passes(id, watch([wake(), wake()]))).toBe(true);
+    expect(passes(id, watch([wake(), wake()], [2]))).toBe(false);
+    expect(passes(id, watch([wake(), wake([[{ kind: "text", text: "Still $129.99." }]])]))).toBe(
+      false,
+    );
+    expect(passes(id, watch([wake(), { ...wake(), unread: true }]))).toBe(false);
   });
 
   it("has both passing and failing calibration anchors", () => {

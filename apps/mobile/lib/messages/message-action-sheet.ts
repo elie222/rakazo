@@ -19,7 +19,7 @@ export function isMessageActionSheetAvailable() {
   );
 }
 
-type MessageAction = { text: string; onPress: () => void };
+type MessageAction = { text: string; onPress: () => void; destructive?: boolean };
 
 export function presentMessageActionSheet({
   actions,
@@ -38,10 +38,12 @@ export function presentMessageActionSheet({
   colorScheme: "light" | "dark";
 }): void {
   if (Platform.OS === "ios") {
+    const destructiveIndex = actions.findIndex((action) => action.destructive);
     showIOSActionSheet(
       {
         options: [...actions.map((action) => action.text), cancel],
         cancelButtonIndex: actions.length,
+        ...(destructiveIndex >= 0 ? { destructiveButtonIndex: destructiveIndex } : {}),
         title,
         userInterfaceStyle: colorScheme,
       },
@@ -61,9 +63,20 @@ export function presentMessageActionSheet({
     // Android alerts support three buttons. Back/outside tap dismisses every page.
     const buttons =
       remaining.length > 3
-        ? [...remaining.slice(0, 2), { text: more, onPress: () => showPage(remaining.slice(2)) }]
+        ? [
+            ...remaining.slice(0, 2).map((action) => ({
+              text: action.text,
+              onPress: action.onPress,
+              ...(action.destructive ? { style: "destructive" as const } : {}),
+            })),
+            { text: more, onPress: () => showPage(remaining.slice(2)) },
+          ]
         : [
-            ...remaining,
+            ...remaining.map((action) => ({
+              text: action.text,
+              onPress: action.onPress,
+              ...(action.destructive ? { style: "destructive" as const } : {}),
+            })),
             ...(remaining.length < 3 ? [{ text: cancel, style: "cancel" as const }] : []),
           ];
     Alert.alert(title ?? "", undefined, buttons, { cancelable: true });

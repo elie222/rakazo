@@ -18,6 +18,7 @@ export interface ModelEmulatorRequest {
 
 export type ModelEmulatorResponse =
   | { type: "text"; text: string }
+  | { type: "stream"; chunks: (signal: AbortSignal) => AsyncIterable<string> }
   | {
       type: "tools";
       calls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>;
@@ -72,6 +73,12 @@ export async function startModelEmulator(options: {
       response.writeHead(404).end();
       return;
     }
+    // Saving a connection reads the server's model list.
+    if (request.method === "GET" && request.url === "/v1/models") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ object: "list", data: [{ id: modelId, object: "model" }] }));
+      return;
+    }
     void (async () => {
       assert.equal(request.method, "POST", "Expected a model POST request");
       assert.equal(request.url, "/v1/chat/completions", "Unexpected model endpoint");
@@ -120,7 +127,16 @@ export async function startModelEmulator(options: {
           );
       };
       emit({ role: "assistant" });
-      if (reply.type === "tools") {
+      if (reply.type === "stream") {
+        const closed = new AbortController();
+        response.once("close", () => closed.abort());
+        for await (const content of reply.chunks(closed.signal)) {
+          if (closed.signal.aborted) return;
+          emit({ content });
+        }
+        if (closed.signal.aborted) return;
+        emit({}, "stop");
+      } else if (reply.type === "tools") {
         emit({
           tool_calls: reply.calls.map((call, index) => ({
             index,

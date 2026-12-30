@@ -1,6 +1,6 @@
 import type { AgentToolExecutionResult } from "@rakazo/adapter-kit";
 import { ModelOutputError } from "@rakazo/adapter-kit";
-import { FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
+import { FLEET_WRITE_TOOL_NAMES, renamedBuiltinToolName } from "@rakazo/contracts";
 import { APPROVED_ACTION_NOT_RUN_ERROR } from "@rakazo/core";
 import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
 import { argumentGiven } from "../bots/update-bot-patch.js";
@@ -8,10 +8,20 @@ import { argumentGiven } from "../bots/update-bot-patch.js";
 export type ApprovalPausedToolResult = AgentToolExecutionResult & { terminate: true };
 
 const internalTermination = Symbol("internalTermination");
+const internalAgentToolResultMark = Symbol("internalAgentToolResult");
+
+/** Mark a tool result as produced internally so external connectors cannot spoof `agent_tool_result`. */
+export function internalAgentToolResult<T extends AgentToolExecutionResult>(result: T): T {
+  return Object.assign(result, { [internalAgentToolResultMark]: true });
+}
+
+export function isInternalAgentToolResult(result: unknown): boolean {
+  return !!result && typeof result === "object" && internalAgentToolResultMark in result;
+}
 
 /** Preserve trusted control provenance across result copies without exposing it in JSON. */
 export function internalTerminatingResult<T extends AgentToolExecutionResult>(result: T): T {
-  return Object.assign(result, { [internalTermination]: true });
+  return internalAgentToolResult(Object.assign(result, { [internalTermination]: true }));
 }
 
 export function isInternalTermination(result: unknown): boolean {
@@ -51,7 +61,10 @@ export interface ApprovedEffectReplayQueue {
 export function createApprovedEffectReplayQueue(
   effects: readonly ApprovedEffectReplay[],
 ): ApprovedEffectReplayQueue {
-  const pending = [...effects];
+  const pending = effects.map((effect) => ({
+    ...effect,
+    kind: renamedBuiltinToolName(effect.kind),
+  }));
 
   return {
     nextToolName() {
@@ -233,6 +246,13 @@ export function boundDirectApprovalDetails(
     route: route as BoundApprovalRoute,
     args: payload.args as Record<string, unknown>,
   };
+}
+
+export function approvalRequestRoute(request: unknown, marker: string) {
+  return (
+    boundDirectApprovalDetails(request, marker)?.route ??
+    catalogApprovalDetails(request, marker)?.route
+  );
 }
 
 export function approvalRoutesMatch(
@@ -469,7 +489,7 @@ export function resolveDuplicateEffectGate(
 
 export type UncertainEffectResult = { error: string; uncertain: true };
 
-/** Fleet writes, including `update_bot` on a child, are checked with list_fleet. */
+/** Fleet writes, including `update_bot` on a child, are checked with list_bots. */
 function changesTheFleet(toolName: string, args: Record<string, unknown> | undefined): boolean {
   return (
     (FLEET_WRITE_TOOL_NAMES as readonly string[]).includes(toolName) ||
@@ -485,7 +505,7 @@ export function uncertainEffectResult(
     toolName === "set_child_bot_model" || toolName === "create_child_routine"
       ? "Ask the owner to verify the outcome before proposing another change; do not retry automatically."
       : changesTheFleet(toolName, args)
-        ? "Call list_fleet to check whether it happened before retrying."
+        ? "Call list_bots to check whether it happened before retrying."
         : "Verify the destination before proposing another action.";
   return {
     error: `The earlier ${toolName} execution was interrupted, so its outcome is unknown. It was not replayed to avoid a duplicate side effect. ${verify}`,

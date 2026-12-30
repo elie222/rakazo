@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -6,10 +6,12 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../lib/api/api";
-import type { CallDeps } from "../../lib/calls/call-session";
+import type { CallDeps } from "../../lib/calls/call-deps";
 import { endCall, startCall, toggleTranscript, useCallActive } from "../../lib/calls/call-session";
+import { saveSpeechRate } from "../../lib/calls/speech-rate-preference";
 import { hapticImpact } from "../../lib/native/haptics";
 import { CallCard } from "./CallCard";
+import { VoicePlayerBar } from "./voice-player-bar";
 
 vi.mock("../../lib/native/haptics", () => ({
   hapticImpact: vi.fn(),
@@ -43,12 +45,6 @@ vi.mock("expo-audio", () => ({
   AudioModule: { getRecordingPermissionsAsync: async () => ({ granted: true }) },
 }));
 vi.mock("expo-keep-awake", () => ({ useKeepAwake }));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async () => null),
-  setItemAsync: vi.fn(async () => undefined),
-  deleteItemAsync: vi.fn(async () => undefined),
-}));
-vi.mock("expo-router", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => true }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
@@ -121,14 +117,21 @@ vi.mock("../../lib/api/session", () => ({
     return () => sessionChange.listeners.delete(listener);
   },
 }));
-vi.mock("../../lib/native/native", () => ({ useMobileTokens: () => ({}) }));
+vi.mock("../../lib/native/native", () => ({
+  useMobileTokens: () => ({ foreground: "#000000" }),
+  useThemedStyles: (create: () => unknown) => create(),
+}));
+vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("expo-file-system", () => ({ File: class {} }));
-const idlePlayback = vi.hoisted(() => ({ status: "idle" }));
+const idlePlayback = vi.hoisted((): { status: string; callId?: string } => ({ status: "idle" }));
 vi.mock("../../lib/voice/voice", () => ({
   subscribeVoicePlayback: () => () => undefined,
   getVoicePlaybackState: () => idlePlayback,
+  pauseVoicePlayback: vi.fn(),
+  resumeVoicePlayback: vi.fn(),
+  stopVoicePlayback: vi.fn(),
   createSpeechOwner: () => Symbol("SpeechOwner"),
   speakText: vi.fn(),
   stopSpeaking: vi.fn(),
@@ -158,6 +161,7 @@ const deps: CallDeps = {
   audio: async () => undefined,
   cue: async () => undefined,
   waitSound: vi.fn(),
+  showError: vi.fn(),
 };
 
 describe("CallCard background lifetime", () => {
@@ -215,6 +219,57 @@ describe("CallCard background lifetime", () => {
     expect(render).toHaveBeenCalledExactlyOnceWith(false);
   });
 
+  it("keeps call and read-aloud speed buttons in sync", async () => {
+    idlePlayback.status = "playing";
+    try {
+      await act(async () => {
+        startCall({ botId: "bot-1", botName: "Ada" }, deps);
+        root.render(
+          <>
+            <CallCard />
+            <VoicePlayerBar />
+          </>,
+        );
+      });
+      const speeds = (rate: string) =>
+        container.querySelectorAll<HTMLButtonElement>(`[aria-label="Playback speed: ${rate}×"]`);
+      expect(speeds("1")).toHaveLength(2);
+      await act(async () => speeds("1")[0]!.click());
+      expect(speeds("1.25")).toHaveLength(2);
+      await act(async () => speeds("1.25")[1]!.click());
+      expect(speeds("1.5")).toHaveLength(2);
+    } finally {
+      idlePlayback.status = "idle";
+      await act(async () => {
+        await saveSpeechRate(1);
+      });
+    }
+  });
+
+  it("hides VoicePlayerBar while a voice call owns playback", async () => {
+    idlePlayback.status = "playing";
+    idlePlayback.callId = "call-1";
+    try {
+      await act(async () => {
+        startCall({ botId: "bot-1", botName: "Ada" }, deps);
+        root.render(
+          <>
+            <CallCard />
+            <VoicePlayerBar />
+          </>,
+        );
+      });
+      // Only CallCard's speed button renders; the duplicate VoicePlayerBar is hidden.
+      expect(
+        container.querySelectorAll<HTMLButtonElement>('[aria-label="Playback speed: 1×"]'),
+      ).toHaveLength(1);
+      expect(container.querySelector('[aria-label="Stop"]')).toBeNull();
+    } finally {
+      idlePlayback.status = "idle";
+      delete idlePlayback.callId;
+    }
+  });
+
   it("uses explicit hang-up feedback only when the Hang up button is pressed", async () => {
     act(() => root.render(<CallCard />));
     await act(async () => {
@@ -241,6 +296,9 @@ describe("CallCard background lifetime", () => {
 
     expect(startBackground).toHaveBeenCalledWith("Ada");
     expect(activeTags.has("rakazo-call")).toBe(true);
+    expect(useKeepAwake).toHaveBeenCalledWith("rakazo-call", {
+      suppressDeactivateWarnings: true,
+    });
   });
 
   it("releases the screen awake hold once the native service starts", async () => {

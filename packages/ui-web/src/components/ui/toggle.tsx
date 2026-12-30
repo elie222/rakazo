@@ -1,7 +1,7 @@
 "use client";
 
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
-import { cn } from "@rakazo/ui-web/lib/utils";
+import { stateClassName } from "@rakazo/ui-web/lib/utils";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 
@@ -12,6 +12,10 @@ const toggleVariants = cva(
       variant: {
         default: "bg-transparent",
         outline: "border border-input bg-transparent",
+        // An option in a segmented track. `background` sits below `muted` in dark mode, so the
+        // selected option takes a lighter fill there to read as raised.
+        segmented:
+          "bg-transparent text-body-sm aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:aria-pressed:bg-input/50",
       },
       size: {
         default:
@@ -36,7 +40,7 @@ function Toggle({
   return (
     <TogglePrimitive
       data-slot="toggle"
-      className={cn(toggleVariants({ variant, size, className }))}
+      className={stateClassName(toggleVariants({ variant, size }), className)}
       {...props}
     />
   );

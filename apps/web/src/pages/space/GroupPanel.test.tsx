@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot, Group } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -10,11 +10,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 // The alert dialog's Cancel closes it through onOpenChange, as Base UI does.
 let dismissDialog: (() => void) | undefined;
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
@@ -109,6 +104,7 @@ function fakeBot(id: string, name: string): Bot {
     webhookConfigured: false,
     fleetManagement: false,
     replyMode: "chat",
+    conversationMode: "shared",
     spawnKey: null,
   };
 }
@@ -186,6 +182,24 @@ afterEach(async () => {
 });
 
 describe("GroupSettings", () => {
+  it("does not undo a refreshed rename when only surrounding spaces changed", async () => {
+    const onSave = vi.fn(async () => undefined);
+    await render({ onSave });
+    const name = container.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        name,
+        `${group.name} `,
+      );
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await render({ onSave, group: { ...group, unread: true } });
+    expect(name.value).toBe(`${group.name} `);
+    await render({ onSave, group: { ...group, name: "Updated team" } });
+    await click("Save");
+    expect(onSave).toHaveBeenCalledWith({ name: undefined, botIds: undefined });
+  });
+
   it("follows a refreshed group in fields not edited and keeps the ones that were", async () => {
     const onSave = vi.fn(async () => undefined);
     await render({ onSave });
@@ -204,6 +218,17 @@ describe("GroupSettings", () => {
     };
     await render({ onSave, group: refreshed });
     expect(container.querySelector<HTMLInputElement>("input")!.value).toBe("My edit");
+    expect(button("Show all").getAttribute("aria-expanded")).toBe("false");
+    const selectedRunner = container.querySelector<HTMLElement>(
+      '[role="checkbox"][aria-label="Remove Runner from the group"]',
+    );
+    expect(selectedRunner?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => selectedRunner!.click());
+    const uncheckedRunner = container.querySelector<HTMLElement>(
+      '[role="checkbox"][aria-label="Add Runner to the group"]',
+    );
+    expect(uncheckedRunner?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => uncheckedRunner!.click());
     await click("Save");
     expect(onSave).toHaveBeenCalledWith({ name: "My edit", botIds: undefined });
   });
@@ -231,6 +256,21 @@ describe("GroupSettings", () => {
     const { onClose } = await render({ covered: true });
     await pressEscape();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("locks the submitted draft until a failed save can be edited again", async () => {
+    const pending = deferred();
+    await render({ onSave: () => pending.promise });
+    await click("Save");
+    const name = container.querySelector("input")!;
+    const member = container.querySelector<HTMLElement>('[role="checkbox"]')!;
+    await act(async () => member.click());
+    expect(member.getAttribute("aria-checked")).toBe("true");
+    expect(name.disabled).toBe(true);
+    await act(async () => pending.reject(new Error("Try again")));
+    expect(name.disabled).toBe(false);
+    await act(async () => member.click());
+    expect(member.getAttribute("aria-checked")).toBe("false");
   });
 
   it("stays open until a save in flight finishes, then closes", async () => {
@@ -298,6 +338,20 @@ describe("GroupSettings", () => {
 
   const rowNames = () =>
     [...container.querySelectorAll('[role="checkbox"]')].map((el) => el.parentElement?.textContent);
+
+  it("guards a roster replacement against intervening changes", async () => {
+    const onSave = vi.fn(async () => undefined);
+    await render({ onSave });
+    await click("Show all");
+    await act(async () => {
+      container.querySelector<HTMLElement>('[role="checkbox"][aria-label^="Add Runner"]')!.click();
+    });
+    await click("Save");
+    expect(onSave).toHaveBeenCalledWith({
+      botIds: ["bot-1", "bot-2", "bot-3"],
+      expectedBotIds: ["bot-1", "bot-2"],
+    });
+  });
 
   it("shows only group members until Show all expands the roster", async () => {
     await render();
