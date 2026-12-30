@@ -14,7 +14,7 @@ import {
   VAULT_KINDS,
   vaultKind,
 } from "@rakazo/contracts";
-import { vaultBotsChoosable } from "@rakazo/core";
+import { searchKey, vaultBotsChoosable } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { vaultSaveNotice } from "@rakazo/i18n/vault";
 import {
@@ -53,11 +53,6 @@ export { REVEAL_MS } from "./VaultItemDetail";
 
 /** Filters and search appear only once a vault holds enough to need them. */
 const SEARCH_FROM = 8;
-
-function vaultSearchKey(value: string): string {
-  // Lowercasing can create new composable sequences, so normalize again afterward.
-  return value.normalize("NFC").toLowerCase().normalize("NFC");
-}
 
 const REVEAL_CANCELLED = new Error("Reveal cancelled");
 
@@ -276,13 +271,13 @@ export function VaultSettings({
   const kindsShown = VAULT_KINDS.filter((kind) => counts.has(kind));
   const activeFilter = filter !== "all" && counts.has(filter) ? filter : "all";
   const searching = (items?.length ?? 0) >= SEARCH_FROM;
-  const needle = searching ? vaultSearchKey(search.trim()) : "";
+  const needle = searching ? searchKey(search.trim()) : "";
   const shown = (items ?? []).filter(
     (item) =>
       (activeFilter === "all" || (item.auth && vaultKind(item.auth.type) === activeFilter)) &&
       (!needle ||
         [item.title, subtitle(item), item.origin, item.name].some((text) =>
-          vaultSearchKey(text).includes(needle),
+          searchKey(text).includes(needle),
         )),
   );
   const openedItem = items?.find((item) => item.name === opened);

@@ -10,6 +10,7 @@ import {
   parseSkillMd,
   renameRoutineSkillMentions,
   routineSkillMentionSequence,
+  searchKey,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -299,18 +300,14 @@ function matchSkill<T extends SkillKey>(skills: readonly T[], input: SkillLookup
   if (match) return match;
 
   // Older rows can have distinct spellings that normalize to the same name.
-  const normalizedName = skillNameInNfc(input.name);
+  const normalizedName = searchKey(input.name.trim());
   let normalizedMatch: T | undefined;
   for (const skill of skills) {
-    if (skillNameInNfc(skill.name) !== normalizedName) continue;
+    if (searchKey(skill.name.trim()) !== normalizedName) continue;
     if (normalizedMatch) return undefined;
     normalizedMatch = skill;
   }
   return normalizedMatch;
-}
-
-function skillNameInNfc(name: string): string {
-  return name.trim().normalize("NFC").toLowerCase().normalize("NFC");
 }
 
 async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: SkillLookup) {
