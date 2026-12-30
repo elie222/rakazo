@@ -2,6 +2,7 @@ import { canonicalPiProviderId, storedPiProviderIds, usableModelId } from "@raka
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { cachedRead } from "../database/read-cache.js";
+import { lockRows } from "../database/row-locks.js";
 
 export const newestCredentialOrder = [
   { updatedAt: "desc" as const },
@@ -370,10 +371,10 @@ export async function lockValidatedCliConnection(
   const matched = await tx.$executeRaw`UPDATE user_model_credentials SET "secretId" = "secretId"
     WHERE id = ${checked.id} AND "userId" = ${checked.userId} AND "secretId" = ${checked.secretId}`;
   // Refresh replaces the catalog in place. Lock the validated version through the model write.
+  await lockRows(tx, { secrets: checked.secretId }, "share");
   const catalog = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
     WHERE id = ${checked.secretId} AND "userId" = ${checked.userId} AND "spaceId" IS NULL
-      AND encode(sha256(convert_to(ciphertext, 'UTF8')), 'hex') = ${checked.catalogHash}
-    FOR SHARE`;
+      AND encode(sha256(convert_to(ciphertext, 'UTF8')), 'hex') = ${checked.catalogHash}`;
   if (!matched || !catalog.length)
     throw new ClientError("CONFLICT", "Model credentials changed; retry.");
 }

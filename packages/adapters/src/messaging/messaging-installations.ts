@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import type { Actor, MessagingInstallationSummary } from "@rakazo/contracts";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError, isUniqueViolation, runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../secrets/credential-digest.js";
@@ -57,7 +58,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
         )
       : await this.defaultBot(actor);
     if (!bot) throw new IsolationError("Bot not found");
-    const state = randomBytes(32).toString("base64url");
+    const state = mintToken();
     await runAsSystem("start messaging workspace installation", async () => {
       await this.prisma.messagingInstallSession.deleteMany({
         where: { userId: actor.userId, expiresAt: { lt: new Date() } },

@@ -2,9 +2,11 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  billingConfiguration,
   createDb,
   creditAccount,
   customerPriceUsd,
+  grantModelCredit,
   reconcileCreditPurchase,
   reconcileWebSearchHold,
   reserveWebSearch,
@@ -136,6 +138,49 @@ dbTests("web search billing", () => {
     ).toMatchObject({ results: [{ url: "https://example.com/" }] });
     expect(await f.entries()).toEqual([]);
   });
+
+  it.each(["empty balance", "plan limit"])(
+    "uses only configured free searches after a funding refusal (%s)",
+    async (reason) => {
+      const f = await fixture(0);
+      if (reason === "plan limit") {
+        const config = billingConfiguration()!;
+        vi.stubEnv(
+          "BILLING_CONFIGURATION",
+          JSON.stringify({
+            ...config,
+            plans: { ...config.plans, trial: { ...config.plans.trial, limits: { web_search: 0 } } },
+          }),
+        );
+        const { organizationId } = f;
+        await prisma.billingAccount.create({
+          data: { organizationId, customerId: organizationId, status: "trialing" },
+        });
+        await prisma.modelCreditAccount.update({
+          where: { organizationId },
+          data: { mode: "byok" },
+        });
+        expect(
+          await grantModelCredit(prisma, { organizationId, ownerUserId: f.scope.userId }),
+        ).toBe("granted");
+      }
+      const before = await f.balance();
+      const paid = searchApi(0.005);
+      const free = searchApi(undefined);
+      const chain = webWithProviderFallbacks(
+        [paid.provider, free.provider],
+        [paid.direct],
+        paid.direct,
+      );
+      expect(
+        await webSearchWithCredits(deps(), f.scope, chain, context, args, "free-fallback"),
+      ).toMatchObject({ results: [{ url: "https://example.com/" }] });
+      expect(paid.fetch).not.toHaveBeenCalled();
+      expect(await f.balance()).toBe(before);
+      expect(free.fetch).toHaveBeenCalledOnce();
+      expect(await f.entries()).toEqual([]);
+    },
+  );
 
   it("refuses a hosted search the organization cannot fund, without sending it", async () => {
     const f = await fixture(0);

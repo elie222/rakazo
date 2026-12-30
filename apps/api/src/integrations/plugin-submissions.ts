@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type { PluginRepoFetcher } from "@rakazo/adapters";
@@ -48,6 +48,7 @@ import {
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
 import { hostSite, isPublicSuffix } from "@rakazo/core/egress";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -196,8 +197,6 @@ function emailMatchesWebsite(email: string, website: string): boolean {
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
-
 const submissionRelations = {
   integrationClaim: { select: { claim: true, status: true } },
   relatedPlugins: { select: { source: true }, distinct: ["source"] },
@@ -338,7 +337,7 @@ async function saveClaim(
   input: { claim: string; email: string; name: string; website: string | null },
   waiting: string[],
 ) {
-  const token = randomBytes(32).toString("base64url");
+  const token = mintToken();
   const saved = await saveSubmission(
     db,
     { claim: input.claim },

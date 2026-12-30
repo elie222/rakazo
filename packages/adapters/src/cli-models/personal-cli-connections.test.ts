@@ -451,22 +451,26 @@ describe("cliModelRuntime", () => {
         let botLocked = false;
         let refreshed = false;
         let deleted = false;
+        const locks = new Set<string>();
         const lookup = async (query: TemplateStringsArray, ...values: unknown[]) => {
           const sql = query.join("");
+          if (sql.includes("ORDER BY id")) {
+            expect(sql).toContain("FOR SHARE");
+            const [table, ids] = values as [{ sql: string }, string[]];
+            for (const id of ids) locks.add(`${table.sql}:${id}`);
+            return ids.map((id) => ({ id }));
+          }
           if (sql.includes("FROM user_model_credentials")) {
             expect(botLocked).toBe(true);
             expect(sql).toContain("JOIN secrets");
-            expect(sql).toContain("FOR SHARE OF c, u, s");
+            expect(locks).toContain('"user_model_credentials":connection');
+            expect(locks).toContain('"secrets":sealed');
+            if (kind === "routine") expect(locks).toContain('"routines":routine-1');
             const ciphertext = refreshed ? "new" : "original";
             return [{ ciphertext }];
           }
-          if (sql.includes("FROM routines")) {
-            expect(sql).toContain("FOR SHARE");
-            expect(values).toEqual(["routine-1"]);
-            if (deleted) return [];
-          }
           if (sql.includes("FROM runs")) {
-            expect(sql).toContain("FOR SHARE");
+            expect(locks).toContain('"runs":run-1');
             expect(sql).toContain("status = 'running'");
             expect(sql).toContain('"leaseOwner" =');
             expect(sql).toContain('"leaseFence" =');
@@ -476,11 +480,13 @@ describe("cliModelRuntime", () => {
           }
           if (sql.includes("page_revision_requests")) {
             expect(currentDbContext()?.kind).toBe("system");
-            expect(sql).toContain("FOR SHARE OF r");
+            expect(locks).toContain(`"page_revision_requests":${values[0]}`);
             if (closed && sql.includes("status = 'pending'")) return [];
           }
           if (sql.includes("space_members")) {
-            expect(sql).toContain("FOR SHARE OF sm, b");
+            expect(sql).toContain("FOR SHARE OF sm");
+            expect(locks).toContain('"bots":bot-1');
+            expect(locks).toContain('"user":member');
             botLocked = true;
             if (!member || (archived && sql.includes('b."archivedAt" IS NULL'))) return [];
             return [{ role: "member" }];
@@ -507,6 +513,7 @@ describe("cliModelRuntime", () => {
           },
           $transaction: (work: (tx: unknown) => Promise<unknown>) => {
             botLocked = false;
+            locks.clear();
             return work({
               $queryRaw: lookup,
               routine: prisma.routine,

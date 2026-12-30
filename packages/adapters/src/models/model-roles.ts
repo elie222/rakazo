@@ -19,6 +19,8 @@ import {
   cachedRead,
   getModelRole,
   holdsUnspentCreditGrant,
+  lockBotMember,
+  lockRows,
   lockSpacePolicy,
   modelRoleTarget,
   organizationForMember,
@@ -329,12 +331,7 @@ export async function saveInboundTrigger<T>(
           tx,
           "check the effective model of the member who owns the trigger",
           async () => {
-            const [bot] = await tx.$queryRaw<Array<{ modelProvider: string | null }>>`
-              SELECT b."modelProvider" FROM bots b
-              JOIN space_members sm ON sm."spaceId" = b."spaceId" AND sm."userId" = ${userId}
-              JOIN "user" u ON u.id = sm."userId"
-              WHERE b.id = ${botId} AND b."spaceId" = ${spaceId} AND b."archivedAt" IS NULL
-              FOR SHARE OF b, sm, u`;
+            const bot = await lockBotMember(tx, botId, userId, spaceId);
             if (!bot) throw new ClientError("NOT_FOUND", "Bot not found.");
             const refusal = await inboundRoutineModelRefusal(
               tx,
@@ -515,7 +512,7 @@ export async function assertInboundBotModel(
     "check the members whose inbound routines follow this bot",
     async () => {
       // A tool may change the bot without having taken the editor's row lock.
-      await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId} FOR UPDATE`;
+      await lockRows(tx, { bots: botId });
       if (provider === undefined) {
         // Switching to private makes teammates' chat triggers reachable, even pinned ones.
         const chats = await spaceInboundChoices(tx, spaceId, {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { APP_USAGE_TODAY } from "@rakazo/contracts";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import {
   asSystem,
   createDb,
@@ -9,7 +10,6 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { hashUserDeviceToken } from "../../computers/host/user-device-gateway.js";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import type { PairedPhone } from "../registry/paired-phones.js";
 import { pairedPhone, setPhoneGrant } from "../registry/paired-phones.js";
@@ -84,7 +84,7 @@ describe.skipIf(!url)("paired phone invocations", () => {
         name: "Test phone",
         platform: "android",
         kind: "mobile",
-        tokenHash: hashUserDeviceToken(token),
+        tokenHash: hashToken(token),
         sessionId,
         ...(granted ? { grants: { create: { action: APP_USAGE_TODAY } } } : {}),
       },

@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { Actor, PageAbility, PageAppInstall } from "@rakazo/contracts";
 import {
@@ -9,6 +8,7 @@ import {
   PageIconColorSchema,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { Page, PrismaClient } from "@rakazo/db";
 import { IsolationError, requireMembership, runAsSystem } from "@rakazo/db";
 import { actorFromMembership } from "../auth/request-session.js";
@@ -24,10 +24,6 @@ class TooManyPageAppsError extends ClientError {
   }
 }
 
-function hashPageAppToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
 export async function installPageApp(
   prisma: PrismaClient,
   jobs: JobPublisher,
@@ -35,7 +31,7 @@ export async function installPageApp(
   input: { pageId: string; abilities: PageAbility[] },
   sessionId?: string,
 ): Promise<PageAppInstall> {
-  const token = `${PAGE_APP_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+  const token = mintToken(PAGE_APP_TOKEN_PREFIX);
   const { appId, page } = await runAsSystem("install a page app", () =>
     prisma.$transaction(async (tx) => {
       // Serialize installs without blocking foreign-key references to the user during publication.
@@ -60,7 +56,7 @@ export async function installPageApp(
           userId: actor.userId,
           spaceId: actor.spaceId,
           sessionId,
-          tokenHash: hashPageAppToken(token),
+          tokenHash: hashToken(token),
           abilities: approvedPageAbilities(input.abilities, used?.abilities ?? []),
         },
         select: { id: true },
@@ -112,7 +108,7 @@ export async function pageAppFromToken(
   if (!token || !PAGE_APP_TOKEN.test(token)) return null;
   const app = await runAsSystem("read a page app token", () =>
     prisma.pageApp.findUnique({
-      where: { tokenHash: hashPageAppToken(token) },
+      where: { tokenHash: hashToken(token) },
       select: {
         id: true,
         pageId: true,

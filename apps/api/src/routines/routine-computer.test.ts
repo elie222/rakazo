@@ -91,7 +91,7 @@ function harness({
       return 1;
     }),
     $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
-      sql.join("").includes("FOR SHARE OF b") ? [{ modelProvider: "antigravity-cli" }] : [],
+      sql.join("").includes("FOR SHARE OF sm") ? [{ modelProvider: "antigravity-cli" }] : [],
     ),
     spacePolicy: { findUnique: async () => null },
     spaceMember: {

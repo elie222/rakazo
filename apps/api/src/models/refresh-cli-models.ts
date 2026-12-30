@@ -12,7 +12,7 @@ import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { usableModelId } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { accountPreferencesChangesScope, runAsSystemInTransaction } from "@rakazo/db";
+import { accountPreferencesChangesScope, lockRows, runAsSystemInTransaction } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { modelBotVisibility } from "../bots/model-pins.js";
 import type { RouterDeps } from "../router.js";
@@ -96,9 +96,10 @@ export async function refreshCliModels(
         throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
       // Routine saves hold FOR SHARE through commit. Wait for them before reading
       // assignments, and keep later saves from validating the old catalog.
+      await lockRows(tx, { secrets: credential.secretId });
       const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
         WHERE id = ${credential.secretId} AND "userId" = ${actor.userId} AND "spaceId" IS NULL
-          AND ciphertext = ${ciphertext} FOR UPDATE`;
+          AND ciphertext = ${ciphertext}`;
       if (!locked.length) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
       const { names, unresolved } = await affectedAssignments(
         tx,

@@ -1,8 +1,9 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
 import { networkInterfaces } from "node:os";
 import { isTimeoutError } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
@@ -36,11 +37,7 @@ export function userDeviceForwardSecret(encryptionKey: string): string {
 }
 
 export function validUserDeviceForwardSecret(expected: string, header: string | null | undefined) {
-  const supplied = /^Bearer (.+)$/.exec(header ?? "")?.[1];
-  if (!supplied) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(supplied);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return secretEquals(/^Bearer (.+)$/.exec(header ?? "")?.[1], expected);
 }
 
 /** The local address this host sends from to reach `host`. A UDP connect only picks the route; nothing is sent. */

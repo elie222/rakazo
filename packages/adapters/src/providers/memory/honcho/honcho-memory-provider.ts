@@ -51,15 +51,6 @@ const MAX_COPIES_PER_SEARCH = 100;
 /** Includes the cited fact; leave it available for retry when cleanup reaches the cap. */
 const MAX_DELETIONS_PER_FORGET = 200;
 
-/**
- * A self-hosted server needs the operator's setting unless it was checked to be public.
- * Fails closed: any mode other than an absent one or "cloud" needs the owner otherwise.
- */
-export function honchoRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  if (settings.mode === undefined || settings.mode === "cloud") return false;
-  return settings.mode !== "local" || localServiceTrust(settings) === "private";
-}
-
 /** Spaces do not share memory implicitly, so each Space gets its own Honcho workspace by default. */
 export function honchoWorkspaceId(settings: Record<string, string>, spaceId: string): string {
   const configured = settings.workspaceId?.trim();
@@ -83,7 +74,7 @@ function parseHonchoConnection(
   credentials: Record<string, string>,
 ): { connection: HonchoConnectionConfig; workspaceId: string; userPeerId: string; local: boolean } {
   // Configurations saved before local mode carry no mode and always meant Honcho Cloud.
-  // Match exactly, as honchoRequiresPrivateEndpoint does, so the owner gate sees the same mode.
+  // Match exactly, as localServiceRequiresPrivateEndpoint does, so the owner gate sees the same mode.
   const mode = settings.mode ?? "cloud";
   if (mode !== "cloud" && mode !== "local") throw new Error("mode must be cloud or local");
   const local = mode === "local";

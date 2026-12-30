@@ -90,10 +90,10 @@ export async function commitBotUpdate(
   const checkModel = async (tx: Prisma.TransactionClient) => {
     if (setsModel) await refuseLockedModelChange(tx, options.spaceId, options.botId, options.data);
     else if (options.data.modelProvider === null) await lockSpacePolicy(tx, options.spaceId);
-    if (options.validatedCli) await lockValidatedCliConnection(tx, options.validatedCli);
     const provider = options.data.modelProvider;
     if (provider === null || typeof provider === "string")
       await options.checkInboundModel?.(tx, options, provider);
+    if (options.validatedCli) await lockValidatedCliConnection(tx, options.validatedCli);
   };
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
     const current = await options.prisma.bot.findUnique({

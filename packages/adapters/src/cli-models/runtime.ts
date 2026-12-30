@@ -7,7 +7,14 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { isOwnerRole, runAsSystemInTransaction, runAsTenant, visibleBotWhere } from "@rakazo/db";
+import {
+  isOwnerRole,
+  lockBotMember,
+  lockRows,
+  runAsSystemInTransaction,
+  runAsTenant,
+  visibleBotWhere,
+} from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import { readModelCredential } from "../models/model-credential-read.js";
 import { parseModelSecret } from "../models/model-secret.js";
@@ -144,11 +151,13 @@ export function cliModelRuntime(
               deps.prisma.$transaction(async (tx) => {
                 // Match bot settings writes: lock the bot before the credential.
                 // Membership or archive state may change during CLI initialization.
-                const [member] = await tx.$queryRaw<Array<{ role: string }>>`SELECT sm.role
-                  FROM space_members sm JOIN bots b ON b."spaceId" = sm."spaceId"
-                  WHERE b.id = ${request.botId} AND b."archivedAt" IS NULL AND sm."userId" = ${profile.ownerId}
-                    AND (${auxiliary?.spaceId ?? null}::text IS NULL OR sm."spaceId" = ${auxiliary?.spaceId ?? null})
-                  FOR SHARE OF sm, b`;
+                if (!resource) await lockRows(tx, { runs: request.runId }, "share");
+                const member = await lockBotMember(
+                  tx,
+                  request.botId,
+                  profile.ownerId,
+                  auxiliary?.spaceId,
+                );
                 // Read the access list after acquiring the bot lock so a concurrent
                 // settings change that held the lock is visible to this query.
                 const visible =
@@ -161,6 +170,15 @@ export function cliModelRuntime(
                     select: { id: true },
                   }));
                 if (!visible) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                await lockRows(
+                  tx,
+                  {
+                    user_model_credentials: model.connectionId,
+                    secrets: profile.secretId,
+                    routines: routine?.id,
+                  },
+                  "share",
+                );
                 const [current] = await tx.$queryRaw<
                   Array<{ ciphertext: string }>
                 >`SELECT s.ciphertext
@@ -168,7 +186,7 @@ export function cliModelRuntime(
                   JOIN secrets s ON s.id = c."secretId" AND s."userId" = c."userId" AND s."spaceId" IS NULL
                   WHERE c.id = ${model.connectionId} AND c."userId" = ${profile.ownerId}
                     AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
-                    AND u."deactivatedAt" IS NULL FOR SHARE OF c, u, s`;
+                    AND u."deactivatedAt" IS NULL`;
                 if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
                 // Refresh rewrites the secret even when the selected model is still available.
                 if (hash("sha256", current.ciphertext) !== profile.catalogVersion) {
@@ -190,13 +208,7 @@ export function cliModelRuntime(
                     throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
                 }
                 if (routine) {
-                  const [locked] = await tx.$queryRaw<
-                    Array<{ id: string }>
-                  >`SELECT id FROM routines WHERE id = ${routine.id} FOR SHARE`;
-                  if (
-                    !locked ||
-                    !(await tx.routine.findFirst({ where: routine, select: { id: true } }))
-                  )
+                  if (!(await tx.routine.findFirst({ where: routine, select: { id: true } })))
                     throw new ClientError("FORBIDDEN", "This run is no longer active.");
                 }
                 if (resource?.kind === "pageRevision") {
@@ -204,13 +216,15 @@ export function cliModelRuntime(
                   const [pending] = await runAsSystemInTransaction(
                     tx,
                     "lock the owner's pending page revision for CLI dispatch",
-                    async () =>
-                      tx.$queryRaw<Array<{ id: string }>>`SELECT r.id
+                    async () => {
+                      await lockRows(tx, { page_revision_requests: resource.requestId }, "share");
+                      return tx.$queryRaw<Array<{ id: string }>>`SELECT r.id
                       FROM page_revision_requests r JOIN page_comments c ON c.id = r."commentId"
                       JOIN pages p ON p.id = c."pageId"
                       WHERE r.id = ${resource.requestId} AND r."requesterId" = ${profile.ownerId}
                         AND p."userId" = ${profile.ownerId} AND p."botId" = ${request.botId}
-                        AND r.status = 'pending' FOR SHARE OF r`,
+                        AND r.status = 'pending'`;
+                    },
                   );
                   if (!pending)
                     throw new ClientError(
@@ -226,8 +240,7 @@ export function cliModelRuntime(
                         Array<{ leaseExpiresAt: Date | null }>
                       >`SELECT "leaseExpiresAt" FROM runs
                         WHERE id = ${request.runId} AND status = 'running'
-                          AND "leaseOwner" = ${lease.owner} AND "leaseFence" = ${lease.fence}
-                        FOR SHARE`
+                          AND "leaseOwner" = ${lease.owner} AND "leaseFence" = ${lease.fence}`
                     : [];
                   if (!active?.leaseExpiresAt || active.leaseExpiresAt.getTime() <= Date.now())
                     throw new ClientError("FORBIDDEN", "This run is no longer active.");
