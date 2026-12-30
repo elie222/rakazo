@@ -1,4 +1,3 @@
-import "./lib/platform/url-polyfills";
 import "./zod-config";
 import "./monitoring-bootstrap";
 import { useLingui } from "@lingui/react/macro";
