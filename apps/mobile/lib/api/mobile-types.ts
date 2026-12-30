@@ -59,6 +59,8 @@ export type MobileBot = Pick<
       | "access"
       | "canEdit"
       | "canManageAccess"
+      | "allSkills"
+      | "allowedSkillIds"
     >
   >;
 export type MobileBotSection = BotSection;
