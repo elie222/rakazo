@@ -25,6 +25,7 @@ import { BotAvatar } from "../components/bots/bot-avatar";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
 import { EmptyState } from "../components/ui/empty-state";
+import { ErrorText } from "../components/ui/error-text";
 import { LoadingIndicator } from "../components/ui/loading-indicator";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { useSpaceChanges } from "../lib/api/roster-signals";
@@ -366,9 +367,7 @@ export default function ArtifactsScreen() {
                 </>
               ) : null}
               {items !== null && refreshError ? (
-                <Text accessibilityRole="alert" style={[styles.empty, styles.refreshError]}>
-                  {refreshError}
-                </Text>
+                <ErrorText style={[styles.empty, styles.refreshError]}>{refreshError}</ErrorText>
               ) : null}
             </View>
           ) : undefined
@@ -603,7 +602,7 @@ function createStyles() {
       paddingHorizontal: 24,
       paddingTop: 8,
     },
-    refreshError: { color: tokens.destructive, paddingBottom: 8 },
+    refreshError: { paddingBottom: 8 },
     footer: { paddingVertical: 20 },
     row: { flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
     rowPressed: { opacity: 0.6 },

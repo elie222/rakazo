@@ -66,9 +66,9 @@ export function hasVaultAccess(kind: VaultKind): boolean {
   return kind !== "contact";
 }
 
-function host(origin: string): string {
-  const parsed = tryParseUrl(origin);
-  return parsed ? parsed.host.replace(/^www\./, "") : origin;
+/** The host a site shows as, without a leading `www.`; the origin itself when it has none. */
+export function siteHost(origin: string): string {
+  return tryParseUrl(origin)?.host.replace(/^www\./, "") || origin;
 }
 
 /**
@@ -82,7 +82,7 @@ export function vaultItemSubtitle(
 ): string {
   if (!item.auth) return "";
   const { preview } = item;
-  const site = host(item.origin);
+  const site = siteHost(item.origin);
   // An item without its own title is already titled by its site, so the site isn't said twice.
   const ownSite = item.title === site ? undefined : site;
   const line = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ");

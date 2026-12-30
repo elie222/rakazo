@@ -343,11 +343,16 @@ describe("Infisical lifecycle and REST", () => {
   it("notifies across processes with fixed-size digests for secrets over the PostgreSQL NOTIFY limit", async () => {
     const notificationListeners = new Set<(notification: Notification) => void>();
     const published: string[] = [];
+    let listenersRemaining = 2;
+    const listenersReady = deferred<void>();
     const makeListenerClient = (): RealtimeListenerClient => {
       const own = new Set<(notification: Notification) => void>();
       return {
         connect: async () => undefined,
-        query: async () => undefined,
+        query: async (sql: string) => {
+          if (sql.startsWith("LISTEN ") && --listenersRemaining === 0) listenersReady.resolve();
+          return undefined;
+        },
         end: async () => {
           for (const listener of own) notificationListeners.delete(listener);
           own.clear();
@@ -395,8 +400,7 @@ describe("Infisical lifecycle and REST", () => {
     try {
       await a.start();
       await b.start();
-      // Let PostgresRealtimeFanout's background LISTEN connection finish connecting.
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await listenersReady.promise;
       const received: string[] = [];
       b.onChange((ref) => received.push(ref));
 

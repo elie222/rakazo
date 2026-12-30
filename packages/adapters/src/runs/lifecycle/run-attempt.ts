@@ -111,7 +111,9 @@ export async function findContinuableRun(
   }
   // A miss still needs the individual checks and the cancellation locks below.
   if (eligible) return run;
-  const membership = () => isSpaceMember(deps.prisma, run);
+  // A Space being deleted holds follow-ups queued until deletion commits or rolls back; only a
+  // departed member's runs are cancelled here.
+  const membership = () => isSpaceMember(deps.prisma, run, { includeDeleting: true });
   const [deactivated, paused, member] = await Promise.all([
     accountDeactivated(deps.prisma, run.userId),
     spacePaused(deps.prisma, run.spaceId),
