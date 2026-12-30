@@ -74,10 +74,12 @@ export function registerBackground() {
   handleIpc("desktop.background.get", currentSettings, currentSettings);
   handleIpc("desktop.background.set", (_event, key, on) => changeBackgroundSetting(key, on));
   handleIpc("desktop.background.show", (event) => {
-    const win = secondInstanceWindow(
-      desktop.setupWindow,
-      BrowserWindow.fromWebContents(event.sender),
-    );
+    const sender = BrowserWindow.fromWebContents(event.sender);
+    // Setup hides the only server window; with several it leaves them usable.
+    const win =
+      sender && hasOtherServerWindow(sender)
+        ? sender
+        : secondInstanceWindow(desktop.setupWindow, sender);
     if (win && !desktop.quitting) revealSecondInstanceWindow(win);
   });
 }

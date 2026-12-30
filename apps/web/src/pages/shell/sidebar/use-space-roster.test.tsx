@@ -351,6 +351,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -379,7 +380,6 @@ it("re-reads the roster while hidden only for an app that can sit in the tray", 
   vi.stubGlobal("rakazoDesktop", { background: {} });
   await rosterSignal();
   expect(window.location.pathname).toBe("/app/errands");
-  vi.restoreAllMocks();
 });
 
 describe("a roster re-read while the shell opens a chat in another space", () => {
