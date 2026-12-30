@@ -1,3 +1,4 @@
+import { meetingTranscriptMessage } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { previewFromBlocks, primaryActiveRun, threadRunStatus } from "./thread-listing.js";
 
@@ -27,6 +28,11 @@ describe("previewFromBlocks", () => {
         { kind: "text", text: "Created **Projects-CoS** as a **Project**" },
       ]),
     ).toBe("Created Projects-CoS as a Project");
+  });
+
+  it("shows the recorded words of a meeting transcript, not the note around them", () => {
+    const text = meetingTranscriptMessage("R&D ships on Friday");
+    expect(previewFromBlocks([{ kind: "text", text }])).toBe("R&D ships on Friday");
   });
 
   it("returns empty when there is no text block", () => {

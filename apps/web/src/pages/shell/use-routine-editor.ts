@@ -11,6 +11,7 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routinePreferenceUpdate,
+  routineSubscriptionUpdate,
   zonedDateTime,
 } from "@rakazo/core";
 import type { BotChatConnection } from "@rakazo/core/messaging-providers";
@@ -18,7 +19,7 @@ import { botChatApps, routineMessagingApp } from "@rakazo/core/messaging-provide
 import { toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
+import { REVEAL_MS } from "../../components/vault/vault-constants";
 import { parseModelOptionKey } from "../../lib/models/model-catalog";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { sharedInflight } from "../../lib/query/shared-inflight";
@@ -48,6 +49,7 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
+  onConnectApps,
   messagingIdentities,
   chatConnections,
   messagingProviders,
@@ -67,6 +69,7 @@ export function useRoutineEditor({
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
   openGroup: (groupId: string) => void;
   setPanel: (panel: Panel) => void;
+  onConnectApps?: () => void;
 }) {
   const { t } = useLingui();
   const [routineDraft, setRoutineDraft] = useState<RoutineDraftState>(emptyRoutineDraftState());
@@ -269,10 +272,23 @@ export function useRoutineEditor({
             setRoutineError(watchResult.error);
             return;
           }
-          const watch = watchResult?.watch ?? null;
+
           const conditions = eventFiltersFromDraft(routineDraft);
           if ("error" in conditions) {
             setRoutineError(conditions.error);
+            return;
+          }
+          const watch = watchResult
+            ? {
+                ...watchResult.watch,
+                ...(conditions.edited || conditions.filters.watch
+                  ? { filter: conditions.filters.watch ?? null }
+                  : {}),
+              }
+            : null;
+          const builtSubscriptions = subscriptionsFromDraft(routineDraft, conditions.filters);
+          if ("error" in builtSubscriptions) {
+            setRoutineError(builtSubscriptions.error);
             return;
           }
           const saveRequest = ++routineSaveRequest.current;
@@ -323,21 +339,6 @@ export function useRoutineEditor({
               }
               const name = routineDraft.name || routineDefaults().name;
               const prompt = routineDraft.prompt || routineDefaults().prompt;
-              const hasNonLegacyEventsChange =
-                routineDraft.spaceEvents.length > 0 ||
-                routineDraft.appTriggers.length > 0 ||
-                Boolean(
-                  targetRoutine.subscriptions?.some(
-                    (sub) => sub.kind === "event" || sub.kind === "app",
-                  ),
-                );
-              const builtSubscriptions = hasNonLegacyEventsChange
-                ? subscriptionsFromDraft(routineDraft, conditions.filters)
-                : undefined;
-              if (builtSubscriptions && "error" in builtSubscriptions) {
-                setRoutineError(builtSubscriptions.error);
-                return;
-              }
               saved = await rpc.routines.update({
                 routineId: targetRoutine.id,
                 name,
@@ -348,16 +349,18 @@ export function useRoutineEditor({
                 ...(armOneShot || routineDraft.active !== targetRoutine.active
                   ? { active: armOneShot ? true : routineDraft.active }
                   : {}),
-                ...(builtSubscriptions
-                  ? { subscriptions: builtSubscriptions.subscriptions }
-                  : {
-                      webhookEnabled: routineDraft.webhookEnabled,
-                      githubEnabled: routineDraft.githubEnabled,
-                      messageProvider: routineDraft.messageProvider,
-                      emailSenders: routineDraft.emailSenders,
-                    }),
-                // Sent only when edited: the server drops a removed trigger's condition itself.
-                ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
+                ...(conditions.edited ||
+                JSON.stringify(targetRoutine.subscriptions) !==
+                  JSON.stringify(builtSubscriptions.subscriptions)
+                  ? routineSubscriptionUpdate(targetRoutine, builtSubscriptions.subscriptions)
+                  : {}),
+                ...(conditions.edited
+                  ? {
+                      eventFilters: conditions.filters.watch
+                        ? { watch: conditions.filters.watch }
+                        : {},
+                    }
+                  : {}),
                 watch,
                 ...routinePreferenceUpdate(routineDraft, targetRoutine),
                 ...(routineDraft.inChat !== targetRoutine.inChat
@@ -380,14 +383,6 @@ export function useRoutineEditor({
               });
             } else {
               const createTimezone = routineDraft.timezone ?? timezone ?? localTimezone();
-              const builtSubscriptions =
-                routineDraft.spaceEvents.length > 0 || routineDraft.appTriggers.length > 0
-                  ? subscriptionsFromDraft(routineDraft, conditions.filters)
-                  : undefined;
-              if (builtSubscriptions && "error" in builtSubscriptions) {
-                setRoutineError(builtSubscriptions.error);
-                return;
-              }
               saved = await rpc.routines.create({
                 botId: targetBotId,
                 name: routineDraft.name || routineDefaults().name,
@@ -396,19 +391,13 @@ export function useRoutineEditor({
                 timezone: createTimezone,
                 active: routineDraft.active,
                 notify: true,
-                ...(builtSubscriptions
-                  ? { subscriptions: builtSubscriptions.subscriptions }
-                  : {
-                      webhookEnabled: routineDraft.webhookEnabled,
-                      githubEnabled: routineDraft.githubEnabled,
-                      messageProvider: routineDraft.messageProvider,
-                      emailSenders: routineDraft.emailSenders,
-                    }),
-                eventFilters: conditions.filters,
+                subscriptions: builtSubscriptions.subscriptions,
+                ...(conditions.filters.watch
+                  ? { eventFilters: { watch: conditions.filters.watch } }
+                  : {}),
                 watch,
                 inChat: routineDraft.inChat,
                 sendToMessagingApp: routineDraft.sendToMessagingApp,
-                rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });
@@ -455,7 +444,13 @@ export function useRoutineEditor({
           try {
             const saved = await rpc.routines.update({ routineId: targetRoutine.id, active: on });
             if (routineSaveRequest.current === saveRequest && activeBotId.current === targetBotId) {
-              setEditingRoutine(saved);
+              // Toggling does not refresh the draft, so keep its original subscription snapshot.
+              setEditingRoutine({
+                ...targetRoutine,
+                active: saved.active,
+                nextRunAt: saved.nextRunAt,
+                lastRunAt: saved.lastRunAt,
+              });
               setRoutineDraft((current) => ({ ...current, active: saved.active }));
             }
           } catch (error) {
@@ -496,6 +491,7 @@ export function useRoutineEditor({
           }
           setPanel("settings");
         },
+        onConnectApps,
       } satisfies ComponentProps<typeof RoutineEditor>)
     : null;
   const deleteDialogProps = deleteRoutineTarget

@@ -9,7 +9,7 @@ import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.
 import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
 import { isDeferredTool } from "../../tools/builtin-tool-bridge.js";
 import { ConfiguredSandbox } from "../sandbox/configured-sandbox.js";
-import { sandboxHourlyCostMicros } from "../sandbox/sandbox-allowance.js";
+import { sandboxHourlyPriceMicros } from "../sandbox/sandbox-billing.js";
 import { SandboxConnectionRequiredError } from "../sandbox/sandbox-errors.js";
 import { DEV_SANDBOX_TOOL } from "./dev-sandbox.tool-definition.js";
 import { cleanupDevSandbox, deleteDevSandboxTemplateSnapshot } from "./dev-sandbox-cleanup.js";
@@ -628,8 +628,8 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     const billingSandbox = Object.assign(new FakeSandboxProvider(), {
       billsWhileRunning: () => true,
     });
-    expect(sandboxHourlyCostMicros(billingSandbox, { kind: "boat", size: "small" })).toBe(25_000);
-    expect(sandboxHourlyCostMicros(billingSandbox, { kind: "boat", size: "standard" })).toBe(
+    expect(sandboxHourlyPriceMicros(billingSandbox, { kind: "boat", size: "small" })).toBe(25_000);
+    expect(sandboxHourlyPriceMicros(billingSandbox, { kind: "boat", size: "standard" })).toBe(
       50_000,
     );
 

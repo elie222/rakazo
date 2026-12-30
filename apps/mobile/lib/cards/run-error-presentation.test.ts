@@ -6,7 +6,6 @@ import {
   computerHoursOutCopy,
   runErrorActionLabel,
   runErrorDiagnostic,
-  runErrorWhatHappened,
 } from "./run-error-presentation";
 
 function parseRunDiagnostic(raw: string, locale: string, now = Date.now()) {
@@ -76,7 +75,6 @@ describe("computer hours out", () => {
   it("leaves the headline to explain spent hours", () => {
     const error = normalizeRunError("No computer hours left.");
     expect(error.recovery).toBe("plan");
-    expect(runErrorWhatHappened(error)).toBeNull();
     expect(runErrorActionLabel(error)).toBeNull();
   });
 });

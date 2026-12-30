@@ -60,6 +60,7 @@ describe("built-in tool bridge", () => {
       "attach_file",
       "connect_app",
       "find_tool",
+      "list_bots",
       "list_files",
       "message_bot",
       "message_user",
@@ -70,6 +71,7 @@ describe("built-in tool bridge", () => {
       "request_takeover",
       "run_subagent",
       "schedule_list",
+      "scratchpad_update",
       "search_history",
       "shell",
       "skill_read",
@@ -121,8 +123,11 @@ describe("built-in tool bridge", () => {
     expect(created.deferred).toEqual([]);
   });
 
-  it("keeps messaging discoverable when the only teammate gets the answer automatically", async () => {
-    const tools = (onlyRequester: boolean, peerIntent: "request" | "status") =>
+  it("keeps messaging discoverable and tool surfaces identical across bot_message peer intents", async () => {
+    const tools = (
+      onlyRequester: boolean,
+      peerIntent: "request" | "question" | "status" | "result",
+    ) =>
       partitionTools(
         selectBuiltinToolsForRun({
           graphicalToolsAllowed: false,
@@ -140,9 +145,17 @@ describe("built-in tool bridge", () => {
       (await find(deferred, { names: ["message_bot"] })).tools.map((tool) => tool.name),
     ).toEqual(["message_bot"]);
     expect(listed.some((tool) => tool.name === "message_user")).toBe(true);
-    for (const other of [tools(false, "request"), tools(true, "status")]) {
-      expect(other.listed.some((tool) => tool.name === "message_bot")).toBe(true);
-      expect(other.listed.some((tool) => tool.name === "message_user")).toBe(true);
+    for (const onlyRequester of [true, false]) {
+      const baseline = tools(onlyRequester, "request");
+      expect(baseline.listed.some((tool) => tool.name === "message_bot")).toBe(!onlyRequester);
+      expect(baseline.listed.some((tool) => tool.name === "message_user")).toBe(true);
+      for (const intent of ["question", "status", "result"] as const) {
+        const next = tools(onlyRequester, intent);
+        expect(next.listed).toEqual(baseline.listed);
+        expect(deferredToolsNameIndex(next.deferred)).toBe(
+          deferredToolsNameIndex(baseline.deferred),
+        );
+      }
     }
   });
 
@@ -268,9 +281,10 @@ describe("built-in tool bridge", () => {
         trigger: "routine",
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
+        disabledBuiltinTools: ["schedule_update"],
       }),
     );
-    const reason = "schedule_update is not available in routine runs.";
+    const reason = "schedule_update is turned off for this bot.";
     const reasons = { schedule_update: reason, render_plot: "stale reason" };
 
     const onlyUnavailable = await find(deferred, { names: ["schedule_update"] }, reasons);

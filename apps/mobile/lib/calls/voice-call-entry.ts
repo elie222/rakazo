@@ -1,4 +1,4 @@
-import { displayName } from "@rakazo/core";
+import { displayName, requestDeadline, withAbort } from "@rakazo/core";
 export type VoiceCallStatus = {
   ready: boolean;
   transcribe: boolean;
@@ -50,9 +50,10 @@ export async function resolveVoiceCallPlan(
   if (deviceVoiceEnabled) {
     return status.transcribe ? { kind: "device", transcribe: true } : { kind: "dictation" };
   }
-  if (autoLanguage && !status.transcribe) return { kind: "dictation" };
+  if (autoLanguage && !status.transcribe && !status.realtime) return { kind: "dictation" };
   if (!status.ready) return { kind: "settings" };
-  if (!status.transcribe && !(await deps.dictationAvailable())) return { kind: "dictation" };
+  if (!status.transcribe && !status.realtime && !(await deps.dictationAvailable()))
+    return { kind: "dictation" };
 
   return {
     kind: "provider",
@@ -76,18 +77,13 @@ export async function probeProviderTranscribe(
 export async function loadCallCallerName(
   loadMe: () => Promise<{ name?: string | null }>,
 ): Promise<string | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = requestDeadline(500, "Caller profile lookup timed out");
   try {
-    const me = await Promise.race([
-      loadMe(),
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), 500);
-      }),
-    ]);
+    const me = await withAbort(loadMe(), deadline.signal);
     return displayName(me?.name, "").split(/\s+/)[0] || undefined;
   } catch {
     return undefined;
   } finally {
-    clearTimeout(timer);
+    deadline.dispose();
   }
 }

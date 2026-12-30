@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot, Routine } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -394,6 +394,27 @@ it("refreshes the bot's chat when Run now ran there", async () => {
   expect(openGroup).not.toHaveBeenCalled();
 });
 
+it("keeps the trigger snapshot from Edit when toggling returns a newer routine", async () => {
+  const opened = { ...routine, subscriptions: [] };
+  act(() => editor.editRoutine(opened));
+  update.mockResolvedValue({
+    ...opened,
+    active: false,
+    subscriptions: [{ kind: "event", topic: "deploy" }],
+  });
+  await act(async () => {
+    await editor.editorProps!.onSetActive(false);
+  });
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, emailSenders: "owner" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[1]![0]).toMatchObject({
+    expectedSubscriptions: [],
+    subscriptions: [{ kind: "email", senders: "owner" }],
+  });
+});
+
 it("sends the words that limit events only when they were edited", async () => {
   // Set in chat, where a phrase may hold the comma this field splits on.
   const chat = {
@@ -420,7 +441,7 @@ it("sends the words that limit events only when they were edited", async () => {
     await editor.editorProps!.onSave();
   });
   expect(update.mock.calls[1]![0]).toMatchObject({
-    eventFilters: { chat: { contains: ["invoice", "receipt"] } },
+    subscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice", "receipt"] }],
   });
 });
 
@@ -438,7 +459,7 @@ it("saves none of the typed words for a trigger the routine no longer has", asyn
   await act(async () => {
     await editor.editorProps!.onSave();
   });
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters: {} }));
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ subscriptions: [] }));
 });
 
 it("keeps whole the words set in chat when another field is saved or the routine copied", async () => {
@@ -459,7 +480,9 @@ it("keeps whole the words set in chat when another field is saved or the routine
   await act(async () => {
     await editor.editorProps!.onSave();
   });
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters }));
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ subscriptions: [{ kind: "chat", provider: "slack", contains }] }),
+  );
 });
 
 it.each(["success", "failure"])("drops %s after a new link", async (outcome) => {

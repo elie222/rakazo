@@ -16,6 +16,7 @@ import {
   routineEndUpdate,
   routineEventTriggered,
   routinePreferenceUpdate,
+  routineSubscriptionUpdate,
 } from "@rakazo/core";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
@@ -174,42 +175,39 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
   const eventsChanged =
     JSON.stringify(nextEvents) !== JSON.stringify(savedEvents) ||
     JSON.stringify(nextApps) !== JSON.stringify(savedApps);
-  const validatedEvents = eventsChanged ? validateSpaceEvents(nextEvents) : null;
+
   const effectiveLegacy = {
     webhookEnabled: draft.webhookEnabled ?? routine.webhookEnabled,
     githubEnabled: draft.githubEnabled ?? routine.githubEnabled,
     messageProvider:
       draft.messageProvider !== undefined ? draft.messageProvider : routine.messageProvider,
     emailSenders: draft.emailSenders,
-    eventFilters: routine.eventFilters,
+    eventFilters:
+      draft.messageProvider !== undefined && draft.messageProvider !== routine.messageProvider
+        ? { ...routine.eventFilters, chat: undefined }
+        : routine.eventFilters,
   };
+  const triggersChanged =
+    eventsChanged ||
+    effectiveLegacy.webhookEnabled !== routine.webhookEnabled ||
+    effectiveLegacy.githubEnabled !== routine.githubEnabled ||
+    effectiveLegacy.messageProvider !== routine.messageProvider ||
+    effectiveLegacy.emailSenders !== routine.emailSenders;
+  const validatedEvents = triggersChanged ? validateSpaceEvents(nextEvents) : null;
   return {
     ...(name !== undefined ? { name } : {}),
     ...(prompt !== undefined ? { prompt } : {}),
     ...(!routineScheduleLocked(routine) && !sameCrons(crons, savedCrons) ? { crons } : {}),
-    ...(draft.emailSenders !== routine.emailSenders ? { emailSenders: draft.emailSenders } : {}),
+
     ...(draft.active !== routine.active ? { active: draft.active } : {}),
     ...routinePreferenceUpdate(draft, routine),
-    ...(eventsChanged && validatedEvents
-      ? {
-          subscriptions: [
-            ...subscriptionsFromLegacyRoutine(effectiveLegacy),
-            ...validatedEvents,
-            ...nextApps,
-          ],
-        }
-      : {
-          ...(draft.webhookEnabled !== undefined && draft.webhookEnabled !== routine.webhookEnabled
-            ? { webhookEnabled: draft.webhookEnabled }
-            : {}),
-          ...(draft.githubEnabled === false && routine.githubEnabled
-            ? { githubEnabled: false }
-            : {}),
-          ...(draft.messageProvider !== undefined &&
-          draft.messageProvider !== routine.messageProvider
-            ? { messageProvider: draft.messageProvider }
-            : {}),
-        }),
+    ...(validatedEvents
+      ? routineSubscriptionUpdate(routine, [
+          ...subscriptionsFromLegacyRoutine(effectiveLegacy),
+          ...validatedEvents,
+          ...nextApps,
+        ])
+      : {}),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
     ...routineEndUpdate(
       routine,
@@ -267,7 +265,7 @@ export function routineSaveRequest(
   draft: MobileRoutineDraft,
   routine: Routine | null,
   botId: string,
-  /** The device's zone, for a new routine that isn't a copy. */
+  /** The account's zone (or the device's when unset), for a new routine that isn't a copy. */
   timezone: string,
   /**
    * For a new routine started as a copy: the triggers and settings it keeps from it. Not its model,
@@ -339,34 +337,23 @@ export function routineSaveRequest(
         timezone: zone,
         active: draft.active,
         sendToMessagingApp: draft.sendToMessagingApp,
-        rememberItems: draft.rememberItems,
         ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,
-        ...(validatedSpaceEvents.length || appTriggers.length
+        subscriptions: [
+          ...subscriptionsFromLegacyRoutine(createLegacy),
+          ...validatedSpaceEvents,
+          ...appTriggers,
+        ],
+        ...(kept
           ? {
-              subscriptions: [
-                ...subscriptionsFromLegacyRoutine(createLegacy),
-                ...validatedSpaceEvents,
-                ...appTriggers,
-              ],
-              ...(kept ? { watch: kept.watch, inChat: kept.inChat, eventFilters } : {}),
+              watch:
+                kept.watch && eventFilters?.watch
+                  ? { ...kept.watch, filter: eventFilters.watch }
+                  : kept.watch,
+              inChat: kept.inChat,
+              ...(eventFilters?.watch ? { eventFilters: { watch: eventFilters.watch } } : {}),
             }
-          : {
-              ...(draft.emailSenders ? { emailSenders: draft.emailSenders } : {}),
-              ...(kept
-                ? {
-                    webhookEnabled: kept.webhookEnabled,
-                    githubEnabled: kept.githubEnabled,
-                    messageProvider: kept.messageProvider,
-                    watch: kept.watch,
-                    inChat: kept.inChat,
-                    eventFilters,
-                  }
-                : {
-                    ...(draft.webhookEnabled ? { webhookEnabled: true } : {}),
-                    ...(draft.messageProvider ? { messageProvider: draft.messageProvider } : {}),
-                  }),
-            }),
+          : {}),
       },
     };
   }

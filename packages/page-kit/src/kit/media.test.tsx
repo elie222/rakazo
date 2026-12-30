@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -38,7 +38,6 @@ beforeEach(() => {
   vi.spyOn(window, "postMessage").mockImplementation((message: unknown) => {
     posted.push(message);
   });
-  window.matchMedia ??= (() => ({ matches: false })) as never;
   Element.prototype.scrollTo ??= () => {};
 });
 afterEach(() => {

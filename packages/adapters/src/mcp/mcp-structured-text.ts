@@ -16,7 +16,7 @@ export function withoutDuplicatedStructuredText(
   return content.filter((block) => !isStructuredTextDuplicate(block, structured));
 }
 
-function isStructuredTextDuplicate(block: unknown, structured: unknown): boolean {
+export function isStructuredTextDuplicate(block: unknown, structured: unknown): boolean {
   if (typeof block !== "object" || block === null) return false;
   const { type, text } = block as { type?: unknown; text?: unknown };
   return type === "text" && repeatsStructuredContent(text, structured);

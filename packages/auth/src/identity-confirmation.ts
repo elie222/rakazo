@@ -1,11 +1,13 @@
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { recordSecurityEvent } from "@rakazo/db";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { oidcProofKey } from "./account-security.js";
 import type { EmailLocaleOf } from "./email.js";
 import { identityCodeEmail } from "./email.js";
+import { sendPasswordlessSessionEmail } from "./session-email.js";
 
 /** How long one confirmation lets a session reach sensitive data. */
 export const IDENTITY_CONFIRMATION_MS = 5 * 60_000;
@@ -71,7 +73,7 @@ const hashCode = (code: string) => createHash("sha256").update(code).digest("hex
 function sameHash(stored: string, candidate: string): boolean {
   const left = Buffer.from(stored, "hex");
   const right = Buffer.from(candidate, "hex");
-  return left.length === right.length && timingSafeEqual(left, right);
+  return secretEquals(right, left);
 }
 
 const invalidPassword = () =>
@@ -96,21 +98,27 @@ export function identityConfirmation(
         async (ctx) => {
           const { session, user } = ctx.context.session;
           const adapter = ctx.context.internalAdapter;
-          if (!email || (await adapter.findCredentialAccount(user.id))?.password) {
-            throw new APIError("BAD_REQUEST", {
+          await sendPasswordlessSessionEmail({
+            email,
+            emailLocaleOf,
+            headers: ctx.headers,
+            userId: user.id,
+            findCredentialAccount: (id) => adapter.findCredentialAccount(id),
+            unavailable: {
               message: "Email codes are not available",
               code: "EMAIL_CODE_UNAVAILABLE",
-            });
-          }
-          const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
-          await adapter.deleteVerificationByIdentifier(codeKey(session.id));
-          await adapter.createVerificationValue({
-            identifier: codeKey(session.id),
-            value: `${user.id}:${hashCode(code)}:0`,
-            expiresAt: new Date(Date.now() + CODE_EXPIRES_MS),
+            },
+            prepare: async () => {
+              const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+              await adapter.deleteVerificationByIdentifier(codeKey(session.id));
+              await adapter.createVerificationValue({
+                identifier: codeKey(session.id),
+                value: `${user.id}:${hashCode(code)}:0`,
+                expiresAt: new Date(Date.now() + CODE_EXPIRES_MS),
+              });
+              return (locale) => identityCodeEmail(user.email, code, locale);
+            },
           });
-          const locale = await emailLocaleOf({ id: user.id }, ctx.headers);
-          await email.send(await identityCodeEmail(user.email, code, locale));
           return ctx.json({ success: true });
         },
       ),

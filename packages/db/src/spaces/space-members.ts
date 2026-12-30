@@ -9,10 +9,9 @@ import {
   retireMemberComputers,
   userControlHeldBy,
 } from "../computers/computers.js";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { transaction } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { activeRunStatuses } from "../threads/thread-listing.js";
@@ -88,6 +87,88 @@ export async function spaceIsShared(
   return (await db.spaceMember.count({ where: { spaceId }, take: 2 })) > 1;
 }
 
+type SpaceMemberCheckOptions = {
+  /** Require the member's user account not to be deactivated. */
+  activeAccount?: boolean;
+  /** Require the Space not to be paused. */
+  notPaused?: boolean;
+  /** Include Spaces already marked for deletion (`deletingAt != null`). Defaults to false. */
+  includeDeleting?: boolean;
+};
+
+function spaceMemberWhere(
+  ref: SpaceRef,
+  options?: SpaceMemberCheckOptions,
+): Prisma.SpaceMemberWhereUniqueInput {
+  const space: Prisma.SpaceWhereInput = {
+    ...(options?.includeDeleting ? {} : { deletingAt: null }),
+    ...(options?.notPaused ? { pausedAt: null } : {}),
+  };
+  return {
+    spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId },
+    ...(Object.keys(space).length > 0 ? { space } : {}),
+    ...(options?.activeAccount ? { member: { user: { deactivatedAt: null } } } : {}),
+  };
+}
+
+export async function isSpaceMember(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+  options?: SpaceMemberCheckOptions,
+): Promise<boolean> {
+  const membership = await db.spaceMember.findUnique({
+    where: spaceMemberWhere(ref, options),
+    select: { id: true },
+  });
+  return membership !== null;
+}
+
+export async function requireSpaceMember(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+  options?: SpaceMemberCheckOptions,
+): Promise<void> {
+  if (!(await isSpaceMember(db, ref, options))) {
+    throw new ClientError("FORBIDDEN", "Not a member of this Space");
+  }
+}
+
+export async function spaceMemberRole(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+  options?: SpaceMemberCheckOptions,
+): Promise<string | null> {
+  const membership = await db.spaceMember.findUnique({
+    where: spaceMemberWhere(ref, options),
+    select: { role: true },
+  });
+  return membership?.role ?? null;
+}
+
+/**
+ * Whether a background job's person is still in the Space (not being deleted) and its bot is
+ * still unarchived there. Pass `ownBot: true` when the bot must still belong to that user.
+ */
+export async function ownerStillActive(
+  db: Pick<PrismaClient, "spaceMember" | "bot">,
+  ref: SpaceRef & { botId: string },
+  options?: { ownBot?: boolean },
+): Promise<boolean> {
+  const [member, bot] = await Promise.all([
+    isSpaceMember(db, ref),
+    db.bot.findFirst({
+      where: {
+        id: ref.botId,
+        spaceId: ref.spaceId,
+        ...(options?.ownBot ? { userId: ref.userId } : {}),
+        archivedAt: null,
+      },
+      select: { id: true },
+    }),
+  ]);
+  return member && bot !== null;
+}
+
 export async function requireSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
   input: SpaceRef,
@@ -98,12 +179,10 @@ export async function requireSpaceOwner(
 export async function isSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
   ref: SpaceRef,
+  options?: Pick<SpaceMemberCheckOptions, "activeAccount">,
 ): Promise<boolean> {
-  const membership = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId } },
-    select: { role: true },
-  });
-  return Boolean(membership?.role && isOwnerRole(membership.role));
+  const role = await spaceMemberRole(db, ref, { includeDeleting: true, ...options });
+  return Boolean(role && isOwnerRole(role));
 }
 
 export async function listSpaceMembers(
@@ -497,175 +576,175 @@ async function departSpace(
   const { spaceId, userId, removedBy, leaving, deactivated, handOver, fallbackOwnerId } = input;
   // Bots, routines and credentials are tenant rows; this moves them between people.
   return runAsSystem("move a departing member's Space content to its owner", () =>
-    withTransactionRetry(() =>
-      prisma.$transaction(
-        async (tx) => {
-          await lockSpaceDeletion(tx, spaceId);
-          if (deactivated) {
-            // Held until commit, so a reactivation lands either before this (and it stays) or
-            // after it (and the departure stands).
-            const [account] = await tx.$queryRaw<Array<{ deactivatedAt: Date | null }>>`
+    transaction(
+      prisma,
+      async (tx) => {
+        await lockSpaceDeletion(tx, spaceId);
+        if (deactivated) {
+          // Held until commit, so a reactivation lands either before this (and it stays) or
+          // after it (and the departure stands).
+          const [account] = await tx.$queryRaw<Array<{ deactivatedAt: Date | null }>>`
               SELECT "deactivatedAt" FROM "user" WHERE id = ${userId} FOR SHARE
             `;
-            if (!account?.deactivatedAt) throw new AccountReactivatedError();
-          }
-          const departing = await tx.spaceMember.findUnique({
-            where: { spaceId_userId: { spaceId, userId } },
-            select: {
-              id: true,
-              organizationId: true,
-              role: true,
-            },
-          });
-          if (!departing) throw new SpaceMemberNotFoundError();
-          if (fallbackOwnerId) {
-            // Serialize the handover with a guest upgrade, even when other Spaces remain
-            // and cleanup would never write the organization membership.
-            const [guest] = await tx.$queryRaw<Array<{ id: string }>>`
+          if (!account?.deactivatedAt) throw new AccountReactivatedError();
+        }
+        const departing = await tx.spaceMember.findUnique({
+          where: { spaceId_userId: { spaceId, userId } },
+          select: {
+            id: true,
+            organizationId: true,
+            role: true,
+          },
+        });
+        if (!departing) throw new SpaceMemberNotFoundError();
+        if (fallbackOwnerId) {
+          // Serialize the handover with a guest upgrade, even when other Spaces remain
+          // and cleanup would never write the organization membership.
+          const [guest] = await tx.$queryRaw<Array<{ id: string }>>`
               SELECT id FROM "member" WHERE "organizationId" = ${departing.organizationId}
                 AND "userId" = ${userId} AND role = ${GUEST_ROLE} FOR UPDATE
             `;
-            if (!guest) throw new SpaceMemberNotFoundError();
-          }
-          const others = await tx.spaceMember.findMany({
-            where: { spaceId, userId: { not: userId } },
-            select: { id: true, userId: true, role: true, member: { select: { role: true } } },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          });
-          // A removal checks the remover again under the lock: ownership may have moved since.
-          if (removedBy !== undefined) {
-            const remover = others.find((member) => member.userId === removedBy);
-            if (!remover || !isOwnerRole(remover.role)) throw new SpaceOwnerRequiredError();
-            if (isOwnerRole(departing.role)) throw new CannotRemoveSpaceOwnerError();
-          }
-          // Someone made owner since they asked to leave stays: the Space is theirs now.
-          if (leaving && isOwnerRole(departing.role)) throw new SpaceOwnerCannotLeaveError();
-          let ownerId = others.find((member) => isOwnerRole(member.role))?.userId;
-          // Removing someone from the organization hands their Space only to someone staying in
-          // it: a co-owner whose own removal is still finishing is a guest already.
-          const stayingOwner = others.find(
-            (member) => isOwnerRole(member.role) && member.member.role !== GUEST_ROLE,
-          )?.userId;
-          if (fallbackOwnerId && stayingOwner) ownerId = stayingOwner;
-          else if (handOver && isOwnerRole(departing.role)) {
-            ownerId =
-              (await handOwnership(
-                tx,
-                { spaceId, userId, organizationId: departing.organizationId, fallbackOwnerId },
-                others,
-              )) ?? undefined;
-            if (!ownerId) throw new SpaceOwnerCannotLeaveError();
-          }
-          if (!ownerId) throw new CannotRemoveSpaceOwnerError();
+          if (!guest) throw new SpaceMemberNotFoundError();
+        }
+        const others = await tx.spaceMember.findMany({
+          where: { spaceId, userId: { not: userId } },
+          select: { id: true, userId: true, role: true, member: { select: { role: true } } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        });
+        // A removal checks the remover again under the lock: ownership may have moved since.
+        if (removedBy !== undefined) {
+          const remover = others.find((member) => member.userId === removedBy);
+          if (!remover || !isOwnerRole(remover.role)) throw new SpaceOwnerRequiredError();
+          if (isOwnerRole(departing.role)) throw new CannotRemoveSpaceOwnerError();
+        }
+        // Someone made owner since they asked to leave stays: the Space is theirs now.
+        if (leaving && isOwnerRole(departing.role)) throw new SpaceOwnerCannotLeaveError();
+        let ownerId = others.find((member) => isOwnerRole(member.role))?.userId;
+        // Removing someone from the organization hands their Space only to someone staying in
+        // it: a co-owner whose own removal is still finishing is a guest already.
+        const stayingOwner = others.find(
+          (member) => isOwnerRole(member.role) && member.member.role !== GUEST_ROLE,
+        )?.userId;
+        if (fallbackOwnerId && stayingOwner) ownerId = stayingOwner;
+        else if (handOver && isOwnerRole(departing.role)) {
+          ownerId =
+            (await handOwnership(
+              tx,
+              { spaceId, userId, organizationId: departing.organizationId, fallbackOwnerId },
+              others,
+            )) ?? undefined;
+          if (!ownerId) throw new SpaceOwnerCannotLeaveError();
+        }
+        if (!ownerId) throw new CannotRemoveSpaceOwnerError();
 
-          const runs = await tx.run.findMany({
-            where: { spaceId, userId, status: { in: activeRunStatuses } },
-            select: {
-              id: true,
-              taskId: true,
-              threadId: true,
-              botId: true,
-              userId: true,
-              spaceId: true,
-            },
+        const runs = await tx.run.findMany({
+          where: { spaceId, userId, status: { in: activeRunStatuses } },
+          select: {
+            id: true,
+            taskId: true,
+            threadId: true,
+            botId: true,
+            userId: true,
+            spaceId: true,
+          },
+        });
+        const cancelledRunIds = runs.map((run) => run.id);
+        // Snapshot before cancelling: an expired lease still names the run's screen.
+        const { targets } = await snapshotRunTeardownTargets(tx, cancelledRunIds);
+        const cancelled = await cancelRunsInTransaction(tx, runs, new Date());
+        const latestSeq = new Map<string, number>();
+        if (cancelled.length) {
+          await tx.event.deleteMany({
+            where: { type: "thread.progress", runId: { in: cancelledRunIds } },
           });
-          const cancelledRunIds = runs.map((run) => run.id);
-          // Snapshot before cancelling: an expired lease still names the run's screen.
-          const { targets } = await snapshotRunTeardownTargets(tx, cancelledRunIds);
-          const cancelled = await cancelRunsInTransaction(tx, runs, new Date());
-          const latestSeq = new Map<string, number>();
-          if (cancelled.length) {
-            await tx.event.deleteMany({
-              where: { type: "thread.progress", runId: { in: cancelledRunIds } },
-            });
-            for (const run of cancelled) {
-              const event = await appendEventInTransaction(tx, {
-                spaceId,
-                threadId: run.threadId,
-                botId: run.botId,
-                runId: run.id,
-                type: "run.cancelled",
-                payload: {},
-              });
-              latestSeq.set(run.threadId, event.seq);
-            }
-          }
-          // Queued follow-ups would otherwise start a run as them.
-          await tx.steeringMessage.deleteMany({ where: { userId, bot: { spaceId } } });
-          // Others' follow-ups that waited behind a cancelled run start now, as they would
-          // once it finished.
-          const continuationRunIds: string[] = [];
-          const waiting = new Map(
-            cancelled.map(({ threadId, botId }) => [`${threadId}:${botId}`, { threadId, botId }]),
-          );
-          for (const thread of waiting.values()) {
-            const id = await createPendingSteeringRun(tx, { spaceId, ...thread });
-            if (id) continuationRunIds.push(id);
-          }
-
-          await moveSections(tx, { spaceId, fromUserId: userId, toUserId: ownerId });
-          const reassign = { where: { spaceId, userId }, data: { userId: ownerId } };
-          await tx.bot.updateMany(reassign);
-          // Their private chats stay theirs, unread by anyone, and are never handed over.
-          await tx.thread.updateMany({
-            ...reassign,
-            where: { ...reassign.where, memberUserId: null },
-          });
-          await tx.chatGroup.updateMany(reassign);
-          // A screen they hold is no one's to release now: end the lease so others can take it.
-          // Found before their computers change hands, so a lease from before holders were
-          // recorded (held by whoever the computer is kept for) is theirs, not the owner's.
-          const held = await tx.computer.findMany({
-            where: {
+          for (const run of cancelled) {
+            const event = await appendEventInTransaction(tx, {
               spaceId,
-              controlHolder: "user",
-              ...userControlHeldBy(userId),
-            },
-            select: { id: true, controlLeaseId: true },
-          });
-          if (held.length) {
-            await tx.computer.updateMany({
-              where: { id: { in: held.map((computer) => computer.id) } },
-              data: { controlLeaseExpiresAt: new Date(), controlUserId: userId },
+              threadId: run.threadId,
+              botId: run.botId,
+              runId: run.id,
+              type: "run.cancelled",
+              payload: {},
             });
+            latestSeq.set(run.threadId, event.seq);
           }
-          // Their own computers for private bots are never handed over: they are deleted right
-          // after this commits, and the backup jobs recorded with it delete them if that fails.
-          const memberComputers = await retireMemberComputers(tx, jobs, { spaceId, userId });
-          // Their computers go with the bots, so the computer limit counts them for the owner.
+        }
+        // Queued follow-ups would otherwise start a run as them.
+        await tx.steeringMessage.deleteMany({ where: { userId, bot: { spaceId } } });
+        // Others' follow-ups that waited behind a cancelled run start now, as they would
+        // once it finished.
+        const continuationRunIds: string[] = [];
+        const waiting = new Map(
+          cancelled.map(({ threadId, botId }) => [`${threadId}:${botId}`, { threadId, botId }]),
+        );
+        for (const thread of waiting.values()) {
+          const id = await createPendingSteeringRun(tx, { spaceId, ...thread });
+          if (id) continuationRunIds.push(id);
+        }
+
+        await moveSections(tx, { spaceId, fromUserId: userId, toUserId: ownerId });
+        const reassign = { where: { spaceId, userId }, data: { userId: ownerId } };
+        await tx.bot.updateMany(reassign);
+        // Their private chats stay theirs, unread by anyone, and are never handed over.
+        await tx.thread.updateMany({
+          ...reassign,
+          where: { ...reassign.where, memberUserId: null },
+        });
+        await tx.chatGroup.updateMany(reassign);
+        // A screen they hold is no one's to release now: end the lease so others can take it.
+        // Found before their computers change hands, so a lease from before holders were
+        // recorded (held by whoever the computer is kept for) is theirs, not the owner's.
+        const held = await tx.computer.findMany({
+          where: {
+            spaceId,
+            controlHolder: "user",
+            ...userControlHeldBy(userId),
+          },
+          select: { id: true, controlLeaseId: true },
+        });
+        if (held.length) {
           await tx.computer.updateMany({
-            ...reassign,
-            where: { ...reassign.where, scope: { not: "member" } },
+            where: { id: { in: held.map((computer) => computer.id) } },
+            data: { controlLeaseExpiresAt: new Date(), controlUserId: userId },
           });
-          // A team computer is found by its person. A departing owner's is the Space's one Team
-          // Computer, so it is found by the next owner's key from now on; any other is retired
-          // so someone who rejoins starts fresh. The home key, and with it the files, stays.
-          // Dedicated computers are found by their bot, so their key stays as it is.
-          const teamComputer = await tx.computer.findUnique({
-            where: { scopeKey: computerScopeKey({ mode: "team", spaceId, userId }) },
-            select: { id: true },
+        }
+        // Their own computers for private bots are never handed over: they are deleted right
+        // after this commits, and the backup jobs recorded with it delete them if that fails.
+        const memberComputers = await retireMemberComputers(tx, jobs, { spaceId, userId });
+        // Their computers go with the bots, so the computer limit counts them for the owner.
+        await tx.computer.updateMany({
+          ...reassign,
+          where: { ...reassign.where, scope: { not: "member" } },
+        });
+        // A team computer is found by its person. A departing owner's is the Space's one Team
+        // Computer, so it is found by the next owner's key from now on; any other is retired
+        // so someone who rejoins starts fresh. The home key, and with it the files, stays.
+        // Dedicated computers are found by their bot, so their key stays as it is.
+        const teamComputer = await tx.computer.findUnique({
+          where: { scopeKey: computerScopeKey({ mode: "team", spaceId, userId }) },
+          select: { id: true },
+        });
+        if (teamComputer) {
+          const ownerKey = computerScopeKey({ mode: "team", spaceId, userId: ownerId });
+          const keepsSpaceComputer =
+            isOwnerRole(departing.role) &&
+            !(await tx.computer.findUnique({
+              where: { scopeKey: ownerKey },
+              select: { id: true },
+            }));
+          await tx.computer.update({
+            where: { id: teamComputer.id },
+            data: { scopeKey: keepsSpaceComputer ? ownerKey : `transferred:${teamComputer.id}` },
           });
-          if (teamComputer) {
-            const ownerKey = computerScopeKey({ mode: "team", spaceId, userId: ownerId });
-            const keepsSpaceComputer =
-              isOwnerRole(departing.role) &&
-              !(await tx.computer.findUnique({
-                where: { scopeKey: ownerKey },
-                select: { id: true },
-              }));
-            await tx.computer.update({
-              where: { id: teamComputer.id },
-              data: { scopeKey: keepsSpaceComputer ? ownerKey : `transferred:${teamComputer.id}` },
-            });
-          }
-          // Routines from their private chats stop, stay theirs and are never handed over.
-          await tx.routine.updateMany({
-            where: { spaceId, memberUserId: userId },
-            data: { active: false, nextRunAt: null, resumeOnRestore: false },
-          });
-          // Paused: the owner's accounts must not start running someone else's prompt unasked.
-          // Drop the departed member's routing pins along with their last reading and backoff.
-          await tx.$executeRaw`
+        }
+        // Routines from their private chats stop, stay theirs and are never handed over.
+        await tx.routine.updateMany({
+          where: { spaceId, memberUserId: userId },
+          data: { active: false, nextRunAt: null, resumeOnRestore: false },
+        });
+        // Paused: the owner's accounts must not start running someone else's prompt unasked.
+        // Drop the departed member's routing pins along with their last reading and backoff.
+        await tx.$executeRaw`
             UPDATE routines
             SET "userId" = ${ownerId}, active = false, "nextRunAt" = NULL,
                 watch = CASE WHEN watch->>'kind' = 'tool'
@@ -675,67 +754,66 @@ async function departSpace(
             WHERE "spaceId" = ${spaceId} AND "userId" = ${userId} AND "memberUserId" IS NULL
           `;
 
-          const own = { spaceId, userId };
-          await tx.botSecret.deleteMany({ where: own });
-          // Their vault for this Space only; the account vault every Space uses stays theirs.
-          await tx.vaultCredential.deleteMany({ where: own });
-          await tx.botMcpServer.deleteMany({
-            where: { spaceId, OR: [{ userId }, { server: { userId } }] },
-          });
-          // What they made available in other Spaces of theirs keeps working there; the rest
-          // of their tools here, plugins with all their parts, goes.
-          await rehomeSharedItems(tx, { spaceId, userId });
-          await tx.capabilityInstall.deleteMany({ where: own });
-          await tx.mcpServer.deleteMany({ where: own });
-          await tx.agentSkill.deleteMany({ where: own });
-          await tx.mcpServerSpace.deleteMany({ where: own });
-          await tx.capabilityInstallSpace.deleteMany({ where: own });
-          await tx.agentSkillSpace.deleteMany({ where: own });
-          // The bots they chose here for their account vault's items. An item they limited here
-          // stays limited, so rejoining never opens it to every bot.
-          await tx.vaultCredentialBot.deleteMany({ where: own });
-          await tx.mcpOAuthSession.deleteMany({ where: own });
-          await tx.modelOAuthSession.deleteMany({ where: own });
-          await tx.connection.deleteMany({ where: own });
-          await tx.messagingIdentity.deleteMany({ where: own });
-          await tx.messagingLinkCode.deleteMany({ where: own });
-          await tx.messagingInstallation.deleteMany({ where: own });
-          await tx.messagingInstallSession.deleteMany({ where: own });
-          await tx.actionApprovalRule.deleteMany({ where: { spaceId, createdByUserId: userId } });
-          await tx.actionAutoReviewPreference.deleteMany({ where: own });
-          await tx.notificationPreference.deleteMany({ where: own });
-          await tx.secret.deleteMany({ where: own });
-          // Links they made stop working, so nobody, them included, joins on their word now.
-          await tx.spaceInvite.deleteMany({
-            where: { spaceId, createdByUserId: userId, acceptedAt: null },
-          });
-          // Model, voice and role preferences, setting overrides, AI consents and their read state
-          // in each chat cascade from here.
-          await tx.spaceMember.delete({ where: { id: departing.id } });
-          // A guest belonged only through its Spaces; a full member keeps their organization.
-          await tx.member.deleteMany({
-            where: {
-              organizationId: departing.organizationId,
-              userId,
-              role: GUEST_ROLE,
-              spaceMemberships: { none: {} },
-            },
-          });
-          return {
-            cancelledRunIds,
-            continuationRunIds,
-            computers: targets,
-            heldControls: held.flatMap((computer) =>
-              computer.controlLeaseId
-                ? [{ computerId: computer.id, leaseId: computer.controlLeaseId }]
-                : [],
-            ),
-            events: [...latestSeq].map(([threadId, seq]) => ({ threadId, seq })),
-            memberComputers,
-          };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
+        const own = { spaceId, userId };
+        await tx.botSecret.deleteMany({ where: own });
+        // Their vault for this Space only; the account vault every Space uses stays theirs.
+        await tx.vaultCredential.deleteMany({ where: own });
+        await tx.botMcpServer.deleteMany({
+          where: { spaceId, OR: [{ userId }, { server: { userId } }] },
+        });
+        // What they made available in other Spaces of theirs keeps working there; the rest
+        // of their tools here, plugins with all their parts, goes.
+        await rehomeSharedItems(tx, { spaceId, userId });
+        await tx.capabilityInstall.deleteMany({ where: own });
+        await tx.mcpServer.deleteMany({ where: own });
+        await tx.agentSkill.deleteMany({ where: own });
+        await tx.mcpServerSpace.deleteMany({ where: own });
+        await tx.capabilityInstallSpace.deleteMany({ where: own });
+        await tx.agentSkillSpace.deleteMany({ where: own });
+        // The bots they chose here for their account vault's items. An item they limited here
+        // stays limited, so rejoining never opens it to every bot.
+        await tx.vaultCredentialBot.deleteMany({ where: own });
+        await tx.mcpOAuthSession.deleteMany({ where: own });
+        await tx.modelOAuthSession.deleteMany({ where: own });
+        await tx.connection.deleteMany({ where: own });
+        await tx.messagingIdentity.deleteMany({ where: own });
+        await tx.messagingLinkCode.deleteMany({ where: own });
+        await tx.messagingInstallation.deleteMany({ where: own });
+        await tx.messagingInstallSession.deleteMany({ where: own });
+        await tx.actionApprovalRule.deleteMany({ where: { spaceId, createdByUserId: userId } });
+        await tx.actionAutoReviewPreference.deleteMany({ where: own });
+        await tx.notificationPreference.deleteMany({ where: own });
+        await tx.secret.deleteMany({ where: own });
+        // Links they made stop working, so nobody, them included, joins on their word now.
+        await tx.spaceInvite.deleteMany({
+          where: { spaceId, createdByUserId: userId, acceptedAt: null },
+        });
+        // Model, voice and role preferences, setting overrides, AI consents and their read state
+        // in each chat cascade from here.
+        await tx.spaceMember.delete({ where: { id: departing.id } });
+        // A guest belonged only through its Spaces; a full member keeps their organization.
+        await tx.member.deleteMany({
+          where: {
+            organizationId: departing.organizationId,
+            userId,
+            role: GUEST_ROLE,
+            spaceMemberships: { none: {} },
+          },
+        });
+        return {
+          cancelledRunIds,
+          continuationRunIds,
+          computers: targets,
+          heldControls: held.flatMap((computer) =>
+            computer.controlLeaseId
+              ? [{ computerId: computer.id, leaseId: computer.controlLeaseId }]
+              : [],
+          ),
+          events: [...latestSeq].map(([threadId, seq]) => ({ threadId, seq })),
+          memberComputers,
+        };
+      },
+      { serializable: true },
     ),
   );
 }

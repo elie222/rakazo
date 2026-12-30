@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
@@ -63,11 +63,13 @@ function Harness({
   locations,
   navigateRef,
   jumpRef,
+  exitChain,
   commitSnapshot = () => undefined,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   locations: string[];
   jumpRef?: { current: ((id: string) => void) | null };
+  exitChain?: () => void;
   commitSnapshot?: ThreadState["commitSnapshot"];
   navigateRef: { current: NavigateFunction | null };
 }) {
@@ -93,6 +95,7 @@ function Harness({
     pinnedAroundRef: useRef(null),
   } as unknown as ThreadState;
   const jump = useMessageJump({
+    exitChain,
     rpc,
     queries,
     thread,
@@ -191,6 +194,7 @@ it.each(["success", "failure"])(
 it("keeps a reply click ahead of a pending link when routines refresh", async () => {
   const { rpc, release } = heldRpc(true);
   const commitSnapshot = vi.fn();
+  const exitChain = vi.fn();
   const jumpRef: { current: ((id: string) => void) | null } = { current: null };
   const navigateRef: { current: NavigateFunction | null } = { current: null };
   const locations: string[] = [];
@@ -207,6 +211,7 @@ it("keeps a reply click ahead of a pending link when routines refresh", async ()
                 locations={locations}
                 navigateRef={navigateRef}
                 jumpRef={jumpRef}
+                exitChain={exitChain}
                 commitSnapshot={commitSnapshot}
               />
             }
@@ -222,6 +227,8 @@ it("keeps a reply click ahead of a pending link when routines refresh", async ()
     release();
     await flush();
   });
+  expect(exitChain).toHaveBeenCalledTimes(1);
+  expect(exitChain).toHaveBeenCalledBefore(commitSnapshot);
   expect(commitSnapshot).toHaveBeenCalledTimes(1);
   expect(commitSnapshot.mock.calls[0]?.[0].messages[0]?.id).toBe("message-b");
   expect(locations.at(-1)).toBe("/app/bot/bot-a");

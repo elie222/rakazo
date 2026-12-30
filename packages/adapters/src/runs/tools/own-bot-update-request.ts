@@ -4,6 +4,7 @@ import {
   argumentGiven,
   BOT_SETTING_ARGS,
   effectiveOwnBotUpdateArgs,
+  OWN_BOT_UPDATE_SELECT,
 } from "../../bots/update-bot-patch.js";
 import { isMuteOnlyToolChange } from "../../tools/fleet-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -58,24 +59,7 @@ export async function prepareOwnBotUpdate(
   const { previousInstructions: _previous, reason: _reason, ...given } = request.args;
   const current = await ctx.deps.prisma.bot.findUnique({
     where: { id: run.botId },
-    select: {
-      name: true,
-      description: true,
-      instructions: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-      modelProvider: true,
-      modelId: true,
-      thinkingLevel: true,
-      autoSpeak: true,
-      voiceId: true,
-      replyMode: true,
-      teamChatAmbientEnabled: true,
-      teamChatRules: true,
-      memoryScope: true,
-      disabledBuiltinTools: true,
-    },
+    select: OWN_BOT_UPDATE_SELECT,
   });
   const modelNames =
     current && argumentGiven(given.model) ? await currentModelNames(ctx, current) : [];
@@ -119,10 +103,8 @@ export async function prepareOwnBotUpdate(
         "owner_only_model_settings",
         "Only the owner can change your settings, from their own chat.",
       );
-    request.settingsChange = true;
     if (unattended) {
       request.heldForApproval = true;
-      request.ignoresAllowRules = true;
     }
   }
   if (!argumentGiven(args.instructions)) return undefined;
@@ -164,6 +146,5 @@ export async function prepareOwnBotUpdate(
     previousInstructionsFromBaseline: true,
   };
   request.heldForApproval = true;
-  if (unattended) request.ignoresAllowRules = true;
   return undefined;
 }

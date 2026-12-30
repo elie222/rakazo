@@ -117,8 +117,11 @@ describe("current-turn thread files", () => {
       expect.anything(),
     );
     const versionLookup = tx.$queryRaw.mock.calls
-      .map(([sql]) => sql as { strings: string[]; values: unknown[] })
-      .find((sql) => sql.strings.join(" ").includes('lower("name") = lower('));
+      .map(([sql]) => sql as TemplateStringsArray | { strings: string[]; values: unknown[] })
+      .find(
+        (sql): sql is { strings: string[]; values: unknown[] } =>
+          "strings" in sql && sql.strings.join(" ").includes('lower("name") = lower('),
+      );
     expect(versionLookup?.values).toContain(expectedName);
     expect(artifact.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ name: expectedName }) }),

@@ -11,6 +11,7 @@ import {
   STEERING_CONTINUATION_PROMPT,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -73,7 +74,7 @@ async function claimSteeringOnce(
   input: ClaimSteeringInput,
 ): Promise<ClaimedSteeringMessage[]> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: input.threadId });
     const run = await tx.run.findFirst({
       where: {
         id: input.runId,
@@ -425,24 +426,14 @@ export async function createPendingSteeringRun(
   const batch = pending.filter((item) => steeringOrigin(item) === origin && item.userId === userId);
   const source = batch.at(-1)!;
   const modelPin = continuationModelPin(batch);
-  const task = await tx.task.create({
-    data: {
-      spaceId: input.spaceId,
-      botId: input.botId,
-      threadId: input.threadId,
-      userId,
-      prompt: automatic
-        ? blocksToAgentHistoryText(storedMessageBlocks(source.message))
-        : STEERING_CONTINUATION_PROMPT,
-      status: "queued",
-    },
-  });
   const run = await tx.run.create({
     data: {
       spaceId: input.spaceId,
       botId: input.botId,
       threadId: input.threadId,
-      taskId: task.id,
+      prompt: automatic
+        ? blocksToAgentHistoryText(storedMessageBlocks(source.message))
+        : STEERING_CONTINUATION_PROMPT,
       userId,
       status: "queued",
       // A private continuation is a follow-up the owner wrote only when every message in it came
@@ -540,7 +531,6 @@ export async function handQueuedRunToWorkingRun(
           spaceId: true,
           botId: true,
           threadId: true,
-          taskId: true,
           userId: true,
           routine: { select: { watch: true } },
         },
@@ -548,7 +538,7 @@ export async function handQueuedRunToWorkingRun(
       // Only a saved schedule's own instructions: a watch's note quotes what it read, and other
       // routine-trigger turns, such as check-ins, run with tools of their own.
       if (!queued?.routine || queued.routine.watch !== null) return null;
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${queued.threadId} FOR UPDATE`;
+      await lockRows(tx, { threads: queued.threadId });
       const candidates = await tx.run.findMany({
         where: {
           id: { not: queued.id },
@@ -582,7 +572,7 @@ export async function handQueuedRunToWorkingRun(
         data: { status: "completed", startedAt: now, completedAt: now, wakeAt: null },
       });
       if (ended.count !== 1) return null;
-      await tx.task.update({ where: { id: queued.taskId }, data: { status: "completed" } });
+
       const blocks: MessageBlock[] = [{ kind: "delivery" }, { kind: "text", text: input.text }];
       const message = await createThreadMessageInTransaction(tx, {
         threadId: queued.threadId,

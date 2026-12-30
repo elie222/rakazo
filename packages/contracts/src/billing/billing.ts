@@ -1,6 +1,7 @@
 import * as z from "zod";
 import type { ComputerSize, DevSandboxSize } from "../computers/computer.js";
-import { ComputerSizeSchema } from "../computers/computer.js";
+import { COMPUTER_SIZE_SPECS, ComputerSizeSchema } from "../computers/computer.js";
+import { BillingKindSchema } from "./billing-configuration.js";
 
 export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
 /** Amounts no longer offered that existing purchases and subscriptions may still carry. */
@@ -22,24 +23,9 @@ export function planUsageMultiple(amountCents: number): number {
   return amountCents / MODEL_CREDIT_AMOUNTS[0];
 }
 
-/**
- * The allowance rate for historical runs and providers that cannot confirm their machine size.
- */
-export const SANDBOX_HOURLY_COST_MICROS = 200_000;
-export const SANDBOX_SIZE_HOURLY_COST_MICROS = {
-  standard: 50_000,
-  large: 100_000,
-  xlarge: SANDBOX_HOURLY_COST_MICROS,
-} satisfies Record<ComputerSize, number>;
-
-export const DEV_SANDBOX_SIZE_HOURLY_COST_MICROS = {
-  small: 25_000,
-  ...SANDBOX_SIZE_HOURLY_COST_MICROS,
-} satisfies Record<DevSandboxSize, number>;
-
-/** How quickly a size uses the computer allowance relative to Standard. */
+/** How many Standard hours an hour at this size uses, by its processors; prices follow suit. */
 export function computerSizeUsageRate(size: ComputerSize): number {
-  return SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
+  return COMPUTER_SIZE_SPECS[size].vcpus / COMPUTER_SIZE_SPECS.standard.vcpus;
 }
 
 export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
@@ -49,105 +35,15 @@ export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
 export function devSandboxSizesUpTo(max: ComputerSize): DevSandboxSize[] {
   return ["small", ...computerSizesUpTo(max)];
 }
-/** What a trial may spend on computers, in cents; ending the trial early starts the full allowance. */
-export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 100;
-/** The share of a monthly credit plan an organization may also spend on computers. */
-export const CREDITS_SANDBOX_ALLOWANCE_PERCENT = 20;
-/** The share of a plan's monthly price an organization may spend on included speech. */
-export const SPEECH_ALLOWANCE_PERCENT = 20;
-/** What a paid plan may spend each month on hosted image and video generation, in cents. */
-export const MEDIA_ALLOWANCE_CENTS = 100;
 
-/** Computer hours an allowance in cents buys. */
-export function sandboxAllowanceHours(
-  allowanceCents: number,
-  hourMicros = SANDBOX_HOURLY_COST_MICROS,
-): number {
-  return (allowanceCents * 10_000) / hourMicros;
+/** Computer hours an amount in cents buys at `hourMicros` an hour. */
+export function sandboxAllowanceHours(cents: number, hourMicros: number): number {
+  return hourMicros > 0 ? (cents * 10_000) / hourMicros : 0;
 }
 
 export const ByokTierSchema = z.enum(["standard", "pro", "max", "ultra"]);
 export type ByokTier = z.infer<typeof ByokTierSchema>;
 
-export interface ByokTierTerms {
-  name: string;
-  /** Monthly price in cents; `null` on Standard makes the plan free, and hides any other tier. */
-  monthlyPriceCents: number | null;
-  /** Yearly price in cents; `null` offers the tier monthly only. */
-  annualPriceCents: number | null;
-  /** What the organization may spend on computers each month, in cents. */
-  computerAllowanceCents: number;
-  computerSize: ComputerSize;
-  /** Relative included AI usage compared to Standard (e.g. 3×, 7×, 20×). */
-  aiUsageMultiple: number;
-  /** Monthly included AI allowance in cents, granted each monthly window on paid unified plans. */
-  includedCreditCents: number;
-}
-
-/**
- * Paid plans, in order. Every tier includes AI usage out of the box plus unlimited use of
- * connected own keys/subscriptions; higher tiers multiply AI usage and add bigger computers.
- */
-export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
-  standard: {
-    name: "Standard",
-    monthlyPriceCents: 2000,
-    annualPriceCents: 19200,
-    computerAllowanceCents: 750,
-    computerSize: "standard",
-    aiUsageMultiple: 1,
-    includedCreditCents: 500,
-  },
-  pro: {
-    name: "Pro",
-    monthlyPriceCents: 5000,
-    annualPriceCents: 48000,
-    computerAllowanceCents: 2000,
-    computerSize: "large",
-    aiUsageMultiple: 3,
-    includedCreditCents: 1500,
-  },
-  max: {
-    name: "Max",
-    monthlyPriceCents: 10000,
-    annualPriceCents: 96000,
-    computerAllowanceCents: 4000,
-    computerSize: "xlarge",
-    aiUsageMultiple: 7,
-    includedCreditCents: 3500,
-  },
-  ultra: {
-    name: "Ultra",
-    monthlyPriceCents: 20000,
-    annualPriceCents: 192000,
-    computerAllowanceCents: 12000,
-    computerSize: "xlarge",
-    aiUsageMultiple: 20,
-    includedCreditCents: 10000,
-  },
-};
-
-/**
- * Whether a subscribed price is a unified AI-included plan (as opposed to an older BYOK-only
- * subscription at the retired $15/$49/$99/$199 or $144/$468/$948/$1,908 rates).
- */
-export function isUnifiedPlanPrice(
-  tier: ByokTier,
-  interval: ByokInterval,
-  amountCents: number | null | undefined,
-): boolean {
-  if (!amountCents) return false;
-  const expected = byokTierPriceCents(tier, interval);
-  return expected !== null && amountCents >= expected;
-}
-
-/** The tier's price for new subscriptions billed every `interval`; null when it is not offered. */
-export function byokTierPriceCents(tier: ByokTier, interval: ByokInterval): number | null {
-  if (BYOK_TIERS.standard.monthlyPriceCents === null) return null;
-  const terms = BYOK_TIERS[tier];
-  if (terms.monthlyPriceCents === null) return null;
-  return interval === "year" ? terms.annualPriceCents : terms.monthlyPriceCents;
-}
 /**
  * An invited friend's first trial, in weeks; the invite copy and the trial both read it. The copy
  * is written for a plural number of weeks, so check its wording in every language if this changes.
@@ -224,8 +120,6 @@ export const BillingStatusSchema = z.object({
     .optional(),
   /** True when the organization is on a unified AI-included plan (usage/credits UI instead of raw dollars). */
   unifiedPlan: z.literal(true).optional(),
-  /** Paywall layout experiment variant for new subscribers. */
-  paywallLayout: z.enum(["picker", "cards"]).optional(),
   /** The server accepts a quoted amount and checks it before changing a monthly plan. */
   canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),
@@ -308,12 +202,17 @@ export const BillingStatusSchema = z.object({
   /** Next allowance renewal, distinct from a yearly subscription payment. */
   computerHoursResetAt: z.string().nullable().optional(),
   /**
-   * This period's balance for hosted image and video generation, apart from computer hours;
-   * absent where hosted media is not metered or the plan includes none.
+   * What is left this period of the plan's image and video limits on its included credits;
+   * absent where the plan sets no media limit.
    */
   media: z
     .object({ leftCents: z.number().int().nonnegative(), limitCents: z.number().int().positive() })
     .optional(),
+  /**
+   * Kinds whose limit on the plan's included credits is used up this period, with when that limit
+   * resets. Bought credits are not limited by kind and still pay for them.
+   */
+  usedUpKinds: z.array(z.object({ kind: BillingKindSchema, resetsAt: z.string() })).optional(),
   /** Present once the organization has subscribed: its invite link and free months earned. */
   referral: z
     .object({ url: z.string().url(), rewards: z.number().int().nonnegative() })
@@ -330,6 +229,25 @@ export function modelCreditsUsd(status: BillingStatus | null | undefined): numbe
   if (!status) return null;
   const balance = status.balanceUsd ?? 0;
   return status.funding === "credits" || balance > 0 ? balance : null;
+}
+
+/**
+ * Whether regular Rakazo credits or the monthly included AI allowance have run out.
+ * Returns null for BYOK accounts with no credit balance, or while balance/allowance remains.
+ */
+export function creditsExhausted(
+  status: BillingStatus | null | undefined,
+): "plan" | "credits" | null {
+  if (!status) return null;
+  if (status.planUsage) {
+    const extraCredits = status.planUsage.extraCredits ?? 0;
+    const extraUsd = status.planUsage.extraUsd ?? 0;
+    return status.planUsage.usedPercent >= 100 && extraCredits <= 0 && extraUsd <= 0
+      ? "plan"
+      : null;
+  }
+  const balance = modelCreditsUsd(status);
+  return balance !== null && balance <= 0 ? "credits" : null;
 }
 
 /** The credit amounts to offer, as the server allows them. */

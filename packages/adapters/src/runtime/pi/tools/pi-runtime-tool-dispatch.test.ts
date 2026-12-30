@@ -1593,7 +1593,8 @@ describe("Pi connector tool dispatch", () => {
     expect(modes.get("computer_act")).toBe("sequential");
     expect(modes.get("browser_act")).toBe("sequential");
     expect(modes.get("destination_write")).toBe("sequential");
-    expect(modes.get("destination_list")).toBe("default");
+    // A read with arguments can also pause for approval.
+    expect(modes.get("destination_list")).toBe("sequential");
   });
 
   it("does not claim a tool-only turn finished work the model never described", async () => {
@@ -1625,7 +1626,7 @@ describe("Pi connector tool dispatch", () => {
 
     expect(events).toContainEqual({
       type: "progress",
-      text: "Using destination_write",
+      text: "Using destination write",
       activity: true,
     });
     expect(events).not.toContainEqual({
@@ -3127,7 +3128,7 @@ describe("Pi connector tool dispatch", () => {
     };
     fakeAgentState.invoke = {
       name: "use_tool",
-      args: { name: "list_fleet", arguments: { bot_id: "child" } },
+      args: { name: "list_bots", arguments: { bot_id: "child" } },
     };
     const runtime = new PiAgentRuntime();
 
@@ -3141,7 +3142,7 @@ describe("Pi connector tool dispatch", () => {
         history: [],
         tools: [
           {
-            name: "list_fleet",
+            name: "list_bots",
             description: "Read a child by id",
             inputSchema: { type: "object", properties: { bot_id: { type: "string" } } },
           },

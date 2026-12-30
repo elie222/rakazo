@@ -11,7 +11,7 @@ import type {
   CacheCapabilities,
 } from "@rakazo/adapter-kit";
 import type { AutoReviewJudgeDecision } from "@rakazo/core";
-import { isTimeoutError, redactSecrets } from "@rakazo/core";
+import { deadlineSignal, isTimeoutError, redactSecrets, shellCommandArg } from "@rakazo/core";
 import { sitesInText } from "@rakazo/core/egress";
 import { z } from "zod";
 import { resolveDeploymentModel } from "../models/deployment-model.js";
@@ -361,8 +361,8 @@ export function ownComputerReviewArgs(
     return page && page !== "null" ? { ...rest, page } : rest;
   }
   // The shell also runs a command given as `cmd`; the review shows it as `command` either way.
-  const given = toolName === "shell" ? (args.command ?? args.cmd) : undefined;
-  if (typeof given !== "string") return args;
+  const given = toolName === "shell" ? shellCommandArg(args) : undefined;
+  if (given === undefined) return args;
   const { cmd: _alias, ...named } = args;
   const shellArgs = { ...named, command: given };
   const command = given;
@@ -397,7 +397,6 @@ export function ownComputerReviewArgs(
  * actions in a batch call, so these always ask the owner.
  */
 export function reviewArgsTooLong(request: AutoReviewRequest): boolean {
-  if (request.newSite) return false;
   try {
     return (JSON.stringify(request.args)?.length ?? 0) > MAX_ARGS_CHARS;
   } catch {
@@ -500,8 +499,7 @@ export async function runAutoReviewJudge(
 ): Promise<AutoReviewJudgeResult> {
   const modelLabel = `${input.checker.provider}/${input.checker.model}`;
   const timeoutMs = input.timeoutMs ?? autoReviewTimeoutMs();
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const signal = input.signal ? AbortSignal.any([input.signal, timeoutSignal]) : timeoutSignal;
+  const signal = deadlineSignal(timeoutMs, input.signal);
   for (let attempt = 0; ; attempt++) {
     let text = "";
     let failure = "";
@@ -563,12 +561,12 @@ export async function runAutoReviewJudge(
         }
       }
     } catch (error) {
+      const ownTimeout = signal.aborted && !input.signal?.aborted;
       const timedOut =
-        timeoutSignal.aborted ||
-        (input.signal?.aborted === true && isTimeoutError(input.signal.reason));
+        ownTimeout || (input.signal?.aborted === true && isTimeoutError(input.signal.reason));
       const secrets = checkerSecrets(input);
       const detail = timedOut
-        ? timeoutSignal.aborted
+        ? ownTimeout
           ? `timed out after ${timeoutMs}ms`
           : "timed out (parent deadline)"
         : `failed: ${truncateReviewText(

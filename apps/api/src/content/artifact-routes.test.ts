@@ -291,4 +291,86 @@ describe("artifact streaming HTTP routes", () => {
     const storedFiles = await readdir(path.join(root, "artifacts", "space-1")).catch(() => []);
     expect(storedFiles).toEqual([]);
   });
+
+  it("uploads a multi-part file via /api/artifacts/uploads, verifies receipts, and cleans up staged parts", async () => {
+    const harness = createHarness(64);
+    const { app, root } = await harness.setup(true);
+    const initRes = await app.request(`${ARTIFACT_HTTP_PATH}/uploads`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        botId: "bot-1",
+        name: "archive.zip",
+        mimeType: "application/zip",
+        size: 10,
+        chunkSize: 4,
+        clientNonce: "nonce-chunked-1",
+      }),
+    });
+    expect(initRes.status).toBe(200);
+    const init = (await initRes.json()) as {
+      uploadId: string;
+      uploadToken: string;
+      chunkSize: number;
+      partCount: number;
+    };
+    expect(init.partCount).toBe(3);
+
+    const chunks = ["abcd", "efgh", "ij"];
+    const parts: Array<{ partNumber: number; receipt: string }> = [];
+    for (let index = 0; index < chunks.length; index += 1) {
+      const partNumber = index + 1;
+      const partRes = await app.request(
+        `${ARTIFACT_HTTP_PATH}/uploads/${init.uploadId}/parts/${partNumber}`,
+        {
+          method: "PUT",
+          headers: {
+            "content-type": "application/octet-stream",
+            "x-rakazo-upload-token": init.uploadToken,
+          },
+          body: chunks[index],
+        },
+      );
+      expect(partRes.status).toBe(200);
+      const uploaded = (await partRes.json()) as { partNumber: number; receipt: string };
+      parts.push({ partNumber: uploaded.partNumber, receipt: uploaded.receipt });
+    }
+
+    // Tampered receipt is rejected.
+    const tampered = await app.request(`${ARTIFACT_HTTP_PATH}/uploads/${init.uploadId}/complete`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-rakazo-upload-token": init.uploadToken,
+      },
+      body: JSON.stringify({
+        parts: [parts[0]!, parts[1]!, { partNumber: 3, receipt: `${parts[2]!.receipt}x` }],
+      }),
+    });
+    expect(tampered.status).toBe(400);
+
+    // Valid completion assembles the artifact in part order and deletes all 3 staged parts.
+    const completeRes = await app.request(
+      `${ARTIFACT_HTTP_PATH}/uploads/${init.uploadId}/complete`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-rakazo-upload-token": init.uploadToken,
+        },
+        body: JSON.stringify({ parts: [parts[2]!, parts[0]!, parts[1]!] }),
+      },
+    );
+    expect(completeRes.status).toBe(200);
+    const created = (await completeRes.json()) as { id: string; size: number };
+    expect(created.size).toBe(10);
+
+    const download = await app.request(`${ARTIFACT_HTTP_PATH}/${created.id}`);
+    expect(download.status).toBe(200);
+    expect(await download.text()).toBe("abcdefghij");
+
+    // Only the final artifact file remains on disk; all 3 staged parts were deleted.
+    const storedFiles = await readdir(path.join(root, "artifacts", "space-1"));
+    expect(storedFiles).toHaveLength(1);
+  });
 });

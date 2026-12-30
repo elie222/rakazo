@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { TelegramAdapter, TelegramFormatConverter } from "@chat-adapter/telegram";
 import type { MessagingOutbound } from "@rakazo/adapter-kit";
-import { deadlineSignal, withAbort } from "@rakazo/core";
+import { asRecord, deadlineSignal, withAbort } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { AdapterPostableMessage, CardElement, Root } from "chat";
 import {
@@ -16,8 +16,9 @@ import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import {
-  asRecord,
   defineMessagingPlatform,
+  mountNamedPlatforms,
+  readNamedEnvEntries,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
 
@@ -47,25 +48,23 @@ export const telegramMessaging = defineMessagingPlatform({
   // its own getUpdates slot. The surface maps their native "telegram:" thread
   // ids to "telegram-<name>:" so conversations with each bot stay distinct.
   named(env, options) {
-    const tokens = new Set<string>();
-    if (options.defaultMounted && env.telegramBotToken) tokens.add(env.telegramBotToken.trim());
-    const platforms: MessagingPlatform[] = [];
-    for (const bot of env.telegramBots ?? []) {
-      const provider = `telegram-${bot.name}`;
-      if (tokens.has(bot.botToken.trim())) {
-        getLogger().warn("skipping Telegram bot that reuses another bot's token", { provider });
-        continue;
-      }
-      tokens.add(bot.botToken.trim());
-      const platform = telegramPlatform(provider, bot.botToken, bot.webhookSecret, {
-        ...options,
-        groups: telegramGroupsEnabled(env.telegramGroups),
-        businessMode: telegramBusinessModeEnabled(env.telegramBusinessMode),
-      });
-      platform.adapterName = "telegram";
-      platforms.push(platform);
-    }
-    return platforms;
+    return mountNamedPlatforms({
+      prefix: "telegram",
+      defaultMounted: options.defaultMounted,
+      defaultKey: env.telegramBotToken?.trim(),
+      entries: env.telegramBots,
+      keyOf: (bot) => bot.botToken.trim(),
+      duplicateWarning: "skipping Telegram bot that reuses another bot's token",
+      mount: (provider, bot) => {
+        const platform = telegramPlatform(provider, bot.botToken, bot.webhookSecret, {
+          ...options,
+          groups: telegramGroupsEnabled(env.telegramGroups),
+          businessMode: telegramBusinessModeEnabled(env.telegramBusinessMode),
+        });
+        platform.adapterName = "telegram";
+        return platform;
+      },
+    });
   },
 });
 
@@ -89,21 +88,15 @@ const TELEGRAM_NAMED_TOKEN = /^TELEGRAM_BOT_TOKEN_([A-Z0-9]+)$/;
 export function telegramBotsFromEnv(
   env: Record<string, string | undefined>,
 ): TelegramBotCredentials[] {
-  const bots: TelegramBotCredentials[] = [];
-  for (const [key, value] of Object.entries(env)) {
-    const suffix = TELEGRAM_NAMED_TOKEN.exec(key)?.[1];
-    if (!suffix) continue;
-    const botToken = value?.trim();
-    const webhookSecret = env[`TELEGRAM_WEBHOOK_SECRET_TOKEN_${suffix}`]?.trim();
-    if (!botToken || !webhookSecret) continue;
-    bots.push({
-      name: suffix.toLowerCase(),
-      botToken,
-      webhookSecret,
-    });
-  }
-  bots.sort((a, b) => a.name.localeCompare(b.name));
-  return bots;
+  return readNamedEnvEntries<TelegramBotCredentials>(
+    env,
+    TELEGRAM_NAMED_TOKEN,
+    (suffix, botToken) => {
+      const webhookSecret = env[`TELEGRAM_WEBHOOK_SECRET_TOKEN_${suffix}`]?.trim();
+      if (!webhookSecret) return undefined;
+      return { botToken, webhookSecret };
+    },
+  );
 }
 
 /** Unset or blank keeps group chats on. Any other value must be one of these, or startup fails. */

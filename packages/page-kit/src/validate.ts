@@ -1,6 +1,7 @@
 /// <reference path="./sucrase-parser.d.ts" />
 import type { PageAbility } from "@rakazo/contracts";
 import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 // Sucrase's own parser, pinned with it, so the check reads the same tokens the compiler does.
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";
@@ -429,10 +430,7 @@ function isJsxAttributeValue(tokens: Tokens, index: number): boolean {
 
 function syntaxErrorText(error: unknown): string {
   const loc = (error as { loc?: { line: number; column: number } }).loc;
-  const message = (error instanceof Error ? error.message : String(error)).replace(
-    /\s*\(\d+:\d+\)$/,
-    "",
-  );
+  const message = errorMessage(error).replace(/\s*\(\d+:\d+\)$/, "");
   return loc ? `line ${loc.line}, column ${loc.column + 1}: ${message}` : message;
 }
 

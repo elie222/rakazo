@@ -26,7 +26,6 @@ import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -37,6 +36,7 @@ import { FormModalSheet } from "../native/form-modal-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
+import { ErrorText } from "../ui/error-text";
 import { MenuPicker } from "../ui/menu-picker";
 import { useIdentityConfirmation } from "./confirm-identity";
 
@@ -173,11 +173,7 @@ export function ConnectionSheet({
         ) : null
       }
     >
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
       {connection.allowed ? (
         <SettingsGroup>
           {connection.paired ? (
@@ -423,11 +419,7 @@ export function ConnectSheet({
         />
       </SettingsGroup>
       {identityDialog}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
     </FormModalSheet>
   );
 }
@@ -548,11 +540,7 @@ export function ProviderLoginSheet({
           />
         ))}
       </SettingsGroup>
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
       <SettingsGroup>
         <SettingsRow
           key="remove"
@@ -718,21 +706,15 @@ export function NewProviderLoginSheet({
           </SettingsGroup>
         </>
       )}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
     </FormModalSheet>
   );
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     content: { paddingHorizontal: 20, paddingBottom: 40, gap: 24 },
     empty: { color: native.secondaryLabel, fontSize: 15, textAlign: "center" },
-    error: { color: tokens.destructive, fontSize: 13 },
     more: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   });
 }

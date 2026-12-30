@@ -2,6 +2,7 @@ import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ModelConnectInput } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { modelProviderDefinition } from "../model-provider-registry.js";
+import { withMergedPayloadField } from "./payload-options.js";
 
 /** A request for zero data retention that the chosen provider or checker cannot enforce. */
 export class DataRetentionRefusedError extends ClientError {
@@ -69,21 +70,5 @@ export function withDataRetentionPayload<O extends SimpleStreamOptions>(
   const routing = (model.compat as { openRouterRouting?: RetentionRouting } | undefined)
     ?.openRouterRouting;
   if (routing?.zdr !== true) return options;
-  const previous = options.onPayload;
-  return {
-    ...options,
-    async onPayload(payload, requestModel) {
-      const replaced = await previous?.(payload, requestModel);
-      const body = replaced ?? payload;
-      if (typeof body !== "object" || body === null || Array.isArray(body)) return replaced;
-      const existing = (body as { provider?: unknown }).provider;
-      return {
-        ...body,
-        provider: {
-          ...(typeof existing === "object" && existing !== null ? existing : {}),
-          ...routing,
-        },
-      };
-    },
-  };
+  return withMergedPayloadField(options, "provider", routing);
 }

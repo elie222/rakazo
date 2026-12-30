@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { Actor, RoutineHistory, RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
 import { ROUTINE_HISTORY_PAGE_SIZE } from "@rakazo/contracts";
-import { runFailureError } from "@rakazo/core";
+import { keysetPage, keysetTake, runFailureError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   knownFigures,
@@ -73,12 +73,13 @@ export async function listRoutineRuns(
       completedAt: true,
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: limit + 1,
+    take: keysetTake(limit),
   });
-  const runs = rows.slice(0, limit);
+  const { items: runs, nextCursor } = keysetPage(rows, limit, (last) => ({
+    id: last.id,
+    createdAt: last.createdAt.toISOString(),
+  }));
   const last = runs.at(-1);
-  const nextCursor =
-    rows.length > limit && last ? { id: last.id, createdAt: last.createdAt.toISOString() } : null;
   if (!last) return { nextCursor, runs: [] };
   const runIds = runs.map((run) => run.id);
   const [messages, usage] = await Promise.all([

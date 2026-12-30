@@ -138,6 +138,15 @@ describe("presetFromCron", () => {
     }
   });
 
+  it.each(["*/60 * * * *", "0 */24 * * *", "0 0 */32 * *"])(
+    "keeps %s in advanced mode when the interval picker cannot offer its amount",
+    (cron) => {
+      const preset = presetFromCron(cron);
+      expect(preset.freq).toBe("Advanced");
+      expect(cronFromPreset(preset)).toBe(cron);
+    },
+  );
+
   it("falls back to advanced for expressions the picker cannot represent", () => {
     expect(presetFromCron("0 9 * * 0")).toMatchObject({ freq: "Advanced", cron: "0 9 * * 0" });
     for (const cron of ["0 9 * 3 *", "0 * * * 1", "*/5 * * * 1", "0 9 * *", "0 9 * * * 1"]) {

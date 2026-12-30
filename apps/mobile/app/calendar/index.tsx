@@ -1,7 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { CalendarEntry } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
-import { addDaysLocal, entryDayKeys, localDateOfDay, startOfDayLocal } from "@rakazo/core";
+import {
+  addDaysLocal,
+  entryDayKeys,
+  formatEntryDetails,
+  formatEntryTime,
+  localDateOfDay,
+  startOfDayLocal,
+} from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
@@ -33,14 +40,6 @@ import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/que
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
-function formatEntryTime(entry: CalendarEntry, allDayLabel: string, locale: string): string {
-  if (entry.allDay) return allDayLabel;
-  return new Date(entry.startsAt).toLocaleTimeString(locale, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 export default function CalendarScreen() {
   useBackToSettings();
   const { t } = useLingui();
@@ -70,7 +69,7 @@ export default function CalendarScreen() {
   }, [windowStart]);
 
   const meQuery = useQuery(rpcQuery("me"), queryClient);
-  const collectionsEnabled = hasLab(meQuery.data?.labs, "collections");
+  const collectionsEnabled = true;
 
   const rangeRead = rpcQuery("calendar/range", { from: range.from, to: range.to });
   const query = useScreenQuery(rangeRead);
@@ -130,7 +129,7 @@ export default function CalendarScreen() {
   const allDayLabel = t`All day`;
 
   function openEntry(entry: CalendarEntry) {
-    const detail = [formatEntryTime(entry, allDayLabel, dateLocale), entry.notes]
+    const detail = [formatEntryDetails(entry, allDayLabel, dateLocale).join("\n"), entry.notes]
       .filter(Boolean)
       .join("\n\n");
     const buttons: Array<{
@@ -317,6 +316,8 @@ function createStyles() {
       color: native.secondaryLabel,
     },
     rowTime: {
+      maxWidth: "50%",
+      textAlign: "right",
       fontSize: 13,
       color: native.secondaryLabel,
       fontVariant: ["tabular-nums"],

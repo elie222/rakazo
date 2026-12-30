@@ -1,35 +1,74 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
-import { createSecretStore } from "@rakazo/adapters";
+import { createSecretStore, withSecretPersistence } from "@rakazo/adapters";
+import { ClientError } from "@rakazo/core";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
-import { asSystem, bootstrapUserSpace, createDb } from "@rakazo/db";
+import {
+  asSystem,
+  bootstrapUserSpace,
+  createDb,
+  installAuditEventStore,
+  installSecurityEventStore,
+  runAsSystem,
+} from "@rakazo/db";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { loadEnv } from "../../env.js";
 import { mountWebhookHttpRoutes } from "../../webhooks/webhook.js";
+import { AdminCommandError } from "./admin-command.js";
+import { ADMIN_USAGE, formatAdminResult, parseAdminArgs } from "./commands.js";
 
-const run = promisify(execFile);
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const dbTests = databaseUrl ? describe : describe.skip;
 
 dbTests("operator admin bot webhook-key command", { timeout: 120_000 }, () => {
   let db: ReturnType<typeof createDb>;
+  let adminSecrets: ReturnType<typeof createSecretStore>;
+  let adminPrisma: ReturnType<typeof withSecretPersistence>;
   const userId = randomUUID();
-  beforeAll(() => {
+  beforeAll(async () => {
     db = createDb(databaseUrl!);
+    adminSecrets = createSecretStore(resolveEncryptionKey(process.env));
+    await adminSecrets.start();
+    adminPrisma = withSecretPersistence(db.prisma, adminSecrets, () => undefined);
+    installSecurityEventStore(adminPrisma);
+    installAuditEventStore(adminPrisma);
   });
   afterAll(async () => {
+    installAuditEventStore(undefined);
+    installSecurityEventStore(undefined);
     const system = asSystem(db.prisma);
     await system.securityEvent.deleteMany({ where: { userId } });
     await system.organization.deleteMany({ where: { members: { some: { userId } } } });
     await system.user.deleteMany({ where: { id: userId } });
+    await adminSecrets.close();
     await db.prisma.$disconnect();
     await db.pool.end();
   });
-  const command = (...args: string[]) =>
-    run(process.execPath, ["--import", "tsx", "apps/api/src/cli/admin.ts", ...args], {
-      env: { ...process.env, API_URL: "https://app.example.test" },
-    });
+  async function command(...args: string[]) {
+    const invocation = parseAdminArgs(args);
+    if (!invocation) {
+      throw Object.assign(new Error(ADMIN_USAGE), { code: 2, stdout: "", stderr: ADMIN_USAGE });
+    }
+    const env = loadEnv({ ...process.env, API_URL: "https://app.example.test" });
+    try {
+      const result = await runAsSystem("run an operator admin command", () =>
+        invocation.run({
+          prisma: adminPrisma,
+          secrets: adminSecrets,
+          env,
+          pool: db.pool,
+          apiUrl: env.apiUrl,
+          inboundOrigin: env.publishedInboundOrigin,
+          signal: new AbortController().signal,
+        }),
+      );
+      return { stdout: formatAdminResult(result, invocation.json), stderr: "" };
+    } catch (error) {
+      if (!(error instanceof AdminCommandError || error instanceof ClientError)) throw error;
+      const stderr = `${error.message}\n`;
+      throw Object.assign(new Error(stderr), { code: 1, stdout: "", stderr });
+    }
+  }
 
   it("issues a key the webhook route accepts, never reprints it, and rotates it", async () => {
     const system = asSystem(db.prisma);

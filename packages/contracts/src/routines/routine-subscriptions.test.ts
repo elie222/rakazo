@@ -45,6 +45,23 @@ describe("routine subscriptions", () => {
     ).toBe(false);
   });
 
+  it("accepts multi-field CI git filters covering repository, event, workflow, trigger, branch, action, and result", () => {
+    const gitFilter = {
+      where: {
+        repository: ["acme/app"],
+        event: ["workflow_run"],
+        workflow: [".github/workflows/ci.yml"],
+        trigger: ["push"],
+        branch: ["main"],
+        action: ["completed"],
+        result: ["failure", "timed_out"],
+      },
+    };
+    const parsed = RoutineSubscriptionsSchema.safeParse([{ kind: "git", ...gitFilter }]);
+    expect(parsed.success).toBe(true);
+    expect(legacyRoutineFromSubscriptions(parsed.data!).eventFilters.git).toEqual(gitFilter);
+  });
+
   it("allows CreateRoutineInput with canonical subscriptions alone", () => {
     const parsed = CreateRoutineInput.safeParse({
       botId: "bot-1",

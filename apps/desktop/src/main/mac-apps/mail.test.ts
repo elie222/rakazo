@@ -22,7 +22,7 @@ function setup(answers: Record<string, MacHelperAnswer> = {}) {
         data: action === "summary" ? { ...message, localId: 1, accountId: "primary" } : true,
       },
   );
-  const context = { helper: vi.fn() } satisfies MacAppContext;
+  const context = { helper: vi.fn(), confirmSend: async () => true } satisfies MacAppContext;
   return { run, context, handler: createMailHandler(run) };
 }
 

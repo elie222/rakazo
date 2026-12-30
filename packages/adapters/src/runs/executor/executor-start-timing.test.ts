@@ -79,6 +79,7 @@ function fixture(
     },
     // Stop at attempt setup so the fixture exercises only the real startup path.
     attempt: {
+      updateMany: vi.fn(async () => ({ count: 0 })),
       create: vi.fn(async () => Promise.reject(new Error("attempt setup failed"))),
       findFirst: vi.fn(async (): Promise<{ id: string } | null> => null),
     },

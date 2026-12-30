@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { Bot, ChatAlert } from "@rakazo/contracts";
@@ -194,6 +194,33 @@ afterEach(() => {
 });
 
 describe("useBrowserNotifications chat alerts", () => {
+  it("offers audible completions once and falls back when the panel declines or disconnects", async () => {
+    const previewReply = vi
+      .fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error("closed"));
+    vi.stubGlobal("rakazoDesktop", { previewReply });
+    await open({ botId: "bot-a", notificationSounds: true });
+    await send({});
+    expect(previewReply).toHaveBeenCalledWith(
+      "thread-b",
+      "The report is ready.",
+      "completion",
+      true,
+    );
+    expect(shown()).toEqual([]);
+    await send({ body: "Second" });
+    await send({ body: "Third" });
+    await send({ kind: "failure", body: "Failed" });
+    expect(previewReply).toHaveBeenCalledTimes(3);
+    expect(FakeNotification.shown.map((n) => [n.options.body, n.options.silent])).toEqual([
+      ["Second", false],
+      ["Third", false],
+      ["Failed", false],
+    ]);
+  });
+
   it("keeps desktop alerts silent by default", async () => {
     vi.stubGlobal("rakazoDesktop", {});
     await open({ botId: "bot-a" });

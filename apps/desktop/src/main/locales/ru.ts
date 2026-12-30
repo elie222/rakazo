@@ -10,6 +10,17 @@ export const RU_MESSAGES: Record<string, string> = {
   "Hide {name}": "Скрыть {name}",
   "Hide Others": "Скрыть остальные",
   "Show All": "Показать все",
+  "Menu bar chat": "Чат в строке меню",
+  "Show message previews in menu bar": "Показывать предпросмотр сообщений в строке меню",
+  Expand: "Развернуть",
+  "No messages yet": "Сообщений пока нет",
+  Reply: "Ответить",
+  "Loading…": "Загрузка…",
+  "Load more": "Загрузить ещё",
+  Unread: "Непрочитанные",
+  "Working…": "Выполняется…",
+  "Could not send the message": "Не удалось отправить сообщение",
+  "Couldn't load conversation": "Не удалось загрузить переписку",
   "Quick Ask": "Быстрый вопрос",
   "Open Rakazo": "Открыть Rakazo",
   "Recent Bots": "Недавние боты",
@@ -316,4 +327,29 @@ export const RU_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Не удаётся подключиться к {host}",
   "Reconnecting…": "Повторное подключение…",
   "Switch server": "Сменить сервер",
+  "Let bots on {host} use Calendar?": "Разрешить ботам на {host} использовать Календарь?",
+  "They can read your events and add new ones.":
+    "Они смогут читать ваши события и добавлять новые.",
+  "Let bots on {host} use Reminders?": "Разрешить ботам на {host} использовать Напоминания?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Они смогут читать ваши напоминания, добавлять новые и отмечать их выполненными.",
+  "Let bots on {host} use Notes?": "Разрешить ботам на {host} использовать Заметки?",
+  "They can read your notes and create new ones.":
+    "Они смогут читать ваши заметки и создавать новые.",
+  "Let bots on {host} use Messages?": "Разрешить ботам на {host} использовать Сообщения?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Они смогут читать ваши сообщения. Каждое сообщение вы подтверждаете перед отправкой.",
+  "Let bots on {host} use Contacts?": "Разрешить ботам на {host} использовать Контакты?",
+  "They can search your contacts.": "Они смогут искать в ваших контактах.",
+  "Let bots on {host} use Mail?": "Разрешить ботам на {host} использовать Почту?",
+  "They can search and read your email and save drafts.":
+    "Они смогут искать и читать вашу почту и сохранять черновики.",
+  "Let bots on {host} see this Mac’s location?":
+    "Разрешить ботам на {host} видеть местоположение этого Mac?",
+  "They can see where this Mac is.": "Они смогут видеть, где находится этот Mac.",
+  "You can revoke access from the app menu.": "Отозвать доступ можно в меню приложения.",
+  "Send this text to {recipient}?": "Отправить это сообщение {recipient}?",
+  "From a bot on {host}": "От бота на {host}",
+  Send: "Отправить",
+  "Revoke Mac App Access": "Отозвать доступ к приложениям Mac",
 };

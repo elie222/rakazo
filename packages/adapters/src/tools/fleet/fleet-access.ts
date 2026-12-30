@@ -7,7 +7,7 @@ import { argumentGiven } from "../../bots/update-bot-patch.js";
 import type { FleetRun } from "../fleet-tools.js";
 import { refuse, text } from "./fleet-fields.js";
 
-export const NOT_FOUND = "That bot or group is no longer available. Call list_fleet and try again.";
+export const NOT_FOUND = "That bot or group is no longer available. Call list_bots and try again.";
 
 export function actorOf(run: FleetRun): Actor {
   return { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
@@ -87,7 +87,7 @@ export async function resolveBot(
   if (bots[0]) return bots[0];
   return refuse(
     id
-      ? `No bot with id "${id}". Call list_fleet for ids.`
-      : `No bot named "${name}". Call list_fleet and pass bot_id.`,
+      ? `No bot with id "${id}". Call list_bots for ids.`
+      : `No bot named "${name}". Call list_bots and pass bot_id.`,
   );
 }

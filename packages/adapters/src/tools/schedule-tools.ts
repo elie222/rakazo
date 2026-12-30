@@ -27,7 +27,6 @@ import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
   captureRoutineCreated,
   hasRoutineEvents,
-  routineSubscriptionWriteData,
   routineTriggerListView,
 } from "../routines/routine-triggers.js";
 import {
@@ -71,18 +70,6 @@ export const SCHEDULE_TOOL_NAMES = new Set([
   "schedule_update",
   "schedule_cancel",
 ]);
-
-/** Routine runs may create, list, or cancel routines, but may not update them. */
-export const ROUTINE_RUN_HIDDEN_TOOLS: ReadonlySet<string> = new Set(["schedule_update"]);
-
-export function filterBuiltinToolsForRun<T extends { name: string }>(
-  tools: T[],
-  runTrigger: string,
-): T[] {
-  return runTrigger === "routine"
-    ? tools.filter((tool) => !ROUTINE_RUN_HIDDEN_TOOLS.has(tool.name))
-    : tools;
-}
 
 /** Keep cross-bot messaging thread-specific while exposing schedules in DMs and groups. */
 export function filterBuiltinToolsForThread<T extends { name: string }>(
@@ -269,7 +256,10 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
   }
   // The timing is checked again at the insert, in the zone it is saved in; checking it here
   // first means a routine that cannot be saved makes no key.
-  if ((events.webhookEnabled || events.githubEnabled) && (!eventsOnly || input.endAt)) {
+  if (
+    events.some((sub) => sub.kind === "webhook" || sub.kind === "git") &&
+    (!eventsOnly || input.endAt)
+  ) {
     const zone = input.timezone ?? (await userTimeZone(deps.prisma, input.userId));
     const timing = eventsOnly ? null : resolveScheduleTiming(input.schedule, zone);
     if (timing && !timing.ok) return { error: timing.error };
@@ -323,7 +313,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
         sendToMessagingApp: input.sendToMessagingApp,
         inChat: input.inChat ?? false,
         active: true,
-        ...routineSubscriptionWriteData(events),
+        subscriptions: events as Prisma.InputJsonValue,
         nextRunAt: eventsOnly ? null : resolved.nextRunAt,
         endsAt: end.endsAt,
       },
@@ -370,7 +360,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
     row,
     input.firstBotEarly ? "first_bot" : "bot",
   );
-  if (events.appSubscriptions?.length && deps.appTriggers) {
+  if (events.some((sub) => sub.kind === "app") && deps.appTriggers) {
     await bestEffort(
       "reconcile app triggers after schedule_create",
       deps.appTriggers.reconcileForOwner(input.spaceId, input.userId),
@@ -381,7 +371,11 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
     ...routineNoticeTarget(row),
     change: "created",
     name: row.name,
-    routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+    routine: {
+      webhookEnabled: events.some((sub) => sub.kind === "webhook"),
+      githubEnabled: events.some((sub) => sub.kind === "git"),
+      active: row.active,
+    },
   });
 
   return {
@@ -489,7 +483,7 @@ async function createWatchFromTool(
     return { error: error instanceof Error ? error.message : "Invalid change trigger." };
   }
   const nextRunAt = firstWatchCheck();
-  if ((input.events.webhookEnabled || input.events.githubEnabled) && input.endAt) {
+  if (input.events.some((sub) => sub.kind === "webhook" || sub.kind === "git") && input.endAt) {
     const zone = input.timezone ?? (await userTimeZone(deps.prisma, input.userId));
     const end = toolRoutineEnd(input.endAt, zone, {
       crons: [],
@@ -523,12 +517,12 @@ async function createWatchFromTool(
         notify: true,
         sendToMessagingApp: input.sendToMessagingApp,
         active: true,
-        watch: { ...parsed.data, ...binding } as Prisma.InputJsonValue,
-        ...routineSubscriptionWriteData(input.events),
-        eventFilters: {
-          ...input.events.eventFilters,
-          ...(parsed.filter ? { watch: parsed.filter } : {}),
-        },
+        watch: {
+          ...parsed.data,
+          ...binding,
+          filter: parsed.filter ?? null,
+        } as Prisma.InputJsonValue,
+        subscriptions: input.events as Prisma.InputJsonValue,
         nextRunAt,
         endsAt: end.endsAt,
       },
@@ -567,7 +561,7 @@ async function createWatchFromTool(
     row,
     input.firstBotEarly ? "first_bot" : "bot",
   );
-  if (input.events.appSubscriptions?.length && deps.appTriggers) {
+  if (input.events.some((sub) => sub.kind === "app") && deps.appTriggers) {
     await bestEffort(
       "reconcile app triggers after watch schedule_create",
       deps.appTriggers.reconcileForOwner(input.spaceId, input.userId),
@@ -578,7 +572,11 @@ async function createWatchFromTool(
     ...routineNoticeTarget(row),
     change: "created",
     name: row.name,
-    routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+    routine: {
+      webhookEnabled: input.events.some((sub) => sub.kind === "webhook"),
+      githubEnabled: input.events.some((sub) => sub.kind === "git"),
+      active: row.active,
+    },
   });
   return {
     ok: true as const,

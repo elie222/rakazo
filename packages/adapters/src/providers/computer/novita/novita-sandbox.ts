@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
 import { isTimeoutError } from "@rakazo/core";
 import { sandboxIdleMs } from "../../../computers/computer-idle.js";
@@ -19,6 +18,7 @@ import {
 import { NOVITA_COMPUTER_TEMPLATE } from "./novita-template.js";
 
 const REQUEST_TIMEOUT_MS = 15_000;
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface NovitaCommandHandle {
   readonly stdout: string;

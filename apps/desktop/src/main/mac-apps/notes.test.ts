@@ -18,7 +18,7 @@ function setup(answers: Record<string, MacHelperAnswer> = {}) {
     async ({ action }: { action: string }): Promise<MacHelperAnswer> =>
       answers[action] ?? { ok: true, data: action === "summary" ? note : destination },
   );
-  const context = { helper: vi.fn() } satisfies MacAppContext;
+  const context = { helper: vi.fn(), confirmSend: async () => true } satisfies MacAppContext;
   return { run, context, handler: createNotesHandler(run) };
 }
 

@@ -9,6 +9,7 @@ import {
   conversationRunsWhere,
   createThreadMessageInTransaction,
   expireComputerExecutionLeases,
+  lockRows,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@rakazo/db";
@@ -104,7 +105,7 @@ export function cancelThreadRuns(
         }
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: target.threadId });
     const where = { ...work, status: runStatusSources("cancelled") };
     const stoppedAt = new Date();
     const cancelled = routineRun

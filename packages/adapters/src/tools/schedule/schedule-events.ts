@@ -45,7 +45,7 @@ export function webhookKeyStore(
   deps: Pick<ScheduleToolDeps, "secretStore">,
   events: RoutineEvents,
 ): { store?: NonNullable<ScheduleToolDeps["secretStore"]> } | { error: string } {
-  if (!events.webhookEnabled && !events.githubEnabled) return {};
+  if (!events.some((sub) => sub.kind === "webhook" || sub.kind === "git")) return {};
   if (!deps.secretStore) return { error: "Webhook keys are not available on this server." };
   return { store: deps.secretStore };
 }
@@ -77,11 +77,17 @@ export async function ensureWebhookKey(
 }
 
 /** What a created or changed routine's events tell the bot. */
-export function eventsResult(events: Parameters<typeof routineEventsView>[0]) {
+export function eventsResult(
+  events: Parameters<typeof routineEventsView>[0],
+  options: { active?: boolean } = {},
+) {
   if (!hasRoutineEvents(events)) return {};
+  const active = options.active ?? true;
   return {
     on: routineEventsView(events),
-    ...(events.webhookEnabled || events.githubEnabled ? { setup: ROUTINE_WEBHOOK_SETUP_NOTE } : {}),
-    ...(events.messageProvider ? { chatNote: ROUTINE_CHAT_TRIGGER_NOTE } : {}),
+    ...(active && events.some((sub) => sub.kind === "webhook" || sub.kind === "git")
+      ? { setup: ROUTINE_WEBHOOK_SETUP_NOTE }
+      : {}),
+    ...(events.some((sub) => sub.kind === "chat") ? { chatNote: ROUTINE_CHAT_TRIGGER_NOTE } : {}),
   };
 }

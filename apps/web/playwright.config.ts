@@ -14,7 +14,7 @@ const skipNightly = Boolean(process.env.E2E_SKIP_NIGHTLY);
 // Nightly pulls these long specs into their own jobs so they do not share a shard and set the floor.
 const skipHeavy = process.env.E2E_SKIP_HEAVY === "1";
 const heavySpecs = ["page-browser", "pages"];
-const prSmokeSpecs = [
+export const PR_SMOKE_SPECS = [
   "golden.spec.ts",
   "account/desktop-checkout.spec.ts",
   "account/first-account-setup.spec.ts",
@@ -30,6 +30,7 @@ const prSmokeSpecs = [
   "chat/mixed-arabic.spec.ts",
   "chat/peer-messages.spec.ts",
   "chat/stop-by-message.spec.ts",
+  "chat/time-separators-replies.spec.ts",
   "chat/unusable-answer-retry.spec.ts",
   "computers/computer-boot-leave.spec.ts",
   "pages/page-web-app.spec.ts",
@@ -54,24 +55,25 @@ const reporters = [
 const ignoredSpecs = skipHeavy ? heavySpecs.map((name) => `**/${name}.spec.ts`) : [];
 
 if (skipNightly) {
-  const missing = prSmokeSpecs.filter(
+  const missing = PR_SMOKE_SPECS.filter(
     (spec) => !existsSync(path.join(import.meta.dirname, "e2e", spec)),
   );
   if (missing.length) {
-    throw new Error(`Missing prSmokeSpecs entries in apps/web/e2e: ${missing.join(", ")}`);
+    throw new Error(`Missing PR_SMOKE_SPECS entries in apps/web/e2e: ${missing.join(", ")}`);
   }
 }
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: skipNightly ? prSmokeSpecs : undefined,
+  testMatch: skipNightly ? PR_SMOKE_SPECS : undefined,
   testIgnore: ignoredSpecs.length ? ignoredSpecs : undefined,
   grepInvert: skipNightly ? /@nightly/ : undefined,
   forbidOnly: Boolean(process.env.CI),
   // Specs that must stay ordered opt into test.describe.configure({ mode: "serial" }).
-  // CI keeps two workers per shard: GitHub's 4-vCPU runners starve at four concurrent Chromiums,
-  // and wall clock drops more from extra shards (separate machines) than from packing one box.
-  // Heavy page-browser runs alone with one worker so its second Chromium is not fighting a peer.
+  // CI defaults to two workers per shard (nightly runs against vite dev); PR preview shards pass
+  // E2E_WORKERS=3 because serving a built bundle leaves headroom on GitHub's 4-vCPU runners,
+  // whereas four concurrent Chromiums still starve. Heavy page-browser runs alone with one worker
+  // so its second Chromium is not fighting a peer.
   fullyParallel: !realSandbox,
   workers: realSandbox
     ? 1
@@ -92,7 +94,10 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "pnpm dev",
+    command:
+      process.env.E2E_PREVIEW === "1"
+        ? "./node_modules/.bin/vite preview --strictPort"
+        : "pnpm dev",
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

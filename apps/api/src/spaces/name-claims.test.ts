@@ -121,13 +121,15 @@ it("keeps both spaces when they choose the same skill concurrently", async () =>
       const done = deferred();
       try {
         await run({
-          $queryRaw: async () => [],
-          async $executeRaw(_sql: TemplateStringsArray, key: string) {
-            if (held.has(key)) return;
-            held.add(key);
-            const previous = locks.get(key);
-            locks.set(key, done.promise);
-            await previous;
+          async $queryRaw(sql: TemplateStringsArray, key?: string) {
+            if (sql.join("").includes("pg_advisory_xact_lock") && typeof key === "string") {
+              if (held.has(key)) return [];
+              held.add(key);
+              const previous = locks.get(key);
+              locks.set(key, done.promise);
+              await previous;
+            }
+            return [];
           },
           spaceMember: {
             findMany: async () => [actor.spaceId, "b", "c"].map((spaceId) => ({ spaceId })),

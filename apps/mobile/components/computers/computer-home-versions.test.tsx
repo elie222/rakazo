@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { COMPUTER_RUNNING_ERROR } from "@rakazo/contracts";
 import { notifyManager } from "@tanstack/react-query";

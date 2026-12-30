@@ -64,6 +64,12 @@ export type TrialResult = {
   artifacts: Record<string, string | null>;
 };
 
+/** Whether the trial's outcome is the bot's, not the harness's, provider's or clock's. */
+export const isScored = (trial: Pick<TrialResult, "status" | "category" | "cleanupFailed">) =>
+  !trial.cleanupFailed &&
+  (trial.status === "passed" ||
+    (trial.status === "failed" && (trial.category === "agent" || trial.category === "product")));
+
 export function summarize(results: readonly TrialResult[]) {
   return [...new Set(results.map((r) => JSON.stringify([r.caseId, r.strategy])))].map((key) => {
     const [caseId, strategy] = JSON.parse(key) as [string, string | undefined];

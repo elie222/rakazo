@@ -1,8 +1,8 @@
 import * as z from "zod";
 
-/** Fleet management tools. Only list_fleet is read-only. */
+/** Fleet management tools. Only list_bots is read-only. */
 export const FLEET_TOOL_NAMES = [
-  "list_fleet",
+  "list_bots",
   "create_group",
   "update_group",
   "organize_bot",
@@ -12,7 +12,7 @@ export const FLEET_TOOL_NAMES = [
 ] as const;
 
 export const FLEET_WRITE_TOOL_NAMES = FLEET_TOOL_NAMES.filter(
-  (name): name is Exclude<(typeof FLEET_TOOL_NAMES)[number], "list_fleet"> => name !== "list_fleet",
+  (name): name is Exclude<(typeof FLEET_TOOL_NAMES)[number], "list_bots"> => name !== "list_bots",
 );
 
 /** What a feedback report is about, and how long its description may be. */
@@ -26,6 +26,7 @@ export const BUILTIN_TOOL_NAMES = [
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+  "browser_run",
   "list_files",
   "read_file",
   "write_file",
@@ -72,6 +73,7 @@ export const BUILTIN_TOOL_NAMES = [
   "read_history",
   "read_meeting_transcript",
   "broadcast_team_chat_reply",
+  "reply_business_chat",
   "get_team_chat_message_link",
   "delete_team_chat_message",
   "list_calendars",
@@ -105,11 +107,6 @@ export const BUILTIN_TOOL_NAMES = [
   "scratchpad_add",
   "scratchpad_update",
   "scratchpad_remove",
-  "board_tickets",
-  "ticket_get",
-  "ticket_create",
-  "ticket_update",
-  "ticket_comment",
   "collections",
   "save_collection",
   "workspace_calendar",
@@ -118,7 +115,6 @@ export const BUILTIN_TOOL_NAMES = [
   "schedule_events",
   "schedule_update",
   "schedule_cancel",
-  "routine_items",
   "end_call",
   "call_user",
   "place_call",
@@ -189,11 +185,20 @@ const RETIRED_TOOL_ALIASES: ReadonlyMap<string, string> = new Map([
   ["skill_update", "skill_manage"],
   ["handoff_to_bot", "message_group"],
   ["post_to_group", "message_group"],
+  ["list_fleet", "list_bots"],
 ]);
+
+/** Retired names whose tool kept the same arguments, so stored calls can run as the new tool. */
+const RENAMED_TOOLS: ReadonlySet<string> = new Set(["list_fleet"]);
 
 /** Canonical current name for a retired tool name; current or unknown names pass through. */
 export function canonicalBuiltinToolName(name: string): string {
   return RETIRED_TOOL_ALIASES.get(name) ?? name;
+}
+
+/** Current name for a stored call to a renamed tool; other names pass through. */
+export function renamedBuiltinToolName(name: string): string {
+  return RENAMED_TOOLS.has(name) ? canonicalBuiltinToolName(name) : name;
 }
 
 export function isBuiltinToolName(name: string): name is BuiltinToolName {

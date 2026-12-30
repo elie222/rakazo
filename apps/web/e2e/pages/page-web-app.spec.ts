@@ -5,6 +5,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  createNamedBot,
   openUserSettings,
   rpc,
   signup,
@@ -141,12 +142,7 @@ test("a page changes the list behind it and never shares it by public link", asy
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `page-lists-${Date.now()}@rakazo.test`, "password12", "Deal Maker");
   await completeOnboarding(page);
-  await page.getByTestId("user-menu-trigger").click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const settings = await openUserSettings(page, "labs");
-  await settings.getByTestId("lab-collections-toggle").click();
-  await expect(settings.getByTestId("lab-collections-toggle")).toBeEnabled();
-  await settings.getByRole("button", { name: "Close user settings" }).click();
+  await createNamedBot(page, "Deal Maker");
 
   const list = await rpc<Collection>(page, "collections/create", {
     name: "Deals",
@@ -218,4 +214,24 @@ export default function Deals() {
   await expect(page.getByText("Not for pages that show lists")).toBeVisible();
   await expect(page.getByRole("radio", { name: /Anyone with the link/ })).toBeDisabled();
   await captureScreenshot(page, testInfo, "page-list-board");
+});
+
+test("a phone-width browser opens Lists from the account menu", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signup(page, `phone-lists-${Date.now()}@rakazo.test`, "password12", "List Keeper");
+  await completeOnboarding(page);
+  await rpc<Collection>(page, "collections/create", {
+    name: "Deals",
+    fields: [{ id: "name", name: "Name", type: "text", primary: true, required: true }],
+  });
+  await page.reload();
+
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByTestId("bots-sidebar").getByTestId("user-menu-trigger").click();
+  const lists = page.getByRole("button", { name: "Lists", exact: true });
+  await expect(lists).toBeVisible();
+  await captureScreenshot(page, testInfo, "account-menu-lists-phone");
+  await lists.click();
+  await expect(page).toHaveURL(/\/app\/collections/);
+  await expect(page.getByText("Deals", { exact: true }).first()).toBeVisible();
 });

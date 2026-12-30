@@ -2,6 +2,7 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
   expandSkillReferencesInPrompt,
+  filterSkillsForBot,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
   HELPER_RESULT_TRIGGER,
@@ -10,7 +11,6 @@ import {
   redactSecrets,
   renderBotDirectory,
 } from "@rakazo/core";
-import { readRoutineItems } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
@@ -18,8 +18,6 @@ import type { RunMediaSources } from "../../media/media-sources.js";
 import { shownRecalledMemory } from "../../memory/recalled-memory.js";
 import { firstRoutineOfferOpen } from "../../routines/first-routine-offer.js";
 import { FIRST_ROUTINE_OFFER_NOTE } from "../../routines/first-routine-offer.prompt.js";
-import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
-import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { routineEnded } from "../../routines/routine-end.js";
 import { lateRoutineRunInstruction } from "../../routines/routine-lateness.prompt.js";
 import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
@@ -112,7 +110,9 @@ export async function createRunContext(
   const {
     bot,
     channelId,
+    nonOwnerMessagingRun,
     nonOwnerChatRun,
+    teamChatAccess,
     peerMessage,
     privateMemberUserId,
     task,
@@ -153,10 +153,8 @@ export async function createRunContext(
   const {
     approvedEffectReplays,
     connectorTools,
-    initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
-    searchResultUrls,
     strategicBuiltins,
     tools,
     trustLoaders,
@@ -186,12 +184,9 @@ export async function createRunContext(
     toolCallStreak: { key: undefined, count: 0 },
     overLimitActionCalls: 0,
     toolResults: new Map(),
-    tainted: initiallyTainted,
-    taintedBeyondOwnComputer: initiallyTainted,
     outsideText: initialOutsideText,
     // A resumed turn replaces this with the baseline its saved prompt was built from.
     ownInstructionsBaseline: bot.instructions ?? "",
-    earlierAttempt: undefined,
     walletHosts: new Set(),
     vaultUses: new Set(),
     handedOff: false,
@@ -242,6 +237,9 @@ export async function createRunContext(
       ownerStartedRun,
       meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
+      nonOwnerMessagingRun,
+      teamChatAccess,
+      senderUnverified: parts.records.unverifiedSenderRun,
       channelId,
       historySearchBeforeSeq,
       conversationThreadId: conversationThread.id,
@@ -280,12 +278,8 @@ export async function createRunContext(
       disabled: disabledBuiltinTools,
       connectedPlugins,
       approvedReplays: approvedEffectReplays,
-      routineItems: tools.some(({ name }) => name === ROUTINE_ITEMS_TOOL)
-        ? parts.records.routineItems
-        : undefined,
     },
-    trust: { ...trustLoaders, searchResultUrls },
-    collectionsEnabled: parts.records.collectionsEnabled,
+    trust: trustLoaders,
     memory: {
       native: parts.turnContext.nativeMemoryEnabled,
       semantic: parts.turnContext.semanticMemoryEnabled ? semanticMemory : null,
@@ -383,8 +377,15 @@ export async function buildTurnPrompt(
   const { takeoverResume } = hold.takeover;
   const { checkpointModelResolver, savedComputerMode } = parts.saved;
   let { turnCheckpoint } = parts.saved;
-  const { agentSkills, nonOwnerChatRun, savedSkills, task, thread, conversationThread } =
-    parts.records;
+  const {
+    agentSkills,
+    nonOwnerChatRun,
+    savedSkills,
+    task,
+    teamChatAccess,
+    thread,
+    conversationThread,
+  } = parts.records;
   const { connectedPlugins } = parts.connected;
   const { compactedHistory, people, speakers } = parts.thread;
   const {
@@ -408,8 +409,12 @@ export async function buildTurnPrompt(
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
   const pluginLine = connectedPluginsInstruction(connectedPlugins);
-  const runSavedSkills = nonOwnerChatRun ? [] : savedSkills;
-  const runAgentSkills = nonOwnerChatRun ? builtinAgentSkillRecords() : agentSkills;
+  const skillsHidden = nonOwnerChatRun && teamChatAccess === "channel";
+  const runSavedSkills = skillsHidden ? [] : savedSkills;
+  const runAgentSkills = filterSkillsForBot(
+    skillsHidden ? builtinAgentSkillRecords() : agentSkills,
+    parts.records.bot,
+  );
   const taughtSkillIndex = runSavedSkills.slice(0, 20);
   const taughtSkillsLine = taughtSkillsInstruction(
     taughtSkillIndex.map((skill) => ({
@@ -418,6 +423,9 @@ export async function buildTurnPrompt(
     })),
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
+  const rakazoSkillAvailable = runAgentSkills.some(
+    (skill) => skill.source === "builtin" && skill.name === "Rakazo",
+  );
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const { routinePrompt } = parts.turnContext;
   const input = [
@@ -506,7 +514,7 @@ export async function buildTurnPrompt(
   const [
     { resumeHistory, historyWithImages },
     groupDirectory,
-    [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents, items, offer],
+    [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents, offer],
   ] = await Promise.all([
     parts.promptHistory && Boolean(turnCheckpoint) === Boolean(parts.saved.turnCheckpoint)
       ? parts.promptHistory
@@ -568,16 +576,6 @@ export async function buildTurnPrompt(
                 runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
               )
           : Promise.resolve(undefined),
-        parts.ctx.tools.routineItems
-          ? bestEffort(
-              "load routine item preview",
-              readRoutineItems(
-                deps.prisma,
-                parts.ctx.tools.routineItems,
-                deps.now?.() ?? new Date(),
-              ),
-            )
-          : undefined,
         routineOffer,
       ]),
     ),
@@ -642,7 +640,6 @@ export async function buildTurnPrompt(
     lateRoutineNote,
     sharedSpaceNote,
     offer ? FIRST_ROUTINE_OFFER_NOTE : undefined,
-    parts.ctx.tools.routineItems ? routineItemsPrompt(items ?? []) : undefined,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -681,6 +678,7 @@ export async function buildTurnPrompt(
     pluginLine,
     taughtSkillsLine,
     agentSkillsLine,
+    rakazoSkillAvailable,
     taskPrompt,
     basePrompt,
     prompt,

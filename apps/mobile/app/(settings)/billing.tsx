@@ -13,24 +13,22 @@ import {
   isCancelledTrial,
   ModelCreditAmountSchema,
   offeredCreditAmounts,
+  usdToCredits,
 } from "@rakazo/contracts";
-import {
-  formatComputerHoursLeft,
-  ownKeySubscriptionCents,
-  subscribedTier,
-  tierPriceCents,
-} from "@rakazo/core";
+import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
   formatBillingDate,
+  formatCredits,
   formatMonthlyPrice,
   planUsageLabel,
+  usedUpKindNotices,
 } from "@rakazo/i18n/billing";
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, Share, StyleSheet } from "react-native";
+import { Alert, Platform, ScrollView, Share, StyleSheet } from "react-native";
 import {
   SettingsGroup,
   SettingsRow,
@@ -40,6 +38,8 @@ import { selectedSpaceId } from "../../lib/api/api";
 import { currentPlan, openBillingPage, planEndsAt } from "../../lib/billing/billing";
 import { rememberReferral } from "../../lib/billing/referral";
 import { useWebCheckout } from "../../lib/billing/store-billing";
+import type { StoreOffer } from "../../lib/billing/store-purchase";
+import { endStoreTrial, storeEndTrialOffer } from "../../lib/billing/store-purchase";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { analyticsClient } from "../../lib/native/analytics-surface";
@@ -64,11 +64,44 @@ export default function BillingScreen() {
   const statusQuery = useScreenQuery(statusRead);
   const status = (statusQuery.isFetchedAfterMount && statusQuery.data) || null;
   const [showComputerUsage, setShowComputerUsage] = useState(false);
+  const [storeTrialOffer, setStoreTrialOffer] = useState<StoreOffer | null>(null);
   const webCheckout = useWebCheckout();
+  const storeTrialInterval = status?.byokInterval === "year" ? "year" : "month";
+  const canEndStoreTrial =
+    Platform.OS === "android" &&
+    status?.canManage === true &&
+    status.storeManaged === true &&
+    status.state === "trialing" &&
+    !status.cancelAtPeriodEnd;
+  useEffect(() => {
+    if (!canEndStoreTrial) {
+      setStoreTrialOffer(null);
+      return;
+    }
+    let active = true;
+    void storeEndTrialOffer(storeTrialInterval)
+      .then((offer) => {
+        if (active) setStoreTrialOffer(offer);
+      })
+      .catch(() => {
+        if (active) setStoreTrialOffer(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canEndStoreTrial, storeTrialInterval]);
   const usageRead = rpcQuery("billing/computerUsage", undefined, space);
   const computerUsage = useScreenQuery(usageRead, {
-    enabled: showComputerUsage && status?.canManage === true && status.computerHoursLeft != null,
+    enabled: showComputerUsage && status?.canManage === true,
   });
+  const credentials = useScreenQuery(rpcQuery("models/credentials", undefined, space), {
+    enabled:
+      status?.canManage === true &&
+      status.funding === "byok" &&
+      !status.planUsage &&
+      (status.balanceUsd ?? 0) > 0,
+  });
+  const hasOwnModel = credentials.data ? credentials.data.length > 0 : undefined;
   useEffect(() => {
     if (!status) return;
     rememberReferral(space ?? null, status.referral);
@@ -118,7 +151,9 @@ export default function BillingScreen() {
   // Owners can always top up, as on web; a top-up is how an own-key plan starts on credits.
   const credits = status.funding === "credits" || (status.balanceUsd ?? 0) > 0 || status.canManage;
   const referral = status.referral;
-  const endTrial = canBuy && status.state === "trialing" && !status.cancelAtPeriodEnd;
+  const endWebTrial = canBuy && status.state === "trialing" && !status.cancelAtPeriodEnd;
+  const endPlayTrial = canEndStoreTrial && storeTrialOffer !== null;
+  const endTrial = endWebTrial || endPlayTrial;
   const cancelledTrial = isCancelledTrial(status);
   const yearlySavings = webCheckout ? byokYearlySwitchSavings(status) : null;
   const annualCents = status.byokAnnualPriceCents;
@@ -250,7 +285,13 @@ export default function BillingScreen() {
         )}
         {endsAt ? (
           <SettingsRow
-            title={status.cancelAtPeriodEnd ? t`Ends` : t`Free until`}
+            title={
+              status.cancelAtPeriodEnd
+                ? t`Ends`
+                : status.state === "trialing"
+                  ? t`Trial ends`
+                  : t`Free until`
+            }
             value={formatDate(endsAt)}
           />
         ) : status.access && status.currentPeriodEndsAt ? (
@@ -286,8 +327,9 @@ export default function BillingScreen() {
           />
         ) : null}
       </SettingsGroup>
-      {status.computerHoursLeft != null ? (
+      {status.computerHoursLeft != null && (status.canManage || cancelledTrial) ? (
         <SettingsGroup
+          label={t`Computers`}
           footer={
             endTrial
               ? t`Trials get fewer hours to prevent abuse.`
@@ -296,13 +338,6 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          <SettingsRow
-            title={t`Computer hours left`}
-            value={formatComputerHoursLeft(status.computerHoursLeft, locale)}
-          />
-          {status.computerHoursResetAt ? (
-            <SettingsRow title={t`Resets`} value={formatDate(status.computerHoursResetAt)} />
-          ) : null}
           {status.canManage ? (
             <SettingsRow
               title={
@@ -320,18 +355,27 @@ export default function BillingScreen() {
           {endTrial ? (
             <SettingsRow
               title={t`Start plan now`}
+              chevron="right"
               disabled={pending}
               onPress={() =>
                 Alert.alert(
                   t`Start your plan now?`,
-                  ownKeyCents
-                    ? t`Your trial ends and your card is charged ${ph({ price: usd(ownKeyCents) })} today.`
-                    : t`Your trial ends and your card is charged today.`,
+                  endPlayTrial && storeTrialOffer
+                    ? t`Your trial ends and Google Play charges ${ph({ price: storeTrialOffer.price })} today.`
+                    : ownKeyCents
+                      ? t`Your trial ends and your card is charged ${ph({ price: usd(ownKeyCents) })} today.`
+                      : t`Your trial ends and your card is charged today.`,
                   [
                     { text: t`Cancel`, style: "cancel" },
                     {
                       text: t`Start plan`,
-                      onPress: () => action((send) => send("billing/endTrial", undefined)),
+                      onPress: () =>
+                        action(
+                          endPlayTrial && storeTrialOffer
+                            ? async (send) =>
+                                (await endStoreTrial(storeTrialOffer, send)) ?? undefined
+                            : (send) => send("billing/endTrial", undefined),
+                        ),
                     },
                   ],
                 )
@@ -405,22 +449,26 @@ export default function BillingScreen() {
               {status.planUsage.extraUsd ? (
                 <SettingsRow
                   title={t`Extra usage left`}
-                  value={new Intl.NumberFormat(locale, {
-                    style: "currency",
-                    currency: "USD",
-                  }).format(status.planUsage.extraUsd)}
+                  value={formatCredits(
+                    status.planUsage.extraCredits ?? usdToCredits(status.planUsage.extraUsd),
+                    locale,
+                  )}
                 />
               ) : null}
             </>
           ) : (
             <SettingsRow
               title={t`Available credits`}
-              value={new Intl.NumberFormat(locale, {
-                style: "currency",
-                currency: "USD",
-              }).format(status.balanceUsd ?? 0)}
+              value={formatCredits(usdToCredits(status.balanceUsd ?? 0), locale)}
             />
           )}
+          {usedUpKindNotices(
+            status.usedUpKinds ?? [],
+            locale,
+            status.creditPurchasesEnabled === true,
+          ).map((notice) => (
+            <SettingsRow key={notice.kind} title={notice.label} detail={notice.text} />
+          ))}
           {canBuy && recurring ? (
             <>
               <MenuView
@@ -492,7 +540,10 @@ export default function BillingScreen() {
               />
             </MenuView>
           ) : null}
-          {status.canManage && status.funding === "byok" && (status.balanceUsd ?? 0) > 0 ? (
+          {status.canManage &&
+          status.funding === "byok" &&
+          hasOwnModel !== false &&
+          (status.balanceUsd ?? 0) > 0 ? (
             <SettingsRow
               title={t`Use Rakazo credits`}
               disabled={pending || !status.creditPurchasesEnabled}

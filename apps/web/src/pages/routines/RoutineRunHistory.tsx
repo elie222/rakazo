@@ -6,6 +6,7 @@ import {
   normalizeRunError,
   routineHistoryPage,
   routineRunAt,
+  runErrorDisplay,
 } from "@rakazo/core";
 import { usageFormatters, usageModelKey } from "@rakazo/core/usage-model-labels";
 import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
@@ -119,7 +120,11 @@ function RunRow({ run }: { run: RoutineRun }) {
       ) : null}
     </>
   );
-  const error = run.status === "failed" ? run.error : null;
+  const error =
+    run.status === "failed" && run.error
+      ? normalizeRunError(run.error, translateRunError, locale)
+      : null;
+  const display = runErrorDisplay(error);
   const usage = run.usage?.length ? run.usage : null;
   const lineClass = "-mx-2 flex items-center gap-3 rounded-md px-2 py-2";
   return (
@@ -133,13 +138,15 @@ function RunRow({ run }: { run: RoutineRun }) {
       )}
       {error || usage ? (
         <div className={`-mt-1 pb-2 ${error ? "text-destructive" : ""}`}>
-          {error ? <p>{normalizeRunError(error, translateRunError, locale).summary}</p> : null}
-          <Disclosure key={error} className={error ? "mt-1" : ""} summary={t`Details`}>
-            {error ? (
-              <pre className="mt-2 whitespace-pre-wrap break-words text-label">{error}</pre>
-            ) : null}
-            {usage ? <RunUsage usage={usage} /> : null}
-          </Disclosure>
+          {error ? <p>{display?.headline ?? error.summary}</p> : null}
+          {display?.hasMoreDetails || usage ? (
+            <Disclosure key={run.error} className={error ? "mt-1" : ""} summary={t`Details`}>
+              {display?.hasMoreDetails ? (
+                <pre className="mt-2 whitespace-pre-wrap break-words text-label">{run.error}</pre>
+              ) : null}
+              {usage ? <RunUsage usage={usage} /> : null}
+            </Disclosure>
+          ) : null}
         </div>
       ) : null}
     </li>

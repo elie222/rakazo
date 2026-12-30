@@ -1,4 +1,4 @@
-import { ResponseTooLargeError, sliceWellFormed } from "@rakazo/core";
+import { errorMessage, ResponseTooLargeError, sliceWellFormed } from "@rakazo/core";
 import type { MemoryHttpResult } from "../../../memory/memory-http.js";
 import { memoryHttpRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
@@ -92,7 +92,7 @@ function boundedRecallLimit(limit: number): number {
 }
 
 function unreachableError(error: unknown): string {
-  return `Supermemory is unreachable: ${error instanceof Error ? error.message : String(error)}`;
+  return `Supermemory is unreachable: ${errorMessage(error)}`;
 }
 
 /** A refused request or a reply that never arrived; a reply too large to read says so. */

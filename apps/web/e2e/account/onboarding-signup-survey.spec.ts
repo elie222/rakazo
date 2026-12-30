@@ -23,7 +23,10 @@ test("new users answer the signup survey before their first chat", async ({ page
 
   await page.getByRole("button", { name: "Both", exact: true }).click();
   await chooseOption(page.getByRole("combobox", { name: "How big is your team?" }), "11–50");
-  await page.getByLabel("How did you hear about us?").fill("A friend");
+  await page.getByRole("button", { name: "YouTube", exact: true }).click();
+  await expect(page.getByLabel("Where did you hear about us?")).toHaveCount(0);
+  await page.getByRole("button", { name: "Other", exact: true }).click();
+  await page.getByLabel("Where did you hear about us?").fill("  A podcast ");
   await page
     .getByLabel("What do you most want Rakazo to help with?")
     .fill("  Keep my inbox at zero ");
@@ -32,6 +35,6 @@ test("new users answer the signup survey before their first chat", async ({ page
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.waitForURL(/\/app\//, { timeout: 20_000 });
   expect(submitted).toEqual([
-    { reason: "Keep my inbox at zero", use: "both", teamSize: "11-50", source: "A friend" },
+    { reason: "Keep my inbox at zero", use: "both", teamSize: "11-50", source: "A podcast" },
   ]);
 });

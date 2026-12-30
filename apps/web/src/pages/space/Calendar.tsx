@@ -1,4 +1,3 @@
-import type { I18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
 import {
@@ -7,6 +6,8 @@ import {
   entryDayKeys,
   entryLastDay,
   followStream,
+  formatEntryDetails,
+  formatEntryTime,
   localDateKey,
   monthGridDays,
   startOfDayLocal,
@@ -89,14 +90,6 @@ function parseEndInputToIso(value: string, allDay: boolean): string | null {
   return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
 }
 
-function formatEntryTime(entry: CalendarEntry, allDayLabel: string, i18n: I18n): string {
-  if (entry.allDay) return allDayLabel;
-  const time = { hour: "numeric", minute: "2-digit" } as const;
-  const startLabel = i18n.date(entry.startsAt, time);
-  if (!entry.endsAt) return startLabel;
-  return `${startLabel} - ${i18n.date(entry.endsAt, time)}`;
-}
-
 function entryPillClasses(entry: CalendarEntry): string {
   if (entry.status === "cancelled" || entry.status === "done") {
     return "border-s-2 border-muted-foreground/40 bg-muted/60 text-muted-foreground line-through hover:bg-muted";
@@ -128,8 +121,7 @@ function entryDotClasses(entry: CalendarEntry): string {
 export function CalendarPage() {
   const { t, i18n } = useLingui();
   const rail = useAppRail();
-  const workspaceApps = useWorkspaceApps();
-  const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
+  const collectionsEnabled = true;
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<CalendarMode>("month");
@@ -423,8 +415,8 @@ export function CalendarPage() {
                                 ? t`Meeting`
                                 : t`Entry`}
                           </Badge>
-                          <span className="text-body-sm tabular-nums text-muted-foreground">
-                            {formatEntryTime(entry, t`All day`, i18n)}
+                          <span className="max-w-40 text-end text-body-sm tabular-nums text-muted-foreground sm:max-w-none">
+                            {formatEntryTime(entry, t`All day`, i18n.locale)}
                           </span>
                         </div>
                       </button>
@@ -695,15 +687,9 @@ function CalendarEntryDetailDialog({
           {!editing ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground">
-                <span>
-                  {i18n.date(entry.startsAt, {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
-                </span>
-                <span>{formatEntryTime(entry, t`All day`, i18n)}</span>
+                {formatEntryDetails(entry, t`All day`, i18n.locale).map((label) => (
+                  <span key={label}>{label}</span>
+                ))}
                 {entry.status ? (
                   <Badge variant="secondary">{statusLabels[entry.status]}</Badge>
                 ) : null}

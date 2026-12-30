@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Bot, Group, Space } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement, useState } from "react";

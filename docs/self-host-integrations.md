@@ -20,15 +20,26 @@ and worker and restart both.
 | `brave`        | [Brave LLM Context](https://api-dashboard.search.brave.com/documentation/services/llm-context). Set `WEB_SEARCH_API_KEY` to a Brave key.                                             | Local Readability |
 | `exa`          | [Exa Search](https://exa.ai/docs/reference/search). Set `WEB_SEARCH_API_KEY` to an Exa key.                                                                                          | Local Readability |
 | `octen`        | [Octen Search](https://docs.octen.ai/introduction/getting-started/quickstart). Set `WEB_SEARCH_API_KEY` to an Octen key.                                                             | Local Readability |
+| `json`         | Set `WEB_SEARCH_URL` to the exact public HTTPS endpoint, `WEB_SEARCH_API_KEY` to a dedicated search key and `WEB_SEARCH_COST_USD` to the fixed cost per successful search.           | Local Readability |
 | `searxng`      | [SearXNG](https://docs.searxng.org/dev/search_api.html). Set `WEB_SEARCH_URL` to the instance's exact `/search` URL and enable the JSON response format in SearXNG.                  | Local Readability |
+
+Choose `json` only for an endpoint that accepts a Bearer-authenticated POST with
+`{"query":"example"}` and returns `{"results":[{"url":"https://example.com/"}]}` or
+`{"results":[]}`. Rakazo sends only the query, applies the result limit locally and refuses
+redirects. Leave credentials, query parameters and fragments out of the URL. Enter the cost
+in US dollars with up to six decimal places, including `0` for free searches. A valid empty
+answer counts as a successful search. Model connections never supply the key or endpoint.
 
 Use a comma-separated list to try backups in order. For example, set
 `WEB_PROVIDER=parallel,brave,keyless-http` and configure a Brave key in `WEB_SEARCH_API_KEY`.
 Search moves to the next provider after rate limits, temporary HTTP errors, or provider timeouts.
 It also moves on when SearXNG finds nothing and reports that some of its engines failed.
+If the account cannot fund a paid search, only free providers in your list can receive the query.
+With no free provider configured, the search returns the billing error.
 Page reading follows the configured readers in the same order, with local Readability available
 as a final fallback. Brave uses local Readability for page reading. Each list can include only
-one of Brave, Exa, or Octen because those providers use the same key setting.
+one of Brave, Exa, Octen or JSON because those providers use the same key setting.
+JSON and SearXNG also share one URL setting, so choose only one of them.
 
 Each attempted search service receives the query. Each attempted remote page reader receives
 the URL. A successful empty result ends the search, as do cancellation and permanent errors.
@@ -64,6 +75,9 @@ creates a bank per bot and, for the Shared scope, one per Space. Bank names use 
 `rakazo-` prefix and fixed-length hashes of the identifiers so legacy identifiers cannot collide.
 Set extraction missions in Hindsight if you want them. To use **Sessions**, enable document text
 storage on Hindsight 1.4 or newer. Leave **Use Sessions** off for banks that only store facts.
+On a server with [Session thoughts](https://hindsight.ai/oss/developer/sessions), enabling
+**Use Sessions** also enables **Live thoughts** by default. You can turn suggestions off separately.
+[Review what the session stores](./memory.md) before enabling tool excerpts.
 Bots can still save individual facts when **Learn from conversations** is off.
 Banks under **Recall from banks** are only read. A bank under **Recall from banks**
 must be on the same Hindsight server or Cloud account; an app that runs Hindsight embedded on its
@@ -126,12 +140,12 @@ client you create in the provider's console first. In each, register
 when Rakazo asks, or add them once for everyone under **Admin → Server defaults → MCP OAuth
 clients** with the issuer and servers below.
 
-| Server                                                      | Issuer                        | Servers to list                                                                                   | Create the client                                                                                                                                                                                                                 |
-| ----------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Google Workspace, Search Console, Analytics, BigQuery, Maps | `https://accounts.google.com` | `https://gmailmcp.googleapis.com`, `https://searchconsole.googleapis.com`, and the others you use | [Google Cloud console](https://console.cloud.google.com/auth/clients/create): a **Web application** client; set **Authorization parameters** to `access_type=offline&prompt=consent`                                              |
-| Slack                                                       | `https://mcp.slack.com`       | `https://mcp.slack.com`                                                                           | [Slack apps](https://api.slack.com/apps): an app internal to your workspace, with the redirect URL under **OAuth & Permissions** and the user scopes for the tools you want ([guide](https://docs.slack.dev/ai/slack-mcp-server)) |
-| HubSpot                                                     | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                                                         | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                              |
-| Asana                                                       | `https://app.asana.com`       | `https://mcp.asana.com`                                                                           | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))          |
+| Server                                                      | Issuer                        | Servers to list                                                                                   | Create the client                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Workspace, Search Console, Analytics, BigQuery, Maps | `https://accounts.google.com` | `https://gmailmcp.googleapis.com`, `https://searchconsole.googleapis.com`, and the others you use | Single account: [Quick setup for personal use](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true). Multi-account or shared deployment: [Google Cloud console](https://console.cloud.google.com/auth/clients/create) **Web application** client (enable both the service API and its MCP API, add test users while in Testing mode, and set **Authorization parameters** to `access_type=offline&prompt=consent`) |
+| Slack                                                       | `https://mcp.slack.com`       | `https://mcp.slack.com`                                                                           | [Slack apps](https://api.slack.com/apps): an app internal to your workspace, with the redirect URL under **OAuth & Permissions** and the user scopes for the tools you want ([guide](https://docs.slack.dev/ai/slack-mcp-server))                                                                                                                                                                                                                                         |
+| HubSpot                                                     | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                                                         | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                                                                                                                                                                                                                                                                      |
+| Asana                                                       | `https://app.asana.com`       | `https://mcp.asana.com`                                                                           | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))                                                                                                                                                                                                                                                  |
 
 #### Use one Google client for several services
 
@@ -188,6 +202,13 @@ callback above. Enter the **App ID** as the client ID and leave the secret blank
 default, use issuer `https://www.facebook.com/ads` and server `https://mcp.facebook.com`.
 The issuer path matters because other Meta tools use different issuers.
 
+Rakazo names the MCP server in each sign-in request (the OAuth `resource` parameter), as the MCP
+specification requires. Some authorization servers take the target from the scopes and refuse a
+`resource` that differs from it, usually with `invalid_target`; Microsoft Entra ID shows
+`AADSTS9010010`. If the MCP server's operator cannot correct the address it advertises, add
+`resource=` with nothing after it to **Authorization parameters** to leave the parameter out.
+The scopes then decide which service the token is for, so check they belong to that MCP server.
+
 Some providers restrict access to approved clients. Check the provider's eligibility rules
 before creating an app. A registration endpoint alone does not guarantee that a provider
 accepts your callback or issues client IDs to new apps.
@@ -201,6 +222,10 @@ loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/cal
 `invalid_redirect_uri`. Connect those from the desktop app: it signs in on a loopback address
 instead and reads the result from its own sign-in window. A browser and the mobile app cannot,
 and show the provider's refusal.
+
+For **Postiz**, hosted Rakazo connects through Postiz's OAuth MCP server, while self-hosted
+deployments on their own domain offer Postiz's Public API with an API key instead and suppress
+default Postiz MCP catalog entries. You can still add a custom Postiz MCP server manually.
 
 Stdio MCP servers can use OAuth too. They do not authorize themselves (the MCP spec has them
 read credentials from the environment), so Rakazo runs the flow for them. They are off unless
@@ -448,8 +473,10 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
-Replies post as the Slack app's bot user, so every Rakazo bot answering in a workspace shows
-that one name and icon. Change the name in the app manifest
+Each Rakazo bot's replies show that bot's name, which needs the `chat:write.customize` scope. A
+workspace connected before Rakazo asked for it shows the Slack app's name until you add the scope
+to the app and connect the workspace again. The icon, files and Rakazo's own notices always show
+as the Slack app. Change the app's name in the app manifest
 (`features.bot_user.display_name`); editing it under App Home does not change what Slack shows.
 The bot's @handle is set when the app is first installed in a workspace and does not follow
 later name changes.
@@ -483,6 +510,7 @@ a single workspace. Its bot token needs the `files:write` scope to post files bo
 to their replies; without it, the reply's text still posts and the thread says the file
 could not be sent. OAuth mode takes precedence when configured; existing static
 Slack identities/conversations must be relinked before using workspace installs.
+Add `chat:write.customize` too for replies to show each bot's name.
 `TEAM_CHAT_BOT_ID` only selects a channel bot for the static configuration. It does
 not override workspace installations or personal DMs. Slack tools authorized from
 the Integrations screen are a separate connection from this messaging surface.

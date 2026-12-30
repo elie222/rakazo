@@ -29,6 +29,7 @@ import type { BotTemplateShare as BotTemplateShareRow, PrismaClient } from "@rak
 import {
   availableSkillsIn,
   JsonColumnMismatchError,
+  lockRows,
   readJsonColumn,
   reportJsonColumnOnce,
   runAsSystem,
@@ -105,10 +106,7 @@ export async function botTemplateDraft(
     where: {
       botId: bot.id,
       userId: actor.userId,
-      webhookEnabled: false,
-      githubEnabled: false,
-      messageProvider: null,
-      emailSenders: null,
+      subscriptions: { equals: [] },
       // A routine made in someone's private chat with the bot is theirs alone.
       memberUserId: null,
     },
@@ -253,7 +251,7 @@ export async function botTemplateSharing(
   return prisma.$transaction(async (tx) => {
     // Held while the owner is checked and the requests are read, so a bot handed to someone else
     // waits, and its former owner never reads the new owner's request.
-    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR SHARE`;
+    await lockRows(tx, { bots: botId }, { mode: "share" });
     // Allow archived bots so their owner can still see sharing state and take a listing down.
     const draft = await botTemplateDraft(tx, actor, botId, { archived: true });
     const rows = await tx.botTemplateShare.findMany({
@@ -293,7 +291,7 @@ export async function shareBotTemplate(
   await ownBot(deps.prisma, actor, input.botId);
   const row = await deps.prisma.$transaction(async (tx) => {
     // One request at a time per bot, so sending twice leaves one waiting.
-    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${input.botId} FOR UPDATE`;
+    await lockRows(tx, { bots: input.botId });
     // Read once the bot is held, so what is listed is what the owner's fingerprint names.
     const draft = await botTemplateDraft(tx, actor, input.botId);
     if (draftFingerprint(draft) !== input.fingerprint) {
@@ -356,7 +354,7 @@ export async function unshareBotTemplate(prisma: PrismaClient, actor: Actor, bot
   await ownBot(prisma, actor, botId, { archived: true });
   await prisma.$transaction(async (tx) => {
     // Waits for a request being sent, which would otherwise be added under the listing's id.
-    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
+    await lockRows(tx, { bots: botId });
     await ownBot(tx, actor, botId, { archived: true });
     await tx.botTemplateShare.deleteMany({ where: { botId } });
   });

@@ -285,7 +285,7 @@ describe("AppTriggerService", () => {
     }));
     const prisma = {
       spaceMember: {
-        findFirst: vi.fn(async () => ({ id: "member-1" })),
+        findUnique: vi.fn(async () => ({ id: "member-1" })),
       },
       externalTriggerAccount: { upsert },
     } as unknown as PrismaClient;
@@ -310,8 +310,11 @@ describe("AppTriggerService", () => {
       redirectUri: "https://api.example.test/api/v1/triggers/oauth/gmail/callback",
     });
     expect(result.id).toBe("acc-1");
-    expect(prisma.spaceMember.findFirst).toHaveBeenCalledWith({
-      where: { spaceId: "space-other", userId: "user-1" },
+    expect(prisma.spaceMember.findUnique).toHaveBeenCalledWith({
+      where: {
+        spaceId_userId: { spaceId: "space-other", userId: "user-1" },
+        space: { deletingAt: null },
+      },
       select: { id: true },
     });
     expect(upsert).toHaveBeenCalledWith(

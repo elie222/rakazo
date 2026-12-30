@@ -4,7 +4,6 @@ import {
   ATTACHMENT_ARCHIVE_MIME_TYPES,
   ATTACHMENT_AUDIO_MIME_TYPES,
   ATTACHMENT_IMAGE_MIME_TYPES,
-  appContract,
   artifactPreviewKind,
   attachmentMaxCount,
   isAllowedAttachmentMimeType,
@@ -12,6 +11,7 @@ import {
   isAttachmentAudioMimeType,
   MessageBlock,
 } from "../index.js";
+import { appContract } from "../rpc/app-contract.js";
 
 describe("attachment contracts", () => {
   it("falls back to four attachments for older servers", () => {

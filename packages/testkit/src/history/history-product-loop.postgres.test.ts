@@ -102,10 +102,10 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
               "Empty narrower queries do not exhaust the broader topic query’s matches.",
             );
             expect(JSON.stringify(request.messages)).toContain(
-              "first check the visible conversation",
+              "Do not search for what the visible conversation, the current message or memory already state",
             );
             expect(JSON.stringify(request.messages)).toContain(
-              "do not repeat retrieval solely because the user asks again",
+              "before saying something was never said or did not happen",
             );
             expect(JSON.stringify(request.messages)).toContain(
               "Do not claim evidence is unavailable while that broader search still has an unexplored cursor.",

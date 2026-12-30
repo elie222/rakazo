@@ -1,4 +1,5 @@
 import { SandboxFileTooLargeError, SandboxProviderAccountError } from "@rakazo/adapter-kit";
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { productTextLines } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
@@ -144,7 +145,7 @@ describe("read_file with a suspended computer", () => {
 });
 
 describe("attach_file with a path it cannot read", () => {
-  const attach = (path: string, mode = "personal") =>
+  const attach = (path: string, mode = "personal", readError: Error = new Error("missing")) =>
     fileTools.attach_file!(
       {
         bot: { id: "bot-1" },
@@ -157,7 +158,7 @@ describe("attach_file with a path it cannot read", () => {
           events: { append: async () => undefined },
           sandbox: {
             readFile: async () => {
-              throw new Error("missing");
+              throw readError;
             },
           },
         },
@@ -175,6 +176,13 @@ describe("attach_file with a path it cannot read", () => {
   it("says a missing relative path starts at the bot's own home", async () => {
     await expect(attach("out/report.pdf", "team")).resolves.toMatchObject({
       error: expect.stringContaining("starts at your home (bots/bot-1)"),
+    });
+  });
+
+  it("names the size limit for a file too large to attach", async () => {
+    const tooLarge = new SandboxFileTooLargeError(ATTACHMENT_MAX_BYTES);
+    await expect(attach("out/clip.mp4", "personal", tooLarge)).resolves.toMatchObject({
+      error: expect.stringContaining("the limit is 250 MB"),
     });
   });
 });
