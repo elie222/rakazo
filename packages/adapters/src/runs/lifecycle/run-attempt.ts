@@ -9,6 +9,7 @@ import {
   cancelRunsInTransaction,
   createPendingSteeringRun,
   databaseOutage,
+  lockRows,
   RunHistoryWriteError,
   retryWhileDatabaseUnavailable,
   runTimingFields,
@@ -560,7 +561,7 @@ async function cancelRunOfFormerMember(
   },
 ): Promise<void> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+    await lockRows(tx, { threads: run.threadId }, { mode: "noKeyUpdate" });
     const current = await tx.run.findUnique({
       where: { id: run.id },
       select: {

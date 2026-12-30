@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -15,11 +16,10 @@ export function withMcpApprovalTransaction<T>(
 }
 
 export async function lockApprovalThreads(tx: Prisma.TransactionClient, ids: string[]) {
-  if (ids.length)
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ANY(${ids}::text[]) ORDER BY id FOR NO KEY UPDATE`;
+  await lockRows(tx, { threads: ids }, { mode: "noKeyUpdate" });
 }
 
-// Retention and event writers take the thread first. Reread the surviving cards after locking.
+// Reread the surviving cards after locking.
 export async function lockApprovalMessages(
   tx: Prisma.TransactionClient,
   cards: { id: string; threadId: string }[],
