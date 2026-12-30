@@ -102,20 +102,27 @@ export function useThreadTranscript(
   const [expandedPeerMarkers, setExpandedPeerMarkers] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const showBotSenderName = useMemo(
-    () =>
-      shouldShowBotSenderName({
-        isGroup: inGroup,
-        hasOtherPeople: settled.some((message) => otherAuthor(message.author, userId)),
-        speakerBotIds: [
-          ...settled.filter((message) => message.role === "bot").map((message) => message.botId),
-          ...streamingTail
-            .filter((message) => message.role === "bot")
-            .map((message) => message.botId),
-        ],
-      }),
-    [inGroup, settled, streamingTail, userId],
+  const settledSenderMeta = useMemo(
+    () => ({
+      hasOtherPeople: settled.some((message) => otherAuthor(message.author, userId)),
+      speakerBotIds: settled
+        .filter((message) => message.role === "bot")
+        .map((message) => message.botId),
+    }),
+    [settled, userId],
   );
+  const showBotSenderName = useMemo(() => {
+    const tailBotIds = streamingTail
+      .filter((message) => message.role === "bot")
+      .map((message) => message.botId);
+    return shouldShowBotSenderName({
+      isGroup: inGroup,
+      hasOtherPeople: settledSenderMeta.hasOtherPeople,
+      speakerBotIds: tailBotIds.length
+        ? [...settledSenderMeta.speakerBotIds, ...tailBotIds]
+        : settledSenderMeta.speakerBotIds,
+    });
+  }, [inGroup, settledSenderMeta, streamingTail]);
   const peerTranscript = useMemo(
     () => foldPeerReplies(settled, { includePeerReceipts: true }),
     [settled],
@@ -181,16 +188,23 @@ export function useThreadTranscript(
       ),
     [reactionView, exchanges],
   );
-  const visibleMessages = useMemo(() => {
-    if (!streamingTail.length) return settledVisibleMessages;
-    const visibleTail = streamingTail.filter(
-      (message) =>
-        hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
-    );
-    return visibleTail.length
-      ? [...settledVisibleMessages, ...visibleTail]
-      : settledVisibleMessages;
-  }, [settledVisibleMessages, streamingTail]);
+  const visibleStreamingTail = useMemo(
+    () =>
+      streamingTail.length
+        ? streamingTail.filter(
+            (message) =>
+              hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
+          )
+        : [],
+    [streamingTail],
+  );
+  const visibleMessages = useMemo(
+    () =>
+      visibleStreamingTail.length
+        ? [...settledVisibleMessages, ...visibleStreamingTail]
+        : settledVisibleMessages,
+    [settledVisibleMessages, visibleStreamingTail],
+  );
 
   return {
     showBotSenderName,
@@ -199,6 +213,9 @@ export function useThreadTranscript(
     setExpandedPeerMarkers,
     dismissChoice,
     exchanges,
+    settled,
+    settledVisibleMessages,
+    visibleStreamingTail,
     visibleMessages,
   };
 }
