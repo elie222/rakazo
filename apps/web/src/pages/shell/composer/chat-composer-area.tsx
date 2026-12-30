@@ -18,6 +18,11 @@ import { Button, toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "../../../components/ErrorBoundary";
+import { Notice } from "../../../components/Notice";
+import {
+  assistantChatBinding,
+  useAssistantChatConnections,
+} from "../../../lib/bots/assistant-chat";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -109,19 +114,25 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   const { t } = useLingui();
   const [diagnosing, setDiagnosing] = useState(false);
   const lockedModel = useMemberLimits().model;
+  const assistantChat = !inGroup && Boolean(active?.externalChatId);
+  const assistantOwner = assistantChat && !!meId && active?.ownerId === meId;
+  const mainAssistantChat =
+    assistantOwner && active?.conversationMode === "private" && !composer.sideThreadId;
+  const binding = assistantChatBinding(active);
+  const assistant = useAssistantChatConnections(active, mainAssistantChat);
   const failedRun = activeSnapshot?.run;
   const openModelsProvider = useCallback(
     (provider: string) => openSettings("models", null, provider),
     [openSettings],
   );
   const modelSignIn = useModelSignInRecovery(
-    composer.displayedRunError,
+    assistantChat ? null : composer.displayedRunError,
     // Only the run's owner can renew the sign-in it used.
     failedRun?.userId === meId ? composer.displayedRunErrorId : null,
     openModelsProvider,
   );
   const showModelPicker = Boolean(
-    modelPicker && active && !inGroup && !composer.pointAsk && !lockedModel,
+    modelPicker && active && !inGroup && !assistantChat && !composer.pointAsk && !lockedModel,
   );
   const modelPickerOnOpenChange = modelPicker?.onOpenChange;
   const openComposerModelPicker = useMemo(
@@ -139,11 +150,14 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   );
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
-  const point = composer.pointAsk;
-  const draftKey = inGroup
+  const point = assistantChat ? null : composer.pointAsk;
+  const chatDraftKey = inGroup
     ? chatKey
     : chatThreadKey(chatKey, shownBotThreadId(active?.id, activeSnapshot, active?.threadId));
-  const acceptsOffers = !point && !composer.sideThreadId;
+  const draftKey = assistantChat
+    ? `${chatDraftKey}:assistant:${active?.externalChatId}:${binding?.revision ?? "disconnected"}`
+    : chatDraftKey;
+  const acceptsOffers = !assistantChat && !point && !composer.sideThreadId;
   useEffect(
     () => (acceptsOffers ? forwardComposerOffers(chatKey, draftKey) : undefined),
     [chatKey, draftKey, acceptsOffers],
@@ -196,6 +210,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   };
   const sendMessage: ComposerProps["onSend"] = useCallback(async (text, ...rest) => {
     const current = sendStateRef.current;
+    if (!current.inGroup && current.active?.externalChatId) return false;
     if (isDiagnoseCommand(text) && !current.composer.activePendingAttachments.length) {
       setDiagnosing(true);
       return true;
@@ -216,6 +231,13 @@ export const ChatComposerArea = memo(function ChatComposerArea({
     }
     return current.startSideChat(question, rest[1]);
   }, []);
+  const sendAssistantMessage: ComposerProps["onSend"] = (text, mentions, nonce, imageHandling) =>
+    assistant.connected && binding && active && !running
+      ? composer.sendMessage(text, mentions, nonce, imageHandling, {
+          botId: active.id,
+          binding,
+        })
+      : Promise.resolve(false);
   const removeQuote = composer.removeQuote;
   const setQuoteComment = composer.setQuoteComment;
   const quoteActions = useMemo(
@@ -252,7 +274,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   );
   const modelPickerElement = useMemo(
     () =>
-      modelPicker && active && !inGroup && !point && !lockedModel ? (
+      showModelPicker && modelPicker && active ? (
         <ErrorBoundary
           fallback={
             <Button
@@ -281,9 +303,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
     [
       modelPicker,
       active,
-      inGroup,
-      point,
-      lockedModel,
+      showModelPicker,
       recordingSkill,
       openModels,
       t,
@@ -299,7 +319,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   return (
     // Let messages continue behind the composer's rounded top corners.
     <div className={point ? "relative" : "pointer-events-none relative z-30 -mt-7"}>
-      {diagnosing && (
+      {diagnosing && !assistantChat && (
         <DiagnoseReply
           target={{
             ...(inGroup
@@ -316,6 +336,20 @@ export const ChatComposerArea = memo(function ChatComposerArea({
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
         </div>
       ) : null}
+      {assistantChat && !assistant.connected && !assistant.checking ? (
+        <Notice tone="warning" className="pointer-events-auto mx-3 mb-2">
+          {mainAssistantChat ? (
+            <Trans>The assistant chat is disconnected.</Trans>
+          ) : (
+            <Trans>Only the owner can send messages in the main private chat.</Trans>
+          )}
+          {mainAssistantChat ? (
+            <Button variant="link" size="xs" className="ms-2" onClick={openModels}>
+              <Trans>Bot settings</Trans>
+            </Button>
+          ) : null}
+        </Notice>
+      ) : null}
       <Composer
         key={draftKey}
         draftKey={point ? "" : draftKey}
@@ -324,9 +358,19 @@ export const ChatComposerArea = memo(function ChatComposerArea({
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={modelPickerElement}
-        activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
+        activeName={
+          assistantChat
+            ? assistant.connected?.name
+            : inGroup
+              ? (activeGroup?.name ?? activeSnapshot?.groupName)
+              : active?.name
+        }
         running={running}
+        textOnly={assistantChat}
         disabled={recordingSkill || pointProps?.disabled}
+        sendBlocked={
+          assistantChat && (!assistant.connected || running || Boolean(composer.pointAsk))
+        }
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}
         sendError={composer.sendError}
@@ -337,22 +381,22 @@ export const ChatComposerArea = memo(function ChatComposerArea({
         onOpenBilling={openBilling}
         runError={composer.displayedRunError}
         runErrorId={composer.displayedRunErrorId}
-        modelSignIn={modelSignIn}
+        modelSignIn={assistantChat ? null : modelSignIn}
         modelFallback={modelFallback}
         onSwitchModel={openComposerModelPicker}
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
-        onRetryRun={composer.retryRun}
+        onRetryRun={assistantChat && !assistant.connected ? undefined : composer.retryRun}
         sending={composer.sending || composer.stopping}
         stopping={composer.stopping}
         fileInputRef={composer.fileInputRef}
         onAttachmentPick={composer.onAttachmentPick}
         onRemoveAttachment={composer.removeAttachment}
-        onSend={sendMessage}
+        onSend={assistantChat ? sendAssistantMessage : sendMessage}
         onStop={composer.stopRun}
         onDismissPanel={onDismissPanel}
-        phoneCallsEnabled={phoneCallsEnabled}
-        voiceCall={point ? undefined : voiceCall}
+        phoneCallsEnabled={!assistantChat && phoneCallsEnabled}
+        voiceCall={point || assistantChat ? undefined : voiceCall}
         dictationTranscribe={dictationTranscribe}
         artifactTarget={artifactTarget}
         replyTarget={replyTarget}
@@ -360,10 +404,10 @@ export const ChatComposerArea = memo(function ChatComposerArea({
         quoteActions={quoteActions}
         replyTargetName={replyTargetName}
         onClearReply={composer.clearReply}
-        mentionTargets={mentionTargets}
-        agentSkills={agentSkills}
-        onMentionOpen={onMentionOpen}
-        onSlashOpen={onSlashOpen}
+        mentionTargets={assistantChat ? undefined : mentionTargets}
+        agentSkills={assistantChat ? undefined : agentSkills}
+        onMentionOpen={assistantChat ? undefined : onMentionOpen}
+        onSlashOpen={assistantChat ? undefined : onSlashOpen}
         hiddenSlashActions={!startSideChat ? GROUP_HIDDEN_SLASH_ACTIONS : undefined}
         onSlashAction={handleSlashAction}
       />

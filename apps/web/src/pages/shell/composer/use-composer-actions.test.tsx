@@ -575,6 +575,78 @@ it("names the open page only on text the chat itself sends", async () => {
   );
 });
 
+it("sends a Muse draft with the selected revision and without page context", async () => {
+  botsRef.current = [
+    { id: "bot-1", threadId: "private-1", externalChatId: "muse", externalChatRevision: 3 },
+  ] as Bot[];
+  pageSession.dock.set({ page: { id: "p1", title: "Private notes" } });
+  rpc.threads.send.mockResolvedValue({ seq: 1 });
+
+  await act(async () => {
+    expect(
+      await latest.sendMessage("@digest hello", [], "muse-1", undefined, {
+        botId: "bot-1",
+        binding: { id: "muse", revision: 3 },
+      }),
+    ).toBe(true);
+  });
+
+  expect(rpc.threads.send).toHaveBeenCalledWith({
+    botId: "bot-1",
+    clientNonce: "muse-1",
+    text: "@digest hello",
+    expectedThreadId: "private-1",
+    expectedExternalChat: { id: "muse", revision: 3 },
+  });
+  expect(rpc.threads.sendWithRoutines).not.toHaveBeenCalled();
+});
+
+it("keeps an attachment and a draft with an obsolete Muse revision out of any send", async () => {
+  act(() => void latest.onAttachmentPick([new File(["private"], "notes.txt")]));
+  const bot = { id: "bot-1", externalChatId: "muse", externalChatRevision: 3 } as Bot;
+  botsRef.current = [bot];
+  const target = { botId: "bot-1", binding: { id: "muse", revision: 3 } };
+
+  await act(async () => {
+    expect(await latest.sendMessage("hello", [], "muse-1", undefined, target)).toBe(false);
+  });
+  expect(latest.sendError).toBe("Send plain text in the main private chat.");
+
+  botsRef.current = [{ ...bot, externalChatId: null, externalChatRevision: null }];
+  await act(async () => {
+    expect(await latest.sendMessage("hello", [], "muse-2", undefined, target)).toBe(false);
+  });
+  expect(latest.sendError).toBe(
+    "The assistant chat changed. Open the bot's settings before sending.",
+  );
+  expect(uploadArtifactFile).not.toHaveBeenCalled();
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+});
+
+it("refuses an ordinary draft after its bot switches to Muse", async () => {
+  botsRef.current = [{ id: "bot-1", externalChatId: "muse", externalChatRevision: 3 }] as Bot[];
+  await act(async () => {
+    expect(await latest.sendMessage("ordinary draft", [], "old-composer")).toBe(false);
+  });
+  expect(latest.sendError).toBe(
+    "The assistant chat changed. Open the bot's settings before sending.",
+  );
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+});
+
+it("refuses a Muse draft pinned to a different bot", async () => {
+  botsRef.current = [{ id: "bot-1", externalChatId: "muse", externalChatRevision: 3 }] as Bot[];
+  await act(async () => {
+    expect(
+      await latest.sendMessage("old bot's draft", [], "old-bot", undefined, {
+        botId: "bot-2",
+        binding: { id: "muse", revision: 3 },
+      }),
+    ).toBe(false);
+  });
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+});
+
 it("reuses an attachment's upload nonce across send retries", async () => {
   const file = new File(["a"], "a.txt", { type: "text/plain" });
   vi.mocked(uploadArtifactFile).mockResolvedValue({ id: "artifact-1" });

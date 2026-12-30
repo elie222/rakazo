@@ -390,7 +390,7 @@ function composerNonceStorageKey(threadKey: string): string {
  */
 function migrateLegacyBotDraft(threadKey: string, storage: DraftStorage): void {
   const legacy = legacyBotDraftKey(threadKey);
-  if (!legacy) return;
+  if (!legacy || threadKey.slice(legacy.length + 1).includes(":")) return;
   if (storage.getItem(composerDraftStorageKey(threadKey)) !== null) return;
   const legacyDraft = storage.getItem(composerDraftStorageKey(legacy));
   if (legacyDraft === null) return;

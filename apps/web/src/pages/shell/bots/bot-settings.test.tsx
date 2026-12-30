@@ -1,6 +1,6 @@
 // @vitest-environment ctrl-dom
 
-import type { Bot } from "@rakazo/contracts";
+import type { Bot, McpServer } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -11,6 +11,18 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
+
+const directConnection = {
+  id: "muse",
+  name: "My Muse",
+  transport: "streamable_http",
+  endpoint: "http://127.0.0.1:2351/rakazo/assistant/direct",
+  enabled: true,
+  organization: false,
+  allBots: false,
+  availability: { allSpaces: false, spaceIds: ["space-1"] },
+  revision: 3,
+} as McpServer;
 
 const updateSpeech = vi.fn(async (_input: unknown) => ({}));
 vi.mock("../../../lib/query/rpc", () => {
@@ -26,7 +38,15 @@ vi.mock("../../../lib/query/rpc", () => {
       credentials: vi.fn(async () => []),
       list: vi.fn(async () => []),
     },
-    me: vi.fn(async () => ({})),
+    me: vi.fn(async () => ({ userId: "owner" })),
+    mcp: {
+      servers: { list: vi.fn(async () => [directConnection]) },
+      assignments: {
+        all: vi.fn(async () => [
+          { botId: bot.id, serverId: directConnection.id, allowAllTools: true, allowedTools: [] },
+        ]),
+      },
+    },
     spacePolicy: {
       get: vi.fn(async () => ({
         model: null,
@@ -209,6 +229,22 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
   });
   await act(flush);
 }
+
+it("offers the assigned Muse connection in a private bot's settings without a model", async () => {
+  await renderSettings(async () => undefined, {
+    ...bot,
+    ownerId: "owner",
+    conversationMode: "private",
+  });
+  const label = [...container.querySelectorAll("label")].find(
+    (element) => element.textContent === "Assistant chat",
+  );
+  expect(label).toBeDefined();
+  const picker = document.getElementById(label!.htmlFor);
+  expect(picker).toBeTruthy();
+  const choices = await toolOptions(picker!);
+  expect(choices.some((option) => option.textContent === "My Muse")).toBe(true);
+});
 
 it("changes meeting speech independently without overwriting the other audience", async () => {
   const { rpc } = await import("../../../lib/query/rpc");

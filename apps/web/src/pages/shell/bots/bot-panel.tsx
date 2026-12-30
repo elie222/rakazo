@@ -44,6 +44,7 @@ import { errorText } from "../../../lib/query/user-error";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
+import { AssistantChatSetting } from "./assistant-chat-setting";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
 import {
@@ -131,6 +132,8 @@ export function BotSettings({
     proactiveEnabled?: boolean;
     replyMode?: ReplyMode;
     conversationMode?: ConversationMode;
+    externalChatId?: string | null;
+    externalChatRevision?: number;
     voiceId?: string | null;
     modelProvider?: string | null;
     modelId?: string | null;
@@ -812,27 +815,36 @@ export function BotSettings({
           {/* Stays mounted so an instructions or description draft survives folding it away. */}
           <div id={`${ids}-settings`} hidden={!settingsOpen} className="space-y-6 pt-2">
             <SettingsCard>
-              <ModelRow
-                ids={ids}
-                containerRef={modelRef}
-                locked={lockedModelLabel}
-                choices={modelChoices}
-                connectProviders={connectableCliProviders}
-                onConnectProvider={onConnectProvider}
-                value={shownKey}
-                onModelChange={(key) => {
-                  const picked = pickedModelKey(key);
-                  if (picked === undefined) return;
-                  setModelKey(picked);
-                  setThinkingLevel("");
-                }}
-                thinkingOptions={thinkingOptions}
-                thinkingLevel={(thinkingLevel || defaultThinkingLevel) as ThinkingLevel}
-                onThinkingLevelChange={(level) =>
-                  setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
-                }
-                disabled={saving || !canEdit}
-              />
+              {settingsOpen &&
+              canEdit &&
+              me?.userId &&
+              bot.ownerId === me.userId &&
+              (bot.conversationMode === "private" || bot.externalChatId) ? (
+                <AssistantChatSetting bot={bot} disabled={saving} onSave={onSave} />
+              ) : null}
+              {bot.externalChatId ? null : (
+                <ModelRow
+                  ids={ids}
+                  containerRef={modelRef}
+                  locked={lockedModelLabel}
+                  choices={modelChoices}
+                  connectProviders={connectableCliProviders}
+                  onConnectProvider={onConnectProvider}
+                  value={shownKey}
+                  onModelChange={(key) => {
+                    const picked = pickedModelKey(key);
+                    if (picked === undefined) return;
+                    setModelKey(picked);
+                    setThinkingLevel("");
+                  }}
+                  thinkingOptions={thinkingOptions}
+                  thinkingLevel={(thinkingLevel || defaultThinkingLevel) as ThinkingLevel}
+                  onThinkingLevelChange={(level) =>
+                    setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
+                  }
+                  disabled={saving || !canEdit}
+                />
+              )}
               <SwitchRow
                 id={`${ids}-notify-finish`}
                 label={<Trans>Notifications</Trans>}
@@ -889,7 +901,7 @@ export function BotSettings({
                 <ConversationModeRow
                   ids={ids}
                   mode={conversationMode}
-                  disabled={saving || !bot.canChangeConversationMode}
+                  disabled={saving || !bot.canChangeConversationMode || Boolean(bot.externalChatId)}
                   onModeChange={(next) => {
                     setConversationMode(next);
                     void enqueueSave({ conversationMode: next });

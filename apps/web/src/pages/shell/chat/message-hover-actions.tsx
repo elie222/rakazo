@@ -54,7 +54,7 @@ type MessageHoverActionsProps = {
   side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
   speakerName?: string;
-  onReply: (message: ThreadMessage) => void;
+  onReply?: (message: ThreadMessage) => void;
   onMarkUnread?: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   pageTarget?: ArtifactTarget;
@@ -249,14 +249,16 @@ function MessageActions({
             <Square size={13} strokeWidth={1.7} />
           </button>
         ) : null}
-        <button
-          type="button"
-          aria-label={t`Reply`}
-          onClick={() => onReply(message)}
-          className={iconButtonClass}
-        >
-          <Reply size={15} strokeWidth={1.7} />
-        </button>
+        {onReply ? (
+          <button
+            type="button"
+            aria-label={t`Reply`}
+            onClick={() => onReply(message)}
+            className={iconButtonClass}
+          >
+            <Reply size={15} strokeWidth={1.7} />
+          </button>
+        ) : null}
         <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
           <DropdownMenuTrigger aria-label={t`More`} className={iconButtonClass}>
             {copied ? (

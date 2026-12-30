@@ -156,3 +156,12 @@ export function useTranscriptRows(args: {
   }, [separateAnswers, derived.exchanges]);
   return { separateAnswers, ...derived };
 }
+
+export function reuseUnchangedLists<T>(next: Map<string, T[]>, previous?: Map<string, T[]>) {
+  if (!previous) return;
+  for (const [id, list] of next) {
+    const prior = previous.get(id);
+    if (prior?.length === list.length && list.every((item, i) => item === prior[i]))
+      next.set(id, prior);
+  }
+}

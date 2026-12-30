@@ -343,9 +343,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
         []);
   const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
+  const assistantChat = !inGroup && Boolean(active?.externalChatId);
   const modelShortcuts = useComposerModelShortcuts({
     botId: inGroup ? undefined : active?.id,
-    enabled: chatPreferences.composerModelPicker && !recordingSkill,
+    enabled: chatPreferences.composerModelPicker && !recordingSkill && !assistantChat,
   });
   const {
     chatPanelOpen,
@@ -658,7 +659,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   );
   if (!initialBotsLoaded && !initialLoadFailed) return <PageLoading />;
   const composerProps: React.ComponentProps<typeof ChatComposerArea> = {
-    startSideChat: sideChats.start,
+    startSideChat: assistantChat ? undefined : sideChats.start,
     composer,
     inGroup,
     groupId,
@@ -703,10 +704,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     userBubble,
     onCallBack,
     onOpenBot: openBot,
-    onReply: replyToMessage,
+    onReply: assistantChat ? undefined : replyToMessage,
     onMarkUnread: markMessageUnread,
-    onQuote: quoteMessage,
-    onQuoteShortcutChange: registerQuoteShortcut,
+    onQuote: assistantChat ? undefined : quoteMessage,
+    onQuoteShortcutChange: assistantChat ? undefined : registerQuoteShortcut,
     onJumpToMessage: jumpToReplyMessage,
     onOpenPeerMessages: setPeerConversation,
     onRefresh: refreshActiveThread,

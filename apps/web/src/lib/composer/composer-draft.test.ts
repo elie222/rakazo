@@ -39,6 +39,16 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe("composer drafts", () => {
+  it("does not carry a legacy bot draft into a Muse connection", () => {
+    const storage = memoryStorage();
+    writeComposerDraft("bot:1", "private model draft", storage);
+    const connected = "bot:1:thread-1:assistant:connection-1:3";
+    expect(readComposerDraft(connected, storage)).toBe("");
+    writeComposerDraft(connected, "for Muse", storage);
+    expect(readComposerDraft("bot:1:thread-1:assistant:connection-1:4", storage)).toBe("");
+    expect(readComposerDraft("bot:1:thread-1", storage)).toBe("private model draft");
+  });
+
   it("scopes stored drafts per thread", () => {
     expect(composerDraftStorageKey("bot:1")).toBe("rakazo.composerDraft.bot:1");
     expect(composerDraftStorageKey("group:2")).toBe("rakazo.composerDraft.group:2");

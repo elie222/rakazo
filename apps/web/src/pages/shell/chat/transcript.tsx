@@ -66,7 +66,13 @@ import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
-import { isHandoff, messageFrame, stabilizeReactionMaps, useTranscriptRows } from "./message-frame";
+import {
+  isHandoff,
+  messageFrame,
+  reuseUnchangedLists,
+  stabilizeReactionMaps,
+  useTranscriptRows,
+} from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
@@ -169,10 +175,10 @@ export const Transcript = memo(function Transcript({
     remember?: false,
   ) => Promise<void>;
   onViewReplies?: (id: string) => void;
-  onReply: (message: ThreadMessage) => void;
+  onReply?: (message: ThreadMessage) => void;
   onMarkUnread?: (message: ThreadMessage) => void;
   markedUnreadMessageId?: string;
-  onQuote: (message: ThreadMessage, quote: string) => void;
+  onQuote?: (message: ThreadMessage, quote: string) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   onJumpToMessage: (messageId: string) => void;
@@ -386,6 +392,7 @@ export const Transcript = memo(function Transcript({
   const applyQuote = useCallback(() => {
     const selection = window.getSelection();
     if (
+      !onQuote ||
       !quoteDraft ||
       !selection ||
       selection.isCollapsed ||
@@ -427,6 +434,7 @@ export const Transcript = memo(function Transcript({
   }, [messages]);
 
   const evaluateSelection = useCallback(() => {
+    if (!onQuote) return;
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount !== 1) {
       setQuoteDraft(null);
@@ -466,7 +474,7 @@ export const Transcript = memo(function Transcript({
       }
       return { ...draft, range, rangeText: range.toString() };
     });
-  }, [messageById]);
+  }, [messageById, onQuote]);
 
   // A click, selection or small nudge that ends near the end leaves the reader at the
   // latest message, so new messages keep following; scrolling away beyond it does not.
@@ -959,7 +967,7 @@ export const Transcript = memo(function Transcript({
       <span role="status" data-testid="reply-announcement" className="sr-only">
         {announcement}
       </span>
-      {quoteDraft ? (
+      {onQuote && quoteDraft ? (
         <QuoteSelectionButton
           floatingHeader={floatingHeader}
           range={quoteDraft.range}
@@ -987,13 +995,4 @@ export const Transcript = memo(function Transcript({
 
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
-}
-
-function reuseUnchangedLists<T>(next: Map<string, T[]>, previous?: Map<string, T[]>) {
-  if (!previous) return;
-  for (const [id, list] of next) {
-    const prior = previous.get(id);
-    if (prior?.length === list.length && list.every((item, i) => item === prior[i]))
-      next.set(id, prior);
-  }
 }

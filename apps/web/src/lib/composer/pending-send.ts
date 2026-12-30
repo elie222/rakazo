@@ -1,6 +1,11 @@
 import type { ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 import type { SendState } from "@rakazo/core";
-import { isPendingSendMessage, newestMessageSeq, unmatchedSends } from "@rakazo/core";
+import {
+  isPendingSendMessage,
+  newestMessageSeq,
+  transitionSend,
+  unmatchedSends,
+} from "@rakazo/core";
 
 /** A text send shown in its chat before its stored message arrives. */
 export type PendingSend = SendState & {
@@ -20,6 +25,20 @@ export type PendingSend = SendState & {
 // The first stored message in an empty chat has seq 0.
 export function sendBaseline(messages: readonly ThreadMessage[]) {
   return newestMessageSeq(messages.filter((message) => !isPendingSendMessage(message))) ?? -1;
+}
+
+export function settlePendingSends(
+  sends: PendingSend[],
+  clientNonce: string,
+  acceptedSeq?: number,
+): PendingSend[] {
+  return sends.flatMap((pending) => {
+    if (pending.clientNonce !== clientNonce) return [pending];
+    if (pending.state === "accepted") return [pending];
+    if (acceptedSeq === undefined) return [];
+    const next = transitionSend(pending, { type: "accept", seq: acceptedSeq });
+    return next.state === "accepted" ? [{ ...pending, ...next }] : [];
+  });
 }
 
 /** The chat's messages with its pending sends shown last, each until its stored message arrives. */

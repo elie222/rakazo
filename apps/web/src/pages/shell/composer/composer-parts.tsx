@@ -18,6 +18,7 @@ import {
 import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
+import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { hasOpenDismissOverlay } from "../shell-shortcuts";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
@@ -384,35 +385,82 @@ export function handleComposerEscape(
   if (!recordingLocked && onDismissPanel?.()) event.preventDefault();
 }
 
+export function LargePasteActions({
+  visible,
+  disabled,
+  onAttach,
+  onKeep,
+}: {
+  visible: boolean;
+  disabled?: boolean;
+  onAttach: () => void;
+  onKeep: () => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      <span className="sr-only" role="status">
+        {visible ? t`Large text pasted inline` : ""}
+      </span>
+      {visible ? (
+        <fieldset className="mb-2 flex items-center gap-1" aria-label={t`Large paste`}>
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={onAttach}>
+            {t`Attach as file`}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onKeep}>
+            {t`Keep inline`}
+          </Button>
+        </fieldset>
+      ) : null}
+    </>
+  );
+}
+
+const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
+
 export function ComposerAttach({
   attachRef,
   secondRow,
   disabled,
-  onAttach,
+  fileInputRef,
+  onPick,
   leading,
 }: {
   attachRef: RefObject<HTMLElement | null>;
   secondRow: string;
   disabled?: boolean;
-  onAttach: () => void;
+  fileInputRef?: RefObject<HTMLInputElement | null>;
+  onPick: (files: FileList | null) => void;
   leading?: ReactNode;
 }) {
   const { t } = useLingui();
   return (
-    <span ref={attachRef} className={`col-start-1 flex shrink-0 ${secondRow}`}>
-      {leading ?? (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t`Attach file`}
-          disabled={disabled}
-          onClick={onAttach}
-          className="shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <Plus size={16} strokeWidth={2} />
-        </Button>
-      )}
-    </span>
+    <>
+      {fileInputRef ? (
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={ATTACHMENT_ACCEPT}
+          className="hidden"
+          onChange={(event) => onPick(event.target.files)}
+        />
+      ) : null}
+      <span ref={attachRef} className={`col-start-1 flex shrink-0 ${secondRow}`}>
+        {leading ?? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t`Attach file`}
+            disabled={disabled}
+            onClick={() => fileInputRef?.current?.click()}
+            className="shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <Plus size={16} strokeWidth={2} />
+          </Button>
+        )}
+      </span>
+    </>
   );
 }
 

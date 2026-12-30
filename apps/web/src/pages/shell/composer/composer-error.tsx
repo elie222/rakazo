@@ -38,6 +38,7 @@ export type ModelSignInRecovery = {
 
 export type ComposerErrorProps = {
   sendError: string | null;
+  modelActions?: boolean;
   /** A recoverable image/model mismatch: a warning with its two ways forward. */
   imageConfirmation?: boolean;
   onSendAsFile?: () => void;
@@ -61,6 +62,7 @@ export type ComposerErrorProps = {
 
 export function ComposerError({
   sendError,
+  modelActions = true,
   imageConfirmation = false,
   onSendAsFile,
   runError,
@@ -180,7 +182,7 @@ export function ComposerError({
     refreshBillingRef.current?.();
   }, [creditFailureRunId]);
   // The one action that fixes the failure; a transient one already says to try again.
-  const recovery = sendError ? undefined : normalizedRunError?.recovery;
+  const recovery = sendError || !modelActions ? undefined : normalizedRunError?.recovery;
   const signIn = recovery === "signIn" ? modelSignIn : null;
   const signInSummary = signIn?.renewed
     ? t`You're signed in again.`
@@ -239,7 +241,7 @@ export function ComposerError({
       ? { label: t`Switch model`, onClick: onSwitchModel }
       : null;
 
-  const expiring = !sendError && !runError ? modelSignIn?.expiring : null;
+  const expiring = modelActions && !sendError && !runError ? modelSignIn?.expiring : null;
   const expiringSummary = expiring
     ? expiring.days <= 0
       ? t`Your ${ph({ name: expiring.name })} sign-in ends today.`
@@ -248,7 +250,9 @@ export function ComposerError({
         : t`Your ${ph({ name: expiring.name })} sign-in ends in ${ph({ days: expiring.days })} days.`
     : null;
   const creditsOut =
-    !sendError && !runError && !expiring && !creditsDismissed ? exhaustedCredits : null;
+    modelActions && !sendError && !runError && !expiring && !creditsDismissed
+      ? exhaustedCredits
+      : null;
   const creditsOutSummary =
     creditsOut === "plan"
       ? t`You're out of this month's included AI usage.`
@@ -317,7 +321,7 @@ export function ComposerError({
       className={`mb-3 flex items-center gap-2 rounded-[14px] border px-4 py-2 text-body-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none ${warning ? "border-warning/40 bg-warning/10 text-warning" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
     >
       <div className="min-w-0 flex-1">
-        {isModelRequiredSendError(sendError) ? (
+        {modelActions && isModelRequiredSendError(sendError) ? (
           <Button
             type="button"
             variant="link"

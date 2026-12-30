@@ -27,6 +27,7 @@ type Composition = { text: string; bindings: ComposerMentionBinding[] };
  * actions, and the skills slash picks attach to the message.
  */
 export function useComposerTriggers({
+  enabled = true,
   draft,
   mentionBindings,
   selectedMentions,
@@ -41,6 +42,7 @@ export function useComposerTriggers({
   onSlashAction,
   hiddenSlashActions,
 }: {
+  enabled?: boolean;
   draft: string;
   mentionBindings: ComposerMentionBinding[];
   selectedMentions: ComposerMention[];
@@ -59,13 +61,15 @@ export function useComposerTriggers({
 }) {
   const [mentionQuery, setMentionQuery] = useState<string | null>(
     () =>
-      composerMentionQuery(draft, draft.length, draft.length, mentionTargets, mentionBindings)
-        ?.query ?? null,
+      (enabled
+        ? composerMentionQuery(draft, draft.length, draft.length, mentionTargets, mentionBindings)
+            ?.query
+        : undefined) ?? null,
   );
   const [mentionHighlightKey, setMentionHighlightKey] = useState<string | null>(null);
   // The range is kept, so a pick edits the query that opened the menu wherever the caret is now.
   const [slashQuery, setSlashQuery] = useState<ComposerMentionQuery | null>(() =>
-    composerSlashQuery(draft, draft.length, draft.length, mentionBindings),
+    enabled ? composerSlashQuery(draft, draft.length, draft.length, mentionBindings) : null,
   );
   const [selectedSkills, setSelectedSkills] = useState<AgentSkillCatalogEntry[]>([]);
   const mentionListboxId = useId();
@@ -99,6 +103,7 @@ export function useComposerTriggers({
     end: number,
     bindings: ComposerMentionBinding[],
   ) {
+    if (!enabled) return;
     const nextMention =
       composerMentionQuery(value, caret, end, knownMentions, bindings)?.query ?? null;
     if (nextMention !== null) notifyMentionOpen();
@@ -115,6 +120,7 @@ export function useComposerTriggers({
     end: number,
     bindings: typeof mentionBindings,
   ) {
+    if (!enabled) return;
     const next = composerSlashQuery(value, start, end, bindings);
     // Load skills once on the first slash trigger (including mid-message); after that, only a
     // menu opened at the start refreshes skills so a path typed mid-sentence never refetches.

@@ -14,7 +14,6 @@ import {
   serializeComposerPrompt,
   updateComposerMentionBindings,
 } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
 import { Box } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
 import {
@@ -27,7 +26,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useCallSession } from "../../../lib/calls/call-session";
-import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
 import { appendOfferText, useComposerOffers } from "../../../lib/composer/cart-composer";
 import {
   appendComposerDraftText,
@@ -62,6 +60,7 @@ import {
   ComposerAttach,
   composerGrid,
   handleComposerEscape,
+  LargePasteActions,
   MentionPicker,
   PendingAttachmentChips,
   SlashPicker,
@@ -78,13 +77,14 @@ import { usePageCitations } from "./use-page-citations";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
-const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
 const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const ComposerBody = memo(function Composer({
   artifactTarget,
   activeName,
   running,
   disabled,
+  textOnly = false,
+  sendBlocked,
   pendingAttachments,
   attachmentNotice,
   sendError,
@@ -136,6 +136,8 @@ const ComposerBody = memo(function Composer({
   activeName?: string;
   running: boolean;
   disabled?: boolean;
+  textOnly?: boolean;
+  sendBlocked?: boolean;
   pendingAttachments: PendingAttachment[];
   attachmentNotice: string | null;
   onDraftEdited?: () => void;
@@ -258,6 +260,7 @@ const ComposerBody = memo(function Composer({
     activeOptionId,
     pickSlashOption,
   } = useComposerTriggers({
+    enabled: !textOnly,
     draft,
     mentionBindings,
     selectedMentions,
@@ -273,7 +276,8 @@ const ComposerBody = memo(function Composer({
     hiddenSlashActions,
   });
   const onCall = useCallSession() !== null;
-  const pageSession = usePageSession();
+  const activePageSession = usePageSession();
+  const pageSession = textOnly ? null : activePageSession;
   const citations = usePageCitations(draftKey, pageSession, markEdited);
   const hasExtras =
     citations.items.length > 0 ||
@@ -417,7 +421,14 @@ const ComposerBody = memo(function Composer({
     pageSession,
     composition: compositionRef,
     blocked: Boolean(
-      disabled || sending || talk.recording || openPageId || hasExtras || replyTarget || point,
+      textOnly ||
+        disabled ||
+        sending ||
+        talk.recording ||
+        openPageId ||
+        hasExtras ||
+        replyTarget ||
+        point,
     ),
     append(text) {
       onClearReply?.();
@@ -437,11 +448,11 @@ const ComposerBody = memo(function Composer({
   const { fileDragActive, fileDropOverlay } = useComposerFileDrop({
     docked,
     composer: fieldset,
-    disabled,
+    disabled: disabled || textOnly,
     onDropFiles: pickAttachments,
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
-  const canSend = hasDraft || quoted;
+  const canSend = !sendBlocked && (textOnly ? Boolean(draft.trim()) : hasDraft || quoted);
 
   function markEdited() {
     setLargePaste(null);
@@ -462,7 +473,7 @@ const ComposerBody = memo(function Composer({
   }, []);
 
   function pickAttachments(files: FileList | readonly File[] | null) {
-    if (!files?.length) return;
+    if (textOnly || !files?.length) return;
     if (onAttachmentPick(files)) markEdited();
   }
 
@@ -511,11 +522,15 @@ const ComposerBody = memo(function Composer({
       newClientId();
     retryNonce.current = null;
     const submitted = compositionRef.current;
-    const text = citations.appendTo(
-      serializeComposerPrompt(submitted.text, selectedSkills),
-      replyTarget ? undefined : (openPageId ?? undefined),
-    );
-    const mentions = composerMentionsForPrompt(submitted.text, selectedSkills, submitted.bindings);
+    const text = textOnly
+      ? submitted.text
+      : citations.appendTo(
+          serializeComposerPrompt(submitted.text, selectedSkills),
+          replyTarget ? undefined : (openPageId ?? undefined),
+        );
+    const mentions = textOnly
+      ? []
+      : composerMentionsForPrompt(submitted.text, selectedSkills, submitted.bindings);
     const submission = beginComposerDraftSubmission(draftKey, draft);
     commitComposition({ text: "", bindings: [] }, false);
     setMentionQuery(null);
@@ -529,7 +544,7 @@ const ComposerBody = memo(function Composer({
           : onSend(text, mentions, clientNonce))) !== false;
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) {
-        citations.accepted();
+        if (!textOnly) citations.accepted();
         recordMessageSent();
         return;
       }
@@ -581,7 +596,7 @@ const ComposerBody = memo(function Composer({
     if (disabled || !clipboardData) return;
     const text = clipboardData.getData("text/plain");
     const files = isFilePaste(clipboardData);
-    if (!files && text.length <= LARGE_PASTE_THRESHOLD) return;
+    if (!files && (textOnly || text.length <= LARGE_PASTE_THRESHOLD)) return;
     event.preventDefault();
     if (files) pickAttachments(clipboardData.files);
     if (!text) return;
@@ -667,8 +682,11 @@ const ComposerBody = memo(function Composer({
       </div>
       <ComposerError
         sendError={sendError}
-        imageConfirmation={imageConfirmation}
-        onSendAsFile={imageConfirmation && !sending ? () => void send("file") : undefined}
+        modelActions={!textOnly}
+        imageConfirmation={!textOnly && imageConfirmation}
+        onSendAsFile={
+          !textOnly && imageConfirmation && !sending ? () => void send("file") : undefined
+        }
         runError={runError}
         runErrorId={runErrorId}
         modelSignIn={modelSignIn}
@@ -682,7 +700,7 @@ const ComposerBody = memo(function Composer({
         onRetryRun={onRetryRun}
         textareaRef={textareaRef}
       />
-      {citations.items.length ? (
+      {!textOnly && citations.items.length ? (
         <ComposerQuotes
           quotes={citations.items}
           actions={citations}
@@ -692,7 +710,7 @@ const ComposerBody = memo(function Composer({
           disabled={disabled || sending}
         />
       ) : null}
-      {citations.limit ? (
+      {!textOnly && citations.limit ? (
         <p role="alert" className="mb-2 text-body-sm text-muted-foreground">
           {citations.limit}
         </p>
@@ -725,26 +743,15 @@ const ComposerBody = memo(function Composer({
           {attachmentNotice}
         </div>
       ) : null}
-      <span className="sr-only" role="status">
-        {largePaste ? t`Large text pasted inline` : ""}
-      </span>
-      {largePaste ? (
-        <fieldset className="mb-2 flex items-center gap-1" aria-label={t`Large paste`}>
-          <Button variant="ghost" size="sm" disabled={disabled} onClick={attachLargePaste}>
-            {t`Attach as file`}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setLargePaste(null);
-              textareaRef.current?.focus();
-            }}
-          >
-            {t`Keep inline`}
-          </Button>
-        </fieldset>
-      ) : null}
+      <LargePasteActions
+        visible={Boolean(largePaste)}
+        disabled={disabled}
+        onAttach={attachLargePaste}
+        onKeep={() => {
+          setLargePaste(null);
+          textareaRef.current?.focus();
+        }}
+      />
       <PendingAttachmentChips
         attachments={pendingAttachments}
         onRemove={(attachment) => {
@@ -796,20 +803,13 @@ const ComposerBody = memo(function Composer({
             : `border-border focus-within:border-input ${docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card"}`
         } ${grid.bar}`}
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept={ATTACHMENT_ACCEPT}
-          className="hidden"
-          onChange={(event) => pickAttachments(event.target.files)}
-        />
         <ComposerAttach
           attachRef={attachButtonRef}
           secondRow={grid.secondRow}
           disabled={disabled}
-          onAttach={() => fileInputRef.current?.click()}
-          leading={leading}
+          fileInputRef={textOnly ? undefined : fileInputRef}
+          onPick={pickAttachments}
+          leading={textOnly ? false : leading}
         />
         <div
           ref={composerFieldRef}
@@ -992,5 +992,6 @@ const ComposerBody = memo(function Composer({
 });
 
 export function Composer(props: Omit<ComponentProps<typeof ComposerBody>, "docked">) {
+  if (props.textOnly) return <ComposerBody {...props} />;
   return <ComposerDock>{(docked) => <ComposerBody {...props} docked={docked} />}</ComposerDock>;
 }

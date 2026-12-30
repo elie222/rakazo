@@ -3,6 +3,8 @@
 The desktop app for Mac, Windows and Linux runs the same Rakazo as the web, and can also run
 everything on your own computer.
 
+To connect an existing Meta Muse account, follow [Muse on Windows](./windows-muse.md).
+
 ## Install
 
 Download it from [rakazo.com](https://rakazo.com). On Windows you can also install with
