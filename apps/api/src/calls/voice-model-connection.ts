@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import {
   listPiCatalog,
   listVoiceCatalog,
@@ -61,6 +62,53 @@ export async function accountVoiceCatalog(
     }),
   );
   return entries.filter((entry): entry is VoiceCatalogEntry => entry !== null);
+}
+
+// Reconnecting replaces the secret, even on older servers that preserve the call preference.
+export function callModelPrefix(secretId: string) {
+  return `live@${hash("sha256", secretId, "base64url")}:`;
+}
+
+export function savedCallModel(row: {
+  provider: string;
+  secretId?: string;
+  realtimeModel?: string | null;
+}) {
+  if (!voiceCatalogEntry(row.provider)?.optionalRealtime) return row.realtimeModel;
+  const prefix = row.secretId && callModelPrefix(row.secretId);
+  return prefix && row.realtimeModel?.startsWith(prefix)
+    ? row.realtimeModel.slice(prefix.length)
+    : undefined;
+}
+
+export async function readVoiceSecret(
+  deps: VoiceDeps,
+  actor: Pick<Actor, "userId">,
+  secretId: string,
+) {
+  const secret = await deps.prisma.secret.findFirst({
+    where: { id: secretId, userId: actor.userId, spaceId: null },
+  });
+  return secret ? deps.secrets.load(secret.ciphertext, secret.id) : null;
+}
+
+/**
+ * A self-hosted connection's editable settings, read from its secret. Undefined for
+ * hosted providers and for a secret that cannot be read, which still lists the connection.
+ */
+export async function voiceCredentialServer(
+  deps: VoiceDeps,
+  actor: Actor,
+  row: { provider: string; secretId: string },
+) {
+  if (row.provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) return undefined;
+  try {
+    const plaintext = await readVoiceSecret(deps, actor, row.secretId);
+    return plaintext ? openAiCompatibleVoiceServer(plaintext) : undefined;
+  } catch {
+    // Reconnecting replaces an unreadable secret.
+    return undefined;
+  }
 }
 
 /** Read only the secrets that contribute settings to the credential list. */

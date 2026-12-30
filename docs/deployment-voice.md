@@ -138,9 +138,9 @@ this field into the pricing object and replace the sample rate with the operator
 }
 ```
 
-Omit `realtimeModel` for servers that only implement HTTP speech and transcription. Personal
-Self-hosted connections keep using turn-based calls. The native OpenAI provider keeps its own
-endpoint.
+Omit `realtimeModel` for servers that only implement HTTP speech and transcription. Users can also
+choose a **Call model** on a personal self-hosted connection. The native OpenAI provider keeps
+its own endpoint.
 
 ## Credits
 

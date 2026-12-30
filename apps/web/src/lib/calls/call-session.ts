@@ -210,7 +210,8 @@ export function startCall(call: StartCallOptions): void {
   deviceVoice = call.deviceVoice;
   // A fallback playback voice can have a different region or script from the caller.
   deviceLanguage = deviceVoice ? recognitionLanguage() : undefined;
-  autoLanguage = transcribe !== false && (call.autoLanguage ?? callAutoLanguage.get());
+  const liveAutoLanguage = call.autoLanguage ?? callAutoLanguage.get();
+  autoLanguage = transcribe !== false && liveAutoLanguage;
   chosenAutoLanguage = autoLanguage;
   spokenMemory.clear();
   replySpeech.clear();
@@ -356,7 +357,7 @@ export function startCall(call: StartCallOptions): void {
               botId: call.botId,
               callId: startedCallId,
               spaceId,
-              language: autoLanguage ? undefined : recognitionLanguage(),
+              language: liveAutoLanguage ? undefined : recognitionLanguage(),
               isActive: active,
               isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
               onUpdate: ({ exchange, ...patch }) => {

@@ -547,3 +547,57 @@ it("picks the call model and offers the voices it speaks", async () => {
   await render();
   expect(pressed("Marin")).toBeUndefined();
 });
+
+it("only enables calls on a saved speech server after saving a model and can turn them off", async () => {
+  const provider = "openai-compatible";
+  const callServer = { endpoint: "https://speech.example.test/v1", modelCredentialId: "home" };
+  const server = {
+    provider,
+    ...callServer,
+    id: "voice",
+    voiceId: "marin",
+    transcribe: false,
+    hasKey: false,
+  };
+  const saves: unknown[] = [];
+  let realtimeModel: string | undefined;
+  mocks.rpc = async (method, input) => {
+    if (method === "voice/catalog")
+      return [
+        {
+          id: provider,
+          name: "Self-hosted",
+          optionalRealtime: true,
+          serverEndpoint: true,
+          speechConnections: [{ id: "home", label: "Home" }],
+        },
+      ];
+    if (method === "voice/credentials") return [{ ...server, realtimeModel }];
+    if (method === "voice/status") return { provider, configured: true, ready: true };
+    if (method === "voice/setRealtimeModel") {
+      saves.push(input);
+      realtimeModel = (input as { realtimeModel: string }).realtimeModel || undefined;
+      return { ...server, realtimeModel };
+    }
+    return [];
+  };
+  await render();
+  const pick = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")].find((node) => node.textContent === label)!.click(),
+    );
+  await pick("Custom…");
+  expect(container.textContent).toContain(callServer.endpoint);
+  await act(async () => mocks.typed["Call model ID"]!("local/live"));
+  expect(saves).toEqual([]);
+  await pick("Save call model");
+  await pick("Off");
+  expect(saves).toEqual(
+    ["local/live", ""].map((realtimeModel) => ({
+      provider,
+      scope: "account",
+      callServer,
+      realtimeModel,
+    })),
+  );
+});

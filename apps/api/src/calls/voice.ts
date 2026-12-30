@@ -62,7 +62,7 @@ import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
 import { includedBotVoice, loadBotVoiceId, synthesizeWithFallback } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
-import { voiceLinkOf } from "./voice-model-connection.js";
+import { readVoiceSecret, savedCallModel, voiceLinkOf } from "./voice-model-connection.js";
 
 export interface VoiceDeps {
   prisma: PrismaClient;
@@ -81,10 +81,14 @@ async function voiceMayUsePrivateEndpoint(deps: VoiceDeps, provider: string) {
 }
 
 /** The voice adapter for a credential, with the caller's private-endpoint decision. */
-export async function voiceProviderFor(deps: VoiceDeps, provider: string, realtimeModel?: string) {
+export async function voiceProviderFor(
+  deps: VoiceDeps,
+  provider: string,
+  live?: { realtimeModel?: string; defaultLiveCaptions?: boolean },
+) {
   return createVoiceProvider(provider, {
+    ...live,
     allowPrivateEndpoint: await voiceMayUsePrivateEndpoint(deps, provider),
-    realtimeModel,
   });
 }
 
@@ -110,6 +114,7 @@ export function toVoiceStatus(
   cred: {
     provider: string;
     voiceId: string;
+    secretId?: string;
     realtimeModel?: string | null;
     transcriptionEnabled?: boolean;
   } | null,
@@ -123,7 +128,7 @@ export function toVoiceStatus(
     ready: Boolean(active?.voiceId),
     ...(entry?.realtimeOnly ? { synthesize: false } : {}),
     transcribe: Boolean(entry?.transcribe) && cred?.transcriptionEnabled !== false,
-    realtime: Boolean(entry?.realtime),
+    realtime: Boolean(entry?.realtime || (entry?.optionalRealtime && cred && savedCallModel(cred))),
     ...(entry?.realtimeOnly || (cred && voiceCallModelProvider(cred.provider, cred.realtimeModel))
       ? { realtimeOnly: true }
       : {}),
@@ -142,6 +147,7 @@ export function toVoiceCredential(row: {
   voiceId: string;
   speechModel?: string | null;
   realtimeModel?: string | null;
+  secretId?: string;
   server?: ReturnType<typeof openAiCompatibleVoiceServer>;
   transcriptionEnabled?: boolean;
   /** False when the connection uses the account's model connection instead of a key. */
@@ -149,6 +155,7 @@ export function toVoiceCredential(row: {
   modelCredentialId?: string;
 }): VoiceCredential {
   const entry = voiceCatalogEntry(row.provider);
+  const realtimeModel = savedCallModel(row);
   const modelCredentialId = row.server?.modelCredentialId ?? row.modelCredentialId;
   return {
     id: row.id,
@@ -159,7 +166,7 @@ export function toVoiceCredential(row: {
     isDefault: row.isDefault,
     voiceId: row.voiceId,
     speechModel: row.speechModel ?? "",
-    ...(row.realtimeModel ? { realtimeModel: row.realtimeModel } : {}),
+    ...(realtimeModel ? { realtimeModel } : {}),
     transcribe: Boolean(entry?.transcribe) && row.transcriptionEnabled !== false,
     endpoint: row.server?.endpoint ?? "",
     sttEndpoint: row.server?.sttEndpoint ?? "",
@@ -169,32 +176,6 @@ export function toVoiceCredential(row: {
       ? { transcriptionVocabulary: row.server.transcriptionVocabulary }
       : {}),
   };
-}
-
-async function readVoiceSecret(deps: VoiceDeps, actor: Pick<Actor, "userId">, secretId: string) {
-  const secret = await deps.prisma.secret.findFirst({
-    where: { id: secretId, userId: actor.userId, spaceId: null },
-  });
-  return secret ? deps.secrets.load(secret.ciphertext, secret.id) : null;
-}
-
-/**
- * A self-hosted connection's editable settings, read from its secret. Undefined for
- * hosted providers and for a secret that cannot be read, which still lists the connection.
- */
-export async function voiceCredentialServer(
-  deps: VoiceDeps,
-  actor: Actor,
-  row: { provider: string; secretId: string },
-) {
-  if (row.provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) return undefined;
-  try {
-    const plaintext = await readVoiceSecret(deps, actor, row.secretId);
-    return plaintext ? openAiCompatibleVoiceServer(plaintext) : undefined;
-  } catch {
-    // Reconnecting replaces an unreadable secret.
-    return undefined;
-  }
 }
 
 /**
@@ -443,7 +424,12 @@ export async function loadVoiceCredential(
       ),
     signal,
   );
-  return { cred, apiKey, linked, deployment: false };
+  return {
+    cred: { ...cred, realtimeModel: savedCallModel(cred) ?? "" },
+    apiKey,
+    linked,
+    deployment: false,
+  };
 }
 
 export async function resolveVoiceTarget(

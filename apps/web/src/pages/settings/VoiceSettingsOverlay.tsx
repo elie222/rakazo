@@ -364,7 +364,7 @@ export function VoiceSettingsOverlay({
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
   const modelConnectionOnly = Boolean(selected?.modelConnectionOnly);
-  const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
+  const { linked, canConnect, modelConnections, modelSignIn, callServer } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
     speechConnectionId: draft.speechConnectionId,
     credential,
@@ -514,10 +514,10 @@ export function VoiceSettingsOverlay({
   async function saveCallModel(realtimeModel: string) {
     if (!selected) return;
     const saved = await saveModel(
-      rpc.voice.setRealtimeModel({ scope, provider: selected.id, realtimeModel }),
+      rpc.voice.setRealtimeModel({ scope, provider: selected.id, realtimeModel, callServer }),
       t`Could not save that call model`,
     );
-    if (saved) await showSavedModelVoices(selected.id);
+    if (saved && !callServer) await showSavedModelVoices(selected.id);
   }
 
   async function saveModel(
@@ -834,10 +834,15 @@ export function VoiceSettingsOverlay({
               onBlur={() => void saveSpeechModel()}
             />
           ) : null}
-          {selected?.realtime && credential ? (
+          {selected && credential && (selected.realtime || callServer) ? (
             <VoiceCallModelRow
-              key={selected.id}
-              models={selected.realtimeModels ?? []}
+              key={
+                callServer
+                  ? `${callServer.modelCredentialId ?? ""}:${callServer.endpoint}`
+                  : selected.id
+              }
+              server={callServer?.endpoint}
+              models={callServer ? [{ id: "", label: t`Off` }] : (selected.realtimeModels ?? [])}
               value={credential.realtimeModel}
               disabled={busy}
               onChange={(next) => void saveCallModel(next)}

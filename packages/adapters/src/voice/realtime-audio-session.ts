@@ -15,9 +15,10 @@ export function openRealtimeAudioSession(
     providerName: string;
     url: URL;
     lookup?: LookupFunction;
+    headers?: Record<string, string>;
     model: string;
     voice?: string;
-    transcriptionModel: string;
+    transcriptionModel?: string;
     turnDetection: "semantic_vad" | "server_vad";
     meter?: Parameters<typeof openOpenAiStyleRealtimeSession>[0]["meter"];
     minimalReasoning?: boolean;
@@ -34,6 +35,7 @@ export function openRealtimeAudioSession(
       meter: server.meter,
       providerName: server.providerName,
       lookup: server.lookup,
+      headers: server.headers,
       url,
       apiKey: request.apiKey,
       onEvent: request.onEvent,
@@ -52,7 +54,7 @@ export function openRealtimeAudioSession(
           input: {
             format,
             transcription: {
-              model: server.transcriptionModel,
+              model: server.transcriptionModel ?? "gpt-4o-mini-transcribe",
               ...(language?.length === 2 ? { language } : {}),
             },
             turn_detection: {

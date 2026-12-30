@@ -26,8 +26,8 @@ import {
   transcribeVoice,
   voiceChoicesChanged,
   voiceCredentialPlaintext,
-  voiceCredentialServer,
 } from "./voice.js";
+import { voiceCredentialServer } from "./voice-model-connection.js";
 
 describe("toVoiceStatus", () => {
   it("treats a saved key without a voice as configured but not ready", () => {

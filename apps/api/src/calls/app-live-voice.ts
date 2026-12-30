@@ -13,6 +13,7 @@ import {
   resolveModelConnectionKey,
   VoiceProviderUnavailableError,
   voiceCallModelProvider,
+  voiceCatalogEntry,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -95,6 +96,10 @@ export async function openInAppRealtime(
           ),
         )
       : undefined;
+    const personalModel =
+      !loaded.deployment && voiceCatalogEntry(providerId)?.optionalRealtime
+        ? loaded.cred.realtimeModel || undefined
+        : undefined;
     const screen = request.tools.some((tool) => tool.name === "screen");
     const fallbacks = modelProvider || screen ? [] : (deploymentPolicy?.liveFallbacks ?? []);
     const accountOf = (backup?: (typeof fallbacks)[number]) =>
@@ -103,6 +108,7 @@ export async function openInAppRealtime(
         backup?.pricing.model ?? loaded.cred.realtimeModel ?? "",
         "id" in loaded.cred ? loaded.cred.id : "",
         modelConnection?.credentialId,
+        personalModel && "secretId" in loaded.cred ? loaded.cred.secretId : undefined,
       ]);
     const services = [undefined, ...fallbacks].filter(
       (backup) => expectedAccount === undefined || accountOf(backup) === expectedAccount,
@@ -125,12 +131,17 @@ export async function openInAppRealtime(
       )
         continue;
       const id = backup?.provider ?? providerId;
-      const override = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      const override = backup
+        ? undefined
+        : (deploymentPolicy?.connection.realtimeModel ?? personalModel);
       // Screen control needs silent text input. Use the provider's standard model and
       // its matching rate, retaining the operator's cap. Custom endpoints have no default.
       const screenRate = screen && override ? defaultLiveRate(id) : undefined;
       const realtimeModel = screenRate ? undefined : override;
-      const provider = await voiceProviderFor(deps, id, realtimeModel);
+      const provider = await voiceProviderFor(deps, id, {
+        realtimeModel,
+        defaultLiveCaptions: Boolean(personalModel),
+      });
       if (!provider.openRealtimeSession) {
         throw new ClientError(
           "BAD_REQUEST",

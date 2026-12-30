@@ -421,7 +421,7 @@ export default function VoiceSettings() {
   const keyless = Boolean(selected?.keyless);
   const modelConnectionOnly = Boolean(selected?.modelConnectionOnly);
   const managesConnection = deviceSettings || !credential;
-  const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
+  const { linked, canConnect, modelConnections, modelSignIn, callServer } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
     speechConnectionId: draft.speechConnectionId,
     credential,
@@ -541,9 +541,9 @@ export default function VoiceSettings() {
   }
 
   async function saveModel(
-    choice: { speechModel: string } | { realtimeModel: string },
+    choice: { speechModel: string } | { realtimeModel: string; callServer?: typeof callServer },
     failed: string,
-    reuse = false,
+    keepVoices = false,
   ): Promise<VoiceCredential | undefined> {
     if (!selected || pending !== null) return;
     setPending("model");
@@ -562,9 +562,10 @@ export default function VoiceSettings() {
       if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId ?? "");
       setCredentials(merge);
       await writeSaved(queryClient, voiceReads(target).credentials.queryKey, merge);
-      if (!reuse) await writeSaved(queryClient, voicesRead(target, selected.id).queryKey, () => []);
-      await load(selected.id, { keepForm: true, reuse }).catch((err: unknown) => {
-        if (!reuse) setVoices([]);
+      if (!keepVoices)
+        await writeSaved(queryClient, voicesRead(target, selected.id).queryKey, () => []);
+      await load(selected.id, { keepForm: true }).catch((err: unknown) => {
+        if (!keepVoices) setVoices([]);
         if (!isCancelledError(err)) setError(errorText(err, t`Could not load voice settings`));
       });
       return saved;
@@ -860,14 +861,23 @@ export default function VoiceSettings() {
               onSave={(model) => void saveSpeechModel(model)}
             />
           ) : null}
-          {credential && selected.realtime ? (
+          {credential && (selected.realtime || callServer) ? (
             <VoiceCallModelField
-              key={selected.id}
-              models={selected.realtimeModels ?? []}
+              key={
+                callServer
+                  ? `${callServer.modelCredentialId ?? ""}:${callServer.endpoint}`
+                  : selected.id
+              }
+              server={callServer?.endpoint}
+              models={callServer ? [{ id: "", label: t`Off` }] : (selected.realtimeModels ?? [])}
               value={credential.realtimeModel}
               disabled={pending !== null}
               onSave={(realtimeModel) =>
-                void saveModel({ realtimeModel }, t`Could not save that call model`)
+                void saveModel(
+                  { realtimeModel, callServer },
+                  t`Could not save that call model`,
+                  Boolean(callServer),
+                )
               }
             />
           ) : null}

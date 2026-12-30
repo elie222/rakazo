@@ -43,7 +43,7 @@ test("choosing a saved speech server keeps recordings and manual keys out of the
   const voice = page.getByTestId("voice-settings");
   await chooseOption(voice.getByRole("combobox", { name: "Provider" }), "Self-hosted");
   await voice.getByLabel("API key", { exact: true }).fill("manual-test-key");
-  await chooseOption(voice.getByRole("combobox", { name: "Speech server" }), "Home (speech only)");
+  await chooseOption(voice.getByRole("combobox", { name: "Speech server" }), "Home");
   await expect(voice.getByLabel("Server URL", { exact: true })).toHaveCount(0);
   await expect(voice.getByRole("checkbox", { name: "Transcribe audio" })).toHaveCount(0);
   await voice.getByLabel("Speech model", { exact: true }).fill("speech-v1");

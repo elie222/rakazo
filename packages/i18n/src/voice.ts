@@ -30,11 +30,15 @@ export function speechServerOptions(
   if (!choices?.length && !selected) return [];
   const options = (choices ?? []).map(({ id, label }) => ({
     value: id,
-    label: t`${label} (speech only)`,
+    label,
   }));
   if (selected && !options.some((option) => option.value === selected))
     options.push({ value: selected, label: t`Unavailable connection` });
   return [{ value: "", label: t`Enter a URL` }, ...options];
+}
+
+export function liveCallDisclosure(server: string) {
+  return t`Live calls send your audio, bot instructions and recent messages to ${server} for replies and transcription.`;
 }
 
 export function liveBackupDisclosure() {

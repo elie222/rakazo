@@ -92,16 +92,19 @@ it("streams audio through the main server with its own key and custom voice", as
     const apiKey = serializeAsOwner({
       baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/speech/v1/`,
       apiKey: "test-live-key",
+      headers: { "X-Route": "speech" },
       sttBaseUrl: "https://other.example.test/v1",
       sttApiKey: "test-recognition-key",
       sttModel: "local-asr",
     });
     let path: string | undefined;
     let authorization: string | undefined;
+    let route: string | string[] | undefined;
     const received: unknown[] = [];
     server.on("connection", (socket, request) => {
       path = request.url;
       authorization = request.headers.authorization;
+      route = request.headers["x-route"];
       socket.on("message", (raw) => {
         const event = JSON.parse(raw.toString());
         received.push(event);
@@ -134,6 +137,7 @@ it("streams audio through the main server with its own key and custom voice", as
     await session.close();
     expect(path).toBe("/speech/v1/realtime?model=local%2Flive");
     expect(authorization).toBe("Bearer test-live-key");
+    expect(route).toBe("speech");
     expect(received[0]).toMatchObject({
       type: "session.update",
       session: {
