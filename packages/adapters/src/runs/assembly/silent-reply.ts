@@ -24,9 +24,21 @@ function joinedText(blocks: readonly MessageBlock[]): string {
  */
 const SENTINEL_ONLY = /^(?:NO_RESPONSE\s*)+$/;
 
-/** True when trimmed text is only the silent-reply sentinel, once or repeated. Extra prose does not match. */
+/**
+ * Characters that carry no visible content: zero-width spaces and joiners, word joiner,
+ * bidi marks, BOM. A model that means to say nothing sometimes emits one of these instead
+ * of the sentinel, which left an empty chat bubble behind because the reply looked like text.
+ */
+const INVISIBLE_ONLY = /^[\s\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]+$/;
+
+/** True when the text has at least one character and none of them is visible. */
+export function isInvisibleOnlyText(text: string): boolean {
+  return text.length > 0 && INVISIBLE_ONLY.test(text);
+}
+
+/** True when trimmed text is only the silent-reply sentinel, once or repeated, or only invisible characters. Extra prose does not match. */
 export function isExactNoResponse(text: string): boolean {
-  return SENTINEL_ONLY.test(text.trim());
+  return SENTINEL_ONLY.test(text.trim()) || isInvisibleOnlyText(text);
 }
 
 const IDENTIFIER_CHAR = /[A-Za-z0-9_]/;
