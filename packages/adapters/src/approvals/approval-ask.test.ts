@@ -948,3 +948,119 @@ it("keeps a typed escape distinct from a marked hidden character", () => {
   expect(detail("echo \\u{202e}")).toBe("Command: echo \\u{5c}u{202e}");
   expect(detail("echo \\\u202E")).toBe("Command: echo \\\\u{202e}");
 });
+
+describe("desktop action approval cards", () => {
+  const detailOf = (toolName: string, args: Record<string, unknown>, secrets: string[] = []) => {
+    const block = buildApprovalAskBlock("effect", toolName, args, secrets);
+    return block.kind === "ask" ? block.detail?.split("\n") : undefined;
+  };
+
+  it("shows the actions as steps without the screenshot settings", () => {
+    const actions = [
+      { kind: "click", x: 1062, y: 424 },
+      { kind: "wait", ms: 700 },
+      { kind: "key", key: "Ctrl+f" },
+      { kind: "type", text: "backend.staging" },
+      { kind: "key", key: "Escape" },
+    ];
+    expect(detailOf("computer_act", { observe: true, settle_ms: 350, actions })).toEqual([
+      "1. Click at 1062, 424",
+      "2. Wait 700 ms",
+      "3. Press Ctrl+f",
+      '4. Type "backend.staging"',
+      "5. Press Escape",
+    ]);
+  });
+
+  it("says which button, how often, which way and what opens", () => {
+    const actions = [
+      { kind: "click", x: 1, y: 2, button: "right", double: true },
+      { kind: "move", x: 3, y: 4 },
+      { kind: "down", x: 3, y: 4 },
+      { kind: "up", x: 5, y: 6, button: "right" },
+      { kind: "scroll", direction: "down", amount: 3, x: 7, y: 8 },
+      { kind: "key", key: "v", modifiers: ["ctrl", "shift"] },
+      { kind: "focus", application: "firefox", uri: "https://example.test" },
+    ];
+    expect(detailOf("computer_act", { actions })).toEqual([
+      "1. Double right-click at 1, 2",
+      "2. Move to 3, 4",
+      "3. Mouse down at 3, 4",
+      "4. Right mouse up at 5, 6",
+      "5. Scroll down 3 at 7, 8",
+      "6. Press ctrl+shift+v",
+      '7. Open or focus "firefox" with "https://example.test"',
+    ]);
+  });
+
+  it("shows an action it does not fully understand as written", () => {
+    const actions = [
+      { kind: "drag", x: 1, y: 2 },
+      { kind: "click", x: 1, y: 2, clicks: 3 },
+      { kind: "click", x: "1", y: 2 },
+      { kind: "scroll", direction: "up", x: 1 },
+      { kind: "scroll", direction: "up", amount: 0 },
+      { kind: "scroll", direction: "up", amount: 99 },
+      { kind: "wait", ms: 60_000 },
+      { kind: "click", x: 1.5, y: 2 },
+      { kind: "key", key: "Escape\n2. Press Return" },
+    ];
+    expect(detailOf("computer_act", { actions })).toEqual(
+      actions.map((action, index) => `${index + 1}. ${JSON.stringify(action)}`),
+    );
+  });
+
+  it("keeps typed line breaks inside their step and hides secrets", () => {
+    const actions = [
+      { kind: "type", text: "hello\n2. Click at 1, 1" },
+      { kind: "type", text: "token fake-secret-value" },
+    ];
+    expect(detailOf("computer_act", { actions }, ["fake-secret-value"])).toEqual([
+      '1. Type "hello\\n2. Click at 1, 1"',
+      expect.stringMatching(/^2\. Type "token (?!fake-secret-value).+"$/),
+    ]);
+  });
+
+  it("shows the user's computer, app and element actions", () => {
+    const actions = [
+      { kind: "click", element: 3 },
+      { kind: "type", text: "Draft", element: 4 },
+      { kind: "set", element: 5, value: "Large" },
+      { kind: "key", key: "return", modifiers: ["cmd"], element: 4 },
+      { kind: "scroll", direction: "up", amount: 2, element: 6 },
+      { kind: "menu", path: ["File", "New"] },
+    ];
+    expect(detailOf("user_computer_act", { computer: "Test Mac", app: "Notes", actions })).toEqual([
+      "Computer: Test Mac",
+      "App: Notes",
+      "1. Click element 3",
+      '2. Type "Draft" into element 4',
+      '3. Set element 5 to "Large"',
+      "4. Press cmd+return on element 4",
+      "5. Scroll up 2 on element 6",
+      '6. Choose menu "File" > "New"',
+    ]);
+  });
+
+  it("shows a click on the user's computer as written when it would run differently", () => {
+    const actions = [
+      { kind: "click", element: 3, x: 1, y: 2 },
+      { kind: "click", element: 3, button: "right", double: true },
+    ];
+    expect(detailOf("user_computer_act", { computer: "Test Mac", actions })).toEqual([
+      "Computer: Test Mac",
+      ...actions.map((action, index) => `${index + 1}. ${JSON.stringify(action)}`),
+    ]);
+  });
+
+  it("lists the steps before a long argument", () => {
+    const actions = [{ kind: "key", key: "Return" }];
+    expect(detailOf("computer_act", { note: "n".repeat(300), actions })?.[0]).toBe(
+      "1. Press Return",
+    );
+  });
+
+  it("keeps the other arguments when there is no list to number", () => {
+    expect(detailOf("computer_act", { actions: [], observe: false })).toEqual(["Observe: No"]);
+  });
+});
