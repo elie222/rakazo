@@ -78,7 +78,7 @@ import type { OrganizeTarget } from "../lib/inbox/sections/organize-target";
 import { findOrganizeTarget } from "../lib/inbox/sections/organize-target";
 import { useCollapsedSections } from "../lib/inbox/sections/use-collapsed-sections";
 import { useBotReorder } from "../lib/inbox/use-bot-reorder";
-import { useInbox, useInboxPrompts } from "../lib/inbox/use-inbox";
+import { useInbox } from "../lib/inbox/use-inbox";
 import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
@@ -199,7 +199,7 @@ function Home({
     creatingFirstBot,
     loadBots,
     refreshBots,
-  } = useInbox(spaceActionRef);
+  } = useInbox(spaceActionRef, paneVisible);
   const [initialSession] = useState(() => {
     const startup = getSettledStartupSession();
     if (startup) return startup;
@@ -233,8 +233,6 @@ function Home({
       setActivityModeLoaded(true);
     });
   }, [activityModeLoaded]);
-
-  useInboxPrompts(paneVisible, userId);
 
   const toggleActivityMode = useCallback(() => {
     hapticSelection();

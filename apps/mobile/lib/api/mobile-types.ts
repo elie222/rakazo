@@ -79,6 +79,7 @@ export type MobileMe = Pick<
   | "isDeploymentOwner"
   | "needsSignupSurvey"
   | "billingEnabled"
+  | "supportPromptEnabled"
   | "paymentWalletProvider"
   | "labs"
   | "labsAvailable"

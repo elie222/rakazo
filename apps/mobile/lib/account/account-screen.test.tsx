@@ -85,6 +85,7 @@ const { element, account } = vi.hoisted(() => ({
     plans: [] as unknown[],
     billing: {} as Record<string, unknown>,
     usage: {} as Record<string, unknown>,
+    apiBase: "http://127.0.0.1:3100",
   },
 }));
 
@@ -314,7 +315,7 @@ vi.mock("../api/api-server", async (importOriginal) => {
 });
 vi.mock("../api/api", async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
-  currentApiBase: () => "http://127.0.0.1:3100",
+  currentApiBase: () => account.apiBase,
   rpc: vi.fn(async (method: string) =>
     method === "botAvatars/generation"
       ? { available: true }
@@ -488,6 +489,7 @@ beforeEach(() => {
   account.plans = [];
   account.billing = {};
   account.usage = {};
+  account.apiBase = "http://127.0.0.1:3100";
   haptics.enabled = true;
   storeUpdate.available = false;
   storeReview.url = null;
@@ -1590,3 +1592,15 @@ it.each(["denied", "failed"])(
     }
   },
 );
+
+it.each([
+  [undefined, true],
+  [true, true],
+  [false, false],
+])("offers support on a self-hosted server unless it says no (%s)", async (enabled, offered) => {
+  account.apiBase = "https://self.example.test";
+  account.me = { ...account.me, supportPromptEnabled: enabled };
+  const view = await renderAccount();
+  expect(view.button("Self-hosting guide")).toBeDefined();
+  expect(view.button("Support Rakazo") !== undefined).toBe(offered);
+});

@@ -1,8 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { isRetryableError, reportUiLocale } from "@rakazo/core";
 import { needsFirstBot } from "@rakazo/core/first-bot";
-import { bestEffort } from "@rakazo/logging/best-effort";
-import { useFocusEffect } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentApiBase, currentSpaceSelectionGeneration, rpc, selectedSpaceId } from "../api/api";
@@ -18,15 +16,10 @@ import { currentSessionAccount } from "../api/server-sessions";
 import { currentSessionGeneration } from "../api/session";
 import type { LoadFailureKind } from "../api/user-error";
 import { errorText, loadFailureKind } from "../api/user-error";
-import { offerPasskeyOnce } from "../auth/passkey";
-import { isPaywallShown } from "../billing/billing";
-
-import { offerSelfHostedSupportOnce } from "../billing/self-hosted-support";
 import { setIncomingCallRoster } from "../calls/incoming-calls";
 import { checkDeviceTimezone } from "../i18n/device-timezone";
 import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
-import { askForReviewIfDue } from "../platform/store-review";
 import { accountKey } from "../preferences/all-accounts";
 import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { ensureOrganizations, organizationSwitchEpoch } from "../spaces/organizations";
@@ -38,33 +31,16 @@ import { retainInboxValue } from "./inbox-retention";
 import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
 import { useInboxLoader } from "./use-inbox-loader";
+import { useInboxPrompts } from "./use-inbox-prompts";
 
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
 
-/** Runs one-time passkey, support, and rating prompts only while the inbox is visible and ready. */
-export function useInboxPrompts(visible: boolean, userId: string | undefined) {
-  useFocusEffect(
-    useCallback(() => {
-      if (!visible || !userId || isPaywallShown()) return;
-      let active = true;
-      void bestEffort(
-        "inbox prompts",
-        (async () => {
-          if (await offerPasskeyOnce(userId, () => active && !isPaywallShown())) return;
-          if (await offerSelfHostedSupportOnce(() => active && !isPaywallShown())) return;
-          await askForReviewIfDue(() => active && !isPaywallShown());
-        })(),
-      );
-      return () => {
-        active = false;
-      };
-    }, [visible, userId]),
-  );
-}
-
 /** The inbox's chats, Spaces, and account, and the load that fetches them. */
-export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: string | null }>) {
+export function useInbox(
+  spaceActionRef: RefObject<{ busy: boolean; recoveryId: string | null }>,
+  visible: boolean,
+) {
   const { t } = useLingui();
   const [bootstrap] = useState(() => currentActiveInboxBootstrap());
   const [bots, setBots] = useState<MobileBot[]>(() => bootstrap?.bots ?? []);
@@ -81,6 +57,9 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
         >)
     | null
   >(() => bootstrap?.me ?? null);
+  // The server's live answer, never a saved one. Undefined until it arrives.
+  const [supportPromptEnabled, setSupportPromptEnabled] = useState<boolean>();
+  useInboxPrompts(visible, me?.userId, supportPromptEnabled);
   const [error, setError] = useState<string | null>(null);
   // Kept apart from action errors so a failed action never borrows the load's title.
   const [inboxLoading, setInboxLoading] = useState(false);
@@ -120,7 +99,11 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     try {
       const [navigation, nextMe] = await Promise.all([
         rpc("spaces/list", { inbox: true }),
-        rpc("me"),
+        rpc("me").then((account) => {
+          // An older server leaves the switch out.
+          if (isCurrent()) setSupportPromptEnabled(account.supportPromptEnabled ?? true);
+          return account;
+        }),
       ]);
       if (!isCurrent()) return;
       if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) {

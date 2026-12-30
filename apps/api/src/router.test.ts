@@ -798,6 +798,7 @@ describe("billing", () => {
     billing?: RouterDeps["billing"],
     signupSurvey: { userId: string } | null = null,
     analytics?: RouterDeps["analytics"],
+    env: Partial<RouterDeps["env"]> = {},
   ) {
     const prisma = {
       user: {
@@ -824,6 +825,7 @@ describe("billing", () => {
         webOrigin: "http://127.0.0.1:5173",
         screenProxySecret: "fake-test-secret",
         sandboxProvider: "fake",
+        ...env,
       },
       dataDir: "/tmp/rakazo-router-test",
     } as unknown as RouterDeps;
@@ -860,6 +862,12 @@ describe("billing", () => {
     await expect(billingDeps(true, billing).me()).resolves.toMatchObject({
       billingEnabled: true,
     });
+  });
+
+  it("tells apps on me when the operator turned the support offer off", async () => {
+    await expect(billingDeps(false).me()).resolves.toMatchObject({ supportPromptEnabled: true });
+    const off = billingDeps(false, undefined, null, undefined, { supportPromptEnabled: false });
+    await expect(off.me()).resolves.toMatchObject({ supportPromptEnabled: false });
   });
 
   it("asks hosted users the signup survey until they answer or skip it", async () => {

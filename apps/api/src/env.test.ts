@@ -591,6 +591,13 @@ describe("OIDC environment", () => {
       );
     }
   });
+  it("offers paid support unless SUPPORT_PROMPT_ENABLED is false", () => {
+    expect(loadEnv(base).supportPromptEnabled).toBe(true);
+    expect(loadEnv({ ...base, SUPPORT_PROMPT_ENABLED: "false" }).supportPromptEnabled).toBe(false);
+    expect(() => loadEnv({ ...base, SUPPORT_PROMPT_ENABLED: "off" })).toThrow(
+      "SUPPORT_PROMPT_ENABLED must be true or false",
+    );
+  });
   it("reads the public plugin registries unless they are turned off", () => {
     expect(loadEnv(base).pluginRegistriesEnabled).toBe(true);
     expect(loadEnv({ ...base, PLUGIN_REGISTRIES_ENABLED: "false" }).pluginRegistriesEnabled).toBe(
