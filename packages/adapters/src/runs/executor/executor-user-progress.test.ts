@@ -117,6 +117,8 @@ async function runTurn(
      * (all by default); `earlierBroadcast` is a broadcast an attempt before a restart sent.
      */
     teamChat?: { sends?: number; earlierBroadcast?: boolean };
+    /** The run's task reports to a callback address. */
+    callback?: boolean;
   } = {},
 ) {
   vi.mocked(loadBotMessageContext).mockResolvedValue({
@@ -361,6 +363,9 @@ async function runTurn(
       })),
     },
     spacePolicy: { findUnique: async () => null },
+    taskCallback: {
+      findUnique: vi.fn(async () => (options.callback ? { id: "callback-1" } : null)),
+    },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -433,6 +438,7 @@ async function runTurn(
     return appendEventInTransaction(prisma as unknown as Prisma.TransactionClient, event);
   });
   const pauseRunForInput = vi.fn(async () => ({ continuationRunId: null }));
+  const pauseRunForTakeover = vi.fn(async () => true);
   const jobs = { enqueue: vi.fn(async (_job: BackgroundJob) => undefined) };
   const messagingDelivery = {
     deliverRun: vi.fn(async (_runId: string, _options?: { progress?: boolean }) => undefined),
@@ -456,7 +462,13 @@ async function runTurn(
           yield* [];
         },
       },
-      events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
+      events: {
+        append,
+        finalizeRun,
+        pauseRunForInput,
+        pauseRunForTakeover,
+        notify: vi.fn(async () => undefined),
+      },
       jobs,
       messagingDelivery,
       secrets,
@@ -487,6 +499,8 @@ async function runTurn(
     finalizeRun,
     append,
     pauseRunForInput,
+    pauseRunForTakeover,
+    jobs,
     messages,
     savedEvents,
     prisma,
@@ -1830,6 +1844,41 @@ describe("text written before a question", () => {
     expect(sentTexts(messages)).toEqual([]);
     expect(pauseRunForInput).toHaveBeenCalledOnce();
   });
+});
+
+describe("a run that stops to wait on the person", () => {
+  const question: AgentRuntimeEvent[] = [
+    { type: "tool", name: "ask_user", args: {}, executionId: "ask-1" },
+    { type: "ask", text: "Which order?", actions: [{ id: "choice-1", label: "Art first" }] },
+  ];
+  const takeover: AgentRuntimeEvent[] = [{ type: "takeover", reason: "Sign in" }];
+
+  it.each([
+    { pause: "pauseRunForInput" as const, runtimeEvents: question, callback: true },
+    { pause: "pauseRunForTakeover" as const, runtimeEvents: takeover, callback: true },
+    { pause: "pauseRunForInput" as const, runtimeEvents: question, callback: false },
+  ])(
+    "sends a callback at once after $pause when the task has one: $callback",
+    async ({ pause, runtimeEvents, callback }) => {
+      const result = await runTurn("", false, undefined, [], "fyi", { runtimeEvents, callback });
+
+      expect(result[pause]).toHaveBeenCalledOnce();
+      const prompts = result.jobs.enqueue.mock.calls
+        .map(([job]) => job)
+        .filter((job) => job.name === "task.callback");
+      expect(prompts).toEqual(
+        callback
+          ? [
+              expect.objectContaining({
+                replaceKey: "task.callback:task-1",
+                availableAt: expect.any(Date),
+                payload: { taskId: "task-1" },
+              }),
+            ]
+          : [],
+      );
+    },
+  );
 });
 
 describe("a message from the person while the bot works", () => {
