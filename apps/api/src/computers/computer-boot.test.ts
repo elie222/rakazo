@@ -210,8 +210,8 @@ describe("computer boot", () => {
     const prisma = {
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
       $executeRaw: end,
-      $queryRaw: vi.fn(),
-      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = routerDeps(prisma);
     const base = {

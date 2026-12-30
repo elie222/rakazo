@@ -42,7 +42,7 @@ export interface MessagingInboundDeps {
   sandbox: SandboxProvider;
   provision: (request: MessagingIdentityRequest) => Promise<ProvisionedMessagingIdentity>;
   /**
-   * Poke-style open line: unknown senders auto-provision their own account.
+   * Open signup line: unknown senders auto-provision their own account.
    * Off by default — strangers' runs would bill the deployment model key.
    */
   openSignup: boolean;
