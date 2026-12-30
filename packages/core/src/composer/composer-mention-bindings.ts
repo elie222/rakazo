@@ -49,7 +49,7 @@ export function validateComposerMentionBindings(
     )
       continue;
     const mention: ComposerMention = { kind: source.kind, id: source.id, name: source.name };
-    for (const key of ["subtitle", "color", "botId", "connectionId"] as const)
+    for (const key of ["subtitle", "color", "botId", "connectionId", "logo"] as const)
       if (typeof source[key] === "string") mention[key] = source[key];
     if (source.authStatus === "connected" || source.authStatus === "needs_auth")
       mention.authStatus = source.authStatus;
@@ -57,9 +57,12 @@ export function validateComposerMentionBindings(
     if (validBinding(text, binding)) bindings.push(binding);
   }
   bindings.sort((a, b) => a.start - b.start);
-  return bindings.filter(
-    (binding, index) => index === 0 || binding.start >= bindings[index - 1]!.end,
-  );
+  let lastEnd = 0;
+  return bindings.filter((binding) => {
+    if (binding.start < lastEnd) return false;
+    lastEnd = binding.end;
+    return true;
+  });
 }
 
 function editBetween(previous: string, next: string, hints: ComposerMentionEditHints) {
@@ -191,12 +194,15 @@ export function composerSelectedMentions(
 /** Only action tokens need prompt offsets; bot routing remains deduplicated metadata. */
 export function composerMentionsForPrompt(
   draft: string,
-  skill: { name: string } | null,
+  skills: readonly { name: string }[],
   bindings: readonly ComposerMentionBinding[],
 ): ComposerMention[] {
-  const offset = (skill ? skill.name.length + 2 : 0) - (draft.length - draft.trimStart().length);
+  // Each skill is a `/name` line before the draft.
+  const prefix = skills.reduce((length, skill) => length + skill.name.length + 2, 0);
+  const offset = prefix - (draft.length - draft.trimStart().length);
   return composerSelectedMentions(bindings).map((mention) => {
-    if (mention.kind === "bot" || mention.kind === "everyone") return mention;
+    if (mention.kind === "bot" || mention.kind === "person" || mention.kind === "everyone")
+      return mention;
     return {
       ...mention,
       ranges: bindings

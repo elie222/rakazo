@@ -17,16 +17,20 @@ export async function askPageBot(
   signal: AbortSignal,
 ): Promise<string | null> {
   const chat = page.groupId ? { groupId: page.groupId } : page.botId ? { botId: page.botId } : null;
-  if (!chat) return null;
+  if (!chat || signal.aborted) return null;
   const answer = await bestEffort(
     "page ask",
     (async () => {
       await ensureAiDataConsent({
         uses: ASK_USES,
-        status: () => rpc("aiConsent/status", { ...chat, uses: ASK_USES }),
-        prompt: promptAiConsent,
+        status: () => rpc("aiConsent/status", { ...chat, uses: ASK_USES }, { signal }),
+        prompt: (recipient) => {
+          signal.throwIfAborted();
+          return promptAiConsent(recipient);
+        },
         allow: (input) => allowPromptedAiConsent(input),
       });
+      if (signal.aborted) return null;
       return askPage(page.id, text, signal);
     })(),
   );

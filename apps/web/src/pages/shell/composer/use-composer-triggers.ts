@@ -17,14 +17,14 @@ import {
   removeComposerSlashQuery,
 } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { slashActionLabel } from "./composer-mentions";
 
 type Composition = { text: string; bindings: ComposerMentionBinding[] };
 
 /**
  * What typing `@` or `/` opens in the composer: the mention list, the slash list of skills and
- * actions, and the skill a slash pick attaches to the message.
+ * actions, and the skills slash picks attach to the message.
  */
 export function useComposerTriggers({
   draft,
@@ -36,8 +36,10 @@ export function useComposerTriggers({
   pendingCaret,
   markEdited,
   commitComposition,
+  onMentionOpen,
   onSlashOpen,
   onSlashAction,
+  hiddenSlashActions,
 }: {
   draft: string;
   mentionBindings: ComposerMentionBinding[];
@@ -49,8 +51,11 @@ export function useComposerTriggers({
   pendingCaret: RefObject<ComposerMentionRange | null>;
   markEdited: () => void;
   commitComposition: (next: Composition) => void;
+  onMentionOpen?: () => void;
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
+  /** Actions the open chat does not support. */
+  hiddenSlashActions?: readonly SlashActionId[];
 }) {
   const [mentionQuery, setMentionQuery] = useState<string | null>(
     () =>
@@ -62,11 +67,31 @@ export function useComposerTriggers({
   const [slashQuery, setSlashQuery] = useState<ComposerMentionQuery | null>(() =>
     composerSlashQuery(draft, draft.length, draft.length, mentionBindings),
   );
-  const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
+  const [selectedSkills, setSelectedSkills] = useState<AgentSkillCatalogEntry[]>([]);
   const mentionListboxId = useId();
   const slashListboxId = useId();
 
-  const knownMentions = [...(mentionTargets ?? []), ...selectedMentions];
+  const knownMentions = useMemo(
+    () =>
+      selectedMentions.length
+        ? [...(mentionTargets ?? []), ...selectedMentions]
+        : (mentionTargets ?? []),
+    [mentionTargets, selectedMentions],
+  );
+
+  const mentionOpenedRef = useRef(false);
+  const onMentionOpenRef = useRef(onMentionOpen);
+  onMentionOpenRef.current = onMentionOpen;
+
+  function notifyMentionOpen() {
+    if (mentionOpenedRef.current) return;
+    mentionOpenedRef.current = true;
+    onMentionOpenRef.current?.();
+  }
+
+  useEffect(() => {
+    if (mentionQuery !== null) notifyMentionOpen();
+  }, [mentionQuery]);
 
   function updatePickers(
     value: string,
@@ -74,11 +99,15 @@ export function useComposerTriggers({
     end: number,
     bindings: ComposerMentionBinding[],
   ) {
-    setMentionQuery(
-      composerMentionQuery(value, caret, end, knownMentions, bindings)?.query ?? null,
-    );
+    const nextMention =
+      composerMentionQuery(value, caret, end, knownMentions, bindings)?.query ?? null;
+    if (nextMention !== null) notifyMentionOpen();
+    setMentionQuery(nextMention);
     updateSlashQuery(value, caret, end, bindings);
   }
+
+  const slashLoadedRef = useRef(Boolean(agentSkills?.length));
+  if (agentSkills?.length) slashLoadedRef.current = true;
 
   function updateSlashQuery(
     value: string,
@@ -86,10 +115,15 @@ export function useComposerTriggers({
     end: number,
     bindings: typeof mentionBindings,
   ) {
-    // One skill per message: a chosen skill keeps the menu closed.
-    const next = selectedSkill ? null : composerSlashQuery(value, start, end, bindings);
-    // Only a menu opened at the start refreshes skills, so a path typed mid-sentence never refetches.
-    if (next?.start === 0 && slashQuery?.start !== 0) onSlashOpen?.();
+    const next = composerSlashQuery(value, start, end, bindings);
+    // Load skills once on the first slash trigger (including mid-message); after that, only a
+    // menu opened at the start refreshes skills so a path typed mid-sentence never refetches.
+    if (next && !slashQuery && !slashLoadedRef.current) {
+      slashLoadedRef.current = true;
+      onSlashOpen?.();
+    } else if (next?.start === 0 && slashQuery?.start !== 0) {
+      onSlashOpen?.();
+    }
     setSlashQuery(next);
   }
 
@@ -125,31 +159,23 @@ export function useComposerTriggers({
   }
 
   function insertSkill(skill: AgentSkillCatalogEntry) {
-    if (removeSlashQuery()) setSelectedSkill(skill);
+    if (removeSlashQuery()) setSelectedSkills((skills) => [...skills, skill]);
   }
 
   function runSlashAction(action: SlashActionId) {
     if (removeSlashQuery()) onSlashAction?.(action);
   }
 
-  function removeSkill() {
+  /** Removes one skill, or the last one picked when none is named. */
+  function removeSkill(skill = selectedSkills.at(-1)) {
     markEdited();
-    setSelectedSkill(null);
-    const field = getField();
-    const query = composerSlashQuery(
-      draft,
-      field?.selectionStart ?? draft.length,
-      field?.selectionEnd ?? draft.length,
-      mentionBindings,
-    );
-    setSlashQuery(query);
-    if (query?.start === 0) onSlashOpen?.();
+    setSelectedSkills((skills) => skills.filter((selected) => selected.id !== skill?.id));
   }
 
   const mentionOptions = useMemo(() => {
     if (mentionQuery === null || !mentionTargets?.length) return [];
     // Same matching as the mobile picker, so `everyone` also answers to @all and @所有人.
-    return filterComposerMentionTargets(mentionTargets, mentionQuery).slice(0, 10);
+    return filterComposerMentionTargets(mentionTargets, mentionQuery);
   }, [mentionQuery, mentionTargets]);
 
   useEffect(() => {
@@ -169,10 +195,14 @@ export function useComposerTriggers({
     () =>
       slashQuery === null
         ? { skills: [], actions: [] }
-        : composerSlashOptions(slashQuery, agentSkills ?? [], (action) =>
-            slashActionLabel(action.id),
+        : composerSlashOptions(
+            slashQuery,
+            agentSkills ?? [],
+            (action) => slashActionLabel(action.id),
+            selectedSkills,
+            hiddenSlashActions,
           ),
-    [agentSkills, slashQuery],
+    [agentSkills, selectedSkills, hiddenSlashActions, slashQuery],
   );
 
   const showSlashPicker =
@@ -209,8 +239,8 @@ export function useComposerTriggers({
     setMentionQuery,
     setMentionHighlightKey,
     setSlashQuery,
-    selectedSkill,
-    setSelectedSkill,
+    selectedSkills,
+    setSelectedSkills,
     updatePickers,
     updateSlashQuery,
     insertMention,

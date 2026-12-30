@@ -4,13 +4,13 @@ import { formatRoutineRunAt } from "@rakazo/core";
 import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator } from "react-native";
 import { useDateLocale } from "../../lib/i18n/i18n";
-import { native } from "../../lib/native/native";
 import { routineRunDestination, useRoutineRuns } from "../../lib/routines/routine-runs";
 import { RunErrorSheet, useRunError } from "../cards/run-error-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { LoadFailure } from "../ui/load-failure";
+import { LoadingIndicator } from "../ui/loading-indicator";
 
 export function RoutineRunHistory({
   routineId,
@@ -24,19 +24,13 @@ export function RoutineRunHistory({
   const history = useRoutineRuns(routineId);
   const [errorDetails, setErrorDetails] = useState<string | null>(null);
   if (!history.runs) {
-    if (!history.failed) return <ActivityIndicator color={native.secondaryLabel} />;
+    if (!history.failed) return <LoadingIndicator />;
     return (
-      <>
-        <SettingsGroup>
-          <SettingsRow key="failed" title={t`Could not load run history`} dimmed />
-        </SettingsGroup>
-        <NativeActionButton
-          label={t`Try again`}
-          variant="text"
-          prominence="secondary"
-          onPress={history.retry}
-        />
-      </>
+      <LoadFailure
+        message={t`Could not load run history`}
+        actionLabel={t`Try again`}
+        onRetry={history.retry}
+      />
     );
   }
   return (

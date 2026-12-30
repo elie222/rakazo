@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
@@ -58,6 +58,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
@@ -80,6 +81,20 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/row-menu", () => ({
+  RowMenu: ({
+    actions,
+    onAction,
+  }: {
+    actions: { id: string; title: string }[];
+    onAction: (id: string) => void;
+  }) =>
+    actions.map(({ id, title }) => (
+      <button type="button" key={id} onClick={() => onAction(id)}>
+        {title}
+      </button>
+    )),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/integrations/plugin-icon", () => ({ PluginIcon: () => null }));
@@ -152,6 +167,10 @@ vi.mock("react-native", () => {
     StyleSheet: { create: (styles: unknown) => styles },
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 
@@ -386,12 +405,13 @@ it("shows inline OAuth client setup when a manageable server needs a client, cop
   await act(async () => copyButton.click());
   expect(state.copy).toHaveBeenCalledWith("https://deploy.example.test/mcp/oauth/callback");
 
-  const helpButton = [...container.querySelectorAll('button[data-role="link"]')].find((node) =>
-    node.textContent?.includes("Create Google OAuth client"),
-  ) as HTMLButtonElement;
-  await act(async () => helpButton.click());
+  await press("Personal client");
   expect(state.openExternalUrl).toHaveBeenCalledWith(
-    expect.stringContaining("https://console.cloud.google.com/auth/"),
+    expect.stringContaining("https://console.cloud.google.com/auth/overview/personal"),
+  );
+  await press("Multi-account client");
+  expect(state.openExternalUrl).toHaveBeenCalledWith(
+    expect.stringContaining("https://console.cloud.google.com/auth/clients/create"),
   );
 
   const type = async (label: string, value: string) => {
@@ -418,7 +438,14 @@ it("shows inline OAuth client setup when a manageable server needs a client, cop
     }),
     pinned,
   );
-  expect(state.signIn).toHaveBeenCalledWith(expect.any(Function), "server-1");
+  expect(state.signIn).toHaveBeenCalledWith(
+    expect.any(Function),
+    "server-1",
+    needsClient.endpoint,
+    expect.any(AbortSignal),
+    undefined,
+    undefined,
+  );
 });
 
 it("hides inline OAuth setup when the server is not manageable and opens it on MCP_OAUTH_CLIENT_REQUIRED", async () => {

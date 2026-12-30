@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -49,7 +49,7 @@ import { CreateOrganizationDialog } from "./CreateOrganizationDialog";
 /** The settings page behind the dialog, which shows the list. */
 function Page({ dialog }: { dialog: boolean }) {
   useQuery(organizationsQuery("user-a"));
-  return dialog ? <CreateOrganizationDialog open onOpenChange={() => undefined} /> : null;
+  return dialog ? <CreateOrganizationDialog onClose={() => undefined} /> : null;
 }
 
 let container: HTMLDivElement;

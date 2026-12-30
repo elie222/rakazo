@@ -1,13 +1,4 @@
-import {
-  createAgentHomeStore,
-  createRunSandbox,
-  GraphileJobPublisher,
-  machineCleanupRecords,
-  PostgresRealtimeFanout,
-  RunJobPublisher,
-  RunStarter,
-  sandboxKindCapabilities,
-} from "@rakazo/adapters";
+import { sandboxKindCapabilities } from "@rakazo/adapters";
 import { tryRecordAuditEvent } from "@rakazo/db";
 import {
   DELETABLE_COMPUTER_SELECT,
@@ -15,6 +6,7 @@ import {
 } from "../../computers/computer-deletion.js";
 import type { AdminCommand, AdminContext } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
+import { withAdminSandbox } from "./admin-sandbox.js";
 
 export const computerDeleteCommand: AdminCommand = {
   path: ["computer", "delete"],
@@ -36,6 +28,8 @@ export const computerDeleteCommand: AdminCommand = {
         throw new AdminCommandError(
           `${computer.bots.length} bot(s) still use this computer; move them to another first`,
         );
+      if (computer.memberBotId)
+        throw new AdminCommandError("A member's private chat with a bot still uses this computer");
       const summary = `${computer.scope} ${computer.kind} computer in Space ${computer.spaceId}, ${computer.state}`;
       if (!flags.confirm)
         return {
@@ -63,31 +57,16 @@ export const computerDeleteCommand: AdminCommand = {
 };
 
 async function deleteComputer(
-  { env, pool, prisma, secrets, signal, useJobs }: AdminContext,
+  context: AdminContext,
   computer: Parameters<typeof deleteUnusedComputer>[1] & { userId: string },
 ) {
-  const realtime = new PostgresRealtimeFanout({
-    connectionString: env.realtimeDatabaseUrl,
-    publisher: pool,
-  });
-  const starter = new RunStarter(realtime);
-  const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
-  useJobs?.(jobs);
-  try {
-    const sandbox = await createRunSandbox(env.sandboxProvider, {
-      ...env.sandboxOptions,
-      supervisorUrl: env.sandboxSupervisorUrl,
-      supervisorToken: env.sandboxSupervisorToken,
-      dataDir: env.dataDir,
-      prisma,
-      secrets,
-      unreferencedMachines: machineCleanupRecords(jobs),
-    });
-    return await deleteUnusedComputer(
+  const { env, prisma, signal } = context;
+  return withAdminSandbox(context, ({ home, sandbox }) =>
+    deleteUnusedComputer(
       {
         prisma,
         sandbox,
-        home: createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits),
+        home,
         dataDir: env.dataDir,
       },
       computer,
@@ -98,10 +77,6 @@ async function deleteComputer(
         userId: computer.userId,
         signal,
       },
-    );
-  } finally {
-    await starter.stop();
-    await jobs.close();
-    await realtime.close();
-  }
+    ),
+  );
 }

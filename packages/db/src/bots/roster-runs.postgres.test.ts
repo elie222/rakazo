@@ -87,22 +87,13 @@ describePostgres("bounded latest bot roster runs (PostgreSQL)", () => {
             notifyOnFinish: true,
           });
           if (spec.name === "Empty") return;
-          const task = await prisma.task.create({
-            data: {
-              spaceId,
-              userId: owner.userId,
-              botId: bot.id,
-              threadId: bot.threadId,
-              prompt: "test",
-              status: "completed",
-            },
-          });
+
           const common = {
             spaceId,
             userId: owner.userId,
             botId: bot.id,
             threadId: bot.threadId,
-            taskId: task.id,
+            prompt: "test",
           };
           await prisma.run.createMany({
             data: Array.from({ length: 40 }, (_, index) => ({
@@ -177,6 +168,14 @@ describePostgres("bounded latest bot roster runs (PostgreSQL)", () => {
     );
     // Three latest runs plus the Waiting bot's one foreground active run.
     expect(reads.slice(start).reduce((a, b) => a + b, 0)).toBe(4);
+
+    const filteredStart = reads.length;
+    const failed = bots[0]!;
+    const filtered = await runAsTenant(owner, () =>
+      createRepos(prisma).listBots(actorFor(owner.spaceId), { botId: failed.id }),
+    );
+    expect(filtered).toEqual([failed]);
+    expect(reads.slice(filteredStart).reduce((a, b) => a + b, 0)).toBe(1);
   });
   it("bounds cross-space rows and never includes another user's bots", async () => {
     const start = reads.length;

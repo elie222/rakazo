@@ -1,14 +1,12 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { isModelCredentialRejected } from "@rakazo/adapter-kit";
 import { modelRoleConnectionId } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { appliedModelRole } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import {
-  PINNED_PROVIDER_NOT_CONNECTED,
-  UNKNOWN_PROVIDER_MODEL,
-} from "../models/model-selection.js";
-import { isTerminalModelSetupError } from "../runs/turn/run-model.js";
+import { PINNED_PROVIDER_NOT_CONNECTED } from "../models/model-selection.js";
+import { isTerminalModelSetupError, modelSetupFailureReason } from "../runs/turn/run-model.js";
 import { restoreTurnCheckpoint } from "../runs/turn/turn-checkpoint.js";
 import { computerTarget } from "../runtime/pi/tools/pi-runtime-computer-mode.js";
 
@@ -18,6 +16,16 @@ type Resolve = (
   connectionId?: string,
   thinkingLevel?: string,
 ) => Promise<AgentRunModel>;
+
+function computerTargetFailureReason(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.message === "Computer model requires an explicitly authenticated configuration")
+      return "missing_auth";
+    if (error.message === "Computer model is unavailable") return "unknown_model";
+    if (error.message === "Computer model must support image input") return "no_image_input";
+  }
+  return "unsupported_target";
+}
 
 /**
  * The member's computer-use model: the first of their choices that computer mode can run.
@@ -36,7 +44,9 @@ export async function resolveComputerRunModel(
   // A paused turn pins both identities by connection, so a hosted main model cannot switch.
   if (!main.connectionId) return undefined;
   const { primary, backups } = await appliedModelRole(deps.prisma, scope, "computer");
-  for (const choice of primary ? [primary, ...backups] : []) {
+  const choices = primary ? [primary, ...backups] : [];
+  for (const [index, choice] of choices.entries()) {
+    let stage: "resolve" | "computer_target" = "resolve";
     try {
       const connectionId =
         modelRoleConnectionId(choice) ??
@@ -55,12 +65,19 @@ export async function resolveComputerRunModel(
         choice.thinkingLevel ?? undefined,
       );
       // The same check computer mode runs, so a model it would refuse never breaks the run.
+      stage = "computer_target";
       computerTarget(model);
       return model;
     } catch (error) {
       getLogger().warn("computer_model.unavailable", {
         "model.provider": choice.provider,
-        "error.message": error instanceof Error ? error.message : String(error),
+        "model.id": choice.modelId,
+        role: index === 0 ? "primary" : "backup",
+        reason:
+          stage === "computer_target"
+            ? computerTargetFailureReason(error)
+            : modelSetupFailureReason(error),
+        "error.message": errorMessage(error),
       });
     }
   }
@@ -68,8 +85,8 @@ export async function resolveComputerRunModel(
 }
 
 const LOST_PIN_MESSAGES = new Set([
-  "Pinned computer mode model is unavailable",
-  "Computer model checkpoint requires its pinned connection",
+  "Pinned turn model is unavailable",
+  "Turn checkpoint requires its pinned connection",
   "Backup model credential is no longer available",
   // The model's provider connection was removed.
   PINNED_PROVIDER_NOT_CONNECTED,
@@ -78,7 +95,7 @@ const LOST_PIN_MESSAGES = new Set([
 export const PINNED_COMPUTER_MODEL_LOST_RUN_ERROR =
   "A model this paused task was using is no longer connected, so it cannot continue. Reconnect the account or start the task again.";
 
-/** A paused computer turn's model or account is gone for good, not briefly unreachable. */
+/** Whether a paused turn lost its model or account permanently. */
 export function isLostPinnedModel(error: unknown): boolean {
   return (
     isTerminalModelSetupError(error) ||
@@ -87,8 +104,8 @@ export function isLostPinnedModel(error: unknown): boolean {
   );
 }
 
-/** A stored checkpoint is authority for its two identities, not for arbitrary connections. */
-export function computerCheckpointResolver(
+/** Resolve only the model and connection pairs saved in the turn checkpoint. */
+export function turnCheckpointModelResolver(
   blob: string | undefined,
   main: AgentRunModel,
   resolve: Resolve,
@@ -101,22 +118,31 @@ export function computerCheckpointResolver(
   } catch {
     return undefined;
   }
-  if (!envelope || typeof envelope !== "object" || !("computerMode" in envelope)) return undefined;
-  const state = restoreTurnCheckpoint(blob, main).computerMode;
-  if (!state) return undefined;
+  if (
+    !envelope ||
+    typeof envelope !== "object" ||
+    (!("computerMode" in envelope) && !("backupModel" in envelope))
+  )
+    return undefined;
+  const checkpoint = restoreTurnCheckpoint(blob, main);
+  const pins = checkpoint.computerMode
+    ? [checkpoint.computerMode.main, checkpoint.computerMode.computer]
+    : checkpoint.backupModel
+      ? [checkpoint.backupModel]
+      : [];
+  if (!pins.length) return undefined;
   const has = (provider: string, id: string, connectionId?: string) =>
-    [state.main, state.computer].some(
+    pins.some(
       (pin) => pin.provider === provider && pin.id === id && pin.connectionId === connectionId,
     );
   const resolver = async (provider: string, id: string, connectionId?: string) => {
-    const pin = [state.main, state.computer].find(
+    const pin = pins.find(
       (candidate) =>
         candidate.provider === provider &&
         candidate.id === id &&
         candidate.connectionId === connectionId,
     );
-    if (!pin || !connectionId)
-      throw new Error("Computer model checkpoint requires its pinned connection");
+    if (!pin || !connectionId) throw new Error("Turn checkpoint requires its pinned connection");
     const model = await resolve(provider, id, connectionId, pin.thinkingLevel ?? undefined);
     if (
       model.connectionId !== connectionId ||
@@ -124,12 +150,13 @@ export function computerCheckpointResolver(
       model.id !== id ||
       (model.oauth ? "oauth" : "api-key") !== pin.auth
     )
-      throw new Error("Pinned computer mode model is unavailable");
+      throw new Error("Pinned turn model is unavailable");
     return model;
   };
   return Object.assign(resolver, {
+    checkpoint,
     has,
     hasModel: (provider: string, id: string) =>
-      [state.main, state.computer].some((pin) => pin.provider === provider && pin.id === id),
+      pins.some((pin) => pin.provider === provider && pin.id === id),
   });
 }

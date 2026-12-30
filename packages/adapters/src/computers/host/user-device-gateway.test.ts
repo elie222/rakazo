@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -14,7 +15,6 @@ import type { HostComputerRequest } from "./host-computer-protocol.js";
 import type { UserDeviceSocket } from "./user-device-gateway.js";
 import {
   createUserDeviceToken,
-  hashUserDeviceToken,
   USER_DEVICE_FORWARD_PATH,
   USER_DEVICE_OFFLINE_MESSAGE,
   UserDeviceHub,
@@ -98,11 +98,12 @@ function fakePrisma() {
         where,
         orderBy,
       }: {
-        where: { userId: string; revokedAt: null; kind: string };
+        where: { id?: string; userId: string; revokedAt: null; kind: string };
         orderBy?: { createdAt: "asc" | "desc" };
       }) => {
         const matches = [...devices.values()].filter(
           (row) =>
+            (where.id === undefined || row.id === where.id) &&
             row.userId === where.userId &&
             !row.revokedAt &&
             (row.kind ?? "computer") === where.kind,
@@ -185,7 +186,7 @@ class FakeSocket extends EventEmitter implements UserDeviceSocket {
   close(code?: number, reason?: string) {
     if (this.closed) return;
     this.closed = { code, reason };
-    this.emit("close");
+    this.emit("close", code, reason !== undefined ? Buffer.from(reason) : undefined);
   }
   ping() {
     this.pings += 1;
@@ -218,7 +219,7 @@ function setup() {
   const db = fakePrisma();
   db.deviceRows.set(device.id, {
     ...device,
-    tokenHash: hashUserDeviceToken("a".repeat(64)),
+    tokenHash: hashToken("a".repeat(64)),
     createdAt: new Date(0),
     revokedAt: null,
     lastSeenAt: null,
@@ -246,8 +247,8 @@ describe("device tokens", () => {
     const token = createUserDeviceToken();
     expect(token).toMatch(/^[a-f0-9]{64}$/);
     expect(createUserDeviceToken()).not.toBe(token);
-    expect(hashUserDeviceToken(token)).toMatch(/^[a-f0-9]{64}$/);
-    expect(hashUserDeviceToken(token)).not.toBe(token);
+    expect(hashToken(token)).toMatch(/^[a-f0-9]{64}$/);
+    expect(hashToken(token)).not.toBe(token);
   });
 
   it("accepts only a well-formed bearer", () => {
@@ -329,13 +330,15 @@ describe("user device gateway in the holding process", () => {
         name,
         platform: "linux",
         kind: "computer",
-        tokenHash: hashUserDeviceToken(createUserDeviceToken()),
+        tokenHash: hashToken(createUserDeviceToken()),
         revokedAt: null,
         lastSeenAt: null,
         createdAt,
       });
     }
     await expect(devices.pairedSince(userId)).resolves.toEqual(earlier);
+    await expect(devices.pairedSince(userId, "Later")).resolves.toEqual(later);
+    await expect(devices.pairedSince(userId, "missing")).resolves.toBeNull();
   });
 
   it("streams values, skipping heartbeats, until done", async () => {
@@ -604,7 +607,36 @@ describe("user device gateway in the holding process", () => {
     },
   );
 
-  it("terminates a socket that stopped answering pings", async () => {
+  it("terminates a socket after two missed heartbeats and logs the timeout", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(getLogger(), "warn");
+    const db = fakePrisma();
+    db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
+    const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
+    hubs.push(hub);
+    const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
+    const socket = new FakeSocket();
+    const connectionId = await hub.attach(device, socket);
+    const pending = collect(devices.request("user-1", environment, new AbortController().signal));
+    await socket.nextRequest();
+    const settled = expect(pending).rejects.toThrow("Your computer disconnected");
+    await vi.advanceTimersByTimeAsync(110);
+    expect(socket.pings).toBe(2);
+    expect(socket.closed).toBeUndefined();
+    expect(warn).not.toHaveBeenCalledWith("user device heartbeat timeout", expect.anything());
+    await vi.advanceTimersByTimeAsync(50);
+    await settled;
+    expect(socket.closed).toEqual({ code: undefined, reason: undefined });
+    expect(warn).toHaveBeenCalledWith("user device heartbeat timeout", {
+      "device.id": device.id,
+      "connection.id": connectionId,
+      platform: device.platform,
+      durationMs: expect.any(Number),
+      inFlightCount: 1,
+    });
+  });
+
+  it("refreshes liveness on incoming ping and messages so active sockets survive the heartbeat", async () => {
     vi.useFakeTimers();
     const db = fakePrisma();
     db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
@@ -613,7 +645,113 @@ describe("user device gateway in the holding process", () => {
     const socket = new FakeSocket();
     await hub.attach(device, socket);
     await vi.advanceTimersByTimeAsync(110);
-    expect(socket.closed).toEqual({ code: undefined, reason: undefined });
+    expect(socket.pings).toBe(2);
+    socket.emit("ping");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(socket.closed).toBeUndefined();
+    expect(socket.pings).toBe(4);
+    socket.reply("in-flight", { heartbeat: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(socket.closed).toBeUndefined();
+    expect(socket.pings).toBe(6);
+  });
+
+  it("drains in-flight requests before closing with 1001 and bounds the wait by graceMs", async () => {
+    vi.useFakeTimers();
+    const { hub, devices, deviceRows } = setup();
+    const secondDevice = { ...device, id: "device-2", name: "Desk PC" };
+    deviceRows.set(secondDevice.id, {
+      ...deviceRows.get(device.id)!,
+      ...secondDevice,
+      createdAt: new Date(1),
+    });
+
+    const busy = new FakeSocket();
+    const idle = new FakeSocket();
+    await hub.attach(device, busy);
+    await hub.attach(secondDevice, idle);
+
+    const pending = collect(
+      devices.request("user-1", environment, new AbortController().signal, device.id),
+    );
+    const { id } = await busy.nextRequest();
+
+    let closed = false;
+    const closing = hub.close({ graceMs: 5_000 }).then(() => {
+      closed = true;
+    });
+    await Promise.resolve();
+    expect(idle.closed).toEqual({ code: 1001, reason: "Server restarting" });
+    expect(busy.closed).toBeUndefined();
+    expect(closed).toBe(false);
+    expect(hub.holds({ deviceId: device.id, userId: device.userId, connectionId: "any" })).toBe(
+      false,
+    );
+
+    busy.reply(id, { value: "finished" });
+    busy.reply(id, { done: true });
+    await expect(pending).resolves.toEqual(["finished"]);
+    await closing;
+    expect(busy.closed).toEqual({ code: 1001, reason: "Server restarting" });
+
+    // A hung request is still closed cleanly with 1001 when graceMs expires.
+    const next = setup();
+    const hung = new FakeSocket();
+    await next.hub.attach(device, hung);
+    const stuck = collect(
+      next.devices.request("user-1", environment, new AbortController().signal, device.id),
+    );
+    await hung.nextRequest();
+    const failed = expect(stuck).rejects.toThrow("Your computer disconnected");
+    const bounded = next.hub.close({ graceMs: 500 });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(hung.closed).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await bounded;
+    await failed;
+    expect(hung.closed).toEqual({ code: 1001, reason: "Server restarting" });
+  });
+
+  it("logs close context when a device socket drops and when heartbeat ping fails", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(getLogger(), "warn");
+    const db = fakePrisma();
+    db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
+    const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
+    hubs.push(hub);
+    const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
+
+    const first = new FakeSocket();
+    const firstId = await hub.attach(device, first);
+    const pending = collect(devices.request("user-1", environment, new AbortController().signal));
+    await first.nextRequest();
+    first.close(1006, "network drop\r\nforged line\x1b[31m");
+    await expect(pending).rejects.toThrow("Your computer disconnected");
+    expect(warn).toHaveBeenCalledWith("user device socket closed", {
+      "device.id": device.id,
+      "connection.id": firstId,
+      platform: device.platform,
+      code: 1006,
+      reason: "network drop forged line [31m",
+      durationMs: expect.any(Number),
+      inFlightCount: 1,
+    });
+
+    const second = new FakeSocket();
+    second.ping = () => {
+      throw new Error("ping broken");
+    };
+    const secondId = await hub.attach(device, second);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(second.closed).toEqual({ code: undefined, reason: undefined });
+    expect(warn).toHaveBeenCalledWith("user device heartbeat ping failed", {
+      "device.id": device.id,
+      "connection.id": secondId,
+      platform: device.platform,
+      durationMs: expect.any(Number),
+      inFlightCount: 0,
+      error: expect.any(Error),
+    });
   });
 
   it("closes a socket that errors instead of crashing the process", async () => {
@@ -915,5 +1053,69 @@ describe("device socket upgrade", () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it("orders competing upserts and deletes without blocking a replacement on old cleanup", async () => {
+    const { hub, prisma, connections } = setup();
+    const firstEntered = deferred<void>();
+    const releaseFirstUpsert = deferred<void>();
+    const releaseFirstDelete = deferred<void>();
+    const originalUpsert = prisma.userDeviceConnection.upsert.bind(prisma.userDeviceConnection);
+    const originalDeleteMany = prisma.userDeviceConnection.deleteMany.bind(
+      prisma.userDeviceConnection,
+    );
+    vi.spyOn(prisma.userDeviceConnection, "upsert").mockImplementationOnce((async (args: never) => {
+      firstEntered.resolve();
+      await releaseFirstUpsert.promise;
+      return originalUpsert(args);
+    }) as never);
+    vi.spyOn(prisma.userDeviceConnection, "deleteMany").mockImplementationOnce((async (
+      args: never,
+    ) => {
+      await releaseFirstDelete.promise;
+      return originalDeleteMany(args);
+    }) as never);
+
+    const first = new FakeSocket();
+    const attachFirst = hub.attach(device, first);
+    await firstEntered.promise;
+
+    // Replace while the first socket's upsert is actually in flight and its delete is paused.
+    const second = new FakeSocket();
+    const attachSecond = hub.attach(device, second);
+    releaseFirstUpsert.resolve();
+    const [firstId, secondId] = await Promise.all([attachFirst, attachSecond]);
+
+    expect(firstId).not.toBe(secondId);
+    // Replacement published without waiting on the old socket's deleteMany.
+    expect(connections.get(device.id)?.connectionId).toBe(secondId);
+    expect(
+      hub.holds({
+        deviceId: device.id,
+        connectionId: secondId,
+        userId: device.userId,
+      }),
+    ).toBe(true);
+
+    // Completing the old socket's deleteMany leaves the replacement row intact.
+    releaseFirstDelete.resolve();
+    await Promise.resolve();
+    expect(connections.get(device.id)?.connectionId).toBe(secondId);
+
+    // Closing a socket while its own upsert is in flight still removes its row once the upsert finishes.
+    const thirdEntered = deferred<void>();
+    const releaseThirdUpsert = deferred<void>();
+    vi.spyOn(prisma.userDeviceConnection, "upsert").mockImplementationOnce((async (args: never) => {
+      thirdEntered.resolve();
+      await releaseThirdUpsert.promise;
+      return originalUpsert(args);
+    }) as never);
+    const third = new FakeSocket();
+    const attachThird = hub.attach(device, third);
+    await thirdEntered.promise;
+    third.close();
+    releaseThirdUpsert.resolve();
+    await attachThird;
+    await vi.waitFor(() => expect(connections.get(device.id)).toBeUndefined());
   });
 });

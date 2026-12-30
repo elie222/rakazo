@@ -9,7 +9,9 @@ import type {
 import { MAX_BROWSER_UPLOAD_FILES } from "@rakazo/adapter-kit";
 import type { PurchaseCardField } from "@rakazo/contracts";
 import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { internalAgentToolResult } from "../approvals/approval-effect.js";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import type { PurchaseApproval } from "../payments/purchase-gate.js";
 import { MAX_ACTIONS_PER_CALL } from "../runs/turn/tool-loop.js";
@@ -21,6 +23,9 @@ export const BROWSER_ACT_KINDS = [
   "click",
   "fill",
   "type",
+  "scroll",
+  "press",
+  "wait",
   "upload",
   "fill_secret",
   "fill_card",
@@ -28,6 +33,7 @@ export const BROWSER_ACT_KINDS = [
   "fill_code",
 ] as const;
 const MAX_QUERY = 200;
+const MAX_RUN_CODE = 64_000;
 const NAVIGATE_URL_REQUIRED = "An HTTP(S) URL without embedded credentials is required";
 
 /** Fills a saved website login's field by its label; the model never supplies or sees the value. */
@@ -134,10 +140,7 @@ export async function browserNavigateFromTool(
     return formatBrowserResult(withBotPaths(result, options), options);
   } catch (error) {
     context.signal.throwIfAborted();
-    return formatBrowserResult(
-      { error: error instanceof Error ? error.message : String(error), fallback: "computer_act" },
-      options,
-    );
+    return formatBrowserResult({ error: errorMessage(error), fallback: "computer_act" }, options);
   }
 }
 
@@ -158,10 +161,39 @@ export async function browserSnapshotFromTool(
     return formatBrowserResult(withBotPaths(result, options), options);
   } catch (error) {
     context.signal.throwIfAborted();
-    return formatBrowserResult(
-      { error: error instanceof Error ? error.message : String(error), fallback: "computer_act" },
-      options,
+    return formatBrowserResult({ error: errorMessage(error), fallback: "computer_act" }, options);
+  }
+}
+
+export async function browserRunFromTool(
+  browser: BrowserProvider,
+  computer: ComputerRef,
+  context: AdapterContext,
+  args: Record<string, unknown>,
+  options: PageToolOptions = {},
+) {
+  const code = typeof args.code === "string" ? args.code : "";
+  if (!code.trim()) return refusedInput("browser_run requires non-empty Python Playwright code");
+  if (code.length > MAX_RUN_CODE) {
+    return refusedInput(`browser_run code exceeds ${MAX_RUN_CODE} characters`);
+  }
+  const timeoutMs =
+    typeof args.timeoutMs === "number" && Number.isFinite(args.timeoutMs)
+      ? Math.min(60_000, Math.max(1_000, Math.round(args.timeoutMs)))
+      : undefined;
+  if (!browser.run) {
+    return refusedInput("browser_run is unavailable on this computer.");
+  }
+  try {
+    const result = await browser.run(
+      computer,
+      { code, ...(timeoutMs !== undefined ? { timeoutMs } : {}), signal: context.signal },
+      context,
     );
+    return formatBrowserResult(result, options);
+  } catch (error) {
+    context.signal.throwIfAborted();
+    return refusedInput(errorMessage(error));
   }
 }
 
@@ -214,7 +246,7 @@ export async function browserActFromTool(
           paths = step.paths.map(resolve);
         } catch (error) {
           // A path outside the bot's folder is the call's mistake, settled before anything runs.
-          throw new BrowserToolInputError(error instanceof Error ? error.message : String(error));
+          throw new BrowserToolInputError(errorMessage(error));
         }
         actions.push({
           ...step,
@@ -392,7 +424,7 @@ export async function browserActFromTool(
       {
         ok: false,
         uncertain: true,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
         fallback: "computer_act",
       },
       options,
@@ -409,6 +441,7 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       `browser_act accepts at most ${MAX_ACTIONS_PER_CALL} actions but got ${value.length}; none ran. Send the first ${MAX_ACTIONS_PER_CALL} or fewer now, then the rest in a separate call.`,
     );
   }
+  let totalWaitMs = 0;
   return value.map((raw, index) => {
     if (!raw || typeof raw !== "object") {
       throw new BrowserToolInputError(`browser_act action ${index} must be an object`);
@@ -421,6 +454,40 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       );
     }
     const ref = String(action.ref ?? "").trim();
+    if (kind === "wait") {
+      const ms =
+        typeof action.ms === "number" && Number.isFinite(action.ms)
+          ? Math.min(5_000, Math.max(0, Math.round(action.ms)))
+          : undefined;
+      totalWaitMs += ms ?? 500;
+      if (totalWaitMs > 10_000) {
+        throw new BrowserToolInputError(
+          "browser_act total wait time cannot exceed 10000 ms in one call",
+        );
+      }
+      return { kind, ...(ms !== undefined ? { ms } : {}) };
+    }
+    if (kind === "press") {
+      const key = typeof action.key === "string" ? action.key.trim() : "";
+      if (!key)
+        throw new BrowserToolInputError("browser_act press requires key (e.g. Enter, Escape)");
+      return { kind, key };
+    }
+    if (kind === "scroll") {
+      const dir = action.direction;
+      const direction =
+        dir === "up" || dir === "down" || dir === "left" || dir === "right" ? dir : undefined;
+      const amount =
+        typeof action.amount === "number" && Number.isFinite(action.amount)
+          ? Math.min(5_000, Math.max(50, Math.round(action.amount)))
+          : undefined;
+      return {
+        kind,
+        ...(ref ? { ref } : {}),
+        ...(direction ? { direction } : {}),
+        ...(amount !== undefined ? { amount } : {}),
+      };
+    }
     if (kind === "fill_pay_token") {
       const purchase = String(action.purchase ?? "").trim();
       if (!purchase)
@@ -444,6 +511,16 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       }
       const step = { kind, ...(ref ? { ref } : {}), field: field as PurchaseCardField };
       return purchase ? { ...step, purchase } : { ...step, card, site: cardFillSite(action.site) };
+    }
+    if (kind === "type") {
+      if (typeof action.text !== "string") {
+        throw new BrowserToolInputError(
+          action.secret === undefined && action.field === undefined
+            ? "browser_act type requires text"
+            : 'browser_act type requires text; for a saved login use kind "fill_secret"',
+        );
+      }
+      return { kind, ...(ref ? { ref } : {}), text: String(action.text) };
     }
     if (!ref) throw new BrowserToolInputError(`browser_act action ${index} requires ref`);
     if (kind === "fill_code") {
@@ -480,12 +557,12 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       }
       return { kind, ref, secret, field };
     }
-    if (kind === "fill" || kind === "type") {
+    if (kind === "fill") {
       if (typeof action.text !== "string") {
         throw new BrowserToolInputError(
           action.secret === undefined && action.field === undefined
-            ? `browser_act ${kind} requires text`
-            : `browser_act ${kind} requires text; for a saved login use kind "fill_secret"`,
+            ? "browser_act fill requires text"
+            : 'browser_act fill requires text; for a saved login use kind "fill_secret"',
         );
       }
       return { kind, ref, text: String(action.text) };
@@ -519,7 +596,11 @@ export function browserResultForModel<T>(result: T): T | AgentToolExecutionResul
   if (!Array.isArray(elements) || typeof view.tree !== "string") return result;
   const text = JSON.stringify(view);
   if (text.length > TOOL_RESULT_TEXT_LIMIT) return result;
-  return { kind: "agent_tool_result", content: [{ type: "text", text }], details: result };
+  return internalAgentToolResult({
+    kind: "agent_tool_result",
+    content: [{ type: "text", text }],
+    details: result,
+  });
 }
 
 function withBotPaths<T extends { downloads?: BrowserDownload[] }>(

@@ -1,12 +1,15 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
-import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
+import { AutomatedSenderPoliciesSchema, TeamChatAccessSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { visibleBotWhere } from "../bots/bot-access.js";
+import { othersBusinessChatWhere } from "../bots/business-chats.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
+import { Prisma as PrismaNamespace } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import { previewFromBlocks } from "../threads/thread-listing.js";
 import { readStateFor, unreadFor } from "../threads/thread-reads.js";
+import { partitionUserSpaceRoles } from "./space-roles.js";
 
 interface ExternalBotSenderRow {
   externalConversationId: string;
@@ -18,12 +21,32 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
   return {
     async listForSpaces(spaceIds: string[], userId: string): Promise<ExternalConversation[]> {
       if (spaceIds.length === 0) return [];
+      const { ownerSpaceIds, memberSpaceIds } = await partitionUserSpaceRoles(
+        prisma,
+        spaceIds,
+        userId,
+        "owner",
+      );
+      if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
+      const where: Prisma.ExternalConversationWhereInput = {
+        thread: { isNot: null },
+        NOT: othersBusinessChatWhere(userId),
+        OR: [
+          ...(ownerSpaceIds.length > 0
+            ? [{ spaceId: { in: ownerSpaceIds }, bot: { archivedAt: null } }]
+            : []),
+          ...(memberSpaceIds.length > 0
+            ? [
+                {
+                  spaceId: { in: memberSpaceIds },
+                  bot: { archivedAt: null, AND: [visibleBotWhere(userId, false)] },
+                },
+              ]
+            : []),
+        ],
+      };
       const rows = await prisma.externalConversation.findMany({
-        where: {
-          spaceId: { in: spaceIds },
-          bot: { archivedAt: null },
-          thread: { isNot: null },
-        },
+        where,
         select: {
           id: true,
           spaceId: true,
@@ -33,6 +56,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           participantNames: true,
           teamChatAmbientEnabled: true,
           teamChatRules: true,
+          teamChatAccess: true,
           automatedSenderPolicies: true,
           updatedAt: true,
           thread: { select: { id: true, reads: readStateFor(userId) } },
@@ -44,7 +68,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       const senderRows =
         conversationIds.length === 0
           ? []
-          : await prisma.$queryRaw<ExternalBotSenderRow[]>(Prisma.sql`
+          : await prisma.$queryRaw<ExternalBotSenderRow[]>(PrismaNamespace.sql`
               SELECT e."externalConversationId", e."senderId", e."senderName"
               FROM unnest(${conversationIds}::text[]) AS c(id)
               CROSS JOIN LATERAL (
@@ -83,6 +107,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           participantNames: conversation.participantNames,
           teamChatAmbientEnabled: conversation.teamChatAmbientEnabled,
           teamChatRules: conversation.teamChatRules,
+          teamChatAccess: TeamChatAccessSchema.catch("channel").parse(conversation.teamChatAccess),
           automatedSenderPolicies: AutomatedSenderPoliciesSchema.parse(
             conversation.automatedSenderPolicies,
           ),
@@ -144,6 +169,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           ...(previousPolicy && {
             teamChatAmbientEnabled: previousPolicy.teamChatAmbientEnabled,
             teamChatRules: previousPolicy.teamChatRules,
+            teamChatAccess: previousPolicy.teamChatAccess,
             automatedSenderPolicies: { equals: previousPolicy.automatedSenderPolicies },
           }),
         },

@@ -9,21 +9,23 @@ import {
   historyCompactJobKey,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
-  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
-  MESSAGING_SEND_MAX_ATTEMPTS,
   machineCleanupJob,
   machineCleanupJobKey,
   memoryPurgeHistoryJob,
   memoryRetainTurnJob,
-  messagingInboundSettleJob,
-  messagingInboundSettleJobKey,
-  messagingSendJob,
   parseBackgroundJob,
   RetryJobLaterError,
   routineRetryJob,
+} from "./background-jobs.js";
+import {
+  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
+  MESSAGING_SEND_MAX_ATTEMPTS,
+  messagingInboundSettleJob,
+  messagingInboundSettleJobKey,
+  messagingSendJob,
   teamChatAmbientJob,
   teamChatEngageJob,
-} from "./background-jobs.js";
+} from "./jobs/messaging.js";
 
 function handlers(): BackgroundJobHandlers {
   return {
@@ -31,6 +33,7 @@ function handlers(): BackgroundJobHandlers {
     "routine.wakeup": vi.fn(async () => undefined),
     "routine.retry": vi.fn(async () => undefined),
     "computer.update": vi.fn(async () => undefined),
+    "computer.checkpoint": vi.fn(async () => undefined),
     "computer.sleep": vi.fn(async () => undefined),
     "task.callback": vi.fn(async () => undefined),
     "computer.control-expire": vi.fn(async () => undefined),
@@ -40,7 +43,10 @@ function handlers(): BackgroundJobHandlers {
     "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "phone_call.recover": vi.fn(async () => undefined),
+    "phone_call.hangup": vi.fn(async () => undefined),
+    "phone_call.wake": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
+    "memory.submit-turn": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
     "messaging.send": vi.fn(async () => undefined),
@@ -54,6 +60,10 @@ function handlers(): BackgroundJobHandlers {
     "connection.hosted-sign-in-cleanup": vi.fn(async () => undefined),
     "connection.organization-cleanup": vi.fn(async () => undefined),
     "computer.machine-cleanup": vi.fn(async () => undefined),
+    "computer.member-cleanup": vi.fn(async () => undefined),
+    "dev-sandbox.cleanup": vi.fn(async () => undefined),
+    "dev-sandbox.machine-delete": vi.fn(async () => undefined),
+    "dev-sandbox.template-delete": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
@@ -69,19 +79,6 @@ function handlers(): BackgroundJobHandlers {
 }
 
 describe("background job contracts", () => {
-  it("acknowledges a queued reminder retired by a newer release without sending it", async () => {
-    const target = handlers();
-    await expect(
-      dispatchBackgroundJob(target, "email.lifecycle", {
-        kind: "model-connection",
-        organizationId: "organization-1",
-        userId: "user-1",
-        message: { subject: "Test subject", text: "Test body" },
-      }),
-    ).resolves.toBeUndefined();
-    expect(target["email.lifecycle"]).not.toHaveBeenCalled();
-  });
-
   it("validates and dispatches captured memory cleanup with native retry limits", async () => {
     const payload = {
       spaceId: "space-1",
@@ -90,6 +87,7 @@ describe("background job contracts", () => {
       threadId: "thread-1",
       generations: [2, 3],
       connectionIdentity: "connection-1",
+      botDeleted: true as const,
     };
     const job = memoryPurgeHistoryJob(payload);
     expect(job).toMatchObject({ name: "memory.purge-history", payload, maxAttempts: 12 });

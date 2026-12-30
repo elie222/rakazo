@@ -131,23 +131,54 @@ without memory dumps. Mobile native reporting requires a rebuilt app; Expo Go is
 For readable mobile crash stacks, build with `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`,
 and optional `SENTRY_URL` to upload symbols.
 
-Neither SDK sends cookies, headers, request bodies, user identity, console output, or log context.
-When `ANALYTICS_PSEUDONYM_SECRET` is set, reports carry a keyed hash of the signed-in user's id so
-the collector can count affected users; the raw id, email and IP address are never sent, and the
-browser receives its hash from the API. Reporting is off without a DSN; an invalid DSN logs a
-warning and stays off.
+Nothing is sent until a DSN is set. Each must be an `https` address; an invalid one logs a warning
+and stays off.
 
-Compose passes these into the API, worker, supervisor, and updater. Computer containers and updater
-child commands do not receive them.
+### What a report contains
+
+Every report has the error's name, message, stack and causes, the release or app version, and the
+environment if set. Each source adds:
+
+| Source  | Also sent                                                                                                                                                                                                                                                        |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server  | The log message; ids such as the request, job, run, space, thread and bot; the model provider and model; the host's operating system, CPU, memory, time zone and any cloud region. A model request the provider rejected adds its sizes, settings and tool names |
+| Web     | The page address without its query, which can include ids; request ids; the browser's language and time zone. Reply times are sent separately, as metrics                                                                                                        |
+| Desktop | The stopped process and its exit code; for a window, its route with ids replaced, uptime and memory use; the kind of update failure; the app channel that failed. Only release builds report                                                                     |
+| Mobile  | Request ids; iOS or Android; a general screen name; which microphone path failed; the app's loaded libraries; recent navigation, app and device state changes, and API calls (method, status, and path with ids replaced)                                        |
+
+No field carries prompts, chat messages, file contents, cookies, request headers or bodies, console
+output, email addresses or client IP addresses. Performance tracing and session replay are off.
+
+Error text is filtered by pattern, and the filter is not a guarantee. It removes email addresses,
+bearer tokens, JWTs, keys with common prefixes such as `sk-`, values labeled as a password, secret,
+token, cookie, credential or API key, logins in URLs, shared page links, and account names in home
+directory paths. Anything else an error quotes, such as a file name, a host address or a phrase from
+a message, can still appear.
+
+When `ANALYTICS_PSEUDONYM_SECRET` is set, reports can also carry a keyed hash of the signed-in user's id
+so the collector can count affected users. Leave it unset to send no user; product analytics needs
+the same secret.
+
+Web, desktop and mobile send their reports to the Rakazo server, which forwards them. Only the
+server needs to reach the collector, and the collector does not see client addresses.
+`/api/monitoring/config` is public, so anyone who can reach the server can read
+`SENTRY_BROWSER_DSN`.
+
+Compose passes `SENTRY_DSN` into the API, worker, supervisor, and updater, and `SENTRY_BROWSER_DSN`
+into the API only. Computer containers and updater child commands receive neither.
 
 ## Tracing
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` on the worker to enable optional OpenTelemetry traces
-(for example, `http://otel-collector:4318`). The OTLP/HTTP exporter appends `/v1/traces`
-to the base endpoint and honors standard `OTEL_EXPORTER_OTLP_HEADERS` (comma-separated
-`key=value` pairs) and `OTEL_SERVICE_NAME` (default `rakazo-worker`). Compose workers
-read these settings from `.env`. With an empty or unset endpoint, no tracing SDK loads
-or initializes. No collector or hosted service is required to run Rakazo.
+To enable OpenTelemetry traces on the worker, set either endpoint in `.env`:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT` is a base URL (for example, `http://otel-collector:4318`).
+  The OTLP/HTTP exporter appends `/v1/traces`.
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is the full trace URL. It takes precedence if both are set.
+
+The exporter honors `OTEL_EXPORTER_OTLP_HEADERS` (comma-separated `key=value` pairs),
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `OTEL_SERVICE_NAME` (default `rakazo-worker`).
+If both endpoints are empty or unset, the worker does not load or initialize the tracing SDK.
+No collector or hosted service is required to run Rakazo.
 
 Traces contain a `rakazo.agent.run` span with `pi.ai.request` model-call spans and
 `pi.agent.tool` steps, including duration, token usage, cost when known, and success/error
@@ -161,9 +192,6 @@ Prompt, response, tool arguments and tool results are excluded by default.
 appropriate retention/access controls, since this content can contain secrets or personal
 data. Unknown attributes and exception messages/stacks stay excluded. Export is batched,
 best effort, and flushed when the worker shuts down; collector failures do not fail runs.
-
-The standard `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` are
-also passed through, for a collector that takes traces at a different address.
 
 Traces are sent as JSON. For a collector that accepts only protobuf, set
 `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` to choose
@@ -184,16 +212,44 @@ secret to the browser or collector. Set `ANALYTICS_PROVIDER=none` to disable it.
 The public website uses its separate `PUBLIC_POSTHOG_KEY` configuration.
 
 The backend sends account creation, session creation, fixed screen names, message
-counts, and run starts/outcomes. Run events include the shared trigger enum;
+counts, run starts/outcomes, and (on billing deployments) signup survey answers with
+email addresses redacted from free-text responses (other user-typed text in those
+two optional fields is sent as entered). Run events include the shared trigger enum;
 analytics does not read or classify error text. User identifiers are pseudonymized
-with the server-only secret. No names,
+with the server-only secret. Aside from those email-redacted signup survey fields, no names,
 emails, prompts, responses, message text, DOM, URLs, search parameters, document
-contents, request metadata, or raw errors are exported. There is no browser or
+contents, raw request headers, or raw errors are exported. There is no browser or
 mobile analytics SDK, autocapture, session replay, or third-party script.
-Web, Electron, and mobile send only fixed screen/surface enums to the authenticated
-API; lifecycle events come from the shared backend. This works across clients
-without giving a collector access to their content. Local and self-hosted
-installations remain off until their backend is configured.
+
+### Client versions and desktop sign-in
+
+API request logs include `client.os` and `client.app_version` when available. Product
+events captured during that request inherit `os` and `appVersion`. Desktop uses the
+installed Rakazo version, mobile uses the store version plus the update suffix when
+available, and web uses the bundle build ID. The bundle ID is also logged separately
+as `client.build`. Background work and external browser callbacks may have no app
+version. Client-reported fields are for diagnostics only.
+
+For desktop browser sign-in, group `desktop.sso.event` by `desktop.sso.attempt` in the
+API logs. Each attempt gets a fresh random ID independent of the sign-in nonce.
+The same events go to the configured analytics provider under a pseudonym for that
+attempt, separate from account identities. These unverified client reports use
+`source=desktop_client_report` and a limited share of the analytics queue. Count
+attempts rather than people. Order by `desktop.sso.observed_at` (Unix milliseconds).
+The server uses receipt time if the client clock differs by more than five minutes.
+
+- `desktop_sso_started` marks the start of a browser sign-in attempt.
+- `desktop_sso_callback_received` means the app accepted the matching return before
+  exchanging the code. Older desktop builds can only report this after the exchange.
+- `desktop_sso_completed` means the app reported success and the page is navigating.
+- `desktop_sso_cancelled` means the page left the flow or a new attempt replaced it. Abrupt shutdown can still leave a start without an outcome.
+- `desktop_sso_setup_failed` means the app could not prepare a valid sign-in request.
+- `desktop_sso_handoff_failed` covers rejection by the desktop app during request validation or browser launch.
+- `desktop_sso_invalid_code` means the return carried `INVALID_SIGN_IN_CODE`. The provider can return it directly, or the desktop app can set it when the code is missing or the session exchange fails.
+- `desktop_sso_return_ambiguous` means an older shell returned a destination that already contained the same error. Exclude it from confirmed failures.
+- `desktop_sso_return_failed` means the callback carried another error, including a local cookie store failure (`SESSION_INSTALL_FAILED`) after a successful exchange.
+- `desktop_sso_timed_out` means the five-minute wait elapsed. A closed browser can
+  also cause this. Cancelling or replacing an attempt does not count as a timeout.
 
 Delivery is best effort: memory is bounded, requests time out, and shutdown flushes
 pending events. Analytics failure does not fail product operations. This is not a
@@ -203,11 +259,14 @@ durable audit trail, and events from before enablement are not backfilled.
 
 The API and worker append a row to `security_events` and write a `security.event` log line for:
 
-- sign-up, sign-in, sign-out, and failed sign-in or sign-up
+- sign-up, sign-in, sign-out, and failed sign-in or sign-up. A sign-in's `via` is the auth route it
+  used, and `providerId` is `google`, `apple` or `oidc` when it went through a provider
 - session revocation, password and passkey changes, and account deletion
 - accounts the identity provider deactivated or reactivated ([SCIM](./self-host-accounts.md#directory-provisioning-scim))
 - model, MCP, connector, voice, memory, and secret credentials created, changed, or removed
 - deployment settings changes, approval decisions, and approval policy changes
+- server updates an admin starts from `/admin` (`deployment.settings.changed` with
+  `kind: server_update`)
 - refused private or internal destinations (`egress.refused`) and auth rate-limit hits
 
 Each event has the user, space, client address, user agent, time, and a few identifiers. Events
@@ -235,6 +294,56 @@ The queries below are pseudo-SQL over the JSON log lines, so translate them to y
 names are the literal keys in each line: `message`, `security.event.type`, `client.ip`,
 `user_agent.original`, `user.id`, and the `security.event.metadata` object. Tune the thresholds to
 your traffic.
+
+### Model credential reads
+
+The API and worker emit `model.credential.read` when they load stored model credentials.
+Successful reads use `info` and failed reads use `warn`. Set `LOG_LEVEL=info` (the default)
+or `debug` on both services for the alerts below. At `warn`, the logger drops successful
+reads before they reach the sink. At `error` or `off`, it drops both outcomes.
+
+These events go only to the log sink. Restrict access and keep record identifiers private.
+The read purpose and outcome describe secret storage access. A successful read says nothing
+about provider acceptance or charges. A connection can serve many requests, and some reads
+only check settings.
+
+Pickers can show saved settings without opening the key. After restoring a backup
+or changing `ENCRYPTION_KEY`, verify that a model request succeeds. A listed connection
+alone does not confirm that the service can decrypt it.
+
+Configure alerts in your sink for an unusual number of distinct records per account or
+a burst of failed reads. Start with your deployment's normal volume. Existing connections
+can cause a one-time increase when their owners first open settings after the upgrade.
+Monitor worker events without a user context separately by service.
+
+In the examples below, replace `<window>` with the time interval to evaluate. Set
+`<account_limit>` and `<service_limit>` to the number of distinct credentials normally
+read per account and per service for each purpose during that interval. Set
+`<failure_limit>` separately for failed attempts. Keep the chosen values in your
+monitoring system.
+
+```sql
+SELECT "user.id", "model.read_purpose", count(DISTINCT "model.record_id")
+FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NOT NULL
+GROUP BY 1, 2, bucket(<window>) HAVING count(DISTINCT "model.record_id") > <account_limit>;
+
+SELECT "service.name", "model.read_purpose", count(DISTINCT "model.record_id")
+FROM logs WHERE message = 'model.credential.read' AND "user.id" IS NULL
+  AND "model.read_success" = true
+GROUP BY 1, 2, bucket(<window>) HAVING count(DISTINCT "model.record_id") > <service_limit>;
+
+SELECT "service.name", "model.read_purpose", count(*)
+FROM logs WHERE message = 'model.credential.read' AND "model.read_success" = false
+GROUP BY 1, 2, bucket(<window>) HAVING count(*) > <failure_limit>;
+```
+
+If a key may have been exposed, preserve the relevant events, isolate the affected workload
+and have the key owner revoke the key at the provider. Disconnecting it in Rakazo only stops
+future use through that connection. Check provider usage, notify affected owners, and replace
+the key after securing the workload. Verify the new connection and review any further alerts.
+For a subscription, revoke the provider authorization and sign in again.
+
+### Other alerts
 
 Sign-up bursts from one address:
 

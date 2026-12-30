@@ -98,7 +98,12 @@ def matching_window(listing, wanted, profile=None):
     candidates = []
     for line in listing.splitlines():
         fields = line.split(None, 5)
-        if len(fields) < 4 or not class_matches(fields[3], wanted):
+        if len(fields) < 4:
+            continue
+        if not class_matches(fields[3], wanted):
+            # Optional Chromium builds can run on an image bundled with Chrome or Brave.
+            if profile and class_matches(fields[3], "chromium") and window_profile(fields[2]) == profile:
+                return fields[0]
             continue
         candidates.append((fields[0], fields[2]))
     if not candidates:

@@ -11,6 +11,7 @@ import {
   Button,
   Checkbox,
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -25,12 +26,12 @@ import {
   Toggle,
 } from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
-import { ChevronLeft, X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AgentAccess } from "../../components/integrations/agent-access";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
 import {
-  McpOAuthIssuerLink,
+  McpOAuthClientLinks,
   McpRedirectUriField,
 } from "../../components/integrations/McpOAuthClientSetup";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
@@ -39,6 +40,9 @@ type EnvRow = { id: number; name: string; value: string; file: boolean };
 
 /** Everything the add or edit form holds until it is saved. */
 export type McpServerDraft = {
+  catalogNote?: string;
+  spaceIds?: string[];
+  auth?: "none" | "bearer" | "header" | "oauth";
   access: AgentAccess;
   /** Added for the whole organization instead of only the member. */
   organization: boolean;
@@ -199,12 +203,14 @@ export function McpServerForm({
   draft,
   setDraft,
   editing,
+  spacePicker,
   canGoBack,
   saving,
   stdioEnabled,
   bots,
   assignmentsReady,
   organizationName,
+  accountOfName,
   oauthClientIdInput,
   onBack,
   onSave,
@@ -213,6 +219,7 @@ export function McpServerForm({
   setDraft: Dispatch<SetStateAction<McpServerDraft>>;
   /** The server being edited, or null while adding one. */
   editing: McpServer | null;
+  spacePicker?: React.ReactNode;
   canGoBack: boolean;
   saving: boolean;
   stdioEnabled: boolean;
@@ -220,15 +227,34 @@ export function McpServerForm({
   assignmentsReady: boolean;
   /** The organization a new server can be added for, when the member may do so. */
   organizationName: string | null;
+  /** The name of the server an edited account belongs to, when this Space shows it. */
+  accountOfName?: string;
   oauthClientIdInput: RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onSave: () => void;
 }) {
   const { t } = useLingui();
   const duplicateNames = duplicateEnvNames(draft.envRows);
-  const redirectUri = editing?.oauthRedirectUri ?? mcpOAuthRedirectUri();
-  const issuerHint = mcpOAuthIssuerHint(
-    editing?.oauthAuthorizationServer ?? draft.oauthAuthorizationServer,
+  // An account signs in at its server's address, which only the server edits.
+  const account = Boolean(editing?.accountOfId);
+  const tokenField = (
+    <Field>
+      <FieldLabel htmlFor="mcp-secret">
+        {!editing && draft.transport !== "stdio" ? (
+          <Trans>Bearer token</Trans>
+        ) : (
+          <Trans>Access token (optional)</Trans>
+        )}
+      </FieldLabel>
+      <Input
+        id="mcp-secret"
+        type="password"
+        autoComplete="new-password"
+        value={draft.secret}
+        onChange={(e) => update({ secret: e.target.value })}
+        placeholder={t`Stored encrypted`}
+      />
+    </Field>
   );
 
   function update(patch: Partial<McpServerDraft>) {
@@ -256,7 +282,7 @@ export function McpServerForm({
             disabled={saving}
             onClick={onBack}
           >
-            <ChevronLeft />
+            <ArrowLeft className="rtl:rotate-180" />
           </Button>
         ) : null}
         <SectionHeading variant="heading">
@@ -286,23 +312,30 @@ export function McpServerForm({
               onValueChange={(owner) => update({ organization: owner === "organization" })}
               options={[
                 { value: "me", label: t`Just me` },
-                { value: "organization", label: organizationName },
+                { value: "organization", label: t`Everyone in ${organizationName} Organization` },
               ]}
             />
           </Field>
         ) : null}
-        <Tabs
-          value={draft.transport}
-          onValueChange={(value) => update({ transport: value as McpTransport })}
-        >
-          <TabsList className="w-full">
-            <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
-            <TabsTrigger value="sse">SSE</TabsTrigger>
-            {stdioEnabled || editing?.transport === "stdio" ? (
-              <TabsTrigger value="stdio">STDIO</TabsTrigger>
-            ) : null}
-          </TabsList>
-        </Tabs>
+        {account ? null : (
+          <Tabs
+            value={draft.transport}
+            onValueChange={(value) =>
+              update({
+                transport: value as McpTransport,
+                ...(!editing ? { secret: "", headerValue: "", auth: undefined } : {}),
+              })
+            }
+          >
+            <TabsList className="w-full">
+              <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
+              <TabsTrigger value="sse">SSE</TabsTrigger>
+              {stdioEnabled || editing?.transport === "stdio" ? (
+                <TabsTrigger value="stdio">STDIO</TabsTrigger>
+              ) : null}
+            </TabsList>
+          </Tabs>
+        )}
         {draft.transport === "stdio" ? (
           <>
             <Field>
@@ -338,11 +371,62 @@ export function McpServerForm({
               type="url"
               autoComplete="off"
               value={draft.endpoint}
+              readOnly={account}
+              aria-describedby={account ? "mcp-endpoint-source" : undefined}
+              className={
+                account
+                  ? "border-transparent bg-muted text-muted-foreground dark:bg-muted"
+                  : undefined
+              }
               onChange={(e) => update({ endpoint: e.target.value })}
               placeholder="https://api.mobbin.com/mcp"
             />
+            {draft.catalogNote !== undefined ? (
+              <FieldDescription>
+                <Trans>Not reviewed by Rakazo. Only add it if you trust this address.</Trans>{" "}
+                {draft.catalogNote}
+              </FieldDescription>
+            ) : null}
+            {account ? (
+              <FieldDescription id="mcp-endpoint-source">
+                {accountOfName ? (
+                  <Trans>Set on {accountOfName}.</Trans>
+                ) : (
+                  <Trans>Set on its server.</Trans>
+                )}
+              </FieldDescription>
+            ) : null}
           </Field>
         )}
+        {!editing && draft.transport !== "stdio" ? (
+          <Field>
+            <FieldLabel htmlFor="mcp-auth">
+              <Trans>Authentication</Trans>
+            </FieldLabel>
+            <OptionSelect
+              id="mcp-auth"
+              value={draft.auth ?? "none"}
+              onValueChange={(auth) =>
+                update({
+                  auth: auth as McpServerDraft["auth"],
+                  secret: "",
+                  headerName: "x-api-key",
+                  headerValue: "",
+                })
+              }
+              options={[
+                { value: "none", label: t`No authentication` },
+                { value: "bearer", label: t`Bearer token` },
+                { value: "header", label: t`API key header` },
+                { value: "oauth", label: t`OAuth` },
+              ]}
+            />
+          </Field>
+        ) : null}
+        {!editing && draft.transport !== "stdio" && draft.auth === "bearer" ? tokenField : null}
+        {!editing && draft.transport !== "stdio" && draft.auth === "header" ? (
+          <McpHeaderFields draft={draft} update={update} />
+        ) : null}
         <Disclosure
           open={draft.advancedOpen}
           onOpenChange={(advancedOpen) => update({ advancedOpen })}
@@ -351,19 +435,7 @@ export function McpServerForm({
           summaryClassName="w-full flex items-center justify-between px-3 py-2.5 text-body text-foreground"
         >
           <div className="space-y-4 border-t border-border p-3">
-            <Field>
-              <FieldLabel htmlFor="mcp-secret">
-                <Trans>Access token (optional)</Trans>
-              </FieldLabel>
-              <Input
-                id="mcp-secret"
-                type="password"
-                autoComplete="new-password"
-                value={draft.secret}
-                onChange={(e) => update({ secret: e.target.value })}
-                placeholder={t`Stored encrypted`}
-              />
-            </Field>
+            {editing || draft.transport === "stdio" ? tokenField : null}
             {draft.transport === "stdio" ? (
               <Field>
                 <FieldTitle>
@@ -465,93 +537,18 @@ export function McpServerForm({
                   </p>
                 ) : null}
               </Field>
-            ) : (
-              <div className="grid grid-cols-[.7fr_1fr] gap-2">
-                <Input
-                  aria-label={t`Header name`}
-                  value={draft.headerName}
-                  onChange={(e) => update({ headerName: e.target.value })}
-                />
-                <Input
-                  aria-label={t`Header value`}
-                  type="password"
-                  autoComplete="new-password"
-                  value={draft.headerValue}
-                  onChange={(e) => update({ headerValue: e.target.value })}
-                  placeholder={t`Optional header value`}
-                />
-              </div>
-            )}
-            <McpRedirectUriField id="mcp-oauth-redirect-uri" value={redirectUri} />
-            <McpOAuthIssuerLink hint={issuerHint} />
-            <Field>
-              <FieldLabel htmlFor="mcp-oauth-client-id">
-                <Trans>OAuth client ID (optional)</Trans>
-              </FieldLabel>
-              <Input
-                ref={oauthClientIdInput}
-                id="mcp-oauth-client-id"
-                autoComplete="off"
-                value={draft.oauthClientId}
-                onChange={(e) => update({ oauthClientId: e.target.value })}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="mcp-oauth-client-secret">
-                <Trans>OAuth client secret (optional)</Trans>
-              </FieldLabel>
-              <Input
-                id="mcp-oauth-client-secret"
-                type="password"
-                autoComplete="new-password"
-                value={draft.oauthClientSecret}
-                onChange={(e) => update({ oauthClientSecret: e.target.value })}
-                placeholder={t`Stored encrypted`}
-              />
-            </Field>
-            {draft.oauthClientId.trim() ? (
-              <>
-                {draft.transport === "stdio" ? (
-                  <Field>
-                    <FieldLabel htmlFor="mcp-oauth-authorization-server">
-                      <Trans>Authorization server</Trans>
-                    </FieldLabel>
-                    <Input
-                      id="mcp-oauth-authorization-server"
-                      type="url"
-                      autoComplete="off"
-                      value={draft.oauthAuthorizationServer}
-                      onChange={(e) => update({ oauthAuthorizationServer: e.target.value })}
-                      placeholder="https://accounts.google.com"
-                    />
-                  </Field>
-                ) : null}
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-scope">
-                    <Trans>Scopes (optional)</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-scope"
-                    autoComplete="off"
-                    value={draft.oauthScope}
-                    onChange={(e) => update({ oauthScope: e.target.value })}
-                    placeholder="openid email"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-params">
-                    <Trans>Authorization parameters (optional)</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-params"
-                    autoComplete="off"
-                    value={draft.oauthParams}
-                    onChange={(e) => update({ oauthParams: e.target.value })}
-                    placeholder="access_type=offline&prompt=consent"
-                  />
-                </Field>
-              </>
+            ) : editing ? (
+              <McpHeaderFields draft={draft} update={update} />
             ) : null}
+            <McpOAuthClientFields
+              draft={draft}
+              update={update}
+              oauthClientIdInput={oauthClientIdInput}
+              redirectUri={editing?.oauthRedirectUri}
+              authorizationServer={
+                editing?.oauthAuthorizationServer ?? draft.oauthAuthorizationServer
+              }
+            />
             <Field orientation="horizontal">
               <Checkbox
                 id="mcp-verbatim-results"
@@ -566,18 +563,27 @@ export function McpServerForm({
         </Disclosure>
       </FieldGroup>
       {draft.organization || editing?.organization ? null : (
-        <AgentAccessControl
-          bots={bots}
-          access={draft.access}
-          disabled={!assignmentsReady}
-          onChange={(access) => update({ access })}
-        />
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 empty:hidden">
+          {spacePicker}
+          <AgentAccessControl
+            withOneBot
+            bots={bots}
+            access={draft.access}
+            disabled={saving || !assignmentsReady}
+            onChange={(access) => update({ access })}
+          />
+        </div>
       )}
       <Button
         type="button"
         className="w-full"
         disabled={
           saving ||
+          (!editing &&
+            draft.transport !== "stdio" &&
+            ((draft.auth === "bearer" && !draft.secret.trim()) ||
+              (draft.auth === "header" &&
+                (!draft.headerName.trim() || !draft.headerValue.trim())))) ||
           (draft.transport === "stdio" && duplicateNames.size > 0) ||
           (editing !== null &&
             !mcpHeaderEditValid(editing.headerKeys, draft.headerName, draft.headerValue))
@@ -592,10 +598,135 @@ export function McpServerForm({
           )
         ) : saving ? (
           <Trans>Adding…</Trans>
+        ) : draft.auth === "oauth" && draft.transport !== "stdio" ? (
+          <Trans>Save and sign in</Trans>
         ) : (
           <Trans>Add server</Trans>
         )}
       </Button>
     </div>
+  );
+}
+
+/** The header a remote server or account sends, e.g. its API key. */
+export function McpHeaderFields({
+  draft,
+  update,
+}: {
+  draft: Pick<McpServerDraft, "headerName" | "headerValue">;
+  update: (patch: Partial<McpServerDraft>) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <div className="grid grid-cols-[.7fr_1fr] gap-2">
+      <Input
+        aria-label={t`Header name`}
+        value={draft.headerName}
+        onChange={(e) => update({ headerName: e.target.value })}
+      />
+      <Input
+        aria-label={t`Header value`}
+        type="password"
+        autoComplete="new-password"
+        value={draft.headerValue}
+        onChange={(e) => update({ headerValue: e.target.value })}
+        placeholder={t`Optional header value`}
+      />
+    </div>
+  );
+}
+
+/** The OAuth client a server or account signs in with. */
+export function McpOAuthClientFields({
+  draft,
+  update,
+  oauthClientIdInput,
+  redirectUri,
+  authorizationServer,
+}: {
+  draft: McpServerDraft;
+  update: (patch: Partial<McpServerDraft>) => void;
+  oauthClientIdInput?: RefObject<HTMLInputElement | null>;
+  /** The callback URL the server reports; an older API reports none. */
+  redirectUri: string | undefined;
+  authorizationServer: string | null | undefined;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      <McpRedirectUriField
+        id="mcp-oauth-redirect-uri"
+        value={redirectUri ?? mcpOAuthRedirectUri()}
+      />
+      <McpOAuthClientLinks hint={mcpOAuthIssuerHint(authorizationServer)} />
+      <Field>
+        <FieldLabel htmlFor="mcp-oauth-client-id">
+          <Trans>OAuth client ID (optional)</Trans>
+        </FieldLabel>
+        <Input
+          ref={oauthClientIdInput}
+          id="mcp-oauth-client-id"
+          autoComplete="off"
+          value={draft.oauthClientId}
+          onChange={(e) => update({ oauthClientId: e.target.value })}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="mcp-oauth-client-secret">
+          <Trans>OAuth client secret (optional)</Trans>
+        </FieldLabel>
+        <Input
+          id="mcp-oauth-client-secret"
+          type="password"
+          autoComplete="new-password"
+          value={draft.oauthClientSecret}
+          onChange={(e) => update({ oauthClientSecret: e.target.value })}
+          placeholder={t`Stored encrypted`}
+        />
+      </Field>
+      {draft.oauthClientId.trim() ? (
+        <>
+          {draft.transport === "stdio" ? (
+            <Field>
+              <FieldLabel htmlFor="mcp-oauth-authorization-server">
+                <Trans>Authorization server</Trans>
+              </FieldLabel>
+              <Input
+                id="mcp-oauth-authorization-server"
+                type="url"
+                autoComplete="off"
+                value={draft.oauthAuthorizationServer}
+                onChange={(e) => update({ oauthAuthorizationServer: e.target.value })}
+                placeholder="https://accounts.google.com"
+              />
+            </Field>
+          ) : null}
+          <Field>
+            <FieldLabel htmlFor="mcp-oauth-scope">
+              <Trans>Scopes (optional)</Trans>
+            </FieldLabel>
+            <Input
+              id="mcp-oauth-scope"
+              autoComplete="off"
+              value={draft.oauthScope}
+              onChange={(e) => update({ oauthScope: e.target.value })}
+              placeholder="openid email"
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="mcp-oauth-params">
+              <Trans>Authorization parameters (optional)</Trans>
+            </FieldLabel>
+            <Input
+              id="mcp-oauth-params"
+              autoComplete="off"
+              value={draft.oauthParams}
+              onChange={(e) => update({ oauthParams: e.target.value })}
+              placeholder="access_type=offline&prompt=consent"
+            />
+          </Field>
+        </>
+      ) : null}
+    </>
   );
 }

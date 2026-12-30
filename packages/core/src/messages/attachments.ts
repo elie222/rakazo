@@ -6,8 +6,10 @@ import type {
 } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
+  ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_COUNT_CEILING,
   ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_PLAIN_TEXT_EXTENSIONS,
   attachmentSizeLabel,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
@@ -15,9 +17,12 @@ import {
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { positiveIntFromEnv } from "../deployment/env-flag.js";
+import { searchKey } from "../primitives/search.js";
+import { DAY_MS } from "../primitives/time.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
+import { pointSourceNote } from "./point-sources.prompt.js";
 import { productTextLines } from "./product-text.js";
 
 export class AttachmentValidationError extends Error {
@@ -174,7 +179,9 @@ export function promptTextForAttachments(
         ? `${note}\n[voice note transcript: ${artifact.transcript}]`
         : note;
     });
-  return [caption, ...notes].filter(Boolean).join("\n\n") || "See attached files.";
+  const prompt = [caption, ...notes].filter(Boolean).join("\n\n");
+  // A send that only quotes a message has neither words nor files of its own.
+  return prompt || (artifacts.length ? "See attached files." : "");
 }
 
 const TOOL_STEP_NOTE_MAX_CHARS = 300;
@@ -273,6 +280,7 @@ function blockHistoryText(block: MessageBlock): string {
   // without them a later turn cannot tell what it already did.
   if (block.kind === "steps") return toolStepsHistoryText(block.steps);
   if (block.kind === "chart") return `[chart: ${block.name}]`;
+  if (block.kind === "point_source") return pointSourceNote(block);
   if (block.kind === "products") return `[products: ${productTextLines(block).join("; ")}]`;
   if (block.kind === "app") return `[app: ${block.server} showed ${block.tool}]`;
   if (block.kind === "image") {
@@ -290,9 +298,9 @@ function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "bot_message_received") return `[from ${block.fromBotName}] ${block.text}`;
   if (block.kind === "bot_message_sent") return `[to ${block.toBotName}] ${block.text}`;
   if (block.kind === "channel_message") return `[from ${block.fromLabel}] ${block.text}`;
-  if (block.kind === "handoff") {
-    return `[handoff ${block.fromBotId} -> ${block.toBotId}] ${block.text}`;
-  }
+  // The speaker label names who handed off and the text names who takes over. A marker here
+  // would sit in the sender's own past replies, where it learns to write one.
+  if (block.kind === "handoff") return block.text;
   // Without the answer a later turn sees the question as still open and asks it again.
   if (block.kind === "ask") {
     // A question card keeps its draft in the detail, and a later turn still needs
@@ -369,11 +377,11 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".gif": "image/gif",
   ".pdf": "application/pdf",
   ".epub": "application/epub+zip",
-  ".txt": "text/plain",
-  ".log": "text/plain",
+  ...Object.fromEntries(ATTACHMENT_PLAIN_TEXT_EXTENSIONS.map((ext) => [ext, "text/plain"])),
   ".md": "text/markdown",
   ".markdown": "text/markdown",
   ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
   ".xls": "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -405,6 +413,7 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "text/plain": ".txt",
   "text/markdown": ".md",
   "text/csv": ".csv",
+  "text/tab-separated-values": ".tsv",
   "application/vnd.ms-excel": ".xls",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
@@ -424,21 +433,15 @@ export function artifactTypeLabel(mimeType: string): string {
   return (slash === -1 ? mimeType : mimeType.slice(slash + 1)).toUpperCase().slice(0, 6);
 }
 
-function artifactSearchKey(value: string): string {
-  // Lowercasing can create new composable sequences, so normalize again afterward.
-  return value.normalize("NFC").toLowerCase().normalize("NFC");
-}
-
 /** Whether a saved file's name or description holds a search, as every client's file list searches. */
 export function matchesArtifactQuery(
   item: { name: string; description: string | null },
   query: string,
 ): boolean {
-  const needle = artifactSearchKey(query.trim());
+  const needle = searchKey(query.trim());
   if (!needle) return true;
   return (
-    artifactSearchKey(item.name).includes(needle) ||
-    artifactSearchKey(item.description ?? "").includes(needle)
+    searchKey(item.name).includes(needle) || searchKey(item.description ?? "").includes(needle)
   );
 }
 
@@ -453,8 +456,6 @@ export function localCalendarDay(at: Date): CalendarDay {
   return { year: at.getFullYear(), month: at.getMonth(), date: at.getDate(), weekday: at.getDay() };
 }
 
-const DAY_MS = 86_400_000;
-
 function dayNumber(day: CalendarDay): number {
   return Date.UTC(day.year, day.month, day.date) / DAY_MS;
 }
@@ -468,8 +469,11 @@ export function matchesArtifactDateFilter(
 ): boolean {
   if (filter === "all") return true;
   if (filter === "today") return dayNumber(made) === dayNumber(today);
-  if (filter === "week")
-    return dayNumber(made) >= dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+  if (filter === "week") {
+    const first = dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+    const day = dayNumber(made);
+    return day >= first && day < first + 7;
+  }
   return made.year === today.year && made.month === today.month;
 }
 
@@ -524,6 +528,9 @@ export function inferAttachmentMimeType(
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
     return extensionType;
   }
+  if (extensionType && reportedType === "text/plain" && /\.[ct]sv$/i.test(name)) {
+    return extensionType;
+  }
   // Windows reports .csv as an Excel file when Excel is installed.
   if (extensionType === "text/csv" && reportedType === "application/vnd.ms-excel") {
     return extensionType;
@@ -553,7 +560,8 @@ export function attachmentStoredName(name: string, mimeType: string): string {
   if (name.toLowerCase().endsWith(extension)) return name;
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;
-  return `${stem}${extension}`;
+  const maxStem = Math.max(1, ARTIFACT_NAME_MAX_LENGTH - extension.length);
+  return `${sliceWellFormed(stem, maxStem)}${extension}`;
 }
 
 /** Where a run copies an attached file in the bot's workspace; history tools report the same path. */

@@ -1,4 +1,4 @@
-import { displayIdentityResult, identitySource } from "@rakazo/core";
+import { displayIdentityResult, identitySource, readWhenSpaceAvailable } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase, selectedSpaceId } from "../api/api";
@@ -20,6 +20,7 @@ import {
 import type { VerifiedScope } from "../api/verified-scope";
 import { isVerifiedScopeCurrent, verifiedScope, verifiedSpaceId } from "../api/verified-scope";
 import { artifactCacheSession } from "../artifacts/artifact-cache-session";
+import { getActiveUiLocale } from "../i18n/i18n";
 import { cacheFolder } from "../platform/cache-folder";
 import { onConversationCleared } from "../thread/conversation-cleared";
 
@@ -34,22 +35,50 @@ export type SavedInbox = {
 };
 
 export const SAVED_CHAT_MESSAGES = 100;
-export const SAVED_CHATS = 40;
+export const SAVED_CHATS = 200;
 export const SAVED_INBOXES = 10;
 const LEGACY_ROOT = "saved-chats-v1";
 const ROOT = "saved-chats-v2";
 export const SAVED_CHAT_MAX_BYTES = 1024 * 1024;
 export const SAVED_CHATS_MAX_BYTES = 20 * 1024 * 1024;
 const SAVED_INBOX_ROWS = 200;
+const MEMORY_THREAD_LIMIT = 24;
 const folder = cacheFolder(ROOT);
+const createdDirs = new Set<string>();
+const onDiskText = new Map<string, string>();
+const threadMemoryCache = new Map<
+  string,
+  { uri: string; mtime: number; size: number; locale: string; snapshot: MobileSnapshot }
+>();
+
+function rememberThread(key: string, file: File, snapshot: MobileSnapshot): void {
+  threadMemoryCache.delete(key);
+  threadMemoryCache.set(key, {
+    uri: file.uri,
+    mtime: file.lastModified ?? 0,
+    size: file.size,
+    locale: getActiveUiLocale(),
+    snapshot,
+  });
+  if (threadMemoryCache.size > MEMORY_THREAD_LIMIT) {
+    const oldest = threadMemoryCache.keys().next().value;
+    if (oldest !== undefined) threadMemoryCache.delete(oldest);
+  }
+}
 
 export function savedChatTarget(target: { botId?: string; groupId?: string }): string {
   return target.groupId ? `group:${target.groupId}` : `bot:${target.botId}`;
 }
 
-function spaceFile(scope: SavedChatsScope, name: string): File {
-  clearLegacySavedChats();
-  const root = new Directory(
+export function matchesSavedChat(snapshot: MobileSnapshot, target: string, threadId?: string) {
+  return (
+    savedChatTarget(snapshot) === target &&
+    (threadId === undefined || snapshot.threadId === threadId)
+  );
+}
+
+function spaceDirectory(scope: SavedChatsScope): Directory {
+  return new Directory(
     Paths.cache,
     ROOT,
     scope.namespace,
@@ -57,8 +86,18 @@ function spaceFile(scope: SavedChatsScope, name: string): File {
     `user-${encodeURIComponent(scope.userId)}`,
     `space-${encodeURIComponent(scope.spaceId)}`,
   );
-  if (!root.exists) root.create({ intermediates: true, idempotent: true });
-  return new File(root, `${encodeURIComponent(name)}.json`);
+}
+
+const savedFileName = (name: string) => `${encodeURIComponent(name)}.json`;
+
+function spaceFile(scope: SavedChatsScope, name: string, createDir = true): File {
+  if (createDir) clearLegacySavedChats();
+  const root = spaceDirectory(scope);
+  if (createDir && !createdDirs.has(root.uri)) {
+    if (!root.exists) root.create({ intermediates: true, idempotent: true });
+    createdDirs.add(root.uri);
+  }
+  return new File(root, savedFileName(name));
 }
 
 function scopeKey(scope: SavedChatsScope, name: string): string {
@@ -124,6 +163,7 @@ export function writeSavedInbox(
           parentBotId,
           notifyOnFinish,
           threadId,
+          conversationMode,
           updatedAt,
         }) =>
           ({
@@ -140,6 +180,7 @@ export function writeSavedInbox(
             parentBotId,
             notifyOnFinish,
             threadId,
+            conversationMode,
             updatedAt,
           }) as MobileBot,
       ),
@@ -220,10 +261,12 @@ async function withSessionNamespace(scope: VerifiedScope): Promise<SavedChatsSco
   }
 }
 
-export async function liveSavedChatsScope(): Promise<SavedChatsScope | null> {
+export async function liveSavedChatsScope(signal?: AbortSignal): Promise<SavedChatsScope | null> {
+  const session = currentSessionGeneration();
   const saved = await savedChatsScope();
   if (saved) return saved;
-  const verified = await verifiedScope().catch(() => null);
+  const read = async () => (session === currentSessionGeneration() ? verifiedScope() : null);
+  const verified = await (signal ? readWhenSpaceAvailable(read, signal) : read()).catch(() => null);
   return verified ? withSessionNamespace(verified) : null;
 }
 
@@ -241,13 +284,18 @@ export function saveInbox(
   const { sessionGeneration, ...verified } = verifiedLoad;
   void saveVerifiedScope(sessionGeneration, verified);
   void withSessionNamespace(verifiedLoad).then((scope) => {
-    if (scope) writeSavedInbox(scope, navigation, me);
+    if (!scope) return;
+    writeSavedInbox(scope, navigation, me);
+    forgetUnlistedThreads(scope, navigation.spaces);
   });
 }
 
 export function savedThreadSnapshot(snapshot: MobileSnapshot): MobileSnapshot {
   snapshot = identitySource(snapshot);
-  const { cursor: _cursor, activeRuns: _activeRuns, computer: _computer, ...rest } = snapshot;
+  // Keep the event `cursor` so a reopening that cannot reach threads/get can resume the
+  // subscription from the saved watermark instead of replaying events from -1 (#8448). Replay
+  // from a slightly old cursor is idempotent; runs/computer are live-only and stay stripped.
+  const { activeRuns: _activeRuns, computer: _computer, ...rest } = snapshot;
   return {
     ...rest,
     messages: snapshot.messages.slice(-SAVED_CHAT_MESSAGES).map((message) => ({
@@ -265,14 +313,31 @@ export function savedThreadSnapshot(snapshot: MobileSnapshot): MobileSnapshot {
   };
 }
 
-export function readSavedThread(scope: SavedChatsScope, target: string): MobileSnapshot | null {
+export function readSavedThread(
+  scope: SavedChatsScope,
+  target: string,
+  threadId?: string,
+): MobileSnapshot | null {
   if (!isVerifiedScopeCurrent(scope)) return null;
   try {
-    const data = readJson(spaceFile(scope, target), scopeKey(scope, target));
+    const key = scopeKey(scope, target);
+    const file = spaceFile(scope, target, false);
+    const cached = threadMemoryCache.get(key);
+    if (
+      cached &&
+      cached.uri === file.uri &&
+      cached.locale === getActiveUiLocale() &&
+      file.exists &&
+      (file.lastModified ?? 0) === cached.mtime &&
+      file.size === cached.size
+    ) {
+      return matchesSavedChat(cached.snapshot, target, threadId) ? cached.snapshot : null;
+    }
+    const data = readJson(file, key);
     const snapshot = data?.snapshot as MobileSnapshot | undefined;
     if (
       !snapshot ||
-      savedChatTarget(snapshot) !== target ||
+      !matchesSavedChat(snapshot, target, threadId) ||
       typeof snapshot.threadId !== "string" ||
       !isRows(snapshot.messages) ||
       !snapshot.messages.every(
@@ -280,11 +345,13 @@ export function readSavedThread(scope: SavedChatsScope, target: string): MobileS
       )
     )
       return null;
-    return displayIdentityResult(
+    const result = displayIdentityResult(
       ["threads", "get"],
       savedThreadSnapshot(snapshot),
       identityLabels(),
     ) as MobileSnapshot;
+    rememberThread(key, file, result);
+    return result;
   } catch {
     return null;
   }
@@ -294,21 +361,27 @@ function writeSavedFile(
   scope: SavedChatsScope,
   target: string,
   data: Record<string, unknown>,
-): void {
-  if (!isVerifiedScopeCurrent(scope)) return;
+): File | null {
+  if (!isVerifiedScopeCurrent(scope)) return null;
   const text = JSON.stringify(data);
   const bytes = new TextEncoder().encode(text).length;
-  if (bytes > SAVED_CHAT_MAX_BYTES) return;
+  if (bytes > SAVED_CHAT_MAX_BYTES) return null;
+  const file = spaceFile(scope, target);
+  if (onDiskText.get(file.uri) === text && file.exists && file.size === bytes) return file;
   const isInbox = (name: string) => name === "inbox.json";
   // An inbox makes room among inboxes and a chat among chats; only chats give way to bytes.
-  folder.write(spaceFile(scope, target), text, {
+  onDiskText.delete(file.uri);
+  folder.write(file, text, {
     totalBytes: SAVED_CHATS_MAX_BYTES,
+    bytes,
     evictable: (name) => !isInbox(name),
     counts: [
       { matches: isInbox, max: SAVED_INBOXES },
       { matches: (name) => !isInbox(name), max: SAVED_CHATS },
     ],
   });
+  onDiskText.set(file.uri, text);
+  return file;
 }
 
 export function writeSavedThread(
@@ -318,10 +391,19 @@ export function writeSavedThread(
 ): void {
   if (!isVerifiedScopeCurrent(scope) || savedChatTarget(snapshot) !== target) return;
   try {
-    writeSavedFile(scope, target, {
-      key: scopeKey(scope, target),
-      snapshot: savedThreadSnapshot(snapshot),
+    const key = scopeKey(scope, target);
+    const trimmed = savedThreadSnapshot(snapshot);
+    const file = writeSavedFile(scope, target, {
+      key,
+      snapshot: trimmed,
     });
+    if (file) {
+      rememberThread(
+        key,
+        file,
+        displayIdentityResult(["threads", "get"], trimmed, identityLabels()) as MobileSnapshot,
+      );
+    }
   } catch {}
 }
 
@@ -333,7 +415,13 @@ onConversationCleared((botId) => forgetSavedThread({ botId }));
  * Space selected when the clear finishes need not be the one it was cleared in.
  */
 function forgetSavedThread(target: { botId?: string; groupId?: string }) {
-  const name = `${encodeURIComponent(savedChatTarget(target))}.json`;
+  const name = savedFileName(savedChatTarget(target));
+  for (const [key, entry] of threadMemoryCache) {
+    if (entry.uri.endsWith(`/${name}`)) threadMemoryCache.delete(key);
+  }
+  for (const uri of [...onDiskText.keys()]) {
+    if (uri.endsWith(`/${name}`)) onDiskText.delete(uri);
+  }
   const remove = (directory: Directory) => {
     for (const entry of directory.list()) {
       if (entry instanceof File) {
@@ -346,7 +434,47 @@ function forgetSavedThread(target: { botId?: string; groupId?: string }) {
   } catch {}
 }
 
+const lastListedBySpace = new Map<string, string>();
+
+/** Drops the saved copies of chats the server no longer lists in a Space it does list. */
+export function forgetUnlistedThreads(
+  scope: SavedChatsScope,
+  spaces: readonly Pick<MobileSpace, "id" | "bots" | "groups">[],
+): void {
+  if (!isVerifiedScopeCurrent(scope)) return;
+  try {
+    for (const { id: spaceId, bots, groups } of spaces) {
+      const directory = spaceDirectory({ ...scope, spaceId });
+      const listedKeys = [
+        ...bots.map((bot) => savedFileName(savedChatTarget({ botId: bot.id }))),
+        ...groups.map((group) => savedFileName(savedChatTarget({ groupId: group.id }))),
+      ];
+      const signature = listedKeys.join("\0");
+      if (lastListedBySpace.get(directory.uri) === signature) continue;
+      if (!directory.exists) {
+        lastListedBySpace.set(directory.uri, signature);
+        continue;
+      }
+      const listed = new Set([savedFileName("inbox"), ...listedKeys]);
+      for (const entry of directory.list()) {
+        if (entry instanceof File && !listed.has(entry.name)) {
+          folder.remove(entry);
+          onDiskText.delete(entry.uri);
+          for (const [key, cached] of threadMemoryCache) {
+            if (cached.uri === entry.uri) threadMemoryCache.delete(key);
+          }
+        }
+      }
+      lastListedBySpace.set(directory.uri, signature);
+    }
+  } catch {}
+}
+
 export function clearSavedChats(): void {
+  createdDirs.clear();
+  onDiskText.clear();
+  threadMemoryCache.clear();
+  lastListedBySpace.clear();
   clearLegacySavedChats();
   try {
     folder.clear();

@@ -1,20 +1,24 @@
+import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
-  OutgoingDraftValues,
+  isValidOutgoingDraftValues,
   outgoingDraftAnswer,
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ErrorText } from "../ui/error-text";
+import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
 export function OutgoingDraftCard({
   block,
@@ -32,161 +36,243 @@ export function OutgoingDraftCard({
   const draft = block.outgoingDraft!;
   const { t } = useLingui();
   const tokens = useMobileTokens();
+  const appearance = useResolvedAppearance();
   const readOnly = useThreadReadOnly();
   const [values, setValues] = useState(draft.values);
   const answer = useSave({
     save: (input: { runId: string; answer: string }, send) =>
       send("threads/answer", { ...target, messageId, ...input }),
   });
-  const { status, shown, isEmail } = outgoingDraftPresentation(
-    block,
-    draft.values,
-    values,
-    canAnswer && Boolean(runId) && !readOnly,
-    !answer.pending && !answer.error ? answer.input?.answer : undefined,
-  );
-  const open = status === "pending";
+  const { status, open, shown, isEmail, isPost, isReply, showCc, showBcc, hasAlways } =
+    outgoingDraftPresentation(
+      block,
+      draft.values,
+      values,
+      canAnswer && Boolean(runId) && !readOnly,
+      !answer.pending && !answer.error ? answer.input?.answer : undefined,
+    );
+  const valid = isValidOutgoingDraftValues(draft, values);
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const body = [typeScale.body, { color: tokens.foreground }];
   const subjectStyle = [typeScale.headline, { color: tokens.foreground }];
   const editable = Boolean(open && !answer.pending);
+  const replyLink = isPost ? draft.replyLink : undefined;
 
   return (
-    <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
-      <View style={styles.content}>
-        <View style={styles.header}>
-          <NativeSymbol
-            ios={isEmail ? "envelope" : "bubble.left"}
-            android={isEmail ? "mail-outline" : "chatbubble-outline"}
-            size={16}
-            color={tokens.mutedForeground}
-          />
-          <Text style={caption}>{t`${draft.source} draft`}</Text>
-        </View>
-        {open && block.detail ? (
-          <Text
-            style={[styles.warning, { borderStartColor: tokens.warning, color: tokens.foreground }]}
+    <ThreadCard surface="fill" gap={10}>
+      <View style={styles.header}>
+        <NativeSymbol
+          ios={isEmail ? "envelope" : isPost ? "globe" : "bubble.left"}
+          android={isEmail ? "mail-outline" : isPost ? "globe-outline" : "chatbubble-outline"}
+          size={15}
+          color={tokens.mutedForeground}
+        />
+        <Text style={[caption, styles.headerLabel]}>
+          {isReply ? t`${draft.source} reply` : t`${draft.source} draft`}
+        </Text>
+        {replyLink ? (
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => void openExternalUrl(replyLink)}
+            hitSlop={8}
+            style={({ pressed }) => [styles.replyLink, pressed && styles.pressed]}
           >
-            {block.detail}
-          </Text>
+            <Text style={caption}>{t`View post`}</Text>
+            <NativeSymbol
+              ios="arrow.up.right"
+              android="open-outline"
+              size={12}
+              color={tokens.mutedForeground}
+            />
+          </Pressable>
+        ) : open && runId && hasAlways ? (
+          <View style={styles.menuWrap}>
+            <MenuView
+              actions={[{ id: "always", title: t`Allow recipients for this bot` }]}
+              colorScheme={appearance}
+              onPressAction={({ nativeEvent }) => {
+                if (nativeEvent.event === "always" && valid && !answer.pending) {
+                  answer.run({ runId, answer: outgoingDraftAnswer(values, { always: true }) });
+                }
+              }}
+            >
+              <View
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={t`More approval options`}
+                style={styles.menuButton}
+              >
+                <NativeSymbol
+                  ios="ellipsis"
+                  android="ellipsis-horizontal"
+                  size={18}
+                  color={tokens.mutedForeground}
+                />
+              </View>
+            </MenuView>
+          </View>
         ) : null}
-        {shown.kind === "email" ? (
-          open && values.kind === "email" ? (
-            <TextInput
-              accessibilityLabel={t`Subject`}
-              placeholder={t`Subject`}
-              placeholderTextColor={tokens.mutedForeground}
-              value={values.subject}
-              onChangeText={(subject) => setValues({ ...values, subject })}
-              style={[styles.input, ...subjectStyle]}
-              editable={editable}
-            />
-          ) : shown.subject ? (
-            <Text style={subjectStyle}>{shown.subject}</Text>
-          ) : null
-        ) : null}
-        <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
-          <Text style={caption}>{toLabel}</Text>
-          {open ? (
-            <TextInput
-              accessibilityLabel={toLabel}
-              keyboardType={isEmail ? "email-address" : "default"}
-              autoCapitalize="none"
-              autoCorrect={false}
-              multiline
-              value={values.to}
-              onChangeText={(to) => setValues({ ...values, to })}
-              style={[styles.input, styles.recipientValue, ...body]}
-              editable={editable}
-            />
-          ) : (
-            <Text style={[styles.recipientValue, ...body]}>{shown.to}</Text>
-          )}
-        </View>
-        {open ? (
-          <TextInput
-            accessibilityLabel={t`Message`}
-            placeholder={t`Message`}
-            placeholderTextColor={tokens.mutedForeground}
-            value={values.body}
-            onChangeText={(body) => setValues({ ...values, body })}
-            style={[styles.input, styles.message, ...body]}
-            editable={editable}
-            multiline
-          />
-        ) : (
-          <Text style={body}>{shown.body}</Text>
-        )}
       </View>
-      <View
-        style={[styles.footer, { backgroundColor: native.fill, borderTopColor: tokens.border }]}
-      >
-        {open && runId ? (
-          <>
-            <NativeActionButton
-              label={t`Discard`}
-              prominence="quiet"
-              disabled={answer.pending}
-              onPress={() => answer.run({ runId, answer: "deny" })}
-            />
-            <NativeActionButton
-              label={t`Send`}
-              busy={answer.pending && answer.input?.answer !== "deny"}
-              disabled={answer.pending || !OutgoingDraftValues.safeParse(values).success}
-              onPress={() => answer.run({ runId, answer: outgoingDraftAnswer(values) })}
-            />
-          </>
-        ) : (
-          <Text style={caption}>
-            {status === "expired"
-              ? t`Expired`
-              : status === "discarded"
-                ? t`Discarded`
-                : status === "approved"
-                  ? t`Approved`
-                  : t`No longer active`}
-          </Text>
-        )}
-      </View>
-      {answer.error ? (
-        <Text accessibilityRole="alert" style={[styles.error, { color: tokens.destructive }]}>
-          {errorText(answer.error, t`Couldn’t submit the draft`)}
+      {open && block.detail ? (
+        <Text
+          style={[styles.warning, { borderStartColor: tokens.warning, color: tokens.foreground }]}
+        >
+          {block.detail}
         </Text>
       ) : null}
-    </View>
+      {shown.kind === "email" ? (
+        open && values.kind === "email" ? (
+          <TextInput
+            accessibilityLabel={t`Subject`}
+            placeholder={t`Subject`}
+            placeholderTextColor={tokens.mutedForeground}
+            value={values.subject}
+            onChangeText={(subject) => setValues({ ...values, subject })}
+            style={[styles.input, ...subjectStyle]}
+            editable={editable}
+          />
+        ) : shown.subject ? (
+          <Text style={subjectStyle}>{shown.subject}</Text>
+        ) : null
+      ) : null}
+      {shown.kind === "post" || values.kind === "post" ? null : (
+        <View style={[styles.recipients, { borderBottomColor: tokens.border }]}>
+          <View style={styles.recipientRow}>
+            <Text style={caption}>{toLabel}</Text>
+            {open ? (
+              <TextInput
+                accessibilityLabel={toLabel}
+                keyboardType={isEmail ? "email-address" : "default"}
+                autoCapitalize="none"
+                autoCorrect={false}
+                multiline
+                value={values.to}
+                onChangeText={(to) => setValues({ ...values, to })}
+                style={[styles.input, styles.recipientValue, ...body]}
+                editable={editable}
+              />
+            ) : (
+              <Text style={[styles.recipientValue, ...body]}>{shown.to}</Text>
+            )}
+          </View>
+          {showCc && shown.kind === "email" && values.kind === "email" ? (
+            <View style={styles.recipientRow}>
+              <Text style={caption}>{t`Cc`}</Text>
+              {open ? (
+                <TextInput
+                  accessibilityLabel={t`Cc`}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  multiline
+                  value={values.cc ?? ""}
+                  onChangeText={(cc) => setValues({ ...values, cc })}
+                  style={[styles.input, styles.recipientValue, ...body]}
+                  editable={editable}
+                />
+              ) : (
+                <Text style={[styles.recipientValue, ...body]}>{shown.cc}</Text>
+              )}
+            </View>
+          ) : null}
+          {showBcc && shown.kind === "email" && values.kind === "email" ? (
+            <View style={styles.recipientRow}>
+              <Text style={caption}>{t`Bcc`}</Text>
+              {open ? (
+                <TextInput
+                  accessibilityLabel={t`Bcc`}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  multiline
+                  value={values.bcc ?? ""}
+                  onChangeText={(bcc) => setValues({ ...values, bcc })}
+                  style={[styles.input, styles.recipientValue, ...body]}
+                  editable={editable}
+                />
+              ) : (
+                <Text style={[styles.recipientValue, ...body]}>{shown.bcc}</Text>
+              )}
+            </View>
+          ) : null}
+        </View>
+      )}
+      {open ? (
+        <TextInput
+          accessibilityLabel={t`Message`}
+          placeholder={t`Message`}
+          placeholderTextColor={tokens.mutedForeground}
+          value={values.body}
+          onChangeText={(body) => setValues({ ...values, body })}
+          style={[styles.input, isPost ? styles.postMessage : styles.emailMessage, ...body]}
+          editable={editable}
+          multiline
+        />
+      ) : (
+        <Text style={body}>{shown.body}</Text>
+      )}
+      {open && runId ? (
+        <ThreadCardActions>
+          <NativeActionButton
+            label={isPost ? t`Post` : t`Send`}
+            fill={false}
+            busy={answer.pending && answer.input?.answer !== "deny"}
+            disabled={answer.pending || !valid}
+            onPress={() => answer.run({ runId, answer: outgoingDraftAnswer(values) })}
+          />
+          <NativeActionButton
+            label={t`Discard`}
+            prominence="secondary"
+            disabled={answer.pending}
+            onPress={() => answer.run({ runId, answer: "deny" })}
+          />
+        </ThreadCardActions>
+      ) : (
+        <Text style={caption}>
+          {status === "expired"
+            ? t`Expired`
+            : status === "discarded"
+              ? t`Discarded`
+              : status === "approved"
+                ? t`Approved`
+                : t`No longer active`}
+        </Text>
+      )}
+      {answer.error ? (
+        <ErrorText>{errorText(answer.error, t`Couldn’t submit the draft`)}</ErrorText>
+      ) : null}
+    </ThreadCard>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    maxWidth: 576,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: "hidden",
+  header: { flexDirection: "row", alignItems: "center", gap: 6 },
+  headerLabel: { fontWeight: "500" },
+  replyLink: { marginStart: "auto", flexDirection: "row", alignItems: "center", gap: 3 },
+  menuWrap: { marginStart: "auto" },
+  menuButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: 36,
+    minHeight: 36,
+    marginVertical: -10,
+    marginEnd: -10,
   },
-  content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, gap: 12 },
-  header: { flexDirection: "row", alignItems: "center", gap: 8 },
+  pressed: { opacity: 0.6 },
   warning: { ...typeScale.secondary, borderStartWidth: 2, paddingStart: 10 },
   input: { padding: 0 },
-  recipient: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 10,
+  recipients: {
+    gap: 6,
     paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  recipientValue: { flex: 1 },
-  message: { minHeight: 72, textAlignVertical: "top" },
-  footer: {
+  recipientRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    gap: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: "baseline",
+    gap: 10,
   },
-  error: { paddingHorizontal: 16, paddingBottom: 12 },
+  recipientValue: { flex: 1 },
+  emailMessage: { minHeight: 72, textAlignVertical: "top" },
+  postMessage: { minHeight: 24, textAlignVertical: "top" },
 });

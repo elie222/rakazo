@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { LinkFavicons } from "@rakazo/chat-ui/web";
-import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
+import type { LinkFavicons } from "@rakazo/chat-ui/web-context";
+import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web-context";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
@@ -13,17 +13,18 @@ import {
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { LoadingState } from "./components/ai/primitives";
 import { SubscriptionGate } from "./components/billing/SubscriptionGate";
 import { AiDataConsentPrompt } from "./components/call/AiDataConsentPrompt";
-import { CallLayout } from "./components/call/CallLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
 import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
+import { fetchAuthCapabilities } from "./lib/auth/auth-capabilities";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
   holdAnonymousGate,
@@ -44,23 +45,45 @@ import { syncLogOutFailure } from "./lib/auth/sign-out";
 import { releaseSsoAutoStart } from "./lib/auth/sso-auto-start";
 import { completeSsoCallback, SSO_CALLBACK_PATH } from "./lib/auth/sso-flow";
 import { syncWebLogoAvatarIdentity } from "./lib/bots/logo-avatar-activity";
-import { syncCallIdentity } from "./lib/calls/call-session";
+import { syncCallIdentity } from "./lib/calls/call-runtime-hooks";
+import { claimComposerDrafts } from "./lib/composer/composer-draft";
 import { analyticsSurface } from "./lib/platform/desktop";
 import { identifyMonitoringUser } from "./lib/platform/monitoring";
 import { markAfterPaint, markOnce } from "./lib/platform/performance";
 import { lazyComponent } from "./lib/platform/preload-recovery";
+import { collectionsRailPreference } from "./lib/preferences/collections-rail-pref";
 import { remoteImagesPreference } from "./lib/preferences/remote-images-preference";
-import { QueryUserProvider, setQueryUser } from "./lib/query/query";
+import { QueryUserProvider, setQueryUser, useSpaceQueries } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
-import { useLab } from "./lib/use-lab";
+import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
-import { IntegrationSetupPage } from "./pages/integrations/IntegrationSetup";
-import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
-import { SlackInstallCallbackPage } from "./pages/integrations/SlackInstallCallback";
-import { SharedPagePage } from "./pages/SharedPage";
-import { ShellPage } from "./pages/Shell";
-import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
+import { readShellOverlay, shellOverlayAnalyticsScreen } from "./pages/shell/shell-overlay-url";
+
+const ShellPage = lazyComponent(() => import("./pages/Shell").then((module) => module.ShellPage));
+const CallLayout = lazyComponent(() =>
+  import("./components/call/CallLayout").then((module) => module.CallLayout),
+);
+
+const IntegrationSetupPage = lazyComponent(() =>
+  import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
+);
+const McpOAuthCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/McpOAuthCallback").then((module) => module.McpOAuthCallbackPage),
+);
+const SlackInstallCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/SlackInstallCallback").then(
+    (module) => module.SlackInstallCallbackPage,
+  ),
+);
+const SharedPagePage = lazyComponent(() =>
+  import("./pages/SharedPage").then((module) => module.SharedPagePage),
+);
+const ComputerSignInCallbackPage = lazyComponent(() =>
+  import("./pages/settings/ComputerSignInCallback").then(
+    (module) => module.ComputerSignInCallbackPage,
+  ),
+);
 
 const AccountApiKeysPage = lazyComponent(() =>
   import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
@@ -93,8 +116,17 @@ const NotFoundPage = lazyComponent(() =>
 const ArtifactsPage = lazyComponent(() =>
   import("./pages/space/Artifacts").then((module) => module.ArtifactsPage),
 );
-const BoardPage = lazyComponent(() =>
-  import("./pages/space/Board").then((module) => module.BoardPage),
+const DashboardPage = lazyComponent(() =>
+  import("./pages/space/Dashboard").then((module) => module.DashboardPage),
+);
+const CalendarPage = lazyComponent(() =>
+  import("./pages/space/Calendar").then((module) => module.CalendarPage),
+);
+const CollectionsPage = lazyComponent(() =>
+  import("./pages/space/Collections").then((module) => module.CollectionsPage),
+);
+const MailPage = lazyComponent(() =>
+  import("./pages/space/Mail").then((module) => module.MailPage),
 );
 const AdminDefaultsPage = lazyComponent(() =>
   import("./pages/auth/AdminDefaultsPage").then((module) => module.AdminDefaultsPage),
@@ -104,6 +136,11 @@ const AdminPage = lazyComponent(() =>
 );
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
+);
+const AdminBotTemplatesPage = lazyComponent(() =>
+  import("./pages/bot-templates/AdminBotTemplatesPage").then(
+    (module) => module.AdminBotTemplatesPage,
+  ),
 );
 const AdminAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
@@ -135,7 +172,7 @@ const linkFavicons: LinkFavicons = {
 
 /** A page app's own address, whichever of its sign-in steps is showing. */
 function pageAppPath(pathname: string): string {
-  return pathname.replace(/\/email$/, "");
+  return pathname.replace(/^(\/page\/[^/]+(?:\/print)?)\/email\/*$/i, "$1");
 }
 
 /** Where sign-in returns a page app: its own address, with the Space it is pinned to. */
@@ -172,13 +209,33 @@ export function App() {
   );
 }
 
+function WorkspaceAppRailLayout() {
+  const { pathname } = useLocation();
+  const collectionsRail = collectionsRailPreference.use();
+  const spaceQueries = useSpaceQueries();
+  const collectionsQuery = useQuery({
+    ...spaceQueries.collections.list.queryOptions({ input: {} }),
+    enabled: collectionsRail === "auto",
+  });
+  const showCollectionsInRail =
+    collectionsRail === "show" ||
+    (collectionsRail === "auto" &&
+      ((collectionsQuery.data?.length ?? 0) > 0 || pathname.startsWith("/app/collections")));
+  const workspaceApps = useWorkspaceApps(showCollectionsInRail);
+  return <AppRailLayout apps={workspaceApps} />;
+}
+
 function SessionApp() {
   const [searchParams] = useSearchParams();
   const next = signInNext(searchParams.get("next"));
-  const boardEnabled = useLab("board");
   const session = authClient.useSession();
   const { pathname, search } = useLocation();
-  const screen = analyticsScreen(pathname);
+  const workspaceApps = useWorkspaceApps();
+  const dashboardEnabled = workspaceApps.some((app) => app.id === "dashboard");
+  const mailEnabled = workspaceApps.some((app) => app.id === "mail");
+  const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
+  const screen =
+    shellOverlayAnalyticsScreen(readShellOverlay(searchParams)) ?? analyticsScreen(pathname);
   const analyticsUserId = session.data?.user.id;
   const sessionCreatedAt = session.data?.session?.createdAt;
   const lastScreen = useRef<string | undefined>(undefined);
@@ -203,6 +260,7 @@ function SessionApp() {
   const gate = sessionGate(session);
   useLayoutEffect(() => {
     if (gate !== "authenticated" && gate !== "anonymous") return;
+    setQueryUser(analyticsUserId ?? null);
     syncWebLogoAvatarIdentity(analyticsUserId ?? null);
     syncCallIdentity(analyticsUserId ?? null);
     syncLogOutFailure(gate === "authenticated");
@@ -211,9 +269,6 @@ function SessionApp() {
       if (sessionCreatedAt) releaseSsoAutoStart(new Date(sessionCreatedAt));
     }
   }, [gate, analyticsUserId, sessionCreatedAt]);
-  useEffect(() => {
-    if (gate === "authenticated" || gate === "anonymous") setQueryUser(analyticsUserId ?? null);
-  }, [gate, analyticsUserId]);
   const [holdingUnreachable, setHoldingUnreachable] = useState(false);
   const nextHolding = holdUnreachableGate(gate, holdingUnreachable);
   if (nextHolding !== holdingUnreachable) setHoldingUnreachable(nextHolding);
@@ -235,6 +290,8 @@ function SessionApp() {
   }
 
   const user = session.data?.user;
+  // During render, because a composer below reads its draft before any effect here runs.
+  if (user) claimComposerDrafts(user.id);
   return (
     <QueryUserProvider value={user?.id ?? null}>
       <AiDataConsentPrompt key={user?.id ?? "anonymous"} />
@@ -245,10 +302,7 @@ function SessionApp() {
               <Route
                 path="/"
                 element={
-                  <Navigate
-                    to={user ? "/app" : hasSignedInBefore() ? "/sign-in" : "/sign-up"}
-                    replace
-                  />
+                  user ? <Navigate to="/app" replace /> : <DefaultAuthRedirect next={next} />
                 }
               />
               {["/sign-in", "/sign-in/email"].map((path) => (
@@ -331,10 +385,10 @@ function SessionApp() {
                   path={path}
                   element={
                     user ? (
-                      pathname.endsWith("/email") ? (
+                      path.endsWith("/email") ? (
                         <Navigate to={`${pageAppPath(pathname)}${search}`} replace />
                       ) : (
-                        <PageAppPage printOnly={pathname.endsWith("/print")} />
+                        <PageAppPage printOnly={path.endsWith("/print")} />
                       )
                     ) : !signInNext(pageAppNext(pathname, search)) ? (
                       // An address sign-in cannot return to is signed in to the ordinary way.
@@ -437,6 +491,16 @@ function SessionApp() {
                 }
               />
               <Route
+                path="/admin/templates"
+                element={
+                  user ? (
+                    <AdminBotTemplatesPage />
+                  ) : (
+                    <Navigate to="/sign-in?next=/admin/templates" replace />
+                  )
+                }
+              />
+              <Route
                 path="/join/:invitationId"
                 element={
                   user ? (
@@ -462,10 +526,7 @@ function SessionApp() {
                   user ? (
                     <RedeemPage key={pathname} />
                   ) : (
-                    <Navigate
-                      to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
-                      replace
-                    />
+                    <DefaultAuthRedirect next={pathname} keepNextWhenOpen />
                   )
                 }
               />
@@ -508,15 +569,28 @@ function SessionApp() {
                   )
                 }
               >
-                <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
+                <Route element={<WorkspaceAppRailLayout />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
-                  {boardEnabled ? (
+                  {dashboardEnabled ? (
+                    <Route path="/app/dashboard" element={<DashboardPage />} />
+                  ) : null}
+                  {mailEnabled ? (
                     <Route element={<CallLayout />}>
-                      <Route path="/app/board" element={<BoardPage />} />
+                      <Route path="/app/mail" element={<MailPage />} />
                     </Route>
                   ) : null}
+                  {calendarEnabled ? (
+                    <Route element={<CallLayout />}>
+                      <Route path="/app/calendar" element={<CalendarPage />} />
+                    </Route>
+                  ) : null}
+                  <Route path="/app/board" element={<Navigate to="/app/collections" replace />} />
+                  <Route element={<CallLayout />}>
+                    <Route path="/app/collections" element={<CollectionsPage />} />
+                    <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
+                  </Route>
                 </Route>
                 <Route element={<CallLayout />}>
                   <Route path="/onboarding/:step?" element={<OnboardingPage />} />
@@ -535,6 +609,39 @@ function SessionApp() {
   );
 }
 
+function DefaultAuthRedirect({
+  next,
+  keepNextWhenOpen = false,
+}: {
+  next: string | null;
+  keepNextWhenOpen?: boolean;
+}) {
+  const returning = hasSignedInBefore();
+  const [registrationClosed, setRegistrationClosed] = useState<boolean>();
+  useEffect(() => {
+    if (returning) return;
+    let active = true;
+    void fetchAuthCapabilities().then(
+      (capabilities) => {
+        if (active) setRegistrationClosed(capabilities.registrationOpen === false);
+      },
+      () => {
+        // Keep the usual destination so the auth page can retry its capabilities lookup.
+        if (active) setRegistrationClosed(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [returning]);
+
+  if (!returning && registrationClosed === undefined) return <PageLoading />;
+  const path = returning || registrationClosed ? "/sign-in" : "/sign-up";
+  const query =
+    next && (keepNextWhenOpen || registrationClosed) ? `?next=${encodeURIComponent(next)}` : "";
+  return <Navigate to={path + query} replace />;
+}
+
 /**
  * A session lookup that never reached the server is not a sign-out, so the app
  * waits and retries here instead of routing to sign-in and stranding a signed-in
@@ -542,6 +649,8 @@ function SessionApp() {
  */
 function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
   const { t } = useLingui();
+  const [prolonged, setProlonged] = useState(false);
+  useTimeout(() => setProlonged(true), 45_000);
   // Each retry is a new object, so a lookup that answers after Retry now cannot advance it.
   const [retry, setRetry] = useState({ attempt: 0, delay: sessionRetryDelayMs(0) });
   useTimeout(
@@ -563,9 +672,11 @@ function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
     <div className="grid h-full place-items-center bg-background px-6 text-center">
       <div className="flex flex-col items-center">
         <LoadingState label={t`Reconnecting`} />
-        <p className="mt-3 text-body text-muted-foreground/80">
-          <Trans>Can&apos;t reach the server.</Trans>
-        </p>
+        {prolonged && (
+          <p className="mt-3 text-body text-muted-foreground/80">
+            <Trans>Can&apos;t reach the server.</Trans>
+          </p>
+        )}
         <div className="mt-4">
           <Button variant="secondary" onClick={() => setRetry({ attempt: 0, delay: 0 })}>
             <Trans>Retry now</Trans>

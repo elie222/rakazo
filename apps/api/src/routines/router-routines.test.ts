@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
+import { Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
@@ -21,8 +22,7 @@ describe("routine live Codex model validation", () => {
         timezone: "UTC",
         active: false,
         notify: false,
-        webhookEnabled: false,
-        githubEnabled: false,
+        subscriptions: [] as { kind: string }[],
         messageProvider: null,
         emailSenders: null,
         watch: null,
@@ -146,8 +146,7 @@ describe("routines.list", () => {
     timezone: "UTC",
     active: true,
     notify: false,
-    webhookEnabled: false,
-    githubEnabled: false,
+    subscriptions: [] as { kind: string }[],
     messageProvider: null,
     emailSenders: null,
     modelProvider: null,
@@ -287,8 +286,7 @@ describe("routines.update", () => {
     timezone: "UTC",
     active: false,
     notify: false,
-    webhookEnabled: false,
-    githubEnabled: false,
+    subscriptions: [] as { kind: string }[],
     messageProvider: null,
     emailSenders: null,
     watch: null,
@@ -320,6 +318,9 @@ describe("routines.update", () => {
     const enqueue = vi.fn(async () => undefined);
     const cancel = vi.fn(async () => undefined);
     const prisma = {
+      space: { findFirst: async () => null, findUnique: async () => null },
+      connection: { findMany: async () => [] },
+      spacePolicy: { findUnique: async () => null },
       spaceMember: {
         findMany: vi.fn(async () => [
           { userId: "user-1", member: { user: { name: "Riley", email: "riley@example.test" } } },
@@ -354,6 +355,15 @@ describe("routines.update", () => {
       },
     };
     const handler = appHandler({
+      connectors: {
+        discoverTools: async () => [
+          {
+            name: "list_items",
+            readOnly: true,
+            route: { connectorId: "installed", resourceId: "first", toolName: "list_items" },
+          },
+        ],
+      },
       prisma,
       env: { sandboxProvider: "fake" },
       events: { append: vi.fn(async () => undefined) },
@@ -429,9 +439,10 @@ describe("routines.update", () => {
       crons: ["0 9 * * *"],
       active: true,
       nextRunAt: new Date(Date.now() + 60_000),
-      webhookEnabled: true,
-      githubEnabled: true,
-      eventFilters: { webhook: { contains: ["invoice"] }, git: { contains: ["release"] } },
+      subscriptions: [
+        { kind: "webhook", contains: ["invoice"] },
+        { kind: "git", contains: ["release"] },
+      ],
     };
     const edit = { active: undefined, runAt: undefined };
     const renamed = fixture(false, false, limited);
@@ -440,14 +451,49 @@ describe("routines.update", () => {
 
     const unhooked = fixture(false, false, limited);
     expect((await unhooked.call({ ...edit, webhookEnabled: false })).status).toBe(200);
-    expect(unhooked.update.mock.calls[0]![0].data.eventFilters).toEqual({
-      git: { contains: ["release"] },
-    });
-
+    expect(unhooked.update.mock.calls[0]![0].data.subscriptions).toEqual([
+      { kind: "git", contains: ["release"] },
+    ]);
     const refused = fixture(false, false, limited);
     const email = { email: { contains: ["invoice"] } };
     expect((await refused.call({ ...edit, eventFilters: email })).status).toBe(400);
     expect(refused.update).not.toHaveBeenCalled();
+  });
+
+  it("preserves app and Space events on a legacy edit and honors an explicit replacement", async () => {
+    const app = {
+      kind: "app",
+      provider: "example",
+      app: "calendar",
+      event: "created",
+      accountId: "account",
+      config: { folder: "team" },
+    };
+    const topic = { kind: "event", topic: "build", contains: ["deploy"] };
+    const saved = { crons: ["0 9 * * *"], subscriptions: [{ kind: "webhook" }, topic, app] };
+    const legacy = fixture(false, false, saved);
+    const edit = { active: undefined, runAt: undefined, webhookEnabled: false };
+    expect((await legacy.call(edit)).status).toBe(200);
+    expect(legacy.update.mock.calls[0]![0].data.subscriptions).toEqual([topic, app]);
+    const stale = fixture(false, false, saved);
+    expect(
+      (
+        await stale.call({
+          ...edit,
+          subscriptions: [],
+          expectedSubscriptions: [{ kind: "webhook" }, topic],
+        })
+      ).status,
+    ).toBe(409);
+    expect(stale.update).not.toHaveBeenCalled();
+    const replacement = fixture(false, false, saved);
+    expect(
+      (await replacement.call({ ...edit, subscriptions: [], webhookEnabled: true })).status,
+    ).toBe(200);
+    expect(replacement.update.mock.calls[0]![0].data.subscriptions).toEqual([]);
+    expect(replacement.update.mock.calls[0]![0].where.subscriptions).toEqual({
+      equals: saved.subscriptions,
+    });
   });
 
   it("pauses, renames or clears a change trigger whose settings no longer read", async () => {
@@ -456,9 +502,8 @@ describe("routines.update", () => {
       crons: [],
       active: true,
       nextRunAt: new Date(Date.now() + 60_000),
-      webhookEnabled: true,
-      eventFilters: { webhook: { contains: ["deploy"] }, watch: { contains: ["refund"] } },
-      watch: { kind: "teleport" },
+      subscriptions: [{ kind: "webhook", contains: ["deploy"] }],
+      watch: { kind: "teleport", filter: { contains: ["refund"] } },
     };
     const edit = { active: undefined, runAt: undefined };
     for (const patch of [{ active: false }, { name: "Renamed" }]) {
@@ -472,10 +517,7 @@ describe("routines.update", () => {
 
     const cleared = fixture(false, false, broken);
     expect((await cleared.call({ ...edit, watch: null })).status).toBe(200);
-    expect(cleared.update.mock.calls[0]![0].data.eventFilters).toEqual({
-      webhook: { contains: ["deploy"] },
-    });
-
+    expect(cleared.update.mock.calls[0]![0].data.watch).toEqual(Prisma.DbNull);
     // Turned back on after the watch tick paused it, it checks again so the tick can report it.
     const resumed = fixture(false, false, { ...broken, active: false, nextRunAt: null });
     expect((await resumed.call({ runAt: undefined })).status).toBe(200);
@@ -483,8 +525,7 @@ describe("routines.update", () => {
 
     const ending = fixture(false, false, {
       ...broken,
-      webhookEnabled: false,
-      eventFilters: {},
+      subscriptions: [],
       endsAt: new Date(Date.now() + 86_400_000),
     });
     expect((await ending.call({ ...edit, name: "Renamed" })).status).toBe(200);
@@ -500,14 +541,55 @@ describe("routines.update", () => {
     expect(update.mock.calls[0]![0].data).not.toHaveProperty("watchState");
   });
 
+  it("keeps a restock watch's last stock until it watches another page or variant", async () => {
+    const restock = {
+      kind: "restock",
+      url: "https://shop.example.com/boots",
+      variant: "Blue / M",
+      everyMinutes: 30,
+      loud: false,
+    };
+    const watching = {
+      crons: [],
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+      watch: restock,
+      watchState: { restock: { lastKnownAvailability: "unavailable" } },
+    };
+    const edit = { active: undefined, runAt: undefined };
+    const saved = async (watch: Record<string, unknown>) => {
+      const { call, update } = fixture(false, false, watching);
+      expect((await call({ ...edit, watch: { ...restock, ...watch } })).status).toBe(200);
+      return update.mock.calls[0]![0].data;
+    };
+    expect(await saved({ everyMinutes: 60 })).not.toHaveProperty("watchState");
+    expect(await saved({ loud: true })).not.toHaveProperty("watchState");
+    expect((await saved({ url: "https://shop.example.com/hats" })).watchState).toBe(Prisma.DbNull);
+    expect((await saved({ variant: "Red / L" })).watchState).toBe(Prisma.DbNull);
+  });
+
+  it("binds a replacement tool before the first scheduled check", async () => {
+    const { call, update } = fixture(false, false, {
+      crons: [],
+      watch: { kind: "tool", tool: "list_old", installId: "old" },
+    });
+    const watch = { kind: "tool", tool: "list_items", everyMinutes: 30 };
+    expect((await call({ runAt: undefined, watch })).status).toBe(200);
+    expect(update.mock.calls[0]![0].data.watch).toMatchObject({ installId: "first" });
+  });
+
   it("re-arms a watch when its condition changes without clearing the last reading", async () => {
     const nextRunAt = new Date(Date.now() + 60_000);
     const { call, update } = fixture(false, false, {
       crons: [],
       active: true,
       nextRunAt,
-      watch: { kind: "tool", tool: "list_items", track: ["id", "status"] },
-      eventFilters: { watch: { contains: ["invoice"] } },
+      watch: {
+        kind: "tool",
+        tool: "list_items",
+        track: ["id", "status"],
+        filter: { contains: ["invoice"] },
+      },
     });
     expect(
       (await call({ runAt: undefined, eventFilters: { watch: { contains: ["refund"] } } })).status,
@@ -517,6 +599,29 @@ describe("routines.update", () => {
     expect(data.nextRunAt).toBeInstanceOf(Date);
     expect(data.nextRunAt).not.toEqual(nextRunAt);
     expect(data).not.toHaveProperty("watchState");
+    expect(data.watch).toMatchObject({ filter: { contains: ["refund"] } });
+  });
+
+  it("treats a nested watch filter edit as a recheck without losing the cursor", async () => {
+    const watch = {
+      kind: "mcp",
+      mcpEvent: { serverId: "server", name: "build" },
+      everyMinutes: 15,
+      loud: false,
+    };
+    const { call, update } = fixture(false, false, {
+      crons: [],
+      watch,
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+    });
+    const filter = { contains: ["failed"] };
+    expect((await call({ runAt: undefined, watch: { ...watch, filter } })).status).toBe(200);
+    const data = update.mock.calls[0]![0].data;
+    expect(data.watch).toMatchObject({ filter });
+    expect(data.nextRunAt).toBeInstanceOf(Date);
+    expect(data).not.toHaveProperty("watchState");
+    expect(data).not.toHaveProperty("subscriptions");
   });
 
   const ownModel = {
@@ -737,10 +842,25 @@ describe("routines.remove", () => {
     const cancel = vi.fn(async () => undefined);
     const router = createRouter({
       prisma: {
+        bot: {
+          findFirst: vi.fn(async ({ where }: { where: { id?: string; spaceId?: string } }) =>
+            where.id === routine.botId && where.spaceId === routine.spaceId
+              ? {
+                  id: routine.botId,
+                  userId: routine.userId,
+                  conversationMode: "shared",
+                  access: "space",
+                  spaceRole: "editor",
+                }
+              : null,
+          ),
+        },
         routine: {
           findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
             Object.entries(where).every(
-              ([key, value]) => routine[key as keyof typeof routine] === value,
+              ([key, value]) =>
+                // The visibility filter is checked against real rows in the Postgres suites.
+                key === "AND" || routine[key as keyof typeof routine] === value,
             )
               ? routine
               : null,
@@ -797,6 +917,7 @@ describe("routine watch creation boundaries", () => {
       botId: "bot-1",
       userId: "user-1",
       crons: [],
+      subscriptions: [],
       watch: null,
     }));
     const deps = {
@@ -919,8 +1040,7 @@ describe("creator-only inbound event triggers", () => {
       timezone: "UTC",
       active: true,
       notify: false,
-      webhookEnabled: false,
-      githubEnabled: false,
+      subscriptions: [] as { kind: string }[],
       messageProvider: null,
       emailSenders: null,
       watch: null,
@@ -1030,8 +1150,7 @@ describe("creator-only inbound event triggers", () => {
       active: true,
       notify: true,
       inChat: false,
-      webhookEnabled: false,
-      githubEnabled: true,
+      subscriptions: [{ kind: "git" }],
       messageProvider: null,
       emailSenders: null,
       modelProvider: null,

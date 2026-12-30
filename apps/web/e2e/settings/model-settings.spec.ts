@@ -5,6 +5,7 @@ import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { MediaModelsView, ModelCredential, ModelRoleSettings } from "@rakazo/contracts";
 import {
+  activeBotId,
   captureScreenshot,
   chooseOption,
   completeOnboarding,
@@ -271,10 +272,13 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     ).toBeVisible();
     await page.getByRole("button", { name: "Use a found model" }).click();
     const discoveredModels = page.getByRole("combobox", { name: "Models from server" });
-    await expect(discoveredModels).toHaveText(LOCAL_MODEL_ID);
+    // Nothing is chosen for the user.
+    await expect(discoveredModels).toContainText("Choose a model");
     await chooseOption(discoveredModels, "Other model…");
     await expect(page.getByLabel("Model id")).toBeVisible();
     await page.getByRole("button", { name: "Use a found model" }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await chooseOption(discoveredModels, LOCAL_MODEL_ID);
     await expect(discoveredModels).toHaveText(LOCAL_MODEL_ID);
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     await captureScreenshot(page, testInfo, "openai-compatible-model-discovery");
@@ -306,6 +310,11 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
       LOCAL_MODEL_ID,
     );
     await captureScreenshot(page, testInfo, "openai-compatible-connected");
+    let modelTests = 0;
+    await page.route("**/rpc/models/testCompatibleModel", (route) => {
+      modelTests++;
+      return route.fulfill({ json: { json: "tool" } });
+    });
     // A model's own settings open from its row: this endpoint's model thinks.
     await page
       .getByTestId("model-role-main")
@@ -315,11 +324,24 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     await page.getByRole("menuitem", { name: "Manage model", exact: true }).click();
     const modelSettings = page.getByTestId("model-settings-page");
     await expect(modelSettings).toContainText(LOCAL_MODEL_ID);
+    const testModel = modelSettings.getByRole("button", { name: "Test model", exact: true });
+    await testModel.click();
+    const confirmation = page.getByRole("alertdialog", { name: "Test model?" });
+    await expect(confirmation).toBeVisible();
+    await captureScreenshot(page, testInfo, "model-test-confirmation");
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirmation).toBeHidden();
+    expect(modelTests).toBe(0);
+    await testModel.click();
+    await confirmation.getByRole("button", { name: "Test model", exact: true }).click();
+    await expect(modelSettings).toContainText("The model returned a valid tool call.");
+    expect(modelTests).toBe(1);
     await chooseOption(
       modelSettings.getByRole("combobox", { name: "Thinking", exact: true }),
       "Max",
     );
     await modelSettings.getByLabel("Context limit").fill("200000");
+    await expect(testModel).toBeHidden();
     await modelSettings.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await captureScreenshot(page, testInfo, "model-settings-page");
@@ -375,18 +397,16 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     await expect(main.getByTestId("model-role-row-1")).toContainText(LOCAL_MODEL_ID);
     const fallback = main.getByTestId("model-role-row-2");
     await expect(fallback).toContainText(SECOND_MODEL_ID);
-    await expect(fallback.getByText("Thinking: High", { exact: true })).toBeVisible();
-    await fallback.getByRole("button", { name: / options$/ }).click();
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Thinking", exact: true })).toBeFocused();
-    await page.keyboard.press("ArrowRight");
+    const thinkingButton = fallback.getByRole("button", { name: /^Thinking: High \(/ });
+    await expect(thinkingButton).toHaveText("High");
+    await thinkingButton.click();
     const high = page.getByRole("menuitemradio", { name: "High", exact: true });
     await expect(high).toBeVisible();
     await expect(high).toBeChecked();
     await captureScreenshot(page, testInfo, "model-role-fallback-thinking");
 
     await page.getByRole("menuitemradio", { name: "Low", exact: true }).click();
-    await expect(fallback.getByText("Thinking: Low", { exact: true })).toBeVisible();
+    await expect(fallback.getByRole("button", { name: /^Thinking: Low \(/ })).toHaveText("Low");
     await expect
       .poll(async () => (await rpc<ModelRoleSettings>(page, "models/role", role)).backups)
       .toMatchObject([{ modelId: SECOND_MODEL_ID, thinkingLevel: "low" }]);
@@ -598,14 +618,14 @@ test("model funding connections", async ({ page }, testInfo) => {
   await openUserSettings(page, "models");
   const main = page.getByTestId("model-role-main");
   await main.getByRole("button", { name: "Change Reasoning model", exact: true }).click();
-  await expect(page.locator("[cmdk-group]").filter({ hasText: "Rakazo credits" })).toBeVisible();
+  await expect(page.locator("[cmdk-group]").filter({ hasText: "Included" })).toBeVisible();
   await captureScreenshot(page, testInfo, "model-funding-connections-picker");
   await page
     .locator("[cmdk-group]")
-    .filter({ hasText: "Rakazo credits" })
-    .getByRole("option", { name: "Reasoning model", exact: true })
+    .filter({ hasText: "Included" })
+    .getByRole("option", { name: /^Reasoning model/ })
     .click();
-  await expect(main.getByTestId("model-role-row-1")).toContainText("Rakazo credits");
+  await expect(main.getByTestId("model-role-row-1")).toContainText("Included");
   expect(settings.primary).toEqual({
     provider: model.provider,
     modelId: model.id,
@@ -624,6 +644,32 @@ test("model funding connections", async ({ page }, testInfo) => {
     modelId: model.id,
     credentialId: "personal-example",
   });
+});
+
+test("Bot models shows a bot and the routine that inherits its model", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `models-in-use-${Date.now()}@rakazo.test`, "password12", "Bot models");
+  await completeOnboarding(page);
+  const botId = activeBotId(page);
+  await rpc(page, "routines/create", {
+    botId,
+    name: "Morning digest",
+    prompt: "Summarize today",
+    crons: ["0 9 * * *"],
+    timezone: "UTC",
+    active: false,
+  });
+  await openUserSettings(page, "models");
+  const section = page.getByTestId("models-in-use");
+  await section.getByRole("button", { name: "Bot models" }).click();
+  const group = section.getByTestId(`models-in-use-bot-${botId}`);
+  const bot = group.getByRole("button", { name: "Change model for Rakazo" });
+  const routine = group.getByRole("button", { name: "Change model for Morning digest" });
+  await expect(bot).toContainText("Follows main model");
+  await expect(routine).toContainText("Follows bot");
+  await section.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "models-in-use");
 });
 
 test("image and video models are chosen from the connections that make them", async ({
@@ -688,13 +734,14 @@ test("image and video models are chosen from the connections that make them", as
   });
   await page.reload();
   await openUserSettings(page, "models");
+  await page.getByRole("button", { name: /More models/ }).click();
   const image = page.getByRole("button", { name: "Change Image model" });
   await expect(image).toHaveText("OpenAI: GPT Image 2OpenRouter");
   await expect(page.getByRole("button", { name: "Change Video model" })).toHaveText(
     "OpenAI: Sora 2OpenRouter",
   );
   await image.click();
-  await page.getByRole("option", { name: "Google: Gemini 2.5 Flash Image" }).click();
+  await page.getByRole("option", { name: "Gemini 2.5 Flash Image", exact: true }).click();
   await expect(image).toHaveText("Google: Gemini 2.5 Flash ImageOpenRouter");
   expect(view.image.selected).toEqual({
     credentialId: "media-key",
@@ -795,7 +842,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `device-code-${stamp}@rakazo.test`, "password12", "Device Code Preview");
-  await chooseOption(page.getByLabel("Provider", { exact: true }), "ChatGPT subscription");
+  await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).click();
   await expect(
     page.getByText("Turn on device code sign-in in ChatGPT security settings"),
   ).toBeVisible();
@@ -808,7 +855,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
   expect(codesIssued).toBe(0);
   await captureScreenshot(page, testInfo, "onboarding-device-code-setup");
   const opened = page.waitForEvent("popup", { timeout: 1000 }).catch(() => null);
-  await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+  await page.getByRole("button", { name: "Get code" }).click();
   await expect(page.getByText("TI9B-J5KAM")).toBeVisible();
   // The page opens only when the person asks, so they never land there without the code.
   expect(await opened).toBeNull();
@@ -847,14 +894,11 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `paste-code-${stamp}@rakazo.test`, "password12", "Paste Code Preview");
-  await chooseOption(page.getByLabel("Provider", { exact: true }), "Claude subscription");
-  await page.getByRole("button", { name: "Sign in with Claude" }).click();
+  await page.getByRole("button", { name: "Sign in with Claude", exact: true }).click();
   const open = page.getByRole("link", { name: "Open auth.example.test" });
   await expect(open).toHaveAttribute("href", "https://auth.example.test/oauth/authorize?state=e2e");
   await expect(page.getByRole("textbox", { name: "Code from auth.example.test" })).toBeVisible();
-  // A grey Continue still shows there is a step after signing in.
-  const next = page.getByRole("button", { name: "Continue" });
-  await expect(next).toBeVisible();
-  await expect(next).toBeDisabled();
+  // The sign-in moves on by itself once the code is in.
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "onboarding-paste-code-sign-in");
 });

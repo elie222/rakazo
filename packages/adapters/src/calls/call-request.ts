@@ -14,18 +14,20 @@ import {
   ringingCall,
   sliceWellFormed,
 } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  advisoryLock,
   appendEventInTransaction,
+  callLock,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  lockRows,
   runAsSystem,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { publishMessage, runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
@@ -124,20 +126,29 @@ export async function settleCallRequest(
   },
 ): Promise<CallRequestBlock | null> {
   const result = await deps.prisma.$transaction(async (tx) => {
-    // Match clearThread: thread first, then messages.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: input.threadId });
     const message = await tx.message.findUnique({
       where: {
         threadId_clientNonce: {
           threadId: input.threadId,
           clientNonce: callRequestClientNonce(input.callId),
         },
+        ...(input.userId && input.from.includes("ringing")
+          ? { thread: incomingCallThreadWhere(input.userId) }
+          : {}),
       },
       select: {
         id: true,
         blocks: true,
         botId: true,
-        thread: { select: { spaceId: true, userId: true, bot: { select: { name: true } } } },
+        thread: {
+          select: {
+            spaceId: true,
+            userId: true,
+            bot: { select: { name: true } },
+            memberBot: { select: { name: true } },
+          },
+        },
       },
     });
     if (!message?.botId || (input.userId && message.thread.userId !== input.userId)) return null;
@@ -201,7 +212,7 @@ export async function settleCallRequest(
       // Rung out phones end on their own deadline; anything else must stop their ring.
       stopRinging: block.status === "ringing" && !expired,
       botId: message.botId,
-      botName: message.thread.bot?.name ?? "",
+      botName: (message.thread.bot ?? message.thread.memberBot)?.name ?? "",
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!result) return null;
@@ -245,20 +256,37 @@ export async function requestUserCall(
   // write here names the run's own thread.
   const result = await runAsSystem("check the call cooldown across the user's Spaces", () =>
     deps.prisma.$transaction(async (tx) => {
-      await advisoryLock(tx, "call", run.userId, "joined");
+      await advisoryLock(tx, callLock(run.userId));
+      // A shared bot rings its creator from their chat with it; a private bot rings only the
+      // member whose private chat this is.
       const target = await tx.thread.findFirst({
         where: {
           id: run.threadId,
           spaceId: run.spaceId,
           userId: run.userId,
-          botId: run.botId,
           groupId: null,
           externalConversationId: null,
-          bot: { userId: run.userId, spaceId: run.spaceId, archivedAt: null },
+          OR: [
+            {
+              botId: run.botId,
+              bot: {
+                userId: run.userId,
+                spaceId: run.spaceId,
+                archivedAt: null,
+                conversationMode: "shared",
+              },
+            },
+            {
+              memberBotId: run.botId,
+              memberUserId: run.userId,
+              memberBot: { spaceId: run.spaceId, archivedAt: null, conversationMode: "private" },
+            },
+          ],
         },
-        select: { bot: { select: { name: true } } },
+        select: { bot: { select: { name: true } }, memberBot: { select: { name: true } } },
       });
-      if (!target?.bot) return { error: "Calls require the bot's own one-to-one chat." };
+      const targetBot = target?.bot ?? target?.memberBot;
+      if (!targetBot) return { error: "Calls require the bot's own one-to-one chat." };
       const refusal = await callRequestRefusal(tx, {
         ...run,
         groupChat: false,
@@ -292,7 +320,7 @@ export async function requestUserCall(
       return {
         eventSeq: event.seq,
         firstResponseRunId: event.firstResponse ? run.id : undefined,
-        botName: target.bot.name,
+        botName: targetBot.name,
       };
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
@@ -321,9 +349,29 @@ export async function requestUserCall(
         botId: run.botId,
         botName: result.botName,
         expiresAt: request.expiresAt.toISOString(),
+        spaceId: run.spaceId,
       })
       .catch((error: unknown) => getLogger().warn("call.push_failed", { error }));
   return { ok: true, status: "ringing" };
+}
+
+const botFields = { id: true, spaceId: true, name: true, color: true, avatarSet: true } as const;
+
+export function incomingCallThreadWhere(userId: string): Prisma.ThreadWhereInput {
+  return {
+    userId,
+    groupId: null,
+    externalConversationId: null,
+    // Account-wide calls depend on the ringing Space, not the current landing Space.
+    space: { pausedAt: null, deletingAt: null, memberships: { some: { userId } } },
+    OR: [
+      { bot: { userId, archivedAt: null, conversationMode: "shared" } },
+      {
+        memberUserId: userId,
+        memberBot: { archivedAt: null, conversationMode: "private" },
+      },
+    ],
+  };
 }
 
 /** Load only the signed-in owner's ringing requests, across their Spaces. */
@@ -337,19 +385,16 @@ export async function loadUserIncomingCalls(
         role: "bot",
         clientNonce: { startsWith: CALL_CLIENT_NONCE_PREFIX, endsWith: ":request" },
         blocks: { path: ["0", "status"], equals: "ringing" },
-        thread: {
-          userId,
-          groupId: null,
-          externalConversationId: null,
-          bot: { userId, archivedAt: null },
-        },
+        thread: incomingCallThreadWhere(userId),
       },
       select: {
         role: true,
         blocks: true,
+        threadId: true,
         thread: {
           select: {
-            bot: { select: { id: true, spaceId: true, name: true, color: true, avatarSet: true } },
+            bot: { select: botFields },
+            memberBot: { select: botFields },
           },
         },
       },
@@ -360,10 +405,17 @@ export async function loadUserIncomingCalls(
     const seen = new Set<string>();
     return messages.flatMap((message) => {
       const incomingCall = ringingCall([message]);
-      const bot = message.thread.bot;
+      const bot = message.thread.bot ?? message.thread.memberBot;
       if (!incomingCall || !bot || seen.has(bot.id)) return [];
       seen.add(bot.id);
-      return [{ ...bot, avatarSet: resolveBotAvatarSet(bot.avatarSet), incomingCall }];
+      return [
+        {
+          ...bot,
+          avatarSet: resolveBotAvatarSet(bot.avatarSet),
+          incomingCall,
+          threadId: message.threadId,
+        },
+      ];
     });
   });
 }
@@ -397,7 +449,6 @@ export async function endCallFromTool(
   botId: string,
   args: Record<string, unknown>,
   callClientNonceForRun: string | null | undefined,
-  callEndRun: boolean,
 ) {
   const callId = callIdFromClientNonce(callClientNonceForRun);
   const title = sliceWellFormed(String(args.title ?? "").trim(), 40);
@@ -475,8 +526,6 @@ export async function endCallFromTool(
     });
   }
   return {
-    ok: callEndRun
-      ? "The call is already closed and now carries your title. The user is reading, not listening: finish any remaining work as a normal chat reply with full formatting."
-      : "Call ended and your farewell was spoken. The user is now reading, not listening: finish any remaining work as a normal chat reply with full formatting.",
+    ok: "Call ended and your farewell was spoken. The user is now reading, not listening: finish any remaining work as a normal chat reply with full formatting.",
   };
 }

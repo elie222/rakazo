@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { tokensForAppearance } from "@rakazo/ui-tokens";
 import type { CSSProperties, ReactNode } from "react";
@@ -105,8 +105,10 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
         "accessibilityRemoveTraits",
         "labelStyle",
         "buttonStyle",
+        "contentShape",
         "controlSize",
         "disabled",
+        "dynamicTypeSize",
         "font",
         "foregroundStyle",
         "frame",
@@ -118,7 +120,10 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
         "strokeBorder",
       ].map((name) => [name, modifier(name)]),
     ),
-    shapes: { roundedRectangle: modifier("roundedRectangle") },
+    shapes: {
+      rectangle: () => ({ shape: "rectangle" }),
+      roundedRectangle: modifier("roundedRectangle"),
+    },
   };
 });
 
@@ -312,6 +317,14 @@ describe("iOS action styling", () => {
     );
     expect(swiftButton.mock.lastCall?.[0].label).toBe("Take control");
     expect(swiftText).not.toHaveBeenCalled();
+  });
+
+  it("caps SwiftUI button text growth at xxxLarge to match capTextScaling", () => {
+    renderToStaticMarkup(<IosButton label="Ask a bot" prominence="secondary" onPress={() => {}} />);
+    expect(swiftButton.mock.lastCall?.[0].modifiers).toContainEqual({
+      name: "dynamicTypeSize",
+      value: { max: "xxxLarge" },
+    });
   });
 
   it("honours explicit fill on quiet actions", () => {
@@ -539,5 +552,35 @@ describe("destructive text actions", () => {
     const expected = document.createElement("span");
     expected.style.color = tokensForAppearance(scheme).destructive;
     expect(host.querySelector("span")!.style.color).toBe(expected.style.color);
+  });
+});
+
+describe("min-sized intrinsic icon buttons on iOS", () => {
+  it("frames the SwiftUI label to center the icon and fill the tap target", () => {
+    renderToStaticMarkup(
+      <IosButton
+        accessibilityLabel="Show password"
+        icon={{ ios: "eye", android: "eye-outline" }}
+        prominence="quiet"
+        onPress={() => {}}
+        style={{ alignSelf: "center", minWidth: 44, minHeight: 44, marginRight: 4 }}
+      />,
+    );
+    expect(swiftButton.mock.lastCall?.[0]).toMatchObject({
+      label: undefined,
+      systemImage: "eye",
+      modifiers: expect.arrayContaining([
+        { name: "buttonStyle", value: "plain" },
+        { name: "labelStyle", value: "iconOnly" },
+      ]),
+    });
+    expect(swiftLabel.mock.lastCall?.[0]).toMatchObject({
+      title: "Show password",
+      systemImage: "eye",
+      modifiers: [
+        { name: "frame", value: { minWidth: 44, minHeight: 44 } },
+        { name: "contentShape", value: { shape: "rectangle" } },
+      ],
+    });
   });
 });

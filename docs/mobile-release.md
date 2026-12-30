@@ -12,8 +12,10 @@ your own branded build, use your own Expo and store accounts.
 
 1. Link `apps/mobile` to an Expo project owned by your account.
 2. Choose unique iOS and Android application identifiers.
-3. Configure `EXPO_PUBLIC_API_URL` in the EAS build environment. Production
-   builds require a valid HTTPS URL.
+3. Configure `EXPO_PUBLIC_API_URL` in each EAS build environment you use
+   (`production` and `preview`), and keep it set for both `expo prebuild` and
+   local Xcode iOS device Release builds. Physical-device builds require an
+   explicit non-loopback `https://` URL.
 4. Keep store application IDs, team IDs, signing credentials, API keys, and
    review-account credentials out of Git. To override upstream's iOS and Expo
    identifiers at build time without editing `apps/mobile/app.json`, set:
@@ -43,6 +45,7 @@ From `apps/mobile`:
 ```sh
 eas project:init
 eas env:create --environment production --name EXPO_PUBLIC_API_URL --value https://app.example.com --visibility plaintext
+eas env:create --environment preview --name EXPO_PUBLIC_API_URL --value https://app.example.com --visibility plaintext
 eas build --platform ios --profile production
 eas submit --platform ios --profile production --latest
 ```
@@ -157,6 +160,26 @@ To publish a compatible update manually from `apps/mobile`:
 ```sh
 eas update --platform all --channel production --environment production --message "Short description"
 ```
+
+### Update signing
+
+Builds verify update signatures once `apps/mobile/certs/certificate.pem` is
+committed; without it, updates stay unsigned. To turn signing on, from
+`apps/mobile`:
+
+1. Run `npx expo-updates codesigning:generate --key-output-directory ~/rakazo-update-keys --certificate-output-directory certs --certificate-validity-duration-years 10 --certificate-common-name "Rakazo updates"`.
+   Keep the key directory outside the repository.
+2. Store `private-key.pem` as the `EXPO_UPDATES_SIGNING_KEY` Actions secret and
+   in a password manager or other safe offline place. Losing it means shipping
+   new store builds with a new certificate.
+3. Commit only `certs/certificate.pem`, then bump `expo.version` and ship new
+   store builds. CI refuses to publish updates while the certificate is
+   committed and the secret is missing.
+
+Only builds made after the certificate is committed check signatures. Older
+installs keep accepting unsigned updates until they update from the store. To
+publish signed updates by hand, add `--private-key-path <path to private-key.pem>`
+to `eas update`.
 
 Installed release builds download a compatible update in the background on
 launch and apply it after the next restart. Builds created before

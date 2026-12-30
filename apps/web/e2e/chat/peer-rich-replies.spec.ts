@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot } from "../helpers/helpers";
 
-test("peer conversation shows charts and retains unavailable page cards", async ({
+test("peer conversation shows files, charts and unavailable page cards", async ({
   page,
 }, testInfo) => {
   await page.route("**/rpc/threads/messages", (route) =>
@@ -20,6 +20,13 @@ test("peer conversation shows charts and retains unavailable page cards", async 
                   fromBotId: "peer",
                   fromBotName: "Researcher",
                   text: "Summarize the readings",
+                },
+                {
+                  kind: "file",
+                  artifactId: "readings-file",
+                  name: "readings.txt",
+                  mimeType: "text/plain",
+                  size: 120,
                 },
               ],
             },
@@ -63,6 +70,7 @@ test("peer conversation shows charts and retains unavailable page cards", async 
   await page.route("**/rpc/pages/get", (route) => route.fulfill({ status: 403 }));
   await page.goto("/e2e/fixtures/peer-rich-replies.html");
   const view = page.getByTestId("peer-conversation-view");
+  await expect(view.getByRole("button", { name: "Preview readings.txt" })).toBeVisible();
   await expect(view.getByText("The report is ready.")).toBeVisible();
   await expect(view.getByText("Daily report", { exact: true })).toBeVisible();
   await expect(view.getByText("This page couldn't load", { exact: true })).toBeVisible();

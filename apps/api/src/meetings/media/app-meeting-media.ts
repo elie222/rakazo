@@ -1,8 +1,18 @@
 import type { configuredMeetingMedia } from "@rakazo/adapters/meeting-media";
-import { memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
+import { isSpaceMember, memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 
 type MediaDeps = Parameters<typeof createMeetingMedia>[0];
+
+export function meetingSpeechAllowed(
+  bot: { speakInInternalMeetings: boolean; speakInExternalMeetings: boolean },
+  bookings: readonly { internalMeeting: boolean }[],
+) {
+  // A pasted link has no booking. Every calendar sharing a bot must agree it is internal.
+  return bookings.length > 0 && bookings.every((booking) => booking.internalMeeting)
+    ? bot.speakInInternalMeetings
+    : bot.speakInExternalMeetings;
+}
 
 export function appMeetingMedia(
   deps: Omit<MediaDeps, "signingSecret" | "publicOrigin" | "loadSession" | "voiceReady"> & {
@@ -38,16 +48,25 @@ export function appMeetingMedia(
             userId: true,
             spaceId: true,
             botId: true,
-            bot: { select: { name: true } },
+            scheduledFor: true,
+            bot: {
+              select: { name: true, speakInInternalMeetings: true, speakInExternalMeetings: true },
+            },
             status: true,
           },
         });
         if (!row || !enabled(row.spaceId)) return null;
-        const member = await prisma.spaceMember.findUnique({
-          where: { spaceId_userId: { spaceId: row.spaceId, userId: row.userId } },
-          select: { id: true },
-        });
-        return member ? row : null;
+        if (!(await isSpaceMember(prisma, row))) return null;
+        const bookings =
+          config.voice &&
+          row.scheduledFor &&
+          row.bot.speakInInternalMeetings !== row.bot.speakInExternalMeetings
+            ? await prisma.meetingCalendarBooking.findMany({
+                where: { sessionId: id },
+                select: { internalMeeting: true },
+              })
+            : [];
+        return { ...row, voice: config.voice && meetingSpeechAllowed(row.bot, bookings) };
       });
       if (!session) return null;
       const actor = {
@@ -61,7 +80,7 @@ export function appMeetingMedia(
         botId: session.botId,
         botName: session.bot.name,
         admitted: session.status === "joined",
-        voice: config.voice,
+        voice: session.voice,
       };
     },
   });

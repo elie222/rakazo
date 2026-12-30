@@ -100,17 +100,24 @@ export function requestDeadline(
   parent?: AbortSignal,
 ): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController();
-  const abortFromParent = () => controller.abort(parent?.reason);
-  if (parent?.aborted) abortFromParent();
-  else parent?.addEventListener("abort", abortFromParent, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error(message)), timeoutMs);
-  return {
-    signal: controller.signal,
-    dispose() {
-      clearTimeout(timer);
-      parent?.removeEventListener("abort", abortFromParent);
-    },
+  if (parent?.aborted) {
+    controller.abort(parent.reason);
+    return { signal: controller.signal, dispose() {} };
+  }
+  const dispose = () => {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", abortFromParent);
   };
+  const abortFromParent = () => {
+    dispose();
+    controller.abort(parent?.reason);
+  };
+  parent?.addEventListener("abort", abortFromParent, { once: true });
+  const timer = setTimeout(() => {
+    dispose();
+    controller.abort(new Error(message));
+  }, timeoutMs);
+  return { signal: controller.signal, dispose };
 }
 
 /**
@@ -141,4 +148,47 @@ export async function mapConcurrent<T, R>(
   const workers = Math.max(1, Math.min(Math.floor(limit), items.length));
   await Promise.all(Array.from({ length: workers }, worker));
   return results;
+}
+
+export interface LatestGate {
+  /** Starts a new attempt and returns a predicate that is true only while it stays the latest. */
+  begin(): () => boolean;
+  /** Marks any in-flight attempt stale so late results are ignored. */
+  invalidate(): void;
+}
+
+/**
+ * Tracks the latest async attempt so stale results are ignored without hand-written counters.
+ */
+export function createLatestGate(): LatestGate {
+  let version = 0;
+  return {
+    begin() {
+      const token = ++version;
+      return () => version === token;
+    },
+    invalidate() {
+      version += 1;
+    },
+  };
+}
+
+export function settleWithTimeout(
+  task: Promise<unknown> | undefined,
+  timeoutMs: number,
+): Promise<"done" | "timeout"> {
+  if (!task) return Promise.resolve("done");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    task.then(
+      () => "done" as const,
+      () => "done" as const,
+    ),
+    new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      timer.unref?.();
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }

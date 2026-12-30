@@ -5,6 +5,7 @@ import type { normalizeRunError, RunErrorRecovery } from "@rakazo/core";
 /** The label of the one action that fixes the failure; transient failures have none. */
 export function runErrorActionLabel(error: { recovery?: RunErrorRecovery; kind?: string }) {
   if (error.recovery === "model") return t`Change model`;
+  if (error.recovery === "signIn") return t`Sign in again`;
   if (error.recovery === "connection") return error.kind === "auth" ? t`Replace key` : t`Add model`;
   return null;
 }
@@ -49,49 +50,5 @@ export function computerHoursOutCopy(reason: ReturnType<typeof computerHoursOut>
       return { summary: t`Cancelled trials have no computer hours.`, action: t`Renew plan` };
     default:
       return { summary: t`This month's computer hours are used up.`, action: t`Upgrade` };
-  }
-}
-
-/** The shared classifier owns error meaning; recovery actions only open settings. */
-export function runErrorWhatHappened(error: {
-  kind?: string;
-  period?: string;
-  recovery?: RunErrorRecovery;
-}) {
-  // The summary already names the plan's hours as the cause.
-  if (error.recovery === "plan") return null;
-  if (error.kind === "key") {
-    switch (error.period) {
-      case "daily":
-        return t`This bot's reply stopped at its key's daily limit. Your own key has its own limits.`;
-      case "weekly":
-        return t`This bot's reply stopped at its key's weekly limit. Your own key has its own limits.`;
-      case "monthly":
-        return t`This bot's reply stopped at its key's monthly limit. Your own key has its own limits.`;
-      default:
-        return t`This bot's reply stopped at its key's usage limit. Your own key has its own limits.`;
-    }
-  }
-  if (error.kind === "credit" || error.kind === "spending") {
-    switch (error.period) {
-      case "daily":
-        return t`The bot couldn't reply because its provider's daily limit was reached.`;
-      case "weekly":
-        return t`The bot couldn't reply because its provider's weekly limit was reached.`;
-      case "monthly":
-        return t`The bot couldn't reply because its provider's monthly limit was reached.`;
-      default:
-        return t`The bot couldn't reply because its provider's usage limit was reached.`;
-    }
-  }
-  switch (error.kind) {
-    case "rate":
-      return t`The provider received too many requests to answer this bot.`;
-    case "auth":
-      return t`The provider refused the key this bot used for its reply.`;
-    case "model":
-      return t`The provider couldn't serve the model selected for this bot.`;
-    default:
-      return t`The bot couldn't finish its reply. Technical details includes the reported error.`;
   }
 }

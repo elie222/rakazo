@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { deferred } from "@rakazo/core/test-async";
 import { tokensForAppearance } from "@rakazo/ui-tokens";
@@ -16,6 +16,7 @@ let useNativeSheet: typeof SheetModule.useNativeSheet;
 let RunErrorSheetContainer: typeof ErrorModule.RunErrorSheetContainer;
 
 const announce = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../lib/native/announce", () => ({ announceToScreenReader: announce }));
 
 const mocks = vi.hoisted(() => ({

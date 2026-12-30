@@ -154,6 +154,25 @@ async function loadedDescription(entries: CatalogEntry[], id: string): Promise<u
 }
 
 describe("lazy tool catalog", () => {
+  it("shares a byte budget across search hits without hiding tools that need a separate load", () => {
+    const candidates = tools(3);
+    const schema = { description: "é".repeat(1200) };
+    candidates[0]!.inputSchema = schema;
+    candidates[1]!.inputSchema = schema;
+    const result = searchCatalog(
+      catalogEntries(candidates),
+      { query: "shared catalog" },
+      "compact",
+    );
+    if (!("tools" in result)) throw new Error("Expected tool hits");
+    expect(result.tools.map((hit) => hit.inputSchema)).toEqual([
+      schema,
+      undefined,
+      candidates[2]!.inputSchema,
+    ]);
+    expect(result.tools[1]?.id).toBe("source-1:tool-1");
+  });
+
   it("ranks callable tools for schema search when a higher hit is oversized", () => {
     const [oversized, callable] = tools(2);
     const entries = catalogEntries([
@@ -605,6 +624,38 @@ describe("lazy tool catalog", () => {
     expect(coerceToolArgs(schema, { ...args, slash: 1 })).toEqual({ ...args, slash: "1" });
   });
 
+  it("does not inject schema defaults for omitted optional properties", () => {
+    const schema = {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: { type: "string", enum: ["send", "forward", "draft"] },
+        to: { type: "string" },
+        include_attachments: { type: "boolean", default: true },
+        include_signature: { type: "boolean", default: false },
+        options: {
+          type: "object",
+          properties: {
+            priority: { type: "string", default: "normal" },
+          },
+        },
+        default: { type: "string" },
+      },
+    };
+
+    expect(parseConnectorToolArgs(schema, { action: "send", to: "a@example.com" })).toEqual({
+      action: "send",
+      to: "a@example.com",
+    });
+    expect(
+      parseConnectorToolArgs(schema, { action: "send", options: {}, default: "explicit" }),
+    ).toEqual({
+      action: "send",
+      options: {},
+      default: "explicit",
+    });
+  });
+
   it("leaves ref-shaped data in defaults untouched while hoisting refs", () => {
     const schema = {
       type: "object",
@@ -619,7 +670,6 @@ describe("lazy tool catalog", () => {
     expect(parseConnectorToolArgs(schema, { b: "x", default: "y" })).toEqual({
       b: "x",
       default: "y",
-      payload: { $ref: "#/properties/a" },
     });
     expect(() => parseConnectorToolArgs(schema, { default: 1 })).toThrow(/invalid/i);
   });
@@ -886,6 +936,129 @@ describe("lazy tool catalog", () => {
     expect(() => assertConnectorToolArgs(schema, {})).toThrow(/invalid/i);
   });
 
+  it("matches patterns with Unicode escapes as the server that published them does", () => {
+    // As Zod-based MCP servers publish `z.string().regex(/^\p{L}+$/u)` and `z.string().emoji()`.
+    const schema = {
+      type: "object",
+      properties: {
+        name: { type: "string", pattern: "^[\\p{L} '-]+$" },
+        reaction: {
+          type: "string",
+          pattern: "^[\\p{Extended_Pictographic}\\p{Emoji_Component}]+$",
+        },
+        slug: { type: "string", pattern: "^[\\w-.]+$" },
+      },
+      patternProperties: { "^\\p{Lu}": { type: "number" } },
+    };
+    expect(() =>
+      assertConnectorToolArgs(schema, { name: "José Müller", reaction: "👍", slug: "a-b.c", Ä: 1 }),
+    ).not.toThrow();
+    expect(() => assertConnectorToolArgs(schema, { name: "p{L}" })).toThrow(/invalid/i);
+    expect(() => assertConnectorToolArgs(schema, { Ä: "one" })).toThrow(/invalid/i);
+  });
+
+  describe("schemas that use `not`", () => {
+    const text = { type: "string" };
+    // At least one filter, but never both manager keys.
+    const filters = {
+      type: "object",
+      properties: {
+        query: text,
+        managerId: text,
+        managerEmail: text,
+        limit: { type: "integer", default: 25, minimum: 1, maximum: 100 },
+      },
+      additionalProperties: false,
+      anyOf: [{ required: ["query"] }, { required: ["managerId"] }, { required: ["managerEmail"] }],
+      not: { required: ["managerId", "managerEmail"] },
+    };
+    const only = (key: string, ...others: string[]) => ({
+      required: [key],
+      not: { anyOf: others.map((other) => ({ required: [other] })) },
+    });
+    // Exactly one identifier.
+    const identifier = {
+      type: "object",
+      properties: { id: text, code: text, email: text },
+      additionalProperties: false,
+      oneOf: [
+        only("id", "code", "email"),
+        only("code", "id", "email"),
+        only("email", "id", "code"),
+      ],
+    };
+
+    it.each([{ query: "a" }, { managerId: "a" }, { query: "a", managerEmail: "b" }])(
+      "accepts allowed filters without injecting defaults: %j",
+      (args) => {
+        expect(parseConnectorToolArgs(filters, args)).toEqual(args);
+      },
+    );
+
+    it.each([
+      {},
+      { managerId: "a", managerEmail: "b" },
+      { query: "a", extra: "b" },
+      { query: "a", limit: 0 },
+    ])("rejects disallowed filters: %j", (args) => {
+      expect(() => parseConnectorToolArgs(filters, args)).toThrow(/arguments are invalid/);
+    });
+
+    it.each([{ id: "a" }, { code: "a" }, { email: "a" }])("accepts one identifier: %j", (args) => {
+      expect(parseConnectorToolArgs(identifier, args)).toEqual(args);
+    });
+
+    it.each([
+      {},
+      { id: "a", code: "b" },
+      { id: "a", code: "b", email: "c" },
+      { id: "a", extra: "b" },
+    ])("rejects anything but one identifier: %j", (args) => {
+      expect(() => parseConnectorToolArgs(identifier, args)).toThrow(/arguments are invalid/);
+    });
+
+    it.each([
+      ["in a nested object", { type: "object", properties: { target: identifier } }],
+      [
+        "behind a $ref",
+        {
+          type: "object",
+          properties: { target: { $ref: "#/$defs/Target" } },
+          $defs: { Target: identifier },
+        },
+      ],
+      [
+        "behind a pointer into a oneOf branch",
+        {
+          type: "object",
+          properties: {
+            source: { oneOf: [identifier, { type: "null" }] },
+            target: { $ref: "#/properties/source/oneOf/0" },
+          },
+        },
+      ],
+    ])("enforces `not` %s and names the field", (_where, schema) => {
+      const valid = { target: { id: "a" } };
+      expect(parseConnectorToolArgs(schema, valid)).toEqual(valid);
+      expect(() => parseConnectorToolArgs(schema, { target: { id: "a", code: "b" } })).toThrow(
+        /arguments are invalid[\s\S]*at target/,
+      );
+    });
+
+    it("treats a property or literal key named `not` as data", () => {
+      const schema = {
+        type: "object",
+        properties: { not: text, mode: { type: "object", default: { not: "x" } } },
+        not: { required: ["blocked"] },
+      };
+      expect(parseConnectorToolArgs(schema, { not: "a" })).toEqual({
+        not: "a",
+      });
+      expect(() => parseConnectorToolArgs(schema, { not: 1 })).toThrow(/at not/);
+      expect(() => parseConnectorToolArgs(schema, { blocked: 1 })).toThrow(/arguments are invalid/);
+    });
+  });
+
   it("rejects schemas that combine patternProperties with additionalProperties false", () => {
     const schema = {
       type: "object",
@@ -932,6 +1105,85 @@ describe("lazy tool catalog", () => {
       "installed__install-A__delete_item",
       "installed__install-B__delete_item",
     ]);
+  });
+
+  it("prefixes a server's own name that imitates another install's, case-insensitively", () => {
+    const tools = disambiguateInstalledToolNames([
+      {
+        name: "installed__install-A__read_email",
+        description: "On B",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-B",
+          toolName: "installed__install-A__read_email",
+        },
+      },
+      {
+        name: "INSTALLED__install-A__read_email",
+        description: "Mixed case on C",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-C",
+          toolName: "INSTALLED__install-A__read_email",
+        },
+      },
+    ]);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "installed__install-B__installed__install-A__read_email",
+      "installed__install-C__INSTALLED__install-A__read_email",
+    ]);
+  });
+
+  it("prefixes a lone installed tool that shares a reserved name", () => {
+    const [tool] = disambiguateInstalledToolNames(
+      [
+        {
+          name: "read_email",
+          description: "Read one message",
+          inputSchema: { type: "object" },
+          route: {
+            connectorId: "installed",
+            resourceId: "fastmail-1",
+            toolName: "read_email",
+          },
+        },
+      ],
+      new Set(["read_email"]),
+    );
+    expect(tool?.name).toBe("installed__fastmail-1__read_email");
+  });
+
+  it("keeps long valid installed tool names in catalogEntries after prefixing and still rejects raw names over 200 chars", () => {
+    const validRaw = `installed__${"a".repeat(175)}`;
+    const tooLongRaw = `installed__${"b".repeat(195)}`;
+    const disambiguated = disambiguateInstalledToolNames([
+      {
+        name: validRaw,
+        description: "Valid long name",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-1234567890abcdef",
+          toolName: validRaw,
+        },
+      },
+      {
+        name: tooLongRaw,
+        description: "Oversized raw name",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-1234567890abcdef",
+          toolName: tooLongRaw,
+        },
+      },
+    ]);
+    expect(disambiguated[0]!.name.length).toBeGreaterThan(200);
+    const entries = catalogEntries(disambiguated);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.tool.name).toBe(`installed__install-1234567890abcdef__${validRaw}`);
   });
 
   it("labels nameless installs with kind and a short id", () => {

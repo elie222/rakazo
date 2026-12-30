@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
@@ -79,7 +79,7 @@ async function render(
         teachBusy={false}
         hasControl={options.hasControl ?? false}
         composerRunning={false}
-        sending={false}
+        stopping={false}
         booting={false}
         sendError={null}
         embeddedScreenUrl={null}

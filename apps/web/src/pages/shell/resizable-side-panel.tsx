@@ -96,7 +96,10 @@ export function ResizableSidePanel({
   useEventListener(open && onEscape ? document : null, "keydown", (event) => {
     if (!onEscape || shouldIgnoreDismissEscape(event)) return;
     const focused = document.activeElement;
-    if (focused && focused !== document.body && !panelRef.current?.contains(focused)) return;
+    if (focused && focused !== document.body && !panelRef.current?.contains(focused)) {
+      const controls = focused.getAttribute("aria-controls");
+      if (!controls || !panelRef.current?.contains(document.getElementById(controls))) return;
+    }
     event.preventDefault();
     onEscape();
   });

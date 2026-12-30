@@ -20,19 +20,19 @@ import {
   SandboxUnavailableError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { withAbort } from "@rakazo/core";
-import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+import { cancelResponseBody, deadlineSignal, withAbort } from "@rakazo/core";
 import {
   BASE_SNAPSHOT_BUILD_TIMEOUT_MS,
   BaseSnapshotCache,
   computerSnapshotName,
 } from "../../../computers/computer-base-snapshot.js";
+import { ComputerPreparation } from "../../../computers/computer-preparation.js";
+import { describeGraphicalSandbox } from "../../../computers/computer-provider-descriptor.js";
 import { batchesOf, writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxCommandArgv } from "../../../computers/sandbox/sandbox-command-environment.js";
 import {
   abortedCommandEvents,
   timedOutCommandEvents,
@@ -41,10 +41,7 @@ import {
   isSandboxNotFoundError,
   sandboxNotFoundError,
 } from "../../../computers/sandbox/sandbox-errors.js";
-import {
-  shellExportScript,
-  sourceEnvironmentCommand,
-} from "../../../computers/sandbox/sandbox-shell-environment.js";
+import { prepareShellEnvCommand } from "../../../computers/sandbox/sandbox-shell-environment.js";
 import { FIND_ENTRY_FORMAT, parseFindEntries } from "../../../computers/sandbox/workspace-shell.js";
 import {
   normalizeWorkspacePath,
@@ -57,7 +54,6 @@ import {
   INSTALL_LINUX_BROWSER,
   LinuxDesktop,
   LinuxDesktopSandbox,
-  onBotScreen,
   PREPARE_LINUX_DESKTOP,
   VERIFY_LINUX_DESKTOP,
 } from "../../../computers/screens/linux-desktop.js";
@@ -143,11 +139,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   private readonly client: BoxdSandboxClient;
   private readonly org: string | undefined;
   private readonly machines: UnreferencedMachineRecords | undefined;
-  private readonly prepared = new Set<string>();
-  private readonly preparations = new Map<
-    string,
-    { controller: AbortController; done: Promise<void> }
-  >();
+  private readonly preparations = new ComputerPreparation("boxd computer");
   private readonly screens = new Map<string, string>();
   private readonly baseSnapshot = new BaseSnapshotCache({
     provider: "boxd",
@@ -167,19 +159,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   describe() {
-    return {
-      id: "boxd",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: {
-        graphical: true,
-        pty: false,
-        snapshots: true,
-        takeover: true,
-        persistentHome: true,
-        multiScreen: true,
-      },
-    };
+    return describeGraphicalSandbox("boxd");
   }
 
   async provision(
@@ -289,16 +269,10 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
 
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     const id = this.id(computer);
-    if (this.prepared.has(id)) return;
+    if (this.preparations.isReady(id)) return;
     context.signal.throwIfAborted();
-    const pending = this.preparations.get(id);
-    if (pending) return withAbort(pending.done, context.signal);
-    // Shared by every caller, so it runs on its own timeouts rather than one caller's signal, and
-    // stops when the machine is stopped or destroyed so it cannot wake the machine again.
-    const controller = new AbortController();
-    const { signal } = controller;
-    const preparation = { controller, done: Promise.resolve() };
-    preparation.done = (async () => {
+    // One caller can stop waiting without cancelling setup for everyone else.
+    const done = this.preparations.prepare(id, async (signal) => {
       await this.ensureRunning(id, signal);
       // Added now so its certificate, about 20 seconds for a new machine, is ready by the first
       // screen. A machine created from a snapshot does not get proxies passed to create.
@@ -319,15 +293,8 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
           cause: new Error(commandFailure(result)),
         });
       }
-      if (this.preparations.get(id) !== preparation) {
-        throw new Error("boxd computer preparation was invalidated during teardown");
-      }
-      this.prepared.add(id);
-    })().finally(() => {
-      if (this.preparations.get(id) === preparation) this.preparations.delete(id);
     });
-    this.preparations.set(id, preparation);
-    return withAbort(preparation.done, context.signal);
+    return withAbort(done, context.signal);
   }
 
   async *execute(
@@ -335,29 +302,24 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     requested: CommandRequest,
     context: AdapterContext,
   ): AsyncIterable<ProcessEvent> {
-    const request = onBotScreen(requested, context, DISPLAY_START);
     if (context.signal.aborted) {
       yield* abortedCommandEvents();
       return;
     }
     const id = this.id(computer);
-    const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
-    const argv = sandboxCommandArgv({
-      ...request,
-      argv: request.argv.length ? request.argv : ["true"],
-    })
-      .map(shellQuote)
-      .join(" ");
     // A command line shows in the machine's process list; values travel in a file instead.
-    const environment = shellExportScript(request.env ?? {});
-    const envFile = environment ? `${COMMAND_ENV}/${randomUUID()}` : undefined;
+    const { request, timeoutMs, command, envFile, environment } = prepareShellEnvCommand(
+      requested,
+      context,
+      { displayStart: DISPLAY_START, envDir: COMMAND_ENV },
+    );
     let result: BoxdCommandResult | undefined;
     try {
       if (envFile) {
         await this.client.machines.fs.write(id, envFile, environment, { mode: 0o600 });
       }
-      result = await this.run(id, envFile ? sourceEnvironmentCommand(envFile, argv) : argv, {
-        cwd: workspaceCwd(WORKSPACE, request.cwd, [HOME]),
+      result = await this.run(id, command, {
+        cwd: request.outsideWorkspace ? "/tmp" : workspaceCwd(WORKSPACE, request.cwd, [HOME]),
         timeoutMs,
         signal: context.signal,
       });
@@ -472,7 +434,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   /** Suspends the machine with its memory and disk; the next command wakes it in milliseconds. */
   async stop(computer: ComputerRef) {
     const id = this.id(computer);
-    this.cancelPreparation(id);
+    this.preparations.cancelPending(id);
     try {
       const machine = await this.client.machines.get(id);
       if (machine.status === "running") await this.client.machines.pause(id);
@@ -714,14 +676,8 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   private forget(id: string): void {
-    this.prepared.delete(id);
-    this.cancelPreparation(id);
+    this.preparations.forget(id);
     this.screens.delete(id);
-  }
-
-  private cancelPreparation(id: string): void {
-    this.preparations.get(id)?.controller.abort();
-    this.preparations.delete(id);
   }
 }
 
@@ -761,9 +717,9 @@ async function proxyReady(origin: string, signal: AbortSignal): Promise<boolean>
   try {
     const response = await fetch(`${origin}/__boxd/ready`, {
       redirect: "manual",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
+      signal: deadlineSignal(5_000, signal),
     });
-    await response.body?.cancel();
+    cancelResponseBody(response);
     // A proxy from before the readiness path forwards it to the machine, which also means live.
     const ready = response.headers.get("x-boxd-proxy");
     return ready === null || ready === "ready";

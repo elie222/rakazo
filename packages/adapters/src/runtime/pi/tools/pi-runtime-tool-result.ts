@@ -3,14 +3,15 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
-import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
+import { VERBATIM_TOOL_RESULTS } from "../../context/replayed-tool-results.js";
+import { shortenJsonLists } from "../../context/shorten-lists.js";
 import {
   clipToolResultContent,
   clipToolResultText,
   TOOL_RESULT_TEXT_LIMIT,
 } from "../pi-runtime-limits.js";
 
-type OfferRecovery = (text: string, shortening: boolean) => string | undefined;
+type ResultHandling = "script" | ((text: string, shortening: boolean) => string | undefined);
 
 export function serializeToolResult(
   result: unknown,
@@ -18,43 +19,54 @@ export function serializeToolResult(
   name: string,
   args: Record<string, unknown>,
   verbatimMcpServers?: AgentRunRequest["verbatimMcpServers"],
-  offerRecovery?: OfferRecovery,
+  handling?: ResultHandling,
 ) {
   try {
     const text = JSON.stringify(result);
     if (!text) return "ok";
+    // Code Mode enforces its own hard limit before forwarding a complete page to the sandbox.
+    if (handling === "script") return text;
     // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
     if (VERBATIM_TOOL_RESULTS.has(name) || isVerbatimMcpResult(name, args, verbatimMcpServers))
       return text;
     const shortening = text.length > TOOL_RESULT_TEXT_LIMIT;
-    const recoveryNotice = offerRecovery?.(text, shortening);
+    const recoveryNotice = handling?.(text, shortening);
     if (!shortening) return text;
-    return (strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" && !recoveryNotice
-      ? clipToolResultText(text)
-      : shortenToolResultText(
-          text,
-          TOOL_RESULT_TEXT_LIMIT,
-          { name, arguments: args },
-          { recoveryNotice },
-        );
-  } catch {
+    if ((strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" && !recoveryNotice)
+      return clipToolResultText(text);
+    const shortened = shortenToolResultText(
+      text,
+      TOOL_RESULT_TEXT_LIMIT,
+      { name, arguments: args },
+      { recoveryNotice },
+    );
+    if (shortened.length <= TOOL_RESULT_TEXT_LIMIT) return shortened;
+    // Ids and other short fields are never cut, so a long list of them is still over the limit.
+    const lead = recoveryNotice ? `${recoveryNotice}\n` : "";
+    const lists = shortenJsonLists(
+      shortened.slice(lead.length),
+      TOOL_RESULT_TEXT_LIMIT - lead.length,
+    );
+    return lists === undefined ? shortened : lead + lists;
+  } catch (error) {
+    if (handling === "script") throw error;
     return "ok";
   }
 }
 
 export function boundAgentToolResult<T>(
   result: AgentToolResult<T>,
-  offerRecovery?: OfferRecovery,
+  handling?: ResultHandling,
 ): AgentToolResult<T> {
-  if (!result || !Array.isArray(result.content)) return result;
+  if (handling === "script" || !result || !Array.isArray(result.content)) return result;
   let notice: string | undefined;
-  if (offerRecovery) {
+  if (handling) {
     const original = result.content
       .filter((part) => part.type === "text")
       .map((part) => String(part.text));
     const shortening =
       original.reduce((length, part) => length + part.length, 0) > TOOL_RESULT_TEXT_LIMIT;
-    notice = offerRecovery(original.join("\n"), shortening);
+    notice = handling(original.join("\n"), shortening);
   }
   const content = clipToolResultContent(
     result.content,

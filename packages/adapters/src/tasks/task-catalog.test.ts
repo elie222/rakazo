@@ -79,6 +79,8 @@ describe("task catalog", () => {
           spaceId: "space-1",
           botId: "bot-1",
           status: "saved",
+          // A shared run sees no member's private skill.
+          OR: [{ memberUserId: null }],
         },
       }),
     );

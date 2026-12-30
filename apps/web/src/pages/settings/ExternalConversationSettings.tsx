@@ -5,6 +5,7 @@ import type {
   Bot,
   ExternalConversation,
   ExternalConversationPolicy,
+  TeamChatAccess,
 } from "@rakazo/contracts";
 import type { ListenMode } from "@rakazo/core";
 import {
@@ -18,6 +19,9 @@ import {
 } from "@rakazo/core";
 import {
   Button,
+  Field,
+  FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   SectionHeading,
@@ -60,6 +64,7 @@ export function ExternalConversationSettings({
   const [mode, setMode] = useState<ListenMode>(() =>
     listenMode(conversation.teamChatAmbientEnabled),
   );
+  const [access, setAccess] = useState<TeamChatAccess>(conversation.teamChatAccess ?? "channel");
   const [rules, setRules] = useState<string | null>(conversation.teamChatRules || null);
   const [policies, setPolicies] = useState<AutomatedSenderPolicies>(
     conversation.automatedSenderPolicies,
@@ -83,6 +88,7 @@ export function ExternalConversationSettings({
   const draftJson = JSON.stringify({
     teamChatAmbientEnabled: ambientValue(mode),
     teamChatRules: rules,
+    teamChatAccess: access,
     automatedSenderPolicies: policies,
     botId,
   });
@@ -101,6 +107,11 @@ export function ExternalConversationSettings({
     { value: "inherit", label: t`Same as ${botName}` },
     { value: "listen", label: t`Every message` },
     { value: "mentions", label: t`Mentions only` },
+  ];
+  const accessChoices: Array<{ value: TeamChatAccess; label: string }> = [
+    { value: "channel", label: t`This room only` },
+    { value: "knowledge", label: t`Bot knowledge` },
+    { value: "knowledge_and_apps", label: t`Knowledge & apps` },
   ];
   const effectiveMode = (ambientValue(mode) ?? bot.teamChatAmbientEnabled) ? "listen" : "mentions";
   const senderModeLabels: Record<AutomatedSenderPolicyMode, string> = {
@@ -170,9 +181,54 @@ export function ExternalConversationSettings({
         </Select>
       </div>
 
-      <label htmlFor={`${fieldId}-rules`} className="mt-6 block text-body text-muted-foreground">
-        <span className="flex min-h-7 items-center justify-between gap-3">
-          <Trans>Instructions for this room</Trans>
+      <div className="mt-4">
+        <div className="flex items-center justify-between gap-3">
+          <span id={`${fieldId}-access`} className="text-body text-foreground">
+            <Trans>Others can use</Trans>
+          </span>
+          <Select
+            value={access}
+            onValueChange={(next) => {
+              if (!next) return;
+              setAccess(next as TeamChatAccess);
+            }}
+            items={accessChoices}
+          >
+            <SelectTrigger size="sm" aria-labelledby={`${fieldId}-access`}>
+              <SelectValue>
+                {accessChoices.find((choice) => choice.value === access)?.label}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false} align="end">
+              <SelectGroup>
+                {accessChoices.map((choice) => (
+                  <SelectItem key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </div>
+        {access !== "channel" ? (
+          <p className="mt-2 text-body-sm text-muted-foreground">
+            {access === "knowledge" ? (
+              <Trans>People in this room can read {botName}’s memory, skills, and pages.</Trans>
+            ) : (
+              <Trans>
+                People in this room can read {botName}’s memory, skills, and pages, and use its
+                connected apps.
+              </Trans>
+            )}
+          </p>
+        ) : null}
+      </div>
+
+      <Field className="mt-6">
+        <div className="flex min-h-7 items-center justify-between gap-3">
+          <FieldLabel htmlFor={`${fieldId}-rules`} className="font-normal text-muted-foreground">
+            <Trans>Instructions for this room</Trans>
+          </FieldLabel>
           {rules !== null ? (
             <Button
               variant="ghost"
@@ -187,7 +243,7 @@ export function ExternalConversationSettings({
               <Trans>Reset</Trans>
             </Button>
           ) : null}
-        </span>
+        </div>
         <Textarea
           id={`${fieldId}-rules`}
           value={rules ?? ""}
@@ -198,9 +254,9 @@ export function ExternalConversationSettings({
           }}
           placeholder={bot.teamChatRules || undefined}
           rows={6}
-          className="mt-2 min-h-36 resize-y"
+          className="min-h-36 resize-y"
         />
-      </label>
+      </Field>
 
       {senders.length > 0 ? (
         <div className="mt-6 border-t border-border pt-5">
@@ -231,11 +287,16 @@ export function ExternalConversationSettings({
                     />
                   </div>
                   {policy.mode === "rollup" ? (
-                    <label
-                      htmlFor={`${fieldId}-${sender.id}-rollup`}
-                      className="mt-2 flex items-center justify-end gap-2 text-label text-muted-foreground"
+                    <Field
+                      orientation="horizontal"
+                      className="mt-2 justify-end gap-2 text-label text-muted-foreground"
                     >
-                      <Trans>Every</Trans>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-${sender.id}-rollup`}
+                        className="flex-none text-label font-normal text-muted-foreground"
+                      >
+                        <Trans>Every</Trans>
+                      </FieldLabel>
                       <Input
                         id={`${fieldId}-${sender.id}-rollup`}
                         aria-label={t`${sender.name} rollup hours`}
@@ -255,8 +316,10 @@ export function ExternalConversationSettings({
                         size="sm"
                         className="w-16 px-2 text-end"
                       />
-                      <Trans>hours</Trans>
-                    </label>
+                      <span>
+                        <Trans>hours</Trans>
+                      </span>
+                    </Field>
                   ) : null}
                 </div>
               );
@@ -264,7 +327,7 @@ export function ExternalConversationSettings({
           </div>
         </div>
       ) : null}
-      <div className="mt-6 flex min-h-10 items-center gap-3">
+      <FormActions className="mt-6 min-h-10">
         <Button
           disabled={save.pending}
           onClick={() => {
@@ -272,6 +335,7 @@ export function ExternalConversationSettings({
               policy: {
                 teamChatAmbientEnabled: ambientValue(mode),
                 teamChatRules: rules,
+                teamChatAccess: access,
                 automatedSenderPolicies: policies,
               },
               botId: botEdit === conversation.botId ? undefined : botEdit,
@@ -281,7 +345,7 @@ export function ExternalConversationSettings({
         >
           {save.pending ? <Trans>Saving...</Trans> : <Trans>Save</Trans>}
         </Button>
-      </div>
+      </FormActions>
     </div>
   );
 }

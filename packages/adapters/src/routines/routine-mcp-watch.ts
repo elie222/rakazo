@@ -23,7 +23,7 @@ export async function checkRoutineMcpWatch(
   filter?: RoutineEventFilter,
 ) {
   if (!client || !event) throw new RoutineWatchError("MCP events are unavailable.");
-  const previous = storedMcpWatchState(routine);
+  const previous = storedRoutineWatchState(routine);
   try {
     return mcpWatchOutcome(await client.poll(routine, event, previous?.mcp), previous, now, filter);
   } catch (error) {
@@ -37,7 +37,7 @@ export async function checkRoutineMcpWatch(
   }
 }
 
-export function storedMcpWatchState(routine: { id: string; watchState: unknown }) {
+export function storedRoutineWatchState(routine: { id: string; watchState: unknown }) {
   return readJsonColumn(
     StoredRoutineWatchStateSchema.nullable(),
     routine.watchState,

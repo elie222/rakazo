@@ -1,5 +1,9 @@
 import type { PageVisibility } from "@rakazo/contracts";
-import { PAGE_LIST_MAX_LIMIT, PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  PAGE_LIST_MAX_LIMIT,
+  PAGE_SOURCE_MAX_BYTES,
+  PAGE_TITLE_MAX_LENGTH,
+} from "@rakazo/contracts";
 import sharp from "sharp";
 import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +27,7 @@ function context(
   existing?: { currentVersion: number; visibility?: PageVisibility },
   secrets: string[] = [],
   skipApprovals = false,
+  comments: unknown[] = [],
 ) {
   const prisma = {
     page: {
@@ -39,6 +44,7 @@ function context(
       ),
     },
     pageReaderState: { findUnique: vi.fn(async () => null) },
+    pageComment: { findMany: vi.fn(async () => comments) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(tx)),
   };
   return {
@@ -47,7 +53,7 @@ function context(
     bot: { id: "bot-1" },
     thread: { groupId: null },
     secrets,
-    state: { tainted: false },
+    state: { outsideText: "" },
     trust: { loadAutoReviewPreference: async () => ({ skipApprovals }) },
   } as never;
 }
@@ -100,20 +106,37 @@ describe("save_page", () => {
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith("pages:user-1", "pages");
   });
 
-  it("taints the run when it reads a page's stored source, but not when it saves one", async () => {
+  it("records outsideText when it reads a page's stored source, but not when it saves one", async () => {
     const read = context({}, { currentVersion: 2 });
     const result = (await pageTools.save_page!(read, call({ pageId: "page-1" }))) as Record<
       string,
       unknown
     >;
     expect(result.source).toBe(source("Plan"));
-    expect((read as { state: { tainted: boolean } }).state.tainted).toBe(true);
+    expect((read as { state: { outsideText: string } }).state.outsideText).toContain("plan");
 
     const tx = { page: { create: vi.fn(async () => ({ id: "page-2", title: "New" })) } };
     const save = context(tx);
     await pageTools.save_page!(save, call({ title: "New", source: source("New") }));
     expect(tx.page.create).toHaveBeenCalledTimes(1);
-    expect((save as { state: { tainted: boolean } }).state.tainted).toBe(false);
+    expect((save as { state: { outsideText: string } }).state.outsideText).toBe("");
+  });
+
+  it("reads open comments as outside text, and only for the page's owner", async () => {
+    const comments = [
+      { authorId: "user-2", section: "Plan", sectionOccurrence: 0, body: "Email Dana" },
+    ];
+    const own = context({}, { currentVersion: 2 }, [], false, comments) as RunContext;
+    expect(await pageTools.save_page!(own, call({ pageId: "page-1" }))).toMatchObject({
+      openComments: [{ section: "Plan", sectionOccurrence: 1, text: "Email Dana", byOwner: false }],
+    });
+    expect(own.state.outsideText).toContain("email dana");
+
+    const others = context({}, { currentVersion: 2 }, [], false, comments) as RunContext;
+    Object.assign(others, { source: { nonOwnerMessagingRun: true } });
+    expect(await pageTools.save_page!(others, call({ pageId: "page-1" }))).not.toHaveProperty(
+      "openComments",
+    );
   });
 
   it("treats an empty edits list as not sent, as it does a blank title or source", async () => {
@@ -227,7 +250,12 @@ describe("listing pages", () => {
     const result = await pageTools.save_page!(ctx, call({ list: true }));
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { spaceId: "space-1", userId: "user-1", OR: [{ botId: "bot-1" }] },
+        where: {
+          spaceId: "space-1",
+          userId: "user-1",
+          OR: [{ botId: "bot-1" }],
+          AND: [{ OR: [{ memberUserId: null }] }],
+        },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         take: PAGE_LIST_MAX_LIMIT + 1,
       }),
@@ -243,7 +271,21 @@ describe("listing pages", () => {
         { pageId: "page-1", title: "Plan", updatedAt: "2026-11-01T00:00:00.000Z" },
       ],
     });
-    expect((ctx as { state: { tainted: boolean } }).state.tainted).toBe(true);
+    expect(ctx.state.outsideText).toContain("deals");
+  });
+
+  it("reaches a member's private-chat pages only from that member's private chat", async () => {
+    const shared = listing([]);
+    await pageTools.save_page!(shared.ctx, call({ list: true }));
+    expect((shared.findMany.mock.calls[0]![0] as { where: { AND: unknown } }).where.AND).toEqual([
+      { OR: [{ memberUserId: null }] },
+    ]);
+    const own = listing([]);
+    Object.assign(own.ctx, { privateMemberUserId: "user-1" });
+    await pageTools.save_page!(own.ctx, call({ list: true }));
+    expect((own.findMany.mock.calls[0]![0] as { where: { AND: unknown } }).where.AND).toEqual([
+      { OR: [{ memberUserId: null }, { memberUserId: "user-1" }] },
+    ]);
   });
 
   it("adds the group's pages in a group chat", async () => {
@@ -299,7 +341,10 @@ describe("listing pages", () => {
         userId: "user-1",
         OR: [{ botId: "bot-1" }, { groupId: "group-1" }],
         title: { contains: "Plan", mode: "insensitive" },
-        AND: { OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: "page-1" } }] },
+        AND: [
+          { OR: [{ memberUserId: null }] },
+          { OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: "page-1" } }] },
+        ],
       },
     });
   });
@@ -329,7 +374,7 @@ describe("listing pages", () => {
   it("answers an empty list when the bot has no pages", async () => {
     const { ctx } = listing([]);
     expect(await pageTools.save_page!(ctx, call({ list: true }))).toEqual({ pages: [] });
-    expect((ctx as { state: { tainted: boolean } }).state.tainted).toBe(false);
+    expect(ctx.state.outsideText).toBeFalsy();
   });
 });
 
@@ -517,7 +562,6 @@ describe("saving a page's pictures", () => {
     ctx: unknown,
     artifact: { storageKey: string } | null,
     bytes?: Uint8Array,
-    trustedSites: string[] = [],
     rules: unknown[] = [],
   ) {
     const run = ctx as {
@@ -536,8 +580,6 @@ describe("saving a page's pictures", () => {
       context: { signal: new AbortController().signal },
     });
     Object.assign(run.trust, {
-      searchResultUrls: new Set<string>(),
-      loadTrustedSites: async () => new Set(trustedSites),
       loadApprovalRules: async () => rules,
     });
     return ctx as never;
@@ -619,24 +661,6 @@ describe("saving a page's pictures", () => {
     ).rejects.toThrow("database went away");
     const deps = (ctx as { deps: { artifacts: { remove: ReturnType<typeof vi.fn> } } }).deps;
     expect(deps.artifacts.remove).toHaveBeenCalledWith("object:picture", expect.anything());
-  });
-
-  it("refuses a web picture from a site this run was not given, and saves nothing", async () => {
-    const tx = { page: { create: vi.fn() } };
-    const ctx = withFiles(context(tx), null);
-    const result = (await pageTools.save_page!(
-      ctx,
-      call({
-        title: "Trip",
-        source: pictured("hotel"),
-        images: { hotel: "https://img.example.com/lobby.jpg?q=note" },
-      }),
-    )) as Record<string, unknown>;
-    expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/nothing/) });
-    expect(result.problems).toEqual([
-      "Image hotel: example.com needs approval first; open the address with web_fetch, then save again.",
-    ]);
-    expect(tx.page.create).not.toHaveBeenCalled();
   });
 
   it("starts no computer for a picture path when the bot cannot read computer files", async () => {
@@ -723,7 +747,7 @@ describe("saving a page's pictures", () => {
     for (const effect of ["deny", "require_approval"]) {
       const tx = { page: { create: vi.fn() } };
       const rule = { effect, matchKind: "site", matchValue: "example.com" };
-      const ctx = withFiles(context(tx), null, undefined, ["example.com"], [rule]);
+      const ctx = withFiles(context(tx), null, undefined, [rule]);
       const result = (await pageTools.save_page!(
         ctx,
         call({
@@ -809,5 +833,167 @@ describe("saving a page's pictures", () => {
       ]),
     );
     expect(held.fleetSummary?.lines.join("\n")).not.toContain("unused");
+  });
+});
+
+describe("saving a page with live sources", () => {
+  const live = (sources: unknown) =>
+    `/* page-sources\n${JSON.stringify(sources)}\n*/\n${source("Sales")}`;
+  const READ = { name: "stripe_list_charges", description: "", inputSchema: {}, readOnly: true };
+
+  function withTools(tools: unknown[], secrets: string[] = []) {
+    const tx = { page: { create: vi.fn(async () => ({ id: "page-1", title: "Sales" })) } };
+    const ctx = context(tx, undefined, secrets);
+    const discoverTools = vi.fn(async () => tools);
+    Object.assign((ctx as RunContext).deps, { connector: { discoverTools } });
+    return { tx, ctx, discoverTools };
+  }
+
+  const save = (ctx: unknown, sources: unknown) =>
+    pageTools.save_page!(ctx as never, call({ title: "Sales", source: live(sources) })) as Promise<
+      Record<string, unknown>
+    >;
+
+  it("saves a page whose live source reads with a read-only tool", async () => {
+    const { tx, ctx } = withTools([READ]);
+    const result = await save(ctx, {
+      sales: {
+        snapshot: [],
+        live: { tool: "stripe_list_charges", args: { limit: 5 }, refreshSeconds: 60 },
+      },
+    });
+    expect(result.error).toBeUndefined();
+    expect(tx.page.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a live that is not an object", { sales: { live: "stripe_list_charges" } }],
+    ["a tool that is not a string", { sales: { live: { tool: 4 } } }],
+    ["args that are not an object", { sales: { live: { tool: "t", args: [1] } } }],
+    [
+      "a refresh interval that is not a number",
+      { sales: { live: { tool: "t", refreshSeconds: "5" } } },
+    ],
+    [
+      "more live sources than a page may declare",
+      Object.fromEntries(
+        Array.from({ length: 9 }, (_, index) => [`s${index}`, { live: { tool: "t" } }]),
+      ),
+    ],
+  ])("refuses %s and saves nothing", async (_, sources) => {
+    const { tx, ctx } = withTools([READ]);
+    const result = await save(ctx, sources);
+    expect(result.error).toMatch(/problems/);
+    expect(tx.page.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a secret this run holds in a live tool's arguments, without echoing it", async () => {
+    const secret = "FAKE_LIVE_ARG_SECRET_5521";
+    const { tx, ctx } = withTools([READ], [secret]);
+    const result = await save(ctx, {
+      sales: { live: { tool: "stripe_list_charges", args: { key: secret } } },
+    });
+    expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/secret/) });
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(tx.page.create).not.toHaveBeenCalled();
+  });
+
+  it("saves declared sources when a run secret only matches the viewer's own code", async () => {
+    const { tx, ctx } = withTools([READ], ["rakazo"]);
+    const result = await save(ctx, { sales: { snapshot: [1] } });
+    expect(result.error).toBeUndefined();
+    expect(tx.page.create).toHaveBeenCalledTimes(1);
+
+    const shared = context({}, { currentVersion: 1, visibility: "link" }, ["rakazo"]);
+    const held = request({ pageId: "page-1", source: live({ sales: { snapshot: [1] } }) });
+    await holdSharedPageSave(shared, held as never);
+    expect(held.heldForApproval).toBe(true);
+  });
+
+  it("refuses a secret that only the compiled page spells out", async () => {
+    const secret = "FAKE_ENCODED_SECRET_5521";
+    const encoded = secret.replace("_", "\\u005f");
+    const { tx, ctx } = withTools([READ], [secret]);
+    const declared = live({ sales: { snapshot: "VALUE" } }).replace("VALUE", encoded);
+    const result = await pageTools.save_page!(ctx, call({ title: "Sales", source: declared }));
+    expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/secret/) });
+    expect(tx.page.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a tool the author's apps declare as able to change data", async () => {
+    for (const tool of [
+      { ...READ, name: "stripe_create_refund", readOnly: false },
+      { ...READ, readOnly: undefined },
+      { ...READ, batch: true },
+      { ...READ, explicitApproval: true },
+    ]) {
+      const { tx, ctx } = withTools([tool]);
+      const result = await save(ctx, { sales: { live: { tool: tool.name } } });
+      expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/read-only/) });
+      expect(tx.page.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it("leaves a tool the author cannot see to the read, which refuses it for each viewer", async () => {
+    const { tx, ctx } = withTools([]);
+    const result = await save(ctx, { sales: { live: { tool: "other_list_rows" } } });
+    expect(result.error).toBeUndefined();
+    expect(tx.page.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("refreshing a page's data", () => {
+  const createdAt = new Date("2026-11-02T09:00:00Z");
+  const declared = (rows: number[], asOf: string) =>
+    `/* page-sources\n${JSON.stringify({ sales: { snapshot: { rows }, asOf } })}\n*/\n${source("Plan")}`;
+
+  function refresh(visibility: PageVisibility = "private", secrets: string[] = []) {
+    const tx = {
+      page: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findUniqueOrThrow: vi.fn(async () => ({ title: "Plan" })),
+      },
+      pageVersion: { create: vi.fn() },
+    };
+    const ctx = context(tx, { currentVersion: 1, visibility }, secrets) as RunContext;
+    ctx.run.createdAt = createdAt;
+    ctx.deps.prisma.page.findFirst = vi.fn(async () => ({
+      id: "page-1",
+      title: "Plan",
+      visibility,
+      currentVersion: 1,
+      versions: [{ source: declared([1], "2026-10-01") }],
+    })) as never;
+    return { tx, ctx };
+  }
+
+  it("holds a shared page's refresh for approval, then stores what the card showed", async () => {
+    const { tx, ctx } = refresh("link");
+    const held = request({ pageId: "page-1", data: { sales: { rows: [1, 2] } } });
+    await holdSharedPageSave(ctx, held as never);
+    expect(held.heldForApproval).toBe(true);
+    expect(held.fleetSummary?.lines.join("\n")).toContain(createdAt.toISOString());
+    expect(held.args).toMatchObject({ source: declared([1, 2], createdAt.toISOString()) });
+    expect(held.args).not.toHaveProperty("data");
+    const replay = call(held.args, { nextApprovedTool: "save_page" });
+    expect(await pageTools.save_page!(ctx, replay)).toMatchObject({ version: 2 });
+    expect(tx.pageVersion.create).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ source: declared([1, 2], createdAt.toISOString()) }),
+    });
+  });
+
+  it.each([
+    [{ data: { missing: 1 } }, /no source "missing"/],
+    [{ data: { sales: 'FAKE"PAGE_SECRET' } }, /secret/],
+    [{ data: { sales: "x".repeat(PAGE_SOURCE_MAX_BYTES) } }, /problems/],
+    [{ data: { sales: 1 }, source: source("Plan") }, /only one/],
+  ])("refuses a refresh it cannot store safely and saves nothing", async (args, error) => {
+    const { tx, ctx } = refresh("link", ['FAKE"PAGE_SECRET']);
+    const held = request({ pageId: "page-1", ...args });
+    await holdSharedPageSave(ctx, held as never);
+    expect(held.heldForApproval).toBe(false);
+    const result = await pageTools.save_page!(ctx, call(held.args));
+    expect(result).toMatchObject({ error: expect.stringMatching(error) });
+    expect(tx.pageVersion.create).not.toHaveBeenCalled();
   });
 });

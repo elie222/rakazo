@@ -7,13 +7,14 @@ import type {
   SecretPutOptions,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { InfisicalSecretStoreOptions } from "../providers/secret-store/infisical/infisical-secret-store.js";
 import {
   INFISICAL_REF_PREFIX,
   InfisicalSecretStore,
 } from "../providers/secret-store/infisical/infisical-secret-store.js";
-import { SecretChanges } from "./secret-changes.js";
+import { SecretChanges, secretRefDigest } from "./secret-changes.js";
 import { EncryptedSecretStore } from "./secrets.js";
 
 export function secretStoreOptionsFromEnv(
@@ -94,7 +95,13 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
     return (this.remote ?? this.encrypted).describe();
   }
   start(): Promise<void> {
-    this.starting ??= this.startOnce();
+    if (!this.starting) {
+      const starting = this.startOnce().catch((error: unknown) => {
+        if (this.starting === starting) this.starting = undefined;
+        throw error;
+      });
+      this.starting = starting;
+    }
     return this.starting;
   }
   private async startOnce(): Promise<void> {
@@ -106,9 +113,8 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
         try {
           const event = JSON.parse(payload);
           if (event.origin !== this.origin && typeof event.ref === "string") {
-            if (this.remote && event.ref.startsWith(INFISICAL_REF_PREFIX))
-              this.remote.invalidate(event.ref);
-            else this.changed(event.ref);
+            if (this.remote?.invalidate(event.ref)) return;
+            this.changed(event.ref);
           }
         } catch {
           /* Ignore malformed notifications. */
@@ -119,10 +125,12 @@ export class ComposedSecretStore extends SecretChanges implements SecretStore {
     try {
       await this.realtime?.publish(
         "secret-store-change",
-        JSON.stringify({ origin: this.origin, ref }),
+        JSON.stringify({ origin: this.origin, ref: secretRefDigest(ref) }),
       );
-    } catch {
-      getLogger().warn("Secret change notification failed");
+    } catch (error) {
+      getLogger().warn("Secret change notification failed", {
+        reason: errorMessage(error),
+      });
     }
   }
   async put(value: string, context: AdapterContext, options: SecretPutOptions = {}) {

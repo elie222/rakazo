@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import type { AgentInputImage, AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentInputImage, AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { midTaskMessageFromPrompt } from "../../runs/assembly/run-replies.prompt.js";
+import { withoutSteeringMessages } from "../pi/pi-runtime-history.js";
+import { withInitialSteering } from "../runtime.prompt.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
   conversationClose,
@@ -45,15 +48,79 @@ function unsentImages(
   return unsent;
 }
 
+/**
+ * The turn's request with its claimed steering moved from the history into the message. Only the
+ * person's own messages go in as theirs; anyone else's is framed by origin.
+ */
+function withClaimedSteering(
+  request: AgentRunRequest,
+  steering: AgentSteeringMessage[],
+): AgentRunRequest {
+  if (steering.length === 0) return request;
+  return {
+    ...request,
+    history: withoutSteeringMessages(request.history, steering),
+    prompt: withInitialSteering(
+      request.prompt,
+      steering.map((item) =>
+        item.origin === "user" ? item.text : midTaskMessageFromPrompt(item.text, item.origin),
+      ),
+    ),
+    currentTurnImages: [
+      ...(request.currentTurnImages ?? []),
+      ...steering.flatMap((item) => item.images ?? []),
+    ],
+  };
+}
+
+/** Claimed steering went out in the message, so the session does not see it again as history. */
+function markSteeringSent(
+  session: AgentSession,
+  steering: AgentSteeringMessage[],
+  withImages: boolean,
+): void {
+  for (const item of steering) {
+    session.seen.add(item.messageId);
+    if (withImages) unsentImages(session, item.messageId, item.images ?? []);
+  }
+}
+
 export function contentHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
+}
+
+export async function prepareTurn(
+  request: AgentRunRequest,
+  session: AgentSession,
+  fresh: boolean,
+  includeOwn: boolean,
+  withImages: boolean,
+) {
+  // A bare command must stand alone. Leave steering and unread messages for the next answer.
+  if (request.compactSession) {
+    if (request.sourceMessageId) {
+      session.compactCommands ??= new Set();
+      session.compactCommands.add(request.sourceMessageId);
+    }
+    return { blocks: [{ type: "text", text: "/compact" }], leftOut: 0 };
+  }
+  const steering = request.claimSteering ? await request.claimSteering([]) : [];
+  const turn = turnText(
+    withClaimedSteering(request, steering),
+    session,
+    fresh,
+    includeOwn,
+    withImages,
+  );
+  markSteeringSent(session, steering, withImages);
+  return turn;
 }
 
 /**
  * This turn's message: the chat the session has not seen, then the new message. A new session
  * gets the newest part of the chat that fits; a continued one only what others wrote since.
  */
-export function turnText(
+function turnText(
   request: AgentRunRequest,
   session: AgentSession,
   fresh: boolean,
@@ -62,12 +129,26 @@ export function turnText(
 ): { blocks: Block[]; leftOut: number } {
   const lines: Array<{ line: string; images: readonly AgentInputImage[]; id?: string }> = [];
   const late: Array<{ line: string; images: readonly AgentInputImage[] }> = [];
-  for (const item of request.history) {
+  // A continued session has seen the chat from its oldest remembered message on. A message before
+  // that one is older than anything it was shown, not new: a narrower history (a routine's, which
+  // leaves some messages out) reaches further back in the same number of messages.
+  const firstSeen = fresh
+    ? -1
+    : request.history.findIndex(
+        (item) => item.id && item.id !== request.sourceMessageId && session.seen.has(item.id),
+      );
+  // A standalone command does not establish how far back the session has read.
+  if (session.compactCommands) {
+    for (const id of session.compactCommands) session.seen.add(id);
+    session.compactCommands = undefined;
+  }
+  for (const [index, item] of request.history.entries()) {
     const content = item.content.trim();
     // The new message itself goes last, as the prompt.
     if (!content || (item.id && item.id === request.sourceMessageId)) continue;
     const own = item.role === "assistant" && !item.speaker;
     if (item.id) {
+      if (index < firstSeen) continue;
       if (session.seen.has(item.id)) {
         // An image that could not be read when the session first saw its message comes now.
         const unsent = withImages ? unsentImages(session, item.id, item.images ?? []) : [];

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { CapabilityInstall, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -39,6 +39,7 @@ vi.mock("../../lib/query/rpc", () => {
       servers: { update: api.updateServer },
     },
     agentSkills: { list: api.skills, get: api.skill },
+    me: vi.fn(),
   };
   return {
     rpc,
@@ -70,12 +71,18 @@ vi.mock("@rakazo/ui-web", () => {
   return {
     Disclosure: Container,
     Field: Container,
+    FormActions: Container,
     FieldLabel: ({ htmlFor, children, ...props }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor} {...props}>
         {children}
       </label>
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    SectionHeading: ({
+      as: Tag = "h3",
+      variant: _variant,
+      ...props
+    }: ComponentProps<"h3"> & { as?: "h2" | "h3" | "h4"; variant?: string }) => <Tag {...props} />,
     Spinner: () => <span role="status" />,
     Button: ({
       variant: _variant,
@@ -188,6 +195,7 @@ async function render(
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("IntersectionObserver", undefined);
   vi.resetAllMocks();
   api.preview.mockResolvedValue(preview);
   onChanged.mockResolvedValue(undefined);
@@ -198,6 +206,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 describe("plugin detail", () => {
@@ -245,7 +254,7 @@ describe("plugin detail", () => {
     expect(api.preview).not.toHaveBeenCalled();
     expect(container.textContent).toContain("notes-mcp");
     await click("Sign in");
-    expect(api.connect).toHaveBeenCalledWith(server.id);
+    expect(api.connect).toHaveBeenCalledWith(server.id, undefined);
     expect(container.querySelector("[role=alert]")?.textContent).toContain("Sign-in cancelled");
     await click("Use in this bot");
     expect(api.approve).toHaveBeenCalledWith({ botId: "bot-1", serverId: server.id });
@@ -291,7 +300,7 @@ describe("plugin detail", () => {
     });
     await render();
     expect(() => button("Add skills")).toThrow();
-    expect(container.textContent).toContain("Not added: hooks/");
+    expect(container.textContent).toContain("Not added: hooks/ (Runs only inside an editor)");
     await click("Add");
     expect(api.install).toHaveBeenCalledWith(expect.objectContaining({ pluginParts: ["skills"] }));
   });
@@ -304,30 +313,33 @@ describe("plugin detail", () => {
     });
     await render();
     expect(container.textContent).toContain(
-      "Not added: hooks/, interrogate (same name as a built-in skill)",
+      "Not added: hooks/ (Runs only inside an editor), interrogate (same name as a built-in skill)",
     );
   });
 
   it("connects the managed app of the same brand instead of the plugin's connector", async () => {
     const onConnect = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await act(async () =>
       root.render(
-        <PluginDetail
-          selection={{ source, installedSource: source, name: "Notes" }}
-          installs={[]}
-          servers={[]}
-          assigned={new Set()}
-          managed={{
-            name: "Notes",
-            logo: null,
-            connected: false,
-            connecting: false,
-            onConnect,
-            onManage: vi.fn(),
-          }}
-          onBack={onBack}
-          onChanged={onChanged}
-        />,
+        <QueryClientProvider client={queryClient}>
+          <PluginDetail
+            selection={{ source, installedSource: source, name: "Notes" }}
+            installs={[]}
+            servers={[]}
+            assigned={new Set()}
+            managed={{
+              name: "Notes",
+              logo: null,
+              connected: false,
+              connecting: false,
+              onConnect,
+              onManage: vi.fn(),
+            }}
+            onBack={onBack}
+            onChanged={onChanged}
+          />
+        </QueryClientProvider>,
       ),
     );
     await click("Connect");
@@ -396,8 +408,8 @@ describe("plugin detail", () => {
   );
 
   it("shows inline OAuth client setup when a manageable server needs a client, saves with Google defaults, and signs in", async () => {
-    api.updateServer.mockResolvedValue({});
-    api.connect.mockResolvedValue("connected");
+    api.updateServer.mockResolvedValue({ ...server, oauthClientId: "client-id-1", revision: 2 });
+    api.connect.mockResolvedValueOnce("cancelled").mockResolvedValue("connected");
     const googleInstall = {
       ...install,
       config: {
@@ -413,6 +425,7 @@ describe("plugin detail", () => {
     } as CapabilityInstall;
     const needsClientServer = {
       ...server,
+      revision: 1,
       oauthRedirectUri: "https://deploy.example.test/mcp/oauth/callback",
       health: {
         status: "error",
@@ -434,9 +447,15 @@ describe("plugin detail", () => {
     ) as HTMLButtonElement;
     await act(async () => copyButton.click());
     expect(api.copy).toHaveBeenCalledWith("https://deploy.example.test/mcp/oauth/callback");
-    const helpLink = form?.querySelector("a");
-    expect(helpLink?.textContent).toContain("Create Google OAuth client");
-    expect(helpLink?.getAttribute("href")).toContain("https://console.cloud.google.com/auth/");
+    const links = [...(form?.querySelectorAll("a") ?? [])];
+    expect(links[0]?.textContent).toContain("Create Google OAuth client (personal)");
+    expect(links[0]?.getAttribute("href")).toContain(
+      "https://console.cloud.google.com/auth/overview/personal",
+    );
+    expect(links[1]?.textContent).toContain("Multi-account client");
+    expect(links[1]?.getAttribute("href")).toBe(
+      "https://console.cloud.google.com/auth/clients/create",
+    );
 
     const inputs = [
       ...(form?.querySelectorAll("input:not([readonly])") ?? []),
@@ -454,9 +473,20 @@ describe("plugin detail", () => {
     expect(submitButton.disabled).toBe(false);
 
     await act(async () => submitButton.click());
-    await vi.waitFor(() => expect(api.connect).toHaveBeenCalledWith("server-1", null));
+    await vi.waitFor(() =>
+      expect(api.connect).toHaveBeenCalledWith(
+        "server-1",
+        null,
+        undefined,
+        expect.objectContaining({
+          expectedEndpoint: needsClientServer.endpoint,
+          signal: expect.any(AbortSignal),
+        }),
+      ),
+    );
     expect(api.updateServer).toHaveBeenCalledWith({
       id: "server-1",
+      expectedRevision: needsClientServer.revision,
       config: expect.objectContaining({
         oauthClient: {
           clientId: "client-id-1",
@@ -464,7 +494,86 @@ describe("plugin detail", () => {
         },
       }),
     });
+    // After cancelling, only the newly saved client can reuse the stored secret.
+    await act(async () => setInput(inputs[1]!, ""));
+    expect(submitButton.disabled).toBe(false);
+    await act(async () => setInput(inputs[0]!, "client-id-2"));
+    expect(submitButton.disabled).toBe(true);
+    await act(async () => setInput(inputs[1]!, "client-secret-2"));
+    await act(async () => submitButton.click());
+    expect(api.updateServer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expectedRevision: 2,
+        config: expect.objectContaining({
+          oauthClient: expect.objectContaining({ clientId: "client-id-2" }),
+        }),
+      }),
+    );
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("aborts an in-flight OAuth sign-in when Cancel is clicked so the user can retry", async () => {
+    let connectSignal: AbortSignal | undefined;
+    api.updateServer.mockResolvedValue({
+      ...server,
+      revision: 2,
+      oauthClientId: "client-id-1",
+      hasOAuthClientSecret: true,
+    });
+    api.connect.mockImplementation(
+      (_id, _spaceId, _card, options?: { signal?: AbortSignal }) =>
+        new Promise((resolve) => {
+          connectSignal = options?.signal;
+          options?.signal?.addEventListener("abort", () => resolve("cancelled"), { once: true });
+        }),
+    );
+
+    const googleInstall = {
+      ...install,
+      config: {
+        ...preview,
+        mcpServers: [
+          {
+            ...preview.mcpServers[0],
+            oauthClientRequired: true,
+            oauthAuthorizationServer: "https://accounts.google.com",
+          },
+        ],
+      },
+    } as CapabilityInstall;
+    const needsClientServer = {
+      ...server,
+      revision: 1,
+      oauthRedirectUri: "https://deploy.example.test/mcp/oauth/callback",
+      health: {
+        status: "error",
+        message: "Incompatible auth server: does not support dynamic client registration",
+        code: MCP_OAUTH_CLIENT_REQUIRED,
+        toolCount: null,
+        checkedAt: null,
+      },
+    } as McpServer;
+
+    await render({ install: googleInstall, servers: [needsClientServer] });
+    const form = container.querySelector('[data-testid="mcp-oauth-client-setup"]')!;
+    const inputs = [...form.querySelectorAll("input:not([readonly])")] as HTMLInputElement[];
+    const setInput = (input: HTMLInputElement, value: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(async () => setInput(inputs[0]!, "client-id-1"));
+    await act(async () => setInput(inputs[1]!, "client-secret-1"));
+    await act(async () => button("Save and sign in").click());
+
+    await vi.waitFor(() => expect(connectSignal).toBeDefined());
+    expect(button("Connecting…").disabled).toBe(true);
+
+    const cancelButton = button("Cancel");
+    expect(cancelButton.disabled).toBe(false);
+    await act(async () => cancelButton.click());
+
+    expect(connectSignal?.aborted).toBe(true);
+    await vi.waitFor(() => expect(button("Save and sign in").disabled).toBe(false));
   });
 
   it("hides inline OAuth client setup when the server is not manageable", async () => {
@@ -697,5 +806,26 @@ describe("integration fallback icons", () => {
     const initials = [...container.querySelectorAll(".place-items-center")];
     expect(initials).toHaveLength(2);
     for (const initial of initials) expect(initial.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("opens the same destination from both a connected CatalogTile card and its Added button", async () => {
+    const item = { connectorId: "composio", slug: "postiz", name: "Postiz" } as never;
+    const onOpenApp = vi.fn();
+    const onOpenDetail = vi.fn();
+    const context = {
+      connections: { connections: [], itemConnected: () => true, pending: null, connect: vi.fn() },
+      pluginForApp: new Map(),
+      onOpenApp,
+      onOpenDetail,
+    } as unknown as TileContext;
+    await act(async () =>
+      root.render(<CatalogTile item={item} label="Postiz" context={context} />),
+    );
+    const [card, added] = [...container.querySelectorAll("button")];
+    expect(added?.getAttribute("aria-label")).toBe("Added: Postiz");
+    await act(async () => card?.click());
+    await act(async () => added?.click());
+    expect(onOpenApp).toHaveBeenCalledTimes(2);
+    expect(onOpenDetail).not.toHaveBeenCalled();
   });
 });

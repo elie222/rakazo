@@ -6,6 +6,7 @@ import {
   SandboxRateLimitError,
   TransientModelError,
 } from "@rakazo/adapter-kit";
+import { MODEL_REQUIRED_CONTEXT_ERROR, modelFallbackFailure } from "@rakazo/core";
 import type * as DbModule from "@rakazo/db";
 import { countUnreadInboxChats } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
@@ -54,6 +55,7 @@ interface Scenario {
 }
 
 async function failRun(scenario: Scenario) {
+  let failedSetup = false;
   vi.mocked(countUnreadInboxChats).mockImplementation(async () => {
     if (scenario.badgeFails) throw new Error("count unavailable");
     return scenario.unreadChats ?? 0;
@@ -95,12 +97,23 @@ async function failRun(scenario: Scenario) {
     if (scenario.error) throw scenario.error;
     yield { type: "text" as const, text: "Reminder sent." };
   });
+  let routineDeleted = false;
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => ({ ...run })),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? (async () => {
+              if (scenario.setupFailsOnce && !failedSetup) {
+                failedSetup = true;
+                throw Object.assign(new Error("too many connections"), { code: "53300" });
+              }
+              return { id: run.taskId, prompt: "Sweep the inbox" };
+            })()
+          : { ...run },
+      ),
       findFirst: vi.fn(async () => ({
         bot: {
           id: "bot-1",
@@ -120,10 +133,12 @@ async function failRun(scenario: Scenario) {
     },
     routine: {
       findUnique: vi.fn(async ({ select }: { select?: { crons?: boolean; name?: boolean } }) => {
+        if (routineDeleted) return null;
         if (scenario.lateLookupFails && select?.crons) throw new Error("lookup unavailable");
         if (scenario.routineGone && select?.name) return null;
         return {
           name: "Inbox sweep",
+          subscriptions: [],
           crons: scenario.oneShot
             ? ["@once"]
             : scenario.resumeAfterScheduleEdit && runtimeRun.mock.calls.length === 0
@@ -142,7 +157,10 @@ async function failRun(scenario: Scenario) {
         };
       }),
       count: vi.fn(async () => 0),
-      deleteMany: vi.fn(async () => ({ count: 1 })),
+      deleteMany: vi.fn(async () => {
+        routineDeleted = true;
+        return { count: 1 };
+      }),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
@@ -177,6 +195,7 @@ async function failRun(scenario: Scenario) {
         nextMessageSeq: 1,
       })),
     },
+    threadRead: { findMany: vi.fn(async () => []) },
     steeringMessage: {
       findMany: vi.fn(async () => []),
     },
@@ -185,18 +204,12 @@ async function failRun(scenario: Scenario) {
       findUnique: vi.fn(async () => null),
       count: vi.fn(async () => scenario.botMessages ?? 0),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => {
-        if (scenario.setupFailsOnce && prisma.task.findUniqueOrThrow.mock.calls.length === 1)
-          throw Object.assign(new Error("too many connections"), { code: "53300" });
-        return { id: run.taskId, prompt: "Sweep the inbox" };
-      }),
-    },
+
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     spaceSettingOverride: { findUnique: vi.fn(async () => null) },
-    aiDataDecline: { findMany: vi.fn(async () => []) },
+    aiDataDecision: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
         where.role !== "main"
@@ -241,6 +254,7 @@ async function failRun(scenario: Scenario) {
         defaultModelId: "deepseek/deepseek-v4-flash-0731",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -406,7 +420,7 @@ describe("a routine run's prompt", () => {
   it("tells the bot it is one scheduled run, before the routine's own words", async () => {
     const { runtimeRun } = await failRun({ error: new Error("Invalid API key") });
     expect(prompt(runtimeRun)).toMatch(
-      /^This is one scheduled run of your routine "Inbox sweep": do the work now, and do not schedule it again\.[^\n]*\n\nSweep the inbox/,
+      /^This is one scheduled run of your routine "Inbox sweep": do the work now without creating a duplicate standing routine\.[^\n]*\n\nSweep the inbox/,
     );
   });
 
@@ -416,7 +430,7 @@ describe("a routine run's prompt", () => {
       routineGone: true,
     });
     expect(prompt(runtimeRun)).toMatch(
-      /^This is one scheduled run of your routine: do the work now, and do not schedule it again\.[^\n]*\n\nSweep the inbox/,
+      /^This is one scheduled run of your routine: do the work now without creating a duplicate standing routine\.[^\n]*\n\nSweep the inbox/,
     );
   });
 
@@ -433,11 +447,14 @@ describe("a routine run's prompt", () => {
 
   it("ends a routine whose last run fails for good, once none of its runs is under way", async () => {
     const endsAt = new Date(NOW.getTime() + 60 * MINUTE);
-    const { prisma } = await failRun({
+    const { prisma, send } = await failRun({
       error: new Error("Invalid API key"),
       nextRunAt: null,
       endsAt,
+      routineNotify: false,
+      notifyOnFinish: true,
     });
+    expect(send).not.toHaveBeenCalled();
     expect(prisma.routine.deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         active: true,
@@ -563,6 +580,14 @@ describe("retrying a routine run after a transient model failure", () => {
       },
     ]);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("waits for the provider reset unless the next occurrence covers it", async () => {
+    const error = new TransientModelError('429 {"headers":{"Retry-After":"1800"}}');
+    const { retries } = await failRun({ error });
+    expect(retries).toMatchObject([{ availableAt: new Date(NOW.getTime() + 30 * MINUTE) }]);
+    const covered = await failRun({ error, nextRunAt: new Date(NOW.getTime() + 50 * MINUTE) });
+    expect(covered.retries).toEqual([]);
   });
 
   it("keeps the routine retry when finalization queues a human follow-up", async () => {
@@ -692,7 +717,6 @@ interface RetryScenario {
   routineNotify?: boolean;
   missingRoutine?: boolean;
   routineOwner?: string;
-  missingTask?: boolean;
   pausedBeforeCreate?: boolean;
   archivedBeforeCreate?: boolean;
   invalidDestination?: boolean;
@@ -731,10 +755,7 @@ function retryHarness(scenario: RetryScenario = {}) {
     thread: {
       findFirst: vi.fn(async () => (scenario.invalidDestination ? null : { id: "thread-1" })),
     },
-    task: {
-      create: vi.fn(async () => ({ id: "task-2" })),
-      deleteMany: vi.fn(async () => ({ count: 1 })),
-    },
+    threadRead: { findMany: vi.fn(async () => []) },
     run: {
       findFirst: vi.fn(async () => (scenario.laterRunBeforeCreate ? { id: "run-later" } : null)),
       deleteMany: vi.fn(async () => ({ count: scenario.retryStartedBeforeCleanup ? 0 : 1 })),
@@ -749,8 +770,10 @@ function retryHarness(scenario: RetryScenario = {}) {
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
+    threadRead: { findMany: vi.fn(async () => []) },
     run: {
-      findUnique: vi.fn(async () => failed),
+      deleteMany: tx.run.deleteMany,
+      findUnique: vi.fn(async () => ({ ...failed, prompt: "Sweep the inbox" })),
       findFirst: vi.fn(async ({ select }: { select: { id?: boolean } }) =>
         select.id
           ? scenario.laterRun ||
@@ -785,9 +808,6 @@ function retryHarness(scenario: RetryScenario = {}) {
               bot: { archivedAt: scenario.archived ? failedAt : null },
             },
       ),
-    },
-    task: {
-      findUnique: vi.fn(async () => (scenario.missingTask ? null : { prompt: "Sweep the inbox" })),
     },
     $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     bot: { findUniqueOrThrow: vi.fn(async () => ({ name: "Assistant" })) },
@@ -837,7 +857,6 @@ describe("running a routine retry", () => {
     ["archived", { archived: true }],
     ["missing its routine", { missingRoutine: true }],
     ["now someone else's", { routineOwner: "user-2" }],
-    ["missing its task", { missingTask: true }],
   ] satisfies Array<[string, RetryScenario]>)(
     "notifies when the retry is abandoned because it is %s",
     async (_label, scenario) => {
@@ -848,6 +867,7 @@ describe("running a routine retry", () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(send).toHaveBeenCalledExactlyOnceWith(
         {
+          alertPublishedAt: expect.any(Promise),
           kind: "failure",
           title: "Assistant failed",
           body: overloaded().message,
@@ -885,14 +905,13 @@ describe("running a routine retry", () => {
   );
 
   it("releases the held notice when delivery puts the next occurrence inside the window", async () => {
-    const { executor, tx, send } = retryHarness({
+    const { executor, send } = retryHarness({
       nextRunAt: new Date(NOW.getTime() + 33 * MINUTE),
     });
     vi.setSystemTime(new Date(NOW.getTime() + 4 * MINUTE));
 
     await executor.retryRoutineRun("run-1");
 
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: "failure" }),
       expect.anything(),
@@ -913,7 +932,6 @@ describe("running a routine retry", () => {
         where: { id: "routine-1", userId: "user-1", active: true, bot: { archivedAt: null } },
         data: { active: true },
       });
-      expect(tx.task.create).not.toHaveBeenCalled();
       expect(tx.run.create).not.toHaveBeenCalled();
       expect(enqueue).not.toHaveBeenCalled();
       expect(send).toHaveBeenCalledOnce();
@@ -936,7 +954,6 @@ describe("running a routine retry", () => {
       },
       select: { id: true },
     });
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledOnce();
@@ -957,7 +974,6 @@ describe("running a routine retry", () => {
     expect(tx.routine.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
       tx.run.findFirst.mock.invocationCallOrder[0]!,
     );
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
@@ -968,22 +984,12 @@ describe("running a routine retry", () => {
 
     await executor.retryRoutineRun("run-1");
 
-    expect(tx.task.create).toHaveBeenCalledWith({
-      data: {
-        spaceId: "space-1",
-        botId: "bot-1",
-        threadId: "thread-1",
-        userId: "user-1",
-        prompt: "Sweep the inbox",
-        status: "queued",
-      },
-    });
     expect(tx.run.create).toHaveBeenCalledWith({
       data: {
         spaceId: "space-1",
         botId: "bot-1",
         threadId: "thread-1",
-        taskId: "task-2",
+        prompt: "Sweep the inbox",
         userId: "user-1",
         status: "queued",
         trigger: "routine",
@@ -1054,12 +1060,9 @@ describe("running a routine retry", () => {
     const { executor, prisma, tx } = retryHarness({ enqueueFails: true });
 
     await expect(executor.retryRoutineRun("run-1")).rejects.toThrow("queue down");
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.run.deleteMany).toHaveBeenCalledWith({
       where: { id: "run-2", status: "queued" },
-    });
-    expect(tx.task.deleteMany).toHaveBeenCalledWith({
-      where: { id: "task-2", status: "queued" },
     });
   });
 
@@ -1071,11 +1074,10 @@ describe("running a routine retry", () => {
 
     await expect(executor.retryRoutineRun("run-1")).rejects.toThrow("queue down");
 
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.run.deleteMany).toHaveBeenCalledWith({
       where: { id: "run-2", status: "queued" },
     });
-    expect(tx.task.deleteMany).not.toHaveBeenCalled();
   });
 });
 
@@ -1190,9 +1192,31 @@ describe("reporting a failed run", () => {
     ["a provider outage that outlasted its retries", overloaded()],
     ["a rejected model key", new ModelAccountError('401: {"message":"Invalid API-key provided."}')],
     ["the computer provider's rate limit", new SandboxRateLimitError()],
+    [
+      "the user's own unpaid provider account",
+      new SandboxProviderAccountError({ ownAccount: true }),
+    ],
   ])("logs %s as a warning, not an error report", async (_label, error) => {
     expect(await failedRunLog(error)).toEqual([
       expect.objectContaining({ level: "warn", "run.failure": error.name, reason: error.message }),
+    ]);
+  });
+
+  it("logs the active backup’s classification on a server fault", async () => {
+    const backup = { provider: "openai-compatible", modelId: "local-model" };
+    const error = new Error(
+      modelFallbackFailure(MODEL_REQUIRED_CONTEXT_ERROR, [
+        { ...backup, reason: "502: Bad Gateway", status: "failed" },
+      ]),
+    );
+
+    expect(await failedRunLog(error, { switchToBackup: backup })).toEqual([
+      expect.objectContaining({
+        level: "error",
+        "run.failureStatus": 502,
+        "run.toolStarted": false,
+        "error.fingerprint": ["run.failed", backup.provider, "unclassified", "502"],
+      }),
     ]);
   });
 
@@ -1268,6 +1292,7 @@ describe("a one-time routine after its run", () => {
         active: false,
         nextRunAt: null,
         lastRunAt: { not: null },
+        subscriptions: { equals: [] },
       }),
     });
     expect(publishSpaceChange).toHaveBeenCalledWith("space-1", "routines");

@@ -12,6 +12,7 @@ import type {
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
 import { Agent, request as httpRequest } from "undici";
@@ -476,7 +477,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
       method,
       withProject(path, this.project),
       body,
-      AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+      deadlineSignal(timeoutMs, signal),
     );
   }
 
@@ -598,8 +599,16 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
         const [input] = await Promise.all([watchStdout(terminal.socket), control]);
         outputs = terminal.ended.then(() => input.close());
       } else {
-        const out = stream("1", (data) => data.byteLength && push({ type: "stdout", data }));
-        const err = stream("2", (data) => data.byteLength && push({ type: "stderr", data }));
+        // Incus ends these streams with the empty text frame it uses for a terminal, then
+        // keeps them open for the client to close, so the frame ends the output.
+        const out = stream("1", (data, binary, end) => {
+          if (data.byteLength) push({ type: "stdout", data });
+          else if (!binary) end();
+        });
+        const err = stream("2", (data, binary, end) => {
+          if (data.byteLength) push({ type: "stderr", data });
+          else if (!binary) end();
+        });
         control = stream("control").socket;
         const [input] = await Promise.all([
           stream("0").socket,

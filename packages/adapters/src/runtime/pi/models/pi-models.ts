@@ -1,6 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type {
   CompatibleEndpointPreset,
   ModelCatalogEntry,
@@ -15,6 +14,7 @@ import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   trimEndChars,
 } from "@rakazo/contracts";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -31,6 +31,8 @@ import {
 import { modelProviderDefinition } from "../../../models/model-provider-registry.js";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../pi-runtime-limits.js";
 import { maximumModelCallCost } from "../usage/pi-usage.js";
+import { piBuiltinModels } from "./pi-builtin-models.js";
+import { isChatModelId } from "./pi-live-model.js";
 import { LOCAL_PROVIDER_ID, registerLocalProvider } from "./pi-local-provider.js";
 import { applyPiModelCompatibility } from "./pi-model-compat.js";
 import { loadProviderOAuth } from "./pi-oauth.js";
@@ -54,6 +56,7 @@ export type PiCatalogEntry = {
   auth: PiCatalogAuth;
   oauthLabel?: string;
   authHint?: string;
+  keyPlaceholder?: string;
   subscription: boolean;
   signIn?: ModelOAuthSignInMode;
   signInSetup?: ModelCatalogEntry["signInSetup"];
@@ -88,8 +91,8 @@ export function catalogModelServesAgents(
   },
 ): boolean {
   const provider = canonicalPiProviderId(model.provider);
-  // OpenRouter's `:batch` variants only exist on its batch endpoint, never on chat completions.
-  if (model.id.endsWith(":batch")) return false;
+  // Batch, voice/audio, image/video, and safety-guard models cannot serve agent chat runs.
+  if (!isChatModelId(model.id)) return false;
   // OpenCode's free tier only answers its own app; the registry prices those models at zero.
   if (provider === "opencode" && model.cost?.input === 0 && model.cost.output === 0) return false;
   return !modelProviderDefinition(provider)?.unservedModels?.includes(model.id);
@@ -152,10 +155,7 @@ export async function verifyCatalogProviderApiKey(
   // Public catalogs cannot establish key validity, so only a provider's own check can.
   const check = modelProviderDefinition(provider)?.keyCheck;
   if (!check) return;
-  const requestSignal = AbortSignal.any([
-    AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-    ...(signal ? [signal] : []),
-  ]);
+  const requestSignal = deadlineSignal(MODEL_CONNECT_TIMEOUT_MS, signal);
   let response: Response;
   try {
     response = await fetchImpl(check.url, {
@@ -169,7 +169,7 @@ export async function verifyCatalogProviderApiKey(
     return;
   }
   const rejection = await check.rejection(response, requestSignal);
-  void response.body?.cancel().catch(() => undefined);
+  cancelResponseBody(response);
   if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
   if (rejection) {
     throw new ConnectionSetupError(rejection);
@@ -253,7 +253,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
   hiddenCatalogKeys.clear();
   pricedCatalogKeys.clear();
   const models = registerOpenAiCompatibleCatalog(
-    registerLocalProvider(applyPiModelCompatibility(builtinModels())),
+    registerLocalProvider(applyPiModelCompatibility(piBuiltinModels())),
   );
   const entries: PiCatalogEntry[] = [];
   for (const provider of models.getProviders()) {
@@ -299,6 +299,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
         oauthLabel,
         authHint:
           provider.id === OPENAI_COMPATIBLE_PROVIDER_ID ? "Custom server" : signInMeta?.hint,
+        ...(definition?.keyPlaceholder ? { keyPlaceholder: definition.keyPlaceholder } : {}),
         subscription,
         signIn: signInMeta?.mode,
         signInSetup: signInMeta?.setup,
@@ -369,6 +370,12 @@ function latestMarkerStart(label: string): number {
  * recency claim, so it lands on families like Claude Opus 4.5 while the actually newest models
  * (Claude Opus 5, Claude Fable 5) carry no marker at all. Read straight off a picker it says the
  * opposite of the truth, so state what the id really does instead.
+ *
+ * Likewise, when an undated rolling model id (with no dated snapshot sibling) carries a trailing
+ * snapshot date in its bundled display name (e.g. `deepseek-v4.1-flash` labeled
+ * `DeepSeek V4.1 Flash 1017`), the provider can advance the model behind that id in place while
+ * the bundled date stays stale. Strip that trailing date unless the id itself pins it or sits
+ * beside a dated sibling.
  */
 export function catalogModelLabel(
   id: string,
@@ -377,10 +384,47 @@ export function catalogModelLabel(
 ): string {
   const label = name || id;
   const marker = latestMarkerStart(label);
-  if (marker < 0) return label;
-  const base = label.slice(0, marker).trim();
-  if (!base) return label;
-  return isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base;
+  if (marker >= 0) {
+    const base = label.slice(0, marker).trim();
+    if (!base) return label;
+    return isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base;
+  }
+  const snapshot = trailingSnapshotDate(label);
+  if (
+    snapshot &&
+    !idHasSnapshotDate(id, snapshot.digits) &&
+    !isAliasModelId(id, providerModelIds)
+  ) {
+    return label.slice(0, snapshot.start);
+  }
+  return label;
+}
+
+/** Trailing 4-, 6-, or 8-digit snapshot date token preceded by whitespace and a non-empty base. */
+function trailingSnapshotDate(label: string): { start: number; digits: string } | undefined {
+  let end = label.length;
+  while (end > 0 && /\s/.test(label[end - 1]!)) end--;
+  let digitStart = end;
+  while (digitStart > 0 && /[0-9]/.test(label[digitStart - 1]!)) digitStart--;
+  const digitLen = end - digitStart;
+  if (digitLen !== 4 && digitLen !== 6 && digitLen !== 8) return undefined;
+  if (digitStart === 0 || !/\s/.test(label[digitStart - 1]!)) return undefined;
+  let baseEnd = digitStart;
+  while (baseEnd > 0 && /\s/.test(label[baseEnd - 1]!)) baseEnd--;
+  if (baseEnd === 0) return undefined;
+  return { start: baseEnd, digits: label.slice(digitStart, end) };
+}
+
+function idHasSnapshotDate(id: string, digits: string): boolean {
+  let idx = id.indexOf(digits);
+  while (idx !== -1) {
+    const beforeOk = idx === 0 || !/[0-9]/.test(id[idx - 1]!);
+    const afterIdx = idx + digits.length;
+    const afterOk = afterIdx === id.length || !/[0-9]/.test(id[afterIdx]!);
+    if (beforeOk && afterOk) return true;
+    idx = id.indexOf(digits, idx + 1);
+  }
+  return false;
 }
 
 /**

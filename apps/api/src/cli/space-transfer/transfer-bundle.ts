@@ -9,7 +9,7 @@ import { parseRow, TransferError } from "./transfer-selection.js";
  * stored files in chunks, and an end record with the counts that check nothing was cut off.
  * Sealed values in it open only with the destination's keys.
  */
-export const BUNDLE_FORMAT = "rakazo-space-transfer/1";
+const BUNDLE_FORMAT = "rakazo-space-transfer/1";
 
 export type FollowUps = Record<string, string[]>;
 
@@ -105,7 +105,7 @@ export class BundleWriter {
   }
 }
 
-export type BundleRecord =
+type BundleRecord =
   | BundleHeader
   | { kind: "rows"; table: string; rows: Row[] }
   | { kind: "object"; key: string; body: AsyncIterable<Uint8Array> }
@@ -154,14 +154,9 @@ async function* readRecords(lines: AsyncIterator<string>): AsyncGenerator<Bundle
   if (header?.kind !== "header" || header.format !== BUNDLE_FORMAT)
     throw new TransferError("The input is not a space-transfer bundle of this version");
   yield header as BundleHeader;
-  let ended = false;
   for (;;) {
     const record = await next();
-    if (!record) {
-      if (!ended) throw new TransferError("The bundle ended early: export did not finish");
-      return;
-    }
-    if (ended) throw new TransferError("The bundle continues after its end record");
+    if (!record) throw new TransferError("The bundle ended early: export did not finish");
     if (record.kind === "rows") {
       yield record as { kind: "rows"; table: string; rows: Row[] };
     } else if (record.kind === "object") {
@@ -193,8 +188,10 @@ async function* readRecords(lines: AsyncIterator<string>): AsyncGenerator<Bundle
       yield { kind: "object", key: String(record.key), body: body() };
       if (!consumed) throw new TransferError("A stored file was not read to its end");
     } else if (record.kind === "end") {
-      ended = true;
       yield record as unknown as BundleEnd;
+      if (!(await lines.next()).done)
+        throw new TransferError("The bundle continues after its end record");
+      return;
     } else {
       throw new TransferError(`Unexpected bundle record ${String(record.kind)}`);
     }

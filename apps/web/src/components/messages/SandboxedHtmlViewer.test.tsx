@@ -13,7 +13,12 @@ const shell = readFileSync(
   "utf8",
 );
 
-async function render(html: string, previewScrollTop?: number, onEscape?: () => void) {
+async function render(
+  html: string,
+  previewScrollTop?: number,
+  onEscape?: () => void,
+  allowPrint?: boolean,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -23,6 +28,7 @@ async function render(html: string, previewScrollTop?: number, onEscape?: () => 
       <SandboxedHtmlViewer
         title="Notes"
         html={html}
+        allowPrint={allowPrint}
         previewScrollTop={previewScrollTop}
         onEscape={onEscape}
       />,
@@ -62,6 +68,10 @@ it("loads the shell from the network so it does not inherit the app's CSP", asyn
   expect(view.iframe.getAttribute("referrerpolicy")).toBe("no-referrer");
 
   await view.cleanup();
+
+  const printable = await render("<p>Report</p>", undefined, undefined, true);
+  expect(printable.iframe.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
+  await printable.cleanup();
 });
 
 it("posts the guarded preview once the shell loads, and again on change or reload", async () => {
@@ -113,7 +123,7 @@ it("scrolls a Page card without replacing its sandboxed document", async () => {
 
 it("keeps the nested preview opaque and blocks remote images, media and fonts", () => {
   const preview = shell.match(/<iframe id="preview"[^>]*>/)?.[0] ?? "";
-  expect(preview).toContain('sandbox="allow-scripts"');
+  expect(preview).toContain('sandbox="allow-scripts allow-modals"');
   expect(preview).toContain('referrerpolicy="no-referrer"');
   expect(preview).toContain(`csp="${PREVIEW_CSP}"`);
   expect(PREVIEW_CSP).toContain("img-src data:");
@@ -176,6 +186,80 @@ it("renders only string messages from the embedding app", () => {
   const topLevel = run(false);
   topLevel.send(topLevel.parent, "<p>Opened directly</p>");
   expect(topLevel.preview.srcdoc).toBe("");
+});
+
+it("passes up only the id of a live source request from its own frame, and rebuilds the answer", () => {
+  const script = shell.match(/<script>([\s\S]*?)<\/script>/i)?.[1];
+  if (!script) throw new Error("shell script missing");
+  const preview = { srcdoc: "", contentWindow: { postMessage: vi.fn() } };
+  const posted: unknown[] = [];
+  const parent = { postMessage: (message: unknown) => posted.push(message) };
+  let listener: ((event: { source: unknown; data: unknown }) => void) | undefined;
+  new Function("addEventListener", "parent", "window", "document", script)(
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+    parent,
+    {},
+    { getElementById: () => preview },
+  );
+  const fetch = { type: "rakazo-page:source-fetch", id: "sales" };
+  const page = (data: unknown) => listener?.({ source: preview.contentWindow, data });
+  const app = (data: unknown) => listener?.({ source: parent, data });
+
+  listener?.({ source: {}, data: fetch });
+  listener?.({ source: parent, data: fetch });
+  page({ ...fetch, id: 4 });
+  page({ ...fetch, id: "" });
+  page({ ...fetch, id: "i".repeat(65) });
+  expect(posted).toEqual([]);
+  page({
+    ...fetch,
+    tool: "stripe_delete_customer",
+    args: { id: "cus_1" },
+    version: 9,
+    gesture: "k:1",
+  });
+  expect(posted).toEqual([fetch]);
+  expect(Object.keys(posted[0] as object).sort()).toEqual(["id", "type"]);
+
+  const answered = () => preview.contentWindow.postMessage.mock.calls.map(([message]) => message);
+  const asOf = "2026-10-31T12:00:00.000Z";
+  app({
+    type: "rakazo-page:source",
+    id: "sales",
+    ok: true,
+    value: { a: 1 },
+    asOf,
+    token: "secret",
+  });
+  app({
+    type: "rakazo-page:source",
+    id: "sales",
+    ok: false,
+    error: "not_connected",
+    detail: "acct_9",
+  });
+  app({
+    type: "rakazo-page:source",
+    id: "sales",
+    ok: false,
+    error: "Alice's account acct_9 failed",
+  });
+  app({ type: "rakazo-page:source", id: "sales", ok: true, value: "x".repeat(300_000) });
+  expect(answered()).toEqual([
+    { type: "rakazo-page:source", id: "sales", ok: true, value: { a: 1 }, asOf },
+    { type: "rakazo-page:source", id: "sales", ok: false, error: "not_connected" },
+    { type: "rakazo-page:source", id: "sales", ok: false, error: "failed" },
+    { type: "rakazo-page:source", id: "sales", ok: false, error: "too_large" },
+  ]);
+  preview.contentWindow.postMessage.mockClear();
+  listener?.({
+    source: preview.contentWindow,
+    data: { type: "rakazo-page:source", id: "sales", ok: true, value: 1 },
+  });
+  listener?.({ source: {}, data: { type: "rakazo-page:source", id: "sales", ok: true, value: 1 } });
+  expect(answered()).toEqual([]);
 });
 
 it("vouches for one click or key the guard saw, never a forged, stale or inactive one", () => {

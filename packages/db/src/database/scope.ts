@@ -30,27 +30,40 @@ export interface MembershipSession {
  * first given, which is the one the user was last active in, so its requests never drift
  * between organizations as runs finish elsewhere.
  */
-export async function requireMembership(
+export async function requireMembershipStatus(
   prisma: PrismaClient,
   user: { id: string; email: string },
   requestedSpaceId?: string | null,
   session?: MembershipSession,
-): Promise<Actor> {
+): Promise<{ actor: Actor; spacePaused?: boolean }> {
   const membership = requestedSpaceId
     ? await prisma.spaceMember.findFirst({
         where: { userId: user.id, spaceId: requestedSpaceId },
-        select: { spaceId: true },
+        select: { spaceId: true, space: { select: { pausedAt: true } } },
       })
     : await openedMembership(prisma, user.id, session);
   if (!membership) {
     throw new IsolationError("No personal space");
   }
   return {
-    userId: user.id,
-    spaceId: membership.spaceId,
-    email: user.email,
-    isDeploymentOwner: false,
+    actor: {
+      userId: user.id,
+      spaceId: membership.spaceId,
+      email: user.email,
+      isDeploymentOwner: false,
+    },
+    spacePaused: membership.space ? Boolean(membership.space.pausedAt) : undefined,
   };
+}
+
+export async function requireMembership(
+  prisma: PrismaClient,
+  user: { id: string; email: string },
+  requestedSpaceId?: string | null,
+  session?: MembershipSession,
+): Promise<Actor> {
+  const { actor } = await requireMembershipStatus(prisma, user, requestedSpaceId, session);
+  return actor;
 }
 
 async function openedMembership(
@@ -80,7 +93,7 @@ function firstMembership(prisma: PrismaClient, userId: string, organizationId: s
       { createdAt: "asc" },
       { id: "asc" },
     ],
-    select: { spaceId: true },
+    select: { spaceId: true, space: { select: { pausedAt: true } } },
   });
 }
 

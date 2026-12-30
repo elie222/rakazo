@@ -34,6 +34,19 @@ describe("plainTextFromMarkdown", () => {
     expect(plainTextFromMarkdown("## Note # continued", { maxSource: 9 })).toBe("Note #");
   });
 
+  it("strips image markdown inside linked images", () => {
+    expect(
+      plainTextFromMarkdown(
+        "[![Build status](https://cdn.example.test/badge.svg)](https://example.test)",
+      ),
+    ).toBe("Build status");
+    expect(
+      plainTextFromMarkdown(
+        "[See ![icon](https://cdn.example.test/i.png) docs](https://example.test)",
+      ),
+    ).toBe("See icon docs");
+  });
+
   it.each(["\n", "\r\n", "\r"])("handles Markdown line endings %j", (eol) => {
     const cases: Array<[string, string]> = [
       ["# Heading\n## Subheading", "Heading Subheading"],

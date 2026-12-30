@@ -101,10 +101,19 @@ function world(printed = "") {
       {
         // The membership lock a vault write takes before it writes.
         $queryRaw: async () => [{ locked: 1 }],
+        space: {
+          findUniqueOrThrow: async () => ({
+            organization: {
+              allowNeverAsk: true,
+            },
+          }),
+        },
         spaceMember: { findUnique: async () => ({ id: "member-1" }) },
         run: {
           findUnique: async () => run,
-          findUniqueOrThrow: async () => run,
+          findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+            args?.select?.prompt ? { id: run.taskId, prompt: "Sign in" } : run,
+          ),
           findFirst: async () => ({ bot: { notifyOnFinish: false }, thread: { groupId: null } }),
           updateMany: async ({ data }: { data: Row }) => {
             Object.assign(run, data);
@@ -143,7 +152,7 @@ function world(printed = "") {
         },
         message: { create: async ({ data }: { data: object }) => ({ id: "message-1", ...data }) },
         event: { create: async ({ data }: { data: object }) => ({ seq: 1, ...data }) },
-        task: { findUniqueOrThrow: async () => ({ id: run.taskId, prompt: "Sign in" }) },
+
         secret: {
           findFirst: async ({ where }: { where: Row }) =>
             secrets.find((row) => matches(row, where)) ?? null,

@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useLinkFavicon } from "@rakazo/chat-ui/web";
 import type { BotSecretMetadata, VaultKind } from "@rakazo/contracts";
-import { vaultItemSubtitle } from "@rakazo/contracts";
+import { tryParseUrl, vaultItemSubtitle } from "@rakazo/contracts";
 import { registrableDomain } from "@rakazo/core/egress";
 import { cn } from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
@@ -45,8 +45,9 @@ function initial(text: string): string | undefined {
 
 /** The initial of a site's own name, so `app.example.com` shows "E", not "A". */
 function siteLetter(origin: string | undefined): string | undefined {
-  if (!origin || !URL.canParse(origin)) return undefined;
-  const { hostname } = new URL(origin);
+  const parsed = origin ? tryParseUrl(origin) : undefined;
+  if (!parsed) return undefined;
+  const { hostname } = parsed;
   return initial(registrableDomain(hostname) ?? hostname);
 }
 
@@ -109,5 +110,9 @@ export function useVaultSubtitle() {
   const { t } = useLingui();
   const { one } = useVaultKindLabels();
   return (item: BotSecretMetadata): string =>
-    vaultItemSubtitle(item, { apiKey: one.api_key, expires: (expiry) => t`Expires ${expiry}` });
+    vaultItemSubtitle(item, {
+      apiKey: one.api_key,
+      expires: (expiry) => t`Expires ${expiry}`,
+      expired: (expiry) => t`Expired ${expiry}`,
+    });
 }

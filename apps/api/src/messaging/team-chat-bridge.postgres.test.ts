@@ -8,18 +8,31 @@ import type {
   TeamChatInboundMessage,
 } from "@rakazo/adapter-kit";
 import { teamChatEngageJobKey } from "@rakazo/adapter-kit";
-import { GraphileJobPublisher, MessagingDelivery, TeamChat } from "@rakazo/adapters";
+import {
+  GraphileJobPublisher,
+  MessagingDelivery,
+  TeamChat,
+  teamChatMirrorLeaseKey,
+} from "@rakazo/adapters";
+import { deferred as held } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  contentEncryptionOf,
   createDb,
   createPool,
+  createRepos,
+  heldLeases,
+  OUTBOUND_KEY_SCOPE,
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
 } from "@rakazo/db";
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { storeInboundAttachment } from "../content/artifacts.js";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
+import { startMessagingRuntime } from "./messaging-runtime.js";
 import { TeamChatBridge } from "./team-chat-bridge.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -38,9 +51,12 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
   const continued: string[] = [];
 
   beforeAll(async () => {
-    db = createDb(databaseUrl!);
+    db = createDb(databaseUrl!, { encryptContent: true });
     owner = createPool(ownerUrl!);
     system = asSystem(db.prisma);
+    await runAsSystem("activate messaging encryption", () =>
+      contentEncryptionOf(db.prisma)!.ring.current(OUTBOUND_KEY_SCOPE),
+    );
     graphile = new GraphileJobPublisher(db.pool);
     identity = await runAsSystem("teamchat fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
@@ -79,11 +95,17 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     return new TeamChat({ prisma: system, events, jobs, judge, ambientDebounceMs: 0 });
   }
 
-  function bridge(chat = teamChat()) {
+  function bridge(
+    chat = teamChat(),
+    storeAttachment?: ConstructorParameters<typeof TeamChatBridge>[0]["storeAttachment"],
+    fetchThreadHistory?: ConstructorParameters<typeof TeamChatBridge>[0]["fetchThreadHistory"],
+  ) {
     return new TeamChatBridge({
       prisma: system,
       teamChat: chat,
       jobs,
+      storeAttachment,
+      fetchThreadHistory,
       providerId: "slack",
       botId: identity.botId,
     });
@@ -173,6 +195,56 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     }).toEqual({ status: "running", continued: true, transcript: true, backup: undefined });
   });
 
+  it("seals both the live mention and the earlier messages it brings in", async () => {
+    const conversationKey = `channel:history-${randomUUID()}`;
+    const earlier = message({ conversationKey, kind: "ambient", content: "Earlier release notes" });
+    const live = message({ conversationKey, replyThreadId: earlier.eventId });
+    const received = await runAsSystem("teamchat history", () =>
+      bridge(teamChat(), undefined, async () => [earlier]).receive(live),
+    );
+    const current = await row(received.externalMessageId);
+    expect(current.content).toBe(live.content);
+    const history = await system.externalMessage.findFirstOrThrow({
+      where: {
+        externalConversationId: current.externalConversationId,
+        providerEventId: earlier.eventId,
+      },
+    });
+    expect(history).toMatchObject({ content: earlier.content, engagementReason: "thread_history" });
+    expect(history.threadMessageId).toBeTruthy();
+    const stored = await owner.query(
+      'SELECT content FROM external_messages WHERE "externalConversationId" = $1',
+      [current.externalConversationId],
+    );
+    expect(stored.rows).toHaveLength(2);
+    for (const record of stored.rows) expect(record.content).toMatch(/^rkz1:/);
+  });
+
+  it("keeps a Business chat's file to its person and a channel's shared", async () => {
+    const artifacts = { put: async () => ({ id: randomUUID() }), remove: async () => undefined };
+    const chat = bridge(teamChat(), ({ spaceId, userId, ...input }) =>
+      storeInboundAttachment(
+        { prisma: system, artifacts: artifacts as never },
+        { spaceId, userId },
+        input,
+      ),
+    );
+    const savedFor = async (workspaceId: string) => {
+      const name = `${randomUUID()}.txt`;
+      const file = {
+        name,
+        mimeType: "text/plain",
+        fetch: async () => new TextEncoder().encode("x"),
+      };
+      await chat.receive(
+        message({ workspaceId, conversationKey: `c-${randomUUID()}`, attachments: [file] }),
+      );
+      return (await system.artifact.findFirstOrThrow({ where: { name } })).memberUserId;
+    };
+    expect(await savedFor(`biz:conn-1:${identity.botId}`)).toBe(identity.userId);
+    expect(await savedFor("T-1")).toBeNull();
+  });
+
   it("schedules the end of routine routing as a job that hands the message to the agent", async () => {
     const before = Date.now();
     const deferred = await runAsSystem("teamchat routing", () =>
@@ -202,7 +274,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
         prompt: "Handle release requests.",
         crons: [],
         active: true,
-        messageProvider: "slack",
+        subscriptions: [{ kind: "chat", provider: "slack" }],
       },
     });
     try {
@@ -250,6 +322,50 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     } finally {
       await system.routine.delete({ where: { id: routine.id } });
     }
+  });
+
+  it("leaves a message another process is still mirroring to that process", async () => {
+    const download = held();
+    const storing = held();
+    const first = bridge(teamChat(), async () => {
+      storing.resolve();
+      await download.promise;
+      throw new Error("download failed");
+    });
+    const delivery = message({
+      attachments: [
+        { name: "plan.pdf", mimeType: "application/pdf", fetch: async () => new Uint8Array() },
+      ],
+    });
+
+    const receiving = runAsSystem("teamchat first delivery", () => first.receive(delivery));
+    await storing.promise;
+    const redelivered = await runAsSystem("teamchat redelivery", () => bridge().receive(delivery));
+    const leased = await heldLeases(system, [
+      teamChatMirrorLeaseKey(redelivered.externalMessageId),
+    ]);
+    const waiting = await row(redelivered.externalMessageId);
+    download.resolve();
+    const received = await receiving;
+    const answered = await row(received.externalMessageId);
+
+    expect({
+      redelivered: redelivered.deferred,
+      leased: leased.size,
+      waiting: { status: waiting.status, transcript: waiting.threadMessageId },
+      answered: { status: answered.status, transcript: Boolean(answered.threadMessageId) },
+      released: (await heldLeases(system, [teamChatMirrorLeaseKey(answered.id)])).size,
+      transcripts: await system.message.count({
+        where: { clientNonce: `teamchat-transcript:slack:${delivery.eventId}` },
+      }),
+    }).toEqual({
+      redelivered: false,
+      leased: 1,
+      waiting: { status: "received", transcript: null },
+      answered: { status: "running", transcript: true },
+      released: 0,
+      transcripts: 1,
+    });
   });
 
   it("drops a message for a Space being deleted, keeping its transcript and starting no run", async () => {
@@ -320,23 +436,13 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
           replyToMessageId: asked.id,
         },
       });
-      const task = await system.task.create({
-        data: {
-          spaceId: identity.spaceId,
-          botId: identity.botId,
-          userId: identity.userId,
-          threadId: received.threadId,
-          prompt: "delegated",
-          status: "completed",
-        },
-      });
       const run = await system.run.create({
         data: {
           spaceId: identity.spaceId,
           botId: identity.botId,
           userId: identity.userId,
           threadId: received.threadId,
-          taskId: task.id,
+          prompt: "delegated",
           status: "completed",
           trigger: "bot_message",
           sourceMessageId: source.id,
@@ -486,11 +592,121 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       await row(first.externalMessageId),
       await row(second.externalMessageId),
     ];
+    expect(question.batchContext).toContain("Morning");
+    const stored = await owner.query(
+      'SELECT "batchContext", "engagementReason" FROM external_messages WHERE id = $1',
+      [question.id],
+    );
+    expect(stored.rows[0]).toEqual({
+      batchContext: expect.stringMatching(/^rkz1:/),
+      engagementReason: expect.stringMatching(/^rkz1:/),
+    });
     expect({
       judged: judge.decide.mock.calls.length,
       morning: morning.status,
       question: question.status,
       run: continued.includes(question.runId!),
     }).toEqual({ judged: 1, morning: "ignored", question: "running", run: true });
+  });
+
+  it("keeps a redelivered business message with the bot that took it before a relink", async () => {
+    const [first, second] = await Promise.all(
+      ["First", "Second"].map((name) =>
+        createRepos(system).createBot(
+          {
+            userId: identity.userId,
+            spaceId: identity.spaceId,
+            email: address,
+            isDeploymentOwner: false,
+          },
+          { name, description: "", instructions: "", notifyOnFinish: false },
+        ),
+      ),
+    );
+    const link = await system.messagingIdentity.create({
+      data: {
+        provider: "telegram",
+        address,
+        userId: identity.userId,
+        spaceId: identity.spaceId,
+        botId: first!.id,
+      },
+    });
+    let deliver!: (event: MessagingInboundMessage) => Promise<void>;
+    const chat = teamChat();
+    const runtime = await startMessagingRuntime({
+      app: new Hono(),
+      prisma: system,
+      events: events as never,
+      jobs: graphile,
+      sandbox: {} as never,
+      secrets: {} as never,
+      artifacts: {} as never,
+      env: { maxUploadSizeBytes: 10, messagingOpenSignup: false } as never,
+      messaging: {
+        onInbound: (sink: typeof deliver) => {
+          deliver = sink;
+        },
+        platforms: () => [],
+      } as never,
+      messagingInstallations: undefined,
+      delivery: {} as never,
+      teamChat: chat,
+    });
+    const business = (connection: string, handle: string) =>
+      ({
+        type: "message",
+        provider: "telegram",
+        handle,
+        threadId: `telegram:biz:${connection}:222`,
+        isDirect: true,
+        from: "222",
+        fromLabel: "Bob",
+        businessOwnerAddress: address,
+        workspaceId: `biz:${connection}`,
+        conversationKey: "222",
+        channelName: "Bob",
+        participants: [],
+        content: "Are you free tomorrow?",
+        mediaUrl: null,
+      }) satisfies MessagingInboundMessage;
+    const taken = () =>
+      system.externalMessage.findMany({
+        where: { senderId: "222", externalConversation: { userId: identity.userId } },
+        select: {
+          id: true,
+          providerEventId: true,
+          status: true,
+          externalConversation: { select: { botId: true, conversationId: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      });
+
+    // The first delivery records the message, then fails, so Telegram sends it again.
+    vi.spyOn(chat, "startAgentRun").mockRejectedValueOnce(new Error("connection lost"));
+    await expect(deliver(business("conn-1", "222:21"))).rejects.toThrow("connection lost");
+    const [recorded] = await taken();
+    await system.messagingIdentity.update({
+      where: { id: link.id },
+      data: { botId: second!.id },
+    });
+    await chat.engageJob(recorded!.id);
+    await deliver(business("conn-1", "222:21"));
+    await deliver(business("conn-1", "222:22"));
+    await deliver(business("conn-2", "222:21"));
+    await runtime.stop();
+
+    expect(
+      (await taken()).map(({ providerEventId, status, externalConversation }) => [
+        externalConversation.conversationId,
+        providerEventId,
+        externalConversation.botId,
+        status,
+      ]),
+    ).toEqual([
+      ["telegram:biz:conn-1:222", "222:21", first!.id, "running"],
+      ["telegram:biz:conn-1:222", "222:22", second!.id, "running"],
+      ["telegram:biz:conn-2:222", "222:21", second!.id, "running"],
+    ]);
   });
 });

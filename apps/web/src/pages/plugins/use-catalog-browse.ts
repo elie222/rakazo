@@ -33,7 +33,7 @@ export function useCatalogBrowse({
   catalog: ConnectionCatalogItem[];
   catalogLoaded: boolean;
   loadError: string | null;
-  pluginCatalog: PluginConnections["pluginCatalog"];
+  pluginCatalog: Pick<PluginConnections["pluginCatalog"], "data" | "isSuccess">;
 }) {
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(CONNECTION_CATALOG_PAGE_SIZE);
@@ -43,7 +43,10 @@ export function useCatalogBrowse({
   const featuredTiles = useMemo(() => buildFeaturedConnectorTiles(catalog), [catalog]);
   const showFeatured = !query.trim();
 
-  const visible = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
+  const visible = useMemo(
+    () => (category ? [] : filterConnectionCatalogItems(catalog, query)),
+    [catalog, query, category],
+  );
   // Apps whose name starts with the query come before plugins; mid-word matches trail them.
   const strongMatches = showFeatured
     ? []

@@ -143,22 +143,20 @@ function FormField({
  * only here and cleared as soon as a save starts.
  */
 export function VaultItemEditor({
-  open,
-  onOpenChange,
+  onClose,
   ...props
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
 } & EditorFormProps) {
   // A save in flight keeps the dialog open, so its result has somewhere to show.
   const busyRef = useRef(false);
   return (
-    <Dialog open={open} onOpenChange={(next) => !busyRef.current && onOpenChange(next)}>
+    <Dialog open onOpenChange={(next) => !next && !busyRef.current && onClose()}>
       <DialogContent data-testid="vault-editor" className="sm:max-w-md">
         <EditorForm
           {...props}
           busyRef={busyRef}
-          onDone={() => onOpenChange(false)}
+          onDone={onClose}
           header={
             <DialogHeader>
               <DialogTitle className="pe-8 text-body-lg">{props.heading}</DialogTitle>

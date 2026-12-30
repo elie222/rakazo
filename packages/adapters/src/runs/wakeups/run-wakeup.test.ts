@@ -4,12 +4,13 @@ import type { BackgroundJobHandlers, JobPublisher, JobQueueOrder } from "@rakazo
 import { runContinueJob } from "@rakazo/adapter-kit";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { currentDbContext } from "@rakazo/db";
+import { cachedRead, currentDbContext, withReadCache } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
 import {
+  CHECKPOINT_DRAIN_MS,
   drainRuns,
   RUN_DRAIN_MS,
   RunJobPublisher,
@@ -406,8 +407,9 @@ describe("durable direct run wakeups", () => {
   it("leaves schedules and maintenance with the background scheduler", async () => {
     const f = fixture();
     const job = { name: "routine.retry", payload: { runId: "routine" } } as const;
-    await f.publisher.enqueue(job);
-    expect(f.background.enqueue).toHaveBeenCalledExactlyOnceWith(job);
+    const onScheduled = vi.fn();
+    await f.publisher.enqueue(job, onScheduled);
+    expect(f.background.enqueue).toHaveBeenCalledExactlyOnceWith(job, onScheduled);
     expect(f.updateMany).not.toHaveBeenCalled();
   });
 
@@ -431,6 +433,21 @@ describe("durable direct run wakeups", () => {
       pending.resolve();
       await f.host.stop();
     }
+  });
+
+  it("releases a subscription that finishes opening during shutdown", async () => {
+    const f = fixture();
+    const pending = deferred();
+    const unsubscribe = vi.fn(async () => {});
+    vi.spyOn(f.realtime, "subscribe").mockImplementationOnce(async () => {
+      await pending.promise;
+      return unsubscribe;
+    });
+    const starting = f.host.start({} as BackgroundJobHandlers);
+    const stopping = f.host.stop();
+    pending.resolve();
+    await Promise.all([starting, stopping]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it("can restart after notification subscription fails", async () => {
@@ -605,6 +622,30 @@ describe("durable direct run wakeups", () => {
     }
   });
 
+  it("keeps the next dispatch in flight when its predecessor fails before claiming", async () => {
+    const f = fixture();
+    const first = deferred();
+    const next = deferred();
+    const handler = vi.fn(async () => {
+      if (handler.mock.calls.length === 1) await first.promise;
+      else await next.promise;
+    });
+    try {
+      f.starter.attach({ "run.continue": handler } as unknown as BackgroundJobHandlers);
+      f.starter.start("chat");
+      f.starter.start("chat");
+      first.reject(new Error("failed before claim"));
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(2);
+      f.starter.take("chat");
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      next.resolve();
+      await f.starter.stop();
+    }
+  });
+
   it("starts a run again when it is made due while this process is still finishing it", async () => {
     const f = fixture();
     const finishing = deferred();
@@ -735,7 +776,40 @@ describe("a stopping process's runs", () => {
       const worker = compose.slice(compose.indexOf("\n  worker:\n") + 1);
       const block = worker.slice(0, worker.search(/\n {2}[a-z]/));
       const minutes = Number(/\n {4}stop_grace_period: (\d+)m\n/.exec(block)?.[1]);
-      expect(minutes * 60_000).toBeGreaterThanOrEqual(RUN_DRAIN_MS * 2);
+      expect(minutes * 60_000).toBeGreaterThan(CHECKPOINT_DRAIN_MS);
     },
   );
+
+  it("hands off a read-cache seed for assembly only and clears it after assembly and on retries", async () => {
+    const f = fixture();
+    const starter = new RunStarter(f.realtime);
+    const db = {};
+    let version = 1;
+    const load = vi.fn(async () => `v${version++}`);
+    const seen: string[] = [];
+    const firstTurn = deferred();
+
+    starter.attach({
+      "run.continue": async () => {
+        const assembled = await withReadCache(() => cachedRead(db, "k", load));
+        // Reads after assembly must hit the DB directly, not the handed-off cache.
+        const postAssembly = await cachedRead(db, "k", load);
+        seen.push(`${assembled}->${postAssembly}`);
+        if (seen.length === 1) await firstTurn.promise;
+      },
+    } as unknown as BackgroundJobHandlers);
+
+    await withReadCache(async () => {
+      expect(await cachedRead(db, "k", load)).toBe("v1");
+      starter.start("run-1");
+      await vi.waitFor(() => expect(seen).toEqual(["v1->v2"]));
+      // A second wake while in flight triggers a dueAgain retry that must not reuse the old cache.
+      starter.start("run-1");
+    });
+
+    firstTurn.resolve();
+    await vi.waitFor(() => expect(seen).toEqual(["v1->v2", "v3->v4"]));
+    expect(load).toHaveBeenCalledTimes(4);
+    await starter.stop();
+  });
 });

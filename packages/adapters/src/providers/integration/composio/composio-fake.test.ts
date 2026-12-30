@@ -2,7 +2,7 @@ import type { ConnectedAccountStatus } from "@composio/core";
 import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
 import { ConnectorAuthUnavailableError } from "@rakazo/adapter-kit";
 import { CONNECTOR_AUTH_UNAVAILABLE } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createConnectorStack } from "../../../integrations/connector-registry.js";
 import { ComposioConnector } from "./composio-connector.js";
 import { FakeComposioClient } from "./composio-fake.js";
@@ -430,11 +430,16 @@ describe("ComposioConnector over the fake Composio client", () => {
     expect(fake.executions).toEqual([]);
   });
 
-  it("requires an account in the session when several are pinned", async () => {
+  it("rejects shared calls to account-scoped Gmail and checks explicit Dropbox pins", async () => {
     const { fake, connector } = setup();
     const work = await connect(connector, "GMAIL");
     const personal = await connect(connector, "GMAIL");
-    const ctx = context([connection("GMAIL", work), connection("GMAIL", personal)]);
+    const github = await connect(connector, "GITHUB");
+    const ctx = context([
+      connection("GMAIL", work),
+      connection("GMAIL", personal),
+      connection("GITHUB", github),
+    ]);
     const listing = (account?: string) => ({
       tool_slug: "DROPBOX_LIST_FOLDERS",
       arguments: { path: "/" },
@@ -442,7 +447,10 @@ describe("ComposioConnector over the fake Composio client", () => {
     });
 
     await expect(run(connector, "GMAIL_LIST_LABELS", {}, ctx)).resolves.toEqual([
-      { type: "error", message: "Select which GMAIL account to use" },
+      {
+        type: "error",
+        message: expect.stringContaining("GMAIL has more than one connected account."),
+      },
     ]);
     await expect(
       run(connector, "COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [listing("ca_other")] }, ctx),
@@ -595,5 +603,116 @@ describe("Composio connected-account lifecycle", () => {
     fake.connect("user-2", "gmail", "EXPIRED");
 
     await expect(connector.listReconnectRefs(context())).resolves.toEqual(ids.slice(2));
+  });
+});
+
+describe("declared reads", () => {
+  const batch = {
+    tool: "COMPOSIO_MULTI_EXECUTE_TOOL",
+    args: {},
+    executionId: "execution",
+    route: { connectorId: "composio", toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" },
+  };
+
+  it("frees only the actions the catalog tags as reads, asking it once per action", async () => {
+    const client = new FakeComposioClient();
+    const list = client.getClient().tools.list;
+    let lookups = 0;
+    const { tools, toolkits } = client.getClient();
+    client.getClient = () => ({
+      toolkits,
+      tools: {
+        ...tools,
+        list: (query, options) => {
+          lookups += 1;
+          return list(query, options);
+        },
+      },
+    });
+    const { connector } = createConnectorStack(new ComposioConnector({ client }));
+    const actions = ["gmail_fetch_emails", "GMAIL_SEND_EMAIL", "GMAIL_UNKNOWN", "COMPOSIO_X"];
+
+    await expect(connector.declaredReads(batch, actions, context())).resolves.toEqual(
+      new Set(["gmail_fetch_emails"]),
+    );
+    await connector.declaredReads(batch, actions, context());
+    expect(lookups).toBe(1);
+  });
+
+  it("asks again later for an action a partial answer left out", async () => {
+    const client = new FakeComposioClient();
+    let lookups = 0;
+    const { tools, toolkits } = client.getClient();
+    client.getClient = () => ({
+      toolkits,
+      tools: {
+        ...tools,
+        list: async () => {
+          lookups += 1;
+          return {
+            items: [{ slug: "GMAIL_LIST_LABELS", tags: ["readOnlyHint"] }],
+            next_cursor: "1",
+          };
+        },
+      },
+    });
+    const { connector } = createConnectorStack(new ComposioConnector({ client }));
+    const actions = ["GMAIL_LIST_LABELS", "GMAIL_FETCH_EMAILS"];
+
+    await expect(connector.declaredReads(batch, actions, context())).resolves.toEqual(
+      new Set(["GMAIL_LIST_LABELS"]),
+    );
+    await connector.declaredReads(batch, actions, context());
+    expect(lookups).toBe(2);
+  });
+
+  it("fails the lookup with a redacted message when the catalog cannot be asked", async () => {
+    const client = new FakeComposioClient();
+    const { tools, toolkits } = client.getClient();
+    client.getClient = () => ({
+      toolkits,
+      tools: {
+        ...tools,
+        list: async () => {
+          throw new Error("catalog unavailable");
+        },
+      },
+    });
+    const { connector } = createConnectorStack(new ComposioConnector({ client }));
+
+    await expect(connector.declaredReads(batch, ["GMAIL_FETCH_EMAILS"], context())).rejects.toThrow(
+      "catalog unavailable",
+    );
+  });
+
+  it("stops freeing an action once its verdict expires and is not confirmed again", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new FakeComposioClient();
+      const list = client.getClient().tools.list;
+      let partial = false;
+      const { tools, toolkits } = client.getClient();
+      client.getClient = () => ({
+        toolkits,
+        tools: {
+          ...tools,
+          list: async (query, options) => {
+            if (partial) return { items: [], next_cursor: "1" };
+            return list(query, options);
+          },
+        },
+      });
+      const { connector } = createConnectorStack(new ComposioConnector({ client }));
+      await expect(
+        connector.declaredReads(batch, ["GMAIL_FETCH_EMAILS"], context()),
+      ).resolves.toEqual(new Set(["GMAIL_FETCH_EMAILS"]));
+      vi.advanceTimersByTime(2 * 60 * 60 * 1000);
+      partial = true;
+      await expect(
+        connector.declaredReads(batch, ["GMAIL_FETCH_EMAILS"], context()),
+      ).resolves.toEqual(new Set());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

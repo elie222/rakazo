@@ -16,16 +16,25 @@ export type JsonWebSearch = (
   query: string,
   maxResults: number,
   request: (url: string | URL, init?: RequestInit) => Promise<unknown>,
-) => Promise<Array<{ url: string; title?: string | null; snippet?: string | null }>>;
+) => Promise<
+  Array<{ url: string; title?: string | null; snippet?: string | null; published?: unknown }>
+>;
 
 export const searchResultSource = z.object({
   url: z.string().max(8192),
   title: z.string().nullish(),
 });
 
+/** The day a provider's publication date starts with, if it is a real `YYYY-MM-DD` date. */
+export function publishedDay(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return z.iso.date().safeParse(value.slice(0, 10)).data;
+}
+
 /** JSON search uses a fixed service URL. Only the deployment operator can set a custom URL. */
 export function webWithJsonSearch(
-  descriptor: { id: string; keyless: boolean },
+  /** `searchCostUsd`: what one search costs the deployment, absent when it is free. */
+  descriptor: { id: string; keyless: boolean; searchCostUsd?: number },
   local: WebProvider,
   load: () => Promise<JsonWebSearch>,
   options?: { fetch?: typeof fetch; searchTimeoutMs?: number },
@@ -37,7 +46,11 @@ export function webWithJsonSearch(
       return {
         ...description,
         id: descriptor.id,
-        capabilities: { ...description.capabilities, keyless: descriptor.keyless },
+        capabilities: {
+          ...description.capabilities,
+          keyless: descriptor.keyless,
+          ...(descriptor.searchCostUsd ? { searchCostUsd: descriptor.searchCostUsd } : {}),
+        },
       };
     },
     fetch: local.fetch.bind(local),
@@ -50,7 +63,13 @@ export function webWithJsonSearch(
         combineSignals(request.signal, context.signal),
       );
       signal.throwIfAborted();
-      backend ??= load();
+      if (!backend) {
+        const pending = load().catch((error: unknown) => {
+          if (backend === pending) backend = undefined;
+          throw error;
+        });
+        backend = pending;
+      }
       const search = await backend;
       const hits = await search(query, maxResults, async (url, init) => {
         const response = await (options?.fetch ?? fetch)(url, {
@@ -77,6 +96,7 @@ export function webWithJsonSearch(
           throw new Error("Invalid web search response");
         }
       });
+      if (descriptor.searchCostUsd) request.reportCostUsd?.(descriptor.searchCostUsd);
       return hits
         .flatMap((hit) => {
           const url = URL.parse(hit.url);
@@ -88,11 +108,13 @@ export function webWithJsonSearch(
             isBlockedHostname(url.hostname)
           )
             return [];
+          const published = publishedDay(hit.published);
           return [
             {
               url: url.href,
               title: sliceWellFormed(hit.title?.trim() || url.href, 1000),
               snippet: sliceWellFormed(hit.snippet ?? "", 8000),
+              ...(published && { published }),
             },
           ];
         })

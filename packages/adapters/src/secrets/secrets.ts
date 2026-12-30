@@ -1,12 +1,5 @@
 import type { ScryptOptions } from "node:crypto";
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  randomBytes,
-  scrypt,
-  scryptSync,
-} from "node:crypto";
+import { createHash, randomBytes, scrypt } from "node:crypto";
 import type {
   AdapterContext,
   SecretContext,
@@ -15,13 +8,19 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { AES_GCM_OVERHEAD_BYTES, openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
 import { getLogger } from "@rakazo/logging";
 import { SecretChanges } from "./secret-changes.js";
 
 const VERSION_PREFIX = "v2:";
+
+export function isSealedSecret(value: string): boolean {
+  return value.startsWith(VERSION_PREFIX);
+}
+
 const SALT_BYTES = 16;
-const IV_BYTES = 12;
-const TAG_BYTES = 16;
+// Node's own wording for a failed tag, which isPermanentDecryptFailure and callers already match.
+const AUTH_FAILURE = "Unsupported state or unable to authenticate data";
 
 function legacyKeyFrom(secret: string): Buffer {
   return createHash("sha256").update(secret).digest();
@@ -35,10 +34,6 @@ const SCRYPT_OPTIONS: ScryptOptions = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024
  */
 const DERIVED_KEY_CACHE_SIZE = 1_000;
 
-function keyFrom(secret: string, salt: Buffer): Buffer {
-  return scryptSync(secret, salt, 32, SCRYPT_OPTIONS);
-}
-
 function keyFromAsync(secret: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     scrypt(secret, salt, 32, SCRYPT_OPTIONS, (error, key) =>
@@ -47,26 +42,21 @@ function keyFromAsync(secret: string, salt: Buffer): Promise<Buffer> {
   });
 }
 
-type SealedSecret = { salt: Buffer; iv: Buffer; tag: Buffer; enc: Buffer };
+/** A v2 value is a scrypt salt, then the nonce, tag and ciphertext sealed under the derived key. */
+type SealedSecret = { salt: Buffer; envelope: Buffer };
 
 function parseSealed(ciphertext: string): SealedSecret {
   const buf = Buffer.from(ciphertext.slice(VERSION_PREFIX.length), "base64");
-  if (buf.length < SALT_BYTES + IV_BYTES + TAG_BYTES) {
+  if (buf.length < SALT_BYTES + AES_GCM_OVERHEAD_BYTES) {
     throw new Error("Encrypted secret is malformed");
   }
-  return {
-    salt: buf.subarray(0, SALT_BYTES),
-    iv: buf.subarray(SALT_BYTES, SALT_BYTES + IV_BYTES),
-    tag: buf.subarray(SALT_BYTES + IV_BYTES, SALT_BYTES + IV_BYTES + TAG_BYTES),
-    enc: buf.subarray(SALT_BYTES + IV_BYTES + TAG_BYTES),
-  };
+  return { salt: buf.subarray(0, SALT_BYTES), envelope: buf.subarray(SALT_BYTES) };
 }
 
-function openSealed(sealed: SealedSecret, key: Buffer, recordId: string): string {
-  const decipher = createDecipheriv("aes-256-gcm", key, sealed.iv);
-  decipher.setAAD(Buffer.from(recordId));
-  decipher.setAuthTag(sealed.tag);
-  return Buffer.concat([decipher.update(sealed.enc), decipher.final()]).toString("utf8");
+function openSealed(envelope: Buffer, key: Buffer, aad: Buffer): string {
+  const plaintext = openAesGcm(envelope, key, aad);
+  if (!plaintext) throw new Error(AUTH_FAILURE);
+  return plaintext.toString("utf8");
 }
 
 /** Whether a stored value failed to decrypt or is malformed, which no retry changes. */
@@ -101,19 +91,17 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
   ): Promise<SecretRecord> {
     context.signal.throwIfAborted();
     const recordId = options.recordId ?? randomBytes(12).toString("hex");
-    const ref = this.seal(plaintext, recordId);
+    const ref = await this.seal(plaintext, recordId);
+    context.signal.throwIfAborted();
     this.changed(ref);
     return { id: recordId, ref, ciphertext: ref };
   }
 
-  private seal(plaintext: string, recordId: string): string {
+  private async seal(plaintext: string, recordId: string): Promise<string> {
     const salt = randomBytes(SALT_BYTES);
-    const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv("aes-256-gcm", keyFrom(this.encryptionKey, salt), iv);
-    cipher.setAAD(Buffer.from(recordId));
-    const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    return `${VERSION_PREFIX}${Buffer.concat([salt, iv, tag, enc]).toString("base64")}`;
+    const key = await this.derivedKey(salt);
+    const envelope = sealAesGcm(Buffer.from(plaintext, "utf8"), key, Buffer.from(recordId));
+    return `${VERSION_PREFIX}${Buffer.concat([salt, envelope]).toString("base64")}`;
   }
 
   private loadLegacy(ciphertext: string): string {
@@ -122,15 +110,11 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
     // every subsequent write uses the stronger versioned format above.
     const buf = Buffer.from(ciphertext, "base64");
     // Too short for its fixed parts: malformed, not a cipher error to retry.
-    if (buf.length < IV_BYTES + TAG_BYTES) {
+    if (buf.length < AES_GCM_OVERHEAD_BYTES) {
       throw new Error("Encrypted secret is malformed");
     }
-    const iv = buf.subarray(0, IV_BYTES);
-    const tag = buf.subarray(IV_BYTES, IV_BYTES + TAG_BYTES);
-    const enc = buf.subarray(IV_BYTES + TAG_BYTES);
-    const decipher = createDecipheriv("aes-256-gcm", legacyKeyFrom(this.encryptionKey), iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
+    // No associated data authenticates the same as an empty one.
+    return openSealed(buf, legacyKeyFrom(this.encryptionKey), Buffer.alloc(0));
   }
 
   /** Derive the v2 key in the threadpool so reads leave the event loop free. */
@@ -146,11 +130,11 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
       }
       throw new SecretStoreUnavailableError(undefined, message);
     }
-    if (!ciphertext.startsWith(VERSION_PREFIX)) return this.loadLegacy(ciphertext);
+    if (!isSealedSecret(ciphertext)) return this.loadLegacy(ciphertext);
     const sealed = parseSealed(ciphertext);
     const key = await this.derivedKey(sealed.salt);
     if (typeof context !== "string") context.signal?.throwIfAborted();
-    return openSealed(sealed, key, recordId);
+    return openSealed(sealed.envelope, key, Buffer.from(recordId));
   }
 
   /** The salt's key, derived once and kept for the most recent reads. */

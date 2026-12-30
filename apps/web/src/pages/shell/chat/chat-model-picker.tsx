@@ -1,8 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
-import type { ChatModelChoice, ModelMark } from "@rakazo/core";
+import type { ChatModelChoice, ConnectableCliProvider, ModelMark } from "@rakazo/core";
 import {
   collapseOlderModels,
+  collapseVendorSections,
+  connectableCliChoices,
+  connectableCliProviderId,
   groupModelChoices,
   modelChoiceSearchText,
   modelMark,
@@ -43,11 +46,14 @@ export function ChatModelPicker({
   aside,
   staysOpen,
   onConnect,
+  connectProviders,
+  onConnectProvider,
   disabled,
   open: openProp,
   onOpenChange,
   hint,
   keyShortcuts,
+  recommended,
 }: {
   id?: string;
   choices: readonly ChatModelChoice[];
@@ -66,6 +72,9 @@ export function ChatModelPicker({
   staysOpen?: (key: string) => boolean;
   /** Offered at the end of the list, to connect a provider's models. */
   onConnect?: () => void;
+  /** Unconnected local CLI providers the server offers, listed to jump straight to their setup. */
+  connectProviders?: readonly ConnectableCliProvider[];
+  onConnectProvider?: (provider: string) => void;
   disabled?: boolean;
   /** Controls whether the list is open, for a caller that also opens it from the keyboard. */
   open?: boolean;
@@ -74,19 +83,62 @@ export function ChatModelPicker({
   hint?: ReactNode;
   /** The compact button's shortcuts, in `aria-keyshortcuts` form. */
   keyShortcuts?: string;
+  /** Choices listed first under Recommended, in this order, until a search narrows the list. */
+  recommended?: readonly string[];
 }) {
   const { t } = useLingui();
   const imagesHintId = useId();
   const [openState, setOpen] = useState(false);
   const open = openProp ?? openState;
-  const { query, setQuery, showSearch, visible } = useListSearch(choices, {
-    text: modelChoiceSearchText,
+  const connectChoices = useMemo(() => connectableCliChoices(connectProviders), [connectProviders]);
+  const rows = useMemo(
+    () => [
+      ...choices.map((choice) => ({ choice, connect: false as const })),
+      ...connectChoices.map((choice) => ({ choice, connect: true as const })),
+    ],
+    [choices, connectChoices],
+  );
+  const {
+    query,
+    setQuery,
+    showSearch: searchable,
+    visible,
+  } = useListSearch(rows, {
+    text: (row) => modelChoiceSearchText(row.choice),
   });
-  // Older versions of each model wait behind Show more, one provider at a time.
+  // Keep the focused field mounted when a refresh shortens the list.
+  const [hadSearch, setHadSearch] = useState(false);
+  const showSearch = searchable || hadSearch;
+  if (hadSearch !== (open && showSearch)) setHadSearch(open && showSearch);
+
+  // Older versions and excess models wait behind Show more, one provider at a time;
+  // long-tail aggregator vendors wait behind More providers. Searching reveals all matches.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const sections = useMemo(
-    () => collapseOlderModels(groupModelChoices(visible, ""), value, expanded),
-    [visible, value, expanded],
+  const [showAllProviders, setShowAllProviders] = useState(false);
+  const searching = Boolean(query.trim());
+  const { sections, hasMoreProviders } = useMemo(() => {
+    const grouped = groupModelChoices(
+      visible.flatMap((row) => (row.connect ? [] : [row.choice])),
+      "",
+    );
+    if (searching) {
+      return {
+        sections: grouped.map((section) => ({ ...section, collapsed: false })),
+        hasMoreProviders: false,
+      };
+    }
+    const vendorSections = collapseVendorSections(grouped, value, showAllProviders);
+    return {
+      sections: collapseOlderModels(vendorSections.sections, value, expanded),
+      hasMoreProviders: vendorSections.collapsed,
+    };
+  }, [visible, value, expanded, showAllProviders, searching]);
+  const recommendedChoices = searching
+    ? []
+    : (recommended ?? []).flatMap((key) => choices.find((choice) => choice.key === key) ?? []);
+  const visibleConnectProviders = useMemo(
+    () => visible.flatMap((row) => (row.connect ? [row.choice] : [])),
+    [visible],
   );
   const selected = choices.find((choice) => choice.key === value);
   const textOnly = selected?.images === false;
@@ -95,6 +147,7 @@ export function ChatModelPicker({
   // A list closed by its owner (a keyboard shortcut) starts unfiltered next time too.
   if (!open && query) setQuery("");
   if (!open && expanded.size) setExpanded(new Set());
+  if (!open && showAllProviders) setShowAllProviders(false);
 
   function openChange(next: boolean) {
     setOpen(next);
@@ -112,7 +165,7 @@ export function ChatModelPicker({
     >
       <ModelMarkIcon mark={mark} className="size-3.5 shrink-0 text-foreground" />
       <span className="min-w-0 truncate text-foreground">{model}</span>
-      {detail ? <span className="min-w-0 truncate">{detail}</span> : null}
+      {detail ? <span className="shrink-0 whitespace-nowrap">{detail}</span> : null}
       {textOnly ? <TextOnlyMark /> : null}
       <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden="true" />
     </PopoverTrigger>
@@ -142,7 +195,7 @@ export function ChatModelPicker({
             <Trans>Model</Trans>
           </span>
           <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-            <span className="min-w-0 truncate">{model}</span>
+            <span className="min-w-0 wrap-anywhere">{model}</span>
             {textOnly ? <TextOnlyMark /> : null}
             <ChevronRightIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
           </span>
@@ -162,6 +215,7 @@ export function ChatModelPicker({
           } max-h-(--available-height) gap-0 overflow-hidden bg-popover p-0 opacity-100 animate-none! backdrop-filter-none`}
         >
           <Command
+            tabIndex={showSearch ? -1 : 0}
             shouldFilter={false}
             className={`h-auto min-h-0 max-h-(--available-height) rounded-none bg-popover *:data-[slot=command-input-wrapper]:shrink-0 ${sidePanel ? "sm:flex-1" : ""}`}
           >
@@ -180,6 +234,24 @@ export function ChatModelPicker({
               <CommandEmpty>
                 <Trans>No matching models</Trans>
               </CommandEmpty>
+              {recommendedChoices.length ? (
+                <CommandGroup heading={t`Recommended`}>
+                  {recommendedChoices.map((choice) => (
+                    <CommandItem
+                      key={choice.key}
+                      value={`recommended:${choice.key}`}
+                      data-checked={choice.key === value}
+                      onSelect={() => {
+                        onChange(choice.key);
+                        openChange(false);
+                      }}
+                    >
+                      <ModelMarkIcon mark={modelMark(choice)} className="size-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 wrap-anywhere">{choice.label}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ) : null}
               {sections.map((section) => (
                 <CommandGroup
                   key={section.key}
@@ -198,7 +270,7 @@ export function ChatModelPicker({
                     <CommandItem
                       key={choice.key}
                       aria-label={choice.label}
-                      value={choice.key}
+                      value={choice.key || "space-default"}
                       data-checked={choice.key === value}
                       aria-describedby={choice.images === false ? imagesHintId : undefined}
                       onSelect={() => {
@@ -206,7 +278,7 @@ export function ChatModelPicker({
                         if (!staysOpen?.(choice.key)) openChange(false);
                       }}
                     >
-                      <span className="min-w-0 flex-1 truncate">
+                      <span className="min-w-0 flex-1 wrap-anywhere">
                         {choice.title ?? choice.label}
                       </span>
                       {choice.images === false ? (
@@ -227,6 +299,46 @@ export function ChatModelPicker({
                   ) : null}
                 </CommandGroup>
               ))}
+              {hasMoreProviders ? (
+                <CommandGroup>
+                  <CommandItem
+                    value="more-providers"
+                    className="text-muted-foreground"
+                    onSelect={() => setShowAllProviders(true)}
+                  >
+                    {t`More providers`}
+                  </CommandItem>
+                </CommandGroup>
+              ) : null}
+              {visibleConnectProviders.length && onConnectProvider ? (
+                <CommandGroup>
+                  {visibleConnectProviders.map((item) => {
+                    const provider = connectableCliProviderId(item) ?? "";
+                    const itemMark = modelMark({ provider, modelLabel: item.label });
+                    return (
+                      <CommandItem
+                        key={item.key}
+                        value={item.key}
+                        aria-label={`${item.label}, ${t`Connect`}`}
+                        onSelect={() => {
+                          openChange(false);
+                          if (provider) onConnectProvider(provider);
+                        }}
+                      >
+                        {itemMark ? (
+                          <ModelMarkIcon mark={itemMark} className="size-3.5 shrink-0" />
+                        ) : (
+                          <PlusIcon aria-hidden="true" className="size-4 shrink-0" />
+                        )}
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        <span className="shrink-0 text-body-xs text-muted-foreground">
+                          <Trans>Connect</Trans>
+                        </span>
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              ) : null}
               {onConnect ? (
                 <CommandGroup>
                   <CommandItem

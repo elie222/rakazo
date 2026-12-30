@@ -1,4 +1,13 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -29,6 +38,7 @@ import {
   stackFailureMessage,
   stackResourceDir,
 } from "./local-stack.js";
+import { writePhoneAccessConfig } from "./phone-access.js";
 
 const COMPOSE_DIR = path.resolve(
   import.meta.dirname,
@@ -153,7 +163,7 @@ describe("ensureStackEnv", () => {
   });
 
   it("creates a private .env from the template", async () => {
-    await expect(ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex)).resolves.toBe("created");
+    await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
     const file = path.join(dir, STACK_ENV_FILE);
     await expect(readFile(file, "utf8")).resolves.toBe(`POSTGRES_PASSWORD=${"ab".repeat(16)}\n`);
     if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
@@ -161,11 +171,11 @@ describe("ensureStackEnv", () => {
 
   it("keeps an existing .env, appending only secrets added since it was created", async () => {
     await writeFile(path.join(dir, STACK_ENV_FILE), "sentinel", "utf8");
-    await expect(ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex)).resolves.toBe("kept");
+    await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
     const updated = `sentinel\nPOSTGRES_APP_PASSWORD=${"ab".repeat(16)}\n`;
     await expect(readFile(path.join(dir, STACK_ENV_FILE), "utf8")).resolves.toBe(updated);
 
-    await expect(ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex)).resolves.toBe("kept");
+    await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
     await expect(readFile(path.join(dir, STACK_ENV_FILE), "utf8")).resolves.toBe(updated);
   });
 
@@ -219,7 +229,7 @@ describe("ensureStackEnv", () => {
       await writeFile(target, "sentinel\n", "utf8");
       await symlink(target, path.join(dir, STACK_ENV_FILE));
 
-      await expect(ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex)).resolves.toBe("created");
+      await ensureStackEnv(dir, "POSTGRES_PASSWORD=\n", fakeHex);
       await expect(readFile(path.join(dir, STACK_ENV_FILE), "utf8")).resolves.toBe(
         `POSTGRES_PASSWORD=${"ab".repeat(16)}\n`,
       );
@@ -230,6 +240,7 @@ describe("ensureStackEnv", () => {
 
 describe("parseStackEnv", () => {
   it.each([
+    ["KEY: false # disabled", "false"],
     ["KEY= # c", ""],
     ["KEY=\t# c", ""],
     ["KEY=v # c", "v"],
@@ -522,6 +533,7 @@ describe("LocalStackController", () => {
       expect(call.env.SANDBOX_COMPUTER_EGRESS).toBe("open");
       // The laptop's disk encryption covers content; a lost key must not lose it.
       expect(call.env.CONTENT_ENCRYPTION).toBe("off");
+      expect(call.env.PHONE_CALLS_ENABLED).toBe("true");
       expect(call.env.MCP_ALLOW_PRIVATE_ENDPOINT).toBe("true");
     }
     expect(
@@ -611,6 +623,42 @@ describe("LocalStackController", () => {
     }
   });
 
+  it("honors an explicit opt-out of in-app calls on this computer", async () => {
+    const dir = path.join(root, "stack");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, STACK_ENV_FILE), "\uFEFFPHONE_CALLS_ENABLED=false\n");
+    expect((await controller().start()).phase).toBe("ready");
+    expect(calls.find((call) => call.args[7] === "up")?.env.PHONE_CALLS_ENABLED).toBe("false");
+  });
+
+  it("lets Compose expand a call flag and reconciles changes to its source", async () => {
+    const dir = path.join(root, "stack");
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, STACK_ENV_FILE);
+    await writeFile(file, "CALLS_SWITCH=true\nPHONE_CALLS_ENABLED=$CALLS_SWITCH\n");
+    const stack = controller({}, (args) =>
+      args[7] === "pull"
+        ? {
+            wait: writeFile(
+              file,
+              "POSTGRES_APP_PASSWORD=example\nCALLS_SWITCH=false\nPHONE_CALLS_ENABLED=$CALLS_SWITCH\n",
+            ),
+          }
+        : ok(args),
+    );
+    expect((await stack.start()).phase).toBe("ready");
+    expect(calls.some((call) => call.args[7] === "pull")).toBe(true);
+    const up = calls.find((call) => call.args[7] === "up");
+    expect(up?.args.slice(1, 3)).toEqual(["--env-file", STACK_ENV_FILE]);
+    expect(up?.env).not.toHaveProperty("PHONE_CALLS_ENABLED");
+    expect(await stack.matchesDesiredStack()).toBe(true);
+    await writeFile(
+      file,
+      (await readFile(file, "utf8")).replace("CALLS_SWITCH=false", "CALLS_SWITCH=true"),
+    );
+    expect(await stack.matchesDesiredStack()).toBe(false);
+  });
+
   it("keeps lifecycle commands off the standalone project despite environment overrides", async () => {
     const dir = path.join(root, "stack");
     await mkdir(dir, { recursive: true });
@@ -691,10 +739,44 @@ describe("LocalStackController", () => {
     },
   );
 
+  async function seedRunningStack() {
+    expect((await controller().start()).phase).toBe("ready");
+    calls.length = 0;
+    phases.length = 0;
+    return readStackToken(path.join(root, "stack"));
+  }
+
+  it("rejects same-image reuse after the desktop call setting changes", async () => {
+    await seedRunningStack();
+    const stack = controller();
+    expect(await stack.matchesDesiredStack()).toBe(true);
+    const file = path.join(root, "stack", STACK_ENV_FILE);
+    await appendFile(file, "\n# settings\n".repeat(100_000));
+    expect(await stack.matchesDesiredStack()).toBe(true);
+    await appendFile(file, "\nPHONE_CALLS_ENABLED=false\n");
+    expect(await stack.matchesDesiredStack({ forComputerAccess: true })).toBe(true);
+    expect(await stack.matchesDesiredStack()).toBe(false);
+    expect((await stack.start()).phase).toBe("ready");
+    expect(await stack.matchesDesiredStack()).toBe(true);
+  });
+
+  it("rejects an oversized environment before startup and reuse without rewriting it", async () => {
+    await seedRunningStack();
+    const file = path.join(root, "stack", STACK_ENV_FILE);
+    const size = 4 * 1024 * 1024 + 1;
+    await writeFile(file, "#".repeat(size));
+    const stack = controller();
+    expect(await stack.matchesDesiredStack()).toBe(false);
+    expect(await stack.start()).toMatchObject({
+      phase: "failed",
+      message: expect.stringMatching(/\.env.*4 MiB/),
+    });
+    expect((await stat(file)).size).toBe(size);
+    expect(calls.some((call) => call.args[7] === "up")).toBe(false);
+  });
+
   it("counts a reused managed stack as running until it is stopped", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const stack = controller({
       probe: async (_url, _signal, supplied) => (supplied === token ? "v1.2.3" : null),
     });
@@ -739,9 +821,7 @@ describe("LocalStackController", () => {
   });
 
   it("rejects a reuse response while a later stop is still pending", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    await ensureStackToken(stackPath, fakeHex);
+    await seedRunningStack();
     const probed = deferred<string>();
     const probe = vi.fn(() => probed.promise);
     const stopGate = deferred();
@@ -761,9 +841,7 @@ describe("LocalStackController", () => {
   });
 
   it("does not resurrect a stopped stack from a probe that resolves after the stop", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const probeStarted = deferred();
     let probed!: Deferred<string | null>;
     const stack = controller({
@@ -784,9 +862,7 @@ describe("LocalStackController", () => {
   });
 
   it("does not record reuse from a probe that starts while a stop is pending", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const stopGate = deferred();
     let stopping: Promise<unknown> = Promise.resolve();
     let probes = 0;
@@ -885,9 +961,7 @@ describe("LocalStackController", () => {
   });
 
   it("does not restore the running flag when a stop begins during the token read", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     let stopping: Promise<unknown> = Promise.resolve();
     let probes = 0;
     const stack = controller({
@@ -911,9 +985,7 @@ describe("LocalStackController", () => {
   });
 
   it("records reuse from a probe that outlives a failed stop", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const stopGate = deferred();
     let stopping: Promise<unknown> = Promise.resolve();
     let probes = 0;
@@ -944,9 +1016,7 @@ describe("LocalStackController", () => {
   });
 
   it("tells dependent UI when a reuse probe first records a running stack", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const notifiedRunning: boolean[] = [];
     const stack = controller({
       onReuseConfirmed: () => notifiedRunning.push(stack.managedStackRunning()),
@@ -973,9 +1043,7 @@ describe("LocalStackController", () => {
   });
 
   it("reuses only the privately identified stack on the desired image", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    const token = await seedRunningStack();
     const probedUrls: string[] = [];
     const stack = controller({
       probe: async (url, _signal, supplied) => {
@@ -986,15 +1054,13 @@ describe("LocalStackController", () => {
 
     await expect(stack.matchesDesiredStack()).resolves.toBe(true);
     expect(probedUrls).toEqual(["http://127.0.0.1:5173"]);
-    await expect(stack.matchesDesiredStack("http://127.0.0.1:5199")).resolves.toBe(true);
+    await expect(stack.matchesDesiredStack({ url: "http://127.0.0.1:5199" })).resolves.toBe(true);
     expect(probedUrls).toEqual(["http://127.0.0.1:5173", "http://127.0.0.1:5199"]);
     expect(calls).toEqual([]);
   });
 
   it("rejects another listener and a managed stack from an older release", async () => {
-    const stackPath = path.join(root, "stack");
-    await mkdir(stackPath, { recursive: true });
-    await ensureStackToken(stackPath, fakeHex);
+    await seedRunningStack();
 
     await expect(controller({ probe: async () => null }).matchesDesiredStack()).resolves.toBe(
       false,
@@ -1511,5 +1577,38 @@ describe("LocalStackController", () => {
     // copyFile/readFile ENOENT must not leak absolute paths into user-facing state.
     expect(state.message).not.toContain(resourceDir);
     expect(state.message).not.toContain(root);
+  });
+
+  it("keeps loopback bind by default and applies explicit LAN or HTTPS phone access", async () => {
+    const stack = controller({ detectLanIp: () => "192.168.1.25" });
+
+    // Default off mode: strictly loopback-only.
+    expect((await stack.start()).phase).toBe("ready");
+    const defaultUp = calls.findLast((call) => call.args.includes("up"));
+    expect(defaultUp?.env.RAKAZO_WEB_BIND).toBe("127.0.0.1");
+    expect(defaultUp?.env.RAKAZO_EXTRA_AUTH_ORIGINS).toBeUndefined();
+    expect(defaultUp?.env.RAKAZO_ALLOWED_HOSTS).toBeUndefined();
+    expect(await stack.matchesDesiredStack()).toBe(true);
+
+    // Switching to LAN invalidates reuse and binds only the web proxy to 0.0.0.0.
+    await writePhoneAccessConfig(stackDir(root), { mode: "lan" });
+    expect(await stack.matchesDesiredStack()).toBe(false);
+    expect((await stack.start()).phase).toBe("ready");
+    const lanUp = calls.findLast((call) => call.args.includes("up"));
+    expect(lanUp?.env.RAKAZO_WEB_BIND).toBe("0.0.0.0");
+    expect(lanUp?.env.RAKAZO_EXTRA_AUTH_ORIGINS).toBe("http://192.168.1.25:5173");
+    expect(lanUp?.env.RAKAZO_API_PORT).toBe("0");
+
+    // Switching to HTTPS keeps the web bind on 127.0.0.1 and allowlists only that origin/host.
+    await writePhoneAccessConfig(stackDir(root), {
+      mode: "https",
+      origin: "https://mac-mini.tail1234.ts.net",
+    });
+    expect(await stack.matchesDesiredStack()).toBe(false);
+    expect((await stack.start()).phase).toBe("ready");
+    const httpsUp = calls.findLast((call) => call.args.includes("up"));
+    expect(httpsUp?.env.RAKAZO_WEB_BIND).toBe("127.0.0.1");
+    expect(httpsUp?.env.RAKAZO_EXTRA_AUTH_ORIGINS).toBe("https://mac-mini.tail1234.ts.net");
+    expect(httpsUp?.env.RAKAZO_ALLOWED_HOSTS).toBe("mac-mini.tail1234.ts.net");
   });
 });

@@ -11,6 +11,14 @@ export interface MessagingCapabilities {
    * sending only replies to customer-initiated turns.
    */
   replyOnly?: boolean;
+  /** Shows a reply inside a thread in its parent channel too. */
+  broadcastReply?: boolean;
+  /** Resolves a link that opens one message of a conversation. */
+  messageLinks?: boolean;
+  /** Deletes a message this bot posted. */
+  deleteOwnMessage?: boolean;
+  /** Shows the replying bot's name as the message author. */
+  customSenderName?: boolean;
 }
 
 /**
@@ -50,6 +58,10 @@ export interface MessagingSendRequest {
   idempotencyKey?: string;
   /** A file to post as this message; only sent to platforms with the `files` capability. */
   attachment?: MessagingOutboundAttachment;
+  /** Also show this thread reply in its parent channel; needs `broadcastReply`. */
+  broadcastToChannel?: boolean;
+  /** The bot that wrote the message, shown as its author where the platform can. */
+  botName?: string | undefined;
 }
 
 /** An outbound file, already read from the artifact store. */
@@ -73,6 +85,8 @@ export interface MessagingInboundMessage {
   provider: string;
   /** Per-message transport when one provider spans multiple networks (for example SMS vs RCS). */
   transport?: string;
+  /** The transport does not prove who sent it (SMS, RCS), so `from` may be forged. */
+  senderUnverified?: true;
   /** Provider message id; drives replay-safe client nonces downstream. */
   handle: string;
   /** Provider-reported message timestamp, when supplied; prevents delayed replays extending windows. */
@@ -108,12 +122,22 @@ export interface MessagingInboundMessage {
   attachments?: MessagingInboundAttachment[];
   /** The platform reports that this group message @-mentions the bot. */
   mentionsBot?: boolean;
+  /** An edit of a message already delivered, sent on because it newly @-mentions the bot. */
+  editId?: string;
   /** Team-room workspace/team id when the platform reports one (Slack team_id, …). */
   workspaceId?: string;
+  /**
+   * Linked account owner address when a message arrives on behalf of a connected
+   * business account (Telegram Business Mode), so intake routes to the owner's
+   * linked bot rather than treating the external contact as a direct user.
+   */
+  businessOwnerAddress?: string;
   /** Trusted installation owner, attached only after webhook verification. */
   installationId?: string;
   installationSpaceId?: string;
   installationBotId?: string;
+  /** Present on user-owned personal connections; limits linking and intake to that owner. */
+  installationUserId?: string;
   /** Stable conversation key within the workspace (channel id, DM key, …). */
   conversationKey?: string;
   /** How this message should engage the team-chat bot. */
@@ -136,6 +160,7 @@ export interface MessagingInboundAttachment {
 
 /** Provider-neutral inbound team/external room message for TeamChatBridge. */
 export interface TeamChatInboundMessage {
+  editId?: string;
   eventId: string;
   workspaceId: string;
   kind: TeamChatMessageKind;

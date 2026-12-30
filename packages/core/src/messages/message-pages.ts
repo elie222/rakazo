@@ -17,7 +17,12 @@ export interface ThreadHistory<TMessage extends MessageIdentity> {
 export function mergeThreadHistory<
   TMessage extends MessageIdentity,
   TSnapshot extends ThreadHistory<TMessage>,
->(previous: TSnapshot | null, recent: TSnapshot, preserveLoadedHistory = false): TSnapshot {
+>(
+  previous: TSnapshot | null,
+  recent: TSnapshot,
+  preserveLoadedHistory = false,
+  windowCursor: number | null = null,
+): TSnapshot {
   if (!previous || previous.threadId !== recent.threadId) return recent;
   const skippedImageIds = recent.skippedImageIds ?? previous.skippedImageIds;
   if (!preserveLoadedHistory) {
@@ -26,6 +31,22 @@ export function mergeThreadHistory<
     return { ...merged, messages: applyImageSkips(merged, recent.messages) };
   }
   const merged = { ...recent, ...(skippedImageIds && { skippedImageIds }) };
+  // Only retain older history when it overlaps or touches `recent`; splicing across a gap would
+  // hide the missing seqs permanently behind `previous.olderCursor`. When an older window is
+  // open, keep its pinned range while replacing the disconnected latest tail.
+  if (!historyConnects(previous.messages, recent.messages)) {
+    if (windowCursor !== null) {
+      const pinned = previous.messages.filter((message) => isWindowMessage(message, windowCursor));
+      if (pinned.length > 0) {
+        return {
+          ...merged,
+          messages: applyImageSkips(merged, mergeMessagesBySeq(pinned, recent.messages)),
+          olderCursor: previous.olderCursor,
+        };
+      }
+    }
+    return { ...merged, messages: applyImageSkips(merged, recent.messages) };
+  }
   return {
     ...merged,
     messages: applyImageSkips(merged, mergeMessagePages(previous.messages, recent.messages)),
@@ -82,7 +103,7 @@ export function openThreadWindow<
   const messages = mergeMessagesBySeq(latest.messages, applyImageSkips(latest, page.messages));
   return {
     snapshot: { ...latest, messages, olderCursor: page.olderCursor },
-    newerCursor: newerGapCursor(messages, newestSeq(page.messages)),
+    newerCursor: newerGapCursor(messages, newestMessageSeq(page.messages)),
   };
 }
 
@@ -120,7 +141,7 @@ export function appendNewerThreadPage<
   coveredThroughSeq?: number | null,
 ): ThreadWindow<TSnapshot> {
   if (snapshot.threadId !== page.threadId) return { snapshot, newerCursor };
-  const newest = newestSeq(page.messages);
+  const newest = newestMessageSeq(page.messages);
   const messages =
     newest !== null && newest > newerCursor
       ? mergeMessagesBySeq(snapshot.messages, applyImageSkips(snapshot, page.messages))
@@ -215,7 +236,7 @@ function overlappingPageCoverage(
   return newest;
 }
 
-function newestSeq(messages: readonly MessageIdentity[]): number | null {
+export function newestMessageSeq(messages: readonly MessageIdentity[]): number | null {
   return messages.reduce<number | null>(
     (newest, message) =>
       isDurableMessage(message) && typeof message.seq === "number"
@@ -269,16 +290,24 @@ function mergeMessagesBySeq<T extends MessageIdentity>(
   ];
 }
 
+function historyConnects(
+  previous: readonly MessageIdentity[],
+  recent: readonly MessageIdentity[],
+): boolean {
+  const firstRecentSeq = oldestSeq(recent);
+  const lastPreviousSeq = newestMessageSeq(previous);
+  return (
+    firstRecentSeq !== null && lastPreviousSeq !== null && lastPreviousSeq >= firstRecentSeq - 1
+  );
+}
+
 export function mergeMessagePages<T extends MessageIdentity>(
   previous: readonly T[],
   recent: readonly T[],
 ): T[] {
-  const firstRecentSeq = recent.reduce<number | null>((first, message) => {
-    if (!isDurableMessage(message) || typeof message.seq !== "number") return first;
-    return Math.min(first ?? message.seq, message.seq);
-  }, null);
+  const firstRecentSeq = oldestSeq(recent);
   const retained =
-    firstRecentSeq === null
+    firstRecentSeq === null || !historyConnects(previous, recent)
       ? []
       : previous.filter(
           (message) =>
@@ -309,6 +338,6 @@ export function upsertMessageById<T extends { id: string }>(messages: readonly T
   return updated;
 }
 
-function isDurableMessage(message: { id: string }): boolean {
+export function isDurableMessage(message: { id: string }): boolean {
   return !message.id.startsWith("progress:") && !message.id.startsWith("subagent:");
 }

@@ -1,4 +1,5 @@
 import type { AgentUsage } from "@rakazo/adapter-kit";
+import { customerPriceUsd } from "@rakazo/db";
 import { z } from "zod";
 import {
   modelProviderAllowed,
@@ -20,7 +21,9 @@ const offering = z.strictObject({
   connectionId: id,
   provider: id,
   modelId: id,
-  price,
+  price: price.optional(),
+  /** The model's name in pickers, for a model id that pins a host and would read as one. */
+  label: z.string().trim().min(1).max(80).optional(),
 });
 const configuration = z
   .strictObject({
@@ -71,21 +74,31 @@ export function approvedModelCreditOffering(provider: string, modelId: string) {
 /** The allowed offering with the lowest token prices, for credit that should last. */
 export function cheapestModelCreditOffering(env: NodeJS.ProcessEnv = process.env) {
   const allowlist = modelProviderAllowlist();
-  const price = (entry: ModelCreditOffering) => entry.price.input + entry.price.output;
+  const total = (entry: ModelCreditOffering) =>
+    entry.price ? entry.price.input + entry.price.output : Number.POSITIVE_INFINITY;
   return modelCreditOfferings(env)
     ?.offerings.filter((entry) => modelProviderAllowed(allowlist, entry.provider))
     .reduce<ModelCreditOffering | undefined>(
-      (cheapest, entry) => (cheapest && price(cheapest) <= price(entry) ? cheapest : entry),
+      (cheapest, entry) => (cheapest && total(cheapest) <= total(entry) ? cheapest : entry),
       undefined,
     );
 }
 
-/** Price measured buckets at the snapshotted customer tariff, never the upstream bill. */
+/** Provider-priced model usage at the deployment's `model` multiple. */
+export function atModelMultiple(usage: AgentUsage): AgentUsage;
+export function atModelMultiple(usage: AgentUsage | null): AgentUsage | null;
+export function atModelMultiple(usage: AgentUsage | null): AgentUsage | null {
+  if (usage?.costUsd == null) return usage;
+  const costUsd = customerPriceUsd("model", usage.costUsd);
+  return costUsd === usage.costUsd ? usage : { ...usage, costUsd };
+}
+
+/** Price measured buckets at the snapshotted customer tariff, or pass through provider cost when no tariff is set. */
 export function offeringUsage(
   entry: ModelCreditOffering,
   usage: AgentUsage | null,
 ): AgentUsage | null {
-  if (!usage) return null;
+  if (!usage || !entry.price) return usage;
   const buckets = [
     [usage.inputTokens, entry.price.input],
     [usage.outputTokens, entry.price.output],

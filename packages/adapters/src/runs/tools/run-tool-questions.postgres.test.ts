@@ -47,16 +47,13 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await prisma.task.create({
-        data: { spaceId, userId, botId: bot.id, threadId, prompt: "Send it", status: "running" },
-      });
       return prisma.run.create({
         data: {
           spaceId,
           userId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Send it",
           status: "running",
           trigger: "user",
           leaseOwner: "worker-1",
@@ -161,7 +158,19 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     expect(await card(posted.id)).toMatchObject({ status: "expired" });
   });
 
-  it("has nobody to ask in runs the person did not start in the app", () => {
+  it("asks in routines and background helpers, and declines non-owner or messaging runs", () => {
+    expect(
+      toolAskFor({
+        ...runContext({ ownerStartedRun: true, messagingChannelRun: false }),
+        run: { ...run, trigger: "routine" },
+      } as unknown as RunContext),
+    ).toBeTypeOf("function");
+    expect(
+      toolAskFor({
+        ...runContext({ ownerStartedRun: true, messagingChannelRun: false }),
+        run: { ...run, trigger: "helper" },
+      } as unknown as RunContext),
+    ).toBeTypeOf("function");
     expect(toolAskFor(runContext({ ownerStartedRun: false, messagingChannelRun: false }))).toBe(
       undefined,
     );

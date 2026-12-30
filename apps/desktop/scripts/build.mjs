@@ -19,14 +19,18 @@ const localeTags = await emitDesktopLocaleCatalogs(path.join(root, "dist", "loca
 
 const result = await build({
   absWorkingDir: root,
-  entryPoints: ["src/main/main.ts"],
-  outfile: path.join(root, "dist", "main.js"),
+  entryPoints: { main: "src/main/main.ts", "mini-chat": "src/main/mini-chat/controller.ts" },
+  outdir: path.join(root, "dist"),
+  // Both entries need the same locale state. Count the shared code in the startup budget.
+  splitting: true,
+  chunkNames: "main-shared",
   bundle: true,
   charset: "utf8",
   platform: "node",
   format: "esm",
   target: "node24",
   sourcemap: true,
+  minifySyntax: true,
   metafile: true,
   plugins: [zodEnglishLocaleOnly, desktopLocaleCatalogFiles(localeTags)],
   banner: {
@@ -38,6 +42,7 @@ const result = await build({
     "process.env.RAKAZO_DESKTOP_RELEASE": JSON.stringify(process.env.RAKAZO_DESKTOP_RELEASE ?? ""),
     // Self-hosted builds associated with their own passkey domain (see src/main/auth/passkeys.ts).
     "process.env.RAKAZO_PASSKEY_RP_ID": JSON.stringify(process.env.RAKAZO_PASSKEY_RP_ID ?? ""),
+    "process.env.RAKAZO_DESKTOP_PUSH": JSON.stringify(process.env.RAKAZO_DESKTOP_PUSH ?? ""),
   },
 });
 
@@ -67,6 +72,16 @@ await build({
   define: {
     "process.env.RAKAZO_DESKTOP_RELEASE": JSON.stringify(process.env.RAKAZO_DESKTOP_RELEASE ?? ""),
   },
+});
+
+// What a utility process runs for `forkNode({ code })`; see src/main/system/utility-process.ts.
+await build({
+  absWorkingDir: root,
+  entryPoints: ["src/main/system/node-script.ts"],
+  outfile: path.join(root, "dist", "node-script.cjs"),
+  platform: "node",
+  format: "cjs",
+  target: "node24",
 });
 
 // The entry Electron starts: turns on the compile cache, then loads the bundle above.

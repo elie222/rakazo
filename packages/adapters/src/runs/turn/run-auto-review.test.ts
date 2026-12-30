@@ -225,7 +225,7 @@ it("retains direct self-hosted checker usage in the customer usage view", async 
     ),
   );
   const createMany = vi.fn();
-  const tx = { usageRecord: { createMany }, modelCreditEntry: { findUnique: async () => null } };
+  const tx = { usageRecord: { createMany }, billingEntry: { findUnique: async () => null } };
   const deps = {
     billingEnabled: false,
     prisma: { $transaction: async (work: (value: unknown) => unknown) => work(tx) },
@@ -283,6 +283,25 @@ it.each([
   ["openrouter", "typesafe/jev-1.14", "https://openrouter.ai/api/alpha/decisions", "self-hosted"],
   ["openrouter", "typesafe/jev-1.14", "https://openrouter.ai/api/alpha/decisions", "personal"],
   ["openrouter", "typesafe/jev-1.14", "https://openrouter.ai/api/alpha/decisions", "included"],
+  [
+    "opencode-go",
+    "jev-1.14",
+    "https://opencode.ai/inference/go/systemone/v1/systemone",
+    "personal",
+  ],
+  [
+    "opencode-go",
+    "gemini-decision-1",
+    "https://opencode.ai/inference/go/systemone/v1/systemone",
+    "personal",
+  ],
+  [
+    "opencode-go",
+    "gpt-6-luna-decision",
+    "https://opencode.ai/inference/go/systemone/v1/systemone",
+    "personal",
+  ],
+  ["opencode", "jev-1.14", "https://opencode.ai/inference/systemone/v1/systemone", "personal"],
 ])(
   "sends a %s checker key only to its own endpoint (%s)",
   async (providerId, model, endpoint, funding) => {
@@ -316,7 +335,7 @@ it.each([
         $transaction: async (work: (tx: unknown) => unknown) =>
           work({
             usageRecord: { createMany: createUsage, updateMany: vi.fn() },
-            modelCreditEntry: { findUnique: async () => null },
+            billingEntry: { findUnique: async () => null },
           }),
       },
       secretStore: {},
@@ -425,7 +444,7 @@ it("gives a member with no connection and no credits a decision from the include
       $transaction: async (work: (tx: unknown) => unknown) =>
         work({
           usageRecord: { createMany: vi.fn(), updateMany: vi.fn() },
-          modelCreditEntry: { findUnique: async () => null },
+          billingEntry: { findUnique: async () => null },
         }),
     },
     secretStore: {},
@@ -513,23 +532,30 @@ it("keeps a decision-model checker on a data-retention connection to hosts that 
   });
 });
 
-it("refuses a decision-model checker whose host cannot restrict data retention", async () => {
-  vi.mocked(resolveModelKey).mockResolvedValueOnce({
-    apiKey: "fixture-model-key",
-    zeroDataRetention: true,
-  } as Awaited<ReturnType<typeof resolveModelKey>>);
-  await expect(
-    autoReviewCheckerProvider(
-      checkerDeps,
-      reviewScope,
-      { memberChecker: true, registerSecrets: vi.fn() },
-      { provider: "typesafe", model: "jev-1.14" },
-    ),
-  ).rejects.toMatchObject({
-    code: "DATA_RETENTION_UNSUPPORTED",
-    message: expect.stringContaining("cannot restrict data retention"),
-  });
-});
+it.each([
+  ["typesafe", "jev-1.14"],
+  ["opencode-go", "jev-1.14"],
+  ["opencode", "jev-1.14"],
+] as const)(
+  "refuses decision-model checker %s/%s whose host cannot restrict data retention",
+  async (provider, model) => {
+    vi.mocked(resolveModelKey).mockResolvedValueOnce({
+      apiKey: "fixture-model-key",
+      zeroDataRetention: true,
+    } as Awaited<ReturnType<typeof resolveModelKey>>);
+    await expect(
+      autoReviewCheckerProvider(
+        checkerDeps,
+        reviewScope,
+        { memberChecker: true, registerSecrets: vi.fn() },
+        { provider, model },
+      ),
+    ).rejects.toMatchObject({
+      code: "DATA_RETENTION_UNSUPPORTED",
+      message: expect.stringContaining("cannot restrict data retention"),
+    });
+  },
+);
 
 it("still builds a decision-model checker when data retention is not restricted", async () => {
   await expect(
@@ -566,3 +592,33 @@ it("passes the data retention choice and who pays to a language-model checker", 
     billing: "api_key",
   });
 });
+
+it.each([
+  ["responses", "openai-responses"],
+  ["anthropic-messages", "anthropic-messages"],
+] as const)(
+  "calls a compatible checker over the connection's %s protocol",
+  async (apiProtocol, api) => {
+    const run = vi.fn(async function* (_request: AgentRunRequest) {
+      yield { type: "done", text: '{"decision":"pass","reason":"Fits."}' };
+    });
+    vi.mocked(resolveModelKey).mockResolvedValueOnce({
+      apiKey: "fixture-model-key",
+      connectionId: "checker-connection",
+      baseUrl: "https://models.example.com/v1",
+      apiProtocol,
+    } as Awaited<ReturnType<typeof resolveModelKey>>);
+    const provider = await autoReviewCheckerProvider(
+      {
+        ...checkerDeps,
+        runtime: { describe: () => ({ capabilities: { scripted: false } }), run },
+      } as unknown as ExecutorDeps,
+      reviewScope,
+      { memberChecker: true, registerSecrets: vi.fn() },
+      { provider: "openai-compatible", model: "example/model" },
+    );
+    await provider.review(reviewRequest, reviewContext);
+    expect(run.mock.calls[0]![0].model.connectionId).toBe("checker-connection");
+    expect(resolveRuntimeModel(run.mock.calls[0]![0].model).model?.api).toBe(api);
+  },
+);

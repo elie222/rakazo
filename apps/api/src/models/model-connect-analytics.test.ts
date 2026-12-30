@@ -13,6 +13,7 @@ import {
   recordCreditsChoice,
   recordSignInEnded,
   recordSignInStep,
+  rememberFailedSignIn,
   signInRecorder,
   startModelConnect,
 } from "./model-connect-analytics.js";
@@ -112,11 +113,11 @@ describe("model connect analytics", () => {
   });
 
   it("reduces a failed try to its kind and keeps the key out", async () => {
-    const { deps, capture } = measuredDeps();
-    modelSetup.mockResolvedValue({ needsModel: true });
+    const { deps, capture, updateMany } = measuredDeps();
+    modelSetup.mockResolvedValue({ starterCredits: true });
 
-    const started = await startModelConnect(deps, actor, "api_key", "openai", {});
-    started.record("openai", {
+    const started = await startModelConnect(deps, actor, "api_key", "openai", { surface: "web" });
+    await started.record("openai", {
       name: "model_connect_failed",
       error: new Error(`${MODEL_KEY_REJECTED_ERROR} sk-private`),
     });
@@ -127,8 +128,25 @@ describe("model connect analytics", () => {
       provider: "openai",
       attempt: 1,
       errorKind: "other",
+      surface: "web",
     });
-    expect(JSON.stringify(capture.mock.calls)).not.toContain("sk-private");
+    expect(updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: actor.userId, modelConnectStarts: 1 }),
+      data: {
+        starterCreditRecovery: {
+          step: "failed",
+          failedAt: expect.any(Number),
+          failure: {
+            method: "api_key",
+            provider: "openai",
+            attempt: 1,
+            errorKind: "other",
+            surface: "web",
+          },
+        },
+      },
+    });
+    expect(JSON.stringify([capture.mock.calls, updateMany.mock.calls])).not.toContain("sk-private");
   });
 
   it("records a sign-in's outcome by how it began, not by what its person has since", () => {
@@ -189,6 +207,32 @@ describe("model connect analytics", () => {
     measure: { surface: "android", attempt: 3 },
   };
 
+  it("carries a consumed OAuth failure into recovery only for an eligible measured attempt", async () => {
+    const { deps, updateMany } = measuredDeps();
+    const result = { provider: signIn.provider, measure: signIn.measure, error: "Sign-in failed." };
+    modelSetup
+      .mockResolvedValueOnce({ starterCredits: false })
+      .mockResolvedValue({ starterCredits: true });
+    await rememberFailedSignIn(deps, actor, result);
+    await rememberFailedSignIn(deps, actor, { ...result, measure: undefined });
+    expect(updateMany).not.toHaveBeenCalled();
+    await rememberFailedSignIn(deps, actor, result);
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          starterCreditRecovery: expect.objectContaining({
+            failure: expect.objectContaining({
+              attempt: 3,
+              surface: "android",
+              method: "oauth",
+              provider: signIn.provider,
+            }),
+          }),
+        },
+      }),
+    );
+  });
+
   it("reports sign-in steps and endings with fixed fields the contract accepts", () => {
     const capture = vi.fn();
     const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
@@ -196,6 +240,8 @@ describe("model connect analytics", () => {
     recordSignInStep(analytics, signIn, "code_issued");
     recordSignInStep(analytics, { ...signIn, mode: "auth-url" }, "page_opened");
     recordSignInStep(analytics, signIn, "code_copied");
+    recordSignInStep(analytics, signIn, "sheet_opened");
+    recordSignInStep(analytics, signIn, "sheet_closed");
     recordSignInEnded(analytics, {
       ...signIn,
       reason: "provider_refused",
@@ -207,6 +253,8 @@ describe("model connect analytics", () => {
       { name: "model_connect_code_issued", ...tried, flow: "device_code" },
       { name: "model_connect_page_opened", ...tried, flow: "paste_code" },
       { name: "model_connect_code_copied", ...tried, flow: "device_code" },
+      { name: "model_connect_sheet_opened", ...tried, flow: "device_code" },
+      { name: "model_connect_sheet_closed", ...tried, flow: "device_code" },
       {
         name: "model_connect_ended",
         ...tried,
@@ -219,7 +267,7 @@ describe("model connect analytics", () => {
     for (const [, event] of capture.mock.calls) {
       expect(AnalyticsEvent.safeParse(event).success).toBe(true);
     }
-    expect(capture.mock.calls[3]?.[1].durationMs).toBeGreaterThanOrEqual(5_000);
+    expect(capture.mock.calls.at(-1)?.[1].durationMs).toBeGreaterThanOrEqual(5_000);
   });
 
   it("leaves out a sign-in that is not measured, an unknown app and an unknown provider", () => {

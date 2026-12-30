@@ -1,5 +1,0 @@
-{
-  "purpose.notifications": "Tells you when a bot finishes or needs you.",
-  "purpose.dictation": "Records audio when you dictate or speak in a call.",
-  "purpose.deviceRecognition": "Turns speech into text on this device when you dictate."
-}

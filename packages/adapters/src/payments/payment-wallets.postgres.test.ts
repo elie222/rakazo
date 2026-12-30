@@ -114,7 +114,10 @@ describePostgres("payment wallets (PostgreSQL contract)", () => {
     };
 
     await runAsTenant(actor, () => connectPaymentWallet(deps, actor));
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    await asSystem(db!.prisma).paymentWallet.update({
+      where: { userId: actor.userId },
+      data: { nextPollAt: new Date(0) },
+    });
     expect(await runAsTenant(actor, () => paymentWalletStatus(deps, actor))).toMatchObject({
       status: "connected",
     });
@@ -163,7 +166,10 @@ describePostgres("payment wallets (PostgreSQL contract)", () => {
     let key: string | undefined;
     try {
       await runAsTenant(actor, () => connectPaymentWallet(deps, actor));
-      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      await asSystem(db!.prisma).paymentWallet.update({
+        where: { userId: actor.userId },
+        data: { nextPollAt: new Date(0) },
+      });
       await runAsTenant(actor, () => paymentWalletStatus(deps, actor));
       const { ciphertext } = await asSystem(db!.prisma).paymentWallet.findUniqueOrThrow({
         where: { userId: actor.userId },

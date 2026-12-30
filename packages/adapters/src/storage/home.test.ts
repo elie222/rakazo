@@ -293,6 +293,23 @@ describe("LocalAgentHomeStore path containment", () => {
     expect(files.sort()).toEqual(["project/.gitignore", "project/ignore.txt"]);
   });
 
+  it("checks the remaining allowance before each workspace file", async () => {
+    const { store, home } = await fixture();
+    await writeFile(path.join(home, "a.txt"), "1234");
+    await writeFile(path.join(home, "b.txt"), "1234");
+    let remaining = 6;
+    const onOversizedFile = vi.fn();
+    for await (const file of store.exportHome("bot-1", context, {
+      get maxFileBytes() {
+        return remaining;
+      },
+      onOversizedFile,
+    }))
+      remaining -= file.content.length;
+    expect(remaining).toBe(2);
+    expect(onOversizedFile).toHaveBeenCalledExactlyOnceWith(4);
+  });
+
   it("exports only workspace files at or below the requested byte limit", async () => {
     const { store, home } = await fixture();
     await writeFile(path.join(home, "within.txt"), "1234");

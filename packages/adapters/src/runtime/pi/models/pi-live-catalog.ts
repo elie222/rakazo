@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ModelSettings, ThinkingLevel } from "@rakazo/contracts";
 import { canonicalPiProviderId, MediaModelRoleSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { readModelCredential } from "../../../models/model-credential-read.js";
 import { parseModelSecret } from "../../../models/model-secret.js";
+import { piBuiltinModels } from "./pi-builtin-models.js";
 import type { ModelCredentialAuthKind } from "./pi-catalog-availability.js";
 import { LiveCatalogCache, liveModelCatalogEnabled } from "./pi-live-cache.js";
 import { isChatModelId, liveModelSibling, withModelCapabilities } from "./pi-live-model.js";
@@ -62,7 +63,7 @@ export function trustedProviderModels(provider: string, ids: readonly string[]):
   );
 }
 
-const siblingModels = builtinModels();
+const siblingModels = piBuiltinModels();
 
 export function liveCatalogEntry(
   provider: string,
@@ -263,7 +264,9 @@ function readSecretCatalog(
     secretId: row.id,
     version: createHash("sha256").update(row.ciphertext).digest("hex"),
     apiKey: async () => {
-      const secret = parseModelSecret(await secrets.load(row.ciphertext, row.id));
+      const secret = parseModelSecret(
+        await readModelCredential(secrets, row.ciphertext, row.id, "probe"),
+      );
       return secret.kind === "api_key" ? secret.key : undefined;
     },
   });

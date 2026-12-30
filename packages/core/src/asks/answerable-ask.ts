@@ -1,10 +1,17 @@
+import { isToolQuestionOpen } from "../messages/interactive-card-state.js";
 import { isSecretAskBlock } from "../runs/action-approval.js";
 
 type AskSnapshot = {
   messages: readonly {
     id: string;
     runId?: string | null;
-    blocks: readonly { kind: string; status?: string; input?: string; approvalEffectId?: string }[];
+    blocks: readonly {
+      kind: string;
+      status?: string;
+      input?: string;
+      approvalEffectId?: string;
+      expiresAt?: string;
+    }[];
   }[];
   run?: { id: string; status: string; userId?: string } | null;
   activeRuns?: readonly { id: string; status: string; userId?: string }[];
@@ -22,6 +29,7 @@ export function answerableAskMessageIds(
   const runIds = (status: string) =>
     new Set(ownRuns.filter((run) => run.status === status).map((run) => run.id));
   const waitingRunIds = runIds("waiting_input");
+  const takeoverRunIds = runIds("waiting_takeover");
   // A tool's question is answered while its run is still running: the call waits on it.
   const runningRunIds = runIds("running");
   for (const message of snapshot.messages) {
@@ -29,9 +37,12 @@ export function answerableAskMessageIds(
     const pending = (kind: string, open: (status?: string) => boolean) =>
       message.blocks.some((block) => block.kind === kind && open(block.status));
     if (
+      (userId &&
+        takeoverRunIds.has(message.runId) &&
+        message.blocks.some((block) => block.kind === "computer")) ||
       (waitingRunIds.has(message.runId) && pending("ask", (status) => status !== "answered")) ||
       (runningRunIds.has(message.runId) &&
-        pending("tool_question", (status) => status === "pending"))
+        message.blocks.some((block) => isToolQuestionOpen(block)))
     ) {
       answerable.add(message.id);
     }
@@ -64,6 +75,18 @@ export function dismissableAskMessageIds(
   return dismissable;
 }
 
+export function askSelection(selectedIds: string[], other: string | undefined) {
+  if (other !== undefined) {
+    const otherAnswer = other.trim();
+    return otherAnswer ? { selectedIds, otherAnswer } : undefined;
+  }
+  return selectedIds.length ? { selectedIds } : undefined;
+}
+
+export function toggleAskChoice(ids: string[], id: string): string[] {
+  return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
+}
+
 export function selectedAskActionLabel(
   answer: string,
   actions?: readonly { id: string; label: string }[],
@@ -82,4 +105,20 @@ export function resolveAskChoice(
   if (byId) return byId;
   const lower = trimmed.toLowerCase();
   return actions.find((action) => action.label.trim().toLowerCase() === lower);
+}
+
+/**
+ * Custom text answered inline on an option card (not matching a preset option and not duplicated
+ * as a separate chat message below). Shared by web and mobile cards.
+ */
+export function inlineCustomAskAnswer(
+  answer: string | undefined,
+  actions: readonly { id: string; label: string }[] | undefined,
+  answerIsSeparate?: boolean,
+): string | undefined {
+  if (answerIsSeparate || !answer) return undefined;
+  const trimmed = answer.trim();
+  if (!trimmed) return undefined;
+  if (resolveAskChoice(trimmed, actions)) return undefined;
+  return trimmed;
 }

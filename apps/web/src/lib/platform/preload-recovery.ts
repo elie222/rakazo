@@ -1,6 +1,8 @@
 import type { ComponentType } from "react";
 import { lazy, useLayoutEffect, useState } from "react";
 
+import { composerHoldsUnsavedWork } from "../composer/composer-draft";
+
 const PRELOAD_RECOVERY_KEY = "rk:preload-recovery";
 const PRELOAD_RECOVERY_STATE_KEY = "rk:preload-recovery-state";
 let restoredState: Record<string, unknown> = {};
@@ -38,7 +40,7 @@ export function usePreloadRecoveryState<T>(key: string, initial: T) {
 
 const PRELOAD_RECOVERY_COOLDOWN_MS = 30_000;
 let reloading = false;
-let reloadOnce: () => boolean = () => false;
+let reloadOnce: (source: "chunk" | "update") => boolean = () => false;
 const untilReload = new Promise<never>(() => {});
 
 /**
@@ -53,20 +55,26 @@ export function importChunk<T>(load: () => Promise<T>): Promise<T> {
   });
 }
 
-/** `React.lazy` for a named export, held pending like `importChunk` during recovery. */
+/** A lazy chunk that did not load, in Chrome, Safari and Firefox wording. */
+const CHUNK_LOAD =
+  /^(?:Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module)/;
+
+export function isChunkLoadMessage(message: string): boolean {
+  return CHUNK_LOAD.test(message);
+}
+
+/** Recover only when React commits a failed view. An abandoned import has no boundary to notify. */
+export function recoverFailedView(error: unknown): void {
+  if (error instanceof Error && isChunkLoadMessage(error.message)) reloadOnce("chunk");
+}
+
 export function lazyComponent<Props>(load: () => Promise<ComponentType<Props>>) {
   return lazy(() => importChunk(load).then((component) => ({ default: component })));
 }
 
 type PreloadRecoveryWindow = Pick<
   Window,
-  | "addEventListener"
-  | "clearTimeout"
-  | "location"
-  | "navigator"
-  | "removeEventListener"
-  | "sessionStorage"
-  | "setTimeout"
+  "addEventListener" | "location" | "navigator" | "removeEventListener" | "sessionStorage"
 >;
 
 /**
@@ -81,23 +89,32 @@ type PreloadRecoveryWindow = Pick<
 export function installPreloadRecovery(
   target: PreloadRecoveryWindow = window,
   getState: () => Record<string, unknown> = () => overlayState,
+  inCall: () => boolean = () => false,
 ): () => void {
   let storage: Storage;
   try {
     storage = target.sessionStorage;
+    // Start the cooldown on arrival. Navigation itself can take longer than the cooldown.
+    if (storage.getItem(PRELOAD_RECOVERY_KEY) === "1")
+      storage.setItem(PRELOAD_RECOVERY_KEY, String(Date.now()));
   } catch {
     restoredState = {};
     return () => {};
   }
   restoredState = readPreloadRecoveryState(storage);
-  const clearRecovery = target.setTimeout(
-    () => storage.removeItem(PRELOAD_RECOVERY_KEY),
-    PRELOAD_RECOVERY_COOLDOWN_MS,
-  );
-  reloadOnce = () => {
-    if (reloading) return false;
-    if (!target.navigator.onLine || storage.getItem(PRELOAD_RECOVERY_KEY)) return false;
+  reloadOnce = (source) => {
+    if (reloading || !target.navigator.onLine) return false;
+    // Client updates apply their own policy for builds the server no longer accepts.
+    if (source === "chunk" && (inCall() || composerHoldsUnsavedWork())) return false;
     try {
+      // Background tabs can freeze timers, so check elapsed time on each failure.
+      const now = Date.now();
+      const last = Number(storage.getItem(PRELOAD_RECOVERY_KEY) ?? NaN);
+      if (now - last < PRELOAD_RECOVERY_COOLDOWN_MS) {
+        // A clock rollback starts a fresh cooldown instead of blocking until the clock catches up.
+        if (last > now) storage.setItem(PRELOAD_RECOVERY_KEY, String(now));
+        return false;
+      }
       storage.setItem(PRELOAD_RECOVERY_KEY, "1");
     } catch {
       // Without a persistent loop guard, leave the failure to the app.
@@ -112,13 +129,12 @@ export function installPreloadRecovery(
     target.location.reload();
     return true;
   };
-  const onPreloadError = () => void reloadOnce();
+  const onPreloadError = () => void reloadOnce("chunk");
 
   target.addEventListener("vite:preloadError", onPreloadError);
   return () => {
     reloading = false;
     reloadOnce = () => false;
-    target.clearTimeout(clearRecovery);
     target.removeEventListener("vite:preloadError", onPreloadError);
   };
 }
@@ -137,5 +153,5 @@ export function recoveringByReload(): boolean {
  * the guard refused.
  */
 export function recoveryReload(): boolean {
-  return reloadOnce();
+  return reloadOnce("update");
 }

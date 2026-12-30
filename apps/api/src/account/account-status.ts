@@ -1,5 +1,7 @@
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { MeetingCalendarService, PushTokenStore } from "@rakazo/adapters";
 import type { DirectoryAccountChange } from "@rakazo/auth";
+import { revokeAccountWideGrants } from "@rakazo/auth";
 import type { PrismaClient, SpaceDeparture, ThreadEvents } from "@rakazo/db";
 import {
   cancelDeactivatedAccountRuns,
@@ -12,6 +14,8 @@ import { revokeUserDevices } from "../auth/user-devices.js";
 
 export interface AccountStatusDeps {
   prisma: PrismaClient;
+  /** Records each departure's backup jobs for the member's own computers with private bots. */
+  jobs: Pick<JobPublisher, "enqueueManyIn">;
   pushTokens: Pick<PushTokenStore, "remove">;
   devices: DeviceStore;
   events: Pick<ThreadEvents, "notify">;
@@ -96,15 +100,8 @@ async function finishStatusChange(
   if (!active) await endDeactivatedAccess(deps, userId);
   else if (changed) {
     await deps.prisma.session.deleteMany({ where: { userId } });
-    await revokeUserPageApps(deps.prisma, userId);
+    await revokeAccountWideGrants(deps.prisma, userId);
   }
-}
-
-/** Page apps are system rows: their tokens are looked up before any member context exists. */
-function revokeUserPageApps(prisma: AccountStatusDeps["prisma"], userId: string) {
-  return runAsSystem("revoke a deactivated account's page apps", () =>
-    prisma.pageApp.deleteMany({ where: { userId } }),
-  );
 }
 
 /**
@@ -121,11 +118,13 @@ export async function endDeactivatedAccess(deps: AccountStatusDeps, userId: stri
     () => revokeUserDevices(deps.devices, userId),
     () => deps.pushTokens.remove(userId),
     async () => deps.meetingCalendar?.disconnectUser(userId),
+    () => prisma.desktopPushDevice.deleteMany({ where: { userId } }),
     () => prisma.callPushDevice.deleteMany({ where: { userId } }),
     // A pending code would otherwise link a chat app to the account after this.
     () => prisma.messagingLinkCode.deleteMany({ where: { userId } }),
-    // Installed page apps hold their own tokens, which a reactivation must not bring back.
-    () => revokeUserPageApps(prisma, userId),
+    // Installed page apps and offline MCP OAuth clients hold their own tokens, which a
+    // reactivation must not bring back.
+    () => revokeAccountWideGrants(prisma, userId),
     // Screen links issued before now stop working; people still allowed get new ones.
     () =>
       prisma.bot.updateMany({ where: { userId }, data: { screenGeneration: { increment: 1 } } }),
@@ -135,7 +134,7 @@ export async function endDeactivatedAccess(deps: AccountStatusDeps, userId: stri
     // the teammates' follow-ups that waited behind them.
     () =>
       leaveInvitedSpaces(
-        prisma,
+        deps,
         userId,
         (departure) => deps.afterDeparture({ spaceId: departure.spaceId, userId }, departure),
         { deactivated: true },

@@ -49,9 +49,9 @@ export function RedeemPage() {
     if (!code.trim()) return;
     redeem.run({ code: code.trim(), ...(verifying ? { otp: value } : {}) });
   };
-  // Without email codes (an SSO-only server) the refusal itself is the answer.
+  // The refusal is what opens the code step; without email codes (an SSO-only server) it is the answer.
   const error = verifying
-    ? (redeem.error ?? sendOtp.error)
+    ? ((errorCode(redeem.error) === UNVERIFIED ? null : redeem.error) ?? sendOtp.error)
     : redeem.error && (errorCode(redeem.error) !== UNVERIFIED || sendOtp.error)
       ? redeem.error
       : null;

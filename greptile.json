@@ -1,4 +1,7 @@
 {
-  "labels": ["review:greptile"],
-  "instructions": "Do not request comments that restate code, tests, or schema fields. Request a comment only when you can name a missing contract or constraint the code cannot express and explain why it matters."
+  "disabledLabels": ["review:cr"],
+  "strictness": 3,
+  "commentTypes": ["logic"],
+  "ignorePatterns": "pnpm-lock.yaml\nCHANGELOG.md\npackages/i18n/locales/**",
+  "instructions": "Report concrete regressions introduced by this change that threaten correctness, security, privacy, data integrity, availability, or performance. Identify a reachable trigger and the observable impact. Skip speculative edge cases, style preferences, redundant comments, and defensive changes without a demonstrated failure. Do not request comments that restate code, tests, or schema fields. Request a comment only when you can name a missing contract or constraint the code cannot express and explain why it matters."
 }

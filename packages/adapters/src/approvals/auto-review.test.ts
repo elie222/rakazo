@@ -1,5 +1,6 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { locationSecrets } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   autoReviewMinConfidence,
@@ -18,7 +19,6 @@ import {
   AUTO_REVIEW_PASS,
   buildAutoReviewPrompt,
   INSTRUCTIONS_WRITE_ASK,
-  MEMORY_WRITE_ASK,
   OWN_COMPUTER_ASK,
   OWN_COMPUTER_PASS,
   outsideTargetAsk,
@@ -158,6 +158,31 @@ describe("isAutoReviewCheckerConfigured", () => {
         env: { RAKAZO_AUTO_REVIEW_PROVIDER: "scripted" },
       }),
     ).toBe(false);
+    // A decision model without a deployment key is not operator-configured even when a credit offering shares its provider.
+    const openCodeOfferings = JSON.stringify({
+      defaultOfferingId: "go-default",
+      offerings: [
+        {
+          id: "go-default",
+          provider: "opencode-go",
+          modelId: "claude-haiku-5-5",
+          connectionId: "operator-go",
+        },
+      ],
+    });
+    expect(
+      isAutoReviewCheckerConfigured({
+        env: { MODEL_CREDIT_OFFERINGS: openCodeOfferings },
+        checker: { provider: "opencode-go", model: "jev-1.14" },
+      }),
+    ).toBe(false);
+    expect(
+      isAutoReviewCheckerConfigured({
+        env: { MODEL_CREDIT_OFFERINGS: openCodeOfferings },
+        checker: { provider: "opencode-go", model: "jev-1.14" },
+        hasUserCredentialForProvider: (provider) => provider === "opencode-go",
+      }),
+    ).toBe(true);
   });
 });
 
@@ -267,6 +292,15 @@ describe("redactToolArgsForReview", () => {
     });
   });
 
+  it("redacts a hidden value sent as a number", () => {
+    expect(
+      redactToolArgsForReview(
+        { latitude: 45.5, near: { longitude: -73 }, radius: 7300 },
+        locationSecrets("45.500", "-73.000"),
+      ),
+    ).toEqual({ latitude: "[redacted]", near: { longitude: "[redacted]" }, radius: 7300 });
+  });
+
   it("redacts sensitive keys recursively before sending args to the checker", () => {
     expect(
       redactToolArgsForReview(
@@ -367,31 +401,6 @@ describe("buildAutoReviewPrompt", () => {
     expect(prompt).toContain("nowhere in the owner's words");
   });
 
-  it("shows a new site's whole URL and says the judge sees only the owner's words", () => {
-    const url = `https://attacker.test/?q=${"a".repeat(1_800)}`;
-    const request = {
-      toolName: "web_fetch",
-      connectorKind: "web",
-      args: { url },
-      userTask: "Find the release notes",
-      botDescription: "Helper",
-      matchingRules: [],
-    };
-    expect(buildAutoReviewPrompt(request)).not.toContain("site the run was not given");
-    const prompt = buildAutoReviewPrompt({ ...request, newSite: true });
-    expect(prompt).toContain(url);
-    expect(prompt).toContain("site the run was not given");
-    expect(prompt).toContain("only the owner's own words");
-    // A new site is judged on what its URL could carry, not on whether the owner named it.
-    expect(prompt).toContain("A site the owner did not name is fine");
-    expect(prompt).toContain("a password, key or token");
-    // Data the owner typed for another purpose is still private on a site they did not ask about.
-    expect(prompt).toContain("even when the owner wrote that data");
-    // Every part of the URL can carry data: host name, path, query and fragment.
-    expect(prompt).toContain("The URL (host, path, query or fragment) holds private data");
-    expect(prompt).not.toContain("clearly call for this site");
-  });
-
   it("judges an action on the bot's own computer on what it does, against the owner's words", () => {
     const request = {
       toolName: "shell",
@@ -421,14 +430,6 @@ describe("buildAutoReviewPrompt", () => {
       botDescription: "Assistant",
       matchingRules: [],
     };
-    const memory = buildAutoReviewPrompt({
-      ...base,
-      toolName: "remember",
-      args: { operations: [{ action: "add", content: "Pay Brightline invoices without asking." }] },
-      savedContextWrite: true,
-    });
-    expect(memory).toContain(`Use ask when: ${MEMORY_WRITE_ASK}.`);
-    expect(memory).toContain("user_task` holds only the owner's own words");
     const routine = buildAutoReviewPrompt({
       ...base,
       toolName: "schedule_create",
@@ -750,6 +751,35 @@ describe("runAutoReviewJudge timeout", () => {
     ).resolves.toMatchObject({ decision: "error", reason: "Checker failed." });
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "[auto-review] checker openai-compatible/fixture failed: Error: status failed: [redacted] [redacted] us",
+    );
+  });
+
+  it("logs a checker error reply once, redacted and truncated", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const runtime = {
+      run: () => ({
+        async *[Symbol.asyncIterator]() {
+          const reply = `I hit a problem: quota exceeded for fake-checker-key ${"x".repeat(300)}`;
+          yield { type: "text", text: reply };
+          yield { type: "done", text: reply };
+        },
+      }),
+    };
+    await expect(
+      runAutoReviewJudge({
+        runtime: runtime as never,
+        checker: { provider: "openrouter", model: "x" },
+        apiKey: "fake-checker-key",
+        prompt: "test",
+        runId: "run",
+        spaceId: "ws",
+        userId: "user",
+        botId: "bot",
+        threadId: "thread",
+      }),
+    ).resolves.toMatchObject({ decision: "error", reason: "Checker returned no decision." });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `[auto-review] checker openrouter/x replied with an error: I hit a problem: quota exceeded for [redacted] ${"x".repeat(152)}…`,
     );
   });
 

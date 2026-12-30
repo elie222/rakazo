@@ -5,10 +5,13 @@ import type {
   BrowserNavigateRequest,
   BrowserNavigateResult,
   BrowserProvider,
+  BrowserRunRequest,
+  BrowserRunResult,
   BrowserSnapshotRequest,
   BrowserSnapshotResult,
   ComputerRef,
 } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { fetchSafeWebText } from "../web/web-ssrf.js";
 import { PageBrowserSessionStore, pageBrowserSessionKey } from "./page-browser-session.js";
 
@@ -85,7 +88,7 @@ export class FakeBrowserProvider implements BrowserProvider {
         url,
         title: "",
         fallback: "computer_act",
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       };
     }
   }
@@ -138,6 +141,20 @@ export class FakeBrowserProvider implements BrowserProvider {
     }
     return session.act(request.actions);
   }
+
+  async run(
+    _computer: ComputerRef,
+    _request: BrowserRunRequest,
+    _context: AdapterContext,
+  ): Promise<BrowserRunResult> {
+    return {
+      ok: false,
+      uncertain: false,
+      url: "",
+      title: "",
+      error: "browser_run requires a live Chrome browser.",
+    };
+  }
 }
 
 function stripHash(url: string): string {
@@ -151,13 +168,14 @@ function stripHash(url: string): string {
 }
 
 function ensureTitle(html: string, title: string): string {
+  const markup = `<title>${escapeHtml(title)}</title>`;
   if (/<title[\s>]/i.test(html)) {
-    return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`);
+    return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, () => markup);
   }
   if (/<head[\s>]/i.test(html)) {
-    return html.replace(/<head([^>]*)>/i, `<head$1><title>${escapeHtml(title)}</title>`);
+    return html.replace(/<head[^>]*>/i, (head) => head + markup);
   }
-  return `<!doctype html><html><head><title>${escapeHtml(title)}</title></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head>${markup}</head><body>${html}</body></html>`;
 }
 
 function escapeHtml(value: string): string {

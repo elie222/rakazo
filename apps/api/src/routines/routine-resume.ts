@@ -1,13 +1,36 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import { firstWatchCheck } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
 import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import {
+  assertCanChangeLockedBot,
+  lockRows,
+  restoreArchivedBotInTransaction,
+  withTransactionRetry,
+} from "@rakazo/db";
 
 interface ResumeDeps {
   prisma: PrismaClient;
   jobs: JobPublisher;
   events?: Pick<ThreadEvents, "publishSpaceChange">;
+}
+
+export async function restoreBotAndRoutines(
+  deps: ResumeDeps,
+  actor: Actor,
+  bot: { id: string; archivedAt: Date | null; computer: { id: string; userId: string } | null },
+) {
+  if (bot.archivedAt) {
+    await withTransactionRetry(() =>
+      deps.prisma.$transaction(async (tx) => {
+        await restoreArchivedBotInTransaction(tx, bot);
+        await assertCanChangeLockedBot(tx, actor, bot.id);
+      }),
+    );
+  }
+  await resumeRoutinesAfterRestore(deps, actor.userId, [bot.id], actor);
 }
 
 /**
@@ -21,6 +44,7 @@ export async function resumeRoutinesAfterRestore(
   deps: ResumeDeps,
   userId: string,
   botIds: string[],
+  actor?: Actor,
 ) {
   if (botIds.length === 0) return;
   // Only while it is still marked and its bot is still restored.
@@ -38,12 +62,13 @@ export async function resumeRoutinesAfterRestore(
     // Under the row lock, so the schedule is computed from the routine as it stands, and with
     // its wakeup in the same transaction, so a routine is never on without one.
     await deps.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM routines WHERE id = ${id} FOR UPDATE`;
+      await lockRows(tx, { routines: id });
       const routine = await tx.routine.findFirst({
         where: { ...marked, id },
-        select: { active: true, crons: true, timezone: true, watch: true },
+        select: { botId: true, active: true, crons: true, timezone: true, watch: true },
       });
       if (!routine) return;
+      if (actor) await assertCanChangeLockedBot(tx, actor, routine.botId);
       if (routine.active || isOneShotRoutineCrons(routine.crons)) {
         await tx.routine.update({ where: { id }, data: { resumeOnRestore: false } });
         return;

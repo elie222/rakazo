@@ -70,6 +70,8 @@ services:
     user: root
     security_opt:
       - no-new-privileges:true
+      # SELinux would block the socket and host mounts; Docker access is root-equivalent anyway.
+      - label=disable
     pids_limit: 256
     mem_limit: 512m
     logging:

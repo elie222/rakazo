@@ -5,12 +5,9 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
-  chatAppAskText,
-  chatAppTakeoverText,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
-  productTextLines,
   teamChatResponseText,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -20,12 +17,15 @@ import {
   CrossSpaceCommunicationBlockedError,
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
+  isPrivateBot,
   JsonColumnMismatchError,
+  lockRows,
   readJsonColumn,
   readMessageBlocks,
   reportJsonColumnOnce,
   runAsSystem,
   SpaceDeletionInProgressError,
+  sharedBotMessagingIdentity,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -33,13 +33,24 @@ import { z } from "zod";
 import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import {
+  isLinkedChat,
+  linkedChatThread,
+  OwnerChatMovedError,
+} from "../threads/linked-chat-thread.js";
 import { loadBotMessageContext } from "./bot-messages.js";
+import type { PageLinker } from "./messaging-delivery-text.js";
+import { extractText } from "./messaging-delivery-text.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
-import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
+import {
+  isTelegramBusinessConversation,
+  resolveMessagingThreadId,
+} from "./team-chat/team-chat-messaging.js";
+import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
 
@@ -55,8 +66,6 @@ function steeringAllowsExternalDelivery(event: { id: string; payload: unknown })
     return false;
   }
 }
-
-type PageLinker = (page: { id: string; title: string }) => string;
 
 const TERMINAL_RUN = ["completed", "failed", "cancelled"];
 
@@ -76,8 +85,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         where: { id: runId },
         include: {
           sourceMessage: true,
-          bot: { select: { name: true } },
-          thread: { select: { externalConversation: { select: { botId: true } } } },
+          bot: { select: { name: true, conversationMode: true } },
+          thread: {
+            select: { memberUserId: true, externalConversation: { select: { botId: true } } },
+          },
           externalMessage: { include: { externalConversation: true } },
         },
       });
@@ -150,6 +161,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             : await this.recordTeamChatAsks(teamRun);
           if (lane) lanes.push(lane);
         }
+      } else if (run.trigger === "routine") {
+        if (
+          !options.progress &&
+          run.status === "completed" &&
+          run.routineReplyMessageId &&
+          run.routineReplyIdentityId &&
+          (await this.deps.prisma.$transaction((tx) => isLinkedChat(tx, run)))
+        ) {
+          const lane = await this.recordDirectRun(run, false, false, true);
+          if (lane) lanes.push(lane);
+        }
       } else if (run.trigger === "messaging") {
         const source = run.sourceMessage ? readMessageBlocks(run.sourceMessage) : undefined;
         const channelBlock = source?.blocks.find(
@@ -181,23 +203,23 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "bot_message" && !options.progress) {
-        // A delegated run answers its owner's 1:1 chat, and once it ends, the team-chat thread
-        // the delegation started in. Only a run in that conversation's own thread, by its bot,
+        // A delegated run answers its owner's 1:1 chat. A run in a team-chat conversation's own
+        // thread, by its bot, answers in the team-chat thread the delegation started in once it
+        // ends, and like team chat sends its 1:1 chat only a question it waits on. Only that run
         // runs with the shared chat's privacy: a continuation in the bot's private thread may
         // have read its owner's memory and stays in the app.
         // The chat app has no quiet message, so it gets what the app marks unread: a failure or
         // an answer to this bot's own request. Other bot-to-bot talk sends only a question the
         // run waits on the owner for.
+        const inTeamChat = run.thread.externalConversation?.botId === run.botId;
         const news =
-          run.status === "failed" ||
-          (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))?.repliesToRequest ===
-            true;
+          !inTeamChat &&
+          (run.status === "failed" ||
+            (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))
+              ?.repliesToRequest === true);
         const direct = await this.recordDirectRun(run, false, !news, true);
         if (direct) lanes.push(direct);
-        if (
-          (run.status === "completed" || run.status === "failed") &&
-          run.thread.externalConversation?.botId === run.botId
-        ) {
+        if ((run.status === "completed" || run.status === "failed") && inTeamChat) {
           const delegated = await this.recordDelegatedReply(run);
           if (delegated) lanes.push(delegated);
         }
@@ -209,12 +231,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             data: { messagingMirroredAt: new Date() },
           });
         }
-        // Recorded: the rows carry their own backups now. Only chat runs get a reply job.
+        // Recorded: the rows carry their own backups now.
         if (
           terminal &&
           (run.trigger === "messaging" ||
             run.trigger === "bot_message" ||
-            run.trigger === "helper_result")
+            run.trigger === "helper_result" ||
+            run.routineReplyMessageId)
         )
           await this.deps.jobs.cancel(messagingReplyJobKey(runId));
       }
@@ -230,21 +253,42 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * after it goes ahead of it.
    */
   private async recordDirectRun(
-    run: { id: string; spaceId: string; botId: string; userId: string; status: string },
+    run: {
+      id: string;
+      spaceId: string;
+      botId: string;
+      userId: string;
+      status: string;
+      bot: { conversationMode: string };
+      thread: { memberUserId: string | null };
+      threadId: string;
+      routineReplyMessageId?: string | null;
+      routineReplyIdentityId?: string | null;
+    },
     progress: boolean,
     onlyAsks = false,
     unsolicited = false,
   ): Promise<OutboundLane | undefined> {
+    // The linked DM is one person's chat: the owner's for a shared chat, the member's for their
+    // private chat. Another member's run on this bot, such as a reply to their message_bot, stays
+    // in the app instead of reaching that person's chat app.
+    const member = run.thread.memberUserId;
+    if (!member && isPrivateBot(run.bot)) return undefined;
     const identity = await this.deps.prisma.messagingIdentity.findUnique({
-      where: { botId: run.botId },
+      where: { botId_userId: { botId: run.botId, userId: member ?? run.userId } },
     });
-    // The linked DM is one person's chat. In a shared Space another member's run on this bot, such
-    // as a reply to their message_bot, stays in the app instead of reaching that person's chat app.
     if (!identity || identity.userId !== run.userId) return undefined;
+    if (run.routineReplyIdentityId && identity.id !== run.routineReplyIdentityId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
-      where: { runId: run.id, role: "bot" },
+      where: {
+        runId: run.id,
+        role: "bot",
+        ...(run.routineReplyMessageId
+          ? { id: run.routineReplyMessageId, threadId: run.threadId }
+          : {}),
+      },
       orderBy: { seq: "asc" },
     });
     const linkedPages = linkedPageIds(messages);
@@ -254,21 +298,23 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
+        appCards: true,
         pageLink: this.pageLink(run.spaceId, platform),
         appUrl:
           this.deps.webOrigin &&
           new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
       });
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
+      const key = run.routineReplyMessageId ? `routine:${message.id}` : `msg:${message.id}`;
       return {
         parts: parts.map((part, index) => ({
-          idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
+          idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
           kind: "dm",
           identityId: identity.id,
           body: part,
           sourceMessageId: message.id,
         })),
-        files: (platform?.capabilities.files && !onlyAsks
+        files: (platform?.capabilities.files && !onlyAsks && !run.routineReplyMessageId
           ? extractArtifactIds(message.blocks)
           : []
         ).map((artifactId) => ({
@@ -330,7 +376,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     channelBlock: Extract<MessageBlock, { kind: "channel_message" }>,
   ): Promise<OutboundLane | undefined> {
     const { prisma } = this.deps;
-    const identity = await prisma.messagingIdentity.findUnique({ where: { botId: run.botId } });
+    const identity = await sharedBotMessagingIdentity(prisma, run.botId);
     // A deactivated person's bot neither posts to the group nor reaches its other bots.
     if (!identity || (await accountDeactivated(prisma, identity.userId))) return undefined;
     const channel = await prisma.messagingChannel.findUnique({
@@ -423,14 +469,22 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           where: { id: peer.identityId! },
         });
         if (!peerIdentity || (await accountDeactivated(prisma, peerIdentity.userId))) continue;
-        if (!(await crossSpaceCommunicationAllowed(prisma, identity.botId, peerIdentity.botId)))
-          continue;
-        const peerThread = await prisma.thread.findFirst({ where: { botId: peerIdentity.botId } });
-        if (!peerThread) continue;
         const peerBot = await prisma.bot.findUnique({
           where: { id: peerIdentity.botId },
-          select: { name: true },
+          select: { name: true, userId: true },
         });
+        // Group posts reach the bot's owner alone; a member's link reaches only their own chat.
+        if (peerBot?.userId !== peerIdentity.userId) continue;
+        if (!(await crossSpaceCommunicationAllowed(prisma, identity.botId, peerIdentity.botId)))
+          continue;
+        // A private bot takes the post in its linked owner's own chat, as a direct message.
+        const linked = {
+          spaceId: peerIdentity.spaceId,
+          userId: peerIdentity.userId,
+          botId: peerIdentity.botId,
+        };
+        const firstThread = await linkedChatThread(prisma, linked);
+        if (!firstThread) continue;
         const block: MessageBlock = {
           kind: "channel_message",
           provider: identity.provider,
@@ -442,63 +496,85 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           hop,
         };
         const clientNonce = `messaging-peer:${message.id}:${peerIdentity.botId}`;
-        const mentioned = peerBot?.name
-          ? new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text)
-          : false;
-        if (mentioned && !botMessageHopExhausted(hop)) {
-          const sent = await events
-            .sendUserMessage({
-              spaceId: peerIdentity.spaceId,
-              threadId: peerThread.id,
-              botId: peerIdentity.botId,
-              userId: peerIdentity.userId,
-              blocks: [block],
-              prompt: `[Group "${channel.name ?? "group"}" — ${fromLabel}]: ${text}`,
-              trigger: "messaging",
-              clientNonce,
-              crossSpaceSenderBotId: identity.botId,
-            })
-            .catch((error: unknown) => {
-              if (
-                error instanceof CrossSpaceCommunicationBlockedError ||
-                error instanceof SpaceDeletionInProgressError
-              )
-                return null;
-              throw error;
+        const mentioned = new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text);
+        const stillLinked = async (tx: Prisma.TransactionClient, threadId: string) => {
+          if (!(await isLinkedChat(tx, { ...linked, threadId }))) throw new OwnerChatMovedError();
+        };
+        const deliver = async (
+          peerThread: { id: string; memberUserId: string | null },
+          allowRetry: boolean,
+        ): Promise<void> => {
+          const peerThreadId = peerThread.id;
+          try {
+            // A private chat's answer stays in the app, never the group, so a mention is context.
+            if (mentioned && !peerThread.memberUserId && !botMessageHopExhausted(hop)) {
+              const sent = await events
+                .sendUserMessage({
+                  spaceId: peerIdentity.spaceId,
+                  threadId: peerThreadId,
+                  botId: peerIdentity.botId,
+                  userId: peerIdentity.userId,
+                  blocks: [block],
+                  prompt: `[Group "${channel.name ?? "group"}" — ${fromLabel}]: ${text}`,
+                  trigger: "messaging",
+                  clientNonce,
+                  crossSpaceSenderBotId: identity.botId,
+                  claim: async (tx) => {
+                    await stillLinked(tx, peerThreadId);
+                    return true;
+                  },
+                })
+                .catch((error: unknown) => {
+                  if (
+                    error instanceof CrossSpaceCommunicationBlockedError ||
+                    error instanceof SpaceDeletionInProgressError
+                  )
+                    return null;
+                  throw error;
+                });
+              if (sent?.runId) {
+                await wakeRun(jobs, sent.runId);
+              }
+              return;
+            }
+            // Context only: the peer sees the post in history without a wake.
+            const existing = await prisma.message.findUnique({
+              where: { threadId_clientNonce: { threadId: peerThreadId, clientNonce } },
             });
-          if (sent?.runId) {
-            await wakeRun(jobs, sent.runId);
+            if (existing) return;
+            const event = await prisma
+              .$transaction(async (tx) => {
+                await lockRows(tx, { threads: peerThreadId });
+                await stillLinked(tx, peerThreadId);
+                const created = await createThreadMessageInTransaction(tx, {
+                  threadId: peerThreadId,
+                  role: "user",
+                  blocks: [block],
+                  clientNonce,
+                });
+                if (!(await crossSpaceCommunicationAllowed(tx, identity.botId, peerIdentity.botId)))
+                  throw new CrossSpaceCommunicationBlockedError();
+                return appendEventInTransaction(tx, {
+                  spaceId: peerIdentity.spaceId,
+                  threadId: peerThreadId,
+                  botId: peerIdentity.botId,
+                  type: "thread.message.created",
+                  payload: { messageId: created.id, role: "user", blocks: [block] },
+                });
+              }, THREAD_LOCK_TRANSACTION_OPTIONS)
+              .catch((error: unknown) => {
+                if (error instanceof CrossSpaceCommunicationBlockedError) return null;
+                throw error;
+              });
+            if (event) await events.notify(peerThreadId, event.seq);
+          } catch (error) {
+            // Moved again during the retry: fail so the job delivers it once the chat settles.
+            if (!(error instanceof OwnerChatMovedError) || !allowRetry) throw error;
+            const moved = await linkedChatThread(prisma, linked);
+            if (moved) await deliver(moved, false);
           }
-          continue;
-        }
-        // Context only: the peer sees the post in history without a wake.
-        const existing = await prisma.message.findUnique({
-          where: { threadId_clientNonce: { threadId: peerThread.id, clientNonce } },
-        });
-        if (existing) continue;
-        const event = await prisma
-          .$transaction(async (tx) => {
-            const created = await createThreadMessageInTransaction(tx, {
-              threadId: peerThread.id,
-              role: "user",
-              blocks: [block],
-              clientNonce,
-            });
-            if (!(await crossSpaceCommunicationAllowed(tx, identity.botId, peerIdentity.botId)))
-              throw new CrossSpaceCommunicationBlockedError();
-            return appendEventInTransaction(tx, {
-              spaceId: peerIdentity.spaceId,
-              threadId: peerThread.id,
-              botId: peerIdentity.botId,
-              type: "thread.message.created",
-              payload: { messageId: created.id, role: "user", blocks: [block] },
-            });
-          }, THREAD_LOCK_TRANSACTION_OPTIONS)
-          .catch((error: unknown) => {
-            if (error instanceof CrossSpaceCommunicationBlockedError) return null;
-            throw error;
-          });
-        if (event) await events.notify(peerThread.id, event.seq);
+        };
+        await deliver(firstThread, true);
       }
     }
   }
@@ -518,7 +594,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       id: string;
       kind: string;
       replyThreadId: string | null;
-      externalConversation: { provider: string; conversationId: string };
+      externalConversation: { id: string; provider: string; conversationId: string };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
@@ -532,9 +608,37 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
-    const body =
-      run.status === "completed"
-        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+    const { provider } = message.externalConversation;
+    const files = await this.teamChatFiles(reply, provider);
+    // A run that already broadcast its answer may end without more to say in the thread.
+    const answeredByBroadcast =
+      !reply?.silent &&
+      run.status === "completed" &&
+      !ambient &&
+      !this.teamChatReplyText(reply, run, provider, true) &&
+      (await this.deps.prisma.messagingOutbound.count({
+        where: {
+          idempotencyKey: {
+            startsWith: teamChatBroadcastKeyPrefix(message.externalConversation.id, run.id),
+          },
+          status: "sent",
+          providerHandle: { not: null },
+        },
+        take: 1,
+      })) > 0;
+    // A reply that only sends a file needs no placeholder text.
+    const quiet = ambient || files.length > 0;
+    const isBusinessChat = isTelegramBusinessConversation(
+      message.externalConversation.conversationId,
+    );
+    // Telegram Business chats reply via `reply_business_chat` (which runs through
+    // the OutgoingDraftCard approval flow), never by auto-sending raw assistant text.
+    const body = isBusinessChat
+      ? ""
+      : run.status === "completed"
+        ? reply?.silent || answeredByBroadcast
+          ? ""
+          : this.teamChatReplyText(reply, run, provider, quiet)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -543,26 +647,24 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         where: { id: message.id, status: "running" },
         data: { status: "delivered" },
       });
-      if (claimed.count !== 1 || !body) return false;
+      if (claimed.count !== 1 || (!body && files.length === 0)) return false;
       const baseKey =
         run.status === "completed"
           ? `external-message:${message.id}`
           : `external-message:${message.id}:failure`;
-      const parts = splitOutboundBody(
-        this.platformFor(message.externalConversation.provider)?.outbound,
-        body,
-      );
-      await this.recordIn(
-        tx,
-        lane,
-        parts.map((part, index) => ({
+      const parts = body
+        ? splitOutboundBody(this.platformFor(message.externalConversation.provider)?.outbound, body)
+        : [];
+      await this.recordIn(tx, lane, [
+        ...parts.map((part, index) => ({
           idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
           kind: "team",
           threadId: lane.threadId,
           body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
-      );
+        ...teamChatFileRows(files, baseKey, lane.threadId),
+      ]);
       return true;
     });
     return recorded ? lane : undefined;
@@ -579,11 +681,33 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       id: string;
       runId: string | null;
       replyThreadId: string | null;
-      externalConversation: { id: string; provider: string; conversationId: string };
+      externalConversation: {
+        id: string;
+        provider: string;
+        conversationId: string;
+        botId?: string;
+        userId?: string;
+      };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
     const conversation = message.externalConversation;
+    const isBusinessChat = isTelegramBusinessConversation(conversation.conversationId);
+    // External contacts in a Telegram Business chat must never see internal
+    // approval prompts or draft cards; notify the connected account owner in
+    // their 1:1 DM instead.
+    const ownerIdentity =
+      isBusinessChat && conversation.botId && conversation.userId
+        ? await this.deps.prisma.messagingIdentity.findUnique({
+            where: {
+              botId_userId: { botId: conversation.botId, userId: conversation.userId },
+            },
+            select: { id: true, provider: true },
+          })
+        : null;
+    if (isBusinessChat && (!ownerIdentity || ownerIdentity.provider !== conversation.provider)) {
+      return undefined;
+    }
     const outbound = this.platformFor(conversation.provider)?.outbound;
     const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
     const appUrl =
@@ -600,14 +724,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       const key = `external-message:${message.id}:ask:${reply.id}`;
       return (body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
         idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
-        kind: "team",
-        threadId,
+        kind: isBusinessChat ? "dm" : "team",
+        ...(isBusinessChat ? { identityId: ownerIdentity!.id } : { threadId }),
         body: part,
         sourceMessageId: reply.id,
       }));
     });
     if (rows.length === 0) return undefined;
-    const lane = { identityId: null, threadId };
+    const lane: OutboundLane = isBusinessChat
+      ? { identityId: ownerIdentity!.id }
+      : { identityId: null, threadId };
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       // The run the message started holds it while it records, so a final reply that claims it
       // comes after; once answered there is nothing left to ask. A helper outlives that reply.
@@ -645,11 +771,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     if (!origin) return undefined;
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
+    if (reply?.silent) return undefined;
+    const isBusinessChat = isTelegramBusinessConversation(
+      origin.externalConversation.conversationId,
+    );
+    if (isBusinessChat) return undefined;
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
         : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
-    if (!body) return undefined;
+    const files = await this.teamChatFiles(reply, origin.externalConversation.provider);
+    if (!body && files.length === 0) return undefined;
     const lane = {
       identityId: null,
       threadId: resolveMessagingThreadId(
@@ -660,24 +792,34 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
       const baseKey = `team-chat-run:${run.id}`;
-      const parts = splitOutboundBody(
-        this.platformFor(origin.externalConversation.provider)?.outbound,
-        body,
-      );
-      await this.recordIn(
-        tx,
-        lane,
-        parts.map((part, index) => ({
+      const parts = body
+        ? splitOutboundBody(this.platformFor(origin.externalConversation.provider)?.outbound, body)
+        : [];
+      await this.recordIn(tx, lane, [
+        ...parts.map((part, index) => ({
           idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
           kind: "team",
           threadId: lane.threadId,
           body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
-      );
+        ...teamChatFileRows(files, baseKey, lane.threadId),
+      ]);
       return true;
     });
     return recorded ? lane : undefined;
+  }
+
+  /**
+   * The files a team-chat reply's run attached, where its platform sends files. Resolved like the
+   * 1:1 path, so a provider this process has not loaded yet still gets its files.
+   */
+  private async teamChatFiles(
+    reply: TeamChatReply | undefined,
+    provider: string,
+  ): Promise<TeamChatReply["files"]> {
+    if (reply?.silent || !reply?.files.length) return [];
+    return (await this.resolvePlatform(provider))?.capabilities.files ? reply.files : [];
   }
 
   /**
@@ -804,45 +946,17 @@ function linkedPageIds(messages: readonly { blocks: unknown }[]): Set<string> {
   return ids;
 }
 
-/**
- * The text other channels get. A page card cannot travel, so a page the reply does not name goes
- * as its title. With `asks`, for a 1:1 chat, a pending question or takeover request goes as text
- * too, so the person learns the bot is waiting on them.
- */
-function extractText(
-  blocks: unknown,
-  linkedPages: ReadonlySet<string>,
-  options: {
-    asks?: boolean;
-    appUrl?: string | undefined;
-    pageLink?: PageLinker | undefined;
-  } = {},
-): string {
-  if (!Array.isArray(blocks)) return "";
-  return blocks
-    .flatMap(
-      (block: { kind?: unknown; text?: unknown; pageId?: unknown; title?: unknown } | null) => {
-        if (block?.kind === "text" && typeof block.text === "string")
-          return [pageLinksAsTitles(block.text, options.pageLink)];
-        if (block?.kind === "products") return productTextLines(block);
-        if (options.asks && block?.kind === "ask") {
-          const ask = chatAppAskText(block as MessageBlock, options.appUrl);
-          return ask ? [ask] : [];
-        }
-        if (options.asks && block?.kind === "computer") {
-          const takeover = chatAppTakeoverText(block as Parameters<typeof chatAppTakeoverText>[0]);
-          return takeover ? [takeover] : [];
-        }
-        if (
-          block?.kind === "page" &&
-          typeof block.title === "string" &&
-          typeof block.pageId === "string" &&
-          !linkedPages.has(block.pageId)
-        )
-          return [options.pageLink?.({ id: block.pageId, title: block.title }) ?? block.title];
-        return [];
-      },
-    )
-    .join("\n")
-    .trim();
+/** A team-chat reply's files, each its own row after its text, keyed by the artifact it sends. */
+function teamChatFileRows(
+  files: TeamChatReply["files"],
+  baseKey: string,
+  threadId: string,
+): OutboundRow[] {
+  return files.map(({ messageId, artifactId }) => ({
+    idempotencyKey: `${baseKey}:file:${artifactId}`,
+    kind: "team",
+    threadId,
+    body: "",
+    sourceMessageId: messageId,
+  }));
 }

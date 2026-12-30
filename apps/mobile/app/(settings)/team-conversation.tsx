@@ -4,6 +4,7 @@ import type {
   AutomatedSenderPolicies,
   AutomatedSenderPolicyMode,
   RpcInput,
+  TeamChatAccess,
 } from "@rakazo/contracts";
 import type { ListenMode } from "@rakazo/core";
 import {
@@ -26,6 +27,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
@@ -38,6 +40,7 @@ export default function TeamConversationSettings() {
 }
 
 function RoomSettings({ conversationId }: { conversationId: string }) {
+  const sideInsets = useSideInsets();
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const { t } = useLingui();
   const router = useRouter();
@@ -68,6 +71,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
   // Each stays unset until edited, so what is shown and saved for the rest is what was read.
   const [botEdit, setBot] = useState<string>();
   const [modeEdit, setMode] = useState<ListenMode>();
+  const [accessEdit, setAccess] = useState<TeamChatAccess>();
   const [rulesEdit, setRules] = useState<string | null>();
   const [policiesEdit, setPolicies] = useState<AutomatedSenderPolicies>();
   // Typed hours stay a draft until saved, so Save works while the field still has focus.
@@ -91,7 +95,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
 
   if (!loaded) {
     return loadError ? (
-      <View style={styles.content}>
+      <View style={[styles.content, sideInsets]}>
         <LoadFailure
           message={loadError}
           onRetry={() => {
@@ -104,6 +108,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
   const { conversation, roomBot: currentBot, botChoices } = loaded;
   const bot = botsQuery.data?.find((candidate) => candidate.id === botEdit) ?? currentBot;
   const mode = modeEdit ?? listenMode(conversation.teamChatAmbientEnabled);
+  const access = accessEdit ?? conversation.teamChatAccess ?? "channel";
   const rules = rulesEdit === undefined ? conversation.teamChatRules || null : rulesEdit;
   const policies = policiesEdit ?? conversation.automatedSenderPolicies;
   const senders = roomAutomatedSenders(policies, conversation.automatedSenders);
@@ -111,6 +116,11 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
   const replyLabels: Record<Exclude<ListenMode, "inherit">, string> = {
     listen: t`Every message`,
     mentions: t`Mentions only`,
+  };
+  const accessLabels: Record<TeamChatAccess, string> = {
+    channel: t`This room only`,
+    knowledge: t`Bot knowledge`,
+    knowledge_and_apps: t`Knowledge & apps`,
   };
   const senderModeLabels: Record<AutomatedSenderPolicyMode, string> = {
     ignore: t`Ignore`,
@@ -125,6 +135,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
       ...(bot.id !== conversation.botId && { botId: bot.id }),
       teamChatAmbientEnabled: ambientValue(mode),
       teamChatRules: rules,
+      teamChatAccess: access,
       automatedSenderPolicies: senders.reduce(
         (current, sender) =>
           hoursDrafts[sender.id] !== undefined && current[sender.id]?.mode === "rollup"
@@ -136,6 +147,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
 
   return (
     <ScrollView
+      style={sideInsets}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
       automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
@@ -197,7 +209,42 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
             />
           </View>
         </MenuPickerMenu>
+        <MenuPickerMenu
+          label={t`Others can use`}
+          choices={[
+            { key: "channel", label: accessLabels.channel },
+            { key: "knowledge", label: accessLabels.knowledge },
+            { key: "knowledge_and_apps", label: accessLabels.knowledge_and_apps },
+          ]}
+          value={access}
+          onChange={(next) => setAccess(next as TeamChatAccess)}
+        >
+          <View>
+            <SettingsRow
+              accessibilityLabel={t`Others can use`}
+              accessibilityRole="button"
+              accessible
+              title={t`Others can use`}
+              value={accessLabels[access]}
+              trailing={
+                <NativeSymbol
+                  android="chevron-expand"
+                  color={native.tertiaryLabel}
+                  ios="chevron.up.chevron.down"
+                  size={13}
+                />
+              }
+            />
+          </View>
+        </MenuPickerMenu>
       </SettingsGroup>
+      {access !== "channel" ? (
+        <Text style={styles.label}>
+          {access === "knowledge"
+            ? t`People in this room can read ${ph({ bot: bot.name })}’s memory, skills, and pages.`
+            : t`People in this room can read ${ph({ bot: bot.name })}’s memory, skills, and pages, and use its connected apps.`}
+        </Text>
+      ) : null}
       <View>
         <View style={styles.labelRow}>
           <Text style={styles.label}>{t`Instructions for this room`}</Text>

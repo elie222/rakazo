@@ -8,24 +8,28 @@ import type {
 } from "@rakazo/adapter-kit";
 import { withAbort } from "@rakazo/core";
 import { z } from "zod";
-import { combineSignals } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
+import { publishedDay } from "../../../web/json-web-search.js";
 import { rethrowWebProviderBusy } from "../../../web/web-fetch-fallback.js";
 import {
   clampMaxChars,
   clampMaxResults,
   clampOffset,
+  describeMcpWebProvider,
+  MCP_WEB_USER_AGENT,
   pageWindow,
+  publicPageUrl,
+  webRequestSignal,
 } from "../../../web/web-limits.js";
 import { assertSafeWebUrl } from "../../../web/web-ssrf.js";
 
 const ENDPOINT = "https://mcp.parallel.ai/mcp";
-const USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
 const MAX_SNIPPET_CHARS = 8_000;
 const pageSchema = z.object({
   url: z.string().max(8_192),
   title: z.string().nullable().optional(),
+  publish_date: z.unknown().transform(publishedDay).optional(),
   excerpts: z.array(z.string()),
   full_content: z.string().nullable().optional(),
 });
@@ -40,33 +44,29 @@ export type ParallelWebOptions = RemoteTransportDependencies & {
 };
 
 /** Optional MCP backend for the existing builtin web tools; keyless unless PARALLEL_API_KEY is set. */
+/** Parallel's list price for one search on its higher-accuracy tiers, with an API key. */
+const SEARCH_COST_USD = 0.005;
+
 export class ParallelWebProvider implements WebProvider {
   private readonly apiKey = process.env.PARALLEL_API_KEY?.trim();
 
   constructor(private readonly options: ParallelWebOptions = {}) {}
 
   describe() {
-    return {
-      id: "parallel",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: { search: true, fetch: true, keyless: true, native: false, readability: true },
-    };
+    return describeMcpWebProvider("parallel", this.apiKey ? SEARCH_COST_USD : undefined);
   }
 
   async search(request: WebSearchRequest, context: AdapterContext): Promise<WebSearchHit[]> {
     const query = request.query.trim();
     if (!query) throw new Error("query is required");
-    const signal = this.signal(
-      combineSignals(request.signal, context.signal),
-      this.options.searchTimeoutMs,
-    );
+    const signal = webRequestSignal([request.signal, context.signal], this.options.searchTimeoutMs);
     const response = await this.call(
       "web_search",
       { objective: query, search_queries: [query] },
       signal,
       clampMaxResults(request.maxResults),
     );
+    if (this.apiKey) request.reportCostUsd?.(SEARCH_COST_USD);
     return response.results
       .filter((page) => publicPageUrl(page.url) !== undefined)
       .slice(0, clampMaxResults(request.maxResults))
@@ -74,16 +74,14 @@ export class ParallelWebProvider implements WebProvider {
         url: publicPageUrl(page.url)!,
         title: page.title?.trim() || page.url,
         snippet: page.excerpts.join("\n\n"),
+        ...(page.publish_date && { published: page.publish_date }),
       }));
   }
 
   async fetch(request: WebFetchRequest, context: AdapterContext): Promise<WebFetchResult> {
     const maxChars = clampMaxChars(request.maxChars);
     const offset = clampOffset(request.offset);
-    const signal = this.signal(
-      combineSignals(request.signal, context.signal),
-      this.options.fetchTimeoutMs,
-    );
+    const signal = webRequestSignal([request.signal, context.signal], this.options.fetchTimeoutMs);
     // Validate before disclosing the requested URL to the remote extraction service.
     const url = await assertSafeWebUrl(request.url, this.options.resolveHostname, signal);
     const response = await this.call(
@@ -109,11 +107,6 @@ export class ParallelWebProvider implements WebProvider {
     };
   }
 
-  private signal(parent: AbortSignal, timeoutMs = 30_000) {
-    parent.throwIfAborted();
-    return combineSignals(parent, AbortSignal.timeout(timeoutMs));
-  }
-
   /** Parse and project complete MCP results while the guarded transport owns them. */
   private async call(
     name: string,
@@ -124,7 +117,7 @@ export class ParallelWebProvider implements WebProvider {
     offset = 0,
   ) {
     signal.throwIfAborted();
-    const headers: Record<string, string> = { "User-Agent": USER_AGENT };
+    const headers: Record<string, string> = { "User-Agent": MCP_WEB_USER_AGENT };
     if (this.apiKey) {
       headers.Authorization = `Bearer ${this.apiKey}`;
       if (name === "web_search") {
@@ -158,6 +151,7 @@ export class ParallelWebProvider implements WebProvider {
               .map((page) => ({
                 url: page.url,
                 title: page.title?.slice(0, 1_000),
+                publish_date: page.publish_date,
                 excerpts: [
                   joinPrefix(
                     page.excerpts,
@@ -223,16 +217,4 @@ function joinPrefix(parts: string[], maxChars: number, separator = "\n\n"): stri
     text += part.slice(0, maxChars - text.length);
   }
   return text;
-}
-
-/** Keep citations public HTTP(S) URLs without embedded credentials. */
-function publicPageUrl(value: string): string | undefined {
-  try {
-    const url = new URL(value);
-    if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password)
-      return url.href;
-  } catch {
-    /* Malformed provider URLs are not usable citations. */
-  }
-  return undefined;
 }

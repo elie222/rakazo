@@ -503,9 +503,11 @@ describe("E2B computer backend", () => {
       if (value.includes("ln -s")) profilesConfigured = true;
       return { stdout: "", stderr: "", exitCode: 0 };
     });
+    const writeFile = vi.fn(async () => []);
     const desktop = {
       sandboxId: "reused-e2b-box",
       commands: { run: command },
+      files: { write: writeFile },
       launch: vi.fn(async () => undefined),
       open: vi.fn(async () => undefined),
     } as unknown as Sandbox;
@@ -529,7 +531,11 @@ describe("E2B computer backend", () => {
     await provider.prepare(computer, context);
     await provider.prepare(computer, context);
 
-    expect(command.mock.calls.every(([value]) => value.includes("apt-get"))).toBe(true);
+    const setup = command.mock.calls.filter(([value]) => !value.includes("rakazo-page-browser"));
+    expect(setup).toHaveLength(2);
+    expect(setup.every(([value]) => value.includes("apt-get"))).toBe(true);
+    // Each start installs the page tools, so a computer that predates them gets them too.
+    expect(writeFile).toHaveBeenCalledTimes(2);
     expect(desktop.launch).not.toHaveBeenCalled();
   });
 
@@ -1218,6 +1224,39 @@ describe("E2B sandbox lifecycle", () => {
       ),
     ).resolves.toMatchObject({ fresh });
     expect(create).toHaveBeenCalledTimes(created);
+  });
+
+  it.each([
+    { status: async () => true, started: undefined },
+    { status: async () => false, started: true },
+    { status: async () => Promise.reject(new Error("fetch failed")), started: undefined },
+  ])("reports a computer it resumed as started", async ({ status, started }) => {
+    const fake = new FakeE2B();
+    const isRunning = vi.fn(status);
+    const provider = new E2BSandboxProvider("e2b_test", { ...fake.sdk, isRunning });
+    const computer = await provider.provision(
+      { botId: "bot-1", homePath: "/unused", providerRef: "box-1", providerKind: "e2b" },
+      context,
+    );
+    expect(computer.fresh).toBe(false);
+    expect(computer.started).toBe(started);
+    expect(isRunning).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes a computer that another process put to sleep a moment ago", async () => {
+    const fake = new FakeE2B();
+    const isRunning = async () => fake.state === "running";
+    const provider = new E2BSandboxProvider("e2b_test", { ...fake.sdk, isRunning });
+    const request = {
+      botId: "bot-1",
+      homePath: "/unused",
+      providerRef: "box-1",
+      providerKind: "e2b" as const,
+    };
+    await provider.provision(request, context);
+    fake.state = "paused";
+    await expect(provider.provision(request, context)).resolves.toMatchObject({ started: true });
+    expect(fake.state).toBe("running");
   });
 
   it("does not replace a sandbox when connecting is rate limited", async () => {

@@ -1,0 +1,168 @@
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  cursor: none;
+  user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 12px;
+  -webkit-font-smoothing: antialiased;
+}
+
+:root {
+  --bot: var(--ring);
+  --fade: 300ms;
+}
+
+.highlight,
+.mark {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid var(--bot);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bot) 15%, transparent);
+  pointer-events: none;
+  transition:
+    left 90ms ease-out,
+    top 90ms ease-out,
+    width 90ms ease-out,
+    height 90ms ease-out,
+    opacity var(--fade) ease-out;
+}
+
+.mark {
+  transition: opacity var(--fade) ease-out;
+}
+
+.highlight.refused {
+  border-style: dashed;
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
+
+.chip {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  max-width: 360px;
+  padding: 0 12px 0 6px;
+  border-radius: 10px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font-size: 13px;
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-stroke),
+    0 2px 8px rgb(0 0 0 / 0.1);
+  pointer-events: none;
+  white-space: nowrap;
+  transition: opacity var(--fade) ease-out;
+}
+
+.chip.plain {
+  padding-left: 12px;
+}
+
+.chip-icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 5px;
+}
+
+.chip-app {
+  flex: none;
+  font-weight: 700;
+}
+
+.chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+}
+
+.region {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--bot);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bot) 8%, transparent);
+  pointer-events: none;
+}
+
+.pointer {
+  position: absolute;
+  left: -2px;
+  top: -1.5px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.pointer svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.35));
+}
+
+.pointer path {
+  fill: var(--bot);
+  stroke: #fff;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.badge {
+  position: absolute;
+  left: 14px;
+  top: 20px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bot);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+
+.badge:empty {
+  display: none;
+}
+
+.notice {
+  position: absolute;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  max-width: 480px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-stroke),
+    0 4px 16px rgb(0 0 0 / 0.24);
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fade: 0ms;
+  }
+
+  .highlight {
+    transition: none;
+  }
+}
+
+[hidden] {
+  display: none;
+}

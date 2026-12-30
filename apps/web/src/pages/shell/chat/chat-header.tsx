@@ -1,47 +1,45 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
+import { meetingDestination, shownBotThreadId } from "@rakazo/core";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
-import { Gift, Menu, Phone, Video } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { ArrowLeft, Gift, Menu, Video } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
+import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { IconTooltip } from "../../../components/IconTooltip";
-import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
+import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
+import { InviteDialog } from "../organization-dialogs";
+import { ChatCartButton } from "./chat-cart";
 import { MessagePinsMenu } from "./message-pins";
 
-const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
+const MeetingsDialog = lazyOverlay(() =>
+  import("../meetings/meetings-dialog").then((module) => module.default),
+);
 
-/** The floating header over the transcript: navigation, the chat's name, call and invite. */
+/** The floating header over the transcript: navigation, the chat's name, meetings and invite. */
 export function ChatHeader({
   inGroup,
   active,
   activeGroup,
   activeSnapshot,
-  phoneCallsEnabled,
-  meetingsEnabled,
-  voiceReady,
-  inCall,
   panelOpen,
+  onBack,
   onOpenNavigation,
   onTogglePanel,
-  onCall,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
   activeGroup: Group | undefined;
   activeSnapshot: ThreadSnapshot | null;
-  phoneCallsEnabled: boolean;
-  meetingsEnabled?: boolean;
-  /** False while the voice status loads or no voice is connected; the button then opens voice settings. */
-  voiceReady: boolean;
-  inCall: boolean;
   panelOpen: boolean;
+  onBack?: () => void;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
-  onCall: (bot: Bot) => void;
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
@@ -58,22 +56,26 @@ export function ChatHeader({
           variant="floating"
           size="icon-lg"
           data-navigation-trigger=""
-          aria-label={t`Open navigation`}
-          onClick={onOpenNavigation}
-          className="app-no-drag md:hidden"
+          aria-label={onBack ? t`Back` : t`Open navigation`}
+          onClick={onBack ?? onOpenNavigation}
+          className={onBack ? "app-no-drag" : "app-no-drag md:hidden"}
         >
-          <Menu strokeWidth={1.75} className="size-4.5" />
+          {onBack ? (
+            <ArrowLeft className="size-4" />
+          ) : (
+            <Menu strokeWidth={1.75} className="size-4" />
+          )}
         </Button>
-        <MessagePinsMenu />
       </div>
       {/* With no bot or group the chip has nothing to open, so it is left out. */}
       {inGroup || active ? (
         <Button
           variant="floating"
+          size="lg"
           data-testid="bot-settings-trigger"
           aria-expanded={panelOpen}
           onClick={onTogglePanel}
-          className="app-no-drag h-auto min-w-0 gap-2 py-1 ps-1 pe-3.5"
+          className="app-no-drag min-w-0 gap-2 ps-1.5 pe-3.5"
         >
           {inGroup ? (
             <GroupAvatar
@@ -81,13 +83,16 @@ export function ChatHeader({
               size={26}
             />
           ) : active ? (
-            <BotAvatar
-              avatarSet={active.avatarSet}
-              color={active.color}
-              identity={active.id}
-              size={26}
-              status={active.status}
-            />
+            <AvatarDownloadMenu name={active.name}>
+              <BotAvatar
+                isPrimary={active.isPrimary}
+                avatarSet={active.avatarSet}
+                color={active.color}
+                identity={active.id}
+                size={26}
+                status={active.status}
+              />
+            </AvatarDownloadMenu>
           ) : null}
           <span className="min-w-0">
             <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
@@ -96,29 +101,24 @@ export function ChatHeader({
                 : active?.name}
             </span>
           </span>
+          {onBack ? (
+            <span className="shrink-0 text-label text-muted-foreground">{t`Thread`}</span>
+          ) : null}
         </Button>
       ) : (
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
-        {phoneCallsEnabled && !inGroup && active ? (
-          <IconTooltip label={inCall ? t`Open call` : t`Call`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="call-button"
-              aria-label={inCall ? t`Open call` : t`Call`}
-              onClick={() => onCall(active)}
-              data-active={inCall ? "" : undefined}
-              data-voice-ready={voiceReady ? "" : undefined}
-              className="app-no-drag"
-            >
-              <Phone strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
-        {meetingsEnabled && !inGroup && active ? (
-          <MeetingsControl key={active.id} botId={active.id} />
+        <MessagePinsMenu />
+        <ChatCartButton />
+        {!inGroup && active ? (
+          <MeetingsControl
+            key={active.id}
+            bot={meetingDestination(
+              active,
+              shownBotThreadId(active.id, activeSnapshot, active.threadId),
+            )}
+          />
         ) : null}
         {referral && !inGroup && active ? (
           <IconTooltip label={t`Invite a friend`}>
@@ -129,33 +129,38 @@ export function ChatHeader({
               onClick={() => setInviteOpen(true)}
               className="app-no-drag"
             >
-              <Gift strokeWidth={1.75} className="size-4.5" />
+              <Gift strokeWidth={1.75} className="size-4" />
             </Button>
           </IconTooltip>
         ) : null}
       </div>
-      {referral ? (
-        <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
+      {referral && inviteOpen ? (
+        <Suspense>
+          <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
+        </Suspense>
       ) : null}
     </div>
   );
 }
 
-function MeetingsControl({ botId }: { botId: string }) {
+function MeetingsControl({ bot }: { bot: ReturnType<typeof meetingDestination> }) {
+  const botId = bot.id;
   const { t } = useLingui();
   const { botId: routeBotId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const returningToCalendar =
     routeBotId === botId && searchParams.get(MEETING_CALENDAR_RETURN_PARAM) === "1";
-  const [view, setView] = useState<"closed" | "meetings" | "calendar">(
+  const [view, setView] = usePreloadRecoveryState<"closed" | "meetings" | "calendar">(
+    `meetings:${botId}`,
     returningToCalendar ? "calendar" : "closed",
   );
   useEffect(() => {
     if (!returningToCalendar) return;
+    setView("calendar");
     const next = new URLSearchParams(searchParams);
     next.delete(MEETING_CALENDAR_RETURN_PARAM);
     setSearchParams(next, { replace: true });
-  }, [returningToCalendar, searchParams, setSearchParams]);
+  }, [returningToCalendar, searchParams, setSearchParams, setView]);
   return (
     <>
       <IconTooltip label={t`Meetings`}>
@@ -166,14 +171,15 @@ function MeetingsControl({ botId }: { botId: string }) {
           onClick={() => setView("meetings")}
           className="app-no-drag"
         >
-          <Video strokeWidth={1.75} className="size-4.5" />
+          <Video strokeWidth={1.75} className="size-4" />
         </Button>
       </IconTooltip>
       {view !== "closed" ? (
         <Suspense>
           <MeetingsDialog
-            botId={botId}
+            bot={bot}
             showCalendar={view === "calendar"}
+            onToggleCalendar={() => setView(view === "calendar" ? "meetings" : "calendar")}
             onClose={() => setView("closed")}
           />
         </Suspense>

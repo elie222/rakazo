@@ -1,4 +1,9 @@
 import { ph } from "@lingui/core/macro";
+import {
+  useProviderConnectDraft,
+  useProviderGrant,
+  useProviderLoginDraft,
+} from "@rakazo/chat-ui/settings";
 /**
  * The sheets of Settings → Vault's credential providers. They load only once one opens, so a
  * deployment without a provider never loads them.
@@ -6,80 +11,42 @@ import { ph } from "@lingui/core/macro";
 
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
-import { isIdentityConfirmationRequired, itemHttpsSites, neverAnswered } from "@rakazo/contracts";
+import type {
+  CredentialProviderConnection,
+  CredentialProvidersStatus,
+  ProviderConnectInput,
+  ProviderGrant,
+  ProviderLogin,
+  ProviderSharing,
+} from "@rakazo/contracts";
+import { isIdentityConfirmationRequired, neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
-import type { ReactNode } from "react";
 import { useState } from "react";
-import { Alert, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { syncedText } from "../../lib/vault/credential-providers";
+import { FormModalSheet } from "../native/form-modal-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
+import { ErrorText } from "../ui/error-text";
 import { MenuPicker } from "../ui/menu-picker";
 import { useIdentityConfirmation } from "./confirm-identity";
+
+// A large vault can take 25 seconds to read before the server mirrors its logins.
+const catalogRequest = { timeoutMs: 60_000 };
 
 /** The reads a provider change makes out of date. */
 const statusKey = () => accountRpcQuery("credentialProviders/status").queryKey;
 const loginsKey = (target: SettingsTarget) =>
   targetRpcQuery(target, "credentialProviders/logins", { scope: target.scope }).queryKey;
-
-/** A page sheet with a leading and a trailing header button, like the vault's own sheets. */
-function Sheet({
-  title,
-  subtitle,
-  leading,
-  trailing,
-  onClose,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  leading: ReactNode;
-  trailing?: ReactNode;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const styles = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View
-        accessibilityViewIsModal
-        style={[
-          styles.sheet,
-          {
-            paddingTop: Platform.OS === "ios" ? 12 : insets.top + 12,
-            paddingBottom: insets.bottom,
-          },
-        ]}
-      >
-        <View style={styles.header}>
-          {leading}
-          {trailing}
-        </View>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <View>
-            <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>
-              {title}
-            </Text>
-            {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-          </View>
-          {children}
-        </ScrollView>
-      </View>
-    </Modal>
-  );
-}
 
 export function ConnectionSheet({
   connection,
@@ -127,8 +94,13 @@ export function ConnectionSheet({
 
   const action = useSave({
     target: ACCOUNT_SETTINGS,
-    save: async (kind: "pair" | "refresh" | "disconnect", send) => {
-      if (kind === "refresh") await send("credentialProviders/sync", { connectionId });
+    save: async (kind: "pair" | "refresh" | "disconnect" | ProviderGrant, send) => {
+      if (typeof kind === "object")
+        await withIdentityConfirmation(() =>
+          send("credentialProviders/sync", { connectionId, grant: kind }, catalogRequest),
+        );
+      if (kind === "refresh")
+        await send("credentialProviders/sync", { connectionId }, catalogRequest);
       if (kind === "disconnect") await send("credentialProviders/disconnect", { connectionId });
       if (kind !== "pair") return null;
       const { pairing } = await withIdentityConfirmation(() =>
@@ -157,7 +129,9 @@ export function ConnectionSheet({
   const disconnect = () =>
     Alert.alert(
       t`Disconnect ${ph({ name: connection.label })}?`,
-      t`Its logins stop filling. Also run your provider's unpair command.`,
+      connection.tokenAuth
+        ? t`Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager.`
+        : t`Its logins stop filling. Also run your provider's unpair command.`,
       [
         { text: t`Cancel`, style: "cancel" },
         {
@@ -169,13 +143,17 @@ export function ConnectionSheet({
     );
 
   return (
-    <Sheet
+    <FormModalSheet
       title={connection.label}
       subtitle={syncedText(connection)}
       onClose={onClose}
+      contentContainerStyle={styles.content}
       leading={<NativeActionButton label={t`Done`} onPress={onClose} prominence="plain" />}
       trailing={
-        connection.allowed && connection.paired ? (
+        connection.allowed &&
+        connection.paired &&
+        !connection.tokenAuth &&
+        !(connection.sharing && "selected" in connection.sharing) ? (
           // Pairing again is rare, so it waits in a menu once the provider is paired.
           <MenuView
             colorScheme={colorScheme}
@@ -192,14 +170,10 @@ export function ConnectionSheet({
               <NativeSymbol ios="ellipsis.circle" android="ellipsis-horizontal" size={22} />
             </View>
           </MenuView>
-        ) : undefined
+        ) : null
       }
     >
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
       {connection.allowed ? (
         <SettingsGroup>
           {connection.paired ? (
@@ -223,6 +197,13 @@ export function ConnectionSheet({
           )}
         </SettingsGroup>
       ) : null}
+      {connection.allowed && connection.paired && connection.sharing ? (
+        <SharedCollection
+          sharing={connection.sharing}
+          busy={busy}
+          onShare={(grant) => action.run(grant)}
+        />
+      ) : null}
       <SettingsGroup>
         <SettingsRow
           key="disconnect"
@@ -234,42 +215,155 @@ export function ConnectionSheet({
         />
       </SettingsGroup>
       {identityDialog}
-    </Sheet>
+    </FormModalSheet>
+  );
+}
+
+function SharedCollection({
+  sharing,
+  busy,
+  onShare,
+}: {
+  sharing: ProviderSharing;
+  busy: boolean;
+  onShare: (grant: ProviderGrant) => void;
+}) {
+  const { t } = useLingui();
+  const roster = useScreenQuery(accountRpcQuery("vault/bots"));
+  const { collectionId, setPicked, access, setAccess, bots, grant, names } = useProviderGrant(
+    sharing,
+    roster.data,
+  );
+  if ("selected" in sharing)
+    return (
+      <SettingsGroup>
+        <SettingsRow
+          title={sharing.selected.name}
+          detail={sharing.bots === "any" ? t`All bots` : names || t`Chosen bots`}
+        />
+      </SettingsGroup>
+    );
+  if (!sharing.choices.length)
+    return (
+      <SettingsGroup>
+        <SettingsRow title={t`No collections available`} />
+      </SettingsGroup>
+    );
+  return (
+    <SettingsGroup>
+      <MenuPicker
+        label={t`Collection`}
+        placeholder={t`Choose a collection`}
+        value={collectionId ?? ""}
+        choices={sharing.choices.map(({ id, name }) => ({ key: id, label: name }))}
+        disabled={busy}
+        onChange={setPicked}
+      />
+      {bots.length ? (
+        <SettingsRow
+          title={t`All bots`}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: access.allBots }}
+          disabled={busy}
+          onPress={() => setAccess({ ...access, allBots: !access.allBots })}
+          trailing={
+            access.allBots ? <NativeSymbol ios="checkmark" android="checkmark" size={16} /> : null
+          }
+        />
+      ) : (
+        <SettingsRow
+          title={
+            roster.isPending
+              ? t`Loading…`
+              : roster.error
+                ? errorText(roster.error)
+                : t`No bots available`
+          }
+        />
+      )}
+      {!access.allBots
+        ? bots.map((bot) => {
+            const checked = access.botIds.includes(bot.id);
+            return (
+              <SettingsRow
+                key={bot.id}
+                title={bot.name}
+                detail={bot.spaceName}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked }}
+                disabled={busy}
+                onPress={() =>
+                  setAccess({
+                    allBots: false,
+                    botIds: checked
+                      ? access.botIds.filter((id) => id !== bot.id)
+                      : [...access.botIds, bot.id],
+                  })
+                }
+                trailing={
+                  checked ? <NativeSymbol ios="checkmark" android="checkmark" size={16} /> : null
+                }
+              />
+            );
+          })
+        : null}
+      <SettingsRow
+        accessibilityRole="button"
+        title={t`Share logins`}
+        tinted
+        disabled={busy || !grant}
+        dimmed={busy || !grant}
+        onPress={() => grant && onShare(grant)}
+      />
+    </SettingsGroup>
   );
 }
 
 export function ConnectSheet({
   origins,
+  tokenProviders,
   onClose,
   onConnected,
 }: {
   origins: string[];
+  tokenProviders?: CredentialProvidersStatus["tokenProviders"];
   onClose: () => void;
   onConnected: () => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const [name, setName] = useState("");
-  const [origin, setOrigin] = useState(origins[0] ?? "");
-  const ready = name.trim().length > 0 && origin.length > 0;
+  const { options, choice, pick, tokenAuth, text, setText, input } = useProviderConnectDraft({
+    origins,
+    tokenProviders,
+  });
+  const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
+  const ready = Boolean(input);
+  const label = tokenAuth ? t`Service account token` : t`Name`;
+  const providerLabel = tokenProviders?.length ? t`Provider` : t`Address`;
   const connecting = useSave({
     target: ACCOUNT_SETTINGS,
-    save: (input: { label: string; origin: string }, send) =>
-      send("credentialProviders/connect", input),
-    stale: [statusKey()],
+    sensitive: true,
+    save: (input: ProviderConnectInput, send) =>
+      withIdentityConfirmation(() => send("credentialProviders/connect", input, catalogRequest)),
+    stale: [statusKey(), loginsKey(ACCOUNT_SETTINGS)],
     onSaved: onConnected,
     closesScreen: true,
   });
   const busy = connecting.pending;
-  const error = connecting.error ? errorText(connecting.error) : null;
+  const error =
+    connecting.error && !isIdentityConfirmationRequired(connecting.error)
+      ? errorText(connecting.error)
+      : null;
   const connect = () => {
-    if (ready) connecting.run({ label: name.trim(), origin });
+    if (input) connecting.run(input);
   };
 
   return (
-    <Sheet
+    <FormModalSheet
       title={t`Credential providers`}
       onClose={onClose}
+      busy={busy}
+      contentContainerStyle={styles.content}
       leading={
         <NativeActionButton
           disabled={busy}
@@ -289,36 +383,44 @@ export function ConnectSheet({
         />
       }
     >
-      <SettingsGroup>
-        <SettingsInputRow
-          key="name"
-          accessibilityLabel={t`Name`}
-          placeholder={t`Name`}
-          autoFocus
-          maxLength={64}
-          editable={!busy}
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={() => connect()}
-        />
-        {origins.length > 1 ? (
+      <SettingsGroup
+        footer={
+          tokenAuth
+            ? t`Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault.`
+            : undefined
+        }
+      >
+        {options.length > 1 ? (
           <MenuPicker
             key="origin"
-            label={t`Address`}
-            choices={origins.map((entry) => ({ key: entry, label: entry }))}
-            value={origin}
-            onChange={setOrigin}
+            label={providerLabel}
+            choices={options.map(({ value, label }) => ({ key: value, label }))}
+            value={choice?.value ?? ""}
+            onChange={pick}
+            disabled={busy}
           />
         ) : (
-          <SettingsRow key="origin" title={t`Address`} value={origin} />
+          <SettingsRow key="origin" title={providerLabel} value={choice?.label} />
         )}
+        <SettingsInputRow
+          key={tokenAuth ? "token" : "name"}
+          accessibilityLabel={label}
+          placeholder={label}
+          secureTextEntry={tokenAuth}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          autoFocus
+          maxLength={tokenAuth ? 8192 : 64}
+          editable={!busy}
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={() => connect()}
+        />
       </SettingsGroup>
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
-    </Sheet>
+      {identityDialog}
+      {error ? <ErrorText>{error}</ErrorText> : null}
+    </FormModalSheet>
   );
 }
 
@@ -378,10 +480,12 @@ export function ProviderLoginSheet({
     ]);
 
   return (
-    <Sheet
+    <FormModalSheet
       title={login.title}
       subtitle={providerLabel ? t`Login from ${ph({ label: providerLabel })}` : t`Login`}
       onClose={onClose}
+      busy={busy}
+      contentContainerStyle={styles.content}
       leading={
         <NativeActionButton
           disabled={busy}
@@ -403,7 +507,7 @@ export function ProviderLoginSheet({
             }}
             prominence="primary"
           />
-        ) : undefined
+        ) : null
       }
     >
       <SettingsGroup>
@@ -436,11 +540,7 @@ export function ProviderLoginSheet({
           />
         ))}
       </SettingsGroup>
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
       <SettingsGroup>
         <SettingsRow
           key="remove"
@@ -451,7 +551,7 @@ export function ProviderLoginSheet({
           onPress={remove}
         />
       </SettingsGroup>
-    </Sheet>
+    </FormModalSheet>
   );
 }
 
@@ -468,14 +568,8 @@ export function NewProviderLoginSheet({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
-  const [itemId, setItemId] = useState("");
-  const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? itemHttpsSites(item.urls) : [];
-  const [site, setSite] = useState("");
-  const chosenSite = sites.includes(site) ? site : sites[0];
-  const [title, setTitle] = useState("");
-  const [note, setNote] = useState("");
+  const { items, item, sites, chosenSite, setItemId, setSite, title, setTitle, note, setNote } =
+    useProviderLoginDraft(connection);
   const ready = Boolean(connection && item && chosenSite);
   const creating = useSave({
     target,
@@ -497,7 +591,8 @@ export function NewProviderLoginSheet({
   });
   const refreshing = useSave({
     target,
-    save: (connectionId: string, send) => send("credentialProviders/sync", { connectionId }),
+    save: (connectionId: string, send) =>
+      send("credentialProviders/sync", { connectionId }, catalogRequest),
     stale: [statusKey()],
   });
   const busy = creating.pending || refreshing.pending;
@@ -529,10 +624,12 @@ export function NewProviderLoginSheet({
   };
 
   return (
-    <Sheet
+    <FormModalSheet
       title={t`Login`}
       subtitle={connection ? t`Login from ${ph({ label: connection.label })}` : undefined}
       onClose={onClose}
+      busy={busy}
+      contentContainerStyle={styles.content}
       leading={
         <NativeActionButton
           disabled={busy}
@@ -609,31 +706,15 @@ export function NewProviderLoginSheet({
           </SettingsGroup>
         </>
       )}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
-    </Sheet>
+      {error ? <ErrorText>{error}</ErrorText> : null}
+    </FormModalSheet>
   );
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
-    sheet: { flex: 1, backgroundColor: native.groupedPage },
-    header: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-      paddingHorizontal: 20,
-      paddingBottom: 12,
-    },
     content: { paddingHorizontal: 20, paddingBottom: 40, gap: 24 },
-    title: { color: native.label, fontSize: 20, fontWeight: "600" },
-    subtitle: { color: native.secondaryLabel, fontSize: 15 },
     empty: { color: native.secondaryLabel, fontSize: 15, textAlign: "center" },
-    error: { color: tokens.destructive, fontSize: 13 },
     more: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   });
 }

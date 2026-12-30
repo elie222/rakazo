@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isLoopGuardStopText, MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS } from "../turn/tool-loop.js";
+import { MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS } from "../turn/tool-loop.js";
 import { fakePrisma } from "./executor.test-support.js";
 
 const provisionComputer = vi.hoisted(() => vi.fn());
@@ -62,7 +62,12 @@ type Answer = { text?: string; calls?: Array<{ name: string; args: object }> };
  */
 async function runLoop(
   answer: (request: number) => Answer,
-  { listing = (_call: number) => [REPORT], learning = false, finalized = true } = {},
+  {
+    listing = (_call: number) => [REPORT],
+    learning = false,
+    finalized = true,
+    routine = false,
+  } = {},
 ) {
   vi.stubEnv("RAKAZO_LOCAL_MODELS", "example-model");
   vi.stubEnv("RAKAZO_LOCAL_VISION_MODELS", "example-model");
@@ -117,9 +122,9 @@ async function runLoop(
     spaceId: "space-1",
     userId: "user-1",
     status: "queued" as string,
-    trigger: "user",
+    trigger: routine ? "routine" : "user",
     sourceMessageId: "message-1",
-    routineId: null,
+    routineId: routine ? "routine-1" : null,
     retryOfRunId: null,
     leaseOwner: null as string | null,
     leaseFence: 0,
@@ -171,9 +176,11 @@ async function runLoop(
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
-      findFirst: vi.fn(async (args?: { where?: { status?: unknown } }) =>
-        args?.where?.status === "queued"
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Click through the form" } : run,
+      ),
+      findFirst: vi.fn(async (args?: { where?: { status?: unknown; OR?: unknown } }) =>
+        args?.where?.status === "queued" || Array.isArray(args?.where?.OR)
           ? null
           : { bot: { notifyOnFinish: false }, thread: { groupId: null } },
       ),
@@ -219,10 +226,12 @@ async function runLoop(
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     thread: {
+      findUnique: async () => ({ botId: run.botId, historyCompactionGeneration: 0 }),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.threadId,
         botId: run.botId,
         groupId: null,
+        historyCompactionGeneration: 0,
         historyCompactionSummary: null,
         historyCompactedUpToSeq: null,
         nextMessageSeq: 2,
@@ -236,6 +245,7 @@ async function runLoop(
           role: "user",
           runId: run.id,
           seq: 1,
+          createdAt: new Date(0),
           blocks: [{ kind: "text", text: "Click through the form" }],
           steeringMessages: [],
         },
@@ -249,9 +259,7 @@ async function runLoop(
       findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Click through the form" })),
-    },
+
     computer: {
       updateMany: vi.fn(async () => ({ count: 1 })),
       findUnique: vi.fn(async () => null),
@@ -281,16 +289,22 @@ async function runLoop(
     act,
     listFiles,
     writeFile: vi.fn(async () => undefined),
+    execute: vi.fn(async function* () {
+      yield { type: "exit" as const, code: 0 };
+    }),
     releaseScreen: vi.fn(async () => undefined),
     exportWorkspace: vi.fn(async function* () {
       yield* [];
     }),
   };
-  const finalizeRun = vi.fn(async () => {
-    answeredMessageIds = [];
-    return finalized ? { continuationRunId: null } : false;
-  });
-  const enqueue = vi.fn(async () => undefined);
+  const finalizeRun = vi.fn(
+    async (input: { enqueueReplyBackups?: (tx: unknown) => Promise<void> }) => {
+      answeredMessageIds = [];
+      if (finalized) await input.enqueueReplyBackups?.(prisma);
+      return finalized ? { continuationRunId: null } : false;
+    },
+  );
+  const enqueue = vi.fn(async (_job: unknown) => undefined);
   const events = {
     append: vi.fn(async () => undefined),
     claimSteering: vi.fn(async () => []),
@@ -314,13 +328,18 @@ async function runLoop(
               provider: {
                 describe: () => ({ id: "fixture", capabilities: {} }),
                 retainConversation: async () => undefined,
+                connectionIdentity: "connection",
               },
             }
           : null,
     },
     artifacts: { get: vi.fn(async () => new Uint8Array()) },
     events,
-    jobs: { enqueue },
+    jobs: {
+      enqueue,
+      enqueueIn: (_tx: unknown, job: unknown) => enqueue(job),
+      cancel: async () => {},
+    },
     notifications: { send: vi.fn(async () => undefined) },
     secrets: [],
     // Ends the run if the guard is missing, instead of letting the fake server answer forever.
@@ -366,7 +385,6 @@ function expectStoppedAt(calls: number, run: { requests: unknown[]; finalText: s
   expect(run.finalText).toMatch(
     new RegExp(`^I got stuck calling List files with the same input ${calls} times`),
   );
-  expect(isLoopGuardStopText(run.finalText)).toBe(true);
 }
 
 describe("over-limit computer_act batches through the run loop", () => {
@@ -379,13 +397,17 @@ describe("over-limit computer_act batches through the run loop", () => {
       );
       expect(finalizeRun).toHaveBeenCalledTimes(1);
       const job = expect.objectContaining({
-        name: "memory.retain-turn",
-        payload: { runId: "run-1", messageIds: ["steer-1"] },
+        name: "memory.submit-turn",
+        payload: {
+          runId: "run-1",
+          messageIds: ["steer-1"],
+          target: { connectionIdentity: "connection", generation: 0, scope: "isolated" },
+        },
       });
       if (finalized) expect(enqueue).toHaveBeenCalledWith(job);
       else
         expect(enqueue).not.toHaveBeenCalledWith(
-          expect.objectContaining({ name: "memory.retain-turn" }),
+          expect.objectContaining({ name: "memory.submit-turn" }),
         );
     },
     30_000,
@@ -398,12 +420,11 @@ describe("over-limit computer_act batches through the run loop", () => {
     expect(act).not.toHaveBeenCalled();
     expect(finalizeRun).toHaveBeenCalledTimes(1);
     expect(enqueue).not.toHaveBeenCalledWith(
-      expect.objectContaining({ name: "memory.retain-turn" }),
+      expect.objectContaining({ name: "memory.submit-turn" }),
     );
     expect(finalText).toMatch(
       /^I got stuck calling Computer act with too many actions 4 times in a row without making progress, so I stopped early\./,
     );
-    expect(isLoopGuardStopText(finalText)).toBe(true);
     for (const request of requests.slice(1)) {
       expect(toolResultTexts(request.messages).at(-1)).toContain(REFUSAL);
     }
@@ -423,7 +444,6 @@ describe("over-limit computer_act batches through the run loop", () => {
     expect(act).toHaveBeenCalledTimes(1);
     expect(act.mock.calls[0]![1].actions).toHaveLength(24);
     expect(finalText).toContain("with too many actions 4 times in a row");
-    expect(isLoopGuardStopText(finalText)).toBe(true);
   }, 30_000);
 
   it("ends an identical refused batch at the fourth, before the same-input guard", async () => {
@@ -437,6 +457,16 @@ describe("over-limit computer_act batches through the run loop", () => {
 });
 
 describe("repeated identical tool calls through the run loop", () => {
+  it("fails a scheduled run that gets stuck instead of reporting success", async () => {
+    const { finalizeRun } = await runLoop(() => ({ calls: [LISTING] }), {
+      routine: true,
+      listing: unreadable,
+    });
+    expect(finalizeRun).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ outcome: "failed", error: expect.stringContaining("List files") }),
+    );
+  });
+
   it("ends the run at the sixth call that fails the same way", async () => {
     expectStoppedAt(6, await runLoop(() => ({ calls: [LISTING] }), { listing: unreadable }));
   }, 30_000);
@@ -461,7 +491,7 @@ describe("repeated identical tool calls through the run loop", () => {
     });
 
     expect(requests).toHaveLength(REQUEST_CAP + 1);
-    expect(isLoopGuardStopText(finalText)).toBe(false);
+    expect(finalText).not.toContain("I got stuck calling");
   }, 30_000);
 
   it("keeps going when the model writes before each repeat", async () => {
@@ -471,7 +501,7 @@ describe("repeated identical tool calls through the run loop", () => {
     );
 
     expect(requests).toHaveLength(REQUEST_CAP + 1);
-    expect(isLoopGuardStopText(finalText)).toBe(false);
+    expect(finalText).not.toContain("I got stuck calling");
   }, 30_000);
 
   it("counts identical calls in one answer once", async () => {
@@ -503,7 +533,6 @@ describe("one tool getting the same answer through the run loop", () => {
     expect(run.finalText).toMatch(
       /^I got stuck calling Message user with the same result 25 times in a row/,
     );
-    expect(isLoopGuardStopText(run.finalText)).toBe(true);
   }, 30_000);
 
   it("keeps writing different files", async () => {
@@ -514,6 +543,6 @@ describe("one tool getting the same answer through the run loop", () => {
     }));
 
     expect(requests).toHaveLength(REQUEST_CAP + 1);
-    expect(isLoopGuardStopText(finalText)).toBe(false);
+    expect(finalText).not.toContain("I got stuck calling");
   }, 30_000);
 });

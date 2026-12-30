@@ -199,6 +199,22 @@ describe("favicon origins", () => {
 });
 
 describe("icon candidates", () => {
+  it("orders duplicate URLs by their plain icon links even when touch links come first", async () => {
+    const candidates = await iconCandidates(
+      `<base href="../assets/">
+       <link rel="apple-touch-icon" href="touch.png">
+       <link rel="apple-touch-icon-precomposed" href="https://example.test/assets/icon.png?v=1">
+       <link rel="icon" href="icon.png?v=1">
+       <link rel="icon" href="icon.png?v=2">`,
+      "https://example.test/docs/index.html",
+    );
+    expect(candidates).toEqual([
+      "https://example.test/assets/icon.png?v=1",
+      "https://example.test/assets/icon.png?v=2",
+      "https://example.test/assets/touch.png",
+    ]);
+  });
+
   it("reads icon links in order, touch icons last, and skips SVG and mask icons", async () => {
     const candidates = await iconCandidates(
       `<link rel="apple-touch-icon" href="/touch.png">

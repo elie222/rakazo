@@ -30,6 +30,7 @@ export function selectableMessageText(message: { blocks: readonly MessageBlock[]
       if (block.kind === "channel_message") return channelMessageLine(block);
       if (block.kind === "feedback_receipt") return feedbackReceiptText(block);
       if (block.kind === "products") return productTextLines(block).join("\n");
+      if (block.kind === "point_source") return `${block.app}: ${block.text ?? block.label}`;
       if (block.kind === "text" || block.kind === "progress" || block.kind === "ask")
         return block.text;
       return "";

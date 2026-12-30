@@ -34,6 +34,7 @@ export type PhoneMediaEvent =
   | { type: "audio"; payload: string }
   /** A key the far end pressed. */
   | { type: "keys"; digits: string }
+  | { type: "playback"; id: string }
   | { type: "stop" };
 
 /** Reads and writes the provider's media socket messages. */
@@ -41,6 +42,8 @@ export interface PhoneMediaCodec {
   parse(message: string): PhoneMediaEvent | undefined;
   /** Base64 G.711 μ-law at 8 kHz to play on the call. */
   audio(streamId: string, payload: string): string;
+  /** Echoed after preceding audio plays or the queue is cleared. */
+  mark(streamId: string, id: string): string;
   /** Drops audio queued for playback, so speech stops when the far end talks over it. */
   clear(streamId: string): string;
   /** Sends key presses (0-9, *, #) as tones on the call. */
@@ -52,7 +55,11 @@ export interface PhoneMediaCodec {
  * places a call gets one of their own, bought when their first call is approved.
  */
 export interface TelephonyProvider {
-  describe(): AdapterDescriptor<{ offline?: boolean }>;
+  describe(): AdapterDescriptor<{
+    offline?: boolean;
+    /** What a minute of a call costs the deployment, in USD; absent when it pays nothing. */
+    minuteCostUsd?: number;
+  }>;
   /** Buys a voice number; calls to it fetch `voiceUrl`, which answers with `inboundResponse`. */
   buyNumber(
     input: { voiceUrl: string },

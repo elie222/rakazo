@@ -7,14 +7,22 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { MessagingDelivery, MessagingInstallations, TeamChat } from "@rakazo/adapters";
 import {
   applyMessagingOutboundStatus,
   createMessagingTeamChatHistory,
   messagingAddresses,
+  toTeamChatInbound,
 } from "@rakazo/adapters";
+import { ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
+import {
+  accountDeactivated,
+  provisionMessagingIdentity,
+  runAsSystem,
+  spacePaused,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { transcribeInboundVoice } from "../calls/voice.js";
@@ -68,6 +76,7 @@ export async function workspaceChannelBot(
 export function messagingRouterStatus(
   messaging: MessagingSurface | undefined,
   openSignup: boolean,
+  channelBotId?: string,
 ) {
   return {
     enabled: Boolean(messaging),
@@ -82,6 +91,13 @@ export function messagingRouterStatus(
     },
     resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
     openSignup,
+    ...(channelBotId && {
+      channelBot: {
+        botId: channelBotId,
+        carries: (provider: string) =>
+          prefersTeamChatSurface({ provider, isDirect: false }, channelBotId),
+      },
+    }),
   };
 }
 
@@ -149,9 +165,15 @@ export async function startMessagingRuntime({
   const handleTeamChatInbound = createTeamChatInboundHandler(inboundDeps, inbound, teamChat);
   const bridges = new Map<string, TeamChatBridge>();
   /** One bridge per bot and connected workspace; it holds no timers, so it is never stopped. */
-  const bridgeFor = (botId: string, installation?: { id: string; workspaceId: string }) => {
+  const bridgeFor = (
+    botId: string,
+    installation?: { id: string; workspaceId: string },
+    providerId = "slack",
+  ) => {
     // A workspace moved to another bot gets a new bridge: each holds its bot.
-    const key = installation ? `${installation.id}:${botId}` : `static:${botId}`;
+    const key = installation
+      ? `${providerId}:${installation.id}:${botId}`
+      : `static:${providerId}:${botId}`;
     let bridge = bridges.get(key);
     if (!bridge) {
       bridge = new TeamChatBridge({
@@ -160,7 +182,20 @@ export async function startMessagingRuntime({
         jobs,
         fetchThreadHistory: createMessagingTeamChatHistory(messaging),
         storeAttachment: stores.teamChat,
-        providerId: "slack",
+        transcribe: inboundDeps.transcribe,
+        readAttachmentBytes: async ({ spaceId, userId, botId, artifactId, signal }) => {
+          const row = await prisma.artifact.findFirst({
+            where: { id: artifactId, spaceId, botId },
+            select: { storageKey: true },
+          });
+          return row
+            ? artifacts.get(row.storageKey, {
+                ...createAdapterContext({ spaceId, userId }, botId, `artifact-get:${artifactId}`),
+                ...(signal ? { signal } : {}),
+              })
+            : null;
+        },
+        providerId,
         botId,
         workspaceId: installation?.workspaceId,
         isAvailable: installation
@@ -172,9 +207,57 @@ export async function startMessagingRuntime({
     }
     return bridge;
   };
+  const handleBusinessInbound = async (
+    event: Extract<MessagingInboundEvent, { type: "message" }>,
+  ) => {
+    if (!event.businessOwnerAddress) return;
+    const ownerIdentity = await prisma.messagingIdentity.findUnique({
+      where: {
+        provider_address: {
+          provider: event.provider,
+          address: event.businessOwnerAddress,
+        },
+      },
+      select: { userId: true, spaceId: true, botId: true },
+    });
+    if (!ownerIdentity) return;
+    if (await accountDeactivated(prisma, ownerIdentity.userId)) return;
+    if (await spacePaused(prisma, ownerIdentity.spaceId)) return;
+    const bot = await prisma.bot.findFirst({
+      where: { id: ownerIdentity.botId, userId: ownerIdentity.userId, archivedAt: null },
+      select: { id: true },
+    });
+    if (!bot) return;
+    const mapped = toTeamChatInbound({
+      ...event,
+      workspaceId: `${event.workspaceId ?? "biz"}:${ownerIdentity.botId}`,
+    });
+    if (!mapped) return;
+    // A redelivery after the owner linked another bot stays with the bot that recorded it.
+    const taken = await prisma.externalMessage.findFirst({
+      where: {
+        providerEventId: mapped.eventId,
+        externalConversation: {
+          provider: event.provider,
+          externalKey: mapped.conversationKey,
+          conversationId: mapped.conversationId,
+          botId: { not: ownerIdentity.botId },
+        },
+      },
+      select: { id: true },
+    });
+    if (taken) return;
+    const bridge = bridgeFor(ownerIdentity.botId, undefined, event.provider);
+    if (await bridge.paused()) return;
+    await bridge.receive(mapped);
+  };
   const handleInbound = async (event: MessagingInboundEvent) => {
     if (event.type !== "message") {
       await applyMessagingOutboundStatus(prisma, event);
+      return;
+    }
+    if (event.businessOwnerAddress || event.workspaceId?.startsWith("biz:")) {
+      await handleBusinessInbound(event);
       return;
     }
     if (event.installationBotId && !event.isDirect) {
@@ -271,12 +354,13 @@ export function createInboundAttachmentStores(deps: {
   artifacts: ArtifactStore;
   maxUploadSizeBytes: number;
 }): { direct: InboundAttachmentStore; teamChat: InboundAttachmentStore } {
-  const downloadBudget = createDownloadBudget(DOWNLOAD_BUDGET_FILES * deps.maxUploadSizeBytes);
+  const maxUploadSizeBytes = Math.min(deps.maxUploadSizeBytes, ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES);
+  const downloadBudget = createDownloadBudget(DOWNLOAD_BUDGET_FILES * maxUploadSizeBytes);
   const store =
     (budget?: typeof downloadBudget): InboundAttachmentStore =>
     ({ spaceId, userId, ...input }) =>
       storeInboundAttachment(
-        { ...deps, ...(budget ? { downloadBudget: budget } : {}) },
+        { ...deps, maxUploadSizeBytes, ...(budget ? { downloadBudget: budget } : {}) },
         { spaceId, userId },
         input,
       );

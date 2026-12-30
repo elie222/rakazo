@@ -25,22 +25,33 @@ describe("experiments", () => {
     });
   });
 
+  it("tags only the events a running experiment is judged on", () => {
+    const capture = vi.fn();
+    const experiments = createExperiments("first-routine-offer");
+    const tagged = addExperimentTags(
+      { capture, setPersonProperties: vi.fn(), flush: async () => {} },
+      experiments,
+    );
+    const tags = experiments.tags("first-routine-offer", "user-1");
+    tagged?.capture("user-1", { name: "model_connected", method: "oauth" });
+    tagged?.capture("user-1", { name: "account_created", surface: "web" });
+    tagged?.capture("user-1", { name: "routine_created", triggerKind: "schedule", origin: "bot" });
+    expect(capture.mock.calls.map((call) => call[3])).toEqual([undefined, tags, tags]);
+  });
+
   it("uses the same assignment for signup and worker run events during the test", () => {
     const capture = vi.fn();
     const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };
-    const experiments = createExperiments("signup-survey-order");
+    const experiments = createExperiments("onboarding-walkthrough");
     const tagged = addExperimentTags(analytics, experiments);
     const signup = { name: "account_created", surface: "web" } as const;
     const completion = { name: "run_completed", trigger: "user" } as const;
-    const tags = experiments.tags("signup-survey-order", "user-1");
+    const tags = experiments.tags("onboarding-walkthrough", "user-1");
     tagged?.capture("user-1", signup);
     tagged?.capture("user-1", completion);
-    const mobileSignup = { ...signup, surface: "ios" } as const;
-    tagged?.capture("user-2", mobileSignup);
     expect(capture.mock.calls).toEqual([
       ["user-1", signup, undefined, tags],
       ["user-1", completion, undefined, tags],
-      ["user-2", mobileSignup, undefined, undefined],
     ]);
     expect(addExperimentTags(analytics, createExperiments(undefined))).toBe(analytics);
   });

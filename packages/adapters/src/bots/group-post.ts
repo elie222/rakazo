@@ -7,6 +7,7 @@ import {
   createThreadMessageInTransaction,
   IsolationError,
   isUniqueViolation,
+  lockRows,
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
@@ -57,7 +58,7 @@ export async function findPostableGroup(
 
 /**
  * Posts a message into a group as the bot's own message. It starts no member: a bot's message in a
- * group never wakes the others, and handoff_to_bot is how a bot asks one to act. Replaying the same
+ * group never wakes the others, and message_group with bot_id is how a bot asks one to act. Replaying the same
  * delivery key returns the first post.
  */
 export async function postToGroup(
@@ -101,7 +102,7 @@ export async function postToGroup(
       if (!current?.thread) return { error: "that group is no longer available" };
       if (!current.members.length) return { error: "you are not a member of that group" };
       const threadId = current.thread.id;
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+      await lockRows(tx, { threads: threadId });
       if (clientNonce) {
         const existing = await tx.message.findUnique({
           where: { threadId_clientNonce: { threadId, clientNonce } },
@@ -124,7 +125,7 @@ export async function postToGroup(
         threadId,
         botId: run.botId,
         type: "thread.message.created",
-        payload: { messageId: message.id, role: "bot", blocks },
+        payload: { messageId: message.id, seq: message.seq, role: "bot", blocks },
       });
       await touchGroupUpdatedAt(tx, group.id);
       return { messageId: message.id, threadId, eventSeq: event.seq };

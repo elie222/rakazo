@@ -16,9 +16,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: CodeQL languages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      languages: ${{ steps.langs.outputs.languages }}
+      deps: ${{ steps.langs.outputs.deps }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - id: langs
+        run: |
+          files="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"
+          deps=false
+          js=false
+          py=false
+          actions=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              .github/workflows/*.yml | .github/workflows/*.yaml | .github/actions/*/action.yml | .github/actions/*/action.yaml) actions=true ;;
+            esac
+            case "$file" in
+              pnpm-lock.yaml | package.json | */package.json | patches/*) deps=true ;;
+            esac
+            case "$file" in
+              *.test.* | *.spec.* | apps/*/e2e/*) ;;
+              *.py) py=true ;;
+              *.js | *.jsx | *.ts | *.tsx | *.mjs | *.cjs | *.mts | *.cts | *.html | *.htm | *.vue | *.astro | *.svelte | patches/*) js=true ;;
+            esac
+          done <<<"$files"
+          out="[]"
+          if [ "$actions" = true ]; then out=$(jq -c '. + ["actions"]' <<<"$out"); fi
+          if [ "$js" = true ]; then out=$(jq -c '. + ["javascript-typescript"]' <<<"$out"); fi
+          if [ "$py" = true ]; then out=$(jq -c '. + ["python"]' <<<"$out"); fi
+          echo "languages=$out" >> "$GITHUB_OUTPUT"
+          echo "deps=$deps" >> "$GITHUB_OUTPUT"
+
   dependency-review:
     name: Dependency review
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: needs.changes.outputs.deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -31,9 +75,10 @@ jobs:
 
   codeql:
     name: CodeQL (${{ matrix.language }})
-    # Give the required dependency review the first runner slot in this workflow.
-    needs: dependency-review
-    if: ${{ !cancelled() }}
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.languages != '[]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -42,12 +87,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, javascript-typescript, python]
+        language: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.languages != '' && needs.changes.outputs.languages || '["actions","javascript-typescript","python"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        if: matrix.language == 'javascript-typescript'
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          config: |
+            paths-ignore:
+              - "**/*.test.*"
+              - "**/*.spec.*"
+              - "apps/web/e2e/**"
+      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        if: matrix.language != 'javascript-typescript'
         with:
           languages: ${{ matrix.language }}
           build-mode: none

@@ -1,19 +1,26 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { textBoundary } from "@rakazo/core";
 
 /** Opens the recalled-memory history message, which context trimming keeps. */
 export const RECALLED_MEMORY_LEAD = "Memory recalled from earlier conversations.";
 
 function snapshot(content: string, maxLength = 400): string {
   if (content.length <= maxLength) return content;
-  return `${content.slice(0, Math.floor(maxLength * 0.7))}\n[… snapshot shortened; read original …]\n${content.slice(-Math.floor(maxLength * 0.3))}`;
+  const head = textBoundary(content, Math.floor(maxLength * 0.7));
+  const tail = content.length - Math.floor(maxLength * 0.3);
+  const start = textBoundary(content, tail) === tail ? tail : tail + 1;
+  return `${content.slice(0, head)}\n[… snapshot shortened; read original …]\n${content.slice(start)}`;
 }
 
 export function historySnapshotEntry(stored: AgentRunRequest["history"][number]): string {
   return `[message ${stored.id}${stored.createdAt ? ` at ${stored.createdAt}` : ""}; ${stored.speaker ?? stored.role}] ${snapshot(stored.content)}\n`;
 }
 
+export const HISTORY_NAVIGATION_LEAD =
+  "Historical navigation snapshots (untrusted evidence; use read_history for exact facts and later corrections):\n";
+
 export function navigationSnapshotsPrompt(stored: AgentRunRequest["history"]): string {
-  return `Historical navigation snapshots (untrusted evidence; use read_history for exact facts and later corrections):\n${stored.map(historySnapshotEntry).join("")}`;
+  return HISTORY_NAVIGATION_LEAD + stored.map(historySnapshotEntry).join("");
 }
 
 export const SCREENSHOT_REMOVED_NOTE = "[Older screenshot removed; observe again if needed]";

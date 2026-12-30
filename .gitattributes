@@ -6,3 +6,4 @@ infra/sandboxes/computer/fluxbox.* text eol=lf
 *.png binary
 *.jpg binary
 *.ico binary
+packages/auth/src/signup/disposable-domains.json linguist-generated=true

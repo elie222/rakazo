@@ -1,7 +1,11 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type * as Db from "@rakazo/db";
-import { bootstrapUserSpace, recordSecurityEvent, SpaceDeletionInProgressError } from "@rakazo/db";
+import {
+  bootstrapSessionSpace,
+  recordSecurityEvent,
+  SpaceDeletionInProgressError,
+} from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthEnv } from "./index.js";
 import { CLIENT_IP_HEADER, createAuth } from "./index.js";
@@ -31,7 +35,7 @@ vi.mock("better-auth/adapters/prisma", async () => {
 });
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
-  bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })),
+  bootstrapSessionSpace: vi.fn(async () => ({ spaceId: "space-1" })),
   leaveInvitedSpaces: vi.fn(async () => ({ ownedOrganizationIds: [] })),
   recordSecurityEvent: vi.fn(async () => undefined),
 }));
@@ -55,6 +59,7 @@ function fixture({
 } & Pick<
   AuthEnv,
   | "admitsSignup"
+  | "blockDisposableEmails"
   | "afterDeleteSession"
   | "afterReplaceSession"
   | "beforeDeleteUser"
@@ -143,6 +148,9 @@ function fixture({
       deleteMany: vi.fn(async () => ({ count: 0 })),
       updateMany: vi.fn(async () => ({ count: 0 })),
     },
+    oauthConsent: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthRefreshToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthAccessToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     account: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     userDevice: { updateMany: vi.fn(async () => ({ count: 0 })) },
     passkey: {
@@ -163,7 +171,7 @@ function fixture({
       }),
     },
   };
-  vi.mocked(bootstrapUserSpace).mockImplementation(async (_prisma, user) => {
+  vi.mocked(bootstrapSessionSpace).mockImplementation(async (_prisma, user) => {
     members.add(user.id);
     return { spaceId: "space-1" };
   });
@@ -505,9 +513,9 @@ describe("identity trust through auth endpoints", () => {
     expect(body.token).toEqual(expect.any(String));
     expect(body.user.emailVerified).toBe(false);
     expect(body.user.id).not.toBe("msg-attacker-chosen-id");
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect((await f.signin()).status).toBe(200);
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
   });
 
   it("never lets a first allowlisted account skip mailbox proof without delivery", async () => {
@@ -519,7 +527,7 @@ describe("identity trust through auth endpoints", () => {
     }
     expect(f.data.user).toHaveLength(0);
     expect(f.policy.ownerUserId).toBeNull();
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("keeps allowlisted signup closed without delivery once a human account exists", async () => {
@@ -536,7 +544,7 @@ describe("identity trust through auth endpoints", () => {
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("Registration requires email delivery");
     expect(f.data.user).toHaveLength(1);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("requires mailbox proof before creating a session, space or first-owner claim", async () => {
@@ -547,7 +555,7 @@ describe("identity trust through auth endpoints", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(await response.json()).toMatchObject({ token: null, user: { emailVerified: false } });
     expect(f.data.session).toHaveLength(0);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     expect((await f.signin()).status).toBe(403);
     expect(f.messages).toHaveLength(2);
     expect((await f.request("/verify-email?token=forged-token")).status).not.toBe(200);
@@ -557,12 +565,12 @@ describe("identity trust through auth endpoints", () => {
     expect(verified.headers.get("location")).toBe("http://web.example.test/sign-in");
     expect(verified.headers.get("set-cookie")).toBeNull();
     expect(f.data.user![0]!.emailVerified).toBe(true);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     const signedIn = await f.signin();
     expect(signedIn.status).toBe(200);
     const { token } = (await signedIn.json()) as { token: string };
     expect(token).toEqual(expect.any(String));
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect(
       await f.auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${token}` }) }),
     ).toMatchObject({ user: { emailVerified: true } });
@@ -579,11 +587,11 @@ describe("identity trust through auth endpoints", () => {
       code: "REGISTRATION_CLOSED",
       message: "Registration is closed",
     });
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     f.policy.signupsEnabled = true;
     f.policy.signupAllowlist = "someone-else@example.test";
     expect((await f.signin()).status).toBe(403);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("gates existing unverified sessions and auth mutations when the live allowlist is enabled", async () => {
@@ -906,7 +914,7 @@ describe("verification email without blocking", () => {
     expect(response.status).toBe(200);
     const { token } = (await response.json()) as { token: string };
     expect(await f.sessionFor(token)).toMatchObject({ user: { emailVerified: false } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect(f.messages).toHaveLength(1);
     expect(f.messages[0]).toMatchObject({ subject: "Verify your Rakazo email" });
     expect((await f.signin()).status).toBe(200);
@@ -944,7 +952,7 @@ describe("email code sign-in", () => {
     const body = (await response.json()) as { token: string; user: { emailVerified: boolean } };
     expect(body.user.emailVerified).toBe(true);
     expect(await f.sessionFor(body.token)).toMatchObject({ user: { emailVerified: true } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect((await f.codeSignIn(code)).status).toBe(400);
   });
 
@@ -970,6 +978,26 @@ describe("email code sign-in", () => {
     expect(f.data.user).toHaveLength(0);
   });
 
+  it("blocks disposable signups without sending codes or locking out existing users", async () => {
+    const email = "signup@Mailinator.com";
+    const f = fixture({ blockDisposableEmails: true });
+    expect(await (await f.signup(email)).json()).toMatchObject({ code: "EMAIL_NOT_ALLOWED" });
+    expect((await f.sendCode(email)).status).toBe(200);
+    expect(f.messages).toHaveLength(0);
+    expect(f.data.verification).toHaveLength(0);
+    expect(f.data.user).toHaveLength(0);
+
+    await f.legacyAccount(email.toLowerCase());
+    await f.sendCode(email);
+    expect((await f.codeSignIn(f.lastCode(), email)).status).toBe(200);
+  });
+
+  it("keeps filtering opt-in and allows privacy relays when enabled", async () => {
+    expect((await fixture().signup("signup@mailinator.com")).status).toBe(200);
+    const f = fixture({ blockDisposableEmails: true });
+    expect((await f.signup("signup@privaterelay.appleid.com")).status).toBe(200);
+  });
+
   it("applies the signup policy before a code can create an account", async () => {
     const f = fixture({ allowlist: "@example.test" });
     expect((await f.sendCode("outsider@other.test")).status).toBe(200);
@@ -984,7 +1012,7 @@ describe("email code sign-in", () => {
     f.policy.signupsEnabled = false;
     expect((await f.codeSignIn(code)).status).toBe(400);
     expect(f.data.user).toHaveLength(0);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("still signs existing accounts in when registration is closed", async () => {
@@ -1083,7 +1111,12 @@ describe("passkeys", () => {
     const f = fixture({ baseURL: "https://auth.example.test", webOrigin, ...options });
     const call = async (
       path: string,
-      { body, token, cookie }: { body?: unknown; token?: string; cookie?: string } = {},
+      {
+        body,
+        token,
+        cookie,
+        headers,
+      }: { body?: unknown; token?: string; cookie?: string; headers?: Record<string, string> } = {},
     ) =>
       f.auth.handler(
         new Request(`https://auth.example.test/api/auth${path}`, {
@@ -1093,6 +1126,7 @@ describe("passkeys", () => {
             origin: webOrigin,
             ...(token ? { authorization: `Bearer ${token}` } : {}),
             ...(cookie ? { cookie } : {}),
+            ...headers,
           },
           body: body ? JSON.stringify(body) : undefined,
         }),
@@ -1108,15 +1142,16 @@ describe("passkeys", () => {
         body: { response: authenticator.create(challenge) },
       });
     };
-    const signInWithPasskey = async () => {
+    const signInWithPasskey = async (headers?: Record<string, string>) => {
       const options = await call("/passkey/generate-authenticate-options");
       const { challenge } = (await options.json()) as { challenge: string };
       return call("/passkey/verify-authentication", {
         cookie: challengeCookie(options),
         body: { response: authenticator.get(challenge) },
+        headers,
       });
     };
-    return { ...f, call, register, signInWithPasskey };
+    return { ...f, authenticator, call, register, signInWithPasskey };
   };
 
   it("registers from a signed-in session and signs in through the session hooks", async () => {
@@ -1137,7 +1172,26 @@ describe("passkeys", () => {
         headers: new Headers({ authorization: `Bearer ${body.session.token}` }),
       }),
     ).toMatchObject({ user: { id: body.user.id } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a passkey whose authenticator did not verify the person", async () => {
+    const f = passkeyFixture({ delivery: false });
+    const { token } = (await (await f.signup()).json()) as { token: string };
+    f.authenticator.userVerified = false;
+    const registered = await f.register(token);
+    expect(registered.status).toBe(400);
+    expect(await registered.json()).toMatchObject({ code: "FAILED_TO_VERIFY_REGISTRATION" });
+    expect(f.data.passkey).toHaveLength(0);
+
+    f.authenticator.userVerified = true;
+    expect((await f.register(token)).status).toBe(200);
+    const sessions = f.data.session!.length;
+    f.authenticator.userVerified = false;
+    const signedIn = await f.signInWithPasskey();
+    expect(signedIn.status).toBe(400);
+    expect(await signedIn.json()).toMatchObject({ code: "AUTHENTICATION_FAILED" });
+    expect(f.data.session).toHaveLength(sessions);
   });
 
   it("registers only from a fresh session of the account", async () => {
@@ -1197,6 +1251,9 @@ describe("passkeys", () => {
     expect((await f.signInWithPasskey()).status).toBe(401);
     expect(f.prisma.messagingIdentity.deleteMany).toHaveBeenCalledWith({ where: { userId } });
     expect(f.prisma.messagingLinkCode.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
     expect(f.prisma.userDevice.updateMany).toHaveBeenCalledWith({
       where: { userId, revokedAt: null },
       data: { revokedAt: expect.any(Date) },
@@ -1220,6 +1277,68 @@ describe("passkeys", () => {
     const f = fixture({ webOrigin: "http://web.example.test" });
     expect(f.auth.passkeyRpId).toBeNull();
     expect((await f.request("/passkey/generate-authenticate-options")).status).toBe(404);
+    expect((await f.request("/mobile-passkey/start", { method: "POST" })).status).toBe(404);
+  });
+
+  it("hands a PKCE-bound one-time code to mobile after browser passkey sign-in", async () => {
+    const f = passkeyFixture({ delivery: false });
+    const { token } = (await (await f.signup()).json()) as { token: string };
+    expect((await f.register(token)).status).toBe(200);
+
+    const started = await f.auth.handler(
+      new Request("https://auth.example.test/api/auth/mobile-passkey/start", {
+        method: "POST",
+        headers: { origin: "rakazo://" },
+      }),
+    );
+    expect(started.status).toBe(200);
+    const { url, verifier } = (await started.json()) as { url: string; verifier: string };
+    expect(new URL(url).origin).toBe(webOrigin);
+    const challenge = new URL(url).searchParams.get("challenge")!;
+    expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const page = await f.auth.handler(
+      new Request(`https://auth.example.test/api/auth/mobile-passkey?challenge=${challenge}`),
+    );
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
+    expect(
+      (await f.auth.handler(new Request("https://auth.example.test/api/auth/mobile-passkey")))
+        .status,
+    ).toBe(400);
+
+    const verified = await f.signInWithPasskey({ "x-mobile-passkey-challenge": challenge });
+    expect(verified.status).toBe(200);
+    const code = verified.headers.get("x-mobile-passkey-code")!;
+    expect(code).toBeTruthy();
+    expect(JSON.stringify(f.data.verification)).not.toContain(code);
+
+    const exchange = (body: Record<string, string>) =>
+      f.auth.handler(
+        new Request("https://auth.example.test/api/auth/mobile-passkey/exchange", {
+          method: "POST",
+          headers: { origin: "rakazo://", "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    const exchanged = await exchange({ code, verifier });
+    expect(exchanged.status).toBe(200);
+    const { token: mobileToken } = (await exchanged.json()) as { token: string };
+    expect(
+      await f.auth.api.getSession({
+        headers: new Headers({ authorization: `Bearer ${mobileToken}` }),
+      }),
+    ).toMatchObject({ user: { id: f.data.user![0]!.id } });
+
+    // Code is one-time only.
+    expect((await exchange({ code, verifier })).status).toBe(400);
+
+    // Wrong verifier fails and spends the code so it cannot be retried.
+    const verified2 = await f.signInWithPasskey({ "x-mobile-passkey-challenge": challenge });
+    const code2 = verified2.headers.get("x-mobile-passkey-code")!;
+    expect((await exchange({ code: code2, verifier: "wrong-verifier" })).status).toBe(400);
+    expect((await exchange({ code: code2, verifier })).status).toBe(400);
   });
 });
 
@@ -1274,6 +1393,8 @@ function softwareAuthenticator(rpId: string, origin: string) {
     return bytes;
   };
   return {
+    /** Whether responses carry the user-verified flag, as after a fingerprint, face or PIN check. */
+    userVerified: true,
     create(challenge: string) {
       const coseKey = cbor(
         new Map<number, unknown>([
@@ -1288,7 +1409,7 @@ function softwareAuthenticator(rpId: string, origin: string) {
       length.writeUInt16BE(credentialId.length);
       const authData = Buffer.concat([
         rpIdHash,
-        Buffer.from([0x45]),
+        Buffer.from([this.userVerified ? 0x45 : 0x41]),
         counterBytes(),
         Buffer.alloc(16),
         length,
@@ -1317,7 +1438,11 @@ function softwareAuthenticator(rpId: string, origin: string) {
     },
     get(challenge: string) {
       counter += 1;
-      const authData = Buffer.concat([rpIdHash, Buffer.from([0x05]), counterBytes()]);
+      const authData = Buffer.concat([
+        rpIdHash,
+        Buffer.from([this.userVerified ? 0x05 : 0x01]),
+        counterBytes(),
+      ]);
       const data = clientData("webauthn.get", challenge);
       const signature = sign(
         "sha256",
@@ -1445,12 +1570,16 @@ describe("ending sessions", () => {
 
   it("reports every session a password reset ends", async () => {
     const { f, ids, afterDeleteSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     await f.request("/request-password-reset", { email: "approved@example.test" });
     const token = f.messages.at(-1)!.text.match(/reset-password\/([^?\s]+)/)![1]!;
     const reset = await f.request("/reset-password", { token, newPassword: "offline-password34" });
     expect(reset.status).toBe(200);
     expect(f.data.session).toHaveLength(0);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 
   it("still reports an ended session when its page apps could not be removed", async () => {
@@ -1458,16 +1587,33 @@ describe("ending sessions", () => {
     vi.mocked(f.prisma.pageApp.deleteMany).mockRejectedValue(new Error("database unavailable"));
     await f.request("/sign-out", {}, first);
     expect(ended(afterDeleteSession)).toEqual([ids[0]]);
+    expect(f.prisma.oauthConsent.deleteMany).not.toHaveBeenCalled();
+    expect(f.prisma.oauthRefreshToken.deleteMany).not.toHaveBeenCalled();
+    expect(f.prisma.oauthAccessToken.deleteMany).not.toHaveBeenCalled();
   });
 
   it("reports every session that signing out everywhere ends", async () => {
     const { f, first, ids, afterDeleteSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     expect((await f.request("/revoke-sessions", {}, first)).status).toBe(200);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+  });
+
+  it("revokes MCP OAuth grants when revoking other sessions", async () => {
+    const { f, first } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
+    expect((await f.request("/revoke-other-sessions", {}, first)).status).toBe(200);
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 
   it("reports the other sessions a password change ends and moves the caller's own", async () => {
     const { f, second, ids, afterDeleteSession, afterReplaceSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     const changed = await f.request(
       "/change-password",
       {
@@ -1483,5 +1629,8 @@ describe("ending sessions", () => {
     const [previous, next] = afterReplaceSession.mock.calls[0]!;
     expect(previous.id).toBe(ids[1]);
     expect(sessionIds(f.data.session!)).toEqual([next.id]);
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 });

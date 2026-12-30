@@ -18,6 +18,12 @@ export function isQuestionAskBlock(block: MessageBlock): boolean {
   );
 }
 
+export function askDetailIsMarkdown(block: Extract<MessageBlock, { kind: "ask" }>): boolean {
+  return (
+    block.detailMarkdown === true && block.detailFormat !== "code" && isQuestionAskBlock(block)
+  );
+}
+
 /** The letter a question card shows beside its option at `index`, so a typed "B" means that option. */
 export function askOptionLetter(index: number): string {
   return String.fromCharCode(65 + index);

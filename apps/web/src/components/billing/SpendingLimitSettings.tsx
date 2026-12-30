@@ -9,8 +9,10 @@ import type {
 import { SPENDING_CURRENCIES } from "@rakazo/contracts";
 import { formatMinorAmount, parseLimitInput } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { spendingLimitSummary, spendingPeriods, spendingSpentSummary } from "@rakazo/i18n/billing";
 import {
   Button,
+  FormActions,
   Input,
   Select,
   SelectContent,
@@ -52,28 +54,7 @@ export function SpendingLimitSettings() {
   const { limit, spent } = status;
   const money = (amount: number, currency: string) =>
     formatMinorAmount(amount, currency, i18n.locale);
-  const periods: Array<{ value: SpendingPeriod; label: string }> = [
-    { value: "day", label: t`Daily` },
-    { value: "week", label: t`Weekly` },
-    { value: "month", label: t`Monthly` },
-    { value: "none", label: t`No reset` },
-  ];
-
-  function summary({ amount, currency, period }: SpendingLimit) {
-    const shown = money(amount, currency);
-    if (period === "day") return t`${shown} a day`;
-    if (period === "week") return t`${shown} a week`;
-    if (period === "month") return t`${shown} a month`;
-    return t`${shown} in total`;
-  }
-
-  function spentText({ currency, period }: SpendingLimit) {
-    const shown = money(spent, currency);
-    if (period === "day") return t`${shown} spent today`;
-    if (period === "week") return t`${shown} spent this week`;
-    if (period === "month") return t`${shown} spent this month`;
-    return t`${shown} spent`;
-  }
+  const periods = spendingPeriods();
 
   function edit() {
     const start = limit ?? { amount: 0, currency: "usd" as const, period: "month" as const };
@@ -91,7 +72,7 @@ export function SpendingLimitSettings() {
           editing ? null : (
             <>
               <span className="text-body-sm text-muted-foreground">
-                {limit ? summary(limit) : <Trans>None</Trans>}
+                {limit ? spendingLimitSummary(i18n.locale, limit) : <Trans>None</Trans>}
               </span>
               <Button variant="secondary" size="sm" onClick={edit}>
                 {limit ? <Trans>Edit</Trans> : <Trans>Set</Trans>}
@@ -101,90 +82,101 @@ export function SpendingLimitSettings() {
         }
       >
         {limit && !editing ? (
-          <p className="mt-1 text-body-sm text-muted-foreground">{spentText(limit)}</p>
+          <p className="mt-1 text-body-sm text-muted-foreground">
+            {spendingSpentSummary(i18n.locale, spent, limit)}
+          </p>
         ) : null}
         {editing ? (
           <form
-            className="mt-2 flex flex-wrap items-center gap-2"
+            className="mt-2 flex flex-col gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               if (amount !== null) save.run({ ...editing, amount });
             }}
           >
-            <Input
-              aria-label={t`Amount`}
-              inputMode="decimal"
-              className="w-28"
-              value={amountText}
-              disabled={saving}
-              autoFocus
-              onChange={(event) => setAmountText(event.target.value)}
-            />
-            <Select
-              value={editing.currency}
-              onValueChange={(value) =>
-                setEditing({ ...editing, currency: value as SpendingCurrency })
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label={t`Amount`}
+                inputMode="decimal"
+                className="w-28"
+                value={amountText}
+                disabled={saving}
+                autoFocus
+                onChange={(event) => setAmountText(event.target.value)}
+              />
+              <Select
+                value={editing.currency}
+                onValueChange={(value) =>
+                  setEditing({ ...editing, currency: value as SpendingCurrency })
+                }
+                items={SPENDING_CURRENCIES.map((currency) => ({
+                  value: currency,
+                  label: currency.toUpperCase(),
+                }))}
+              >
+                <SelectTrigger aria-label={t`Currency`} className="w-24" disabled={saving}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false} align="start">
+                  <SelectGroup>
+                    {SPENDING_CURRENCIES.map((currency) => (
+                      <SelectItem key={currency} value={currency}>
+                        {currency.toUpperCase()}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <Select
+                value={editing.period}
+                onValueChange={(value) =>
+                  setEditing({ ...editing, period: value as SpendingPeriod })
+                }
+                items={periods}
+              >
+                <SelectTrigger aria-label={t`Resets`} className="w-32" disabled={saving}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false} align="start">
+                  <SelectGroup>
+                    {periods.map((period) => (
+                      <SelectItem key={period.value} value={period.value}>
+                        {period.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+            <FormActions
+              destructive={
+                limit ? (
+                  <Button
+                    type="button"
+                    variant="destructive-secondary"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => save.run(null)}
+                  >
+                    <Trash2 data-icon="inline-start" />
+                    <Trans>Remove</Trans>
+                  </Button>
+                ) : null
               }
-              items={SPENDING_CURRENCIES.map((currency) => ({
-                value: currency,
-                label: currency.toUpperCase(),
-              }))}
             >
-              <SelectTrigger aria-label={t`Currency`} className="w-24" disabled={saving}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} align="start">
-                <SelectGroup>
-                  {SPENDING_CURRENCIES.map((currency) => (
-                    <SelectItem key={currency} value={currency}>
-                      {currency.toUpperCase()}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Select
-              value={editing.period}
-              onValueChange={(value) => setEditing({ ...editing, period: value as SpendingPeriod })}
-              items={periods}
-            >
-              <SelectTrigger aria-label={t`Resets`} className="w-32" disabled={saving}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} align="start">
-                <SelectGroup>
-                  {periods.map((period) => (
-                    <SelectItem key={period.value} value={period.value}>
-                      {period.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Button type="submit" size="sm" disabled={saving || amount === null}>
-              <Trans>Save</Trans>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={saving}
-              onClick={() => setEditing(null)}
-            >
-              <Trans>Cancel</Trans>
-            </Button>
-            {limit ? (
               <Button
                 type="button"
-                variant="destructive-secondary"
+                variant="ghost"
                 size="sm"
                 disabled={saving}
-                onClick={() => save.run(null)}
+                onClick={() => setEditing(null)}
               >
-                <Trash2 data-icon="inline-start" />
-                <Trans>Remove</Trans>
+                <Trans>Cancel</Trans>
               </Button>
-            ) : null}
+              <Button type="submit" size="sm" disabled={saving || amount === null}>
+                <Trans>Save</Trans>
+              </Button>
+            </FormActions>
           </form>
         ) : null}
       </SettingsRow>

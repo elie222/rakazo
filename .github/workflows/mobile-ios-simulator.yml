@@ -46,6 +46,20 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           filter: "@rakazo/mobile..."
+      - name: Cache CocoaPods
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/package.json', 'apps/mobile/app.json') }}
+          restore-keys: |
+            cocoapods-${{ runner.os }}-
+      - name: Cache Xcode DerivedData
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/ios-derived-data
+          key: ios-derived-data-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/package.json', 'apps/mobile/app.json', 'apps/mobile/plugins/**') }}
+          restore-keys: |
+            ios-derived-data-${{ runner.os }}-
       - name: Use the newest Xcode on the runner (27 or later)
         run: |
           set -euo pipefail
@@ -66,12 +80,12 @@ jobs:
           scheme="$(basename "$workspace" .xcworkspace)"
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
+            -derivedDataPath "$RUNNER_TEMP/ios-derived-data" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
       - name: Check the app bundle
         working-directory: apps/mobile
         run: |
           set -euo pipefail
-          app="$(find ios/build/Build/Products/Release-iphonesimulator -maxdepth 1 -name '*.app' -print -quit)"
+          app="$(find "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
           test -n "$app" || { echo "::error::No .app was built"; exit 1; }
           plist="$app/Info.plist"
           read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist" 2>/dev/null; }

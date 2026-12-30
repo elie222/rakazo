@@ -1,13 +1,15 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 
-/** Own the roster's scroll position above the shell that remounts on Space changes. */
-export function useSidebarScroll() {
+/** The filter and scroll position belong to the inbox across Space switches. */
+export function useInboxNavigation() {
+  const [filter, setFilter] = useState<string | null>(null);
   const scrollTop = useRef(0);
-  return useCallback((list: HTMLDivElement | null) => {
+  const scrollRef = useCallback((list: HTMLDivElement | null) => {
     if (!list) return;
     list.scrollTop = scrollTop.current;
     return () => {
       scrollTop.current = list.scrollTop;
     };
   }, []);
+  return { filter, setFilter, scrollRef };
 }

@@ -7,6 +7,9 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
+import { decodeHtmlEntities } from "@rakazo/contracts";
+import { productPhotoUrl } from "@rakazo/core";
 import { isToolImage } from "../../../media/tool-result-image.js";
 import {
   clampMaxChars,
@@ -28,6 +31,7 @@ export {
 } from "../../../web/web-limits.js";
 
 const DEFAULT_SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/";
+const SEARCH_UNAVAILABLE = "The web search service is unavailable. Try again later.";
 
 export type KeylessHtmlSearchBackend = {
   id: string;
@@ -99,7 +103,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     const maxResults = clampMaxResults(request.maxResults);
     const searchUrl = new URL(this.searchBackend.endpoint);
     searchUrl.searchParams.set("q", query);
-    const { body } = await fetchSafeWebText(searchUrl.href, {
+    const { body, status } = await fetchSafeWebText(searchUrl.href, {
       fetch: this.fetchImpl,
       resolveHostname: this.resolveHostname,
       timeoutMs: this.searchTimeoutMs,
@@ -107,6 +111,7 @@ export class KeylessHttpWebProvider implements WebProvider {
       userAgent: this.userAgent,
       signal: request.signal ?? context.signal,
     });
+    if (status !== 200) throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
     return this.searchBackend.parse(body, maxResults);
   }
 
@@ -137,10 +142,11 @@ export class KeylessHttpWebProvider implements WebProvider {
       mediaType === "application/json" ||
       mediaType?.endsWith("+json")
         ? { title: "Untitled", text: body }
-        : await extractReadableText(body, url);
+        : (/[/+]xml$/.test(mediaType ?? "") && (await readFeed(body))) ||
+          (await extractReadableText(body, url));
     return {
       url,
-      title: extracted.title,
+      ...extracted,
       ...pageWindow(extracted.text.slice(offset), maxChars, offset),
     };
   }
@@ -172,6 +178,12 @@ export async function parseDuckDuckGoResults(
     if (title && url) results.push({ title, url, snippet });
     if (results.length >= maxResults) break;
   }
+  if (
+    results.length === 0 &&
+    document.querySelector('form#challenge-form, form[action*="/anomaly.js"]')
+  ) {
+    throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
+  }
   return results;
 }
 
@@ -186,39 +198,142 @@ function unwrapDuckDuckGoUrl(rawUrl: string): string {
   }
 }
 
-export async function extractReadableText(
-  html: string,
-  url: string,
-): Promise<{ title: string; text: string }> {
-  const readable = await extractWithReadability(html, url);
-  if (readable) return readable;
-  return stripHtmlFallback(html);
-}
-
 // Readability runs synchronously and slows sharply on element-heavy pages (tens of seconds past
 // tens of thousands of elements), freezing the server. Bigger pages take the linear fallback.
 const MAX_READABILITY_ELEMENTS = 10_000;
 
-async function extractWithReadability(
+export async function extractReadableText(
   html: string,
   url: string,
-): Promise<{ title: string; text: string } | null> {
+): Promise<Pick<WebFetchResult, "title" | "text" | "previewImageUrl">> {
   const { JSDOM } = await import("jsdom");
   try {
-    const dom = new JSDOM(html, { url });
-    const article = new Readability(dom.window.document, {
+    const { document } = new JSDOM(html, { url }).window;
+    // Readability removes the page metadata, including the listing's preview photo.
+    const image = document.head
+      .querySelector('meta[property="og:image"]')
+      ?.getAttribute("content")
+      ?.trim();
+    const preview = image && URL.canParse(image, url) && productPhotoUrl(new URL(image, url).href);
+    const article = new Readability(document, {
       maxElemsToParse: MAX_READABILITY_ELEMENTS,
+      serializer: (node) => node as Element,
     }).parse();
-    if (article?.textContent && article.textContent.length > 0) {
-      return {
-        title: article.title?.trim() || "Untitled",
-        text: normalizeArticleText(article.textContent),
-      };
-    }
-    return null;
+    const page =
+      article?.content && article.textContent
+        ? { title: article.title?.trim() || "Untitled", text: articleText(article.content) }
+        : stripHtmlFallback(html);
+    return preview && preview.length <= 2_048 ? { ...page, previewImageUrl: preview } : page;
   } catch {
-    return null;
+    return stripHtmlFallback(html);
   }
+}
+
+const XHTML = "http://www.w3.org/1999/xhtml";
+const FEED_ROOTS = new Set(["rss", "feed", "RDF"]);
+/** RSS fields that hold HTML. Atom names the format in an attribute, plain text when it is absent. */
+const RSS_HTML_FIELDS = new Set(["description", "encoded"]);
+
+/**
+ * An RSS or Atom feed with each field on its own line, or undefined for other XML. As a web page
+ * it would lose its CDATA text, which HTML takes for comments, and all but one long entry. Each
+ * field is read alone, so broken HTML in one cannot swallow the next.
+ */
+async function readFeed(xml: string): Promise<{ title: string; text: string } | undefined> {
+  // An entity defined by the document can expand far past the download limit.
+  if (xml.includes("<!ENTITY")) return undefined;
+  const { JSDOM } = await import("jsdom");
+  let feed: Element;
+  try {
+    feed = new JSDOM(xml.trimStart(), { contentType: "text/xml" }).window.document.documentElement;
+  } catch {
+    // Not well-formed XML.
+    return undefined;
+  }
+  if (!FEED_ROOTS.has(feed.localName)) return undefined;
+  const isAtom = feed.localName === "feed";
+  const { document } = new JSDOM("").window;
+  const htmlText = (html: Element) => {
+    for (const element of html.querySelectorAll("script, style")) element.remove();
+    return articleText(html);
+  };
+  // The limit a page has, here shared by all fields. Past it a field only loses its tags.
+  let elementsLeft = MAX_READABILITY_ELEMENTS;
+  const fieldText = (field: Element) => {
+    const value = field.textContent?.trim();
+    if (!value) return field.localName === "link" ? field.getAttribute("href") : null;
+    if (field.firstElementChild) {
+      elementsLeft -= field.querySelectorAll("*").length;
+      return elementsLeft < 0 ? normalizeWhitespace(value) : htmlText(field);
+    }
+    const type = field.getAttribute("type");
+    const isHtml = type
+      ? /^(text\/)?html$/i.test(type)
+      : !isAtom && RSS_HTML_FIELDS.has(field.localName);
+    // RSS says nothing about entities in plain text, and many feeds escape them twice.
+    if (!isHtml) return normalizeWhitespace(isAtom ? value : decodeHtmlEntities(value));
+    elementsLeft -= value.split("<").length - 1;
+    if (elementsLeft < 0) return stripHtmlFallback(value).text;
+    const html = document.createElement("div");
+    html.innerHTML = value;
+    return htmlText(html);
+  };
+  let title: string | undefined;
+  const lines: string[] = [];
+  const unread = [feed];
+  for (let element = unread.pop(); element; element = unread.pop()) {
+    if (element.localName === "item" || element.localName === "entry") lines.push("");
+    // Atom may hold XHTML as elements. They belong to the field around them, so nothing is read twice.
+    const child = element.firstElementChild;
+    if (child && child.namespaceURI !== XHTML) {
+      for (const inner of [...element.children].reverse()) unread.push(inner);
+      continue;
+    }
+    const text = fieldText(element);
+    if (!text) continue;
+    if (element.localName === "title") title ??= text;
+    lines.push(text);
+  }
+  return { title: title ?? "Untitled", text: normalizeArticleText(lines.join("\n")) };
+}
+
+const ARTICLE_BLOCKS =
+  "p, div, section, article, h1, h2, h3, h4, h5, h6, ul, ol, dl, dt, dd, table, caption, pre, blockquote, figure, figcaption, hr";
+
+/** Article text with blocks, list items and table rows on their own lines, and link addresses kept. */
+function articleText(article: Element): string {
+  for (const link of article.querySelectorAll("a[href]")) {
+    const address = unseenLinkAddress(link);
+    if (address && link.textContent?.trim()) link.append(` (${address})`);
+  }
+  for (const element of article.querySelectorAll("br")) element.replaceWith("\n");
+  for (const block of article.querySelectorAll(ARTICLE_BLOCKS)) {
+    block.before("\n");
+    block.after("\n");
+  }
+  for (const item of article.querySelectorAll("li")) {
+    const first = item.firstChild;
+    if (first?.nodeName === "#text") first.textContent = (first.textContent ?? "").trimStart();
+    item.before("\n- ");
+  }
+  for (const row of article.querySelectorAll("tr")) {
+    // A row holding a table or code is page layout: its lines must survive.
+    if (row.querySelector("table, pre")) {
+      for (const cell of row.children) cell.append("\n");
+    } else {
+      row.textContent = Array.from(row.children, (cell) =>
+        normalizeWhitespace(cell.textContent ?? ""),
+      ).join(" | ");
+    }
+    row.after("\n");
+  }
+  return normalizeArticleText(article.textContent ?? "");
+}
+
+/** A link's web address, unless its text already is that address. */
+function unseenLinkAddress(link: Element): string | undefined {
+  const href = link.getAttribute("href")?.trim();
+  return href && /^https?:\/\//i.test(href) && link.textContent?.trim() !== href ? href : undefined;
 }
 
 /** Read text for older message keys, the inbox body, and the delivery prompt. */
@@ -252,10 +367,8 @@ export async function htmlTextWithOmissions(
   for (const element of document.querySelectorAll("blockquote, hr")) element.append("\n");
   for (const element of document.querySelectorAll("td, th")) element.append("\t");
   for (const link of document.querySelectorAll("a[href]")) {
-    const href = link.getAttribute("href")?.trim();
-    if (href && /^https?:\/\//i.test(href) && link.textContent?.trim() !== href) {
-      link.append(` (${href})`);
-    }
+    const address = unseenLinkAddress(link);
+    if (address) link.append(` (${address})`);
   }
   const text = normalizeArticleText(document.body?.textContent ?? "");
   const omitted = document.querySelectorAll(omitSelector);
@@ -275,9 +388,11 @@ function stripHtmlFallback(html: string): { title: string; text: string } {
   const titleEnd = titleOpen === -1 ? -1 : html.indexOf(">", titleOpen);
   const titleClose = titleEnd === -1 ? -1 : forwardSearch(html, "</title>")(titleEnd + 1);
   const title = titleClose === -1 ? "" : html.slice(titleEnd + 1, titleClose);
+  const text = stripTags(removeElements(removeElements(html, "script"), "style"));
+  // Entities decode after the tags are gone, so an escaped "&lt;b&gt;" stays text.
   return {
-    title: normalizeWhitespace(title) || "Untitled",
-    text: normalizeArticleText(stripTags(removeElements(removeElements(html, "script"), "style"))),
+    title: normalizeWhitespace(decodeHtmlEntities(title)) || "Untitled",
+    text: normalizeArticleText(decodeHtmlEntities(text)),
   };
 }
 

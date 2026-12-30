@@ -6,6 +6,7 @@ import type {
   BrowserSnapshotResult,
 } from "@rakazo/adapter-kit";
 import type { PurchaseCardField } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import type { JSDOM } from "jsdom";
 
 const INTERACTIVE_SELECTOR = [
@@ -107,6 +108,10 @@ export class PageBrowserSession {
   act(actions: BrowserActStep[]): BrowserActResult {
     let completed = 0;
     for (const action of actions) {
+      if (action.kind === "wait" || action.kind === "press" || action.kind === "scroll") {
+        completed += 1;
+        continue;
+      }
       const el = action.ref === undefined ? undefined : this.refs.get(action.ref);
       if (action.ref !== undefined && !el) {
         const snap = this.snapshot();
@@ -125,7 +130,13 @@ export class PageBrowserSession {
         if (action.kind === "pay_token") this.fillPayToken(action);
         else {
           if (action.kind === "fill" || action.kind === "type") this.checkFillOrigin(action);
-          this.applyAction(el ?? this.cardField(action), action);
+          const target =
+            el ??
+            (action.kind === "type"
+              ? (this.dom.window.document.activeElement as Element | null)
+              : this.cardField(action));
+          if (!target) throw new SettledStep("No focused element to type into.");
+          this.applyAction(target, action);
         }
       } catch (error) {
         const snap = this.snapshot();
@@ -136,7 +147,7 @@ export class PageBrowserSession {
           title: snap.title,
           tree: snap.tree,
           elements: snap.elements,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
           ...(error instanceof FillRefused || error instanceof SettledStep
             ? { uncertain: false }
             : { fallback: "computer_act" as const }),

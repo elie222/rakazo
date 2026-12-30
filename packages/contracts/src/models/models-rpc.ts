@@ -8,11 +8,7 @@ import {
 import { Id, ThinkingLevelSchema } from "../ids.js";
 import { SettingsScopeSchema, settingsScopeInput } from "../settings-scope.js";
 import { DeploymentModelSettingsSchema, DeploymentModelUpdateSchema } from "./deployment-model.js";
-import {
-  MediaModelChoiceSchema,
-  MediaModelRoleSchema,
-  MediaModelsViewSchema,
-} from "./media-models.js";
+import { MediaModelRoleSchema, MediaModelsViewSchema } from "./media-models.js";
 import {
   ModelApiProtocolSchema,
   ModelCatalogEntrySchema,
@@ -23,6 +19,7 @@ import {
   ModelDisconnectPreviewSchema,
   ModelOAuthBeginSchema,
   ModelSettingsSaveSchema,
+  ModelTestResultSchema,
   modelChoiceListSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   OrganizationModelConnectInputSchema,
@@ -109,12 +106,18 @@ export const modelsRpc = {
       .output(MediaModelsViewSchema),
     setMedia: oc
       .input(
-        MediaModelChoiceSchema.extend({
-          role: MediaModelRoleSchema,
-          expectedUserId: Id.optional(),
-          scope: SettingsScopeSchema.optional(),
-          requireActiveOverride: z.literal(true).optional(),
-        }),
+        z
+          .object({
+            role: MediaModelRoleSchema,
+            credentialId: Id.nullable(),
+            modelId: z.string().min(1).max(200).nullable(),
+            expectedUserId: Id.optional(),
+            scope: SettingsScopeSchema.optional(),
+            requireActiveOverride: z.literal(true).optional(),
+          })
+          .refine((input) => (input.credentialId === null) === (input.modelId === null), {
+            message: "Provide both credentialId and modelId, or null for both.",
+          }),
       )
       .output(MediaModelsViewSchema),
     list: oc.output(z.array(ModelCatalogEntrySchema)),
@@ -143,7 +146,12 @@ export const modelsRpc = {
           apiProtocol: ModelApiProtocolSchema.optional(),
         }),
       )
-      .output(z.object({ models: z.array(z.string()) })),
+      .output(
+        z.object({
+          models: z.array(z.string()),
+          modelLabels: ModelCredentialSchema.shape.modelLabels,
+        }),
+      ),
     probeCatalog: oc
       .input(
         z.object({
@@ -152,6 +160,18 @@ export const modelsRpc = {
         }),
       )
       .output(z.object({ models: z.array(z.string()) })),
+    probeCli: oc.input(z.object({ provider: z.string().trim().min(1) })).output(
+      z.object({
+        models: z.array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            thinkingLevels: z.array(ThinkingLevelSchema).optional(),
+          }),
+        ),
+        defaultModelId: z.string().optional(),
+      }),
+    ),
     beginOAuth: oc
       .input(
         z.object({
@@ -199,6 +219,9 @@ export const modelsRpc = {
       .input(z.object({ credentialId: Id, label: ModelConnectionLabelSchema }))
       .output(z.object({ ok: z.literal(true) })),
     saveModelSettings: oc.input(ModelSettingsSaveSchema).output(z.object({ ok: z.literal(true) })),
+    testCompatibleModel: oc
+      .input(ModelSettingsSaveSchema.pick({ credentialId: true, modelId: true }))
+      .output(ModelTestResultSchema),
     /** What disconnecting this connection takes with it, for the question that asks first. */
     disconnectPreview: oc
       .input(z.object({ provider: z.string().trim().min(1), credentialId: Id }))
@@ -238,6 +261,7 @@ export const modelsRpc = {
             /** Sent only to the transcription server; blank keeps the saved one. */
             sttApiKey: z.string().max(4096).optional(),
             ttsModel: z.string().max(200).optional(),
+            transcriptionEnabled: z.boolean().optional(),
             sttModel: z.string().max(200).optional(),
             /** Omitted keeps the hint for the same server. Blank clears it. */
             transcriptionVocabulary: z
@@ -250,7 +274,23 @@ export const modelsRpc = {
           })
           .superRefine((input, ctx) => {
             // Hosted keys are checked by the server, which knows which providers are keyless.
-            if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID && !input.baseUrl?.trim()) {
+            if (input.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) return;
+            if (input.modelCredentialId) {
+              if (
+                input.transcriptionEnabled !== false ||
+                input.baseUrl ||
+                input.apiKey ||
+                input.sttBaseUrl ||
+                input.sttApiKey ||
+                input.sttModel ||
+                input.transcriptionVocabulary
+              )
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["modelCredentialId"],
+                  message: "Use a saved connection for speech only.",
+                });
+            } else if (!input.baseUrl?.trim()) {
               ctx.addIssue({ code: "custom", path: ["baseUrl"], message: "Enter a server URL." });
             }
           }),
@@ -261,10 +301,12 @@ export const modelsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     setVoice: oc
       .input(
-        settingsScopeInput.extend({
-          voiceId: z.string().min(1).max(120),
-          provider: z.string().optional(),
-        }),
+        settingsScopeInput
+          .extend({
+            voiceId: z.string().min(1).max(120),
+            provider: z.string().optional(),
+          })
+          .or(z.object({ scope: z.literal("account"), useIncluded: z.literal(true) })),
       )
       .output(VoiceStatusSchema),
     setSpeechModel: oc
@@ -275,15 +317,34 @@ export const modelsRpc = {
         }),
       )
       .output(VoiceCredentialSchema),
+    /** Picks one of the catalog's `realtimeModels` for calls in the app. */
+    setRealtimeModel: oc
+      .input(
+        settingsScopeInput.extend({
+          provider: z.string().min(1),
+          realtimeModel: z.string().min(1).max(64),
+        }),
+      )
+      .output(VoiceCredentialSchema),
     voices: oc
       .input(
         settingsScopeInput.extend({
           provider: z.string().optional(),
           /** BCP-47 tag or ISO 639-1 code; providers narrow it to what they support. */
           language: z.string().max(35).optional(),
+          /** When true, ask providers that distinguish them to return only provider-standard voices. */
+          standardOnly: z.boolean().optional(),
         }),
       )
       .output(z.array(VoiceInfoSchema)),
+    lookupVoice: oc
+      .input(
+        settingsScopeInput.extend({
+          provider: z.string().min(1),
+          voiceId: z.string().trim().min(1).max(120),
+        }),
+      )
+      .output(VoiceInfoSchema),
     models: oc
       .input(settingsScopeInput.extend({ provider: z.string().min(1) }))
       .output(z.array(VoiceModelInfoSchema)),

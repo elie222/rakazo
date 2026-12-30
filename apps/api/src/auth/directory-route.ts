@@ -1,13 +1,20 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { DirectoryAccountChange } from "@rakazo/auth";
+import type { AuthEnv, DirectoryAccountChange } from "@rakazo/auth";
 import { CLIENT_IP_HEADER, createDirectory } from "@rakazo/auth";
+import { createSerialQueue } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import {
+  enrollOrganizationMember,
+  recordAuditEventInTransaction,
+  spaceCreationOptions,
+} from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import type { AccountStatusDeps } from "../account/account-status.js";
 import { settleDirectoryChange } from "../account/account-status.js";
 import type { AppEnv } from "../env.js";
 import { requestClientIp, withClientIp } from "../http/client-ip.js";
+import type { RouterDeps } from "../router.js";
 import { authLibraryLogger, withAuthLibraryFailures } from "./auth-library-failures.js";
 
 /** SCIM provisioning from the identity provider; undefined when no bearer token is configured. */
@@ -62,5 +69,35 @@ export async function scimDirectory(
         return response;
       });
     },
+  };
+}
+
+export function organizationEnrollment(
+  enrollmentOrganizationId: string | undefined,
+  { prisma, events, billing }: Pick<RouterDeps, "prisma" | "events" | "billing">,
+): AuthEnv["enrollMember"] {
+  if (!enrollmentOrganizationId) return undefined;
+  // This hook serves one organization. Wait here before taking a pool connection while
+  // a previous join wraps keys. The transaction lock still coordinates other API processes.
+  let join: ReturnType<typeof createSerialQueue> | undefined;
+  return async (input) => {
+    // Both Spaces can need a key wrap. Resolve the provider deadline only on first use.
+    join ??= createSerialQueue(spaceCreationOptions(prisma, 2, 10_000).timeout);
+    const joined = await join(() =>
+      enrollOrganizationMember(prisma, {
+        ...input,
+        organizationId: enrollmentOrganizationId,
+        recordAudit: recordAuditEventInTransaction,
+      }),
+    );
+    if (joined) {
+      void events.publishRosterChange?.({
+        spaceIds: joined.enrolledSpaceIds,
+        userIds: [input.userId],
+      });
+      void events.publishOrganizationChange?.(enrollmentOrganizationId, [input.userId]);
+      void bestEffort("seat count after enrollment", billing?.syncSeats(enrollmentOrganizationId));
+    }
+    return Boolean(joined);
   };
 }

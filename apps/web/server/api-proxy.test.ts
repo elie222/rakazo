@@ -3,11 +3,15 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import {
+  BROWSER_EGRESS_BROWSER_PATH,
+  BROWSER_EGRESS_DESKTOP_PATH,
+  USER_DEVICE_CONNECT_PATH,
+} from "@rakazo/contracts";
 import type { PreviewServer } from "vite";
 import { preview } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
-import { apiProxy, hostAllowed } from "./api-proxy.js";
+import { apiProxy, forwardsToApi, hostAllowed } from "./api-proxy.js";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -119,6 +123,25 @@ describe("apiProxy", () => {
     expect(await response.json()).toMatchObject({ "x-forwarded-for": "203.0.113.9, 127.0.0.1" });
   });
 
+  it("ends a live stream when the API goes away mid-response", async () => {
+    const api = http.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write("data: ready\n\n");
+    });
+    await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+    cleanup.push(() => new Promise((resolve) => api.close(() => resolve())));
+    const port = await startPreview(`http://127.0.0.1:${(api.address() as AddressInfo).port}`);
+
+    const response = await fetch(`http://127.0.0.1:${port}/rpc/notifications/subscribe`, {
+      signal: AbortSignal.timeout(3_000),
+    });
+    const reader = response.body?.getReader();
+    await reader?.read();
+    api.closeAllConnections();
+
+    await expect(reader?.read()).rejects.toThrow("terminated");
+  });
+
   it.each([
     "/api/threads",
     "/rpc",
@@ -151,6 +174,19 @@ describe("apiProxy", () => {
     await expect(upgrade(port, { headers: { Host: "evil.example" } })).resolves.toBe(404);
     await expect(upgrade(port, { headers: { Host: "app.example.test" } })).resolves.toBe(101);
     expect(upgrades).toHaveLength(1);
+  });
+
+  it("forwards only the public browser routing upgrades", async () => {
+    const { target, upgrades } = await startApi();
+    const port = await startPreview(target);
+    const headers = { Host: "app.example.test" };
+
+    for (const path of [BROWSER_EGRESS_BROWSER_PATH, BROWSER_EGRESS_DESKTOP_PATH]) {
+      await expect(upgrade(port, { headers, path })).resolves.toBe(101);
+      expect(forwardsToApi(`${path}/other`, true)).toBe(false);
+    }
+    expect(forwardsToApi("/internal/user-devices/browser-egress", true)).toBe(false);
+    expect(upgrades).toHaveLength(2);
   });
 });
 

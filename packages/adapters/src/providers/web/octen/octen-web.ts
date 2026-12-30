@@ -5,7 +5,12 @@ import { searchResultSource } from "../../../web/json-web-search.js";
 const responseSchema = z.object({
   code: z.literal(0),
   data: z.object({
-    results: z.array(searchResultSource.extend({ highlight: z.string().nullish() })),
+    results: z.array(
+      searchResultSource.extend({
+        highlight: z.string().nullish(),
+        time_published: z.unknown().optional(),
+      }),
+    ),
   }),
 });
 
@@ -20,5 +25,9 @@ export const octenSearch: JsonWebSearch = async (query, maxResults, request) => 
     }),
   );
   if (!result.success) throw new Error("Invalid Octen search response");
-  return result.data.data.results.map((hit) => ({ ...hit, snippet: hit.highlight }));
+  return result.data.data.results.map((hit) => ({
+    ...hit,
+    snippet: hit.highlight,
+    published: hit.time_published,
+  }));
 };

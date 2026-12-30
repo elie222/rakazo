@@ -67,6 +67,49 @@ describe("readRemoteMcpDetails", () => {
     expect(details.description).toBe("Plan work with Acme.");
   });
 
+  it.each([
+    ["CRLF", "\r\n", "text/event-stream"],
+    ["CR", "\r", "text/event-stream"],
+    ["LF", "\n", "Text/Event-Stream; charset=utf-8"],
+  ])(
+    "skips SSE priming and notifications with %s lines and reads the initialize result",
+    async (_, eol, contentType) => {
+      const payloadLines = JSON.stringify(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          result: { serverInfo: { name: "acme", title: "Acme Primed", version: "1" } },
+        },
+        null,
+        2,
+      )
+        .split("\n")
+        .map((line) => `data: ${line}`)
+        .join(eol);
+      const sse = [
+        "id: 1",
+        "data:",
+        "",
+        "event: message",
+        `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}`,
+        "",
+        "event: message",
+        payloadLines,
+        "",
+        "",
+      ].join(eol);
+      const details = await readRemoteMcpDetails("https://mcp.acme.com/mcp", {
+        resolveHostname,
+        fetch: sites({
+          "POST https://mcp.acme.com/mcp": () =>
+            new Response(sse, { headers: { "content-type": contentType } }),
+          "GET https://acme.com/": homepage,
+        }),
+      });
+      expect(details.name).toBe("Acme Primed");
+    },
+  );
+
   it("refuses a URL that is not an MCP server", async () => {
     await expect(
       readRemoteMcpDetails("https://acme.com/", {

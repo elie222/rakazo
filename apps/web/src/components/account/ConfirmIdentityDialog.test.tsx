@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { ORPCError } from "@orpc/client";
 import type { AccountSecurity } from "@rakazo/contracts";

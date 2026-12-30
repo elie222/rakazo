@@ -175,7 +175,7 @@ describe("searchSupermemory", () => {
     vi.unstubAllGlobals();
   });
 
-  it("bounds each recalled memory to the provider content limit", async () => {
+  it("returns each recalled memory whole for the shared recall path to cut", async () => {
     vi.stubGlobal(
       "fetch",
       vi
@@ -187,7 +187,7 @@ describe("searchSupermemory", () => {
 
     const result = await searchSupermemory("anything", "rakazo:bot-123", config);
 
-    expect(result.ok && result.results[0]?.memory).toHaveLength(MAX_MEMORY_CONTENT_CHARS);
+    expect(result.ok && result.results[0]?.memory).toHaveLength(20_004);
     vi.unstubAllGlobals();
   });
 
@@ -541,21 +541,6 @@ describe("supermemory emoji limits", () => {
     await saveSupermemoryMemory(`${"x".repeat(limit)}😀 tail`, "rakazo:bot-123", config);
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body);
     expect(body.content).toBe("x".repeat(limit));
-    vi.unstubAllGlobals();
-  });
-
-  it("does not cut an emoji in half in a recalled memory", async () => {
-    const limit = MAX_MEMORY_CONTENT_CHARS - 1;
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(JSON.stringify({ results: [{ memory: `${"x".repeat(limit)}😀 tail` }] })),
-        ),
-    );
-    const result = await searchSupermemory("anything", "rakazo:bot-123", config);
-    expect(result.ok && result.results[0]?.memory).toBe("x".repeat(limit));
     vi.unstubAllGlobals();
   });
 });

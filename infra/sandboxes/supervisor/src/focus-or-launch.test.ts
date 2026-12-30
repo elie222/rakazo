@@ -61,14 +61,14 @@ describe("focus-or-launch desktop helper", () => {
             },
           );
           expect(result.status, result.stderr).toBe(0);
-          // The launcher is detached; its stub may be scheduled after the helper exits.
+          // The detached launcher can log after wmctrl even though it was spawned first.
           await vi.waitFor(
             () => {
               const actual = readFileSync(argvLog, "utf8")
                 .split("\n")
                 .map((line) => line.trim())
                 .filter(Boolean);
-              expect(actual).toEqual(expected);
+              expect(actual.sort()).toEqual(expected.toSorted());
             },
             { timeout: 5_000, interval: 20 },
           );

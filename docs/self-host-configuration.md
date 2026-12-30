@@ -39,6 +39,7 @@ All of these are optional:
 RAKAZO_EXTRA_AUTH_ORIGINS=   # extra origins allowed to sign in and call the API; see below
 SIGNUPS_ENABLED=true
 SIGNUP_ALLOWLIST=you@example.com,@company.com
+AUTH_ENROLLMENT_ORGANIZATION_ID= # optional team for new SSO or SCIM accounts, see self-host-accounts.md
 SCIM_BEARER_TOKEN=        # lets your identity provider add and remove accounts; see self-host-accounts.md
 SANDBOX_PROVIDER=docker   # none, docker, e2b, novita, daytona, createos, boat, boxd, instabox, digitalocean, wuying, incus, exe, local-vm, kubernetes, railway; desktop runs commands on this host; keep fake only for pnpm test. Each provider's own keys are in .env.example.
 AGENT_RUNTIME=pi          # Keep scripted only for pnpm test.
@@ -46,12 +47,15 @@ WAKEUP_DRIVER=graphile
 SANDBOX_IDLE_MS=600000    # pause or stop after 10 minutes idle; 0 disables idle sleep
 # Set 0 when self-hosting with Docker, where an idle computer costs nothing, to keep long-running apps and sessions up.
 # E2B, CreateOS and Boat still apply their own timeouts.
-COMPUTER_MAX_ACTIVE_MS=7200000 # uptime cap for providers that bill while running; minimum 60000; 0 disables
+# ROUTINE_SANDBOX_IDLE_MS=60000 # shorter wait after a routine that woke the computer; minimum 30000, never longer than SANDBOX_IDLE_MS
+COMPUTER_MAX_ACTIVE_MS=7200000 # Passive uptime cap for billed computers. Minimum 60000. Set 0 to disable.
+# COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS=7200000 # Background work window from the latest foreground activity. See the sandbox provider guide.
 COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # uptime cap for providers that do not bill while running (Docker, Kubernetes, Incus); minimum 60000; 0 (default) disables; needs SANDBOX_IDLE_MS on
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # stop a shell command after 5 minutes; values above 3600000 (1 hour) use 3600000
 MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited; any non-integer fails at startup
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
-RAKAZO_BOT_MEMORY_MAX_KB=4 # what a bot may save in its MEMORY.md; each turn carries up to 32 KB of memory, or 4x this when larger
+# RAKAZO_BOT_MEMORY_MAX_KB=4 # legacy override for both limits in KB (defaults 16,000 stored and 4,000 inline characters)
+RAKAZO_MAX_PARALLEL_SUBAGENTS=4 # subagents one bot may have working at once, any positive whole number; more can raise model use and cost
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b
 NOVITA_API_KEY=           # when SANDBOX_PROVIDER=novita; build its template first
 DAYTONA_API_KEY=          # when SANDBOX_PROVIDER=daytona
@@ -83,9 +87,10 @@ silent stream sooner.
 
 - `MODEL_STREAM_TIMEOUT_MS` (default `120000`, range `1000`–`2147483647`) is the time budget
   for retrying the same model. It also controls the wait for response headers when using the
-  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral or Azure OpenAI.
-  Other APIs, such as Google, Vertex AI, Bedrock and some routed models, use their own client
-  timeouts.
+  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral, Azure OpenAI,
+  Google Gemini and Vertex AI. Google and Vertex share the remaining budget across attempts.
+  Once headers arrive, this deadline no longer limits the response body.
+  Bedrock and some routed models use their own client timeouts.
 - `MODEL_STREAM_IDLE_TIMEOUT_MS` (default `180000`, range `0`–`2147483647`) bounds how long
   a started response may remain silent. Set it to `0` to disable Rakazo's inactivity watchdog.
   Explicit request cancellation remains available. Disabling this protection can leave stalled
@@ -115,9 +120,9 @@ callbacks.
 
 | Variable                      | Default          | Effect                                                                                                                                                                               |
 | ----------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `TICKET_BOARD_ENABLED`        | `false`          | Turns the ticket board on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                 |
 | `USER_DEVICES_ENABLED`        | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                        |
 | `PI_SESSION_RECORDING`        | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                              |
+| `PUSH_PREVIEWS_ENABLED`       | on               | `false` keeps message text, names and pictures out of phone and Mac pushes. Set it on the API and worker. See [what a push contains](./self-host-clients.md#what-a-push-contains).   |
 | `PRIVACY_POLICY_URL`          | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                        |
 | `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
 | `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
@@ -135,8 +140,9 @@ CHAT_HISTORY_RETENTION_DAYS=180
 About once an hour, one instance deletes the messages and the chat events older than that, oldest
 first, so each chat keeps an unbroken recent history. A chat with a bot run in progress, or a
 question or takeover waiting for an answer, is left alone until that finishes, and so is a message
-still queued behind a run. A saved summary of older messages is dropped with them. Unset or empty keeps
-everything. Any other value that is not a whole number from 1 to 36500 (`0` included) stops the worker,
+still queued behind a run. A message that a side chat started from stays, with everything after it,
+until the side chat's own messages have been deleted this way. A saved summary of older messages is
+dropped with them. Unset or empty keeps everything. Any other value that is not a whole number from 1 to 36500 (`0` included) stops the worker,
 and an API running its own jobs (`WAKEUP_DRIVER=memory`), from starting, so a typo never leaves
 history kept unnoticed. Chats already open in an app keep showing deleted messages until they
 reload.
@@ -188,9 +194,18 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 
 ## Database connections
 
-The API keeps a pool of 4 Postgres connections and the worker a pool of 8. `DB_POOL_MAX` sets both
+The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
+
+Idle pooled connections stay open by default, so a burst of work never waits on new connections.
+`DB_POOL_IDLE_MS` closes a connection after it has been idle that many milliseconds, in the API and
+the worker. Set it (for example `30000`) when many quiet deployments share one Postgres and their
+idle connections count against `max_connections`.
+On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
+With billing enabled, each API reserves one additional connection for the seat worker’s
+listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.
+Queue operations still use `DATABASE_URL`, so the listener login needs no Graphile queue permissions.
 
 `REALTIME_DATABASE_URL` sends the long-lived `LISTEN` connections that carry live updates to a
 different address than `DATABASE_URL`, for example a direct connection when `DATABASE_URL` goes
@@ -211,8 +226,10 @@ a worker killed sooner leaves a run mid-turn waiting for its lease to expire.
 Chat runs execute in the API container that receives the message, and routines and other
 background runs execute in the worker, so both hold live agent turns. In the production Compose
 file, `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT` cap them (Compose sizes such as
-`2g` or `3072m`, default `2g` each). Raise them on a larger host. Deploys briefly run the old and
-new container of each side by side, so leave room for both. The containers never swap: a process
+`2g` or `3072m`, default `2g` each); `CADDY_MEMORY_LIMIT` caps the Caddy proxy (default `512m`).
+The published images Compose file reads `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT`
+(defaults `1536m` and `2g`). Raise them on a larger host. Deploys briefly run the old and
+new container of each side by side, so leave room for both. The production Compose file disables swap for both containers: a process
 that outgrows its cap restarts instead of stalling every request, so give it room above its
 usual peak.
 
@@ -222,8 +239,10 @@ Each API and worker container runs on about one CPU core. On a host with more co
 `RAKAZO_API_REPLICAS` and `RAKAZO_WORKER_REPLICAS` (default `1` each) run several; they share work
 through Postgres and Caddy spreads requests across the API containers. The deploy script applies a
 new count on its next run, starting that many new containers before it stops the old ones, so
-leave memory for twice the count during a deploy. With more than one API container, give Telegram
-bots and iMessage projects a webhook secret: without one each API polls for the same messages.
+leave memory for twice the count during a deploy. With more than one API container, register a
+webhook for every [Telegram bot](./self-host-integrations.md#telegram) and receive
+[iMessage through Photon](./self-host-integrations.md#imessage-through-photon) by webhook. Otherwise
+each API reads the same messages itself, and Telegram allows only one reader per bot.
 
 A deploy also briefly needs twice the database connections. Each API and worker container holds up
 to `DB_POOL_MAX` connections plus a few for live updates, and Postgres allows 100 in all by default;
@@ -236,9 +255,10 @@ the owner (`POSTGRES_USER`) and restart Postgres. Otherwise a deploy fails some 
 The production Compose file sizes Postgres for an 8 GB host: `POSTGRES_MEMORY_LIMIT` caps the
 container (default `2560m`), `POSTGRES_SHARED_BUFFERS` sets its cache (default `1GB`, which counts
 against that cap) and `POSTGRES_EFFECTIVE_CACHE_SIZE` tells the planner how much data stays cached
-(default `2GB`). On a smaller host, lower them along with the API and worker caps above. Changing
-them restarts Postgres. Postgres never swaps, so leave room under the cap beyond `shared_buffers` for
-its connections and some file cache.
+(default `2GB`). The published images Compose file reads `POSTGRES_MEMORY_LIMIT` too (default
+`2g`), but not the other two. On a smaller host, lower them along with the API and worker caps
+above. Changing them restarts Postgres. The production Compose file disables swap for Postgres, so leave
+room under the cap beyond `shared_buffers` for its connections and some file cache.
 
 ## Listening addresses
 
@@ -280,6 +300,11 @@ every tunnel on the checked address.
 ```env
 RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS=api.example.com,*.downloads.example.com
 ```
+
+Proxies such as mihomo and sing-box can answer DNS with placeholder addresses from
+`198.18.0.0/15` (Fake-IP). Rakazo refuses those like any private address, so web fetches and
+connectors fail with "resolves to a private address". Make the proxy return real addresses to
+Rakazo: in mihomo, set `enhanced-mode: redir-host`.
 
 For mirrors of the installer and images, see [restricted networks](./self-host-restricted-network.md).
 

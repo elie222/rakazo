@@ -34,3 +34,11 @@ it("reports the auth library's failure with its error when the request answers 5
     { level: "error", message: "auth.request.failed", error: { message: "Unexpected origin" } },
   ]);
 });
+
+it.each([
+  [401, "warn"],
+  [500, "error"],
+])("logs a failure outside a request by its own status %s", (statusCode, level) => {
+  logger.log("error", "Failed", Object.assign(new Error("Failed"), { statusCode }));
+  expect(sink.events).toMatchObject([{ level, message: "auth.request.failed" }]);
+});

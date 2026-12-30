@@ -1,9 +1,9 @@
 import type {
   RoutineEventFilter,
-  RoutineEventFilters,
-  RoutineEventTrigger,
+  RoutineSubscription,
+  RoutineSubscriptionKind,
 } from "@rakazo/contracts";
-import { ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
+import { appTriggerConfigHash, ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
 
 export type InboundRoutine = { name: string; prompt: string };
 
@@ -11,6 +11,9 @@ export type InboundRoutine = { name: string; prompt: string };
 export function inboundRoutineBlock(routine: InboundRoutine): string {
   return `Run routine "${routine.name}":\n${routine.prompt.trim()}`;
 }
+
+/** The tag that fences an inbound delivery's untrusted payload, as escaped JSON, in its task prompt. */
+export const INBOUND_PAYLOAD_TAG = "untrusted_delivery_payload";
 
 /**
  * The prompts of the routines an inbound task starts with. Those blocks come first and the
@@ -142,21 +145,85 @@ export function eventPassesFilter(filter: RoutineEventFilter | undefined, event:
 }
 
 /**
- * The routines an event of `trigger` starts: those whose condition for that trigger it passes,
- * whatever its capitals. Narrowed before `max` is applied, so routines the event does not start
- * never crowd out one it does.
+ * The routines whose canonical `subscriptions` match an inbound event of `kind`, preserving
+ * source-specific whole-value field matching (`ROUTINE_EVENT_WHOLE_FIELDS`).
  */
-export function routinesStartedBy<T extends { eventFilters: RoutineEventFilters }>(
+export function routinesMatchingSubscription<
+  T extends { subscriptions: readonly RoutineSubscription[] },
+>(
   routines: Iterable<T>,
-  trigger: RoutineEventTrigger,
+  kind: Exclude<RoutineSubscriptionKind, "event" | "app">,
   event: RoutineEvent,
   max = Number.POSITIVE_INFINITY,
 ): T[] {
-  const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[trigger]);
+  const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[kind]);
   const started: T[] = [];
   if (max <= 0) return started;
   for (const routine of routines) {
-    if (passes(routine.eventFilters[trigger])) started.push(routine);
+    const matched = routine.subscriptions.some(
+      (sub) => sub.kind === kind && passes({ contains: sub.contains, where: sub.where }),
+    );
+    if (matched) started.push(routine);
+    if (started.length >= max) break;
+  }
+  return started;
+}
+
+/**
+ * The routines whose canonical `subscriptions` match a published Space event topic and payload.
+ */
+export function routinesMatchingSpaceEvent<
+  T extends { subscriptions: readonly RoutineSubscription[] },
+>(routines: Iterable<T>, topic: string, event: RoutineEvent): T[] {
+  const passes = eventReader(event);
+  const started: T[] = [];
+  for (const routine of routines) {
+    const matched = routine.subscriptions.some(
+      (sub) =>
+        sub.kind === "event" &&
+        sub.topic === topic &&
+        passes({ contains: sub.contains, where: sub.where }),
+    );
+    if (matched) started.push(routine);
+  }
+  return started;
+}
+
+/**
+ * The routines whose canonical `subscriptions` match an external app push trigger event.
+ */
+export function routinesMatchingAppTrigger<
+  T extends { subscriptions: readonly RoutineSubscription[] },
+>(
+  routines: Iterable<T>,
+  target: {
+    provider: string;
+    app: string;
+    event: string;
+    accountId: string;
+    configHash?: string;
+  },
+  event: RoutineEvent,
+  max = INBOUND_ROUTINE_MAX,
+): T[] {
+  const passes = eventReader(
+    event,
+    target.app === "github" ? ROUTINE_EVENT_WHOLE_FIELDS.git : undefined,
+  );
+  const started: T[] = [];
+  for (const routine of routines) {
+    const matched = routine.subscriptions.some(
+      (sub) =>
+        sub.kind === "app" &&
+        sub.provider === target.provider &&
+        sub.app === target.app &&
+        sub.event === target.event &&
+        sub.accountId === target.accountId &&
+        (target.configHash === undefined ||
+          appTriggerConfigHash(sub.config) === target.configHash) &&
+        passes({ contains: sub.contains, where: sub.where }),
+    );
+    if (matched) started.push(routine);
     if (started.length >= max) break;
   }
   return started;

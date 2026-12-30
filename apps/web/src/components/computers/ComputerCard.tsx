@@ -8,7 +8,7 @@ import {
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@rakazo/core";
-import { Button, toast } from "@rakazo/ui-web";
+import { Button, FormActions, Skeleton, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Laptop, Monitor } from "lucide-react";
 import type { ReactNode } from "react";
@@ -47,12 +47,15 @@ export function ComputerCard({
   block,
   botId,
   runId,
+  canRelease = false,
   onOpen,
   onRelease,
 }: {
   block: ComputerBlock;
   botId: string | undefined;
   runId?: string;
+  /** Only the person the bot asked may answer the request. */
+  canRelease?: boolean;
   onOpen: (botId: string | undefined, takeControl?: boolean) => void;
   onRelease: (
     botId: string,
@@ -66,6 +69,7 @@ export function ComputerCard({
         block={block}
         botId={botId}
         runId={runId}
+        canRelease={canRelease}
         onOpen={onOpen}
         onRelease={onRelease}
       />
@@ -78,12 +82,14 @@ function PendingComputerCard({
   block,
   botId,
   runId,
+  canRelease,
   onOpen,
   onRelease,
 }: {
   block: ComputerBlock;
   botId: string | undefined;
   runId?: string;
+  canRelease: boolean;
   onOpen: (botId: string | undefined, takeControl?: boolean) => void;
   onRelease: (
     botId: string,
@@ -121,7 +127,7 @@ function PendingComputerCard({
     >
       <Header />
       <div className="mt-3 text-body-lg font-semibold text-foreground">
-        <Trans>Needs you</Trans>
+        {canRelease ? <Trans>Needs you</Trans> : <Trans>Waiting</Trans>}
       </div>
       <div className="mt-0.5 text-body-lg leading-[1.5] text-muted-foreground">
         <ChatMarkdown>{block.text}</ChatMarkdown>
@@ -138,10 +144,10 @@ function PendingComputerCard({
           <img src={image} alt="" className="block h-auto w-full" draggable={false} />
         </button>
       ) : preview.isPending && botId && runId ? (
-        <div className="mt-3 aspect-[16/10] w-full animate-pulse rounded-lg bg-foreground/5" />
+        <Skeleton className="mt-3 aspect-[16/10] w-full rounded-lg" />
       ) : null}
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        {runId ? (
+      <FormActions className="mt-3">
+        {runId && canRelease ? (
           <>
             <Button
               type="button"
@@ -172,7 +178,7 @@ function PendingComputerCard({
         >
           <Trans>Take control</Trans>
         </Button>
-      </div>
+      </FormActions>
     </div>
   );
 }

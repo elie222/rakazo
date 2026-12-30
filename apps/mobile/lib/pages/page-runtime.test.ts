@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { saveServerHeaders } from "../api/server-headers";
 import { loadPageRuntime } from "./page-runtime";
 
 describe("loadPageRuntime", () => {
+  afterEach(async () => {
+    await saveServerHeaders("https://proxy.example.test", {});
+  });
   it("shares one fetch per server at a time and retries after a failed fetch", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
@@ -38,5 +42,18 @@ describe("loadPageRuntime", () => {
       { "if-none-match": '"v1"' },
       { "if-none-match": '"v1"' },
     ]);
+  });
+
+  it("attaches configured server headers and blocks redirects through fetchServer", async () => {
+    const base = "https://proxy.example.test";
+    await saveServerHeaders(base, { "cf-access-client-id": "id-1" });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("kit-proxy", { headers: { etag: '"p1"' } }));
+
+    await expect(loadPageRuntime(base, fetcher)).resolves.toBe("kit-proxy");
+    const [, init] = fetcher.mock.calls[0] ?? [];
+    expect(new Headers(init?.headers).get("cf-access-client-id")).toBe("id-1");
+    expect(init?.redirect).toBe("error");
   });
 });

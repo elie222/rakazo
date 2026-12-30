@@ -1,14 +1,22 @@
 import { useLingui } from "@lingui/react/macro";
 import type { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
-import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@rakazo/core";
+import {
+  compatibleModelLabel,
+  isUnlistedCompatibleModel,
+  offersFoundModels,
+  sameCompatibleModelEndpoint,
+  toggleEnabledModelId,
+} from "@rakazo/core";
+import { modelProtocolChoices } from "@rakazo/i18n/model-provider";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { HeaderRowsEditor } from "../integrations/header-rows-editor";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
-import { SettingsRow } from "../settings/settings-group";
+import { SettingsRow, SettingsSwitch } from "../settings/settings-group";
 import { ListSearchInput } from "../ui/list-search-input";
 import { MenuPickerMenu } from "../ui/menu-picker";
 import { Checkmark } from "../ui/row-accessories";
@@ -27,6 +35,8 @@ type CompatibleEndpointFormProps = {
   showConnectionOptions: boolean;
   apiProtocol: ModelApiProtocol;
   onChangeProtocol: (next: ModelApiProtocol) => void;
+  sessionAffinity: boolean;
+  onChangeSessionAffinity: (next: boolean) => void;
   probeError: string | null;
   onRetryProbe: () => void;
   search: ReturnType<typeof useListSearch<string>>;
@@ -35,6 +45,7 @@ type CompatibleEndpointFormProps = {
   onSelectModel: (modelId: string) => void;
   enabledModelIds: string[];
   setEnabledModelIds: Dispatch<SetStateAction<string[]>>;
+  probeLabels?: Record<string, string>;
   probeModels: string[];
   showAdvanced: boolean;
   onToggleAdvanced: () => void;
@@ -56,6 +67,8 @@ export function CompatibleEndpointForm({
   showConnectionOptions,
   apiProtocol,
   onChangeProtocol,
+  sessionAffinity,
+  onChangeSessionAffinity,
   probeError,
   onRetryProbe,
   search,
@@ -64,6 +77,7 @@ export function CompatibleEndpointForm({
   onSelectModel,
   enabledModelIds,
   setEnabledModelIds,
+  probeLabels,
   probeModels,
   showAdvanced,
   onToggleAdvanced,
@@ -73,12 +87,17 @@ export function CompatibleEndpointForm({
 }: CompatibleEndpointFormProps) {
   const styles = useThemedStyles(createModelsStyles);
   const { t } = useLingui();
-  const protocolChoices: { key: ModelApiProtocol; label: string }[] = [
-    { key: "chat-completions", label: t`Chat Completions` },
-    { key: "responses", label: t`Responses` },
-    { key: "anthropic-messages", label: t`Anthropic Messages` },
-  ];
+  const manual = t`Other model…`;
+  const protocolChoices = modelProtocolChoices();
   const apiProtocolLabel = protocolChoices.find((choice) => choice.key === apiProtocol)?.label;
+  // Typing an id belongs to the server it was chosen for.
+  const [typingAt, setTypingAt] = useState<string | null>(null);
+  const listed = offersFoundModels(
+    compatibleRows,
+    modelId,
+    typingAt !== null && sameCompatibleModelEndpoint(typingAt, baseUrl),
+  );
+  const pickerOpen = compatibleRows.length > 0 && showModelPicker;
 
   return (
     <>
@@ -91,6 +110,7 @@ export function CompatibleEndpointForm({
             autoCorrect={false}
             editable={!busy}
             onChangeText={onChangeBaseUrl}
+            onBlur={() => onChangeBaseUrl(baseUrl)}
             placeholder={t`http://127.0.0.1:8000/v1`}
             placeholderTextColor={native.tertiaryLabel}
             style={styles.keyInput}
@@ -104,13 +124,15 @@ export function CompatibleEndpointForm({
       ) : (
         <Text style={[styles.sectionTitle, { marginTop: 12 }]}>{t`Model`}</Text>
       )}
-      {compatibleRows.includes(modelId) && !showModelPicker ? (
-        <Text style={styles.secondary}>{modelId}</Text>
+      {listed && !showModelPicker ? (
+        <Text style={styles.secondary}>
+          {compatibleModelLabel(probeLabels, modelId) || t`Choose a model`}
+        </Text>
       ) : null}
-      {showModelPicker && search.showSearch ? (
+      {pickerOpen && search.showSearch ? (
         <ListSearchInput query={search.query} setQuery={search.setQuery} />
       ) : null}
-      {showModelPicker && compatibleRows.length ? (
+      {pickerOpen ? (
         <View style={styles.card}>
           {search.visible.map((entry) => (
             // The switch sits beside the radio, not inside it: an accessible
@@ -121,6 +143,7 @@ export function CompatibleEndpointForm({
                 accessibilityState={{ selected: entry === modelId }}
                 disabled={probing}
                 onPress={() => {
+                  setTypingAt(null);
                   onSelectModel(entry);
                   onToggleModelPicker();
                 }}
@@ -130,11 +153,11 @@ export function CompatibleEndpointForm({
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.modelLabel}>{entry}</Text>
+                <Text style={styles.modelLabel}>{compatibleModelLabel(probeLabels, entry)}</Text>
                 {entry === modelId ? <Checkmark /> : null}
               </Pressable>
               <NativeSwitch
-                accessibilityLabel={entry}
+                accessibilityLabel={compatibleModelLabel(probeLabels, entry)}
                 value={entry === modelId || enabledModelIds.includes(entry)}
                 onValueChange={(value) =>
                   setEnabledModelIds((current) => toggleEnabledModelId(current, entry, value))
@@ -143,41 +166,48 @@ export function CompatibleEndpointForm({
               />
             </View>
           ))}
-          {compatibleRows.includes(modelId) ? (
-            <Pressable
-              accessibilityRole="radio"
-              accessibilityState={{ selected: false }}
-              disabled={probing}
-              onPress={() => onSelectModel("")}
-              style={({ pressed }) => [
-                styles.modelRow,
-                probing && styles.disabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.modelLabel}>{t`Other model…`}</Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ selected: false }}
+            disabled={probing}
+            onPress={() => {
+              setTypingAt(baseUrl);
+              // A typed id the server did not list is kept for editing.
+              if (compatibleRows.includes(modelId)) onSelectModel("");
+              onToggleModelPicker();
+            }}
+            style={({ pressed }) => [
+              styles.modelRow,
+              probing && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.modelLabel}>{manual}</Text>
+          </Pressable>
         </View>
       ) : null}
-      {compatibleRows.includes(modelId) ? null : (
+      {listed ? null : (
         <>
           <TextInput
             accessibilityLabel={t`Model id`}
             autoCapitalize="none"
             autoCorrect={false}
             editable={!busy && !probing}
-            onChangeText={onSelectModel}
+            onChangeText={(next) => {
+              setTypingAt(baseUrl);
+              onSelectModel(next);
+            }}
             placeholder={t`exact-model-id`}
             placeholderTextColor={native.tertiaryLabel}
             style={styles.keyInput}
             value={modelId}
           />
-          {probeModels.length ? (
+          {compatibleRows.length ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                onSelectModel(probeModels[0] ?? "");
+                setTypingAt(null);
+                onSelectModel("");
               }}
               style={({ pressed }) => [pressed && styles.pressed]}
             >
@@ -235,6 +265,12 @@ export function CompatibleEndpointForm({
                   />
                 </View>
               </MenuPickerMenu>
+              <SettingsSwitch
+                label={t`Send a stable session ID per chat`}
+                value={sessionAffinity}
+                disabled={busy}
+                onChange={onChangeSessionAffinity}
+              />
               <HeaderRowsEditor
                 rows={headerRows}
                 onChange={onChangeHeaderRows}

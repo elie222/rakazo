@@ -6,7 +6,7 @@ import type {
   MessagingInboundEvent,
   MessagingInboundMessage,
 } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { Message } from "chat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
@@ -107,7 +107,13 @@ function webhook(body: unknown, headers: Record<string, string> = {}) {
   });
 }
 
-function encryptedWebhook(payload: unknown, validSignature = true, pretty = false) {
+function encryptedWebhook(
+  payload: unknown,
+  validSignature = true,
+  pretty = false,
+  // A fresh timestamp by default, so the signature window accepts the delivery.
+  timestamp = String(Math.floor(Date.now() / 1000)),
+) {
   const iv = Buffer.alloc(16, 1);
   const key = createHash("sha256").update(encryptKey).digest();
   const cipher = createCipheriv("aes-256-cbc", key, iv);
@@ -117,7 +123,6 @@ function encryptedWebhook(payload: unknown, validSignature = true, pretty = fals
     cipher.final(),
   ]).toString("base64");
   const body = pretty ? JSON.stringify({ encrypt }, null, 2) : JSON.stringify({ encrypt });
-  const timestamp = "1700000000";
   const nonce = "test-nonce";
   const signature = createHash("sha256")
     .update(timestamp + nonce + encryptKey + body)
@@ -265,6 +270,17 @@ describe("Lark messaging conformance", () => {
       );
     },
   );
+
+  it("refuses a signed delivery whose timestamp is outside the window", async () => {
+    const { surface, events } = createSurface(true);
+    const hourAgo = String(Math.floor(Date.now() / 1000) - 60 * 60);
+    const response = await surface.handleWebhook(
+      "lark",
+      encryptedWebhook(message(), true, false, hourAgo),
+    );
+    expect(response?.status).toBe(403);
+    expect(events).toEqual([]);
+  });
 
   it("sends with a dedupe id Lark honors, so a repeated send of one message arrives once", async () => {
     const { surface } = createSurface();
@@ -1077,7 +1093,7 @@ describe("Lark inbound images", () => {
     ["an unsupported format", () => images.set("img-1", Buffer.from("not an image"))],
     [
       "an oversized image",
-      () => images.set("img-1", Buffer.concat([png, Buffer.alloc(ATTACHMENT_MAX_BYTES)])),
+      () => images.set("img-1", Buffer.concat([png, Buffer.alloc(10 * 1024 * 1024)])),
     ],
     ["a failed download", () => undefined],
   ])("still delivers the message when %s cannot be read", async (_label, arrange) => {

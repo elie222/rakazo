@@ -9,6 +9,29 @@ import type { ToolRefusal } from "./tool-refusal.js";
 import { refusalCode } from "./tool-refusal.js";
 import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
 
+/** Built-in tools that manage saved credentials rather than return external API responses. */
+const BUILTIN_SECRET_TOOLS = new Set([
+  "request_secret",
+  "generate_secret",
+  "list_secrets",
+  "forget_secret",
+]);
+
+/** Built-in tools whose names mention credentials but return already-redacted API responses. */
+const BUILTIN_AUTHENTICATED_TOOLS = new Set(["secret_request"]);
+
+/** Unknown external tools whose names suggest secret values stay restricted by default. */
+const EXTERNAL_SECRET_TOOL = /secret/i;
+
+/**
+ * Whether a tool's results, screenshots and errors must never be logged or kept in history.
+ */
+export function isSecretTool(name: string): boolean {
+  if (BUILTIN_SECRET_TOOLS.has(name)) return true;
+  if (BUILTIN_AUTHENTICATED_TOOLS.has(name)) return false;
+  return EXTERNAL_SECRET_TOOL.test(name);
+}
+
 function isAuditableToolResult(value: unknown): value is {
   kind: "agent_tool_result";
   content: unknown[];
@@ -47,7 +70,7 @@ function exitCode(result: unknown): number | undefined {
  * exited non-zero failed, though the tool itself returned normally.
  */
 export function toolCompletionOutcome(
-  completion: AgentToolCompletion,
+  completion: Pick<AgentToolCompletion, "paused" | "error" | "result">,
 ): "succeeded" | "failed" | undefined {
   if (completion.paused) return undefined;
   const error =
@@ -73,7 +96,7 @@ export function toolCompletionAuditPayload(
     durationMs,
     outcome: outcome === "failed" ? "error" : (outcome ?? "paused"),
   };
-  if (error !== undefined) {
+  if (error !== undefined && !isSecretTool(completion.name)) {
     payload.error = sanitizeConnectorError(error, secrets);
   }
   if (!isAuditableToolResult(completion.result)) return payload;
@@ -103,13 +126,35 @@ export function toolCompletionAuditPayload(
   return payload;
 }
 
+/** A call turned away with `refusal(...)`, either directly or inside a runtime result's details. */
+function isRefusedResult(result: unknown): boolean {
+  return (
+    refusalCode(result) !== undefined ||
+    refusalCode((result as { details?: unknown } | null)?.details) !== undefined
+  );
+}
+
 export async function appendToolCompletionAudit(
   deps: { events: Pick<ThreadEvents, "append"> },
   target: { spaceId: string; threadId: string; botId: string; runId: string },
   completion: AgentToolCompletion,
   secrets: string[] = [],
+  /** The call was turned away with a tagged refusal, already logged by its code alone. */
+  { refused = false }: { refused?: boolean } = {},
 ): Promise<void> {
   const payload = toolCompletionAuditPayload(completion, secrets);
+  const code = exitCode(completion.result);
+  const toolError =
+    payload.outcome === "error" &&
+    !refused &&
+    !isRefusedResult(completion.result) &&
+    !isSecretTool(completion.name)
+      ? typeof payload.error === "string"
+        ? payload.error
+        : code !== undefined && code !== 0
+          ? `exit code ${code}`
+          : undefined
+      : undefined;
   getLogger().info("agent.tool.completed", {
     "run.id": target.runId,
     "space.id": target.spaceId,
@@ -118,6 +163,7 @@ export async function appendToolCompletionAudit(
     tool: payload.name,
     "tool.outcome": payload.outcome,
     "tool.duration_ms": payload.durationMs,
+    ...(toolError ? { "tool.error": toolError } : {}),
   });
   try {
     await deps.events.append({

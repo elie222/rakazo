@@ -1,8 +1,21 @@
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import type { BrowserEgressConsentProof } from "@rakazo/contracts";
+import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import WebSocket from "ws";
-import type { HostComputerFrame } from "../../computers/host/host-computer-protocol.js";
-import { HOST_COMPUTER_MAX_BYTES } from "../../computers/host/host-computer-protocol.js";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import WebSocket, { createWebSocketStream } from "ws";
+import {
+  BrowserEgressRefusedError,
+  connectBrowserEgressDestination,
+} from "../../computers/host/browser-egress-destination.js";
+import type {
+  HostComputerFrame,
+  HostComputerRequest,
+} from "../../computers/host/host-computer-protocol.js";
+import {
+  HOST_COMPUTER_MAX_BYTES,
+  hostComputerRequestPool,
+  isHostComputerLifecycle,
+} from "../../computers/host/host-computer-protocol.js";
 import type { HostComputerCall } from "../../computers/host/host-computer-runner.js";
 import { createHostComputerRunner } from "../../computers/host/host-computer-runner.js";
 import type {
@@ -10,11 +23,13 @@ import type {
   UserDeviceRevokeReason,
 } from "../../computers/host/user-device-protocol.js";
 import {
+  closeReasonText,
   USER_DEVICE_REVOKED_HEADER,
   userDeviceRevokeReason,
   userDeviceServerMessage,
 } from "../../computers/host/user-device-protocol.js";
 import type { HostScreen } from "../../computers/screens/host-screen.js";
+import { bridgeBrowserEgressStreams, openBrowserEgressSocket } from "./browser-egress-relay.js";
 
 /** One frame or request plus its small envelope, in either direction. */
 export const USER_DEVICE_MAX_MESSAGE_BYTES = HOST_COMPUTER_MAX_BYTES + 4096;
@@ -29,12 +44,24 @@ export interface UserDeviceClientOptions {
   serverHeaders?: (url: string) => Record<string, string>;
   token: string;
   root: string;
-  /** Drives this computer's apps. Owned by the caller, which closes it. */
+  /** Drives this computer's apps. Dedicated to this client and closed with it. */
   screen?: HostScreen;
   /** The server revoked the device or rejected its token. The client has already stopped. */
   onRevoked: (reason?: UserDeviceRevokeReason) => void;
   /** Whether this computer lets the server's bots run anything. Asked before every request. */
-  authorize: () => Promise<boolean>;
+  authorize: (lifecycle?: boolean) => Promise<boolean>;
+  /** Sites separately confirmed in the native UI for this paired account. */
+  browserEgress?: (
+    botId: string,
+    approvedHosts: readonly string[],
+    consent: BrowserEgressConsentProof,
+  ) => Promise<
+    | {
+        hosts: ReadonlySet<string>;
+        signal: AbortSignal;
+      }
+    | undefined
+  >;
   retryMs?: { min: number; max: number };
 }
 
@@ -47,10 +74,42 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   if (secureHttpOrigin(options.serverUrl) === null)
     throw new Error("Local computer access requires HTTPS or loopback");
   const retry = options.retryMs ?? { min: 1_000, max: 60_000 };
-  const runner = createHostComputerRunner({ root: options.root, screen: options.screen });
-  runner.setEnabled(true);
   const url = new URL(USER_DEVICE_CONNECT_PATH, options.serverUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const runner = createHostComputerRunner({
+    root: options.root,
+    screen: options.screen,
+    async browserEgressStatus({ botId, approvedHosts, consent }) {
+      const grant = await options.browserEgress?.(botId, approvedHosts, consent);
+      return grant && !grant.signal.aborted ? [...grant.hosts] : null;
+    },
+    async browserEgress(request, signal) {
+      const grant = await options.browserEgress?.(
+        request.botId,
+        request.approvedHosts,
+        request.consent,
+      );
+      if (!grant)
+        throw new BrowserEgressRefusedError("Browser routing needs approval on your computer");
+      const linked = AbortSignal.any([signal, grant.signal]);
+      const tcp = await connectBrowserEgressDestination(request.host, grant.hosts, linked);
+      const localClosed = new AbortController();
+      const closed = () => localClosed.abort();
+      tcp.on("error", closed);
+      tcp.once("close", closed);
+      try {
+        const connected = AbortSignal.any([linked, localClosed.signal]);
+        const join = new URL(BROWSER_EGRESS_DESKTOP_PATH, url);
+        const relay = await openBrowserEgressSocket(join, request.ticket, connected);
+        tcp.off("error", closed);
+        tcp.off("close", closed);
+        await bridgeBrowserEgressStreams(tcp, createWebSocketStream(relay), linked);
+      } finally {
+        tcp.destroy();
+      }
+    },
+  });
+  runner.setEnabled(true);
   let stopped = false;
   let attempt = 0;
   let socket: WebSocket | undefined;
@@ -63,6 +122,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     clearTimeout(reconnectTimer);
     runner.close();
     socket?.terminate();
+    if (options.screen) void bestEffort("close the device screen driver", options.screen.close());
   }
 
   function cancelAll() {
@@ -114,16 +174,25 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     ws.on("unexpected-response", (request, response) => {
       request.destroy();
       ws.terminate();
-      if (response.statusCode === 401)
+      if (response.statusCode === 401) {
         revoked(
           userDeviceRevokeReason.safeParse(response.headers[USER_DEVICE_REVOKED_HEADER]).data,
         );
+        return;
+      }
+      getLogger().warn("user device client unexpected response", {
+        statusCode: response.statusCode,
+      });
     });
     ws.on("open", () => {
       openedAt = Date.now();
       // A silent network drop otherwise leaves the device looking connected for hours.
       ping = setInterval(() => {
         if (!alive) {
+          getLogger().warn("user device client ping timeout", {
+            durationMs: Date.now() - openedAt,
+            inFlightCount: calls.size,
+          });
           ws.terminate();
           return;
         }
@@ -132,14 +201,28 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       }, PING_INTERVAL_MS);
       ping.unref();
     });
+    ws.on("ping", () => {
+      alive = true;
+    });
     ws.on("pong", () => {
       alive = true;
     });
-    ws.on("error", () => {
+    ws.on("error", (error) => {
       /* "close" follows and reconnects. */
+      getLogger().warn("user device client socket error", { error });
     });
-    ws.on("close", () => {
+    ws.on("close", (code, reason) => {
       clearInterval(ping);
+      const inFlightCount = calls.size;
+      const durationMs = openedAt ? Date.now() - openedAt : 0;
+      if (!stopped) {
+        getLogger().warn("user device client socket closed", {
+          code,
+          reason: closeReasonText(reason),
+          durationMs,
+          inFlightCount,
+        });
+      }
       // A lost response is never retried, so in-flight work stops with the connection.
       for (const { call } of calls.values()) call.abort();
       calls.clear();
@@ -147,7 +230,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
         socket = undefined;
         refuseWaiting = undefined;
       }
-      if (openedAt && Date.now() - openedAt >= PING_INTERVAL_MS) attempt = 0;
+      if (openedAt && durationMs >= PING_INTERVAL_MS) attempt = 0;
       scheduleReconnect();
     });
     ws.on("message", (data, isBinary) => {
@@ -196,15 +279,19 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       });
     }
 
-    async function handle(id: string, request: unknown) {
+    async function handle(id: string, request: HostComputerRequest) {
       authorizing.add(id);
-      const allowed = await options.authorize().catch(() => false);
+      const pool = hostComputerRequestPool(request);
+      const allowed =
+        pool === "command"
+          ? await options.authorize(isHostComputerLifecycle(request)).catch(() => false)
+          : options.browserEgress !== undefined;
       if (!authorizing.delete(id) || socket !== ws) return;
       if (!allowed) {
         await send(id, { error: NOT_ALLOWED_MESSAGE }).catch(() => undefined);
         return;
       }
-      const call = runner.begin();
+      const call = runner.begin(pool);
       if (!call) {
         await send(id, { error: BUSY_MESSAGE }).catch(() => undefined);
         return;

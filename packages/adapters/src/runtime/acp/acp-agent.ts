@@ -24,6 +24,7 @@ export interface AcpAgentDescriptor {
    * `files` is a private folder for this turn only.
    */
   launch(input: {
+    cwd: string;
     files: string;
     instructions: string;
     toolServer: string;
@@ -41,6 +42,12 @@ export interface AcpAgentDescriptor {
    * other than the protocol's `name` field. Undefined when the update names no tool.
    */
   reportedToolName?(update: Record<string, unknown>): string | undefined;
+  /**
+   * Native tool names the CLI still exposes despite turning its own tools off. Permission
+   * requests for these are cancelled and reported updates are ignored instead of stopping the
+   * whole turn, so the model can continue with Rakazo's tools.
+   */
+  deniedOwnTools?: ReadonlySet<string>;
   /**
    * Whether an error answering a resume means the CLI has no such session, where it says so in a
    * way other than the protocol's invalid-params answer.

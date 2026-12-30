@@ -92,6 +92,8 @@ function setup(
     botEmailMessage: {
       findUnique: vi.fn(findSaved),
       findUniqueOrThrow: vi.fn(findSaved),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
       update: vi.fn(
         async (args: { where: { botId_key: { key: string } }; data: { attachments: unknown } }) => {
           const row = inbox.get(args.where.botId_key.key);
@@ -103,10 +105,28 @@ function setup(
       create: saveEmail,
     },
     routine: {
-      findMany: vi.fn(async ({ where }: { where: { emailSenders: { in: string[] } } }) =>
-        routines
-          .filter((routine) => where.emailSenders.in.includes(String(routine.emailSenders)))
-          .map((routine) => ({ eventFilters: {}, ...routine })),
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { AND: [{ OR: { subscriptions: { array_contains: [{ senders: string }] } }[] }] };
+        }) =>
+          routines
+            .filter((routine) =>
+              where.AND[0].OR.some(
+                (item) => item.subscriptions.array_contains[0].senders === routine.emailSenders,
+              ),
+            )
+            .map((routine) => ({
+              ...routine,
+              subscriptions: [
+                {
+                  kind: "email",
+                  senders: routine.emailSenders,
+                  ...(routine as { eventFilters?: { email?: object } }).eventFilters?.email,
+                },
+              ],
+            })),
       ),
     },
     user: {
@@ -115,6 +135,7 @@ function setup(
       ),
     },
     space: { findUnique: vi.fn(async () => bot?.space ?? null) },
+    message: { findFirst: vi.fn(async () => null) },
   };
   prisma.$transaction = (run: (tx: unknown) => unknown) => run(prisma);
   const deps: EmailInboundDeps = {

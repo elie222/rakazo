@@ -50,16 +50,13 @@ postgres("attach_file (PostgreSQL)", () => {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await prisma.task.create({
-        data: { spaceId, userId, botId: bot.id, threadId, prompt: "Attach", status: "running" },
-      });
       return prisma.run.create({
         data: {
           spaceId,
           userId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Attach",
           status: "running",
           trigger: "user_message",
           leaseOwner: "worker-1",
@@ -188,6 +185,12 @@ postgres("attach_file (PostgreSQL)", () => {
     expect(after.messages.map((message) => message.blocks)).toEqual([
       [expect.objectContaining({ kind: "image", artifactId: posted.artifactId })],
     ]);
+  });
+
+  it("shows the bot the text of the file it attached", async () => {
+    bytes = new TextEncoder().encode("date,amount\n2026-09-01,-450.00\n");
+    const posted = await attach({ path: "exports/statement.csv" }, { owner: "worker-1", fence: 1 });
+    expect(posted).toMatchObject({ ok: true, content: "date,amount\n2026-09-01,-450.00\n" });
   });
 
   it("posts a fresh screen image as a routine's chat attachment", async () => {

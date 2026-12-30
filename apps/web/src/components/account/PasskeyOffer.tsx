@@ -94,7 +94,7 @@ export function PasskeyOffer() {
   return (
     <section
       data-testid="passkey-offer"
-      className="mx-3 mb-2 rounded-xl border border-border bg-card px-3 py-3 text-card-foreground"
+      className="mx-2.5 rounded-xl border border-border bg-card px-2.5 py-3 text-card-foreground"
     >
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 text-body">
@@ -103,6 +103,7 @@ export function PasskeyOffer() {
         <Button
           variant="ghost"
           size="icon-xs"
+          className="-me-1"
           aria-label={t`Dismiss`}
           disabled={pending}
           onClick={close}

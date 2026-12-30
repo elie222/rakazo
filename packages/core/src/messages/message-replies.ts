@@ -1,5 +1,10 @@
 import type { MessageAuthor, MessageBlock, ReplyPreview, ReplyQuote } from "@rakazo/contracts";
-import { MessageAuthorSchema, ReplyPreviewSchema, ReplyQuotesSchema } from "@rakazo/contracts";
+import {
+  MessageAuthorSchema,
+  peerReceiptMarksUnread,
+  ReplyPreviewSchema,
+  ReplyQuotesSchema,
+} from "@rakazo/contracts";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
 import { displayName } from "../bots/display-name.js";
 import type { ThreadItem, VoiceChatMessage } from "../calls/voice-chat-groups.js";
@@ -120,6 +125,14 @@ export function otherAuthor(
   return author && meId && author.id !== meId ? author : undefined;
 }
 
+/** Only your own messages sit on the sending side; everyone else's arrive like a bot's. */
+export function isOwnMessage(
+  message: { role: string; author?: MessageAuthor },
+  meId: string | undefined,
+): boolean {
+  return message.role === "user" && !otherAuthor(message.author, meId);
+}
+
 type SenderMessage = VoiceChatMessage & { author?: MessageAuthor; botId?: string };
 
 /** Later messages in a visible sender group do not need another sender header. */
@@ -160,17 +173,18 @@ export function continuedSenderMessageIds(
 
 /**
  * A message that leaves the chat unread for this viewer until they read it: a bot's, or one
- * someone else in the space wrote. Their own never does. Takes a stored message or a live
- * event's payload.
+ * someone else in the space wrote, or a peer receipt marked unread on delivery. Their own
+ * never does. Takes a stored message or a live event's payload.
  */
 export function messageUnreadFor(
-  message: { role?: unknown; author?: unknown },
+  message: { role?: unknown; author?: unknown; blocks?: unknown },
   meId: string | undefined,
 ) {
-  return (
-    message.role === "bot" ||
-    (message.role === "user" && Boolean(otherAuthor(payloadAuthor(message).author, meId)))
-  );
+  if (message.role === "bot") return true;
+  if (message.role !== "user") return false;
+  const { author } = payloadAuthor(message);
+  if (author) return Boolean(otherAuthor(author, meId));
+  return peerReceiptMarksUnread(message.blocks);
 }
 
 /**

@@ -1,6 +1,12 @@
+import { sliceWellFormed } from "@rakazo/core";
 import type { Message, Prisma, PrismaClient } from "@rakazo/db";
 import { mayBeChannelMessage } from "@rakazo/db";
-import { meetingTranscriptText, readMeetingTurns } from "./meeting-transcript.js";
+import {
+  meetingAttendeesForModel,
+  meetingTranscriptText,
+  readMeetingAttendance,
+  readMeetingTurns,
+} from "./meeting-transcript.js";
 
 type MeetingChat = { spaceId: string; botId: string };
 type EarlierMeetingCursor = { ended_at: string; meeting_id: string };
@@ -13,7 +19,6 @@ const meetingSummary = {
   platform: true,
   closedAt: true,
   status: true,
-  sharedArtifact: { select: { name: true } },
 } satisfies Prisma.MeetingSessionSelect;
 type MeetingChatThread = {
   id: string;
@@ -50,7 +55,9 @@ function completedMeetings(chat: MeetingChat): Prisma.MeetingSessionWhereInput {
 }
 
 export async function recentChatMeetings(
-  prisma: Pick<PrismaClient, "meetingSession">,
+  prisma: Pick<PrismaClient, "meetingSession"> & {
+    artifact?: Pick<PrismaClient["artifact"], "findMany">;
+  },
   chat: MeetingChat,
 ) {
   const latest = await prisma.meetingSession.findMany({
@@ -59,17 +66,39 @@ export async function recentChatMeetings(
     orderBy: meetingOrder,
     take: 5,
   });
-  if (latest.length < 5 || latest.some(({ status }) => status === "ready")) return latest;
-  const olderReady = await prisma.meetingSession.findFirst({
-    where: {
-      ...completedMeetings(chat),
-      status: "ready",
-      id: { notIn: latest.map(({ id }) => id) },
-    },
-    select: meetingSummary,
-    orderBy: meetingOrder,
-  });
-  return olderReady ? [...latest, olderReady] : latest;
+  let rows = latest;
+  if (latest.length >= 5 && !latest.some(({ status }) => status === "ready")) {
+    const olderReady = await prisma.meetingSession.findFirst({
+      where: {
+        ...completedMeetings(chat),
+        status: "ready",
+        id: { notIn: latest.map(({ id }) => id) },
+      },
+      select: meetingSummary,
+      orderBy: meetingOrder,
+    });
+    if (olderReady) rows = [...latest, olderReady];
+  }
+  const sessionIds = rows.map((row) => row.id);
+  const artifactsBySession =
+    sessionIds.length > 0 && prisma.artifact
+      ? new Map(
+          (
+            await prisma.artifact.findMany({
+              where: { meetingSessionId: { in: sessionIds } },
+              select: { meetingSessionId: true, name: true },
+            })
+          )
+            .filter((row): row is { meetingSessionId: string; name: string } =>
+              Boolean(row.meetingSessionId),
+            )
+            .map((row) => [row.meetingSessionId, { name: row.name }]),
+        )
+      : undefined;
+  return rows.map((row) => ({
+    ...row,
+    sharedArtifact: artifactsBySession?.get(row.id) ?? null,
+  }));
 }
 
 export async function listChatTranscripts(
@@ -114,13 +143,17 @@ export async function readChatMeeting(
 ) {
   const meeting = await prisma.meetingSession.findFirst({
     where: { ...completedMeetings(chat), id, status: "ready" },
-    select: { id: true, transcript: true },
+    select: { id: true, transcript: true, attendees: true },
   });
   if (meeting?.transcript == null) return null;
   const transcript = meetingTranscriptText(readMeetingTurns(meeting.id, meeting.transcript));
-  const end = offset + 8_000;
+  const chunk = sliceWellFormed(transcript.slice(offset), 8_000);
+  const end = offset + chunk.length;
+  // Only the first page, so reading on does not repeat the list.
+  const attendance = offset === 0 ? readMeetingAttendance(meeting.id, meeting.attendees) : null;
   return {
-    transcript: transcript.slice(offset, end),
+    transcript: chunk,
     next_offset: end < transcript.length ? end : null,
+    ...(attendance && meetingAttendeesForModel(attendance)),
   };
 }

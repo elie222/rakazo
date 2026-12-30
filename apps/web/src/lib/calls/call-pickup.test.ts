@@ -41,3 +41,16 @@ it("stops ringing immediately on abort and releases a late microphone grant", as
   expect(stopTrack).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
 });
+
+it("removes its abort listeners when ringing finishes normally", async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const addSpy = vi.spyOn(controller.signal, "addEventListener");
+  const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
+
+  const pending = pickUp(controller.signal);
+  await vi.advanceTimersByTimeAsync(2_000);
+  await pending;
+
+  expect(removeSpy).toHaveBeenCalledTimes(addSpy.mock.calls.length);
+});

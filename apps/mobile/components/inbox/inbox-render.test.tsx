@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -17,12 +17,14 @@ import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
 import { inboxItemKey, spaceInboxItems } from "../../lib/inbox/inbox-spaces";
 import { useCollapsedSections } from "../../lib/inbox/sections/use-collapsed-sections";
 import { useInboxDay } from "../../lib/inbox/use-inbox-day";
+import { useInboxView } from "../../lib/inbox/use-inbox-view";
 import { scheduleFocusPrompt } from "../../lib/notifications/focus-prompt";
 import type { SaveSend } from "../../lib/query/query";
-import { usePublishSearchInbox } from "../../lib/search/use-publish-search-inbox";
+import { searchSheetRows } from "../../lib/search/search-sheet";
 import type { NativeRowMenu } from "../native/native-row";
+import { AccountChatRow, AccountHeading, AccountPinnedRow } from "./account-inboxes";
 import { useInboxRenderItem } from "./inbox-render-item";
-import { BotRow } from "./inbox-rows";
+import { BotRow, SelectedChatContext } from "./inbox-rows";
 
 type MenuProps = {
   actions: { id: string; title: string; attributes?: { disabled?: boolean } }[];
@@ -58,6 +60,7 @@ vi.mock("react-native", () => {
   const flatten = (style: unknown): CSSProperties =>
     Object.assign({}, ...[style].flat(Number.POSITIVE_INFINITY).filter(Boolean));
   return {
+    I18nManager: { isRTL: false },
     Alert: { alert: ui.alert },
     AppState: {
       addEventListener: (_event: string, listener: (state: string) => void) => {
@@ -157,6 +160,10 @@ vi.mock("expo-router", () => {
 });
 // The real server client reads React Native's __DEV__ global, which tests do not define.
 vi.mock("../../lib/api/api-server", () => ({}));
+vi.mock("./account-switching", () => ({
+  accountServer: () => ({ apiBase: "", headers: {} }),
+  useAccountSwitching: () => ({ canAct: () => true, switchToAccount: vi.fn() }),
+}));
 vi.mock("../../lib/api/api", () => ({
   rpc: ui.rpc,
   captureApiRequestContext: async (spaceId: string | null = "space-selected") => ({
@@ -216,15 +223,24 @@ vi.mock("../../lib/notifications/focus-prompt", () => ({
 vi.mock("../bots/bot-avatar", () => ({
   BotAvatar: ({
     identity,
+    activity,
     muted,
     motion,
   }: {
     identity: string;
+    activity?: string;
     muted?: boolean;
     motion?: string;
   }) => {
     ui.avatars.push(identity);
-    return <b data-identity={identity} data-muted={String(Boolean(muted))} data-motion={motion} />;
+    return (
+      <b
+        data-identity={identity}
+        data-activity={activity ?? ""}
+        data-muted={String(Boolean(muted))}
+        data-motion={motion}
+      />
+    );
   },
 }));
 vi.mock("../bots/group-avatar", () => ({ GroupAvatar: () => null }));
@@ -232,11 +248,11 @@ vi.mock("../bots/group-avatar", () => ({ GroupAvatar: () => null }));
 vi.mock("./inbox-swipe-row", () => ({
   InboxSwipeRow: ({
     rowKey,
-    sections,
+    sections = [],
     children,
   }: {
     rowKey: string;
-    sections: { id: string }[];
+    sections?: { id: string }[];
     children: ReactElement;
   }) => {
     ui.swipeRows.push([rowKey, ...sections.map((section) => section.id)].join(" "));
@@ -442,6 +458,13 @@ it("updates a mounted inbox row when the phone clock changes", () => {
   } finally {
     act(() => resetI18nForTests());
   }
+});
+
+it("keeps a parked bot’s avatar identity separate from its viewport key", () => {
+  const bot = { id: "bot-a", name: "Alpha", preview: "" } as MobileBot;
+  render(<BotRow bot={bot} parkedRowKey="other:bot-a" day={0} now={0} onPress={action} />);
+  expect(ui.avatars).toContain(bot.id);
+  expect(container.querySelector("i[data-row]")?.getAttribute("data-row")).toBe("other:bot-a");
 });
 
 it("renders saved bot rows without a notification setting", () => {
@@ -671,7 +694,7 @@ it("collapses a section from its heading and keeps the choice for the account", 
 it("waits for a saved or live inbox before publishing a remounted session's search roster", () => {
   const publish = ui.setSearchInbox.mockReset();
   function PublishRoster({ me, inboxSpaces }: { me: object | null; inboxSpaces: InboxSpace[] }) {
-    usePublishSearchInbox(inboxSpaces, me !== null);
+    useInboxView(inboxSpaces, me !== null, null);
     return null;
   }
   const me = { spaceId: "space-a" };
@@ -692,6 +715,32 @@ it("waits for a saved or live inbox before publishing a remounted session's sear
   // A loaded inbox may legitimately become empty; only the initial placeholder is skipped.
   render(<PublishRoster key="session-2" me={me} inboxSpaces={[]} />);
   expect(publish).toHaveBeenLastCalledWith([]);
+});
+
+it("keeps blank and typed search results across organizations while the inbox is filtered", () => {
+  const roster = ["active", "other"].map((id) => ({
+    id,
+    name: id,
+    inboxOrganization: { id, name: id },
+    isDefault: true,
+    hasContent: true,
+    bots: [{ id, spaceId: id, name: `Helper ${id}`, preview: "" } as MobileBot],
+    groups: [],
+    botSections: [],
+  }));
+  function FilteredInbox() {
+    const view = useInboxView(roster, true, "other");
+    return <span>{view.spaces.map((space) => space.id).join()}</span>;
+  }
+  render(<FilteredInbox />);
+  expect(container.textContent).toBe("other");
+  const published = ui.setSearchInbox.mock.lastCall![0];
+  for (const query of ["", "Helper"]) {
+    expect(searchSheetRows(published, query, []).map((row) => row.spaceId)).toEqual([
+      "active",
+      "other",
+    ]);
+  }
 });
 
 it("opens bots in each space in share mode without swipe actions or long-press menus", () => {
@@ -1245,6 +1294,65 @@ it("lets screen readers reach a heading's long-press menu through the heading", 
   expect(confirmDeleteSpace).toHaveBeenCalledWith(expect.objectContaining({ id: "space-work" }));
 });
 
+it("folds a Space from the chevron while its name still selects it", () => {
+  const chooseInboxSpace = vi.fn();
+  const toggleCollapsed = vi.fn();
+  const heading = (collapsed?: boolean) =>
+    ({
+      type: "heading",
+      key: "space-work",
+      title: "Work",
+      ...(collapsed === undefined ? {} : { collapsed, count: 3 }),
+      space: {
+        id: "space-work",
+        name: "Work",
+        isDefault: false,
+        canDelete: true,
+        bots: [],
+        groups: [],
+        botSections: [],
+      },
+    }) as unknown as InboxItem;
+  render(
+    <List
+      items={[heading(undefined)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  // A Space with no rows beneath its heading renders no fold chevron.
+  expect(rowLabels()).toEqual(["Work"]);
+  render(
+    <List
+      items={[heading(false)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  expect(rowLabels()).toEqual(["Work", "Collapse Work"]);
+  act(() => container.querySelector<HTMLElement>('button[aria-label="Work"]')!.click());
+  expect(chooseInboxSpace).toHaveBeenCalledExactlyOnceWith("space-work");
+  const fold = () => container.querySelector<HTMLElement>('button[aria-label$=" Work"]')!;
+  expect(fold().dataset.minHeight).toBe("44");
+  // The iOS menu's hold covers both controls; lifting after it neither selects nor folds.
+  for (const control of container.querySelectorAll<HTMLElement>("button"))
+    expect(control.dataset.longPress).toBe("true");
+  act(() => fold().click());
+  expect(toggleCollapsed).toHaveBeenCalledExactlyOnceWith("space:space-work");
+  expect(chooseInboxSpace).toHaveBeenCalledOnce();
+
+  render(
+    <List
+      items={[heading(true)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  expect(fold().getAttribute("aria-label")).toBe("Expand Work");
+  expect(fold().getAttribute("aria-expanded")).toBe("false");
+  expect(fold().textContent).toBe("3");
+});
+
 it("reads a Space with guests as shared with guests", () => {
   const heading = (name: string, hasGuests: boolean) =>
     ({
@@ -1267,4 +1375,153 @@ it("reads a Space with guests as shared with guests", () => {
     container.querySelector('button[aria-label="Clients, Shared with guests"]'),
   ).not.toBeNull();
   expect(container.querySelector('button[aria-label="Work"]')).not.toBeNull();
+});
+
+it("collapses and reorders an account from its heading and long-press menu", () => {
+  const onToggle = vi.fn();
+  const onMoveUp = vi.fn();
+  const onMoveDown = vi.fn();
+  render(
+    <AccountHeading
+      title={{ server: "home.example.com", email: undefined }}
+      collapsed={false}
+      canMoveUp
+      canMoveDown={false}
+      onToggle={onToggle}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+      appearance="light"
+    />,
+  );
+  const heading = container.querySelector<HTMLElement>("button")!;
+  expect(heading.getAttribute("aria-label")).toBe("Collapse home.example.com");
+  expect(heading.getAttribute("aria-expanded")).toBe("true");
+  expect(heading.dataset.minHeight).toBe("44");
+  expect(heading.dataset.longPress).toBe("true");
+  expect(ui.rowMenus.at(-1)?.actions.map((action) => action.id)).toEqual(["toggle", "move-up"]);
+
+  act(() => heading.click());
+  expect(onToggle).toHaveBeenCalledTimes(1);
+
+  act(() => ui.rowMenus.at(-1)?.onAction("move-up"));
+  expect(onMoveUp).toHaveBeenCalledTimes(1);
+  expect(onMoveDown).not.toHaveBeenCalled();
+
+  render(
+    <AccountHeading
+      title={{ server: "Rakazo", email: "me@example.com" }}
+      collapsed
+      count={4}
+      canMoveUp={false}
+      canMoveDown
+      onToggle={onToggle}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+      appearance="light"
+    />,
+  );
+  const collapsedHeading = container.querySelector<HTMLElement>("button")!;
+  expect(collapsedHeading.getAttribute("aria-label")).toBe("Expand Rakazo me@example.com");
+  expect(collapsedHeading.getAttribute("aria-expanded")).toBe("false");
+  expect(collapsedHeading.dataset.value).toBe("4");
+  expect(ui.rowMenus.at(-1)?.actions.map((action) => action.id)).toEqual(["toggle", "move-down"]);
+
+  act(() => ui.rowMenus.at(-1)?.onAction("toggle"));
+  expect(onToggle).toHaveBeenCalledTimes(2);
+  act(() => ui.rowMenus.at(-1)?.onAction("move-down"));
+  expect(onMoveDown).toHaveBeenCalledTimes(1);
+});
+
+it("renders parked pinned avatars and rows with isolated avatar activity, no active selection leak, and full swipe/menu actions", () => {
+  const parkedAccount = {
+    apiBase: "https://server-b.example.com",
+    userId: "user-b",
+    email: "bob@example.com",
+    headers: {},
+    leftAt: 1000,
+  };
+  const pinnedBot = {
+    id: "shared-id",
+    name: "Parked Pinned",
+    preview: "",
+    pinned: true,
+    status: "running",
+    unread: false,
+  } as MobileBot;
+  const recentBot = {
+    id: "shared-id",
+    name: "Parked Recent",
+    preview: "",
+    pinned: false,
+    status: "idle",
+    unread: false,
+  } as MobileBot;
+  const sections = [{ id: "sec-b", name: "Work", position: 0, createdAt: "", updatedAt: "" }];
+  const onAction = vi.fn();
+  const onOrganize = vi.fn();
+  const onEditSection = vi.fn();
+  const onSnooze = vi.fn();
+
+  render(
+    <SelectedChatContext.Provider value="shared-id">
+      <AccountPinnedRow
+        item={{
+          type: "accountPinned",
+          key: 'accountPinned:["https://server-b.example.com","user-b"]',
+          account: parkedAccount,
+          chats: [{ kind: "bot", bot: pinnedBot }],
+          spaceId: "space-b",
+          sections,
+        }}
+        onOpenBot={action}
+        onOpenGroup={action}
+        onAction={onAction}
+        onOrganize={onOrganize}
+        onEditSection={onEditSection}
+        onSnooze={onSnooze}
+      />
+      <AccountChatRow
+        item={{
+          type: "accountChat",
+          key: '["https://server-b.example.com","user-b"]:shared-id',
+          account: parkedAccount,
+          chat: { type: "bot", bot: recentBot },
+          spaceId: "space-b",
+          sections,
+        }}
+        day={0}
+        now={0}
+        onPress={action}
+        onAction={onAction}
+        onOrganize={onOrganize}
+        onEditSection={onEditSection}
+        onSnooze={onSnooze}
+      />
+    </SelectedChatContext.Provider>,
+  );
+
+  // Parked pinned and row avatars get explicit status-derived activity instead of active account live activity.
+  const avatars = Array.from(container.querySelectorAll<HTMLElement>("b[data-identity]"));
+  expect(avatars.map((el) => [el.dataset.identity, el.dataset.activity])).toEqual([
+    ["shared-id", "working"],
+    ["shared-id", "idle"],
+  ]);
+  // Parked row uses a collision-free rowKey and the full swipe host with its own space sections.
+  expect(ui.swipeRows).toEqual(['["https://server-b.example.com","user-b"]:shared-id sec-b']);
+  // Screen-reader actions expose the full action set (unread, archive, pin/unpin) identically to active rows.
+  const pinnedButton = container.querySelector<HTMLElement>('button[aria-label="Parked Pinned"]')!;
+  expect(pinnedButton.dataset.actions).toBe("unread archive unpin");
+  const recentButton = container.querySelector<HTMLElement>(
+    'button[aria-label="Parked Recent, No messages yet"]',
+  )!;
+  expect(recentButton.dataset.actions).toBe("unread archive pin");
+
+  act(() => ui.a11yActions.get("Parked Pinned")?.({ nativeEvent: { actionName: "unpin" } }));
+  act(() =>
+    ui.a11yActions.get("Parked Recent, No messages yet")?.({
+      nativeEvent: { actionName: "archive" },
+    }),
+  );
+  expect(onAction).toHaveBeenNthCalledWith(1, "bot", pinnedBot, "unpin");
+  expect(onAction).toHaveBeenNthCalledWith(2, "bot", recentBot, "archive");
 });

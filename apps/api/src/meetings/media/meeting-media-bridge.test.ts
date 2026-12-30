@@ -32,7 +32,13 @@ describe("meeting media bridge", () => {
     const { emulator, app, session, turn } = fixture();
     const page = await app.request(MEETING_MEDIA_PATH);
     expect(page.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(await page.text()).toContain('alt="Rakazo"');
+    // Recall delivers meeting audio to getUserMedia through a blob: worker.
+    expect(page.headers.get("content-security-policy")).toContain("worker-src 'self' blob:;");
+    expect(page.headers.get("content-security-policy")).toContain("font-src 'self';");
+    expect(await page.text()).toContain('role="img" aria-label="Rakazo"');
+    const font = await app.request(`${MEETING_MEDIA_PATH}/font.woff`);
+    expect(font.status).toBe(200);
+    expect(font.headers.get("content-type")).toBe("font/woff");
     expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: true });
 
     const response = await turn();

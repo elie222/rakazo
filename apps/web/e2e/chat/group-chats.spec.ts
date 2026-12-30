@@ -24,7 +24,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const writerId = await createBot(page, "Research Writer");
 
   await openNewGroup(page);
-  await page.locator("label:has-text('Name') input").fill("Draft team");
+  await page.getByLabel("Name").fill("Draft team");
   const panel = page.getByTestId("side-panel");
   await panel.getByRole("checkbox", { name: "Add Researcher to the group" }).click();
   await panel.getByRole("checkbox", { name: "Add Research Writer to the group" }).click();
@@ -171,15 +171,25 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(composer).toHaveCSS("color", "rgba(0, 0, 0, 0)");
   await expect(mention).toBeVisible();
 
-  await composer.fill(`${await composer.inputValue()}gather sources.`);
+  const sentText = `${draft}gather sources.`;
+  await composer.fill(sentText);
   await composer.press("Enter");
 
-  await expect(page.getByTestId("transcript")).toContainText(/handled|on it|gather/i, {
-    timeout: 60_000,
-  });
   const transcript = page.getByTestId("transcript");
-  await expect(transcript.getByText("Researcher", { exact: true }).first()).toBeVisible();
-  await expect(transcript.getByText("Research Writer", { exact: true }).first()).toBeVisible();
+  // A reply means the sent message is saved, so its row is no longer replaced.
+  await expect(
+    transcript
+      .getByTestId("message-bot-bubble")
+      .filter({ hasText: /handled|on it|gather/i })
+      .first(),
+  ).toBeVisible({ timeout: 60_000 });
+  const sent = transcript.getByTestId("message-user-bubble").filter({ hasText: "gather sources." });
+  await expect(sent.getByRole("button", { name: "@Researcher", exact: true })).toBeVisible();
+  await expect(sent.getByRole("button", { name: "@Research Writer", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "sent-mentions");
+  await sent.selectText();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(sentText);
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
   const researcherMessage = transcript
     .locator("[data-message-id]")
     .filter({ has: page.getByText("Researcher", { exact: true }) })
@@ -231,7 +241,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const answeredQuestion = page
     .getByTestId("question-card")
     .filter({ hasText: "Which city should I use?" });
-  await expect(answeredQuestion).toHaveClass(/opacity-50/);
+  await expect(answeredQuestion).toHaveCSS("opacity", "1");
   await expect(answeredQuestion).not.toContainText("Paris");
   await captureScreenshot(page, testInfo, "answered-question-composer-reply");
 
@@ -240,8 +250,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const replyButton = firstMessage.getByRole("button", { name: "Reply" });
   await expect(replyButton).toBeVisible();
   await replyButton.click();
-  const excerpt = await firstMessage.getByTestId("message-user-bubble").innerText();
-  await expect(page.getByTestId("reply-chip")).toContainText(`You: ${excerpt.split(/\r?\n/u)[0]}`);
+  await expect(page.getByTestId("reply-chip")).toContainText(`You: ${sentText}`);
   await expect(
     page.getByTestId("reply-chip").getByRole("button", { name: "Cancel reply" }),
   ).toBeVisible();
@@ -255,7 +264,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const reviewSnapshotIntercepted = new Promise<void>((resolve) => {
     sawReviewSnapshot = resolve;
   });
-  await page.route("**/rpc/threads/get", async (route) => {
+  await page.route("**/rpc/threads/{get,head}", async (route) => {
     if (route.request().postData()?.includes(reviewGroup.id) !== true) {
       await route.continue();
       return;
@@ -270,7 +279,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(page.getByTestId("transcript").getByTestId("ask-answer")).toHaveCount(0);
   releaseReviewSnapshot();
   await expect(page.getByRole("combobox", { name: "Message Review team" })).toBeVisible();
-  await page.unroute("**/rpc/threads/get");
+  await page.unroute("**/rpc/threads/{get,head}");
   await sidebar.getByRole("button", { name: /^Draft team/ }).click();
   await expect(cityAnswer).toBeVisible();
 

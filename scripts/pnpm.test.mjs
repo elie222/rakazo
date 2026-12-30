@@ -8,6 +8,11 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runPnpm, spawnPnpm } from "./pnpm.mjs";
 
+function removeFixture(dir) {
+  // Windows can briefly keep the executable or its working directory locked after exit.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+}
+
 test("Windows pnpm script entry preserves arguments and process behavior", {
   skip: process.platform !== "win32",
 }, async () => {
@@ -95,32 +100,34 @@ test("Windows pnpm script entry preserves arguments and process behavior", {
     assert.deepEqual(JSON.parse(launched), expected);
     assert.equal(existsSync(marker), false);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeFixture(dir);
   }
 });
 
-test("Windows standalone pnpm executable runs directly with its arguments", {
-  skip: process.platform !== "win32",
-}, () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "pnpm exe "));
-  try {
-    // Any executable named pnpm.exe stands in for the standalone binary.
-    const entry = path.join(dir, "pnpm.exe");
-    copyFileSync(process.execPath, entry);
-    const args = [
-      "-e",
-      "process.stdout.write(JSON.stringify(process.argv.slice(1)))",
-      "space value",
-      "%literal%",
-    ];
-    const output = runPnpm(args, {
-      cwd: dir,
-      env: { ...process.env, PATH: dir, Path: dir, npm_execpath: entry },
-      encoding: "utf8",
-      stdio: "pipe",
-    });
-    assert.deepEqual(JSON.parse(output), ["space value", "%literal%"]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+for (const name of ["pnpm.exe", "pnpm-native.exe"]) {
+  test(`Windows native ${name} runs directly with its arguments`, {
+    skip: process.platform !== "win32",
+  }, () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "pnpm exe "));
+    try {
+      // Any executable with that name stands in for the native binary.
+      const entry = path.join(dir, name);
+      copyFileSync(process.execPath, entry);
+      const args = [
+        "-e",
+        "process.stdout.write(JSON.stringify(process.argv.slice(1)))",
+        "space value",
+        "%literal%",
+      ];
+      const output = runPnpm(args, {
+        cwd: dir,
+        env: { ...process.env, PATH: dir, Path: dir, npm_execpath: entry },
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+      assert.deepEqual(JSON.parse(output), ["space value", "%literal%"]);
+    } finally {
+      removeFixture(dir);
+    }
+  });
+}

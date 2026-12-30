@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -114,7 +114,10 @@ const catalog = Array.from({ length: 11 }, (_, index) => ({
 }));
 
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
-vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/side-insets", () => ({
+  useSideInsets: () => ({}),
+  useSheetPadding: () => ({}),
+}));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 34 }),
   SafeAreaView: ({ children }: { children: ReactNode }) => createElement("div", {}, children),
@@ -168,6 +171,7 @@ vi.mock("../api/api", () => ({
           }
         : undefined;
     const result = mocks.rpc(procedure, input);
+    if (procedure === "analytics/starterCreditRecovery") return result;
     if (procedure === "models/connect") {
       await result;
       const saved = input as {
@@ -252,6 +256,7 @@ vi.mock("../api/api", () => ({
       return { id: "bot-fixture", name: "Fixture", title: "", computerMode: "team" };
     if (procedure === "me")
       return {
+        ...result,
         userId: "user-fixture",
         spaceId: "space-fixture",
         defaultProvider: cloudflare?.provider ?? "openrouter",
@@ -548,6 +553,26 @@ vi.mock("../../components/settings/settings-group", () => ({
       footer,
     ),
   SettingsLabel: ({ children }: { children: ReactNode }) => createElement("h2", {}, children),
+  SettingsInputRow: ({
+    accessibilityLabel,
+    value,
+    onChangeText,
+    editable = true,
+    placeholder,
+  }: {
+    accessibilityLabel?: string;
+    value?: string;
+    onChangeText?: (next: string) => void;
+    editable?: boolean;
+    placeholder?: string;
+  }) =>
+    createElement("input", {
+      "aria-label": accessibilityLabel,
+      value: value ?? "",
+      disabled: !editable,
+      placeholder,
+      onChange: (event: Event) => onChangeText?.((event.target as HTMLInputElement).value),
+    }),
   SettingsSwitch: ({ label }: { label: string }) =>
     createElement("button", { type: "button", role: "switch" }, label),
   SettingsFooter: ({ children }: { children: ReactNode }) => createElement("span", {}, children),
@@ -652,6 +677,9 @@ vi.mock("../../components/ui/text-only-mark", () => ({
   TextOnlyMark: () => createElement("i", { "data-text-only": true }),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: () => null,
+}));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
     ref,
@@ -745,10 +773,10 @@ describe("chat settings model row", () => {
     const row = container.querySelector('button[aria-label="Model"]');
     expect(row?.getAttribute("aria-valuetext")).toBe("Model 3 (OpenRouter)");
     expect(mocks.update).not.toHaveBeenCalled();
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    );
-    await act(async () => save!.click());
+    const header = mocks.setOptions.mock.calls.findLast(([options]) => options.headerRight)![0];
+    const save = header.headerRight() as { props: { label: string; onPress: () => void } };
+    expect(save.props.label).toBe("Save");
+    await act(async () => save.props.onPress());
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({ modelProvider: "openrouter", modelId: "vendor/model-3c" }),
     );
@@ -785,7 +813,8 @@ describe("chat model list", () => {
   it("checks the current model, filters by name or id, and returns the pick", async () => {
     mocks.params = { botId: "bot-fixture", value: "openrouter::vendor/model-2b" };
     await act(async () => root.render(<BotModelScreen />));
-    expect(rows()).toHaveLength(11);
+    // Top 4 models visible up front; the rest wait behind Show more.
+    expect(rows()).toHaveLength(4);
     expect(mocks.setOptions.mock.lastCall![0].headerSearchBarOptions).toMatchObject({
       hideNavigationBar: false,
     });
@@ -803,7 +832,7 @@ describe("chat model list", () => {
     expect(checked[0]!.querySelector("[data-checkmark]")).not.toBeNull();
 
     search("MODEL 1");
-    expect(rows().map((row) => row.textContent)).toEqual(["Model 11", "Model 10", "Model 1"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["Model 1", "Model 10", "Model 11"]);
     search("vendor/model-7g");
     expect(rows().map((row) => row.textContent)).toEqual(["Model 7"]);
 
@@ -835,7 +864,7 @@ describe("chat model list", () => {
     expect(nextList).not.toBe(emptyList);
     act(() => mocks.setOptions.mock.lastCall![0].headerSearchBarOptions.onCancelButtonPress());
     expect(container.querySelector("ul")).not.toBe(nextList);
-    expect(rows()).toHaveLength(11);
+    expect(rows()).toHaveLength(4);
   });
 
   it("says when nothing matches", async () => {
@@ -979,7 +1008,7 @@ describe("provider connection screen", () => {
       "ModelsModel 2",
     );
     const keySection = buttonWithText("Replace API key")!.parentElement!;
-    expect(keySection.firstElementChild?.textContent).toBe("API key");
+    expect(keySection.firstElementChild?.getAttribute("aria-label")).toBe("API key");
     expect(buttonWithText("Replace API key")?.dataset.prominence).toBe("secondary");
     // A model's own limits live in its Manage model screen.
     expect(buttonWithText("Advanced")).toBeUndefined();
@@ -1109,6 +1138,36 @@ describe("provider connection screen", () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    "offers a way back to chat after a failed first key with starter credits: %s",
+    async (starterCredits) => {
+      mocks.connected = false;
+      mocks.rpc.mockImplementation((procedure: string) => {
+        if (procedure === "me") return { starterCredits };
+        if (procedure === "analytics/starterCreditRecovery") return { attempt: 3 };
+        if (procedure === "models/connect") throw new Error("Key refused");
+      });
+      await renderConnection({ makeDefault: true });
+      editField("API key", "fixture-key");
+      await act(async () => buttonWithText("Connect API key")!.click());
+      expect(container.textContent).toContain("Key refused");
+      const fallback = buttonWithText("Try with Rakazo credits");
+      expect(Boolean(fallback)).toBe(starterCredits);
+      if (fallback) {
+        await act(async () => fallback.click());
+        expect(mocks.rpc).toHaveBeenCalledWith("analytics/starterCreditRecovery", {
+          step: "shown",
+          surface: "ios",
+        });
+        expect(mocks.rpc).toHaveBeenCalledWith("analytics/starterCreditRecovery", {
+          step: "clicked",
+          attempt: 3,
+        });
+        expect(mocks.dismissTo).toHaveBeenCalledWith("/");
+      }
+    },
+  );
+
   it("does not return to Voice after its connection request was closed", async () => {
     mocks.connected = false;
     const finished = deferred<void>();
@@ -1142,7 +1201,7 @@ describe("provider connection screen", () => {
       'button[aria-label="1. Turn on device code sign-in in security settings"]',
     );
     await act(async () => setupLink!.click());
-    expect(mocks.openURL).toHaveBeenCalledWith("https://example.com/security");
+    expect(mocks.openBrowser).toHaveBeenCalledWith("https://example.com/security");
     expect(mocks.rpc).not.toHaveBeenCalledWith("models/beginOAuth", expect.anything());
     mocks.openBrowser.mockClear();
     mocks.openBrowser.mockRejectedValueOnce(new Error("Browser unavailable"));
@@ -1224,10 +1283,7 @@ describe("provider connection settings saves", () => {
       }),
     );
     expect(buttonWithText("Save")?.disabled).toBe(true);
-    expect(
-      container.querySelector('input[aria-label="API key"]')?.parentElement?.nextElementSibling
-        ?.textContent,
-    ).toBe("Saved.");
+    expect(buttonWithText("Save")?.parentElement?.nextElementSibling?.textContent).toBe("Saved.");
     editField("Gateway ID", "gateway-updated");
     expect(container.textContent).not.toContain("Saved.");
     editField("Gateway ID", "gateway-fixture");
@@ -1291,8 +1347,8 @@ describe("model role lists", () => {
     expect(container.querySelector('button[aria-label="Provider"]')).toBeNull();
     const main = section("Main model");
     expect([...main.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
-      "1Model 1OpenRouter, Thinking: High",
-      "2Model 2OpenRouter",
+      "1Model 1OpenRouter, High",
+      "2Model 2OpenRouter, Medium",
       "Add fallback",
     ]);
     const approval = [...section("Approval model").querySelectorAll("button")];
@@ -1308,7 +1364,7 @@ describe("model role lists", () => {
     await renderModels();
     expect(
       [...section("Main model").querySelectorAll("button")].map((button) => button.textContent),
-    ).toEqual(["1Choose a model", "2Model 2OpenRouter"]);
+    ).toEqual(["1Choose a model", "2Model 2OpenRouter, Medium"]);
   });
 
   it("adds a fallback from the shared picker and saves it immediately", async () => {
@@ -1316,7 +1372,7 @@ describe("model role lists", () => {
     await renderModels();
     act(() => rowButton("Main model", "Add fallback").click());
     expect(mocks.setOptions).toHaveBeenCalledWith({ title: "Add fallback" });
-    expect(pickerRows()).toHaveLength(10);
+    expect(pickerRows()).toHaveLength(4);
     expect(mocks.setOptions.mock.calls.some(([options]) => options.headerSearchBarOptions)).toBe(
       false,
     );
@@ -1330,19 +1386,25 @@ describe("model role lists", () => {
     expect(roleSaves()).toEqual([{ backups: [pinned(4)] }]);
   });
 
-  it("replaces a row in place from the picker", async () => {
-    mocks.primary = model(1);
+  it("replaces a fallback in place without offering the primary or other fallbacks", async () => {
+    mocks.primary = pinned(1);
     mocks.backups = [model(2), model(3)];
     await renderModels();
     act(() => rowButton("Main model", "Model 2").click());
     expect(mocks.setOptions).toHaveBeenCalledWith({ title: "Main model" });
+    const names = pickerRows().map((row) => row.textContent);
+    expect(names).not.toContain("Model 1");
+    expect(names).not.toContain("Model 3");
     expect(
       pickerRows()
         .filter((row) => row.getAttribute("aria-selected") === "true")
         .map((row) => row.textContent),
     ).toEqual(["Model 2"]);
-    searchModels("vendor/model-5e");
-    await act(async () => pickerRows()[0]!.click());
+    await act(async () =>
+      pickerRows()
+        .find((row) => row.textContent === "Model 5")!
+        .click(),
+    );
     expect(roleSaves()).toEqual([{ backups: [pinned(5), model(3)] }]);
   });
 
@@ -1362,7 +1424,7 @@ describe("model role lists", () => {
     ]);
     expect(ids("Model 3")).toEqual(["thinking", "moveUp", "manage", "remove"]);
     expect(rowButton("Main model", "Model 1").getAttribute("data-accessibility-actions")).toBe(
-      "Thinking: Default,Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
+      "Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
     );
     await menuAction("Model 3", "moveUp");
     expect(rowTitles()).toEqual(["Model 1", "Model 3", "Model 2"]);
@@ -1391,15 +1453,14 @@ describe("model role lists", () => {
     await renderModels();
     const thinking = mocks.menus.get("Model 1")!.actions[0]!;
     expect(thinking.subactions!.map((action) => [action.title, action.state])).toEqual([
-      ["Default", "off"],
       ["Low", "off"],
       ["Medium", "off"],
       ["High", "on"],
     ]);
-    await menuAction("Model 1", "thinking:medium");
+    await menuAction("Model 1", "thinking:low");
     await menuAction("Model 1", "thinking:");
     expect(roleSaves()).toEqual([
-      { primary: { ...model(1), thinkingLevel: "medium" } },
+      { primary: { ...model(1), thinkingLevel: "low" } },
       { primary: { ...model(1), thinkingLevel: null } },
     ]);
     expect(mocks.rpc.mock.calls.some(([procedure]) => procedure === "models/setDefault")).toBe(
@@ -1411,7 +1472,7 @@ describe("model role lists", () => {
     mocks.primary = model(1);
     mocks.backups = [model(2), { ...model(3), thinkingLevel: "high" }];
     await renderModels();
-    expect(rowButton("Main model", "Model 3").textContent).toContain("Thinking: High");
+    expect(rowButton("Main model", "Model 3").textContent).toContain("OpenRouter, High");
     await menuAction("Model 3", "thinking:low");
     expect(roleSaves()).toEqual([{ backups: [model(2), { ...model(3), thinkingLevel: "low" }] }]);
   });
@@ -1976,7 +2037,7 @@ describe("several connections for one provider", () => {
     await renderModels();
     expect(
       [...section("Main model").querySelectorAll("button")].map((button) => button.textContent),
-    ).toEqual(["1Model 1OpenRouter", "2Model 1OpenRouter (Work)", "Add fallback"]);
+    ).toEqual(["1Model 1OpenRouter, High", "2Model 1OpenRouter (Work), Medium", "Add fallback"]);
     expect(
       [...section("Main model").querySelectorAll('[role="button"]')].map((button) =>
         button.getAttribute("aria-label"),

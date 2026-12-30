@@ -8,9 +8,19 @@ import { newClientId } from "../primitives/client-id.js";
  */
 export const CALL_CLIENT_NONCE_PREFIX = "call:";
 
-export function callClientNonce(callId: string): string {
+/** Marks words sent by a live speech-to-speech call, which also speaks results that come later. */
+const LIVE_MARK = "live-";
+
+export function callClientNonce(callId: string, { live = false } = {}): string {
   if (callId.includes(":")) throw new Error(`callId must not contain ":": ${callId}`);
-  return `${CALL_CLIENT_NONCE_PREFIX}${callId}:${newClientId()}`;
+  return `${CALL_CLIENT_NONCE_PREFIX}${callId}:${live ? LIVE_MARK : ""}${newClientId()}`;
+}
+
+export function isLiveCallClientNonce(clientNonce: string | null | undefined): boolean {
+  const callId = callIdFromClientNonce(clientNonce);
+  return Boolean(
+    callId && clientNonce?.startsWith(`${CALL_CLIENT_NONCE_PREFIX}${callId}:${LIVE_MARK}`),
+  );
 }
 
 export function isCallClientNonce(clientNonce: string | null | undefined): boolean {

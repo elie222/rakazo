@@ -1,4 +1,6 @@
 import { cancelResponseBody, deadlineSignal, readResponseWithin } from "@rakazo/core";
+import type { LocalServiceConnection } from "../network/local-service-endpoint.js";
+import { fetchLocalService } from "../network/local-service-endpoint.js";
 
 export const MAX_MEMORY_RESPONSE_BYTES = 1024 * 1024;
 
@@ -64,4 +66,61 @@ export async function memoryHttpRequest(options: {
   } catch (error) {
     return { ok: false, read: true, error };
   }
+}
+
+type MemoryServiceResult =
+  | { ok: true; value: unknown }
+  | { ok: false; error: string; accountRefused?: true; status?: number };
+
+/**
+ * Sends a JSON request to a cloud or self-hosted memory service and maps transport, parse,
+ * 404-allowed, and status failures into a uniform `{ ok, value | error }` result.
+ */
+export async function memoryServiceRequest(options: {
+  config: LocalServiceConnection & { apiKey: string };
+  cloudBaseUrl: string;
+  path: string;
+  method?: "GET" | "POST" | "DELETE";
+  body?: unknown;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  readJson?: boolean;
+  service: string;
+  allowNotFound?: boolean;
+  accountRefusedStatuses?: ReadonlySet<number>;
+  reportStatus?: boolean;
+}): Promise<MemoryServiceResult> {
+  const method = options.method ?? "POST";
+  const result = await memoryHttpRequest({
+    url: `${options.config.baseUrl.replace(/\/+$/, "")}${options.path}`,
+    method,
+    apiKey: options.config.apiKey,
+    body: method === "POST" ? options.body : undefined,
+    timeoutMs: options.timeoutMs,
+    signal: options.signal,
+    readJson: options.readJson,
+    service: options.service,
+    fetch: (url, init) =>
+      options.config.baseUrl === options.cloudBaseUrl
+        ? (options.config.fetch ?? fetch)(url, init)
+        : fetchLocalService(options.config, url, init),
+  });
+  if (result.ok) return { ok: true, value: result.data };
+  if (result.status === undefined) {
+    return {
+      ok: false,
+      error: result.read
+        ? `${options.service} returned an unreadable response.`
+        : `${options.service} is unreachable or the request timed out.`,
+    };
+  }
+  if (result.status === 404 && options.allowNotFound) return { ok: true, value: null };
+  return {
+    ok: false,
+    error: `${options.service} request failed: ${result.status}`,
+    ...(options.accountRefusedStatuses?.has(result.status)
+      ? { accountRefused: true as const }
+      : {}),
+    ...(options.reportStatus ? { status: result.status } : {}),
+  };
 }

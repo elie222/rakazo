@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Turns the screenshot agent's JSON into a section of the pull request description.
 
-The agent browsed a preview built from the pull request (and one built from main, for
-"before" views), so its JSON and images are untrusted. Only PNG files it saved, and plain-text captions, get through.
+The agent browsed a preview built from the pull request, so its JSON and images are untrusted.
+Only PNG files it saved, and plain-text captions, get through.
 
   pr-screenshots.py ready REPO PR SHA
       prints "ready" when trusted preview deployment and E2E publication have finished
@@ -156,6 +156,21 @@ def assessed(repo: str, pr: str, sha: str) -> bool:
     return trusted_artifact(repo, f"pr-screenshot-reviewed-{pr}-{sha}", [*SOURCE_WORKFLOWS.values(), MANUAL_WORKFLOW])
 
 
+def replay_artifact(repo: str, base: str, head: str) -> int | None:
+    """A matching name alone does not associate a fork's upload with this PR."""
+    if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (base, head)):
+        raise ValueError("Invalid replay revisions")
+    name = f"views-{base}-{head}"
+    for artifact in api(f"repos/{repo}/actions/artifacts?name={name}")["artifacts"]:
+        if artifact["name"] != name or artifact["expired"] or artifact["size_in_bytes"] > 50_000_000:
+            continue
+        run = api(f"repos/{repo}/actions/runs/{artifact['workflow_run']['id']}")
+        if (run["path"] == ".github/workflows/replay-ui.yml" and run["event"] == "pull_request"
+                and run["head_sha"] == head):
+            return artifact["id"]
+    return None
+
+
 def clean_caption(value: object) -> str:
     text = " ".join(str(value).split())[:MAX_CAPTION]
     # GitHub links bare addresses even when escaped, so a caption with one is dropped.
@@ -166,7 +181,7 @@ def clean_caption(value: object) -> str:
 
 
 def saved_png(name: object, shots_dir: Path) -> bool:
-    if not isinstance(name, str) or not FILE_NAME.match(name) or ".." in name:
+    if not isinstance(name, str) or not FILE_NAME.fullmatch(name) or ".." in name:
         return False
     path = shots_dir / name
     if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BYTES:
@@ -305,6 +320,9 @@ def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[1] == "marker":
         print(commit_marker(argv[2]))
         return 0
+    if len(argv) == 5 and argv[1] == "replay":
+        print(replay_artifact(*argv[2:]) or "")
+        return 0
     if len(argv) == 5 and argv[1] == "ready":
         if sources_ready(argv[2], argv[3], argv[4]):
             print("ready")
@@ -349,11 +367,16 @@ def main(argv: list[str]) -> int:
         if {(name, before) for name, before, _ in selected} != wanted:
             sys.stderr.write("Every selected screenshot must pass publication validation.\n")
             return 2
+        # Skip identical pairs even if the agent selected different filenames.
+        directory = Path(shots_dir)
+        selected = [(name, before, caption) for name, before, caption in selected
+                    if not before or (directory / name).read_bytes() != (directory / before).read_bytes()]
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         uploads = [file for name, before, _ in selected for file in (before, name) if file]
         (out / "uploads.txt").write_text("".join(f"{name}\n" for name in uploads))
         (out / "section.md").write_text(section(selected, base_url))
+        (out / "review.md").write_text(section(selected, "."))
         return 0
     if len(argv) == 5 and argv[1] == "retain":
         sys.stdout.write(retain_section(read_markdown(argv[2]), read_markdown(argv[3]).strip(), argv[4]))

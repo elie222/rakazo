@@ -34,29 +34,34 @@ export function mergeCatalogWithConnected(
  * Coalesces directory loads and serves stale entries during refreshes. Failed
  * refreshes preserve stale entries for later retries; cold-load errors propagate.
  */
-export function createToolkitDirectoryCache(opts?: { ttlMs?: number; now?: () => number }) {
+export function createCatalogCache<T>(opts?: { ttlMs?: number; now?: () => number }) {
   const ttlMs = opts?.ttlMs ?? COMPOSIO_DIRECTORY_TTL_MS;
   const now = opts?.now ?? Date.now;
-  let entry: { items: ToolkitDirectoryEntry[]; fetchedAt: number } | undefined;
-  let inflight: Promise<ToolkitDirectoryEntry[]> | undefined;
+  let entry: { items: T[]; fetchedAt: number } | undefined;
+  let inflight: Promise<T[]> | undefined;
+  let generation = 0;
 
-  async function load(loader: () => Promise<ToolkitDirectoryEntry[]>) {
-    inflight ??= loader()
-      .then((items) => {
-        entry = { items, fetchedAt: now() };
-        return items;
-      })
-      .finally(() => {
-        inflight = undefined;
-      });
+  async function load(loader: () => Promise<T[]>) {
+    if (!inflight) {
+      const gen = generation;
+      const pending = loader()
+        .then((items) => {
+          if (gen === generation) entry = { items, fetchedAt: now() };
+          return items;
+        })
+        .finally(() => {
+          if (inflight === pending) inflight = undefined;
+        });
+      inflight = pending;
+    }
     return inflight;
   }
 
   return {
-    peek(): ToolkitDirectoryEntry[] | undefined {
+    peek(): T[] | undefined {
       return entry?.items;
     },
-    async get(loader: () => Promise<ToolkitDirectoryEntry[]>): Promise<ToolkitDirectoryEntry[]> {
+    async get(loader: () => Promise<T[]>): Promise<T[]> {
       if (!entry) return load(loader);
       if (now() - entry.fetchedAt < ttlMs) return entry.items;
       if (!inflight) {
@@ -66,9 +71,13 @@ export function createToolkitDirectoryCache(opts?: { ttlMs?: number; now?: () =>
       return entry.items;
     },
     invalidate() {
+      generation += 1;
       entry = undefined;
+      inflight = undefined;
     },
   };
 }
+
+export const createToolkitDirectoryCache = createCatalogCache<ToolkitDirectoryEntry>;
 
 export const composioToolkitDirectory = createToolkitDirectoryCache();

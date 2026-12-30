@@ -88,7 +88,12 @@ describe.skipIf(!enabled)("unfinished broad history search", () => {
               query: "extraction",
               messages: [],
               coverage: { scope: "requested_query_and_range", status: "exhausted" },
-              nextSearch: null,
+            });
+            expect(result.nextSearch).toEqual({
+              query: "extraction",
+              scope: "my_chats",
+              limit: 8,
+              ...normalizedFilters,
             });
             const broad = request.messages
               .filter((row) => row.role === "tool")

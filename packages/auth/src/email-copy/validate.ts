@@ -22,7 +22,7 @@ export function readCopyFile(
   id: EmailCopyId | string,
   file: unknown,
 ): { copy: CopyByLocale; complete: boolean; problems: string[]; unused: string[] } {
-  const keys = emails[id];
+  const keys = Object.hasOwn(emails, id) ? emails[id] : undefined;
   const copy: CopyByLocale = {};
   const problems: string[] = [];
   const unused: string[] = [];

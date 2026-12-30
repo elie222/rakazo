@@ -3,17 +3,21 @@ import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { destroySetupWindow } from "../setup/setup-window.js";
-import { applicationMenuInstaller, installUpdate } from "./app-menu.js";
-import { switchToListedServer } from "./server-switch.js";
+import { applicationMenuInstaller, followUpdateState, installUpdate } from "./app-menu.js";
+import { pageAppDeepLink, parseDeepLink } from "./deep-link.js";
+import { openClosedPageServer, switchToListedServer } from "./server-switch.js";
 
 const mocks = vi.hoisted(() => ({
+  readSetup: vi.fn(),
   template: [] as MenuItemConstructorOptions[],
   showMessageBox: vi.fn(),
   leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
   switchToSavedServer: vi.fn(),
+  pendingServerOpen: vi.fn<() => Promise<void> | null>(() => null),
 }));
 vi.mock("electron", () => ({
-  app: { name: "Rakazo" },
+  app: { name: "Rakazo", getPath: () => "unused" },
+  BrowserWindow: { getAllWindows: () => [] },
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
@@ -24,18 +28,19 @@ vi.mock("electron", () => ({
   },
 }));
 vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "en" }));
+vi.mock("../setup/setup-store.js", () => ({ readSetup: mocks.readSetup }));
 vi.mock("../setup/setup-window.js", () => ({
   leftBehindStopSettled: mocks.leftBehindStopSettled,
   destroySetupWindow: vi.fn(),
   isSetupSaveInProgress: () => false,
   showSetupWindow: vi.fn(),
   switchToSavedServer: mocks.switchToSavedServer,
+  pendingServerOpen: mocks.pendingServerOpen,
 }));
 vi.mock("../this-computer/stop-local-stack.js", () => ({
   quitAndStopBotsItem: () => ({ visible: false }),
 }));
 vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
-vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
 
 function item(label: string, items = mocks.template): MenuItemConstructorOptions | undefined {
   for (const entry of items) {
@@ -60,6 +65,7 @@ function windowStub(options: { visible?: boolean; minimized?: boolean } = {}) {
 
 afterEach(() => {
   desktop.currentSetup = null;
+  desktop.currentTargetUrl = null;
   desktop.savedServers = [];
   desktop.mainWindow = null;
   desktop.setupWindow = null;
@@ -74,6 +80,25 @@ describe("the server menu", () => {
   const cloud = { mode: "existing" as const, serverUrl: "https://cloud.example.test" };
   const selfHosted = { mode: "existing" as const, serverUrl: "https://rakazo.example.test" };
 
+  it("offers Point and Ask once the app has a target and setup is closed", () => {
+    desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+    const activatePointAsk = vi.fn();
+    const rebuild = applicationMenuInstaller({
+      activatePointAsk,
+      revokeLocalComputerAccess: async () => {},
+      updaterEnvironment: {} as never,
+    });
+    desktop.currentTargetUrl = cloud.serverUrl;
+    desktop.setupWindow = windowStub() as unknown as BrowserWindow;
+    rebuild();
+    expect(item("Point and Ask")?.enabled).toBe(false);
+    desktop.setupWindow = null;
+    rebuild();
+    expect(item("Point and Ask")?.enabled).toBe(true);
+    item("Point and Ask")!.click!(undefined as never, undefined, {} as never);
+    expect(activatePointAsk).toHaveBeenCalledOnce();
+  });
+
   it("switches straight to a saved server and rebuilds to show the outcome", async () => {
     desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
     desktop.currentSetup = cloud;
@@ -84,12 +109,13 @@ describe("the server menu", () => {
       return { ok: true };
     });
     applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
     expect(item("cloud.example.test")?.checked).toBe(true);
     item("rakazo.example.test")!.click!(undefined as never, undefined, {} as never);
-    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted);
+    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted, false);
     await vi.waitFor(() => expect(item("rakazo.example.test")?.checked).toBe(true));
     expect(item("cloud.example.test")?.checked).toBe(false);
   });
@@ -104,10 +130,12 @@ describe("the server menu", () => {
     });
     mocks.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false });
     applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
     item("rakazo.example.test")!.click!(undefined as never, undefined, {} as never);
+    desktop.setupWindow = windowStub() as unknown as BrowserWindow;
     await vi.waitFor(() =>
       expect(mocks.showMessageBox).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -116,14 +144,54 @@ describe("the server menu", () => {
         }),
       ),
     );
-    expect(destroySetupWindow).toHaveBeenCalledOnce();
+    expect(destroySetupWindow).not.toHaveBeenCalled();
     expect(item("cloud.example.test")?.checked).toBe(true);
   });
+  it("opens a closed page server only after confirmation and only while saved", async () => {
+    desktop.savedServers = [selfHosted];
+    const link = parseDeepLink(pageAppDeepLink(selfHosted.serverUrl, "bot-1", "page-1"))!;
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    await openClosedPageServer(link, vi.fn());
+    expect(mocks.switchToSavedServer).not.toHaveBeenCalled();
+    mocks.showMessageBox.mockImplementationOnce(async () => {
+      desktop.savedServers = [];
+      return { response: 1 };
+    });
+    await openClosedPageServer(link, vi.fn());
+    expect(mocks.switchToSavedServer).not.toHaveBeenCalled();
+    desktop.savedServers = [selfHosted];
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 1 });
+    mocks.switchToSavedServer.mockResolvedValueOnce({ ok: true });
+    const switching = deferred<void>();
+    mocks.pendingServerOpen.mockReturnValueOnce(switching.promise);
+    const opening = openClosedPageServer(link, vi.fn());
+    await flush();
+    expect(mocks.switchToSavedServer).not.toHaveBeenCalled();
+    switching.resolve();
+    await opening;
+    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted, true);
+  });
+
+  it.each(["current", "startup"])("reopens a closed managed page from %s setup", async (source) => {
+    const local = { mode: "new", serverUrl: "http://127.0.0.1:45173" } as const;
+    desktop.currentSetup = source === "current" ? local : cloud;
+    if (source === "startup")
+      mocks.readSetup.mockResolvedValueOnce(local).mockResolvedValueOnce(local);
+    const link = parseDeepLink(pageAppDeepLink(local.serverUrl, "bot-1", "page-1"))!;
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 1 });
+    mocks.switchToSavedServer.mockResolvedValueOnce({ ok: true });
+    await openClosedPageServer(link, vi.fn());
+    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(local, true);
+  });
+
   it("refuses a page's switch to a server that is not saved", async () => {
     desktop.savedServers = [selfHosted];
     const rebuildMenu = vi.fn();
     await expect(
       switchToListedServer("https://attacker.example.test", rebuildMenu),
+    ).rejects.toThrow();
+    await expect(
+      switchToListedServer("https://attacker.example.test", rebuildMenu, true),
     ).rejects.toThrow();
     await expect(switchToListedServer({ ...selfHosted }, rebuildMenu)).rejects.toThrow();
     expect(mocks.switchToSavedServer).not.toHaveBeenCalled();
@@ -136,6 +204,7 @@ describe("the Settings menu item", () => {
     desktop.mainWindow = win as unknown as BrowserWindow;
     desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
     applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -174,6 +243,7 @@ describe("the Check for Updates menu item", () => {
     } as unknown as typeof desktop.desktopUpdater;
     mocks.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false });
     applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -233,7 +303,7 @@ it("waits for a pending stack stop before installing an update", async () => {
     percent: null,
     message: null,
   } as const;
-  const install = vi.fn(async () => ready);
+  const install = vi.fn(async () => ({ ...ready, phase: "installing" as const }));
   desktop.desktopUpdater = {
     state: () => ready,
     installedElsewhere: () => false,
@@ -245,4 +315,28 @@ it("waits for a pending stack stop before installing an update", async () => {
   stopped.resolve();
   await installing;
   expect(install).toHaveBeenCalledOnce();
+  expect(desktop.quitting).toBe(true);
+});
+
+it("clears the download progress from a window that stops being the app window", () => {
+  let publish = (_state: { phase: string; percent: number | null }) => {};
+  desktop.desktopUpdater = {
+    state: () => ({ phase: "idle" }),
+    subscribe: (listener: typeof publish) => {
+      publish = listener;
+      return () => {};
+    },
+  } as unknown as typeof desktop.desktopUpdater;
+  const progressWindow = () => ({ isDestroyed: () => false, setProgressBar: vi.fn() });
+  const first = progressWindow();
+  const second = progressWindow();
+  followUpdateState(() => {});
+  desktop.mainWindow = first as unknown as BrowserWindow;
+  publish({ phase: "downloading", percent: 40 });
+  desktop.mainWindow = second as unknown as BrowserWindow;
+  publish({ phase: "downloading", percent: 60 });
+  expect(first.setProgressBar).toHaveBeenLastCalledWith(-1);
+  expect(second.setProgressBar).toHaveBeenLastCalledWith(0.6);
+  publish({ phase: "installing", percent: 100 });
+  expect(second.setProgressBar).toHaveBeenLastCalledWith(2);
 });

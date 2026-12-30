@@ -16,10 +16,22 @@ const SEPARATORS = new Set(["BR", "IMG", "svg", "VIDEO"]);
 /** One code unit of a message's lowercased text and the source character it came from. */
 type Unit = { node: Text; start: number; end: number } | null;
 
+const closedHandoff = (element: Element | null | undefined) =>
+  element?.closest("[data-handoff][hidden]");
+
+/** Opens the closed handoff a match sits in, as the browser's own Find does. */
+export function openHandoff(range: Range) {
+  const panel = closedHandoff(range.startContainer.parentElement);
+  panel?.dispatchEvent(new Event("beforematch"));
+  // React shows it a moment later, and the match is measured now.
+  panel?.removeAttribute("hidden");
+}
+
 function searchable(node: Text) {
   const parent = node.parentElement;
   // Table announcements are clipped for sighted users but still pass checkVisibility().
   if (!parent || parent.closest("button, [aria-hidden='true'], .rk-sr-only")) return false;
+  if (closedHandoff(parent)) return true;
   // A collapsed tool step or other hidden text would be a match the user cannot see.
   return typeof parent.checkVisibility === "function" ? parent.checkVisibility() : true;
 }

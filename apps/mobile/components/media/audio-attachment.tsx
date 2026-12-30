@@ -7,10 +7,16 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/artifact-open";
 import {
+  loadSpeechRate,
+  speechRate,
+  subscribeSpeechRate,
+} from "../../lib/calls/speech-rate-preference";
+import {
   createAttachmentAudioPlayer,
   INITIAL_ATTACHMENT_AUDIO_STATE,
 } from "../../lib/messages/attachment-audio";
 import { GlassIconButton } from "../native/glass-icon-button";
+import { SpeechRateButton } from "../voice/speech-rate-button";
 
 export function AudioAttachment({
   target,
@@ -42,9 +48,13 @@ export function AudioAttachment({
       setState,
     );
     player.current = instance;
+    const applyRate = () => instance.setPlaybackRate(speechRate());
+    applyRate();
+    const unsubscribe = subscribeSpeechRate(applyRate);
     setState(INITIAL_ATTACHMENT_AUDIO_STATE);
     return () => {
       player.current = null;
+      unsubscribe();
       instance.dispose();
     };
   }, [botId, groupId, artifactId, mimeType]);
@@ -87,12 +97,16 @@ export function AudioAttachment({
             ios={state.playing ? "pause.fill" : "play.fill"}
             android={state.playing ? "pause" : "play"}
             color={labelColor}
-            onPress={() => void player.current?.toggle()}
+            onPress={() => {
+              void loadSpeechRate();
+              void player.current?.toggle();
+            }}
           />
         )}
         <Text style={{ flex: 1, color: labelColor ?? tokens.mutedForeground, fontSize: 13 }}>
           {playbackTime(state.currentTime)} / {playbackTime(state.duration)}
         </Text>
+        <SpeechRateButton color={labelColor ?? tokens.foreground} />
         <GlassIconButton
           accessibilityLabel={t`Share ${name}`}
           ios="square.and.arrow.up"

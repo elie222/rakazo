@@ -8,6 +8,8 @@ import type {
   BrowserPurchaseCheckRequest,
   BrowserPurchaseCheckResult,
   BrowserPurchaseItem,
+  BrowserRunRequest,
+  BrowserRunResult,
   BrowserSnapshotNode,
   BrowserSnapshotRequest,
   BrowserSnapshotResult,
@@ -17,11 +19,16 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { SandboxRequestRejectedError } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { FakeBrowserProviderOptions } from "../../browser/fake-browser.js";
 import { FakeBrowserProvider } from "../../browser/fake-browser.js";
 import { PAGE_BROWSER_TIMED_OUT } from "./computer-screens.js";
-import { logPageBrowserFailure, logPageBrowserHealth } from "./page-browser-logging.js";
+import {
+  logBrowserCrash,
+  logPageBrowserFailure,
+  logPageBrowserHealth,
+} from "./page-browser-logging.js";
 
 const DETACHED_MESSAGE = "Page browser is not attached to this computer's Chrome.";
 /** What a routed sandbox answers when the computer's provider has no page browser. */
@@ -237,6 +244,49 @@ export class ComputerBrowserProvider implements BrowserProvider {
     };
   }
 
+  async run(
+    computer: ComputerRef,
+    request: BrowserRunRequest,
+    context: AdapterContext,
+  ): Promise<BrowserRunResult> {
+    if (this.canUseInProcess(computer)) {
+      return {
+        ok: false,
+        uncertain: false,
+        url: "",
+        title: "",
+        error: "browser_run requires a live Chrome browser.",
+      };
+    }
+    const live = await this.runLive(
+      computer,
+      {
+        command: "run",
+        code: request.code,
+        ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
+      },
+      context,
+    );
+    const output = typeof live?.output === "string" ? live.output : undefined;
+    if (live?.ok !== true) {
+      return {
+        ok: false,
+        uncertain: live?.uncertain ?? false,
+        url: typeof live?.url === "string" ? live.url : "",
+        title: typeof live?.title === "string" ? live.title : "",
+        ...(output !== undefined ? { output } : {}),
+        ...(live?.fallback === "computer_act" ? { fallback: "computer_act" } : {}),
+        error: live?.error || DETACHED_MESSAGE,
+      };
+    }
+    return {
+      ok: true,
+      url: typeof live.url === "string" ? live.url : "",
+      title: typeof live.title === "string" ? live.title : "",
+      ...(output !== undefined ? { output } : {}),
+    };
+  }
+
   /**
    * Whether these clicks, or a click or key on the screen, would complete a purchase. A computer
    * image from before the check answers "unknown command": it cannot tell, so nothing is asked.
@@ -328,6 +378,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
               fallback: "computer_act" as const,
               uncertain: false,
             };
+      if (result?.browserCrash) logBrowserCrash(computer, request, context, result);
       if (result?.ok === true) {
         if (typeof result.url !== "string" || typeof result.title !== "string") {
           throw new Error("Incomplete page browser response");
@@ -357,9 +408,9 @@ export class ComputerBrowserProvider implements BrowserProvider {
         error instanceof SandboxRequestRejectedError
           ? { ok: false as const, uncertain: false, error: error.message }
           : {
-              uncertain: request.command === "act",
+              uncertain: request.command === "act" || request.command === "run",
               ok: false as const,
-              error: error instanceof Error ? error.message : String(error),
+              error: errorMessage(error),
               fallback: "computer_act" as const,
             };
       logPageBrowserFailure(computer, request, context, failed);

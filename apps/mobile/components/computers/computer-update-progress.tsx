@@ -1,8 +1,10 @@
-import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ComputerUpdate } from "@rakazo/contracts";
-import { COMPUTER_UPDATE_STAGES } from "@rakazo/contracts";
 import { computerUpdateNeedsAttention, computerUpdateStages } from "@rakazo/core";
+import {
+  computerRecoveryMessage,
+  computerUpdateLabels,
+  computerUpdateTitle,
+} from "@rakazo/i18n/computer-usage";
 import { usePathname } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
@@ -22,6 +24,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ErrorText } from "../ui/error-text";
 
 const sheetPadding = 24;
 
@@ -35,36 +38,19 @@ export function ComputerUpdateProgress() {
     computerUpdates.subscribe,
     computerUpdates.getSnapshot,
   );
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [errorId, setErrorId] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState<string[]>([]);
   // The alert text is not announced when it appears, so each failure is announced here.
-  const fail = () => {
-    setError(true);
+  const fail = (id: string) => {
+    if (computerUpdates.getSnapshot().openId !== id) return;
+    setErrorId(id);
     AccessibilityInfo.announceForAccessibility(t`Could not complete action`);
   };
   const authenticated = !["/sign-in"].includes(pathname);
   useEffect(() => (authenticated ? computerUpdates.watch() : undefined), [authenticated]);
   // Updates are read only when the live stream signals, so it stays open wherever this shows.
   useLiveStream(authenticated);
-  const labels = [
-    t`Getting ready`,
-    t`Saving your workspace`,
-    t`Recreating the computer`,
-    t`Restoring your workspace`,
-    t`Reconnecting`,
-  ];
-  const title = (update: ComputerUpdate) =>
-    computerUpdateNeedsAttention(update)
-      ? update.action === "recover"
-        ? t`Recovery failed`
-        : t`Update failed`
-      : update.action === "recover"
-        ? update.mode === "team"
-          ? t`Recovering Team Computer`
-          : t`Recovering ${ph({ name: update.name })}’s Computer`
-        : update.mode === "team"
-          ? t`Updating Team Computer`
-          : t`Updating ${ph({ name: update.name })}’s Computer`;
+  const labels = computerUpdateLabels();
   const selected = updates.find((item) => item.id === openId);
   if (!authenticated) return null;
   return (
@@ -75,7 +61,7 @@ export function ComputerUpdateProgress() {
             key={update.id}
             accessibilityRole="button"
             onPress={() => {
-              setError(false);
+              setErrorId(null);
               computerUpdates.open(update.id);
             }}
           >
@@ -90,9 +76,9 @@ export function ComputerUpdateProgress() {
                 <ActivityIndicator color={tokens.foreground} />
               ) : null}
               <View>
-                <Text style={{ color: tokens.foreground }}>{title(update)}</Text>
+                <Text style={{ color: tokens.foreground }}>{computerUpdateTitle(update)}</Text>
                 <Text style={[styles.secondary, { color: tokens.mutedForeground }]}>
-                  {labels[COMPUTER_UPDATE_STAGES.indexOf(update.stage)]}
+                  {labels[update.stage]}
                 </Text>
               </View>
             </GlassSurface>
@@ -118,13 +104,11 @@ export function ComputerUpdateProgress() {
             ]}
           >
             <Text accessibilityRole="header" style={[styles.title, { color: tokens.foreground }]}>
-              {title(selected)}
+              {computerUpdateTitle(selected)}
             </Text>
             {computerUpdateNeedsAttention(selected) ? (
               <Text style={{ color: tokens.mutedForeground }}>
-                {selected.status === "interrupted"
-                  ? t`Recovery is unavailable until the previous operation has stopped.`
-                  : t`Recovery restores the last saved workspace. Unsaved work may be lost.`}
+                {computerRecoveryMessage(selected)}
               </Text>
             ) : (
               computerUpdateStages(selected.action).map((stage, index) => {
@@ -147,28 +131,24 @@ export function ComputerUpdateProgress() {
                         color: index === current ? tokens.foreground : tokens.mutedForeground,
                       }}
                     >
-                      {labels[COMPUTER_UPDATE_STAGES.indexOf(stage)]}
+                      {labels[stage]}
                     </Text>
                   </View>
                 );
               })
             )}
-            {error ? (
-              <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-                {t`Could not complete action`}
-              </Text>
-            ) : null}
+            {errorId === selected.id ? <ErrorText>{t`Could not complete action`}</ErrorText> : null}
             {selected.status === "failed" ? (
               <NativeActionButton
                 label={t`Restore last save`}
-                busy={busy}
+                busy={recovering.includes(selected.id)}
                 onPress={() => {
-                  setBusy(true);
-                  setError(false);
+                  setRecovering((ids) => [...ids, selected.id]);
+                  setErrorId(null);
                   void computerUpdates
                     .start(selected.botId, "recover")
-                    .catch(fail)
-                    .finally(() => setBusy(false));
+                    .catch(() => fail(selected.id))
+                    .finally(() => setRecovering((ids) => ids.filter((id) => id !== selected.id)));
                 }}
               />
             ) : null}
@@ -178,7 +158,7 @@ export function ComputerUpdateProgress() {
               fill
               onPress={() => {
                 if (selected.status === "failed")
-                  void computerUpdates.dismiss(selected.id).catch(fail);
+                  void computerUpdates.dismiss(selected.id).catch(() => fail(selected.id));
                 else computerUpdates.open(null);
               }}
             />

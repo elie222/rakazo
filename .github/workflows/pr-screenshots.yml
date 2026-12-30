@@ -48,6 +48,9 @@ jobs:
     outputs:
       pr: ${{ steps.pr.outputs.pr }}
       preview_url: ${{ steps.pr.outputs.preview_url }}
+      base: ${{ steps.pr.outputs.base }}
+      views: ${{ steps.pr.outputs.views }}
+      trusted: ${{ steps.pr.outputs.trusted }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -56,6 +59,7 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           APP_PREFIX: ${{ vars.FLY_PREVIEW_APP_PREFIX }}
           HEAD_SHA: ${{ inputs.head_sha }}
           PR: ${{ inputs.pull_request }}
@@ -91,11 +95,20 @@ jobs:
           fi
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$pr/comments?per_page=100" > "$dir/comments.json"
           python3 .github/scripts/pr-screenshots.py evidence "$dir/comments.json" "$HEAD_SHA" > "$dir/evidence.txt"
+          base_ref=$(jq -r '.base.sha' "$dir/current.json")
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$base_ref...$HEAD_SHA?per_page=1" --jq '.merge_base_commit.sha')
+          [[ $base =~ ^[0-9a-f]{40}$ ]]
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          # Only a commit already in the default branch may run alongside the agent.
+          if [[ $(jq -r .base.ref "$dir/current.json") == "$DEFAULT_BRANCH" ]]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+          fi
+          views=$(python3 .github/scripts/pr-screenshots.py replay "$GITHUB_REPOSITORY" "$base" "$HEAD_SHA" || true)
+          if [[ $views =~ ^[0-9]+$ ]]; then echo "views=$views" >> "$GITHUB_OUTPUT"; fi
           preview_url="https://${APP_PREFIX:-rakazo-pr}-$pr.fly.dev"
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" |
-            jq --arg url "$preview_url" --rawfile evidence "$dir/evidence.txt" --rawfile files "$dir/files.txt" \
+          jq --arg url "$preview_url" --rawfile evidence "$dir/evidence.txt" --rawfile files "$dir/files.txt" \
               '{title, head_sha: .head.sha, body: (.body // ""), changed_files: ($files | split("\n") | map(select(. != ""))), preview_url: $url, existing_e2e_screenshots: $evidence}' \
-              > "$dir/pr.json"
+              "$dir/current.json" > "$dir/pr.json"
           gh pr diff "$pr" --repo "$GITHUB_REPOSITORY" > "$dir/full.diff" 2>/dev/null || echo "(diff unavailable)" > "$dir/full.diff"
           python3 .github/scripts/pr-screenshots.py context "$dir/pr.json" "$dir/full.diff" > "$dir/context.txt"
           {
@@ -112,6 +125,40 @@ jobs:
             ${{ runner.temp }}/pr-screenshots/full.diff
           retention-days: 1
 
+  # Build outside the subscription concurrency group. Chat replays already have
+  # the exact baseline. A failed build leaves the live preview available.
+  baseline:
+    needs: screenshot-context
+    if: needs.screenshot-context.outputs.trusted == 'true' && !needs.screenshot-context.outputs.views
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.screenshot-context.outputs.base }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: infra/compose/Dockerfile
+          tags: rakazo-server:base
+          build-args: GIT_SHA=${{ needs.screenshot-context.outputs.base }}
+          cache-from: type=gha,scope=app-amd64
+          load: true
+      - run: |
+          docker build --build-arg SERVER_IMAGE=rakazo-server:base -t rakazo-preview:base infra/preview
+          docker save rakazo-preview:base | zstd -T0 -3 -q -o "$RUNNER_TEMP/base.tar.zst"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: baseline-${{ inputs.pull_request }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/base.tar.zst
+          compression-level: 0
+          retention-days: 1
+
   # Shows the change on the pull request without its author taking screenshots. The pull request
   # and the preview, which anyone may write, never reach a credential: the Codex agent reads the
   # checkout through an offline, read-only shell while a proxy holds its login (see below), and the
@@ -119,8 +166,8 @@ jobs:
   # read the runner's files or processes either.
   screenshots:
     name: Screenshot the change
-    needs: screenshot-context
-    if: needs.screenshot-context.outputs.pr != ''
+    needs: [screenshot-context, baseline]
+    if: always() && !cancelled() && needs.screenshot-context.result == 'success' && needs.screenshot-context.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # Only Codex uses the shared login; other agents get a run-specific group.
@@ -131,10 +178,13 @@ jobs:
     env:
       SCREENSHOT_AGENT: ${{ vars.PR_SCREENSHOT_AGENT || 'codex' }}
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
       pr: ${{ needs.screenshot-context.outputs.pr }}
+      base: ${{ needs.screenshot-context.outputs.base }}
+      clip: ${{ steps.clip.outputs.ready }}
       result: ${{ steps.claude.outputs.result || steps.codex.outputs.result }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -164,6 +214,33 @@ jobs:
           path: pr-checkout
           persist-credentials: false
           allow-unsafe-pr-checkout: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.current.outputs.current == 'true' && needs.baseline.result == 'success'
+        continue-on-error: true
+        with:
+          name: baseline-${{ inputs.pull_request }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+      - name: Start the isolated baseline
+        if: steps.current.outputs.current == 'true' && needs.baseline.result == 'success'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          zstd -dc "$RUNNER_TEMP/base.tar.zst" | docker load
+          docker run -d --name baseline -p 127.0.0.1:8080:8080 \
+            -e PREVIEW_HOST=localhost:8080 -e PREVIEW_SCHEME=http rakazo-preview:base
+          curl -fsS --retry 25 --retry-delay 3 --retry-all-errors http://localhost:8080/ -o /dev/null
+          echo "Baseline preview: http://localhost:8080/" >> "$RUNNER_TEMP/screenshot-context/context.txt"
+      - name: Fetch candidate comparisons
+        timeout-minutes: 1
+        if: steps.current.outputs.current == 'true' && needs.screenshot-context.outputs.views
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VIEWS: ${{ needs.screenshot-context.outputs.views }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$VIEWS/zip" > "$RUNNER_TEMP/views.zip"
+          prlimit --as=536870912:536870912 -- python3 .github/scripts/pr-review-media.py gallery "$RUNNER_TEMP/views.zip" "$RUNNER_TEMP/views"
       - name: Prepare an isolated browser
         id: browser
         if: steps.current.outputs.current == 'true'
@@ -182,7 +259,14 @@ jobs:
             "$node" /opt/pr-screenshots-mcp/node_modules/playwright/cli.js install chromium
           sudo install -d -o pr-screenshots -g pr-screenshots -m 755 /srv/pr-screenshots
           gallery_origin=$(python3 -c 'import os, urllib.parse; u = urllib.parse.urlsplit(os.environ["PUBLIC_BASE_URL"]); print(f"{u.scheme}://{u.netloc}" if u.scheme == "https" and u.netloc else "")')
-          origins="$PREVIEW_URL;https://github.com;https://private-user-images.githubusercontent.com;https://user-images.githubusercontent.com"
+          origins="$PREVIEW_URL;http://localhost:8080;https://github.com;https://private-user-images.githubusercontent.com;https://user-images.githubusercontent.com"
+          if [[ -s $RUNNER_TEMP/views/index.html ]]; then
+            sudo cp -R "$RUNNER_TEMP/views" /srv/comparisons
+            sudo cp /srv/comparisons/*.png /srv/pr-screenshots/
+            sudo -u pr-screenshots env -i PATH=/usr/bin:/bin python3 -m http.server 8091 --bind 127.0.0.1 --directory /srv/comparisons &
+            origins="$origins;http://127.0.0.1:8091"
+            echo "Candidate comparisons: http://127.0.0.1:8091/" >> "$RUNNER_TEMP/screenshot-context/context.txt"
+          fi
           [[ -z $gallery_origin ]] || origins="$origins;$gallery_origin"
           jq -n --arg node "$node" --arg origin "$origins" '{mcpServers: {playwright: {
             command: "sudo",
@@ -190,12 +274,12 @@ jobs:
               "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/home/pr-screenshots",
               "PLAYWRIGHT_BROWSERS_PATH=/opt/pr-screenshots-browsers",
               $node, "/opt/pr-screenshots-mcp/node_modules/@playwright/mcp/cli.js",
-              "--headless", "--isolated", "--browser", "chromium", "--viewport-size", "1440x900",
+              "--headless", "--isolated", "--caps", "devtools", "--browser", "chromium", "--viewport-size", "1440x900",
               "--output-dir", "/srv/pr-screenshots", "--allowed-origins", $origin]}}}' \
             > "$RUNNER_TEMP/pr-screenshots-mcp.json"
       - name: Install Claude Code
         if: steps.current.outputs.current == 'true' && env.SCREENSHOT_AGENT == 'claude'
-        run: npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --no-package-lock @anthropic-ai/claude-code@2.1.334
+        run: bash .github/scripts/install-claude-cli.sh
       - name: Run Claude screenshot agent
         id: claude
         if: steps.current.outputs.current == 'true' && env.SCREENSHOT_AGENT == 'claude'
@@ -348,6 +432,32 @@ jobs:
           pkill -f codex-credential-proxy.py || true
           sudo rm -rf /home/codex-screenshots/.codex /srv/pr-screenshot-agent /srv/pr-checkout /srv/pr-checkout.diff
           rm -rf "$RUNNER_TEMP/screenshot-codex" "$RUNNER_TEMP/codex-mcp.json"
+      - name: Trim the selected interaction without credentials
+        id: clip
+        if: steps.claude.outputs.result != '' || steps.codex.outputs.result != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          RESULT: ${{ steps.claude.outputs.result || steps.codex.outputs.result }}
+        run: |
+          set -euo pipefail
+          video=$(jq -r '.video // empty' <<< "$RESULT")
+          [[ -n $video ]] || exit 0
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          dir=/srv/pr-screenshots
+          if [[ $video == view-* ]]; then dir=/srv/comparisons; fi
+          sudo install -m 644 .github/scripts/pr-review-media.py /opt/pr-review-media.py
+          # Bound each process, including FFmpeg and ffprobe, to 2 GiB of address space.
+          sudo -u pr-screenshots env -i PATH=/usr/bin:/bin OPENBLAS_NUM_THREADS=1 \
+            prlimit --as=2147483648:2147483648 -- python3 /opt/pr-review-media.py clip "$dir" "$RESULT" /srv/pr-screenshots/demo.mp4
+          if [[ -s /srv/pr-screenshots/demo.mp4 && ! -L /srv/pr-screenshots/demo.mp4 ]]; then
+            mkdir -p "$RUNNER_TEMP/shots"
+            sudo cp /srv/pr-screenshots/demo.mp4 "$RUNNER_TEMP/shots/"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Collect screenshots
         if: steps.claude.outputs.result != '' || steps.codex.outputs.result != ''
         run: |
@@ -368,7 +478,7 @@ jobs:
   publish-screenshots:
     name: Add screenshots to the pull request
     needs: screenshots
-    if: needs.screenshots.outputs.result != ''
+    if: always() && !cancelled() && needs.screenshots.result == 'success' && needs.screenshots.outputs.result != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -376,15 +486,15 @@ jobs:
       queue: max
       cancel-in-progress: false
     permissions:
-      contents: read
+      # Required by GitHub’s upload grant for PR artifact attachments.
+      contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        # An empty list uploads nothing; any other result must bring its files.
-        if: contains(needs.screenshots.outputs.result, '"file"')
+        if: contains(needs.screenshots.outputs.result, '"file"') || needs.screenshots.outputs.clip == 'true'
         with:
           name: pr-screenshots-${{ inputs.pull_request }}
           path: ${{ runner.temp }}/shots
@@ -421,6 +531,9 @@ jobs:
             marker=$(python3 .github/scripts/pr-screenshots.py marker "$HEAD_SHA")
             sed -i "1a$marker" "$out/section.md"
           fi
+          if [[ -s $out/uploads.txt || ( -s $shots/demo.mp4 && ! -L $shots/demo.mp4 ) ]]; then
+            echo "media=true" >> "$GITHUB_OUTPUT"
+          fi
           while IFS= read -r name; do
             aws s3 cp "$shots/$name" "s3://$S3_BUCKET/playwright/$key/$name" \
               --endpoint-url "$S3_ENDPOINT" --content-type image/png \
@@ -451,6 +564,30 @@ jobs:
             printf 'complete\n' > "$out/complete.txt"
             echo "complete=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Publish the commit's visual review in GitHub Artifacts
+        if: steps.publish.outputs.media == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pull_request }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          BASE: ${{ needs.screenshots.outputs.base }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/pr-screenshots-out"
+          shots="$RUNNER_TEMP/shots"
+          printf 'Compared %s with %s.\n\n' "${BASE:0:10}" "${HEAD_SHA:0:10}" > "$shots/report.md"
+          sed '/^<!--/d; /^## Screenshots$/d' "$out/review.md" >> "$shots/report.md"
+          curl -fsSL --retry 2 https://github.com/github/gh-pr-artifact/releases/download/v0.5.1/linux-amd64 -o "$RUNNER_TEMP/gh-pr-artifact"
+          echo "36d2307fb991d3752eb6c87ccfde1911288eb20faa1062cfdc5dc1a62990e126  $RUNNER_TEMP/gh-pr-artifact" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/gh-pr-artifact"
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.state) \(.head.sha)"') != "open $HEAD_SHA" ]]; then exit 0; fi
+          cd "$shots"
+          files=()
+          while IFS= read -r name; do files+=(--attach "$name"); done < "$out/uploads.txt"
+          if [[ -s demo.mp4 && ! -L demo.mp4 ]]; then files+=(--attach demo.mp4); fi
+          "$RUNNER_TEMP/gh-pr-artifact" publish "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR" \
+            --name "Visual review" --commit "$HEAD_SHA" --body-file report.md "${files[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.publish.outputs.complete == 'true'
         with:

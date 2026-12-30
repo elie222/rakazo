@@ -1,3 +1,5 @@
+import { optionalBrowserCache } from "./browser-launch.js";
+
 /**
  * Waits for a screen's browser, which `launch_browser`, `browser_running` and `browser_matches`
  * in the calling script start and find, and restarts one that is open but has stopped answering.
@@ -7,6 +9,7 @@ export function browserReadyCommand(
   pidFile: string,
   browserLog: string,
   screenNotReadyExit: number,
+  profile: string,
 ) {
   return [
     // An open port is not enough: a browser whose main thread is stuck keeps its port but stops
@@ -77,6 +80,10 @@ export function browserReadyCommand(
     `  echo "computer browser CDP not ready on ${debugPort} (running=$(browser_running && echo yes || echo no))" >&2`,
     `  tail -c 4000 ${browserLog} >&2 || true`,
     `  exit ${screenNotReadyExit}`,
+    "fi",
+    // A failed launch must leave the saved profile available to the next attempt.
+    `if [[ -f ${profile}/.rakazo-return-profile && ! -x "${optionalBrowserCache}/active/chromium" ]]; then`,
+    `  rm -f ${profile}/.rakazo-return-profile`,
     "fi",
   ];
 }

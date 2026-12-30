@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { activeBotId, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { activeBotId, completeOnboarding, createSpaceBot, rpc, signup } from "../helpers/helpers";
 
 async function box(locator: Locator) {
   const rect = await locator.boundingBox();
@@ -45,7 +46,8 @@ async function expectFocusBelowHeader(page: Page, close: Locator) {
       if (!button.closest(".rk-scroll")?.contains(focused) || header.contains(focused)) return 0;
       return focused.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
     });
-    expect(gap).toBeGreaterThanOrEqual(0);
+    // Chromium rounds the scroll offset even when the focused control has a fractional position.
+    expect(gap).toBeGreaterThanOrEqual(-0.5);
   }
 }
 
@@ -56,6 +58,13 @@ async function expectIconButtons(controls: Locator[], centreY: number) {
   }
 }
 
+async function openGroupSettings(page: Page) {
+  await page.getByTestId("bot-settings-trigger").click();
+  const panel = page.getByTestId("side-panel");
+  await expect(panel.getByText("Group settings", { exact: true })).toBeVisible();
+  return panel.getByRole("button", { name: "Close panel" });
+}
+
 async function setUp(page: Page, shell: boolean) {
   if (shell) {
     await page.addInitScript(() => {
@@ -64,7 +73,7 @@ async function setUp(page: Page, shell: boolean) {
       });
     });
   }
-  await signup(page, `top-row-${Date.now()}@rakazo.test`, "password12", "Sample");
+  await signup(page, `top-row-${randomUUID()}@rakazo.test`, "password12", "Sample");
   await completeOnboarding(page);
   const botId = activeBotId(page);
   await rpc(page, "onboarding/dismissFocus", { botId });
@@ -78,13 +87,11 @@ for (const shell of [false, true]) {
     // Short enough that the open panel scrolls.
     await page.setViewportSize({ width: 1280, height: 420 });
     const botId = await setUp(page, shell);
-    const second = await rpc<{ id: string }>(page, "bots/create", {
-      name: "Second",
-      computerMode: "team",
-    });
+    const planner = await createSpaceBot(page, "Planner");
+    const writer = await createSpaceBot(page, "Writer");
     const group = await rpc<{ id: string }>(page, "groups/create", {
       name: "Review room",
-      botIds: [botId, second.id],
+      botIds: [planner, writer],
     });
     // More routines than the panel previews, so the panel offers the full list.
     for (const name of ["Daily report", "Weekly digest", "Inbox sweep", "Monthly recap"]) {
@@ -112,7 +119,6 @@ for (const shell of [false, true]) {
         page.getByTestId("sidebar-search-trigger"),
         page.getByRole("button", { name: "Activity" }),
         page.getByTestId("create-menu-trigger"),
-        page.getByTestId("call-button"),
         page.getByRole("button", { name: "Meetings" }),
         panelMore,
         panelClose,
@@ -143,36 +149,29 @@ for (const shell of [false, true]) {
 
     // A group's settings panel keeps its close button in the same place too.
     await page.goto(`/app/g/${group.id}`);
-    await pill.click();
-    await expect(panelClose).toBeVisible();
-    await scrollPanel(panelClose, "top");
-    await expectIconButtons([panelClose], centreY);
-    await scrollPanel(panelClose, "bottom");
-    await expectIconButtons([panelClose], centreY);
+    const groupClose = await openGroupSettings(page);
+    await scrollPanel(groupClose, "top");
+    await expectIconButtons([groupClose], centreY);
+    await scrollPanel(groupClose, "bottom");
+    await expectIconButtons([groupClose], centreY);
   });
 }
 
 test("a long group panel keeps its header while it scrolls", async ({ page }) => {
   // Short enough that the group's fields outgrow the panel by more than the header's height.
   await page.setViewportSize({ width: 1280, height: 200 });
-  const botId = await setUp(page, false);
-  const botIds = [botId];
-  for (let index = 0; index < 8; index++) {
-    const member = await rpc<{ id: string }>(page, "bots/create", {
-      name: `Member ${index}`,
-      computerMode: "team",
-    });
-    botIds.push(member.id);
+  await setUp(page, false);
+  const botIds: string[] = [];
+  for (let index = 0; index < 9; index++) {
+    botIds.push(await createSpaceBot(page, `Member ${index}`));
   }
   const group = await rpc<{ id: string }>(page, "groups/create", {
     name: "Review room",
     botIds,
   });
   await page.goto(`/app/g/${group.id}`);
+  const close = await openGroupSettings(page);
   const pill = page.getByTestId("bot-settings-trigger");
-  await pill.click();
-  const close = page.getByRole("button", { name: "Close panel" });
-  await expect(close).toBeVisible();
   const centreY = (await box(pill)).centreY;
   await expectIconButtons([close], centreY);
   expect(await scrollPanel(close, "bottom")).toBeGreaterThan(62);
@@ -201,7 +200,6 @@ test("the mobile chat header keeps its buttons 36px on one line", async ({ page 
   await expectIconButtons(
     [
       page.getByRole("button", { name: "Open navigation" }),
-      page.getByTestId("call-button"),
       page.getByRole("button", { name: "Meetings" }),
     ],
     centreY,

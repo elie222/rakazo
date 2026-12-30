@@ -57,7 +57,7 @@ function groupRun() {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
-    eventFilters: {},
+    subscriptions: [],
   });
   const findMany = vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
     matches(where).map(saved),
@@ -88,7 +88,13 @@ function groupRun() {
     deps: {
       prisma: {
         routine: { count, findMany, findFirst, deleteMany, updateMany },
-        bot: { findMany: findBots },
+        bot: {
+          findMany: findBots,
+          findFirst: vi.fn(
+            async (args: { where: { spaceId: string; id?: string } }) =>
+              (await findBots(args))[0] ?? null,
+          ),
+        },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
         space: { findFirst: vi.fn(async () => null) },
@@ -175,6 +181,15 @@ describe("routine tools in a group run", () => {
     expect(catalog.routinesNote).toBe(note);
   });
 
+  it("reads one of the bot's routines by id, and not another bot's", async () => {
+    const { ctx, call } = groupRun();
+    const read = (routineId: string) =>
+      taskTools.schedule_list!(ctx, call("schedule_list", { routineId, offset: null }));
+    const one = (await read("routine-web")) as { routines: { routineId: string }[] };
+    expect(one.routines.map((row) => row.routineId)).toEqual(["routine-web"]);
+    await expect(read("routine-peer")).resolves.toEqual({ error: "Schedule not found." });
+  });
+
   it("refuses to change a listed routine from another chat, saying where it is", async () => {
     const { ctx, call, deleteMany } = groupRun();
     const error = {
@@ -248,7 +263,12 @@ describe("routine tools on a bot this bot manages", () => {
       ),
     ).resolves.toEqual({ ok: true, routineId: "routine-colleague", name: "Colleague's" });
     expect(deleteMany).toHaveBeenCalledWith({
-      where: { spaceId: "s", botId: "other", id: "routine-colleague" },
+      where: {
+        spaceId: "s",
+        botId: "other",
+        id: "routine-colleague",
+        AND: [{ OR: [{ memberUserId: null }] }],
+      },
     });
   });
 
@@ -259,7 +279,7 @@ describe("routine tools on a bot this bot manages", () => {
         ctx,
         call("schedule_cancel", { bot_id: "elsewhere", routineId: "routine-peer" }),
       ),
-    ).resolves.toEqual({ error: 'No bot with id "elsewhere". Call list_fleet for ids.' });
+    ).resolves.toEqual({ error: 'No bot with id "elsewhere". Call list_bots for ids.' });
     await expect(
       taskTools.schedule_cancel!(
         ctx,

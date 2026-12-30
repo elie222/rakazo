@@ -8,8 +8,10 @@ const vllm = (limit = 2048) =>
 
 it.each([
   ["llama.cpp", llamaCpp()],
+  ["a non-final llama.cpp field", '{"n_ctx":2048,"other":1}'],
   ["vLLM", vllm()],
   ["an upper-case vLLM", vllm().toUpperCase()],
+  ["a Messages endpoint", "prompt is too long: 19563 tokens > 2048 maximum"],
   [
     "SGLang",
     "400: The input (19563 tokens) is longer than the model's context length (2048 tokens).",
@@ -44,6 +46,9 @@ it("reads errors up to 16,384 characters", () => {
 it.each([
   undefined,
   "400: request exceeds the available context size, try increasing it",
+  "The input exceeds the model's context length (8,192 tokens).",
+  "The input exceeds the model's maximum context length of 8192.5 tokens.",
+  '{"n_ctx":8192e3}',
   llamaCpp(0),
   vllm(1),
 ])("ignores malformed or unusable limits", (value) => {

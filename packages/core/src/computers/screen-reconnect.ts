@@ -1,3 +1,7 @@
+// Subpath imports resolve under Node's native TS loader when Vite loads apps/web/vite.config.ts.
+import { abortableDelay, requestDeadline, withAbort } from "@rakazo/core/async";
+import { cancelResponseBody } from "@rakazo/core/http-response";
+
 /** How long a dropped screen waits before it loads again by itself. */
 export const SCREEN_RECONNECT_DELAY_MS = 1_000;
 /**
@@ -171,8 +175,12 @@ export async function waitForScreenPage(
   } = {},
 ): Promise<"ready" | "refused" | "timeout" | "cancelled"> {
   const { signal } = options;
-  const sleep =
-    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = (ms: number) => {
+    if (signal?.aborted) return Promise.resolve();
+    if (!options.sleep) return abortableDelay(ms, signal);
+    const pending = options.sleep(ms);
+    return signal ? withAbort(pending, signal).catch(() => undefined) : pending;
+  };
   const now = options.now ?? Date.now;
   // The limit holds even when a probe never answers: it is raced against the time left.
   const deadline = now() + SCREEN_RECONNECT_WAIT_MS;
@@ -181,23 +189,18 @@ export async function waitForScreenPage(
     const left = deadline - now();
     if (left <= 0) return "timeout";
     const attempt = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let onAbort: () => void = () => {};
-    const status = await Promise.race([
-      probe(attempt.signal).catch(() => null),
-      new Promise<"expired">((resolve) => {
-        timer = setTimeout(() => resolve("expired"), left);
-      }),
-      new Promise<"cancelled">((resolve) => {
-        onAbort = () => resolve("cancelled");
-        signal?.addEventListener("abort", onAbort, { once: true });
-      }),
-    ]);
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", onAbort);
-    if (status === "expired" || status === "cancelled") {
+    const waitLimit = requestDeadline(left, "Screen probe timed out", signal);
+    let status: number | null;
+    try {
+      status = await withAbort(
+        probe(attempt.signal).catch(() => null),
+        waitLimit.signal,
+      );
+    } catch {
       attempt.abort();
-      return status === "expired" ? "timeout" : "cancelled";
+      return signal?.aborted ? "cancelled" : "timeout";
+    } finally {
+      waitLimit.dispose();
     }
     if (signal?.aborted) return "cancelled";
     if (status !== null && status >= 200 && status < 300) return "ready";
@@ -216,3 +219,35 @@ export const COMPUTER_CONTROL_HEARTBEAT_MS = 15_000;
  * mobile apps check in every 60 seconds, so this leaves them a margin.
  */
 export const COMPUTER_CONTROL_LEASE_MS = 90_000;
+
+/** Drop the body without reading it. React Native may follow redirects despite manual mode. */
+export async function screenProbeStatus(
+  url: string,
+  {
+    credentials,
+    checkResponseUrl,
+    fetchImpl,
+    signal,
+  }: {
+    credentials: "omit" | "same-origin";
+    checkResponseUrl?: boolean;
+    fetchImpl: typeof fetch;
+    signal?: AbortSignal;
+  },
+): Promise<number | null> {
+  try {
+    const response = await fetchImpl(url, {
+      cache: "no-store",
+      credentials,
+      redirect: "manual",
+      signal,
+    });
+    cancelResponseBody(response);
+    if (response.type === "opaqueredirect") return 0;
+    if (checkResponseUrl && (response.redirected || (response.url && response.url !== url)))
+      return 0;
+    return response.status;
+  } catch {
+    return null;
+  }
+}

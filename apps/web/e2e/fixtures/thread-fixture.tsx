@@ -52,6 +52,9 @@ export function FixtureTranscript({
   header,
   answerableAskIds = NO_IDS,
   bots = [BOT],
+  meId,
+  userBubble,
+  group = true,
 }: {
   messages: readonly ThreadMessage[];
   running: boolean;
@@ -61,6 +64,10 @@ export function FixtureTranscript({
   answerableAskIds?: Set<string>;
   /** The chat's own bot first, then any peers it mentions or hands off to. */
   bots?: GroupAvatarMember[];
+  meId?: string;
+  userBubble?: { background: string; foreground: string };
+  /** A direct chat leaves its bot's replies unnamed. */
+  group?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const transcript = useMemo(
@@ -80,6 +87,8 @@ export function FixtureTranscript({
         callHoldsSpeaker={false}
         artifactTarget={{ botId: BOT.botId }}
         transcript={transcript}
+        meId={meId}
+        userBubble={userBubble}
         showToolActivity={showToolActivity}
         olderCursor={null}
         unreadAfterSeq={null}
@@ -97,7 +106,7 @@ export function FixtureTranscript({
         onReact={resolved}
         onJumpToMessage={noop}
         onOpenPeerMessages={noop}
-        memberName={(botId) => bot(botId)?.name}
+        memberName={(botId) => (group ? bot(botId)?.name : undefined)}
         peerBot={(botId) => bot(botId) ?? BOT}
         onRefresh={resolved}
         onBotChanged={resolved}

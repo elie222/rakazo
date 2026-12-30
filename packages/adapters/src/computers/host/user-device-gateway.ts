@@ -1,8 +1,11 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { UserDeviceSummary } from "@rakazo/contracts";
 import { PAIRED_DEVICE_KIND, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { deadlineSignal } from "@rakazo/core";
+import { hashToken } from "@rakazo/core/node/opaque-token";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -30,7 +33,11 @@ import type {
   UserDeviceGateway,
   UserDeviceRevokeReason,
 } from "./user-device-protocol.js";
-import { USER_DEVICE_REVOKED_HEADER, userDeviceClientMessage } from "./user-device-protocol.js";
+import {
+  closeReasonText,
+  USER_DEVICE_REVOKED_HEADER,
+  userDeviceClientMessage,
+} from "./user-device-protocol.js";
 
 export type { UserDeviceRoute } from "../../devices/transport/desktop-forwarding.js";
 export {
@@ -48,15 +55,12 @@ export {
 const REVOKED_MESSAGE = "This computer was disconnected from Rakazo.";
 export const USER_DEVICE_LIMIT = 10;
 const PING_INTERVAL_MS = 25_000;
+const MAX_MISSED_HEARTBEATS = 2;
 /** Command routing treats a connection past this cutoff as offline. */
 const STALE_AFTER_MS = 3 * PING_INTERVAL_MS;
 
 export function createUserDeviceToken(): string {
   return randomBytes(32).toString("hex");
-}
-
-export function hashUserDeviceToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 export function userDeviceBearer(header: string | null | undefined): string | null {
@@ -71,7 +75,8 @@ export interface UserDeviceSocket {
   ping(): void;
   terminate(): void;
   on(event: "message", listener: (data: unknown) => void): unknown;
-  on(event: "close", listener: () => void): unknown;
+  on(event: "close", listener: (code?: number, reason?: Buffer | string) => void): unknown;
+  on(event: "ping", listener: () => void): unknown;
   on(event: "pong", listener: () => void): unknown;
   on(event: "error", listener: (error: Error) => void): unknown;
 }
@@ -88,7 +93,10 @@ interface LiveDevice {
   connectionId: string;
   socket: UserDeviceSocket;
   pending: Map<string, FrameQueue>;
-  alive: boolean;
+  missedHeartbeats: number;
+  connectedAt: number;
+  /** Settles once this connection's initial DB upsert finishes or is skipped. */
+  recorded?: Promise<void>;
 }
 
 /** Why a device was revoked, as the device is told. */
@@ -103,15 +111,21 @@ function revokeReason(revokedBy: string | null): UserDeviceRevokeReason | undefi
 export class UserDeviceHub {
   readonly address: string;
   private readonly live = new Map<string, LiveDevice>();
+  /** Per-device upsert chain so competing attaches never reorder in the DB. */
+  private readonly connectionUpserts = new Map<string, Promise<void>>();
+  /** In-flight connection deletes tracked so close() waits for cleanup to finish. */
+  private readonly connectionCleanups = new Set<Promise<void>>();
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   private readonly timer: ReturnType<typeof setInterval>;
   private closed = false;
+  private drainWaiter?: () => void;
 
   constructor(
     private readonly deps: {
       prisma: PrismaClient;
       address: string;
       pingIntervalMs?: number;
+      onAuthenticated?: (socket: Duplex) => void;
     },
   ) {
     this.address = deps.address;
@@ -129,7 +143,7 @@ export class UserDeviceHub {
   ): Promise<{ device?: AuthenticatedDevice; reason?: UserDeviceRevokeReason }> {
     const token = userDeviceBearer(header);
     if (!token) return {};
-    const hash = hashUserDeviceToken(token);
+    const hash = hashToken(token);
     const device = await runAsSystem("authenticate a user device", () =>
       this.deps.prisma.userDevice.findUnique({
         where: { tokenHash: hash, kind: PAIRED_DEVICE_KIND.computer },
@@ -146,7 +160,7 @@ export class UserDeviceHub {
       }),
     );
     // The lookup is by hash; compare again in constant time so a lookup quirk never authorizes.
-    if (!device || !timingSafeEqual(Buffer.from(device.tokenHash), Buffer.from(hash))) return {};
+    if (!device || !secretEquals(hash, device.tokenHash)) return {};
     if (device.revokedAt) return { reason: revokeReason(device.revokedBy) };
     if ((await revokeSignedOut(this.deps.prisma, [device])).length)
       return { reason: "session-ended" };
@@ -165,7 +179,7 @@ export class UserDeviceHub {
     // Until ws takes over the socket, a client reset (say during the token lookup) would
     // otherwise crash the process.
     const onError = (error: Error) =>
-      getLogger().warn("user device upgrade socket error", { error });
+      getLogger().warn("user device upgrade socket error", { reason: "socket_error", error });
     socket.on("error", onError);
     const reject = (status: number, text: string, reason?: UserDeviceRevokeReason) => {
       const why = reason ? `${USER_DEVICE_REVOKED_HEADER}: ${reason}\r\n` : "";
@@ -177,17 +191,22 @@ export class UserDeviceHub {
     if (path !== USER_DEVICE_CONNECT_PATH || this.closed) return reject(404, "Not Found");
     void this.lookup(request.headers.authorization)
       .then(({ device, reason }) => {
+        if (this.closed) return reject(404, "Not Found");
         if (!device) return reject(401, "Unauthorized", reason);
         socket.off("error", onError);
         this.wss.handleUpgrade(request, socket, head, (ws) => {
+          this.deps.onAuthenticated?.(socket);
           void this.attach(device, ws).catch((error) => {
-            getLogger().error("user device attach failed", error);
+            getLogger().error("user device attach failed", error, {
+              "device.id": device.id,
+              platform: device.platform,
+            });
             ws.close(1011, "Unavailable");
           });
         });
       })
       .catch((error) => {
-        getLogger().error("user device upgrade failed", error);
+        getLogger().error("user device upgrade failed", error, { reason: "upgrade_error" });
         reject(500, "Internal Server Error");
       });
   };
@@ -195,32 +214,60 @@ export class UserDeviceHub {
   /** Registers a connected device socket; a newer socket for the same device replaces the older. */
   async attach(device: AuthenticatedDevice, socket: UserDeviceSocket): Promise<string> {
     const connectionId = randomUUID();
-    const entry: LiveDevice = { device, connectionId, socket, pending: new Map(), alive: true };
+    const entry: LiveDevice = {
+      device,
+      connectionId,
+      socket,
+      pending: new Map(),
+      missedHeartbeats: 0,
+      connectedAt: Date.now(),
+    };
     const previous = this.live.get(device.id);
     this.live.set(device.id, entry);
     if (previous) this.drop(previous, DISCONNECTED_MESSAGE, [4000, "Replaced"]);
+    socket.on("ping", () => {
+      entry.missedHeartbeats = 0;
+    });
     socket.on("pong", () => {
-      entry.alive = true;
+      entry.missedHeartbeats = 0;
     });
     socket.on("message", (data) => this.receive(entry, data));
     // An oversized or malformed frame must close this device, never crash the process.
     socket.on("error", (error) => {
-      getLogger().warn("user device socket error", { error });
+      getLogger().warn("user device socket error", {
+        "device.id": device.id,
+        "connection.id": connectionId,
+        platform: device.platform,
+        reason: "socket_error",
+        error,
+      });
       socket.terminate();
     });
-    socket.on("close", () => {
+    socket.on("close", (code, reason) => {
       if (this.live.get(device.id) !== entry) return;
+      getLogger().warn("user device socket closed", {
+        ...this.connectionLogContext(entry),
+        code,
+        reason: closeReasonText(reason),
+      });
       this.drop(entry, DISCONNECTED_MESSAGE);
     });
     const now = new Date();
-    await recordPairedDesktopConnection(this.deps.prisma, {
-      deviceId: device.id,
-      connectionId,
-      address: this.address,
-      now,
+    const recorded = this.enqueueConnectionUpsert(device.id, async () => {
+      if (this.closed || this.live.get(device.id) !== entry) return;
+      await recordPairedDesktopConnection(this.deps.prisma, {
+        deviceId: device.id,
+        connectionId,
+        address: this.address,
+        now,
+      });
     });
+    entry.recorded = recorded;
+    await recorded;
+    if (this.closed || this.live.get(device.id) !== entry) return connectionId;
     // A sign-out that revoked this device while it was connecting found no socket to close.
     const current = await readPairedDesktopConnectionSession(this.deps.prisma, device.id);
+    if (this.closed || this.live.get(device.id) !== entry) return connectionId;
     if (current?.revokedAt) this.disconnect(device.id, revokeReason(current.revokedBy));
     else if (current && (await revokeSignedOut(this.deps.prisma, [current])).length)
       this.disconnect(device.id, "session-ended");
@@ -228,6 +275,7 @@ export class UserDeviceHub {
   }
 
   holds(route: UserDeviceRoute): boolean {
+    if (this.closed) return false;
     const entry = this.live.get(route.deviceId);
     return Boolean(
       entry && entry.connectionId === route.connectionId && entry.device.userId === route.userId,
@@ -267,6 +315,9 @@ export class UserDeviceHub {
           // The socket is closing; its close handler fails the rest.
         }
       }
+      if (this.closed && entry.pending.size === 0 && this.live.get(route.deviceId) === entry) {
+        this.drop(entry, DISCONNECTED_MESSAGE, [1001, "Server restarting"]);
+      }
     }
   }
 
@@ -289,21 +340,58 @@ export class UserDeviceHub {
     return entry.connectionId;
   }
 
-  async close(): Promise<void> {
+  async close(options?: { graceMs?: number; signal?: AbortSignal }): Promise<void> {
     this.closed = true;
     clearInterval(this.timer);
-    const entries = [...this.live.values()];
-    for (const entry of entries)
+    const graceMs = options?.graceMs ?? 0;
+    const signal = options?.signal;
+    const tracked = new Set([...this.live.values()].map((entry) => entry.connectionId));
+    if (graceMs > 0 && !signal?.aborted) {
+      for (const entry of [...this.live.values()]) {
+        if (entry.pending.size === 0)
+          this.drop(entry, DISCONNECTED_MESSAGE, [1001, "Server restarting"]);
+      }
+      if (this.live.size > 0) {
+        await new Promise<void>((resolve) => {
+          const finish = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", finish);
+            this.drainWaiter = undefined;
+            resolve();
+          };
+          const timer = setTimeout(finish, graceMs);
+          timer.unref();
+          signal?.addEventListener("abort", finish, { once: true });
+          this.drainWaiter = finish;
+        });
+      }
+    }
+    for (const entry of [...this.live.values()]) {
+      tracked.add(entry.connectionId);
       this.drop(entry, DISCONNECTED_MESSAGE, [1001, "Server restarting"]);
+    }
     this.wss.close();
-    if (entries.length)
-      await forgetPairedDesktopConnections(
-        this.deps.prisma,
-        entries.map((entry) => entry.connectionId),
-      ).catch(() => undefined);
+    await Promise.allSettled([...this.connectionUpserts.values(), ...this.connectionCleanups]);
+    if (tracked.size)
+      await forgetPairedDesktopConnections(this.deps.prisma, [...tracked]).catch(() => undefined);
+  }
+
+  private checkDrained() {
+    if (this.live.size === 0) this.drainWaiter?.();
+  }
+
+  private connectionLogContext(entry: LiveDevice) {
+    return {
+      "device.id": entry.device.id,
+      "connection.id": entry.connectionId,
+      platform: entry.device.platform,
+      durationMs: Date.now() - entry.connectedAt,
+      inFlightCount: entry.pending.size,
+    };
   }
 
   private receive(entry: LiveDevice, data: unknown) {
+    entry.missedHeartbeats = 0;
     const text = String(data);
     let parsed: unknown;
     try {
@@ -321,28 +409,63 @@ export class UserDeviceHub {
     if (this.live.get(entry.device.id) === entry) this.live.delete(entry.device.id);
     for (const queue of entry.pending.values()) queue.fail(new Error(message), true);
     entry.pending.clear();
+    if (this.closed) this.checkDrained();
     try {
       if (close) entry.socket.close(...close);
       else entry.socket.terminate();
     } catch {
       entry.socket.terminate();
     }
-    void forgetPairedDesktopConnection(this.deps.prisma, entry.connectionId).catch((error) =>
-      getLogger().warn("user device connection cleanup failed", { error }),
+    const forget = async () => {
+      await forgetPairedDesktopConnection(this.deps.prisma, entry.connectionId);
+    };
+    const cleanup: Promise<void> = (entry.recorded ?? Promise.resolve())
+      .then(forget, forget)
+      .catch((error) =>
+        getLogger().warn("user device connection cleanup failed", {
+          "device.id": entry.device.id,
+          "connection.id": entry.connectionId,
+          reason: "cleanup_failed",
+          error,
+        }),
+      )
+      .finally(() => {
+        this.connectionCleanups.delete(cleanup);
+      });
+    this.connectionCleanups.add(cleanup);
+  }
+
+  private enqueueConnectionUpsert(deviceId: string, write: () => Promise<void>): Promise<void> {
+    const previous = this.connectionUpserts.get(deviceId) ?? Promise.resolve();
+    const next = previous.then(write, write);
+    this.connectionUpserts.set(deviceId, next);
+    void next.then(
+      () => {
+        if (this.connectionUpserts.get(deviceId) === next) this.connectionUpserts.delete(deviceId);
+      },
+      () => {
+        if (this.connectionUpserts.get(deviceId) === next) this.connectionUpserts.delete(deviceId);
+      },
     );
+    return next;
   }
 
   private async heartbeat() {
     const entries = [...this.live.values()];
     for (const entry of entries) {
-      if (!entry.alive) {
+      if (entry.missedHeartbeats >= MAX_MISSED_HEARTBEATS) {
+        getLogger().warn("user device heartbeat timeout", this.connectionLogContext(entry));
         this.drop(entry, DISCONNECTED_MESSAGE);
         continue;
       }
-      entry.alive = false;
+      entry.missedHeartbeats += 1;
       try {
         entry.socket.ping();
-      } catch {
+      } catch (error) {
+        getLogger().warn("user device heartbeat ping failed", {
+          ...this.connectionLogContext(entry),
+          error,
+        });
         this.drop(entry, DISCONNECTED_MESSAGE);
       }
     }
@@ -370,7 +493,11 @@ export class UserDeviceHub {
       );
       for (const id of signedOut) this.disconnect(id, "session-ended");
     } catch (error) {
-      getLogger().warn("user device heartbeat failed", { error });
+      getLogger().warn("user device heartbeat failed", {
+        liveCount: live.length,
+        reason: "heartbeat_failed",
+        error,
+      });
     }
   }
 }
@@ -443,10 +570,15 @@ export class UserDevices implements UserDeviceGateway {
     }));
   }
 
-  async pairedSince(userId: string): Promise<Date | null> {
+  async pairedSince(userId: string, deviceId?: string): Promise<Date | null> {
     const device = await runAsSystem("find a user's paired device", () =>
       this.deps.prisma.userDevice.findFirst({
-        where: { userId, revokedAt: null, kind: PAIRED_DEVICE_KIND.computer },
+        where: {
+          userId,
+          ...(deviceId !== undefined ? { id: deviceId } : {}),
+          revokedAt: null,
+          kind: PAIRED_DEVICE_KIND.computer,
+        },
         orderBy: { createdAt: "asc" },
         select: { createdAt: true },
       }),
@@ -465,10 +597,10 @@ export class UserDevices implements UserDeviceGateway {
       throw new Error("Request to your computer is too large");
     const route = await this.route(userId, deviceId);
     if (!route) throw new UserDeviceOfflineError();
-    const deadline = AbortSignal.any([
-      signal,
-      AbortSignal.timeout(hostComputerDeadlineMs(request)),
-    ]);
+    const deadline =
+      request.method === "browserEgress"
+        ? signal
+        : deadlineSignal(hostComputerDeadlineMs(request), signal);
     const target = { deviceId: route.deviceId, userId, connectionId: route.connectionId };
     const frames = this.deps.hub?.holds(target)
       ? this.deps.hub.frames(target, request, deadline)

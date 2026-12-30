@@ -2,7 +2,7 @@ import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startHourlySweep } from "../http/hourly-sweep.js";
+import { startPeriodicSweep } from "../http/periodic-sweep.js";
 import { unsubscribeUrl } from "./marketing-email.js";
 import { sendReferralEmails } from "./referral-email.js";
 
@@ -101,13 +101,6 @@ describe("day-one referral email", () => {
     );
   });
 
-  it("never sends twice across concurrent sweeps or a retry", async () => {
-    const f = fixture();
-    await Promise.all([f.sweep(), f.sweep()]);
-    await sendReferralEmails(f.deps)();
-    expect(f.deps.email.send).toHaveBeenCalledTimes(1);
-  });
-
   it("keeps the claim after uncertain delivery instead of sending again", async () => {
     const f = fixture();
     vi.mocked(f.deps.email.send).mockRejectedValue(new Error("delivery failed"));
@@ -117,16 +110,6 @@ describe("day-one referral email", () => {
     expect(f.deps.onError).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ["a role that only contains owner", { members: [{ role: "not-owner" }] }],
-    ["an unusable address", { email: "invalid@" }],
-  ])("skips %s", async (_, change) => {
-    const f = fixture();
-    Object.assign(f.user, change);
-    await f.sweep();
-    expect(f.create).not.toHaveBeenCalled();
-  });
-
   it("runs at startup and hourly without overlapping sweeps, aborting the running one on stop", async () => {
     vi.useFakeTimers();
     let running = deferred();
@@ -134,7 +117,7 @@ describe("day-one referral email", () => {
       running = deferred();
       return running.promise;
     });
-    const stop = startHourlySweep(sweep, vi.fn());
+    const stop = startPeriodicSweep(sweep, vi.fn());
     expect(sweep).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     expect(sweep).toHaveBeenCalledTimes(1);

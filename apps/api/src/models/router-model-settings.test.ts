@@ -25,7 +25,11 @@ describe("model setup gate", () => {
     funding?: Pick<BillingStatus, "creditPurchasesEnabled" | "funding" | "balanceUsd">;
   }) {
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
+      taughtSkill: { findFirst: async () => null },
       user: {
+        findMany: async () => [],
+        findFirst: async () => null,
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
           name: "Test User",
@@ -119,7 +123,7 @@ describe("model setup gate", () => {
       const response = await call(handler, actor, "me", null);
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({
-        json: { maxUploadSizeBytes: maxUploadSizeBytes ?? 10 * 1024 * 1024 },
+        json: { maxUploadSizeBytes: maxUploadSizeBytes ?? 250 * 1024 * 1024 },
       });
     },
   );
@@ -329,11 +333,16 @@ describe("model settings", () => {
       const readSecret = vi.fn(async () => ({ ciphertext }));
       const create = vi.fn();
       const tx = {
+        spacePolicy: { findUnique: async () => null },
         userModelCredential: { findFirst: vi.fn(async () => connection()) },
         secret: { findFirst: readSecret, create },
       };
       const deps = {
         prisma: {
+          space: {
+            findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }),
+          },
+          spacePolicy: { findUnique: async () => null },
           userModelCredential: { findFirst: vi.fn(async () => connection()) },
           secret: { findFirst: readSecret },
           $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
@@ -369,6 +378,7 @@ describe("model settings", () => {
   function settingsDeps(stored: string, defaultModel = "served", provider = "zai") {
     let plaintext = stored;
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       $executeRaw: vi.fn(async () => 0),
       secret: {
         findFirst: vi.fn(async () => ({ ciphertext: "sealed" })),
@@ -377,6 +387,8 @@ describe("model settings", () => {
     };
     const deps = {
       prisma: {
+        secret: tx.secret,
+        spacePolicy: { findUnique: async () => null },
         $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
         userModelCredential: {
           findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
@@ -395,7 +407,7 @@ describe("model settings", () => {
         load: vi.fn(async () => plaintext),
         put: vi.fn(async (next: string) => {
           plaintext = next;
-          return { id: "secret-1", ciphertext: "sealed-again" };
+          return { id: "secret-1", ciphertext: "v2:sealed-again" };
         }),
       },
       env: {
@@ -408,10 +420,10 @@ describe("model settings", () => {
       },
     } as unknown as RouterDeps;
     const handler = appHandler(deps);
-    const call = (body: unknown) =>
+    const call = (body: unknown, action = "saveModelSettings") =>
       handle(
         handler,
-        new Request("http://127.0.0.1/rpc/models/saveModelSettings", {
+        new Request(`http://127.0.0.1/rpc/models/${action}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ json: body }),
@@ -420,6 +432,40 @@ describe("model settings", () => {
       );
     return { deps, tx, call, stored: () => JSON.parse(plaintext) as Record<string, unknown> };
   }
+
+  it("tests only an enabled model on the chosen connection and keeps provider errors private", async () => {
+    const { deps, call } = settingsDeps(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl: "https://example.test/v1",
+        apiKey: "fixture-key",
+        headers: { "X-Project": "fixture" },
+        enabledModelIds: ["second"],
+        models: { second: { apiProtocol: "responses", reasoning: true, thinkingLevel: "high" } },
+      }),
+      "first",
+      "openai-compatible",
+    );
+    const send = vi.fn<typeof fetch>(async () =>
+      Response.json({ error: { message: "Invalid fixture-key" } }, { status: 401 }),
+    );
+    deps.modelConnectionFetch = send;
+    const test = (modelId: string, credentialId = "connection-1") =>
+      call({ credentialId, modelId }, "testCompatibleModel");
+    expect((await test("second", "missing")).status).toBe(404);
+    expect((await test("removed")).status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+    expect(await (await test("second")).json()).toEqual({ json: "auth" });
+    expect(send).toHaveBeenCalledOnce();
+    const [url, init] = send.mock.calls[0]!;
+    expect(String(url)).toBe("https://example.test/v1/responses");
+    expect(new Headers(init?.headers).get("x-project")).toBe("fixture");
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      model: "second",
+      reasoning: { effort: "high" },
+    });
+    expect(deps.secrets.put).not.toHaveBeenCalled();
+  });
 
   it("reports a secret store outage as unavailable and keeps settings it could not read", async () => {
     const { deps, call } = settingsDeps("sk-synthetic-key");
@@ -465,8 +511,36 @@ describe("model settings", () => {
     });
     expect(tx.secret.update).toHaveBeenCalledWith({
       where: { id: "secret-1" },
-      data: { ciphertext: "sealed-again" },
+      data: {
+        ciphertext: "v2:sealed-again",
+        modelDisplay: {
+          version: expect.any(String),
+          kind: "api_key",
+          hasKey: true,
+          models: { "glm-5.3-flashx": { images: true, maxTokens: 8000 } },
+        },
+      },
     });
+  });
+
+  it("only lets compatible connections override a model's protocol", async () => {
+    const request = {
+      credentialId: "connection-1",
+      modelId: "served",
+      settings: { apiProtocol: "chat-completions" },
+    };
+    const builtin = settingsDeps("sk-synthetic-key");
+    expect((await builtin.call(request)).status).toBe(400);
+    expect(builtin.deps.secrets.put).not.toHaveBeenCalled();
+    const endpoint = {
+      kind: "openai_compatible",
+      baseUrl: "https://example.test/v1",
+      apiProtocol: "responses",
+      enabledModelIds: ["served"],
+    };
+    const compatible = settingsDeps(JSON.stringify(endpoint), "served", "openai-compatible");
+    expect((await compatible.call(request)).status).toBe(200);
+    expect(compatible.stored()).toEqual({ ...endpoint, models: { served: request.settings } });
   });
 
   it("allows setting a manual contextWindow on an OpenRouter preset", async () => {
@@ -670,6 +744,7 @@ describe("model set default auth", () => {
     });
     const upsert = vi.fn(async () => ({ id: "pref-spark" }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -751,6 +826,7 @@ describe("model set default auth", () => {
     });
     const [work, personal] = [connection("cred-work"), connection("cred-personal")];
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: { findMany: vi.fn().mockResolvedValue([work, personal]) },
       userModelPreference: {
         findMany: vi
@@ -848,6 +924,7 @@ describe("model set default auth", () => {
     const upsert = vi.fn(async () => ({ id: "pref-luna" }));
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -932,6 +1009,7 @@ describe("model set default auth", () => {
     };
     const upsert = vi.fn(async () => ({ id: "pref-luna" }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -1122,12 +1200,17 @@ describe("bot model auth on save", () => {
       description: bot.description,
     }));
     const tx = {
-      $queryRaw: vi.fn(async () => []),
+      spacePolicy: { findUnique: async () => null },
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: { update: botUpdate },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
+      spacePolicy: { findUnique: async () => null },
       $queryRaw: vi.fn(async () => []),
       bot: {
         findFirst: vi.fn(async () => bot),

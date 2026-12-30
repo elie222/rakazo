@@ -10,9 +10,11 @@ import { useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTextEditDialog } from "../components/bots/profile-edit-dialog";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { rpc } from "../lib/api/api";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { getLatestPage, removePage, renamePage } from "../lib/pages/pages";
@@ -20,6 +22,7 @@ import { usePagedPages } from "../lib/pages/use-paged-pages";
 
 /** The bot's pages, pinned first and then most recently updated. */
 export default function PagesScreen() {
+  const sideInsets = useSideInsets();
   const { botId, groupId } = useLocalSearchParams<{ botId?: string; groupId?: string }>();
   const router = useRouter();
   const { t } = useLingui();
@@ -103,7 +106,7 @@ export default function PagesScreen() {
     }
   };
   const row = (page: PageSummary) => {
-    const sharing = pageSharingLabel(page.visibility);
+    const sharing = pageSharingLabel(page.visibility, page.spaceWide);
     const updated = formatActivityRelativeTime(page.updatedAt);
     return (
       <LongPressMenu
@@ -111,12 +114,18 @@ export default function PagesScreen() {
         colorScheme={colorScheme}
         title={page.title}
         actions={[
-          { id: "open", title: t`Open` },
-          { id: "rename", title: t`Rename` },
-          { id: "share", title: t`Share` },
-          ...(page.visibility === "link" ? [{ id: "copy", title: t`Copy link` }] : []),
-          { id: "pin", title: page.pinned ? t`Unpin` : t`Pin` },
-          { id: "delete", title: t`Delete`, attributes: { destructive: true } },
+          { id: "open", title: t`Open`, image: "arrow.up.forward.app" },
+          { id: "rename", title: t`Rename`, image: "pencil" },
+          { id: "share", title: t`Share`, image: "square.and.arrow.up" },
+          ...(page.visibility === "link"
+            ? [{ id: "copy", title: t`Copy link`, image: "link" as const }]
+            : []),
+          {
+            id: "pin",
+            title: page.pinned ? t`Unpin from chat list` : t`Pin to chat list`,
+            image: page.pinned ? "pin.slash" : "pin",
+          },
+          { id: "delete", title: t`Delete`, image: "trash", attributes: { destructive: true } },
         ]}
         onPressAction={(event) => act(page, event.nativeEvent.event)}
       >
@@ -138,12 +147,12 @@ export default function PagesScreen() {
   const rest = listed.items.filter((page) => !page.pinned);
   const displayedProblem = problem ?? (listed.paginationFailed ? t`Could not load pages.` : null);
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic">
-      {displayedProblem ? (
-        <Text accessibilityRole="alert" style={[styles.problem, { color: tokens.destructive }]}>
-          {displayedProblem}
-        </Text>
-      ) : null}
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
+      {displayedProblem ? <ErrorText style={styles.problem}>{displayedProblem}</ErrorText> : null}
       {pinned.length ? <SettingsGroup label={t`Pinned`}>{pinned.map(row)}</SettingsGroup> : null}
       {rest.length ? <SettingsGroup>{rest.map(row)}</SettingsGroup> : null}
       {rename.dialog}
@@ -163,6 +172,7 @@ export default function PagesScreen() {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  content: { paddingVertical: 16, gap: 16 },
   message: { fontSize: 15, textAlign: "center" },
-  problem: { paddingHorizontal: 20, paddingTop: 12, fontSize: 13 },
+  problem: { paddingHorizontal: 20, paddingTop: 12 },
 });

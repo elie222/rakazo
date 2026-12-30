@@ -4,6 +4,10 @@ import { PageAbilitiesSchema } from "./page-abilities.js";
 import { PageStateSchema } from "./page-reader-state.js";
 
 export const PAGE_TITLE_MAX_LENGTH = 200;
+
+/** What someone a page is shared with may do with the lists it shows. */
+export const PageAccessLevelSchema = z.enum(["view", "edit"]);
+export type PageAccessLevel = z.infer<typeof PageAccessLevelSchema>;
 export const PAGE_LIST_MAX_LIMIT = 60;
 /** The most UTF-8 a page's source may be, wherever it comes from: a save or an import. */
 export const PAGE_SOURCE_MAX_BYTES = 256 * 1024;
@@ -50,6 +54,15 @@ export const PAGE_ICON_COLORS = [
 export const PageIconColorSchema = z.enum(PAGE_ICON_COLORS);
 export type PageIconColor = z.infer<typeof PageIconColorSchema>;
 
+/** UI affordance only; the server still checks Page ownership and the run's destination. */
+export function pageOffersRoutine(page: {
+  botId: string | null;
+  groupId: string | null;
+  visibility: string;
+}): boolean {
+  return !!page.botId && !page.groupId && page.visibility === "private";
+}
+
 export const PageVisibilitySchema = z.enum(["private", "people", "link"]);
 export type PageVisibility = z.infer<typeof PageVisibilitySchema>;
 
@@ -68,8 +81,11 @@ export const PageSummarySchema = z.strictObject({
   botId: Id.nullable(),
   groupId: Id.nullable(),
   visibility: PageVisibilitySchema,
+  /** Shared with everyone in the Space, not only the people named. */
+  spaceWide: z.boolean().optional(),
   currentVersion: z.number().int().positive(),
   pinned: z.boolean(),
+  chatPinned: z.boolean().optional(),
   /** The page-kit icon and color its app icon is drawn with; null until the bot picks them. */
   icon: z.string().nullable(),
   iconColor: PageIconColorSchema.nullable(),
@@ -78,8 +94,36 @@ export const PageSummarySchema = z.strictObject({
 });
 export type PageSummary = z.infer<typeof PageSummarySchema>;
 
+export const WidgetLayoutSchema = z.strictObject({
+  layout: z.enum(["metrics", "list"]),
+  fields: z
+    .array(
+      z.strictObject({
+        label: z.string().trim().min(1).max(32),
+        path: z.array(z.string().min(1).max(100)).max(8),
+      }),
+    )
+    .min(1)
+    .max(6),
+});
+
+export type PageWidgetLayout = z.infer<typeof WidgetLayoutSchema>;
+
+const PageWidgetSchema = z.strictObject({
+  layout: WidgetLayoutSchema.shape.layout,
+  items: z
+    .array(z.strictObject({ label: z.string(), value: z.string() }))
+    .min(1)
+    .max(6),
+  binding: z.string(),
+});
+export type PageWidget = z.infer<typeof PageWidgetSchema>;
+
 export const PageDetailSchema = z.strictObject({
   ...PageSummarySchema.shape,
+  widget: PageWidgetSchema.optional(),
+  /** Keep source reads in the Space where the signed-in viewer opened the page. */
+  viewerSpaceId: Id.optional(),
   /** The version shown; `currentVersion` is the newest. */
   version: z.number().int().positive(),
   /** The version's source compiled for the viewer, which carries no compiler. */
@@ -95,6 +139,19 @@ export const PageDetailSchema = z.strictObject({
   /** Signed-in view that the browser can install as this page’s own app. */
   appUrl: z.url().optional(),
   readerState: PageStateSchema.optional(),
+  /** What the share controls need, returned with the link. */
+  sharing: z
+    .strictObject({
+      /** What everyone in the Space may do; null while it is not shared with them. */
+      spaceAccess: PageAccessLevelSchema.nullable(),
+      /** Whether the Space has anyone else to share with. */
+      hasSpaceMembers: z.boolean(),
+      /** Names of the lists the page shows. */
+      lists: z.array(z.string()),
+      /** Whether readers can be allowed to change those lists. */
+      editable: z.boolean(),
+    })
+    .optional(),
 });
 export type PageDetail = z.infer<typeof PageDetailSchema>;
 
