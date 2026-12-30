@@ -25,6 +25,10 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { createSpaceRpc, rpc, SPACE_SELECTED_EVENT, selectedSpaceId } from "../../lib/query/rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 
+const PlanIntro = lazyComponent(() =>
+  import("../account/PlanIntro").then((module) => module.PlanIntro),
+);
+
 const PaywallPage = lazyComponent(() =>
   import("../../pages/auth/Paywall").then((module) => module.PaywallPage),
 );
@@ -64,10 +68,12 @@ function gateFor(status: BillingStatus, client: RpcClient, spaceId: string | nul
 
 const BILLING_OPEN_USER_KEY = "rakazo:billing-open-user";
 
-function hasCachedOpenGate(userId: string | null): boolean {
+const PLAN_INTRO_KEY = "rakazo:plan-intro";
+
+function matchesStoredUser(key: string, userId: string | null): boolean {
   if (!userId) return false;
   try {
-    return window.localStorage.getItem(BILLING_OPEN_USER_KEY) === userId;
+    return window.localStorage.getItem(key) === userId;
   } catch {
     return false;
   }
@@ -97,7 +103,7 @@ export function SubscriptionGate({
 }) {
   const userId = useQueryUserId();
   const [state, setState] = useState<GateState>(() =>
-    hasCachedOpenGate(userId) ? { kind: "open" } : { kind: "loading" },
+    matchesStoredUser(BILLING_OPEN_USER_KEY, userId) ? { kind: "open" } : { kind: "loading" },
   );
   // Capture the speculative first-load bootstrap during initial render, before children
   // (Shell) can consume it via takeInitialBootstrap() in their own render/effects.
@@ -111,6 +117,7 @@ export function SubscriptionGate({
   // This tab's organization. Another tab can select another one at any time; only a switch made
   // here (SPACE_SELECTED_EVENT) moves billing with it.
   const tabSpaceId = useRef<string | null>(null);
+  const [introUser, setIntroUser] = useState<string | null>(null);
   const [supportChat, setSupportChat] = useState<SupportChat | null>(null);
   const { t } = useLingui();
   // `?plans` links straight to the plan choice and can carry the tier and billing period.
@@ -165,7 +172,16 @@ export function SubscriptionGate({
           const client = createSpaceRpc(spaceId);
           const status = await loadBillingStatus(client);
           if (!active || read !== latestRead.current) return null;
-          if (tabSpaceId.current === spaceId) return gateFor(status, client, spaceId);
+          if (tabSpaceId.current === spaceId) {
+            setIntroUser(
+              me.needsSignupSurvey &&
+                !status.access &&
+                !matchesStoredUser(PLAN_INTRO_KEY, me.userId)
+                ? me.userId
+                : null,
+            );
+            return gateFor(status, client, spaceId);
+          }
         }
         return null;
       })
@@ -279,6 +295,30 @@ export function SubscriptionGate({
 
   if (state.kind === "loading") return fallback;
   if (state.kind === "paywall") {
+    if (
+      introUser &&
+      introUser === userId &&
+      !plansOpen &&
+      state.status.state === "none" &&
+      state.status.canManage &&
+      state.status.trialAvailable &&
+      !state.status.hasCustomer
+    ) {
+      return (
+        <Suspense fallback={fallback}>
+          <PlanIntro
+            onDone={() => {
+              setIntroUser(null);
+              try {
+                window.localStorage.setItem(PLAN_INTRO_KEY, introUser);
+              } catch {
+                // The in-memory dismissal still lets checkout proceed.
+              }
+            }}
+          />
+        </Suspense>
+      );
+    }
     return (
       <Suspense fallback={fallback}>
         <PaywallPage
