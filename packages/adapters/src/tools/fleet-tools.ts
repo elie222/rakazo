@@ -9,6 +9,7 @@ import {
 import {
   asRecord,
   ClientError,
+  instructionUpdateDiff,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
   offsetDateTime,
@@ -388,11 +389,12 @@ async function prepareChildInstructions(
     },
     summary: {
       title: `Replace the instructions of ${cardName(child.name)}?`,
+      // Redacted before the diff, whose signs would split a secret that spans lines.
       lines: [
-        `Old length: ${current.instructions.length} characters`,
-        `New length: ${instructions.length} characters`,
-        "",
-        instructions,
+        instructionUpdateDiff(
+          redactSecrets(current.instructions, secrets),
+          redactSecrets(instructions, secrets),
+        ),
       ],
     },
   };

@@ -1603,7 +1603,7 @@ describe("prepareFleetRequest set_child_instructions", () => {
     expected_version: "version-2",
   };
 
-  it("shows the whole new text with the old and new lengths and stores the canonical request", async () => {
+  it("shows what changes and stores the canonical request", async () => {
     const { deps } = fakeFleet({ bots });
     expect(await prepareFleetRequest(deps, run, "set_child_instructions", edit)).toEqual({
       ok: true,
@@ -1617,7 +1617,7 @@ describe("prepareFleetRequest set_child_instructions", () => {
       },
       summary: {
         title: "Replace the instructions of Child?",
-        lines: ["Old length: 16 characters", "New length: 17 characters", "", "Plan the offsite."],
+        lines: ["- Research venues.\n+ Plan the offsite."],
       },
     });
   });
@@ -1685,15 +1685,44 @@ describe("prepareFleetRequest set_child_instructions", () => {
     ).toEqual({ ok: false, error: "instructions cannot contain credentials." });
   });
 
-  it("shows 20,000 characters whole and refuses one more", async () => {
-    const { deps } = fakeFleet({ bots });
-    const longest = await prepareFleetRequest(deps, run, "set_child_instructions", {
-      ...edit,
-      instructions: "i".repeat(20_000),
+  it("keeps a dropped line on the card and hides a secret in the old text", async () => {
+    const instructions =
+      "Plan the offsite.\nNever book unasked.\nSign in with fake pass words\nand more words.";
+    const { deps } = fakeFleet({
+      bots: bots.map((bot) => (bot.id === "bot-child" ? { ...child, instructions } : bot)),
     });
-    expect(longest).toMatchObject({
+    expect(
+      await prepareFleetRequest(deps, run, "set_child_instructions", edit, [
+        "fake pass words\nand more words",
+      ]),
+    ).toMatchObject({
       ok: true,
-      summary: { lines: expect.arrayContaining(["i".repeat(20_000)]) },
+      summary: {
+        lines: ["  Plan the offsite.\n- Never book unasked.\n- Sign in with [redacted]."],
+      },
+    });
+  });
+
+  it("shows a full rewrite of 20,000 characters whole and refuses one more", async () => {
+    // Past 500 changed lines both texts show every line, and mostly empty lines grow the most.
+    const longest = (line: string) => `${line}\n`.repeat(300).padEnd(19_999, "\n") + line;
+    const signed = (sign: string, value: string) =>
+      value.split("\n").map((line) => `${sign} ${line}`);
+    const { deps } = fakeFleet({
+      bots: bots.map((bot) =>
+        bot.id === "bot-child" ? { ...child, instructions: longest("a") } : bot,
+      ),
+    });
+    expect(
+      await prepareFleetRequest(deps, run, "set_child_instructions", {
+        ...edit,
+        instructions: longest("b"),
+      }),
+    ).toMatchObject({
+      ok: true,
+      summary: {
+        lines: [[...signed("-", longest("a")), ...signed("+", longest("b"))].join("\n")],
+      },
     });
     expect(
       await prepareFleetRequest(deps, run, "set_child_instructions", {
