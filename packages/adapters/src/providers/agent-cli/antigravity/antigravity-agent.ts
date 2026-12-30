@@ -20,6 +20,10 @@ export const antigravityAgent: AcpAgentDescriptor = {
   label: "Antigravity",
   command: "agy",
   acceptsImages: true,
+  idlePool: {
+    idleMs: 10 * 60_000,
+    maxIdle: 3,
+  },
   notInstalled:
     "The Antigravity CLI is not installed on this server. Install it for the user that runs the Rakazo worker.",
   signIn: `Run \`${ANTIGRAVITY_SIGN_IN_COMMAND}\` as the user that runs the Rakazo worker.`,

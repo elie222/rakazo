@@ -41,6 +41,14 @@ import {
   initializeAcpConnection,
   startAcpAgent,
 } from "./acp-connection.js";
+import type { WarmAcpEntry } from "./acp-pool.js";
+import {
+  closeWarmEntry,
+  evictWarmConnection,
+  parkWarmConnection,
+  resolveIdlePoolConfig,
+  takeWarmConnection,
+} from "./acp-pool.js";
 import {
   extractAcpThinkingLevels,
   findAcpConfigOption,
@@ -55,10 +63,12 @@ import {
   keepSession,
   noteReplyElsewhere,
   releaseSession,
+  saveSessions,
   sessionKey,
   takeReplyElsewhere,
   trackCompactSupport,
 } from "./acp-sessions.js";
+import type { ToolServer, ToolServerTool } from "./acp-tool-server.js";
 import { contentHash, prepareTurn } from "./acp-turn.js";
 import { unknownToolText } from "./acp-turn.prompt.js";
 
@@ -209,12 +219,19 @@ async function runAcpTurn(
     createHash("sha256").update(`${descriptor.id}\0${request.botId}`).digest("hex").slice(0, 24),
   );
   await mkdir(cwd, { recursive: true, mode: 0o700 });
-  const files = await mkdtemp(join(tmpdir(), "rakazo-agent-cli-turn-"));
+  const poolConfig = resolveIdlePoolConfig(descriptor.idlePool);
+  let files: string | undefined;
 
   const toolBudget = toolCallBudgetFor(request.runId, 0);
   let connection: AcpConnection | undefined;
-  let closeToolServer: (() => Promise<void>) | undefined;
+  let activeToolServer: ToolServer | undefined;
   let sessionId: string | undefined;
+  let parkedWarm = false;
+  let activeConfigHash = "";
+  const activeModelId = request.model.id;
+  const activeThinkingLevel =
+    request.model.thinkingLevel ?? (request.model.reasoning === false ? "off" : "");
+  let takesImages = false;
   let cancelled = false;
   const turnState: { progress: TurnProgress; inFlight?: Promise<Update> } = {
     progress: "preparing",
@@ -377,164 +394,224 @@ async function runAcpTurn(
       }
     };
 
-    const toolServer = agentTools.length
-      ? // The MCP server code loads only for a turn that serves tools, never at startup.
-        await (await import("./acp-tool-server.js")).startToolServer(
-          ACP_TOOL_SERVER,
-          agentTools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: JSON.parse(JSON.stringify(tool.parameters)) as Record<string, unknown>,
-          })),
-          callTool,
-        )
-      : undefined;
-    closeToolServer = toolServer?.close;
-    const mcpServers = toolServer ? [toolServer.entry] : [];
+    const toolDefs: ToolServerTool[] = agentTools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: JSON.parse(JSON.stringify(tool.parameters)) as Record<string, unknown>,
+    }));
+    const instructionsText = request.instructions || fallbackSystemPrompt(false);
+    activeConfigHash = configFingerprint(cwd, instructionsText, toolDefs);
 
-    const launch = await descriptor.launch({
-      cwd,
-      files,
-      instructions: request.instructions || fallbackSystemPrompt(false),
-      toolServer: ACP_TOOL_SERVER,
-      env: cliEnv(process.env),
-    });
-    signal.throwIfAborted();
-    const agent = startAcpAgent(
-      descriptor.command,
-      launch.args,
-      { cwd, env: launch.env },
-      {
-        onNotification(method, params) {
-          if (method !== "session/update") return;
-          const update = params.update as Update | undefined;
-          if (update?.sessionUpdate === "available_commands_update") {
-            trackCompactSupport(compactSupport, params.sessionId, update.availableCommands);
-            return;
-          }
-          if (params.sessionId === sessionId) {
-            if (turnState.inFlight) turnState.progress = "acknowledged";
-            if (update && typeof update === "object") onUpdate(update);
-          }
-        },
-        async onRequest(method, params) {
-          if (method === "session/request_permission") {
-            if (
-              !sessionId ||
-              params.sessionId !== sessionId ||
-              !turnState.inFlight ||
-              cancelled ||
-              signal.aborted ||
-              violation
-            ) {
-              return { outcome: { outcome: "cancelled" } };
-            }
-            const toolCall = (params.toolCall ?? {}) as Update;
-            const reqName = descriptor.reportedToolName
-              ? descriptor.reportedToolName({ ...toolCall, sessionUpdate: "tool_call" })
-              : typeof toolCall.name === "string"
-                ? toolCall.name
-                : typeof toolCall.title === "string"
-                  ? toolCall.title
-                  : undefined;
-            if (reqName && isOwnServerTool(reqName)) {
-              const options = Array.isArray(params.options)
-                ? params.options.filter(
-                    (option): option is { kind?: unknown; optionId: string } =>
-                      typeof option === "object" &&
-                      option !== null &&
-                      typeof (option as Record<string, unknown>).optionId === "string",
-                  )
-                : [];
-              const allow =
-                options.find((option) => option.kind === "allow_once") ??
-                options.find((option) => option.kind === "allow_always");
-              if (allow) {
-                return { outcome: { outcome: "selected", optionId: allow.optionId } };
-              }
-            }
-            if (isDeniedOwnTool(reqName)) {
-              return { outcome: { outcome: "cancelled" } };
-            }
-            refuse(String(toolCall.name ?? toolCall.title ?? "a permission request"));
+    const turnHandlers = {
+      onNotification(method: string, params: Record<string, unknown>) {
+        if (method !== "session/update") return;
+        const update = params.update as Update | undefined;
+        if (update?.sessionUpdate === "available_commands_update") {
+          trackCompactSupport(compactSupport, params.sessionId, update.availableCommands);
+          return;
+        }
+        if (params.sessionId === sessionId) {
+          if (turnState.inFlight) turnState.progress = "acknowledged";
+          if (update && typeof update === "object") onUpdate(update);
+        }
+      },
+      async onRequest(method: string, params: Record<string, unknown>) {
+        if (method === "session/request_permission") {
+          if (
+            !sessionId ||
+            params.sessionId !== sessionId ||
+            !turnState.inFlight ||
+            cancelled ||
+            signal.aborted ||
+            violation
+          ) {
             return { outcome: { outcome: "cancelled" } };
           }
-          throw new AcpRequestError(method, -32601, "Method not found");
-        },
-      },
-    );
-    connection = agent;
-    const step = <T>(work: Promise<T>) =>
-      awaitStep(work, agent, signal, descriptor, () => ({
-        quiet: toolsRunning === 0,
-        since: Math.max(quietSince, agent.lastHeardAt()),
-      }));
-
-    const initialized = await initializeAcpConnection(agent, descriptor.label, step);
-    const { capabilities, sessionCapabilities } = initialized;
-    endSession = initialized.endSession;
-
-    const sessionMeta = descriptor.sessionMeta?.({
-      instructions: request.instructions || fallbackSystemPrompt(false),
-      // Named only when this turn has one, so the CLI never looks for a server it was not given.
-      ...(toolServer ? { toolServer: ACP_TOOL_SERVER } : {}),
-    });
-    const sessionParams = sessionMeta ? { _meta: sessionMeta } : {};
-    // A session continues where the CLI can resume or load it; otherwise the chat starts over.
-    let session =
-      known && (sessionCapabilities.resume || capabilities.loadSession) ? known : undefined;
-    let opened: Update | undefined;
-    if (session) {
-      const resume = { sessionId: session.id, cwd: session.cwd, mcpServers, ...sessionParams };
-      try {
-        if (sessionCapabilities.resume) {
-          opened = await step(agent.request<Update>("session/resume", resume));
-        } else {
-          // Loading replays the session's history as updates; Rakazo already shows it.
-          replaying = true;
-          opened = await step(agent.request<Update>("session/load", resume));
+          const toolCall = (params.toolCall ?? {}) as Update;
+          const reqName = descriptor.reportedToolName
+            ? descriptor.reportedToolName({ ...toolCall, sessionUpdate: "tool_call" })
+            : typeof toolCall.name === "string"
+              ? toolCall.name
+              : typeof toolCall.title === "string"
+                ? toolCall.title
+                : undefined;
+          if (reqName && isOwnServerTool(reqName)) {
+            const options = Array.isArray(params.options)
+              ? params.options.filter(
+                  (option): option is { kind?: unknown; optionId: string } =>
+                    typeof option === "object" &&
+                    option !== null &&
+                    typeof (option as Record<string, unknown>).optionId === "string",
+                )
+              : [];
+            const allow =
+              options.find((option) => option.kind === "allow_once") ??
+              options.find((option) => option.kind === "allow_always");
+            if (allow) {
+              return { outcome: { outcome: "selected", optionId: allow.optionId } };
+            }
+          }
+          if (isDeniedOwnTool(reqName)) {
+            return { outcome: { outcome: "cancelled" } };
+          }
+          refuse(String(toolCall.name ?? toolCall.title ?? "a permission request"));
+          return { outcome: { outcome: "cancelled" } };
         }
-        sessionId = session.id;
-        retention = "cached";
-      } catch (error) {
-        // The CLI no longer has the session; anything else ends the turn.
-        if (!isMissingSession(error, descriptor)) throw error;
-        getLogger().warn("The agent CLI could not continue its session; starting a new one", {
-          agent: descriptor.id,
-          error: error.message,
-        });
-        session = undefined;
-      } finally {
-        replaying = false;
+        throw new AcpRequestError(method, -32601, "Method not found");
+      },
+    };
+
+    const hasTools = toolDefs.length > 0;
+    let warm: WarmAcpEntry | undefined;
+    if (owner === "chat" && poolConfig) {
+      const candidate = takeWarmConnection(key);
+      if (candidate) {
+        if (
+          known &&
+          candidate.sessionId === known.id &&
+          candidate.cwd === cwd &&
+          candidate.configHash === activeConfigHash &&
+          candidate.modelId === activeModelId &&
+          candidate.thinkingLevel === activeThinkingLevel &&
+          Boolean(candidate.toolServer) === hasTools &&
+          candidate.connection.isAlive()
+        ) {
+          warm = candidate;
+        } else {
+          await closeWarmEntry(candidate);
+        }
       }
     }
-    if (known && !session) forgetSession(key);
-    if (!session) {
-      opened = await step(
-        agent.request<Update>("session/new", { cwd, mcpServers, ...sessionParams }),
+
+    let agent: AcpConnection;
+    let session: AgentSession | undefined;
+    let step: <T>(work: Promise<T>) => Promise<T>;
+
+    if (warm) {
+      agent = warm.connection;
+      connection = agent;
+      activeToolServer = warm.toolServer;
+      files = warm.files;
+      sessionId = warm.sessionId;
+      retention = "cached";
+      endSession = warm.endSession;
+      takesImages = warm.takesImages;
+      session = known;
+      agent.setHandlers(turnHandlers);
+      activeToolServer?.setCall(callTool);
+      step = <T>(work: Promise<T>) =>
+        awaitStep(work, agent, signal, descriptor, () => ({
+          quiet: toolsRunning === 0,
+          since: Math.max(quietSince, agent.lastHeardAt()),
+        }));
+      getLogger().info("Reusing warm agent CLI connection", {
+        agent: descriptor.id,
+        sessionId,
+      });
+    } else {
+      files = await mkdtemp(join(tmpdir(), "rakazo-agent-cli-turn-"));
+      activeToolServer = toolDefs.length
+        ? // The MCP server code loads only for a turn that serves tools, never at startup.
+          await (await import("./acp-tool-server.js")).startToolServer(
+            ACP_TOOL_SERVER,
+            toolDefs,
+            callTool,
+          )
+        : undefined;
+      const mcpServers = activeToolServer ? [activeToolServer.entry] : [];
+
+      const launch = await descriptor.launch({
+        cwd,
+        files,
+        instructions: instructionsText,
+        toolServer: ACP_TOOL_SERVER,
+        env: cliEnv(process.env),
+      });
+      signal.throwIfAborted();
+      agent = startAcpAgent(
+        descriptor.command,
+        launch.args,
+        { cwd, env: launch.env },
+        turnHandlers,
       );
-      if (typeof opened.sessionId !== "string") {
-        throw new Error(`${descriptor.label} did not start a session.`);
+      connection = agent;
+      step = <T>(work: Promise<T>) =>
+        awaitStep(work, agent, signal, descriptor, () => ({
+          quiet: toolsRunning === 0,
+          since: Math.max(quietSince, agent.lastHeardAt()),
+        }));
+
+      const initialized = await initializeAcpConnection(agent, descriptor.label, step);
+      const { capabilities, sessionCapabilities } = initialized;
+      takesImages = Boolean((capabilities.promptCapabilities as Update | undefined)?.image);
+      endSession = initialized.endSession;
+
+      const sessionMeta = descriptor.sessionMeta?.({
+        instructions: instructionsText,
+        // Named only when this turn has one, so the CLI never looks for a server it was not given.
+        ...(activeToolServer ? { toolServer: ACP_TOOL_SERVER } : {}),
+      });
+      const sessionParams = sessionMeta ? { _meta: sessionMeta } : {};
+      // A session continues where the CLI can resume or load it; otherwise the chat starts over.
+      session =
+        known && (sessionCapabilities.resume || capabilities.loadSession) ? known : undefined;
+      let opened: Update | undefined;
+      if (session) {
+        const resume = { sessionId: session.id, cwd: session.cwd, mcpServers, ...sessionParams };
+        try {
+          if (sessionCapabilities.resume) {
+            opened = await step(agent.request<Update>("session/resume", resume));
+          } else {
+            // Loading replays the session's history as updates; Rakazo already shows it.
+            replaying = true;
+            opened = await step(agent.request<Update>("session/load", resume));
+          }
+          sessionId = session.id;
+          retention = "cached";
+        } catch (error) {
+          // The CLI no longer has the session; anything else ends the turn.
+          if (!isMissingSession(error, descriptor)) throw error;
+          getLogger().warn("The agent CLI could not continue its session; starting a new one", {
+            agent: descriptor.id,
+            error: error.message,
+          });
+          session = undefined;
+        } finally {
+          replaying = false;
+        }
       }
-      sessionId = opened.sessionId;
+      if (known && !session) {
+        forgetSession(key);
+        evictWarmConnection(key);
+      }
+      if (!session) {
+        opened = await step(
+          agent.request<Update>("session/new", { cwd, mcpServers, ...sessionParams }),
+        );
+        if (typeof opened.sessionId !== "string") {
+          throw new Error(`${descriptor.label} did not start a session.`);
+        }
+        sessionId = opened.sessionId;
+      }
+      const activeSessionIdForConfig = sessionId!;
+      const configOptions = await selectModel(
+        agent,
+        activeSessionIdForConfig,
+        opened,
+        request.model.id,
+        descriptor,
+        step,
+      );
+      await selectThinkingLevel(
+        agent,
+        activeSessionIdForConfig,
+        configOptions,
+        request.model.thinkingLevel,
+        request.model.reasoning,
+        step,
+      );
     }
     const activeSessionId = sessionId!;
-    const configOptions = await selectModel(
-      agent,
-      activeSessionId,
-      opened,
-      request.model.id,
-      descriptor,
-      step,
-    );
-    await selectThinkingLevel(
-      agent,
-      activeSessionId,
-      configOptions,
-      request.model.thinkingLevel,
-      request.model.reasoning,
-      step,
-    );
 
     const fresh = !session;
     const current: AgentSession = session ?? {
@@ -546,7 +623,6 @@ async function runAcpTurn(
       replies: new Set(),
       usedAt: Date.now(),
     };
-    const takesImages = Boolean((capabilities.promptCapabilities as Update | undefined)?.image);
     const compact = request.compactSession;
     current.canCompact = compactSupport.get(activeSessionId) ?? current.canCompact;
     if (compact && (owner !== "chat" || fresh || !current.canCompact)) {
@@ -661,6 +737,7 @@ async function runAcpTurn(
       while (current.replies.size > MAX_REMEMBERED_REPLIES) {
         current.replies.delete(current.replies.values().next().value!);
       }
+      if (owner === "chat") saveSessions();
     }
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
@@ -713,6 +790,7 @@ async function runAcpTurn(
     ) {
       noteReplyElsewhere(chatKey);
     }
+    let inFlightSettled = false;
     if (connection) {
       // Give a cancelled turn a moment to settle so the CLI saves the session cleanly.
       if (turnState.inFlight && sessionId) {
@@ -723,31 +801,74 @@ async function runAcpTurn(
           abortableDelay(CANCEL_GRACE_MS, grace.signal),
         ]);
         grace.abort();
+        inFlightSettled = Boolean(settled && typeof settled === "object");
         // The CLI did the model work even when the turn ended at a pause or a stop.
         await bestEffort(
           "Record the agent CLI's usage",
           reportUsage(request, descriptor, (settled as Update | undefined)?.usage, push),
         );
       }
-      // A helper's or a parallel turn's session, or one never kept, is removed however the turn ended.
-      if (retention !== "cached" && sessionId && endSession) {
-        const ending = bestEffort(
-          "Remove the agent CLI's helper session",
-          connection.request(endSession, { sessionId }),
+      const canPark =
+        Boolean(poolConfig) &&
+        owner === "chat" &&
+        retention === "cached" &&
+        !violation &&
+        !signal.aborted &&
+        connection.isAlive() &&
+        Boolean(sessionId) &&
+        Boolean(files) &&
+        (!turnState.inFlight || inFlightSettled);
+      if (canPark) {
+        parkedWarm = parkWarmConnection(
+          descriptor.id,
+          key,
+          {
+            connection,
+            toolServer: activeToolServer,
+            files: files!,
+            sessionId: sessionId!,
+            cwd,
+            configHash: activeConfigHash,
+            modelId: activeModelId,
+            thinkingLevel: activeThinkingLevel,
+            takesImages,
+            endSession,
+          },
+          poolConfig!,
         );
-        const waited = new AbortController();
-        await Promise.race([ending, abortableDelay(CANCEL_GRACE_MS, waited.signal)]);
-        waited.abort();
+        if (parkedWarm) {
+          getLogger().info("Parked warm agent CLI connection", {
+            agent: descriptor.id,
+            sessionId,
+            idleMs: poolConfig!.idleMs,
+          });
+        }
       }
-      connection.stop();
+      if (!parkedWarm) {
+        // A helper's or a parallel turn's session, or one never kept, is removed however the turn ended.
+        if (retention !== "cached" && sessionId && endSession) {
+          const ending = bestEffort(
+            "Remove the agent CLI's helper session",
+            connection.request(endSession, { sessionId }),
+          );
+          const waited = new AbortController();
+          await Promise.race([ending, abortableDelay(CANCEL_GRACE_MS, waited.signal)]);
+          waited.abort();
+        }
+        connection.stop();
+      }
     }
-    await closeToolServer?.();
-    // Only once the CLI is gone may the chat's next turn continue its session.
+    if (!parkedWarm) {
+      await activeToolServer?.close();
+    }
+    // Only once the CLI is gone or safely parked may the chat's next turn continue its session.
     if (claimed) releaseSession(key);
-    await bestEffort(
-      "Remove the agent CLI's turn files",
-      rm(files, { recursive: true, force: true }),
-    );
+    if (!parkedWarm && files) {
+      await bestEffort(
+        "Remove the agent CLI's turn files",
+        rm(files, { recursive: true, force: true }),
+      );
+    }
   }
 }
 
@@ -976,4 +1097,12 @@ function toolResult(result: AgentToolResult<unknown>, finishedShells?: string): 
     content: content.length ? content : [{ type: "text", text: "ok" }],
     ...(details?.error != null || details?.isError === true ? { isError: true } : {}),
   };
+}
+
+function configFingerprint(
+  cwd: string,
+  instructions: string,
+  tools: readonly ToolServerTool[],
+): string {
+  return createHash("sha256").update(JSON.stringify({ cwd, instructions, tools })).digest("hex");
 }

@@ -22,6 +22,8 @@ export interface ToolServer {
     url: string;
     headers: Array<{ name: string; value: string }>;
   };
+  /** Replaces the active turn tool handler when a warm ACP process is reused. */
+  setCall(next: (tool: string, args: Record<string, unknown>) => Promise<CallToolResult>): void;
   close(): Promise<void>;
 }
 
@@ -35,13 +37,14 @@ export async function startToolServer(
   tools: readonly ToolServerTool[],
   call: (tool: string, args: Record<string, unknown>) => Promise<CallToolResult>,
 ): Promise<ToolServer> {
+  let activeCall = call;
   const token = mintToken();
   const authorized = (header: string | undefined) => secretEquals(header, `Bearer ${token}`);
   const protocol = () => {
     const server = new Server({ name, version: "1.0.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...tools] }));
     server.setRequestHandler(CallToolRequestSchema, (request) =>
-      call(request.params.name, request.params.arguments ?? {}),
+      activeCall(request.params.name, request.params.arguments ?? {}),
     );
     return server;
   };
@@ -86,6 +89,9 @@ export async function startToolServer(
       name,
       url: `http://127.0.0.1:${port}/mcp`,
       headers: [{ name: "Authorization", value: `Bearer ${token}` }],
+    },
+    setCall(next) {
+      activeCall = next;
     },
     close: () =>
       new Promise<void>((resolve) => {

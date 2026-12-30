@@ -53,4 +53,12 @@ export interface AcpAgentDescriptor {
    * way other than the protocol's invalid-params answer.
    */
   isMissingSession?(error: { code: number; message: string; data?: unknown }): boolean;
+  /**
+   * Keeps idle ACP processes alive between turns of the same chat so the CLI reuses its warm
+   * HTTP/2 connection and prompt-cache affinity instead of cold-starting every turn.
+   */
+  idlePool?: {
+    idleMs: number;
+    maxIdle: number;
+  };
 }
