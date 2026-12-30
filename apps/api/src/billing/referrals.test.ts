@@ -41,4 +41,33 @@ describe("createReferrals.settle", () => {
       installLogger(previous);
     }
   });
+
+  it("returns null status when creating a referral code hits a missing organization FK (P2003)", async () => {
+    const fkError = Object.assign(new Error("Foreign key constraint violated"), {
+      code: "P2003",
+    });
+    const prisma = {
+      referralCode: {
+        findUnique: vi.fn(async () => null),
+        create: vi.fn(async () => {
+          throw fkError;
+        }),
+      },
+      referral: {
+        count: vi.fn(async () => 0),
+      },
+    } as unknown as PrismaClient;
+
+    const provider = {
+      grantBalanceCredit: vi.fn(async () => undefined),
+    } as unknown as BillingProvider;
+
+    const referrals = createReferrals({
+      prisma,
+      provider,
+      webOrigin: "https://app.example.test",
+    });
+
+    await expect(referrals.status("org-deleted", true)).resolves.toBeNull();
+  });
 });

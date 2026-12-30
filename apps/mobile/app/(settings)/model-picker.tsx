@@ -13,6 +13,7 @@ export default function SettingsModelPickerScreen() {
   useScreenHeader({ title: request?.title ?? t`Model` });
   return (
     <ModelPickerList
+      latestOnly
       choices={request?.choices ?? []}
       connectChoices={request?.connectChoices}
       selectedKey={request?.selectedKey ?? ""}

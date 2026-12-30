@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { AuthInteraction, Credential, OAuthCredential } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ModelSignInCancelReason } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { ClientError, retry } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -157,11 +157,11 @@ export class PiOAuthLogins<T = unknown> {
     /** When the link was issued, for a sign-in another process began. */
     issuedAt?: Date,
   ): Promise<PiOAuthBegin> {
-    if (!input.cliLogin && !SUBSCRIPTION_SIGN_IN_PROVIDERS[input.provider]) {
-      throw new Error(
+    if (!input.cliLogin && !SUBSCRIPTION_SIGN_IN_PROVIDERS[input.provider])
+      throw new ClientError(
+        "BAD_REQUEST",
         "In-app subscription sign-in is only available for ChatGPT Plus/Pro, Claude Pro/Max, GitHub Copilot, and SuperGrok.",
       );
-    }
     if (input.signal?.aborted) {
       throw input.signal.reason ?? new Error("Sign-in cancelled.");
     }

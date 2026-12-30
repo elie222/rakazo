@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
 import type { BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -81,7 +82,16 @@ export function accountSecurity(
             expiresAt: new Date(Date.now() + 10 * 60_000),
           });
           const locale = await emailLocaleOf({ id: user.id }, ctx.headers);
-          await email.send(await accountDeletionEmail(user.email, token, locale));
+          try {
+            await email.send(await accountDeletionEmail(user.email, token, locale));
+          } catch (error) {
+            if (error instanceof EmailRecipientRejectedError) {
+              throw new APIError("BAD_REQUEST", {
+                message: "Could not deliver email to this address.",
+              });
+            }
+            throw error;
+          }
           return ctx.json({ success: true });
         },
       ),
@@ -150,4 +160,21 @@ export async function sessionForAuthHook(ctx: Parameters<typeof getSessionFromCt
     { ...ctx, headers: (await signedBearerHeaders(ctx)) ?? ctx.headers },
     { disableCookieCache: true },
   );
+}
+
+/** Sends a verification email and routes permanent recipient rejections to `onError` instead of 500. */
+export async function sendVerificationEmailOrWarn(
+  email: Pick<TransactionalEmailProvider, "send">,
+  message: Parameters<TransactionalEmailProvider["send"]>[0],
+  onError?: (error: unknown) => void,
+): Promise<void> {
+  try {
+    await email.send(message);
+  } catch (error) {
+    if (error instanceof EmailRecipientRejectedError) {
+      onError?.(error);
+      return;
+    }
+    throw error;
+  }
 }

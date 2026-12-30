@@ -37,6 +37,7 @@ export function useComposerMentions({
   groupId,
   integrationsOpen,
   initialBotsLoaded,
+  mentionsActive = true,
 }: {
   spaceId: string | null;
   userId: string | undefined;
@@ -48,6 +49,8 @@ export function useComposerMentions({
   groupId: string | undefined;
   integrationsOpen: boolean;
   initialBotsLoaded: boolean;
+  /** Defer routine and teammate mention queries until the composer needs them. */
+  mentionsActive?: boolean;
 }) {
   const { i18n } = useLingui();
   const loadRoutineMentions = useMemo(
@@ -62,6 +65,7 @@ export function useComposerMentions({
     queries: bots.map((bot) => ({
       ...queries.routines.list.queryOptions({ input: { botId: bot.id } }),
       queryFn: ({ signal }: { signal: AbortSignal }) => loadRoutineMentions(bot.id, signal),
+      enabled: mentionsActive,
     })),
     combine: routineListData,
   });
@@ -118,7 +122,7 @@ export function useComposerMentions({
   const showPeople = inGroup || canMentionTeammates(activeBot);
   const roster = useQuery({
     ...queries.spaces.members.list.queryOptions({ input: { spaceId: spaceId ?? "" } }),
-    enabled: showPeople && Boolean(spaceId),
+    enabled: mentionsActive && showPeople && Boolean(spaceId),
   }).data?.members;
   const people = showPeople && spaceId ? roster : undefined;
   const groupMembers = groups.find((group) => group.id === groupId)?.members;

@@ -876,33 +876,35 @@ function Home({
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const renderItem = ({ item }: { item: ListRow }) =>
-    item.type === "accountHeader" ||
-    item.type === "accountEnd" ||
-    item.type === "accountTitle" ||
-    item.type === "accountPinned" ||
-    item.type === "accountChat" ? (
-      <AccountInboxRow
-        item={item}
-        accounts={accounts}
-        appearance={appearance}
-        day={day}
-        now={snoozeNow}
-        canOpen={() => !spaceActionRef.current.busy && !spaceActionRef.current.recoveryId}
-        onOpenBot={openBot}
-        onOpenGroup={openGroup}
-        onSelectParkedOrganize={setParkedOrganizeTarget}
-        activeHeader={listHeader}
-        activeEnd={
-          <>
-            {!activeRows.length ? listEmpty : null}
-            {listFooter}
-          </>
-        }
-      />
-    ) : (
-      renderActiveItem({ item })
-    );
+  const renderItem = !accounts.multiAccount
+    ? (renderActiveItem as ({ item }: { item: ListRow }) => ReturnType<typeof renderActiveItem>)
+    : ({ item }: { item: ListRow }) =>
+        item.type === "accountHeader" ||
+        item.type === "accountEnd" ||
+        item.type === "accountTitle" ||
+        item.type === "accountPinned" ||
+        item.type === "accountChat" ? (
+          <AccountInboxRow
+            item={item}
+            accounts={accounts}
+            appearance={appearance}
+            day={day}
+            now={snoozeNow}
+            canOpen={() => !spaceActionRef.current.busy && !spaceActionRef.current.recoveryId}
+            onOpenBot={openBot}
+            onOpenGroup={openGroup}
+            onSelectParkedOrganize={setParkedOrganizeTarget}
+            activeHeader={listHeader}
+            activeEnd={
+              <>
+                {!activeRows.length ? listEmpty : null}
+                {listFooter}
+              </>
+            }
+          />
+        ) : (
+          renderActiveItem({ item })
+        );
   const refreshInbox = () =>
     Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]).then(
       () => undefined,

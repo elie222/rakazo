@@ -32,6 +32,7 @@ import { createSpaceRpc, selectedSpaceId } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
+import { registerCallRuntimeHooks, setActiveCall } from "./call-runtime-hooks.js";
 import type { CallApproval, CallState, StartCallOptions } from "./call-state.js";
 import type { CallThreadFeed } from "./call-thread.js";
 import {
@@ -165,6 +166,7 @@ export function useCallSession(): CallState | null {
 }
 
 function emit() {
+  setActiveCall(state !== null);
   for (const watcher of [...watchers]) watcher();
 }
 
@@ -975,3 +977,10 @@ function sealStream() {
 function replyStillWritten() {
   return streamRunId !== null && runStillWorking(thread, streamRunId, finishedRunIds);
 }
+
+registerCallRuntimeHooks({
+  syncCallIdentity,
+  endCallBeforeSignOut,
+  forgetSignedInUser,
+  sessionChangedUnderPage,
+});

@@ -7,6 +7,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ me: vi.fn(), status: vi.fn(), refresh: vi.fn() }));
 const space = vi.hoisted(() => ({ selected: null as string | null, reads: [] as unknown[] }));
+const bootstrapMock = vi.hoisted(() => ({
+  peekInitialBootstrap: vi.fn<() => Promise<{ me: Record<string, unknown> }> | undefined>(
+    () => undefined,
+  ),
+}));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { me: api.me, billing: { status: api.status } },
   createSpaceRpc: (spaceId: string | null) => ({
@@ -23,7 +28,9 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => space.selected,
   SPACE_SELECTED_EVENT: "rakazo:space-selected",
 }));
-vi.mock("../../lib/bootstrap", () => ({ peekInitialBootstrap: () => undefined }));
+vi.mock("../../lib/bootstrap", () => ({
+  peekInitialBootstrap: () => bootstrapMock.peekInitialBootstrap(),
+}));
 vi.mock("../../pages/auth/Paywall", () => ({
   PaywallPage: ({
     client,
@@ -80,6 +87,7 @@ async function renderGate(billing: boolean, initialEntries = ["/"]) {
 afterEach(() => {
   space.selected = null;
   space.reads.length = 0;
+  bootstrapMock.peekInitialBootstrap.mockReset().mockReturnValue(undefined);
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -411,5 +419,66 @@ it("follows a Space switch that happens while a returning user's initial billing
     await flush();
   });
   expect(space.reads).toEqual(["space-a", "space-b", "space-b"]);
+  act(() => root.unmount());
+});
+
+it("overlaps primed bootstrap with capabilities even if a child consumes it first", async () => {
+  window.localStorage.setItem("rakazo:billing-open-user", "user-returning");
+  const capabilitiesGate = deferred<Response>();
+  const primed = deferred<{ me: Record<string, unknown> }>();
+  bootstrapMock.peekInitialBootstrap.mockReturnValue(primed.promise);
+  api.status.mockResolvedValue({ access: true });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => capabilitiesGate.promise),
+  );
+  vi.resetModules();
+  const { SubscriptionGate } = await import("./SubscriptionGate");
+  const { QueryUserProvider } = await import("../../lib/query/query");
+  const { MemoryRouter } = await import("react-router-dom");
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  function ShellChild() {
+    // Simulates Shell calling takeInitialBootstrap() before SubscriptionGate's effect runs.
+    bootstrapMock.peekInitialBootstrap.mockReturnValue(undefined);
+    return <div>app</div>;
+  }
+  await act(async () => {
+    root.render(
+      <QueryUserProvider value="user-returning">
+        <MemoryRouter>
+          <SubscriptionGate fallback={<div>loading</div>}>
+            <ShellChild />
+          </SubscriptionGate>
+        </MemoryRouter>
+      </QueryUserProvider>,
+    );
+  });
+  capabilitiesGate.resolve(
+    Response.json({
+      billing: true,
+      passwordAuth: true,
+      sso: null,
+      passwordReset: false,
+      resetUrl: null,
+    }),
+  );
+  primed.resolve({ me: { billingEnabled: true, spaceId: "space-a" } });
+  await act(async () => {
+    await flush();
+  });
+  expect(api.me).not.toHaveBeenCalled();
+  expect(space.reads).toEqual(["space-a"]);
+  act(() => root.unmount());
+});
+
+it("does not fall back to rpc.me when billing is disabled and a primed bootstrap rejects", async () => {
+  const primed = deferred<{ me: Record<string, unknown> }>();
+  bootstrapMock.peekInitialBootstrap.mockReturnValue(primed.promise);
+  primed.reject(new Error("unauthenticated"));
+  const { container, root } = await renderGate(false);
+  expect(container.textContent).toBe("app");
+  expect(api.me).not.toHaveBeenCalled();
+  expect(api.status).not.toHaveBeenCalled();
   act(() => root.unmount());
 });

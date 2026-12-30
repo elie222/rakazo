@@ -5,7 +5,7 @@ import { useCallVoice } from "../../lib/calls/device-voice";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { selectedSpaceId } from "../../lib/query/rpc";
-import { CallCard, CallReturnBar } from "./CallCard";
+import { LazyCallCard, LazyCallReturnBar } from "./LazyCallCard";
 import { LazyIncomingCall } from "./LazyIncomingCall";
 import { useIncomingCalls } from "./use-incoming-calls";
 
@@ -28,11 +28,11 @@ export function CallLayout() {
   const voice = useCallVoice(callsEnabled ? voiceStatus : null);
   return (
     <div className="flex h-full flex-col">
-      <CallReturnBar />
+      <LazyCallReturnBar />
       <div className="min-h-0 flex-1">
         <Outlet />
       </div>
-      <CallCard onSettings={() => navigate("/app?settings=voice")} />
+      <LazyCallCard onSettings={() => navigate("/app?settings=voice")} />
       <LazyIncomingCall
         {...voice}
         bots={calls}

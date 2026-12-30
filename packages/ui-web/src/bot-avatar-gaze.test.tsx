@@ -224,6 +224,26 @@ it("turns an avatar that scrolls under a resting pointer", () => {
   expect(turned(svg!)).toBe(false);
 });
 
+it("measures only avatars inside the scrolled container", () => {
+  const reads = new Set<Element>();
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    reads.add(this);
+    return box;
+  });
+  const [inTranscript, inSidebar] = render(
+    <>
+      <div data-testid="transcript-pane">{eachSet[0]}</div>
+      <div data-testid="sidebar-pane">{eachSet[1]}</div>
+    </>,
+  );
+  movePointer(120, 18);
+  reads.clear();
+  container.querySelector('[data-testid="transcript-pane"]')!.dispatchEvent(new Event("scroll"));
+  flush();
+  expect(reads.has(inTranscript!)).toBe(true);
+  expect(reads.has(inSidebar!)).toBe(false);
+});
+
 it("does nothing on scroll or resize while no pointer is held", () => {
   render(everySet);
   document.body.dispatchEvent(new Event("scroll"));
