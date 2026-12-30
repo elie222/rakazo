@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { requestDeadline, withAbort } from "@rakazo/core";
-import { cliEnv, stopProcessTree } from "../../../cli-models/cli-process.js";
+import { cliEnv, spawnDetachedPiped, stopProcessTree } from "../../../cli-models/cli-process.js";
 
 /**
  * Runs the official `claude` executable found on the server's PATH, exactly as installed. Rakazo
@@ -75,19 +75,12 @@ export function startClaudeCode(
   args: string[],
   options: { cwd: string; env: Record<string, string> },
 ): ClaudeCodeProcess {
-  const child = spawn(CLAUDE_CODE_COMMAND, args, {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ["pipe", "pipe", "pipe"],
-    // Its own process group, so stopping it also stops the servers it started.
-    detached: process.platform !== "win32",
-    windowsHide: true,
-  });
-  let stderr = "";
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-STDERR_TAIL_CHARS);
-  });
+  const { child, stderrTail } = spawnDetachedPiped(
+    CLAUDE_CODE_COMMAND,
+    args,
+    options,
+    STDERR_TAIL_CHARS,
+  );
   const exited = new Promise<number | null>((resolve) => child.once("close", resolve));
   // Spawning fails asynchronously, for example with ENOENT when the CLI is not on PATH.
   let spawnError: Error | undefined;
@@ -130,9 +123,7 @@ export function startClaudeCode(
       lines.return?.();
       stopProcessTree(child);
     },
-    stderrTail() {
-      return stderr.trim();
-    },
+    stderrTail,
     async exitCode() {
       const deadline = requestDeadline(EXIT_WAIT_MS, "CLI exit wait timed out");
       try {

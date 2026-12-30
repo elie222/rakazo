@@ -341,9 +341,12 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(page.getByRole("combobox", { name: "Message Draft team" })).toBeVisible();
 
   await rpc(page, "groups/remove", { groupId: reviewGroup.id });
-  await page.goto(`/app/g/${reviewGroup.id}`);
-  await page.waitForURL(/\/app\/(?!g\/)[^/]+$/);
-  await expect(page.getByRole("combobox", { name: /Message/ })).toBeVisible();
+  // Open the stale link independently of the tab receiving the live group deletion.
+  const staleLink = await page.context().newPage();
+  await staleLink.setViewportSize(page.viewportSize()!);
+  await staleLink.goto(`/app/g/${reviewGroup.id}`);
+  await staleLink.waitForURL(/\/app\/(?!g\/)[^/]+$/);
+  await expect(staleLink.getByRole("combobox", { name: /Message/ })).toBeVisible();
 });
 
 test("subagents keep group approvals answerable across reload while conversation continues", async ({

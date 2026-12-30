@@ -15,6 +15,7 @@ import { bearer } from "better-auth/plugins";
 import type { EmailLocaleOf } from "./email.js";
 import { accountDeletionEmail } from "./email.js";
 import { isCurrentOidcAccount } from "./oidc.js";
+import { sendPasswordlessSessionEmail } from "./session-email.js";
 
 export const oidcProofKey = (sessionId: string) => `oidc-reauth-${sessionId}`;
 
@@ -68,32 +69,26 @@ export function accountSecurity(
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
           const user = ctx.context.session.user;
-          if (
-            !email ||
-            (await ctx.context.internalAdapter.findCredentialAccount(user.id))?.password
-          ) {
-            throw new APIError("BAD_REQUEST", {
+          await sendPasswordlessSessionEmail({
+            email,
+            emailLocaleOf,
+            headers: ctx.headers,
+            userId: user.id,
+            findCredentialAccount: (id) => ctx.context.internalAdapter.findCredentialAccount(id),
+            unavailable: {
               message: "Email deletion is not available",
               code: "EMAIL_DELETION_UNAVAILABLE",
-            });
-          }
-          const token = randomBytes(16).toString("hex");
-          await ctx.context.internalAdapter.createVerificationValue({
-            identifier: `delete-account-${token}`,
-            value: user.id,
-            expiresAt: new Date(Date.now() + 10 * 60_000),
-          });
-          const locale = await emailLocaleOf({ id: user.id }, ctx.headers);
-          try {
-            await email.send(await accountDeletionEmail(user.email, token, locale));
-          } catch (error) {
-            if (error instanceof EmailRecipientRejectedError) {
-              throw new APIError("BAD_REQUEST", {
-                message: "Could not deliver email to this address.",
+            },
+            prepare: async () => {
+              const token = randomBytes(16).toString("hex");
+              await ctx.context.internalAdapter.createVerificationValue({
+                identifier: `delete-account-${token}`,
+                value: user.id,
+                expiresAt: new Date(Date.now() + 10 * 60_000),
               });
-            }
-            throw error;
-          }
+              return (locale) => accountDeletionEmail(user.email, token, locale);
+            },
+          });
           return ctx.json({ success: true });
         },
       ),

@@ -7,7 +7,7 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeLockedBot,
   lockRows,
-  restoreBotUnderComputerQuota,
+  restoreArchivedBotInTransaction,
   transaction,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -26,15 +26,7 @@ export async function restoreBotAndRoutines(
   if (bot.archivedAt) {
     await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
-        if (bot.computer) {
-          await restoreBotUnderComputerQuota(tx, {
-            userId: bot.computer.userId,
-            botId: bot.id,
-            computerId: bot.computer.id,
-          });
-        } else {
-          await tx.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
-        }
+        await restoreArchivedBotInTransaction(tx, bot);
         await assertCanChangeLockedBot(tx, actor, bot.id);
       }),
     );

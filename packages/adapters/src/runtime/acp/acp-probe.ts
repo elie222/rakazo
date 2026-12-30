@@ -7,12 +7,15 @@ import { abortableDelay, deadlineSignal, errorMessage } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { cliEnv } from "../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
-import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
+import {
+  ACP_AUTH_REQUIRED,
+  AcpRequestError,
+  initializeAcpConnection,
+  startAcpAgent,
+} from "./acp-connection.js";
 
 export class AcpSignInRequiredError extends ConnectionSetupError {}
 
-const PROTOCOL_VERSION = 1;
-const AUTH_REQUIRED = -32000;
 const PROBE_TIMEOUT_MS = 20_000;
 const THINKING_PROBE_TIMEOUT_MS = 5_000;
 const MAX_THINKING_LEVEL_PROBES = 30;
@@ -76,7 +79,7 @@ export async function probeAcpAgent(
             if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
               throw new ConnectionSetupError(descriptor.notInstalled, { cause: error });
             }
-            if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
+            if (error instanceof AcpRequestError && error.code === ACP_AUTH_REQUIRED) {
               throw new AcpSignInRequiredError(
                 descriptor.signIn
                   ? `${descriptor.label} is not signed in. ${descriptor.signIn}`
@@ -100,27 +103,7 @@ export async function probeAcpAgent(
         abortError,
       );
 
-    const init = await step(
-      agent.request<Update>("initialize", {
-        protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {
-          fs: { readTextFile: false, writeTextFile: false },
-          terminal: false,
-        },
-      }),
-    );
-    if (init.protocolVersion !== PROTOCOL_VERSION) {
-      throw new ConnectionSetupError(
-        `${descriptor.label} speaks Agent Client Protocol version ${String(init.protocolVersion)}, not ${PROTOCOL_VERSION}.`,
-      );
-    }
-    const capabilities = (init.agentCapabilities ?? {}) as Update;
-    const sessionCapabilities = (capabilities.sessionCapabilities ?? {}) as Update;
-    const endSession = sessionCapabilities.delete
-      ? "session/delete"
-      : sessionCapabilities.close
-        ? "session/close"
-        : undefined;
+    const { endSession } = await initializeAcpConnection(agent, descriptor.label, step);
     const sessionMeta = descriptor.sessionMeta?.({ instructions: "" });
     const opened = await step(
       agent.request<Update>("session/new", {

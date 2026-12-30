@@ -8,6 +8,7 @@ import { isRecord } from "@rakazo/core";
 import { Check, Errors } from "typebox/schema";
 import { z } from "zod";
 import { catalogIdForRoute } from "../approvals/approval-effect.js";
+import { localSchemaReference } from "../models/endpoints/openai-tool-parameters.js";
 import type { CatalogNameGroup } from "./lazy-tool-catalog.tool-definition.js";
 import {
   CATALOG_EXECUTE,
@@ -392,24 +393,6 @@ function schemaTypes(schema: JsonObject): string[] {
   return [schema.type].flat().filter((type): type is string => typeof type === "string");
 }
 
-function resolveLocalRef(root: JsonObject, ref: string): unknown {
-  if (!ref.startsWith("#/")) return undefined;
-  // Decode before splitting, as hoistPointerRefs does for the validator.
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(ref.slice(2));
-  } catch {
-    return undefined;
-  }
-  let node: unknown = root;
-  for (const raw of decoded.split("/")) {
-    const segment = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (!isRecord(node) || !Object.hasOwn(node, segment)) return undefined;
-    node = node[segment];
-  }
-  return node;
-}
-
 const PLAIN_INTEGER = /^-?\d+$/;
 const PLAIN_NUMBER = /^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
@@ -432,7 +415,7 @@ export function coerceToolArgs(
 ): unknown {
   if (depth > 32 || --budget.calls < 0) return value;
   if (typeof schema.$ref === "string") {
-    const target = resolveLocalRef(root, schema.$ref);
+    const target = localSchemaReference(root, schema.$ref);
     return isRecord(target) ? coerceToolArgs(target, value, root, depth + 1, budget) : value;
   }
   const union = schema.anyOf ?? schema.oneOf;
@@ -600,22 +583,6 @@ function hoistPointerRefs(root: Record<string, unknown>): Record<string, unknown
   const hoistedNames = new Map<unknown, string>();
   const hoisted: Record<string, unknown> = {};
 
-  const resolve = (pointer: string): unknown => {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(pointer.slice(2));
-    } catch {
-      return;
-    }
-    let node: unknown = root;
-    for (const raw of decoded.split("/")) {
-      const segment = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-      if (node == null || typeof node !== "object" || !Object.hasOwn(node, segment)) return;
-      node = (node as Record<string, unknown>)[segment];
-    }
-    return node;
-  };
-
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
     if (node == null || typeof node !== "object") return node;
@@ -624,7 +591,7 @@ function hoistPointerRefs(root: Record<string, unknown>): Record<string, unknown
     if (typeof ref !== "string" || !ref.startsWith("#/")) return result;
     const segments = ref.slice(2).split("/");
     if (segments.length === 2 && segments[0] === defsKey) return result;
-    const target = resolve(ref);
+    const target = localSchemaReference(root, ref);
     if (target === undefined) return result;
     let name = hoistedNames.get(target);
     if (!name) {

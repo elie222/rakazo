@@ -34,7 +34,13 @@ import {
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import type { AcpConnection } from "./acp-connection.js";
-import { AcpRequestError, dispatchAcpRequest, startAcpAgent } from "./acp-connection.js";
+import {
+  ACP_AUTH_REQUIRED,
+  AcpRequestError,
+  dispatchAcpRequest,
+  initializeAcpConnection,
+  startAcpAgent,
+} from "./acp-connection.js";
 import { selectModel, selectThinkingLevel } from "./acp-model-selection.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
@@ -62,10 +68,6 @@ export const ACP_TOOL_SERVER = "rakazo";
 const MODE_SWITCH_TOOLS = new Set(["enter_computer_mode", "leave_computer_mode"]);
 const SCREEN_TOOLS = new Set([...COMPUTER_MODE_TOOLS, ...MODE_SWITCH_TOOLS]);
 
-/** The Agent Client Protocol's error code for a request that needs the agent signed in. */
-const AUTH_REQUIRED = -32000;
-/** The ACP protocol version this client speaks. */
-const PROTOCOL_VERSION = 1;
 /** How many of its own replies a session remembers, to tell them from replies written elsewhere. */
 const MAX_REMEMBERED_REPLIES = 200;
 /** How long a turn that ends early waits for the CLI to settle its cancelled prompt. */
@@ -521,27 +523,9 @@ async function runAcpTurn(
         return agent.request<Update>(method, params);
       });
 
-    const init = await step(
-      agent.request<Update>("initialize", {
-        protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {
-          fs: { readTextFile: false, writeTextFile: false },
-          terminal: false,
-        },
-      }),
-    );
-    if (init.protocolVersion !== PROTOCOL_VERSION) {
-      throw new Error(
-        `${descriptor.label} speaks Agent Client Protocol version ${String(init.protocolVersion)}, not ${PROTOCOL_VERSION}.`,
-      );
-    }
-    const capabilities = (init.agentCapabilities ?? {}) as Update;
-    const sessionCapabilities = (capabilities.sessionCapabilities ?? {}) as Update;
-    endSession = sessionCapabilities.delete
-      ? "session/delete"
-      : sessionCapabilities.close
-        ? "session/close"
-        : undefined;
+    const initialized = await initializeAcpConnection(agent, descriptor.label, step);
+    const { capabilities, sessionCapabilities } = initialized;
+    endSession = initialized.endSession;
 
     const sessionMeta = descriptor.sessionMeta?.({
       instructions: request.instructions || fallbackSystemPrompt(false),
@@ -752,7 +736,7 @@ async function runAcpTurn(
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
       throw new Error(descriptor.notInstalled);
     }
-    if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
+    if (error instanceof AcpRequestError && error.code === ACP_AUTH_REQUIRED) {
       // Shaped like a provider's 401 so the run's error is shown as a sign-in problem.
       const message = `${descriptor.label} API error (401): ${descriptor.label} on this server is not signed in.${descriptor.signIn ? ` ${descriptor.signIn}` : ""}`;
       if (owner) throw new ClientError("FORBIDDEN", message);

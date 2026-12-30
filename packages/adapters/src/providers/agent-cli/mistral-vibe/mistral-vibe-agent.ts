@@ -1,6 +1,6 @@
 import { lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { privateProfile } from "../../../cli-models/cli-process.js";
+import { privateProfile, writeFilteredTomlConfig } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { MISTRAL_VIBE_CLI_PROVIDER_ID } from "./provider-id.js";
 
@@ -40,18 +40,11 @@ const SHARED_PROFILE_FILES = [
 ] as const;
 
 /**
- * The turn's config: the profile's model settings, Rakazo's system prompt, and a tool filter that
- * allows only the tool server's tools (or disables all tools when a turn carries none).
+ * The turn's config overrides: Rakazo's system prompt, and a tool filter that allows only the
+ * tool server's tools (or disables all tools when a turn carries none).
  */
-async function mistralVibeConfig(profileConfig: string, toolServer: string): Promise<string> {
-  // Loaded only when a Mistral Vibe turn starts.
-  const { parse, stringify } = await import("smol-toml");
-  const profile = parse(profileConfig);
-  const kept = Object.fromEntries(
-    KEPT_SETTINGS.flatMap((key) => (key in profile ? [[key, profile[key]]] : [])),
-  );
-  return stringify({
-    ...kept,
+function mistralVibeConfigOverrides(toolServer: string): Record<string, unknown> {
+  return {
     system_prompt_id: "rakazo",
     include_project_context: false,
     include_commit_signature: false,
@@ -70,7 +63,7 @@ async function mistralVibeConfig(profileConfig: string, toolServer: string): Pro
     ...(toolServer
       ? { enabled_tools: [`${toolServer}_*`], disabled_tools: [] }
       : { enabled_tools: [], disabled_tools: ["*"] }),
-  });
+  };
 }
 
 async function copyProfileFileIfPresent(profile: string, home: string, filename: string) {
@@ -106,14 +99,11 @@ export const mistralVibeAgent: AcpAgentDescriptor = {
     await mkdir(join(home, "prompts"), { recursive: true, mode: 0o700 });
     await mkdir(agentsHome, { mode: 0o700 });
 
-    let config = "";
-    try {
-      config = await readFile(join(profile, "config.toml"), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    await writeFile(join(home, "config.toml"), await mistralVibeConfig(config, toolServer), {
-      mode: 0o600,
+    await writeFilteredTomlConfig({
+      profileDir: profile,
+      targetDir: home,
+      keptKeys: KEPT_SETTINGS,
+      overrides: mistralVibeConfigOverrides(toolServer),
     });
     await writeFile(join(home, "prompts", "rakazo.md"), instructions ? `${instructions}\n` : "", {
       mode: 0o600,

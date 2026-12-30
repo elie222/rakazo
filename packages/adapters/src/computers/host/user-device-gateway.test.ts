@@ -607,7 +607,7 @@ describe("user device gateway in the holding process", () => {
     },
   );
 
-  it("terminates a socket that stopped answering pings and logs the timeout", async () => {
+  it("terminates a socket after two missed heartbeats and logs the timeout", async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(getLogger(), "warn");
     const db = fakePrisma();
@@ -621,6 +621,10 @@ describe("user device gateway in the holding process", () => {
     await socket.nextRequest();
     const settled = expect(pending).rejects.toThrow("Your computer disconnected");
     await vi.advanceTimersByTimeAsync(110);
+    expect(socket.pings).toBe(2);
+    expect(socket.closed).toBeUndefined();
+    expect(warn).not.toHaveBeenCalledWith("user device heartbeat timeout", expect.anything());
+    await vi.advanceTimersByTimeAsync(50);
     await settled;
     expect(socket.closed).toEqual({ code: undefined, reason: undefined });
     expect(warn).toHaveBeenCalledWith("user device heartbeat timeout", {
@@ -632,7 +636,7 @@ describe("user device gateway in the holding process", () => {
     });
   });
 
-  it("refreshes liveness on incoming messages so active sockets survive the heartbeat", async () => {
+  it("refreshes liveness on incoming ping and messages so active sockets survive the heartbeat", async () => {
     vi.useFakeTimers();
     const db = fakePrisma();
     db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
@@ -640,12 +644,72 @@ describe("user device gateway in the holding process", () => {
     hubs.push(hub);
     const socket = new FakeSocket();
     await hub.attach(device, socket);
-    await vi.advanceTimersByTimeAsync(60);
-    expect(socket.pings).toBe(1);
-    socket.reply("in-flight", { heartbeat: true });
-    await vi.advanceTimersByTimeAsync(50);
-    expect(socket.closed).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(110);
     expect(socket.pings).toBe(2);
+    socket.emit("ping");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(socket.closed).toBeUndefined();
+    expect(socket.pings).toBe(4);
+    socket.reply("in-flight", { heartbeat: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(socket.closed).toBeUndefined();
+    expect(socket.pings).toBe(6);
+  });
+
+  it("drains in-flight requests before closing with 1001 and bounds the wait by graceMs", async () => {
+    vi.useFakeTimers();
+    const { hub, devices, deviceRows } = setup();
+    const secondDevice = { ...device, id: "device-2", name: "Desk PC" };
+    deviceRows.set(secondDevice.id, {
+      ...deviceRows.get(device.id)!,
+      ...secondDevice,
+      createdAt: new Date(1),
+    });
+
+    const busy = new FakeSocket();
+    const idle = new FakeSocket();
+    await hub.attach(device, busy);
+    await hub.attach(secondDevice, idle);
+
+    const pending = collect(
+      devices.request("user-1", environment, new AbortController().signal, device.id),
+    );
+    const { id } = await busy.nextRequest();
+
+    let closed = false;
+    const closing = hub.close({ graceMs: 5_000 }).then(() => {
+      closed = true;
+    });
+    await Promise.resolve();
+    expect(idle.closed).toEqual({ code: 1001, reason: "Server restarting" });
+    expect(busy.closed).toBeUndefined();
+    expect(closed).toBe(false);
+    expect(hub.holds({ deviceId: device.id, userId: device.userId, connectionId: "any" })).toBe(
+      false,
+    );
+
+    busy.reply(id, { value: "finished" });
+    busy.reply(id, { done: true });
+    await expect(pending).resolves.toEqual(["finished"]);
+    await closing;
+    expect(busy.closed).toEqual({ code: 1001, reason: "Server restarting" });
+
+    // A hung request is still closed cleanly with 1001 when graceMs expires.
+    const next = setup();
+    const hung = new FakeSocket();
+    await next.hub.attach(device, hung);
+    const stuck = collect(
+      next.devices.request("user-1", environment, new AbortController().signal, device.id),
+    );
+    await hung.nextRequest();
+    const failed = expect(stuck).rejects.toThrow("Your computer disconnected");
+    const bounded = next.hub.close({ graceMs: 500 });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(hung.closed).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await bounded;
+    await failed;
+    expect(hung.closed).toEqual({ code: 1001, reason: "Server restarting" });
   });
 
   it("logs close context when a device socket drops and when heartbeat ping fails", async () => {

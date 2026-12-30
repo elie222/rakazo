@@ -74,13 +74,20 @@ it.skipIf(!databaseUrl)(
       expect(bot.status).toBe(200);
       const botId = ((await bot.json()) as { json: { id: string } }).json.id;
       await discardBotIntroRun(handles, cookie, botId);
-      // Above the 10 MiB default, within the configured limit.
-      const upload = await call("artifacts/create", {
-        botId,
-        name: "large.txt",
-        mimeType: "text/plain",
-        contentBase64: Buffer.alloc(12 * 1024 * 1024, "a").toString("base64"),
-      });
+      // Above the 10 MiB legacy RPC cap, within the configured streaming upload limit.
+      const upload = await handles.app.request(
+        `/api/artifacts?botId=${encodeURIComponent(botId)}&mimeType=${encodeURIComponent("text/plain")}`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            "x-rakazo-file-name": "large.txt",
+            cookie,
+            origin,
+          },
+          body: Buffer.alloc(12 * 1024 * 1024, "a"),
+        },
+      );
       expect(upload.status).toBe(200);
       const artifactIds: string[] = [];
       for (let i = 0; i < 9; i++) {

@@ -5,13 +5,11 @@ import {
   byokTierName,
   FREE_BYOK_ACCOUNT_SELECT,
   hasBillingAccess,
-  isOwnerRole,
   needsBillingPortal,
-  publishOrganizationChange,
 } from "@rakazo/db";
-import { applyAccessGrants, createAccessGrant } from "../../auth/access-grants.js";
-import { adminEmail, findAdminAccount } from "./account-target.js";
+import { adminEmail } from "./account-target.js";
 import type { AdminCommand, AdminContext } from "./admin-command.js";
+import { createAndApplyAdminGrant } from "./admin-grant.js";
 
 export const accessGrantCommand: AdminCommand = {
   path: ["access", "grant"],
@@ -34,32 +32,19 @@ export const accessGrantCommand: AdminCommand = {
 };
 
 async function grantAccess(
-  { prisma, realtime }: AdminContext,
+  context: AdminContext,
   email: string,
   freeMonths: number,
   tier: ByokTier | undefined,
 ) {
-  const user = await findAdminAccount(prisma, email);
-  const grant = await createAccessGrant(prisma, null, { email: user.email, freeMonths }, tier);
-  const memberships = await prisma.member.findMany({
-    where: { userId: user.id, role: { contains: "owner" } },
-    select: { organizationId: true, role: true },
-  });
-  const owned = memberships.filter((member) => isOwnerRole(member.role));
-  const onlyOrganizationId = owned.length === 1 ? owned[0]?.organizationId : undefined;
-  if (onlyOrganizationId)
-    await applyAccessGrants(prisma, {
-      userId: user.id,
-      email: user.email,
-      organizationId: onlyOrganizationId,
-    });
-  const applied = await prisma.accessGrant.findUniqueOrThrow({
-    where: { id: grant.id },
-    select: { appliedAt: true, organizationId: true },
-  });
-  const organizationId = applied.appliedAt ? applied.organizationId : null;
+  const { grant, organizationId } = await createAndApplyAdminGrant(
+    context,
+    email,
+    { freeMonths },
+    tier,
+  );
   const organization = organizationId
-    ? await prisma.organization.findUnique({
+    ? await context.prisma.organization.findUnique({
         where: { id: organizationId },
         select: {
           modelCredits: {
@@ -69,8 +54,6 @@ async function grantAccess(
         },
       })
     : null;
-  if (organizationId)
-    await publishOrganizationChange(prisma, realtime, organizationId, [], { waitForPublish: true });
   const credits = organization?.modelCredits;
   const subscriptionStatus = organization?.billing?.status ?? null;
   const subscriptionTakesPrecedence =
