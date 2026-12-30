@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -26,6 +26,7 @@ vi.mock("../../lib/api/api", () => ({
 }));
 vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
+vi.mock("../../lib/native/native", () => ({ useMobileTokens: () => ({}) }));
 vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: ReactNode }) => <span role="alert">{children}</span>,

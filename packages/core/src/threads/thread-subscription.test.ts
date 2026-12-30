@@ -2,6 +2,7 @@ import type { ProductEvent } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Deferred } from "../primitives/async.test-support.js";
 import { deferred } from "../primitives/async.test-support.js";
+import { signalSpaceAvailabilityChange } from "../primitives/follow-stream.js";
 import { RECONNECT_SPREAD_MS } from "../primitives/retry-policy.js";
 import type { LiveThreadSnapshot } from "./thread-snapshot-events.js";
 import { mergeThreadSnapshot, reduceThreadSnapshot } from "./thread-snapshot-events.js";
@@ -591,6 +592,28 @@ describe("thread subscription recovery", () => {
     expect(callbacks.refresh).not.toHaveBeenCalled();
   });
 
+  it("waits for a Space change after a paused refresh and resumes at the last cursor", async () => {
+    vi.useFakeTimers();
+    const { abort, channel, callbacks } = setup();
+    callbacks.refresh.mockRejectedValueOnce({ status: 403, code: "SPACE_PAUSED" });
+    const running = runThreadSubscription(callbacks);
+    await vi.advanceTimersByTimeAsync(0);
+    channel.send(event(11));
+    await vi.advanceTimersByTimeAsync(0);
+    channel.end();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(callbacks.subscribe).toHaveBeenCalledOnce();
+    expect(callbacks.refresh).toHaveBeenCalledOnce();
+    signalSpaceAvailabilityChange();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callbacks.refresh).toHaveBeenCalledTimes(2);
+    expect(callbacks.subscribe).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(callbacks.subscribe).toHaveBeenLastCalledWith(11, expect.anything());
+    abort.abort();
+    await running;
+  });
+
   it("stops reconnecting when its refresh rejects the session", async () => {
     vi.useFakeTimers();
     const { channel, callbacks } = setup();
@@ -670,6 +693,28 @@ describe("thread subscription recovery", () => {
     abort.abort();
     await running;
   });
+
+  it.each([1, 2])(
+    "respects Retry-After when refresh %i installs the missing snapshot",
+    async (commitAt) => {
+      vi.useFakeTimers();
+      const { abort, callbacks, state } = setup(null);
+      callbacks.subscribe.mockRejectedValueOnce(
+        Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 10_000 }),
+      );
+      callbacks.refresh.mockImplementation(async () => {
+        if (callbacks.refresh.mock.calls.length === commitAt)
+          state.committed = { ...head, cursor: 8 };
+      });
+      const running = runThreadSubscription(callbacks);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(callbacks.subscribe).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(callbacks.subscribe.mock.calls.map(([cursor]) => cursor)).toEqual([head.cursor, 8]);
+      abort.abort();
+      await running;
+    },
+  );
 
   it("cancels a reconnect delay without rejecting or starting another request", async () => {
     vi.useFakeTimers();

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
@@ -36,6 +36,7 @@ const picker = vi.hoisted(() => ({
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../billing/store-billing", () => ({ useWebCheckout: () => true }));
 vi.mock("react-native", () => {
   function MockView(props: {
     children?: ReactNode;
@@ -91,6 +92,7 @@ vi.mock("react-native", () => {
   }
 
   return {
+    Platform: { OS: "ios" },
     ActivityIndicator: (props: { size?: string }) =>
       createElement("progress", { "data-size": props.size }),
     AppState: {
@@ -823,6 +825,24 @@ describe("computer screen", () => {
     expect(bar()?.dataset.active).toBe("true");
   });
 
+  it("sends one release when Hand back is tapped again before it finishes", async () => {
+    respond({ ...botWorking, controlHolder: "user", controlBotId: "bot-1", busyBotName: null });
+    const base = rpc.getMockImplementation();
+    rpc.mockImplementation((method: string, ...rest: unknown[]) =>
+      method === "computer/release" ? deferred<never>().promise : base?.(method, ...rest),
+    );
+    const view = await render();
+    const release = () =>
+      Array.from(view.querySelectorAll("button")).find(
+        (button) => button.textContent === "Hand back control",
+      );
+
+    await act(async () => release()?.click());
+    await act(async () => release()?.click());
+
+    expect(calls("computer/release")).toHaveLength(1);
+  });
+
   /** Control this screen takes with Take control; the server's status names its lease. */
   function respondTakingControl() {
     let held = false;
@@ -924,6 +944,14 @@ describe("computer screen", () => {
     );
   });
   describe("when a connected screen drops", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     // A screen through the web server's proxy, which answers the status-only probe.
     async function openScreen(
       screenUrl = "https://api.example.test/novnc/session/control/1.t/vnc.html",
@@ -946,7 +974,7 @@ describe("computer screen", () => {
     }
     const wait = (ms: number) =>
       act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, ms));
+        await vi.advanceTimersByTimeAsync(ms);
       });
 
     it("loads the screen again by itself, a second after the drop", async () => {

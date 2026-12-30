@@ -7,6 +7,12 @@ const ERROR_GUIDES: Readonly<Record<string, string>> = {
     "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
 };
 
+/** The message carried by an Error, or `fallback` (defaulting to `String(error)`). */
+export function errorMessage(error: unknown, fallback?: string): string {
+  if (error instanceof Error) return error.message || fallback || "";
+  return fallback ?? String(error);
+}
+
 /** The `code` an error or response body carries, if any. */
 export function errorCode(error: unknown): unknown {
   return error && typeof error === "object" && "code" in error ? error.code : undefined;
@@ -98,6 +104,19 @@ export function isServerUnreachable(error: unknown): boolean {
     if (isTimeoutError(current)) return true;
     const status = (current as { status?: unknown }).status;
     if (typeof status === "number" && isUnreachableStatus(status)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
+/**
+ * True when the server answered but the body could not be read, so whether it acted is unknown;
+ * the same request must be sent again with the same nonce, never as a new one.
+ */
+export function isUnreadableResponse(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; current instanceof Error && depth < 4; depth += 1) {
+    if (current instanceof SyntaxError) return true;
     current = current.cause;
   }
   return false;

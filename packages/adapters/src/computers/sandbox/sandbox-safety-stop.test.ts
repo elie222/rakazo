@@ -12,6 +12,7 @@ import { createRunSandbox } from "./host-aware-sandbox.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
+  isSandboxPausedError,
   SandboxUnsafeStopError,
 } from "./sandbox-errors.js";
 
@@ -155,7 +156,9 @@ describe("unsafe computer stop", () => {
       });
       await expect(
         runningNovitaDesktop(await nativeNovitaApi("test-key"), "guest"),
-      ).rejects.toThrow("paused");
+      ).rejects.toSatisfy(
+        (error) => error instanceof Error && isSandboxPausedError(error) === (state === "paused"),
+      );
       expect(native.desktop.connect).not.toHaveBeenCalled();
     },
   );

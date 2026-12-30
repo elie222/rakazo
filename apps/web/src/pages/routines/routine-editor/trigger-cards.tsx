@@ -6,12 +6,11 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import { ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
 import { mcpEventLabel } from "@rakazo/core/routine-presets";
-import { routineEventFieldText } from "@rakazo/i18n/routine-event";
+import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
-  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -24,16 +23,14 @@ import {
   Textarea,
 } from "@rakazo/ui-web";
 import {
-  Check,
   ChevronUp,
-  Copy,
   Eye,
-  EyeOff,
   GitBranch,
   Globe,
   Mail,
   MessageSquare,
   MoreHorizontal,
+  Radio,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -42,9 +39,55 @@ import { useId, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
-import { useCopyText } from "../../../lib/copy-text";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
+import { InboundKeyRows } from "./inbound-key-rows";
 import { McpEventFields, mcpFilterSummary, useMcpEventCatalog } from "./mcp-event-fields";
+
+export function SpaceEventTriggerCard({
+  topic,
+  onChange,
+  onRemove,
+}: {
+  topic: string;
+  onChange: (topic: string) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useLingui();
+  const id = useId();
+  return (
+    <div className="rounded-xl border border-border p-3" data-testid="routine-space-event-card">
+      <div className="flex items-center gap-2.5 px-0.5">
+        <Radio size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
+        <div className="min-w-0 flex-1 text-body-lg text-foreground">
+          <Trans>Space event</Trans>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={onRemove}
+          className="shrink-0 text-muted-foreground hover:text-destructive"
+          aria-label={t`Remove Space event`}
+        >
+          <X />
+        </Button>
+      </div>
+      <Field className="mt-2.5">
+        <FieldLabel htmlFor={id} className="font-normal text-muted-foreground">
+          <Trans>Topic</Trans>
+        </FieldLabel>
+        <Input
+          id={id}
+          value={topic}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="server.cpu.high"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+      </Field>
+    </div>
+  );
+}
 
 export function WatchTriggerCard({
   botId,
@@ -74,15 +117,27 @@ export function WatchTriggerCard({
   const collapsed = configured && !(editingTrigger ?? !savedMcp);
   const filters = collapsed ? mcpFilterSummary(watch, event.argumentFields) : null;
   const checkedAt = state ? new Date(state.checkedAt).toLocaleString(i18n.locale || "en") : "";
+  const restock = state?.restock;
+  const stock = !restock
+    ? ""
+    : restock.availability === "available"
+      ? t`In stock`
+      : restock.availability === "unavailable"
+        ? t`Out of stock`
+        : t`Stock unknown`;
   const status = !state
     ? null
     : state.outcome === "failed"
       ? t`Check failed: ${state.detail ?? ""}`
-      : state.outcome === "changed"
-        ? t`Last check ${checkedAt}: changed`
-        : state.outcome === "unchanged" && state.detail
-          ? t`Last check ${checkedAt}: ${state.detail}`
-          : t`Last check ${checkedAt}: no changes`;
+      : restock
+        ? restock.price
+          ? t`Last check ${checkedAt}: ${stock}, ${restock.price}`
+          : t`Last check ${checkedAt}: ${stock}`
+        : state.outcome === "changed"
+          ? t`Last check ${checkedAt}: changed`
+          : state.outcome === "unchanged" && state.detail
+            ? t`Last check ${checkedAt}: ${state.detail}`
+            : t`Last check ${checkedAt}: no changes`;
   return (
     <div className="rounded-xl border border-border p-3" data-testid="routine-watch-card">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -144,6 +199,7 @@ export function WatchTriggerCard({
             options={[
               { value: "files", label: t`Files or folders on the computer` },
               { value: "http", label: t`An HTTPS endpoint` },
+              { value: "restock", label: t`A product restock` },
               { value: "command", label: t`A command's output` },
               { value: "tool", label: t`An integration tool` },
               { value: "mcp", label: t`An MCP event` },
@@ -167,15 +223,33 @@ export function WatchTriggerCard({
               className="font-mono text-body-sm"
             />
           ) : null}
-          {watch.kind === "http" ? (
+          {watch.kind === "http" || watch.kind === "restock" ? (
             <Input
               aria-label={t`HTTPS URL`}
               type="url"
-              placeholder="https://example.com/status"
+              placeholder={
+                watch.kind === "restock"
+                  ? "https://example.com/products/item"
+                  : "https://example.com/status"
+              }
               value={watch.url}
               onChange={(e) => onChange({ ...watch, url: e.target.value })}
               className="font-mono text-body-sm"
             />
+          ) : null}
+          {watch.kind === "restock" ? (
+            <Field>
+              <FieldLabel htmlFor={`${id}-variant`} className="font-normal text-muted-foreground">
+                <Trans>Variant (optional)</Trans>
+              </FieldLabel>
+              <Input
+                id={`${id}-variant`}
+                placeholder="Blue / M"
+                maxLength={RESTOCK_VARIANT_MAX}
+                value={watch.variant}
+                onChange={(e) => onChange({ ...watch, variant: e.target.value })}
+              />
+            </Field>
           ) : null}
           {watch.kind === "tool" ? (
             <>
@@ -199,13 +273,13 @@ export function WatchTriggerCard({
             <McpEventFields catalog={catalog} watch={watch} onChange={onChange} />
           ) : null}
           {!mcp || event ? (
-            <label
-              htmlFor={`${id}-every`}
-              className="flex items-center gap-2 text-body text-muted-foreground"
-            >
-              <Trans>Check every</Trans>
+            <Field orientation="horizontal" className="w-fit text-body text-muted-foreground">
+              <FieldLabel htmlFor={`${id}-every`} className="font-normal text-muted-foreground">
+                <Trans>Check every</Trans>
+              </FieldLabel>
               <Input
                 id={`${id}-every`}
+                aria-describedby={`${id}-every-unit`}
                 type="number"
                 min={ROUTINE_WATCH_MIN_MINUTES}
                 max={1440}
@@ -227,17 +301,16 @@ export function WatchTriggerCard({
                 }
                 className="w-20"
               />
-              <Trans>minutes</Trans>
-            </label>
-          ) : null}
-          {watch.kind !== "files" && watch.kind !== "mcp" ? (
-            <label
-              htmlFor={`${id}-track`}
-              className="block space-y-1.5 text-body text-muted-foreground"
-            >
-              <span>
-                <Trans>Fields to compare (optional)</Trans>
+              <span id={`${id}-every-unit`}>
+                <Trans>minutes</Trans>
               </span>
+            </Field>
+          ) : null}
+          {watch.kind !== "files" && watch.kind !== "mcp" && watch.kind !== "restock" ? (
+            <Field>
+              <FieldLabel htmlFor={`${id}-track`} className="font-normal text-muted-foreground">
+                <Trans>Fields to compare (optional)</Trans>
+              </FieldLabel>
               <Input
                 id={`${id}-track`}
                 placeholder="id, modifiedTime"
@@ -245,21 +318,20 @@ export function WatchTriggerCard({
                 onChange={(e) => onChange({ ...watch, track: e.target.value })}
                 className="font-mono text-body-sm"
               />
-            </label>
+            </Field>
           ) : null}
           {watch.kind !== "mcp" ? (
             <div className="flex items-center gap-2">
-              <label
-                htmlFor={`${id}-loud`}
-                className="flex items-center gap-2 text-body text-muted-foreground"
-              >
+              <Field orientation="horizontal" className="w-fit">
                 <Switch
                   id={`${id}-loud`}
                   checked={watch.loud}
                   onCheckedChange={(loud) => onChange({ ...watch, loud })}
                 />
-                <Trans>Report unchanged checks</Trans>
-              </label>
+                <FieldLabel htmlFor={`${id}-loud`} className="font-normal text-muted-foreground">
+                  <Trans>Report unchanged checks</Trans>
+                </FieldLabel>
+              </Field>
               <InfoTooltip label={t`Report unchanged checks`}>
                 {t`Post a chat message when a check finds no changes. The routine won't run.`}
               </InfoTooltip>
@@ -291,12 +363,7 @@ export function MessageTriggerCard({
   children?: ReactNode;
 }) {
   const { t } = useLingui();
-  const label =
-    provider === "slack"
-      ? t`Slack message`
-      : provider === "teams"
-        ? t`Teams message`
-        : t`Message event`;
+  const label = routineMessageTriggerLabel(provider);
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -464,83 +531,6 @@ export function InboundTriggerCard({
         </p>
       )}
       {children}
-    </div>
-  );
-}
-
-/** The URL and key a sender needs, with the key hidden until the person shows it. */
-export function InboundKeyRows({
-  kind,
-  path,
-  secret,
-  onReveal,
-  onHide,
-  className,
-}: {
-  kind: "webhook" | "github";
-  path: string;
-  secret: string | null;
-  onReveal: () => void;
-  onHide: () => void;
-  className?: string;
-}) {
-  const { t } = useLingui();
-  const hidden = "••••••••";
-  const credential =
-    kind === "github"
-      ? { label: t`Secret`, value: secret ?? hidden }
-      : { label: t`Header`, value: `Authorization: Bearer ${secret ?? hidden}` };
-  return (
-    <div className={cn("space-y-2", className)}>
-      <CopyRow label={t`URL`} value={path} />
-      <CopyRow label={credential.label} value={credential.value} copyable={Boolean(secret)}>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={secret ? t`Hide key` : t`Show key`}
-          onClick={secret ? onHide : onReveal}
-          className="text-muted-foreground"
-        >
-          {secret ? <EyeOff /> : <Eye />}
-        </Button>
-      </CopyRow>
-    </div>
-  );
-}
-
-/** One labelled value a sender pastes into another service, with a copy button. */
-function CopyRow({
-  label,
-  value,
-  copyable = true,
-  children,
-}: {
-  label: string;
-  value: string;
-  copyable?: boolean;
-  /** Extra controls before the copy button. */
-  children?: ReactNode;
-}) {
-  const { t } = useLingui();
-  const [copied, copy] = useCopyText();
-  return (
-    <div className="flex items-center gap-0.5 rounded-lg bg-muted py-0.5 pr-0.5 pl-2.5">
-      <span className="w-14 shrink-0 text-label text-muted-foreground">{label}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-label text-foreground/75">
-        {value}
-      </span>
-      {children}
-      {copyable ? (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={copied ? t`Copied` : t`Copy ${label}`}
-          onClick={() => copy(value)}
-          className="text-muted-foreground"
-        >
-          {copied ? <Check /> : <Copy />}
-        </Button>
-      ) : null}
     </div>
   );
 }

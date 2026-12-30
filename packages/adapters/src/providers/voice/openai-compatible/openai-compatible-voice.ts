@@ -14,27 +14,44 @@ import {
   DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  parseModelHeaders,
 } from "@rakazo/contracts";
-import { deadlineSignal, isAbortError, isTimeoutError, redactSecrets } from "@rakazo/core";
 import {
+  cancelResponseBody,
+  deadlineSignal,
+  isAbortError,
+  isTimeoutError,
+  redactSecrets,
+} from "@rakazo/core";
+import {
+  assertAllowedOpenAiCompatibleRequestUrl,
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
+  loopbackOnHost,
   normalizeOpenAiCompatibleBaseUrl,
   openAiCompatAllowPublicHosts,
 } from "../../../models/endpoints/openai-compatible-url.js";
-import { createOpenAiCompatibleFetch } from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
+import {
+  createOpenAiCompatibleFetch,
+  createOpenAiCompatibleLookup,
+} from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
+import { OPENAI_VOICES } from "../../../voice/openai-voices.js";
+import { openRealtimeAudioSession } from "../../../voice/realtime-audio-session.js";
 import {
   readVoiceAudio,
   readVoiceJson,
   readVoiceText,
   speechUploadName,
+  voiceAccountIssue,
   voiceErrorDetail,
   voiceHttpError,
   voiceLanguageHint,
   voiceRequestError,
 } from "../../../voice/voice-http.js";
-import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { OPENAI_VOICES } from "../openai/openai-voice.js";
+import type {
+  VoiceProviderDefinition,
+  VoiceProviderOptions,
+} from "../../../voice/voice-provider-descriptor.js";
 
 export { DEFAULT_COMPATIBLE_STT_MODEL, DEFAULT_COMPATIBLE_TTS_MODEL };
 export const OPENAI_COMPATIBLE_VOICE_PROVIDER_ID = OPENAI_COMPATIBLE_PROVIDER_ID;
@@ -68,6 +85,8 @@ export interface OpenAiCompatibleVoiceSecret {
   /** An explicit transcription server. Absent when transcription inherits the main connection. */
   sttBaseUrl?: string;
   apiKey?: string;
+  /** Resolved from Models for this request only. */
+  headers?: Record<string, string>;
   /** Sent only to `sttBaseUrl`; `apiKey` never reaches the transcription server. */
   sttApiKey?: string;
   ttsModel: string;
@@ -104,8 +123,10 @@ export function serializeOpenAiCompatibleVoiceSecret(
     baseUrl: string;
     sttBaseUrl?: string;
     apiKey?: string;
+    headers?: Record<string, string>;
     sttApiKey?: string;
     ttsModel?: string;
+    transcriptionEnabled?: boolean;
     sttModel?: string;
     transcriptionVocabulary?: string;
   },
@@ -120,7 +141,10 @@ export function serializeOpenAiCompatibleVoiceSecret(
   const sttInput = input.sttBaseUrl === undefined ? previous?.sttBaseUrl : input.sttBaseUrl.trim();
   let sttUrl: URL | undefined;
   try {
-    sttUrl = sttInput ? assertAllowedOpenAiCompatibleUrl(sttInput, policy) : undefined;
+    // An old server the operator now blocks must not prevent turning transcription off.
+    const inactive =
+      input.transcriptionEnabled === false && input.sttBaseUrl === undefined && !input.sttApiKey;
+    if (sttInput && !inactive) sttUrl = assertAllowedOpenAiCompatibleUrl(sttInput, policy);
   } catch (error) {
     throw transcriptionUrlError(error);
   }
@@ -139,7 +163,9 @@ export function serializeOpenAiCompatibleVoiceSecret(
       throw new ConnectionSetupError("That API key has characters a key cannot contain.");
     }
   }
-  assertHttpsForKeyedOpenAiCompatibleUrl(url, apiKey);
+  const modelHeaders = input.headers && parseModelHeaders(input.headers);
+  const hasHeaders = Boolean(modelHeaders && Object.keys(modelHeaders).length);
+  assertHttpsForKeyedOpenAiCompatibleUrl(url, apiKey, hasHeaders);
   if (sttUrl) {
     try {
       assertHttpsForKeyedOpenAiCompatibleUrl(sttUrl, sttApiKey);
@@ -154,6 +180,7 @@ export function serializeOpenAiCompatibleVoiceSecret(
     baseUrl,
     ...(sttBaseUrl ? { sttBaseUrl: sttBaseUrl } : {}),
     ...(apiKey ? { apiKey } : {}),
+    ...(hasHeaders ? { headers: modelHeaders } : {}),
     ...(sttApiKey ? { sttApiKey } : {}),
     ...(transcriptionVocabulary ? { transcriptionVocabulary } : {}),
     ttsModel: modelIdOrDefault(
@@ -196,6 +223,7 @@ export function parseOpenAiCompatibleVoiceSecret(plaintext: string): OpenAiCompa
       ? { sttBaseUrl: record.sttBaseUrl }
       : {}),
     ...(typeof record.apiKey === "string" && record.apiKey ? { apiKey: record.apiKey } : {}),
+    ...(record.headers ? { headers: parseModelHeaders(record.headers) } : {}),
     ...(typeof record.sttApiKey === "string" && record.sttApiKey
       ? { sttApiKey: record.sttApiKey }
       : {}),
@@ -211,6 +239,7 @@ export function parseOpenAiCompatibleVoiceSecret(plaintext: string): OpenAiCompa
 /** The non-secret part of a saved connection, for settings and disclosures. */
 export interface OpenAiCompatibleVoiceServer {
   endpoint: string;
+  modelCredentialId?: string;
   /** Empty when the main server transcribes. */
   sttEndpoint: string;
   ttsModel: string;
@@ -222,9 +251,19 @@ export interface OpenAiCompatibleVoiceServer {
 export function openAiCompatibleVoiceServer(
   plaintext: string,
 ): OpenAiCompatibleVoiceServer | undefined {
-  const secret = tryParseSecret(plaintext);
-  if (!secret) return undefined;
   try {
+    if (plaintext.startsWith('{"kind":"model_speech"')) {
+      const { credentialId, endpoint, ttsModel } = JSON.parse(plaintext);
+      if (
+        typeof credentialId !== "string" ||
+        !credentialId ||
+        typeof ttsModel !== "string" ||
+        typeof endpoint !== "string"
+      )
+        return undefined;
+      return { modelCredentialId: credentialId, endpoint, ttsModel, sttEndpoint: "", sttModel: "" };
+    }
+    const secret = parseOpenAiCompatibleVoiceSecret(plaintext);
     return {
       endpoint: normalizeOpenAiCompatibleBaseUrl(secret.baseUrl),
       sttEndpoint: secret.sttBaseUrl ? normalizeOpenAiCompatibleBaseUrl(secret.sttBaseUrl) : "",
@@ -343,7 +382,8 @@ function voiceInfo(id: string, name?: string): VoiceInfo {
       .slice(0, MAX_VOICE_LABEL_LENGTH);
     return { id, label: label || id };
   }
-  const [, lang, gender, base] = kokoro as unknown as [string, string, string, string];
+  const [, lang, gender, base] = kokoro;
+  if (!lang || !gender || !base) return { id, label: id };
   return {
     id,
     label: base.charAt(0).toUpperCase() + base.slice(1),
@@ -424,12 +464,35 @@ function endpoint(secret: OpenAiCompatibleVoiceSecret, path: string, baseUrl = s
  * {@link OpenAiCompatibleVoiceSecret}, not a bare key.
  */
 export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
-  private readonly fetch: typeof globalThis.fetch;
+  private readonly fetchFor: (headers?: Record<string, string>) => typeof globalThis.fetch;
+  private readonly realtimeModel?: string;
+  readonly openRealtimeSession?: VoiceProvider["openRealtimeSession"];
 
-  constructor(options: { fetch?: typeof globalThis.fetch; allowPrivateEndpoint?: boolean } = {}) {
-    this.fetch = createOpenAiCompatibleFetch(options.fetch, undefined, {
-      allowPrivate: options.allowPrivateEndpoint,
-    });
+  constructor(options: VoiceProviderOptions & { fetch?: typeof globalThis.fetch } = {}) {
+    const policy = { allowPrivate: options.allowPrivateEndpoint };
+    this.fetchFor = (headers) =>
+      createOpenAiCompatibleFetch(options.fetch, undefined, { ...policy, headers });
+    const model = options.realtimeModel;
+    if (model) {
+      this.realtimeModel = model;
+      this.openRealtimeSession = async (request, context) => {
+        const secret = parseOpenAiCompatibleVoiceSecret(request.apiKey);
+        const base = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, policy);
+        const url = assertAllowedOpenAiCompatibleRequestUrl(loopbackOnHost(base).href, policy);
+        assertHttpsForKeyedOpenAiCompatibleUrl(url, secret.apiKey);
+        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+        url.pathname += "/realtime";
+        return openRealtimeAudioSession({ ...request, apiKey: secret.apiKey ?? "" }, context, {
+          providerName: PROVIDER_NAME,
+          url,
+          lookup: createOpenAiCompatibleLookup(url, undefined, policy),
+          model,
+          voice: request.voiceId,
+          transcriptionModel: secret.sttModel,
+          turnDetection: "server_vad",
+        });
+      };
+    }
   }
 
   describe(): AdapterDescriptor<VoiceCapabilities> {
@@ -437,7 +500,12 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
       id: OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { catalog: true, synthesize: true, transcribe: true },
+      capabilities: {
+        catalog: true,
+        synthesize: true,
+        transcribe: true,
+        realtime: Boolean(this.openRealtimeSession),
+      },
     };
   }
 
@@ -452,24 +520,27 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     const signal = deadlineSignal(VERIFY_DEADLINE_MS, context.signal);
     const origin = new URL(secret.baseUrl).origin;
     try {
-      let res = await this.fetch(endpoint(secret, "models"), {
+      const send = this.fetchFor(secret.headers);
+      let res = await send(endpoint(secret, "models"), {
         headers: headers(secret),
         signal,
       });
       if (res.status === 404 || res.status === 405) {
-        await res.body?.cancel().catch(() => undefined);
-        res = await this.fetch(
+        cancelResponseBody(res);
+        res = await send(
           `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(secret.ttsModel)}`,
           { headers: headers(secret), signal },
         );
       }
       if (res.ok) {
-        await res.body?.cancel().catch(() => undefined);
+        cancelResponseBody(res);
         return { ok: true };
       }
-      await res.body?.cancel().catch(() => undefined);
+      cancelResponseBody(res);
+      const code = voiceAccountIssue(res.status, null);
       return {
         ok: false,
+        ...(code ? { code } : {}),
         message: voiceHttpError(res.status, PROVIDER_NAME, "Checking the speech server", null),
       };
     } catch (error) {
@@ -478,33 +549,42 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     }
   }
 
-  async listVoices(apiKey: string, context: AdapterContext): Promise<VoiceInfo[]> {
+  async listVoices(
+    apiKey: string,
+    context: AdapterContext,
+    options?: Parameters<VoiceProvider["listVoices"]>[2],
+  ): Promise<VoiceInfo[]> {
     const secret = parseOpenAiCompatibleVoiceSecret(apiKey);
+    const model = options?.realtime ? this.realtimeModel : secret.ttsModel;
+    if (!model) return [];
+    const fallback = () => (options?.confirmedOnly ? [] : fallbackVoices(model));
     try {
-      const res = await this.fetch(
-        `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(secret.ttsModel)}`,
+      const send = this.fetchFor(secret.headers);
+      const res = await send(
+        `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(model)}`,
         {
           headers: headers(secret),
           signal: deadlineSignal(LIST_VOICES_DEADLINE_MS, context.signal),
         },
       );
       if (!res.ok) {
-        await res.body?.cancel().catch(() => undefined);
-        return fallbackVoices(secret.ttsModel);
+        cancelResponseBody(res);
+        return fallback();
       }
       const voices = parseCompatibleVoiceList(await readVoiceJson(res));
-      return voices.length ? voices : fallbackVoices(secret.ttsModel);
+      return voices.length ? voices : fallback();
     } catch (error) {
       // A server that cannot list voices still speaks; a blocked address is a real error.
       if (context.signal.aborted || !(error instanceof Error) || !isNetworkError(error))
         throw error;
-      return fallbackVoices(secret.ttsModel);
+      return fallback();
     }
   }
 
   async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
     const secret = parseOpenAiCompatibleVoiceSecret(request.apiKey);
     const signal = deadlineSignal(SPEAK_DEADLINE_MS, request.signal ?? context.signal);
+    const sendSpeech = this.fetchFor(secret.headers);
     // Set once the server has refused lang_code, so no later attempt sends it again.
     let langRefused = false;
     /**
@@ -515,7 +595,7 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
      */
     const attempt = async (voice: string): Promise<{ res: Response; refusal?: unknown }> => {
       const send = (lang: string | undefined) =>
-        this.fetch(endpoint(secret, "audio/speech"), {
+        sendSpeech(endpoint(secret, "audio/speech"), {
           method: "POST",
           headers: headers(secret, { "content-type": "application/json" }),
           body: JSON.stringify({
@@ -546,12 +626,15 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     const alternative = isRefusal(first.res)
       ? suggestedVoices(first.refusal).find((voice) => voice !== request.voiceId)
       : undefined;
-    if (!alternative) {
-      throw serverError(first.res.status, "speaking", first.refusal, secret.apiKey);
-    }
+    // Headers trims surrounding whitespace before sending the values.
+    const secrets = [
+      secret.apiKey,
+      ...Object.values(secret.headers ?? {}).map((value) => value.trim()),
+    ];
+    if (!alternative) throw serverError(first.res.status, "speaking", first.refusal, ...secrets);
     const second = await attempt(alternative);
     if (second.res.ok) return speechClip(second.res, signal, alternative);
-    throw serverError(second.res.status, "speaking", second.refusal, secret.apiKey);
+    throw serverError(second.res.status, "speaking", second.refusal, ...secrets);
   }
 
   async transcribe(
@@ -573,7 +656,7 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
       speechUploadName(request.mimeType),
     );
     const url = endpoint(secret, "audio/transcriptions", secret.sttBaseUrl);
-    const res = await this.fetch(url, {
+    const res = await this.fetchFor()(url, {
       method: "POST",
       headers: bearer(apiKey),
       body: form,
@@ -617,7 +700,7 @@ async function speechClip(
 ): Promise<SpeechClip> {
   const type = mediaType(res);
   if (type !== "audio/mpeg" && type !== "audio/mp3") {
-    await res.body?.cancel().catch(() => undefined);
+    cancelResponseBody(res);
     throw new Error(`${PROVIDER_NAME} did not return MP3 audio.`);
   }
   return {
@@ -646,10 +729,7 @@ function isNetworkError(error: Error): boolean {
 
 export const openAiCompatibleVoice: VoiceProviderDefinition = {
   customEndpoints: true,
-  endpoint: (credential, operation) => {
-    const server = openAiCompatibleVoiceServer(credential);
-    return (operation === "transcribe" ? server?.sttEndpoint : undefined) || server?.endpoint;
-  },
+  customRealtime: true,
   validateConnection: ({ plaintext, baseUrl, ...connection }, { allowPrivateEndpoint }) => {
     serializeOpenAiCompatibleVoiceSecret(
       { ...connection, baseUrl: baseUrl ?? "", apiKey: plaintext },
@@ -661,11 +741,13 @@ export const openAiCompatibleVoice: VoiceProviderDefinition = {
     name: "Self-hosted",
     description: "Any OpenAI-compatible speech server, like Kokoro or Whisper.",
     serverEndpoint: true,
+    modelConnection: true,
     transcribe: true,
+    optionalTranscription: true,
     transcriptionVocabulary: true,
     freeformVoice: true,
   },
   listed: ({ allowPrivateEndpoint }) =>
     allowPrivateEndpoint === true || openAiCompatAllowPublicHosts(),
-  create: ({ allowPrivateEndpoint }) => new OpenAiCompatibleVoiceProvider({ allowPrivateEndpoint }),
+  create: (options) => new OpenAiCompatibleVoiceProvider(options),
 };

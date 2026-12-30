@@ -35,6 +35,7 @@ function bot(id = "bot-1"): Bot {
     teamChatRules: "",
     fleetManagement: false,
     replyMode: "chat",
+    conversationMode: "shared",
     disabledBuiltinTools: [],
     webhookConfigured: false,
     spawnKey: null,

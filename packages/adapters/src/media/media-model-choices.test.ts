@@ -37,6 +37,30 @@ function prisma(
 }
 
 describe("media model choices", () => {
+  it("allows an explicit image alias on a compatible connection without assuming a default", async () => {
+    const provider = "openai-compatible";
+    const db = prisma([{ id: "server", provider, label: "Lab" }]);
+    const view = await mediaModelsView(db, target);
+    expect(view.image).toEqual({
+      options: [],
+      selected: null,
+      customConnections: [{ credentialId: "server", connectionLabel: "Lab", provider }],
+    });
+    expect(view.video).toEqual({ options: [], selected: null });
+    const choice = { credentialId: "server", modelId: "lab/[me]draw v2" };
+    await setMediaModel(db, target, "image", choice);
+    expect(updateModelRole).toHaveBeenCalledWith(db, target, "image", {
+      primary: { ...choice, provider },
+      backups: [],
+    });
+    await expect(setMediaModel(db, target, "video", choice)).rejects.toBeInstanceOf(
+      MediaModelUnavailableError,
+    );
+    await expect(
+      setMediaModel(db, target, "image", { ...choice, modelId: " " }),
+    ).rejects.toBeInstanceOf(MediaModelUnavailableError);
+  });
+
   it("offers each connection's image models and runs the newest one's default", async () => {
     const view = await mediaModelsView(
       prisma([
@@ -94,5 +118,82 @@ describe("media model choices", () => {
       vi.unstubAllGlobals();
       clearOpenRouterMediaModelsForTest();
     }
+  });
+
+  it("clears a media model so mediaModelsView shows no selected override", async () => {
+    const stored = new Map<
+      string,
+      Array<{
+        role: string;
+        position: number;
+        provider: string;
+        modelId: string;
+        credentialId: string | null;
+        thinkingLevel: null;
+      }>
+    >();
+    vi.mocked(updateModelRole).mockImplementationOnce(async (_db, _target, role, patch) => {
+      stored.set(
+        role,
+        patch.primary
+          ? [
+              {
+                role,
+                position: 0,
+                provider: patch.primary.provider,
+                modelId: patch.primary.modelId,
+                credentialId: patch.primary.credentialId ?? null,
+                thinkingLevel: null,
+              },
+            ]
+          : [],
+      );
+      return { primary: patch.primary ?? null, backups: [] };
+    });
+    const db = {
+      userModelCredential: {
+        findMany: vi.fn().mockResolvedValue([{ id: "key", label: "Work", provider: "openai" }]),
+      },
+      userModelRoleChoice: {
+        findMany: vi.fn(
+          async ({ where }: { where: { role: string } }) => stored.get(where.role) ?? [],
+        ),
+      },
+    } as unknown as PrismaClient;
+    await setMediaModel(db, target, "image", null);
+    const view = await mediaModelsView(db, target);
+    expect(view.image.selected).toBeNull();
+    expect(view.image.usesMainModel).toBeUndefined();
+  });
+
+  it("defaults image model to main model when the main model is on ChatGPT subscription", async () => {
+    const db = {
+      userModelCredential: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: "openrouter", label: "OpenRouter", provider: "openrouter" },
+          { id: "codex", label: "ChatGPT subscription", provider: "openai-codex" },
+        ]),
+      },
+      userModelRoleChoice: {
+        findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
+          where.role === "main"
+            ? [
+                {
+                  role: "main",
+                  position: 0,
+                  provider: "openai-codex",
+                  credentialId: "codex",
+                  modelId: "gpt-6.3-astra",
+                  thinkingLevel: null,
+                },
+              ]
+            : [],
+        ),
+      },
+    } as unknown as PrismaClient;
+    const view = await mediaModelsView(db, target);
+    expect(view.image.selected).toBeNull();
+    expect(view.image.usesMainModel).toBe(true);
+    expect(view.image.options.some((o) => o.provider === "openai-codex")).toBe(true);
   });
 });

@@ -1,7 +1,12 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { CatalogMcpServer, SignInMcpServer } from "@rakazo/core";
-import { catalogMcpServers, publicMcpCatalogQuery } from "@rakazo/core";
+import {
+  catalogMcpServers,
+  PUBLIC_MCP_SEARCH_DEBOUNCE_MS,
+  publicMcpCatalogQuery,
+} from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
@@ -11,6 +16,7 @@ import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
+import { ErrorText } from "../ui/error-text";
 import { ConnectorIcon } from "./connector-icon";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
 
@@ -41,6 +47,8 @@ export function IntegrationCatalogSearch({
   const lookup = publicMcpCatalogQuery(query, asked);
   const trimmed = lookup.input.query;
   const searching = lookup.requested;
+  const autoSearch = !hidden && lookup.eligible && noLocalMatch && !searching;
+  useTimeout(() => setAsked(trimmed), autoSearch ? PUBLIC_MCP_SEARCH_DEBOUNCE_MS : null, trimmed);
   const search = useQuery(
     {
       ...rpcQuery("capabilities/catalogSearch", lookup.input),
@@ -76,20 +84,25 @@ export function IntegrationCatalogSearch({
     announceToScreenReader(errorText(search.error, t`Could not connect`));
   }, [searching, search.error, t]);
   if (!trimmed || hidden) return null;
+  const fetching = searching && search.isFetching;
   const servers =
     searching && search.data ? catalogMcpServers(search.data.results, { excludedNames }) : [];
   const failure = connect.error ?? (searching ? search.error : null);
   if (!lookup.eligible && !noLocalMatch && !failure) return null;
   return (
     <View testID="integration-catalog-search" style={styles.catalogStack}>
-      {noLocalMatch && !servers.length && (!searching || search.isSuccess) ? (
+      {noLocalMatch &&
+      !servers.length &&
+      !autoSearch &&
+      !fetching &&
+      (!searching || search.isSuccess) ? (
         <Text style={styles.secondary}>{t`No apps match your search.`}</Text>
       ) : null}
       {lookup.eligible && (!searching || !search.data) ? (
         <NativeActionButton
           fill={false}
           label={t`Search public MCP directory`}
-          busy={searching && search.isFetching}
+          busy={fetching}
           onPress={() => (searching ? void search.refetch() : setAsked(trimmed))}
           prominence="secondary"
         />
@@ -118,11 +131,7 @@ export function IntegrationCatalogSearch({
           )}
         </View>
       ))}
-      {failure ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {errorText(failure, t`Could not connect`)}
-        </Text>
-      ) : null}
+      {failure ? <ErrorText>{errorText(failure, t`Could not connect`)}</ErrorText> : null}
     </View>
   );
 }

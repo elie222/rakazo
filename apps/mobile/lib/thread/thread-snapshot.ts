@@ -34,33 +34,68 @@ export function reconcileVisibleThreadSnapshot(
   next: MobileSnapshot | null,
 ): MobileSnapshot | null {
   if (previous === next || !previous || !next) return next;
-  const { cursor: _previousCursor, ...previousVisible } = previous;
-  const { cursor: _nextCursor, ...nextVisible } = next;
-  if (equalValue(previousVisible, nextVisible)) return previous;
-  const shown = new Map(previous.messages.map((message) => [message.id, message]));
+  const prevMessages = previous.messages;
+  const nextMessages = next.messages;
+  let shown: Map<string, MobileSnapshot["messages"][number]> | null = null;
   let kept = 0;
-  const messages = next.messages.map((message) => {
-    const before = shown.get(message.id);
-    if (!before || !equalValue(before, message)) return message;
+  let samePositions = prevMessages.length === nextMessages.length;
+  const messages = nextMessages.map((message, index) => {
+    const atIndex = prevMessages[index];
+    if (atIndex && Object.is(atIndex, message)) {
+      kept += 1;
+      return atIndex;
+    }
+    let before = atIndex && atIndex.id === message.id ? atIndex : undefined;
+    if (!before) {
+      shown ??= new Map(prevMessages.map((item) => [item.id, item]));
+      before = shown.get(message.id);
+    }
+    if (!before || (!Object.is(before, message) && !equalValue(before, message))) {
+      samePositions = false;
+      return message;
+    }
+    if (before !== atIndex) samePositions = false;
     kept += 1;
     return before;
   });
-  const unchanged =
-    kept === previous.messages.length &&
-    messages.every((message, index) => message === previous.messages[index]);
+  const messagesUnchanged = samePositions && kept === prevMessages.length;
+
   const before = previous as Record<string, unknown>;
-  const fields = Object.entries(next).filter(
-    ([key, value]) =>
-      key !== "messages" &&
-      key !== "cursor" &&
-      value !== before[key] &&
-      equalValue(before[key], value),
-  );
-  if (kept === 0 && fields.length === 0) return next;
+  const after = next as Record<string, unknown>;
+  const retainedFields: [string, unknown][] = [];
+  let fieldsUnchanged = true;
+
+  for (const key in after) {
+    if (!Object.hasOwn(after, key) || key === "messages" || key === "cursor") continue;
+    const value = after[key];
+    if (!Object.hasOwn(before, key)) {
+      fieldsUnchanged = false;
+      continue;
+    }
+    const prevValue = before[key];
+    if (Object.is(prevValue, value)) continue;
+    if (equalValue(prevValue, value)) {
+      retainedFields.push([key, prevValue]);
+    } else {
+      fieldsUnchanged = false;
+    }
+  }
+  if (fieldsUnchanged) {
+    for (const key in before) {
+      if (!Object.hasOwn(before, key) || key === "messages" || key === "cursor") continue;
+      if (!Object.hasOwn(after, key)) {
+        fieldsUnchanged = false;
+        break;
+      }
+    }
+  }
+
+  if (messagesUnchanged && fieldsUnchanged) return previous;
+  if (kept === 0 && retainedFields.length === 0) return next;
   return {
     ...next,
-    ...Object.fromEntries(fields.map(([key]) => [key, before[key]])),
-    messages: unchanged ? previous.messages : kept === 0 ? next.messages : messages,
+    ...(retainedFields.length ? Object.fromEntries(retainedFields) : undefined),
+    messages: messagesUnchanged ? prevMessages : kept === 0 ? nextMessages : messages,
   };
 }
 

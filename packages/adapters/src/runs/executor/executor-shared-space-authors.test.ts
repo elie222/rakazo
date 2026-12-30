@@ -93,7 +93,10 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
     $queryRaw: vi.fn(async () => []),
     space: {
       findUnique: vi.fn(async () => null),
-      findFirst: vi.fn(async () => ({ organizationId: "org-1" })),
+      findFirst: vi.fn(async () => ({
+        organizationId: "org-1",
+        organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
+      })),
     },
     user: { findUnique: vi.fn(async () => null), findMany: users },
     spaceMember: {
@@ -105,7 +108,14 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
     },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: options.taskPrompt ?? "Book the table",
+            }
+          : run,
+      ),
       findFirst: vi.fn(async () => ({ bot: { notifyOnFinish: true }, thread: { groupId: null } })),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
@@ -159,12 +169,7 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
       findUnique: vi.fn(async () => null),
       findFirst: vi.fn(async () => null),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: options.taskPrompt ?? "Book the table",
-      })),
-    },
+
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },

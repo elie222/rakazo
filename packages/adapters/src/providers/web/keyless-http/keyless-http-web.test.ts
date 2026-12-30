@@ -1,9 +1,11 @@
 import type { AdapterContext, AgentToolExecutionResult } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { deferred } from "@rakazo/core/test-async";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { IMAGE_MODEL_CANNOT_SEE } from "../../../media/tool-result-image.prompt.js";
+import { webWithProviderFallbacks } from "../../../web/web-fetch-fallback.js";
 import {
   clampMaxChars,
   clampMaxResults,
@@ -39,6 +41,36 @@ describe("web provider factory", () => {
 });
 
 describe("keyless HTTP web provider", () => {
+  it.each([
+    [202, '<form id="challenge-form" action="//duckduckgo.com/anomaly.js"></form>'],
+    [204, null],
+    [200, '<form id="challenge-form" action="//duckduckgo.com/anomaly.js"></form>'],
+  ])("fails over when HTTP %i does not deliver a search result page", async (status, html) => {
+    const primary = new KeylessHttpWebProvider({
+      fetch: async () => new Response(html, { status }),
+      resolveHostname: publicResolver,
+    });
+    const fallback = new FakeWebProvider();
+    fallback.searchHits = [{ url: "https://example.test/", title: "Fallback", snippet: "" }];
+    const chain = webWithProviderFallbacks([primary, fallback], [primary, fallback], primary);
+    const request = { query: "example" };
+    await expect(primary.search(request, ctx)).rejects.toThrow(WebProviderBusyError);
+    await expect(chain.search(request, ctx)).resolves.toEqual(fallback.searchHits);
+  });
+
+  it("ends the search on a genuine empty results page", async () => {
+    const primary = new KeylessHttpWebProvider({
+      fetch: async () =>
+        new Response(
+          '<div class="result result--no-result">No results for challenge anomaly.</div>',
+        ),
+      resolveHostname: publicResolver,
+    });
+    const fallback = new FakeWebProvider();
+    const provider = webWithProviderFallbacks([primary, fallback], [primary, fallback], primary);
+    await expect(provider.search({ query: "challenge anomaly" }, ctx)).resolves.toEqual([]);
+    expect(fallback.lastSearch).toBeUndefined();
+  });
   it.each(["Text/Plain; charset=utf-8", "text/markdown"])(
     "preserves literal %s content through the fetch tool",
     async (contentType) => {
@@ -305,6 +337,121 @@ describe("keyless HTTP web provider", () => {
     expect(last).toMatchObject({ text: long.slice(360), truncated: false });
   });
 
+  it.each([
+    [
+      "RSS",
+      "application/rss+xml",
+      `<?xml version="1.0"?><rss version="2.0"><channel><title><![CDATA[News &#8217; feed]]></title>` +
+        // One long entry, marked the way an article extractor likes, must not hide the others.
+        `<item><title><![CDATA[First]]></title><description><![CDATA[<div class="entry-content">${"<p>A long first entry, with commas, that reads like an article.</p>".repeat(9)}</div>]]></description></item>` +
+        `<item><title><![CDATA[How the <style> tag works]]></title><link>https://example.test/style</link><description><![CDATA[Broken <style> here]]></description></item>` +
+        `<item><title>Third</title><description>&lt;p&gt;See &lt;a href="https://example.test/more"&gt;more&lt;/a&gt;&amp;hellip;&lt;/p&gt;</description></item></channel></rss>`,
+      [
+        "How the <style> tag works\nhttps://example.test/style\nBroken",
+        "Third\nSee more (https://example.test/more)…",
+      ],
+    ],
+    [
+      "Atom",
+      "Text/XML; charset=utf-8",
+      `<feed xmlns="http://www.w3.org/2005/Atom"><title>News ’ feed</title>` +
+        `<entry><title type="html"><![CDATA[A <b>long first entry</b>]]></title><link href="https://example.test/first"/><summary type="html"><![CDATA[<p>Words</p>]]></summary></entry>` +
+        `<entry><title>Second</title><summary>Write &amp;lt;br&amp;gt; for &lt;br&gt;</summary><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One</p><p>Two</p><script>setup()</script></div></content></entry></feed>`,
+      [
+        "A long first entry\nhttps://example.test/first\nWords",
+        "Second\nWrite &lt;br&gt; for <br>\nOne\n\nTwo",
+      ],
+    ],
+  ])("reads every entry of an %s feed", async (_name, contentType, feed, entries) => {
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(feed, { headers: { "content-type": contentType } }),
+      resolveHostname: publicResolver,
+    });
+    const result = await webFetchFromTool(provider, ctx, { url: "https://example.test/feed" });
+    expect(result).toMatchObject({ title: "News ’ feed" });
+    const { text } = result as { text: string };
+    expect(text).toContain("A long first entry");
+    for (const entry of entries) expect(text).toContain(`\n\n${entry}`);
+    expect(text).not.toMatch(/CDATA|\]\]>|<p>|entry-content|setup/);
+  });
+
+  it.each([
+    [
+      "nested HTML",
+      `<rss><channel><item><description><![CDATA[${"<div>".repeat(40_000)}deep]]></description></item></channel></rss>`,
+    ],
+    [
+      "XHTML elements",
+      `<feed><entry><content><div xmlns="http://www.w3.org/1999/xhtml">deep${"<p>a</p>".repeat(20_000)}</div></content></entry></feed>`,
+    ],
+    [
+      "fields inside fields",
+      `<feed><entry>${'<a><b xmlns="http://www.w3.org/1999/xhtml">x'.repeat(2_000)}deep${"</b></a>".repeat(2_000)}</entry></feed>`,
+    ],
+    [
+      "an entity of its own",
+      `<!DOCTYPE rss [<!ENTITY big "${"a".repeat(100_000)}">]><rss><channel><title>deep${"&big;".repeat(20_000)}</title></channel></rss>`,
+    ],
+  ])("reads a feed full of %s in linear time", async (_name, feed) => {
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(feed, { headers: { "content-type": "application/rss+xml" } }),
+      resolveHostname: publicResolver,
+    });
+    await expectLinearTime(async () => {
+      const result = await webFetchFromTool(provider, ctx, { url: "https://example.test/feed" });
+      expect((result as { text: string }).text).toContain("deep");
+    });
+  });
+
+  it("keeps a listing preview URL without accepting credentials or non-HTTPS images", async () => {
+    const listing = (image: string) => {
+      const html = `<html><head><meta property="og:image" content="${image}"></head><body><p>Daypack</p></body></html>`;
+      const provider = new KeylessHttpWebProvider({
+        fetch: async () => new Response(html, { headers: { "content-type": "text/html" } }),
+        resolveHostname: publicResolver,
+      });
+      return webFetchFromTool(provider, ctx, { url: "https://shop.example.test/packs/blue" });
+    };
+    expect(await listing("../blue.jpg")).toMatchObject({
+      previewImageUrl: "https://shop.example.test/blue.jpg",
+      text: "Daypack",
+    });
+    for (const image of [
+      "http://shop.example.test/photo",
+      "https://user@shop.example.test/photo",
+      "//192.168.1.1/photo",
+      "https://printer.local/photo",
+      "https://[::1]/photo",
+      "data:image/png,abc",
+    ]) {
+      expect(await listing(image)).not.toHaveProperty("previewImageUrl");
+    }
+  });
+
+  it("keeps paragraphs, lists, table rows, code and link addresses apart", async () => {
+    const prose = "A long sentence, with commas, so the extractor keeps this article. ".repeat(8);
+    const html = `<html><head><title>Plans</title></head><body><article>
+      <p>${prose}First end.</p><p>Second. See <a href="/limits">rate limits</a>, <a href="#top">top</a>,
+      <a href="javascript:alert(1)">run</a> and <a href="https://example.test/raw">https://example.test/raw</a>.</p>
+      <ul><li>Alpha</li><li>
+        Beta</li></ul>
+      <table><tr><th>Plan</th><th>Price</th></tr><tr>
+        <td><p>Pro</p></td>
+        <td>20</td></tr></table>
+      <table><tr><td><pre>1\n2</pre></td><td><pre>one()\ntwo()</pre></td></tr></table>
+      <div>Intro<p>Last.</p></div></article></body></html>`;
+    const { text } = await extractReadableText(html, "https://example.test/plans");
+    const lines = text.split("\n").map((line) => line.trim());
+    expect(lines).toEqual(
+      expect.arrayContaining(["- Alpha", "- Beta", "Plan | Price", "Pro | 20", "one()", "two()"]),
+    );
+    expect(lines).toEqual(expect.arrayContaining(["Intro", "Last."]));
+    expect(text).toMatch(/First end\.\n+\s*Second\./);
+    expect(text).toContain("rate limits (https://example.test/limits), top,");
+    expect(text).not.toContain("javascript:");
+    expect(text).not.toContain("raw (");
+  });
+
   it("falls back to HTML strip when Readability finds nothing", async () => {
     const extracted = await extractReadableText(
       "<html><title>Plain</title><body><div>just text here</div></body></html>",
@@ -336,6 +483,8 @@ describe("keyless HTTP web provider", () => {
       "nested elements",
       '<div><div><span><i></i></span><a href="/">x</a></div></div>'.repeat(5_000),
     ],
+    ["table rows", `<table>${"<tr><td>a</td><td>b</td></tr>".repeat(3_000)}</table>`],
+    ["links", `<p>${'<a href="/a">a</a>, '.repeat(9_000)}</p>`],
   ])("extracts a page full of %s in linear time", async (_name, html) => {
     await expectLinearTime(() => extractReadableText(html, "https://example.test/"));
   });
@@ -346,6 +495,13 @@ describe("keyless HTTP web provider", () => {
     expect(page.title).toBe("Big");
     expect(page.text).toContain("Menu");
     expect(page.text).toContain("Closing paragraph");
+  });
+
+  it("decodes entities in the HTML strip fallback after removing tags", async () => {
+    const html = `<title>Q&amp;A</title>${"<div><span>row</span></div>".repeat(6_000)}<p>Tom&#39;s&nbsp;&lt;b&gt; costs &quot;&#163;5&quot; &amp;lt;</p>`;
+    const page = await extractReadableText(html, "https://example.test/");
+    expect(page.title).toBe("Q&A");
+    expect(page.text.split("\n").at(-1)).toMatch(/Tom's\s<b> costs "£5" &lt;$/);
   });
 
   it("parses HTML search results with a cap", async () => {

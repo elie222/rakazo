@@ -1,0 +1,11 @@
+diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
+--- a/ios/AudioModule.swift
++++ b/ios/AudioModule.swift
+@@ -909,5 +909,7 @@
+     if sessionOptions.isEmpty {
+       try session.setCategory(category, mode: .default)
++    } else if category == .playback && session.mode == .voiceChat {
++      try session.setCategory(category, mode: .default, options: sessionOptions)
+     } else {
+       try session.setCategory(category, options: sessionOptions)
+     }

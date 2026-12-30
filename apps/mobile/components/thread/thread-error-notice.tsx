@@ -13,6 +13,7 @@ export function ThreadErrorNotice({
   summary,
   resetAt,
   onDetails,
+  onDismiss,
   action,
   retry,
 }: {
@@ -20,6 +21,7 @@ export function ThreadErrorNotice({
   summary: string | null;
   resetAt?: number;
   onDetails?: () => void;
+  onDismiss?: () => void;
 } & RunErrorRecoveryActionsProps) {
   const { t } = useLingui();
   const dateLocale = useDateLocale();
@@ -36,7 +38,13 @@ export function ThreadErrorNotice({
           }).format(resetAt),
         })}.`
       : null;
-  const hasBody = (summary && error) || upcomingReset || action || retry || (summary && onDetails);
+  const hasBody =
+    (summary && error) ||
+    upcomingReset ||
+    action ||
+    retry ||
+    (summary && onDetails) ||
+    (summary && onDismiss);
   return (
     <View
       accessibilityRole="alert"
@@ -57,12 +65,19 @@ export function ThreadErrorNotice({
             color={tokens.warning}
           />
         </View>
-        <Text style={[styles.headline, { color: tokens.foreground }]}>{summary ?? error}</Text>
+        <Text selectable style={[styles.headline, { color: tokens.foreground }]}>
+          {summary ?? error}
+        </Text>
       </View>
       {hasBody ? (
         <View style={[styles.body, { marginLeft: 18 * fontScale + 8 }]}>
           {summary && error ? (
-            <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{error}</Text>
+            <Text
+              numberOfLines={3}
+              style={{ color: tokens.mutedForeground, fontSize: 14, lineHeight: 20 }}
+            >
+              {error}
+            </Text>
           ) : null}
           {upcomingReset ? (
             <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{upcomingReset}</Text>
@@ -70,6 +85,8 @@ export function ThreadErrorNotice({
           <RunErrorRecoveryActions action={action} retry={retry} />
           {summary && onDetails ? (
             <RunErrorTextAction label={t`Details`} onPress={onDetails} />
+          ) : summary && onDismiss ? (
+            <RunErrorTextAction label={t`Dismiss`} onPress={onDismiss} />
           ) : null}
         </View>
       ) : null}
@@ -81,17 +98,20 @@ export function ThreadErrorNotice({
 export function ThreadFetchErrorNotice({
   error,
   showingSaved,
+  retry,
 }: {
   error: string | null;
   showingSaved: boolean;
+  retry?: { onPress: () => void; busy: boolean } | null;
 }) {
   const { t } = useLingui();
   if (!error) return null;
   return (
     <View style={{ paddingBottom: 24 }}>
       <ThreadErrorNotice
-        error={showingSaved ? t`Couldn't refresh. Showing the last loaded messages.` : error}
-        summary={null}
+        summary={showingSaved ? error : null}
+        error={showingSaved ? t`Showing the last loaded messages.` : error}
+        retry={retry}
       />
     </View>
   );

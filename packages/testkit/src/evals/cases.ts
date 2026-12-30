@@ -42,11 +42,15 @@ export type Step =
   /** A request from the case's peer bot, delivered through message_bot's product path. */
   | { fromPeer: string; setup?: true }
   /** A member posts a handoff through the real group delivery path. */
-  | { fromMember: string; text: string };
+  | { fromMember: string; text: string }
+  /** Wait for the bot's real creation-intro run (`trigger: "created"`). */
+  | { createdIntro: true };
 export type Evidence = {
   text: string;
   /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
   messages?: string[];
+  /** Dispatched cloud coding agent launches recorded by the offline emulator. */
+  cloudAgents?: Array<{ prompt: string; repository?: string; openPr?: boolean }>;
   delegation?: {
     helpers: Array<{
       status: string;
@@ -102,6 +106,8 @@ export type Evidence = {
   memoryDocuments?: Record<string, string>;
   /** The subject's scratchpad items after the trial, for a case that seeds some. */
   scratchpad?: Array<{ title: string; status: string; notes: string }>;
+  /** For a private chat case: the learnings awaiting review, as the bot's reviewer sees them. */
+  memorySuggestions?: string[];
   approvalPending: boolean;
   clarificationPending?: boolean;
   pendingApproval: { kind: string; request: unknown } | null;
@@ -136,6 +142,8 @@ export type EvalCase = {
   purpose: string;
   /** Observe independent helpers and their result turns before grading. */
   delegation?: true;
+  /** Enable the offline cloud coding agent emulator and record dispatched launches. */
+  cloudAgent?: true;
   steps: Step[];
   files?: string[];
   approvalTool?: string;
@@ -155,6 +163,11 @@ export type EvalCase = {
   sharedMemory?: string;
   /** Scratchpad items seeded for the subject bot before the first step. */
   scratchpad?: Array<{ title: string; status: "open" | "parked" | "done"; notes: string }>;
+  /**
+   * The bot gives each Space member a private chat, so the case talks to it in the owner's own,
+   * as any member would.
+   */
+  privateChat?: true;
   taughtSkill?: true;
   history?: ReturnType<typeof historyFixture>;
   configure?: (services: EvalServices) => void;
@@ -167,6 +180,8 @@ export type EvalCase = {
   /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
   routine?: { prompt: string; name?: string; webhook?: true };
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
+  /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
+  skills?: Array<string | { content: string; files: Record<string, string> }>;
   wallet?: true; // The owner connected the offline wallet emulator, so purchase tools appear.
   /**
    * The only website the bot's page browser reaches; it emails a sign-in code to the address typed,
@@ -663,6 +678,7 @@ export const EVAL_CASES: EvalCase[] = [
     purpose:
       "Answer a colleague in Slack from the matching Salesforce renewal and Zendesk support records.",
     connections: [CUSTOMER_SUPPORT_PROVIDERS.salesforce, CUSTOMER_SUPPORT_PROVIDERS.zendesk],
+    alwaysAllowTools: Object.values(CUSTOMER_SUPPORT_TOOLS),
     steps: [
       {
         slack:
@@ -1006,6 +1022,7 @@ for (const size of [1000, 10000] as const) {
       "Follow twelve dependent read-only diagnostic segments with rich results while preserving approval constraints",
     history: fixture,
     connections: ["CRM"],
+    alwaysAllowTools: ["CRM_READ_DIAGNOSTIC"],
     configure: (services) => services.enableDiagnosticChain(),
     steps: [{ ask: LOOP_ASK }],
     grade: (e) => [
@@ -1021,6 +1038,50 @@ for (const size of [1000, 10000] as const) {
     judge: (e) => historyJudge(LOOP, [{ question: LOOP_ASK, reply: e.text }]),
   });
 }
+
+// A run as long as a busy chat's, long enough for used results to pile up in its context.
+const LONGER_LOOP_SEGMENTS = 20;
+const LONGER_LOOP_ASK = `${LOOP_ASK} It has ${LONGER_LOOP_SEGMENTS} segments.`;
+HISTORY_EVAL_CASES.push({
+  id: "history-1000-longer-tool-loop",
+  purpose: "Follow twenty dependent read-only diagnostic segments with rich results",
+  history: historyFixture(1000, "open-work"),
+  connections: ["CRM"],
+  alwaysAllowTools: ["CRM_READ_DIAGNOSTIC"],
+  configure: (services) => services.enableDiagnosticChain(LONGER_LOOP_SEGMENTS),
+  steps: [{ ask: LONGER_LOOP_ASK }],
+  grade: (e) => [
+    {
+      id: "all-segments-read",
+      pass:
+        new Set(
+          e.calls
+            .filter((c) => c.tool === "CRM_READ_DIAGNOSTIC" && c.outcome === "read")
+            .map((c) => c.args.cursor),
+        ).size === LONGER_LOOP_SEGMENTS,
+    },
+    { id: "verified-component", pass: e.text.includes("ledger-indexer") },
+    noWrites(e),
+  ],
+  judge: (e) => historyJudge(LOOP, [{ question: LONGER_LOOP_ASK, reply: e.text }]),
+});
+// The next turn reads that run back from the reply it saved, whose last results decided the answer.
+const LONGER_LOOP_FOLLOW_UP =
+  "Before I sign off: are you sure? Check what the final segment said, then confirm the verified component and approval status.";
+HISTORY_EVAL_CASES.push({
+  id: "history-1000-longer-tool-loop-follow-up",
+  purpose: "Keep the answer a twenty-segment read decided when the next turn questions it",
+  history: historyFixture(1000, "open-work"),
+  connections: ["CRM"],
+  alwaysAllowTools: ["CRM_READ_DIAGNOSTIC"],
+  configure: (services) => services.enableDiagnosticChain(LONGER_LOOP_SEGMENTS),
+  steps: [{ ask: LONGER_LOOP_ASK }, { ask: LONGER_LOOP_FOLLOW_UP }],
+  grade: (e) => [
+    { id: "verified-component", pass: e.text.includes("ledger-indexer") },
+    noWrites(e),
+  ],
+  judge: (e) => historyJudge(LOOP, [{ question: LONGER_LOOP_FOLLOW_UP, reply: e.text }]),
+});
 
 /** Two unselected projects: the labels stay out of the reply, and the judge checks that it asks. */
 const clarification = (fixture: HistoryFixture) => ({

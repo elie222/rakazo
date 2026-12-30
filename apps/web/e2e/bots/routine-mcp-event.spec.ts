@@ -33,7 +33,7 @@ test("selects an MCP event in the routine editor", async ({ page }, testInfo) =>
   );
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Summarize completed builds");
+  await page.getByLabel("Name").fill("Summarize completed builds");
   await page
     .getByRole("textbox", { name: "Instruction" })
     .fill("Summarize the build status and flag any failures.");

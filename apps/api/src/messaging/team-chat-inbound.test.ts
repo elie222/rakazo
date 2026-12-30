@@ -113,6 +113,32 @@ describe("TeamChat routine routing", () => {
     expect(chat.teamChat.drop).not.toHaveBeenCalled();
   });
 
+  it("hands routine routing the files the delivery stored, with their transcripts", async () => {
+    routing.wake.mockResolvedValue(true);
+    const chat = setup();
+    const files = {
+      artifacts: [
+        { id: "file-1", name: "voice.ogg", mimeType: "audio/ogg", size: 3, transcript: "Ship it" },
+      ],
+      unavailable: ["[file: huge.mov (unavailable)]"],
+    };
+    chat.bridge.receive.mockImplementationOnce(async () => ({
+      ...chat.target,
+      deferred: true,
+      files,
+    }));
+    const message = event();
+
+    await chat.handle(message);
+
+    expect(routing.wake).toHaveBeenCalledExactlyOnceWith(
+      chat.deps,
+      { ...chat.target, deferred: true, files },
+      message,
+      { deliveryProvider: "slack", externalMessageId: "external-1", ...files },
+    );
+  });
+
   it.each(["mention", "ambient"] as const)(
     "hands a deferred %s message to the agent when no routine wakes",
     async (kind) => {

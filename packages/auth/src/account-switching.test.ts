@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { parseSetCookieHeader } from "better-auth/cookies";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { signedBearer } from "./account-security.js";
 import { accountSwitching } from "./account-switching.js";
 
 const origin = "https://app.example.test";
@@ -13,10 +14,10 @@ function browser() {
     secret: "offline-auth-secret-at-least-32-characters",
     database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
     emailAndPassword: { enabled: true },
-    plugins: [accountSwitching()],
+    plugins: [signedBearer, accountSwitching()],
   });
   const jar = new Map<string, string>();
-  async function call(path: string, body?: unknown) {
+  async function call(path: string, body?: unknown, extraHeaders: Record<string, string> = {}) {
     const response = await auth.handler(
       new Request(`${origin}/api/auth${path}`, {
         method: body === undefined ? "GET" : "POST",
@@ -24,6 +25,7 @@ function browser() {
           origin,
           "content-type": "application/json",
           cookie: [...jar].map(([name, value]) => `${name}=${value}`).join("; "),
+          ...extraHeaders,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
@@ -42,7 +44,9 @@ function browser() {
     ((await call("/account-switching/accounts")).body as { id: string; email: string }[]).map(
       (account) => account.email,
     );
-  return { call, signUp, signedInEmail, otherAccounts, jar };
+  const sessionsOf = async (userId: string) =>
+    (await auth.$context).internalAdapter.listSessions(userId);
+  return { call, signUp, signedInEmail, otherAccounts, sessionsOf, jar };
 }
 
 describe("account switching", () => {
@@ -151,5 +155,15 @@ describe("account switching", () => {
 
     expect(await signedInEmail()).toBeUndefined();
     expect((await call("/account-switching/switch", { userId: first.user.id })).status).toBe(401);
+  });
+
+  it("logs out of every account when a bearer header it cannot use comes along", async () => {
+    const { call, signUp, signedInEmail, sessionsOf } = browser();
+    const first = (await signUp("first@example.test")).body as { user: { id: string } };
+    await signUp("second@example.test");
+    await call("/sign-out", {}, { authorization: "Bearer not-a-signed-token" });
+
+    expect(await signedInEmail()).toBeUndefined();
+    expect(await sessionsOf(first.user.id)).toEqual([]);
   });
 });

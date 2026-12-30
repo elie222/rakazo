@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -39,9 +40,10 @@ async function macIcon(square: string) {
     .toBuffer();
 }
 
+const includeExact = existsSync(path("apps/exact/app.forma"));
 for (const dir of [
   "apps/desktop/assets/app-icons",
-  "apps/exact/assets/app-icons",
+  ...(includeExact ? ["apps/exact/assets/app-icons"] : []),
   "apps/mobile/assets/app-icons",
   "apps/web/public/app-icons",
 ]) {
@@ -64,7 +66,7 @@ for (const { id, square } of icons) {
     .png()
     .toFile(path(`apps/mobile/assets/app-icons/${id}.png`));
   // Exact's iOS build takes 1024px alternates and generates the device sizes.
-  if (id !== "default") {
+  if (includeExact && id !== "default") {
     await sharp(square)
       .resize(1024)
       .png({ palette: true, colours: 256, dither: 0 })

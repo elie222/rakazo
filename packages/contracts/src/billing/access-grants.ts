@@ -19,9 +19,20 @@ export const AccessGrantSchema = z.object({
   creditCents: z.number().int(),
   freeMonths: z.number().int(),
   byokTier: ByokTierSchema.optional(),
+  /** The deployment's name for `byokTier`. */
+  planName: z.string().optional(),
   createdBy: z.string().nullable(),
   status: z.enum(["pending", "applied", "revoked"]),
   createdAt: z.string(),
   appliedAt: z.string().nullable(),
 });
 export type AccessGrant = z.infer<typeof AccessGrantSchema>;
+
+export const CreditCodeSummarySchema = z.object({
+  code: z.string(),
+  url: z.string(),
+  creditCents: z.number().int(),
+  claims: z.number().int(),
+  maxClaims: z.number().int().nullable(),
+});
+export type CreditCodeSummary = z.infer<typeof CreditCodeSummarySchema>;

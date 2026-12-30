@@ -269,7 +269,7 @@ describe("Pi model catalog", () => {
         .map(({ provider, id }) => ({ provider, id })),
     ).toEqual(
       expect.arrayContaining([
-        { provider: "openai-codex", id: "gpt-6.1-sol" },
+        { provider: "openai-codex", id: "gpt-6.2-sol" },
         { provider: "openai", id: "gpt-6-luna" },
         { provider: "openrouter", id: "anthropic/claude-haiku-5.5" },
         { provider: "anthropic", id: "claude-haiku-5-5" },
@@ -581,6 +581,20 @@ describe("Pi model catalog", () => {
     expect(label("claude-haiku-4-5")).toBe("Claude Haiku 4.5 (auto-updates)");
     expect(label("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
   });
+
+  it("drops stale snapshot dates from undated rolling ids while keeping pinned and sibling dates", () => {
+    const catalog = listPiCatalog();
+    const label = (provider: string, id: string) =>
+      catalog.find((entry) => entry.provider === provider && entry.id === id)?.label;
+    expect(label("opencode-go", "deepseek-v4.1-flash")).toBe("DeepSeek V4.1 Flash");
+    expect(label("opencode", "deepseek-v4.1-flash")).toBe("DeepSeek V4.1 Flash");
+    expect(label("openrouter", "deepseek/deepseek-v4.1-flash-1017")).toBe(
+      "DeepSeek: DeepSeek V4.1 Flash 1017",
+    );
+    expect(label("openrouter", "deepseek/deepseek-v4-flash")).toBe(
+      "DeepSeek: DeepSeek V4 Flash 0423",
+    );
+  });
 });
 
 describe("catalogModelLabel", () => {
@@ -591,6 +605,10 @@ describe("catalogModelLabel", () => {
     "mistral-medium-2508",
     "mistral-small",
     "mistral-small-260401",
+    "deepseek-v4-pro",
+    "deepseek-v4.1-flash",
+    "deepseek/deepseek-v4-flash",
+    "deepseek/deepseek-v4-flash-0731",
     "foo",
     "foo-preview",
   ];
@@ -607,10 +625,25 @@ describe("catalogModelLabel", () => {
     // Pinned: `-preview` is its own model and a dated id is already a snapshot, so promise nothing.
     ["foo", "Foo Latest", "Foo"],
     ["claude-opus-4-5-20251101", "Claude Opus 4.5 (latest)", "Claude Opus 4.5"],
-    // Untouched: no marker, no name, or nothing left once the marker goes.
+    // Rolling undated id with no dated sibling: strip trailing snapshot date from bundled name.
+    ["deepseek-v4.1-flash", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash"],
+    // Pinned snapshot ids and undated ids beside a dated sibling keep their trailing snapshot date.
+    ["deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash 1017"],
+    [
+      "qwen.qwen3-235b-a22b-2507-v1:0",
+      "Qwen3 235B-A22B Instruct 2507",
+      "Qwen3 235B-A22B Instruct 2507",
+    ],
+    [
+      "deepseek/deepseek-v4-flash",
+      "DeepSeek: DeepSeek V4 Flash 0423",
+      "DeepSeek: DeepSeek V4 Flash 0423",
+    ],
+    // Untouched: no marker, no name, bare date, or nothing left once the marker goes.
     ["claude-opus-5", "Claude Opus 5", "Claude Opus 5"],
     ["some-model", undefined, "some-model"],
     ["latest", "latest", "latest"],
+    ["1017", "1017", "1017"],
     ["foo-latest", "Foo ( - latest )", "Foo (auto-updates)"],
     ["foo-latest", "latest Foo latest", "latest Foo (auto-updates)"],
   ])("labels %s / %s as %s", (id, name, expected) => {
@@ -621,6 +654,12 @@ describe("catalogModelLabel", () => {
     expectLinearTime(() =>
       catalogModelLabel("foo", `a${"\t".repeat(200_000)}latest)${"\t".repeat(200_000)}x`),
     );
+    expectLinearTime(() =>
+      catalogModelLabel(
+        "deepseek-v4.1-flash",
+        `a${"\t".repeat(200_000)}1017${"\t".repeat(200_000)}`,
+      ),
+    );
   });
 });
 
@@ -629,8 +668,15 @@ describe("models agents can run", () => {
   const paid = { input: 1, output: 2 };
 
   it.each([
-    // OpenRouter batch variants only exist on its batch endpoint.
+    // Batch, voice/audio, image-gen, and safeguard variants cannot serve agent chat runs.
     [{ provider: "openrouter", id: "fixture/model:batch", cost: paid }, false],
+    [{ provider: "vercel-ai-gateway", id: "anthropic/claude-opus-5.5-batch", cost: paid }, false],
+    [{ provider: "vercel-ai-gateway", id: "spacexai/grok-voice-3.0", cost: paid }, false],
+    [{ provider: "openrouter", id: "openai/gpt-audio", cost: paid }, false],
+    [{ provider: "openrouter", id: "mistralai/voxtral-small-24b-2507", cost: paid }, false],
+    [{ provider: "openrouter", id: "google/gemini-3-pro-image", cost: paid }, false],
+    [{ provider: "openrouter", id: "google/gemini-nano-banana-2.1", cost: paid }, false],
+    [{ provider: "openrouter", id: "openai/gpt-oss-safeguard-20b", cost: paid }, false],
     [{ provider: "openrouter", id: "fixture/model", cost: paid }, true],
     // OpenRouter's own free models still answer API calls.
     [{ provider: "openrouter", id: "fixture/model:free", cost: free }, true],
@@ -651,7 +697,12 @@ describe("models agents can run", () => {
     const offered = offeredCatalog(listPiCatalog());
     const has = (provider: string, id: string) =>
       offered.some((entry) => entry.provider === provider && entry.id === id);
-    expect(offered.some((entry) => entry.id.endsWith(":batch"))).toBe(false);
+    expect(offered.some((entry) => /(?:[:/-])batch$/i.test(entry.id))).toBe(false);
+    expect(has("vercel-ai-gateway", "spacexai/grok-voice-3.0")).toBe(false);
+    expect(has("openrouter", "openai/gpt-audio")).toBe(false);
+    expect(has("openrouter", "mistralai/voxtral-small-24b-2507")).toBe(false);
+    expect(has("openrouter", "google/gemini-3-pro-image")).toBe(false);
+    expect(has("openrouter", "openai/gpt-oss-safeguard-20b")).toBe(false);
     expect(has("openrouter", "anthropic/claude-haiku-5.5")).toBe(true);
     expect(has("google", "gemini-2.5-flash")).toBe(false);
     expect(has("groq", "llama-3.1-8b-instant")).toBe(false);

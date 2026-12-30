@@ -6,9 +6,9 @@ import {
   zonedDateTime,
   zonedEndDateTime,
 } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { postRoutineNotice } from "./routine-notice.js";
+import { postRoutineNotice, routineNoticeTarget } from "./routine-notice.js";
 
 type RoutineTiming = { crons: string[]; watch: unknown };
 
@@ -81,7 +81,14 @@ type SpentRoutineDeps = {
   events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
 };
 
-type EndedRoutine = { spaceId: string; botId: string; threadId: string | null; name: string };
+type EndedRoutine = {
+  userId: string;
+  memberUserId: string | null;
+  spaceId: string;
+  botId: string;
+  threadId: string | null;
+  name: string;
+};
 
 async function announceEnded(deps: SpentRoutineDeps, routine: EndedRoutine) {
   await bestEffort(
@@ -89,9 +96,7 @@ async function announceEnded(deps: SpentRoutineDeps, routine: EndedRoutine) {
     deps.events.publishSpaceChange?.(routine.spaceId, "routines"),
   );
   await postRoutineNotice(deps, {
-    spaceId: routine.spaceId,
-    threadId: routine.threadId,
-    botId: routine.botId,
+    ...routineNoticeTarget(routine),
     change: "ended",
     name: routine.name,
   });
@@ -120,10 +125,8 @@ async function deleteIfSpent(
     !routine.active &&
     isOneShotRoutineCrons(routine.crons) &&
     routine.lastRunAt !== null &&
-    !routine.webhookEnabled &&
-    !routine.githubEnabled &&
-    !routine.messageProvider &&
-    !routine.emailSenders;
+    Array.isArray(routine.subscriptions) &&
+    routine.subscriptions.length === 0;
   const ended = routineEnded(routine);
   if (!oneShot && !ended) return false;
   const deleted = await deps.prisma.routine.deleteMany({
@@ -137,10 +140,7 @@ async function deleteIfSpent(
       ...(oneShot
         ? {
             lastRunAt: { not: null },
-            webhookEnabled: false,
-            githubEnabled: false,
-            messageProvider: null,
-            emailSenders: null,
+            subscriptions: { equals: [] },
           }
         : {}),
       runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } },
@@ -159,7 +159,7 @@ async function deleteIfSpent(
 
 export async function endRoutinePastItsEnd(
   deps: SpentRoutineDeps,
-  routine: EndedRoutine & { id: string; userId: string; endsAt: Date | null },
+  routine: EndedRoutine & { id: string; endsAt: Date | null; watch?: unknown },
   scheduledAt: Date,
 ): Promise<boolean> {
   const due = {
@@ -168,6 +168,7 @@ export async function endRoutinePastItsEnd(
     active: true,
     nextRunAt: scheduledAt,
     endsAt: routine.endsAt,
+    ...(routine.watch != null ? { watch: { equals: routine.watch as Prisma.InputJsonValue } } : {}),
   };
   const deleted = await deps.prisma.routine.deleteMany({
     where: { ...due, runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } } },
@@ -192,9 +193,9 @@ export async function endRoutinePastItsEnd(
 /** Ends a watch whose next check falls after its end, instead of claiming that check. */
 export async function endWatchPastItsEnd(
   deps: SpentRoutineDeps,
-  routine: Omit<EndedRoutine, "threadId"> & {
+  routine: Omit<EndedRoutine, "threadId" | "memberUserId"> & {
     id: string;
-    userId: string;
+    memberUserId?: string | null;
     threadId?: string | null;
     endsAt?: Date | null;
   },
@@ -205,7 +206,12 @@ export async function endWatchPastItsEnd(
   if (!endsAt || runBeforeEnd(nextRunAt, endsAt)) return false;
   return endRoutinePastItsEnd(
     deps,
-    { ...routine, threadId: routine.threadId ?? null, endsAt },
+    {
+      ...routine,
+      memberUserId: routine.memberUserId ?? null,
+      threadId: routine.threadId ?? null,
+      endsAt,
+    },
     scheduledAt,
   );
 }

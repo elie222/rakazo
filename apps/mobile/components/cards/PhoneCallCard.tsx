@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useSecondsSince } from "@rakazo/chat-ui/hooks";
+import { useCountdown, useSecondsSince } from "@rakazo/chat-ui/hooks";
 import { PHONE_CALL_SAY_MAX_CHARS } from "@rakazo/contracts";
 import { displayPhoneNumber } from "@rakazo/core";
 import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
@@ -23,6 +23,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ThreadCard } from "./ThreadCard";
 
 /** A phone call the bot placed for the user, from dialing to its outcome. */
 export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
@@ -30,6 +31,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const live = phoneCallLive(block);
+  const countdown = useCountdown(live ? block.endsAt : null);
   const seconds = useSecondsSince(
     block.status,
     block.status === "connected" || block.status === "on_hold",
@@ -49,7 +51,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     ]);
   }
   return (
-    <View testID="phone-call-card" style={[styles.card, { backgroundColor: native.fill }]}>
+    <ThreadCard testID="phone-call-card" sizing="fill" gap={8}>
       <View style={styles.header}>
         <NativeSymbol
           ios={live ? "phone.arrow.up.right" : "phone.down"}
@@ -66,7 +68,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
               {displayPhoneNumber(block.to)}
             </Text>
             <Text numberOfLines={1} style={[styles.status, { color: tokens.mutedForeground }]}>
-              {phoneCallStatusLine(block, seconds)}
+              {phoneCallStatusLine(block, seconds, countdown)}
             </Text>
           </View>
         </View>
@@ -116,7 +118,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
         </Pressable>
       ) : null}
       {open && block.lines > 0 ? <PhoneCallTranscript block={block} /> : null}
-    </View>
+    </ThreadCard>
   );
 }
 
@@ -207,13 +209,6 @@ function PhoneCallTranscript({ block }: { block: PhoneCallBlock }) {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    alignSelf: "stretch",
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 8,
-  },
   header: { flexDirection: "row", alignItems: "center", gap: 10 },
   heading: { flex: 1, minWidth: 0 },
   subline: { flexDirection: "row", gap: 8 },

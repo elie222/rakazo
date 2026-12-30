@@ -3,7 +3,8 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Logger, TestSink } from "@rakazo/logging";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHATGPT_OAUTH_PROVIDER, PiOAuthLogins } from "./pi-oauth.js";
+import { serializeModelSecret } from "../../../models/model-secret.js";
+import { CHATGPT_OAUTH_PROVIDER, PiOAuthLogins, resolveModelAuth } from "./pi-oauth.js";
 
 const actor = { userId: "fake-member", spaceId: "fake-space" };
 const credential: OAuthCredential = {
@@ -190,5 +191,95 @@ describe("model sign-in lifecycle logs", () => {
     const stages = lifecycle().map((event) => event["model.sign_in.stage"]);
     expect(stages.indexOf("code_submitted")).toBeLessThan(stages.indexOf("authorized"));
     expect(JSON.stringify(sink.events)).not.toContain("fake-pasted-secret");
+  });
+});
+
+describe("model sign-in refresh refusal logs", () => {
+  let sink: TestSink;
+  let previousLogger: Logger;
+
+  beforeEach(() => {
+    previousLogger = getLogger();
+    sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+  });
+
+  afterEach(() => {
+    installLogger(previousLogger);
+  });
+
+  const expiring = serializeModelSecret({
+    kind: "oauth",
+    credential: {
+      type: "oauth",
+      access: "fake-access-secret",
+      refresh: "fake-refresh-secret",
+      expires: 1_000,
+    },
+  });
+
+  it("logs provider, reason, HTTP status, terminality, and login age without leaking response text", async () => {
+    const now = Date.UTC(2026, 11, 22, 14, 0, 0);
+    const signedInAt = new Date(now - 28 * 24 * 60 * 60 * 1000);
+    await expect(
+      resolveModelAuth(expiring, "anthropic", {
+        now,
+        signedInAt,
+        retire: async () => true,
+        oauth: {
+          refresh: async () => {
+            throw new Error(
+              'Anthropic token refresh failed (400): {"error":"invalid_grant","error_description":"fake-private-body"}',
+            );
+          },
+          toAuth: async () => ({ apiKey: "fake-key" }),
+        },
+      }),
+    ).rejects.toThrow();
+
+    expect(sink.events).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        message: "model sign-in refresh refused",
+        "model.sign_in.provider": "anthropic",
+        "model.sign_in.reason": "invalid_grant",
+        "model.sign_in.http_status": 400,
+        "model.sign_in.terminal": true,
+        "model.sign_in.age_ms": 28 * 24 * 60 * 60 * 1000,
+      }),
+    );
+    const serialized = JSON.stringify(sink.events);
+    for (const secret of ["fake-access-secret", "fake-refresh-secret", "fake-private-body"]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it("marks a 5xx refresh error as non-terminal while still recording its status and age", async () => {
+    const now = Date.UTC(2026, 11, 22, 14, 0, 0);
+    const signedInAt = new Date(now - 5 * 24 * 60 * 60 * 1000);
+    await expect(
+      resolveModelAuth(expiring, "anthropic", {
+        now,
+        signedInAt,
+        oauth: {
+          refresh: async () => {
+            throw new Error("Anthropic token refresh failed (503): service unavailable");
+          },
+          toAuth: async () => ({ apiKey: "fake-key" }),
+        },
+      }),
+    ).rejects.toThrow("503");
+
+    expect(sink.events).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        message: "model sign-in refresh refused",
+        "model.sign_in.provider": "anthropic",
+        "model.sign_in.reason": "http_503",
+        "model.sign_in.http_status": 503,
+        "model.sign_in.terminal": false,
+        "model.sign_in.age_ms": 5 * 24 * 60 * 60 * 1000,
+      }),
+    );
   });
 });

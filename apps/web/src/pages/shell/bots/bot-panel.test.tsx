@@ -1,9 +1,9 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { ORPCError } from "@orpc/client";
 import type { Bot, BotAvatarSet } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -15,17 +15,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
-    computer: { homeVersions: vi.fn(async () => []) },
+    computer: {
+      status: vi.fn(async () => ({ state: "stopped" })),
+      homeVersions: vi.fn(async () => []),
+    },
     bots: {
       get: vi.fn(),
       update: vi.fn(),
+      browserEgress: vi.fn(async () => ({ available: false, setting: null })),
+      clearBrowserEgress: vi.fn(async () => null),
       restoreInstructions: vi.fn(),
       // Saved instructions mark the roster stale; nothing here reads it.
       list: vi.fn(async () => []),
       // This server receives no email, so the panel offers no address.
       emailAddress: vi.fn(async () => null),
+      claimEmailAddress: vi.fn(async () => ({ address: "ada@bots.test" })),
     },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
+    agentSkills: { list: vi.fn(async () => []) },
     voice: { voices: vi.fn().mockResolvedValue([]) },
     models: {
       credentials: vi.fn().mockResolvedValue([]),
@@ -49,7 +56,8 @@ vi.mock("../../../lib/query/rpc", () => {
   };
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { OptionSelect } = await importOriginal<typeof UiWeb>();
+  const original = await importOriginal<typeof UiWeb>();
+  const { OptionSelect } = original;
   const { createContext, useContext } = await import("react");
   const PopoverOpen = createContext<(open: boolean) => void>(() => undefined);
   return {
@@ -66,8 +74,18 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       <button type="button" {...props} />
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Label: original.Label,
     Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
+    toast: { success: vi.fn(), error: vi.fn() },
     OptionSelect,
+    AlertDialog: original.AlertDialog,
+    AlertDialogAction: original.AlertDialogAction,
+    AlertDialogCancel: original.AlertDialogCancel,
+    AlertDialogContent: original.AlertDialogContent,
+    AlertDialogDescription: original.AlertDialogDescription,
+    AlertDialogFooter: original.AlertDialogFooter,
+    AlertDialogHeader: original.AlertDialogHeader,
+    AlertDialogTitle: original.AlertDialogTitle,
     Switch: ({
       onCheckedChange,
       checked,
@@ -93,6 +111,23 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       variant: _variant,
       ...props
     }: ComponentProps<"button"> & { variant?: string }) => <button type="button" {...props} />,
+    DropdownMenuCheckboxItem: ({
+      checked,
+      onCheckedChange,
+      ...props
+    }: ComponentProps<"button"> & {
+      checked?: boolean;
+      onCheckedChange?: (checked: boolean) => void;
+    }) => (
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        aria-checked={checked}
+        onClick={() => onCheckedChange?.(!checked)}
+        {...props}
+      />
+    ),
+    DropdownMenuSeparator: () => <hr />,
     Popover: ({
       onOpenChange,
       children,
@@ -116,6 +151,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     }: Omit<ComponentProps<"button">, "onSelect"> & { value: string; onSelect: () => void }) => (
       <button type="button" role="option" data-value={value} onClick={onSelect} {...props} />
     ),
+    Field: ({ children, ...props }: ComponentProps<"div"> & { orientation?: string }) => (
+      <div {...props}>{children}</div>
+    ),
+    FieldLabel: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor} {...props}>
+        {children}
+      </label>
+    ),
     ListSearchInput: () => null,
   };
 });
@@ -125,15 +168,18 @@ vi.mock("./avatar-studio-popover", () => ({
     value,
     avatarSet,
     onChange,
+    disabled,
   }: {
     value: string;
     avatarSet?: BotAvatarSet;
     onChange: (value: string, avatarSet?: BotAvatarSet) => void;
+    disabled?: boolean;
   }) => (
     <>
       <button
         type="button"
         aria-label="Avatar color"
+        disabled={disabled}
         data-color={value}
         onClick={() => onChange(value === "blue" ? "ink" : "blue")}
       />
@@ -146,6 +192,9 @@ vi.mock("./avatar-studio-popover", () => ({
       />
     </>
   ),
+}));
+vi.mock("./memory-suggestions-section", () => ({
+  MemorySuggestionsSection: () => <h3>Suggestions</h3>,
 }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => <h3>Open work</h3> }));
 vi.mock("../../space/KnowledgeSection", () => ({
@@ -191,6 +240,7 @@ function bot(description = "Billing", overrides: Partial<Bot> = {}): Bot {
     teamChatRules: "",
     fleetManagement: true,
     replyMode: "chat",
+    conversationMode: "shared",
     disabledBuiltinTools: [],
     webhookConfigured: false,
     spawnKey: null,
@@ -202,7 +252,9 @@ let container: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
 const onSave = vi.fn(
-  async (_patch: Parameters<ComponentProps<typeof BotSettings>["onSave"]>[0]) => undefined,
+  async (
+    _patch: Parameters<ComponentProps<typeof BotSettings>["onSave"]>[0],
+  ): Promise<void | Bot> => undefined,
 );
 const onExport = vi.fn(async () => undefined);
 
@@ -322,12 +374,61 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Reply in short texts", "Skills"]);
+  const permissionsCard = settings.children[1]!;
+  expect(permissionsCard.textContent).toContain("Permissions");
+  expect(
+    [...permissionsCard.querySelectorAll("label")].map((node) => node.firstChild?.textContent),
+  ).toEqual(["Use my computer", "Manage other bots"]);
+});
+
+it.each([
+  [true, "Paired computer"],
+  [false, "Cloud"],
+])("lets the owner clear a saved browser route with eligibility %s", async (available, label) => {
+  vi.mocked(rpc.bots.browserEgress).mockResolvedValueOnce({
+    available,
+    setting: { deviceId: "device-example", hosts: ["www.example.com"] },
+  });
+  await render();
+  await openSettings();
+  await act(flush);
+  const route = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === label,
+  );
+  expect(route).toBeDefined();
+  await act(async () => route?.click());
+  const clear = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Use cloud only",
+  );
+  await act(async () => clear?.click());
+  expect(rpc.bots.clearBrowserEgress).toHaveBeenCalledWith({ botId: bot().id });
+});
+
+it("asks once before switching who sees the bot's chats", async () => {
+  await render("Billing", { canChangeConversationMode: true });
+  await openSettings();
+  const field = container.querySelector<HTMLElement>('[role="combobox"][id$="-conversations"]')!;
+  const option = (await openOptions(field)).find(
+    (entry) => entry.textContent === "Private per member",
+  );
+  await act(async () => option?.click());
+  expect(document.body.textContent).toContain("Make chats private?");
+  expect(onSave).not.toHaveBeenCalled();
+  const confirm = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Make private",
+  );
+  await act(async () => confirm?.click());
+  expect(onSave).toHaveBeenCalledWith({ conversationMode: "private" });
 });
 
 describe("BotSettings model choices", () => {
   it("offers an email address under the name until the bot has one", async () => {
-    vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address: null });
+    vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
+      domain: "bots.test",
+      address: null,
+      allowedRecipients: [],
+    });
     await render();
     const offer = [...document.querySelectorAll("button")].find(
       (button) => button.textContent === "Get an email address",
@@ -337,6 +438,15 @@ describe("BotSettings model choices", () => {
     expect(document.querySelector<HTMLInputElement>('[data-testid="bot-email"] input')?.value).toBe(
       "ada",
     );
+
+    const recipient = () => document.querySelector('input[aria-label="Recipient email"]');
+    expect(recipient()).toBeNull();
+    await act(async () =>
+      document.querySelector<HTMLFormElement>('[data-testid="bot-email"] form')!.requestSubmit(),
+    );
+    // The query cache notifies the panel on the next turn after the claim.
+    await act(flush);
+    expect(recipient()).not.toBeNull();
 
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
       domain: "bots.test",
@@ -449,8 +559,12 @@ describe("BotSettings thinking options", () => {
     ]);
     await render("Billing", { modelProvider: "openai-compatible", modelId: "beta" });
     await act(() => flush());
-    const checked = (await openModelPicker()).find((option) => option.dataset.checked === "true");
-    expect(checked?.dataset.value).toBe("openai-compatible::beta");
+    const options = await openModelPicker();
+    expect(options.map((option) => option.dataset.value)).toContain(
+      "openai-compatible@newer::beta",
+    );
+    const checked = options.find((option) => option.dataset.checked === "true");
+    expect(checked?.dataset.value).toBe("openai-compatible@cred-compatible::beta");
     expect((await openOptions(thinkingField())).map((option) => option.textContent)).toEqual([
       "Minimal",
       "Low",
@@ -483,7 +597,7 @@ describe("BotSettings model autosave", () => {
     await renderWithModels();
     await selectThinking("High");
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "beta", thinkingLevel: "high" });
+    expect(onSave.mock.lastCall?.[0]).toEqual({ thinkingLevel: "high" });
     onSave.mockRejectedValueOnce(new Error("offline"));
     await selectThinking("Low");
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "low" });
@@ -570,6 +684,121 @@ describe("BotSettings bot management saves", () => {
 });
 
 describe("BotSettings description saves", () => {
+  it("leaves the member's mute off a save that does not switch it", async () => {
+    await render();
+    await setDescription("Invoices");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!.click(),
+    );
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ description: "Invoices" });
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("notifyOnFinish");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!.click(),
+    );
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
+  });
+
+  it("applies a mute made elsewhere while a save is in flight", async () => {
+    await render("Billing", { muted: false });
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    await setDescription("Invoices");
+    // A save of another setting, held open like a slow network.
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!.click(),
+    );
+    // The chat menu mutes it while this panel's save is still running.
+    await render("Billing", { muted: true });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    hold.resolve(undefined);
+    await act(flush);
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("keeps the newest mute when another device changes it during a mute-only save", async () => {
+    await render("Billing", { muted: true });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    await act(async () => notify().click());
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    // Another device unmutes, then mutes again, while this request is still out.
+    await render("Billing", { muted: false });
+    await render("Billing", { muted: true });
+    hold.resolve(undefined);
+    await act(flush);
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("shows the mute the server holds after a save that also edits the profile", async () => {
+    await render("Billing", { muted: true });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    await setDescription("Invoices");
+    // A concurrent change left the mute in place, and the server answers with it.
+    onSave.mockResolvedValueOnce(bot("Billing", { muted: true, notifyOnFinish: false }));
+    await act(async () => notify().click());
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({
+      description: "Invoices",
+      notifyOnFinish: true,
+    });
+    await act(flush);
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("does not accept a mute a profile save did not send", async () => {
+    await render("Billing", { muted: true });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    // A description save is already running.
+    await setDescription("Invoices");
+    await act(async () =>
+      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true })),
+    );
+    // The member unmutes while that save is out; the mute's own save queues behind it and fails.
+    onSave.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => notify().click());
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    hold.resolve(undefined);
+    await act(flush);
+    // The server still holds the mute the profile save never sent.
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("keeps a newer toggle while an earlier mute save lands", async () => {
+    await render("Billing", { muted: false });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    const first = deferred<Bot>();
+    const second = deferred<undefined>();
+    onSave.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await act(async () => notify().click());
+    await act(async () => notify().click());
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    first.resolve(bot("Billing", { muted: true }));
+    await act(flush);
+    // The second request is still out and owns the switch.
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    second.resolve(undefined);
+    await act(flush);
+  });
+
+  it("follows a mute made in the chat menu, which leaves the bot's updatedAt alone", async () => {
+    await render();
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    await render("Billing", { muted: true });
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+    await act(async () => notify().click());
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ notifyOnFinish: true });
+  });
+
   it("leaves instructions off a save that does not edit the description", async () => {
     await render();
     await saveProfile();
@@ -617,6 +846,18 @@ describe("BotSettings description saves", () => {
       description: "Invoices",
     });
     expect(onSave.mock.lastCall?.[0]).not.toHaveProperty("instructions");
+  });
+});
+
+describe("BotSettings for someone who can only use the bot", () => {
+  it("locks the picture, description and tools like the other settings", async () => {
+    await render("Billing", { canEdit: false, disabledBuiltinTools: ["remember"] });
+    const locked = (selector: string) =>
+      container.querySelector<HTMLButtonElement | HTMLTextAreaElement>(selector)?.disabled;
+    expect(locked('[aria-label="Avatar color"]')).toBe(true);
+    expect(descriptionField().disabled).toBe(true);
+    expect(locked('[id$="-fleet-management"]')).toBe(true);
+    expect(locked('[aria-label="Enable Remember"]')).toBe(true);
   });
 });
 
@@ -907,19 +1148,39 @@ describe("BotSettings cached data", () => {
     expect(rpc.voice.voices).toHaveBeenCalledTimes(1);
   });
 
-  it("follows a newer bot in fields not edited and keeps the ones that were", async () => {
+  it("follows a bot changed elsewhere in fields not edited and keeps the ones that were", async () => {
     await render("Billing", { computerMode: "team" });
     await setDescription("Invoices");
     await render("Remote edit", {
       name: "Grace",
       computerMode: "dedicated",
-      updatedAt: "2026-09-02T00:00:00.000Z",
     });
     expect(container.querySelector('[aria-label="Edit name"]')?.textContent).toBe("Grace");
     expect(descriptionField().value).toBe("Invoices");
+    expect(
+      container.querySelector('button[id$="-own-computer"]')?.getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("sends only what was changed, so a setting changed elsewhere is not put back", async () => {
+    await render("Billing");
+    await setDescription("Invoices");
+    await act(async () =>
+      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true })),
+    );
+    expect(onSave.mock.lastCall?.[0]).toEqual({ description: "Invoices" });
+  });
+
+  it("keeps a description put back while its save is still out", async () => {
+    await render("Billing");
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    await setDescription("Invoices");
     await saveProfile();
-    const patch = onSave.mock.lastCall?.[0];
-    expect(patch).toMatchObject({ description: "Invoices", computerMode: "dedicated" });
-    expect(patch).not.toHaveProperty("name");
+    await setDescription("Billing");
+    await render("Invoices");
+    hold.resolve(undefined);
+    await act(flush);
+    expect(descriptionField().value).toBe("Billing");
   });
 });

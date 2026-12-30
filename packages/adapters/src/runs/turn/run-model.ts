@@ -6,12 +6,13 @@ import type {
   ModelCredentialFailedState,
   ModelCredentialRetireReason,
 } from "@rakazo/adapter-kit";
+import { isModelCredentialRejected } from "@rakazo/adapter-kit";
 import {
   canonicalPiProviderId,
   creditOfferingFromConnectionId,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
+import { isTimeoutError, MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
 import { readSpacePolicy } from "@rakazo/db";
 import {
   approvedModelCreditOffering,
@@ -27,7 +28,7 @@ import {
 } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
 import {
-  loadAdminDeploymentModelKey,
+  loadAdminDeploymentConnection,
   matchingAdminDeploymentModel,
   resolveDeploymentModel,
 } from "../../models/deployment-model.js";
@@ -37,7 +38,9 @@ import {
   cloudflareModelConfigMessage,
   cloudflareProviderEnv,
 } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { resolveCodexCyberAccessProgram } from "../../models/endpoints/codex-model-fields.js";
 import { assertAllowedOpenAiCompatibleUrl } from "../../models/endpoints/openai-compatible-url.js";
+import { readModelCredential } from "../../models/model-credential-read.js";
 import {
   kickModelCredentialRefresh,
   persistRefreshedModelCredential,
@@ -96,6 +99,25 @@ export function isTerminalModelSetupError(error: unknown): boolean {
       (error.message === CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE ||
         error.message === cloudflareModelConfigMessage(CLOUDFLARE_WORKERS_AI_PROVIDER_ID)))
   );
+}
+
+/** Bounded failure reason for model setup/fallback logs, without leaking raw error text. */
+export function modelSetupFailureReason(error: unknown): string {
+  if (error instanceof HostedModelCreditsRequiredError) return "credits_required";
+  if (error instanceof ModelCreditConnectionUnavailableError)
+    return "credit_connection_unavailable";
+  if (isRetiredModelCredentialError(error)) return "credential_retired";
+  if (isModelCredentialRejected(error)) return "credential_rejected";
+  if (error instanceof ModelConnectionGoneError) return "connection_gone";
+  if (error instanceof UnavailableModelForAuthError) return "model_unavailable_for_auth";
+  if (
+    error instanceof Error &&
+    (error.message === CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE ||
+      error.message === cloudflareModelConfigMessage(CLOUDFLARE_WORKERS_AI_PROVIDER_ID))
+  )
+    return "gateway_config_error";
+  if (isTimeoutError(error)) return "timeout";
+  return "setup_error";
 }
 
 export async function fleetPrepareDeps(
@@ -233,6 +255,7 @@ export async function resolveModelKey(...args: Parameters<typeof resolveModelKey
   const keyless =
     provider === LOCAL_PROVIDER_ID ||
     (provider === OPENAI_COMPATIBLE_PROVIDER_ID && Boolean(material.baseUrl)) ||
+    material.cliConnection === true ||
     (provider === "scripted" && deps.runtime?.describe().capabilities.scripted) ||
     (!credential && deployment.provider === provider && deployment.hostCredentials);
   // Match Pi's OpenRouter fallback only when no explicit key overrides it.
@@ -291,11 +314,16 @@ export async function resolveOrganizationModelKey(
     throw new UnavailableModelForAuthError(
       "Choose an available organization model or switch to your saved model.",
     );
-  const plaintext = await deps.secretStore.load(row.ciphertext, row.secretId);
+  const plaintext = await readModelCredential(
+    deps.secretStore,
+    row.ciphertext,
+    row.secretId,
+    "run",
+  );
   const secret = parseModelSecret(plaintext);
   const redact = secretValuesToRedact(secret);
   registerSecrets?.(redact);
-  if (secret.kind === "oauth")
+  if (secret.kind === "oauth" || secret.kind === "cli")
     throw new UnavailableModelForAuthError("The organization model requires an API key.");
   const authError = validateModelAuthAvailability(provider, modelId, plaintext);
   if (authError) throw new UnavailableModelForAuthError(authError);
@@ -344,7 +372,7 @@ function storedModelRunFields(
   return {
     baseUrl,
     headers: endpoint?.headers,
-    apiProtocol: endpoint?.apiProtocol,
+    apiProtocol: settings.apiProtocol,
     allowPrivateEndpoint,
     accountId: apiKeySecret?.accountId,
     gatewayId: apiKeySecret?.gatewayId,
@@ -357,6 +385,7 @@ function storedModelRunFields(
     contextWindow: settings.contextWindow,
     maxTokens: settings.maxTokens,
     reasoning: settings.reasoning,
+    thinkingLevels: endpoint?.listedModels?.[modelId]?.thinkingLevels,
     thinkingLevel: settings.thinkingLevel,
   };
 }
@@ -397,13 +426,16 @@ async function resolveModelKeyMaterial(
   projectId?: string;
   region?: string;
   zeroDataRetention?: boolean;
+  cyberAccessProgram?: AgentRunRequest["model"]["cyberAccessProgram"];
   baseUrl?: string;
   apiProtocol?: AgentRunRequest["model"]["apiProtocol"];
   headers?: Record<string, string>;
   allowPrivateEndpoint?: boolean;
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"];
   contextWindow?: number;
+  cost?: AgentRunRequest["model"]["cost"];
   reasoning?: boolean;
+  thinkingLevels?: AgentRunRequest["model"]["thinkingLevels"];
   /** The level for runs that pick none: the model's own, else its connection's for that model. */
   thinkingLevel?: string | null;
   maxTokens?: number;
@@ -419,6 +451,8 @@ async function resolveModelKeyMaterial(
   ) => Promise<boolean | undefined>;
   /** The key is the user's own stored connection, not the deployment's. */
   ownCredential?: true;
+  /** The connection runs through a personal local CLI rather than an API key or OAuth token. */
+  cliConnection?: true;
   billing?: ModelBilling;
   redact: string[];
 }> {
@@ -444,7 +478,7 @@ async function resolveModelKeyMaterial(
         cloudflareProviderEnv({ provider });
         return { apiKey: operatorModelKey(deps, provider), redact: [] };
       }
-      const plaintext = await deps.secretStore.load(row.ciphertext, row.id);
+      const plaintext = await readModelCredential(deps.secretStore, row.ciphertext, row.id, "run");
       registerSecrets?.(secretValuesToRedact(parseModelSecret(plaintext)));
       const retire = retireToReconnectMarker(
         deps.prisma,
@@ -485,16 +519,26 @@ async function resolveModelKeyMaterial(
         resolved.secret.kind === "oauth"
       ) {
         liveCodex = await codexLiveModel(deps.codexCatalog, userId, resolved.secret, modelId, {
-          waitMs: CODEX_LIVE_RUN_WAIT_MS,
+          // Wait for a cold account catalog only when Daybreak is enabled on the connection;
+          // standard turns stay non-blocking and warm a cold cache in the background.
+          waitMs: resolved.secret.daybreak === true ? CODEX_LIVE_RUN_WAIT_MS : 0,
         });
       }
       assertCompatibleModelEnabled(credential, resolved.secret, modelId);
       const oauth = resolved.secret.kind === "oauth" ? resolved.secret.credential : undefined;
+      const cyberAccessProgram =
+        provider === CHATGPT_OAUTH_PROVIDER && resolved.secret.kind === "oauth"
+          ? resolveCodexCyberAccessProgram(
+              liveCodex?.cyberAccessPrograms,
+              resolved.secret.daybreak === true,
+            )
+          : undefined;
       const fields = storedModelRunFields(deps, resolved.secret, provider, modelId, credential);
       // The live catalog can describe models absent from the bundled catalog.
       return {
         ...fields,
         apiKey: resolved.apiKey,
+        cyberAccessProgram,
         contextWindow: fields.contextWindow ?? liveCodex?.contextWindow,
         reasoning: liveCodex?.reasoningEfforts.length ? true : fields.reasoning,
         thinkingLevel: savedThinkingLevel(
@@ -523,6 +567,7 @@ async function resolveModelKeyMaterial(
           : undefined,
         retireOAuth: retire,
         ownCredential: true,
+        ...(resolved.secret.kind === "cli" ? { cliConnection: true as const } : {}),
         billing: modelBilling({ secret: resolved.secret }),
         redact: [...secretValuesToRedact(resolved.secret), resolved.apiKey].filter(
           (value): value is string => Boolean(value),
@@ -549,13 +594,15 @@ async function resolveModelKeyMaterial(
   }
   cloudflareProviderEnv({ provider });
   const admin = !operatorFunded && matchingAdminDeploymentModel(adminSettings, provider, modelId);
-  return {
-    apiKey:
-      admin && !(await modelCreditBillingEnabled(deps))
-        ? await loadAdminDeploymentModelKey(deps.secretStore, admin.cipher)
-        : operatorModelKey(deps, provider),
-    redact: [],
-  };
+  if (admin && !(await modelCreditBillingEnabled(deps))) {
+    const connection = await loadAdminDeploymentConnection(deps.secretStore, admin.cipher);
+    return {
+      ...connection,
+      allowPrivateEndpoint: connection.baseUrl ? deps.mcpAllowPrivateEndpoint === true : undefined,
+      redact: [],
+    };
+  }
+  return { apiKey: operatorModelKey(deps, provider), redact: [] };
 }
 
 /**
@@ -576,13 +623,16 @@ export function resolvedModelRunFields(
     ...(resolved.projectId ? { projectId: resolved.projectId } : {}),
     ...(resolved.region ? { region: resolved.region } : {}),
     ...(resolved.zeroDataRetention ? { zeroDataRetention: true } : {}),
+    ...(resolved.cyberAccessProgram ? { cyberAccessProgram: resolved.cyberAccessProgram } : {}),
     baseUrl: resolved.baseUrl,
     apiProtocol: resolved.apiProtocol,
     headers: resolved.headers,
     allowPrivateEndpoint: resolved.allowPrivateEndpoint,
     cacheCapabilities: resolved.cacheCapabilities,
     contextWindow: resolved.contextWindow,
+    ...(resolved.cost ? { cost: resolved.cost } : {}),
     reasoning: resolved.reasoning,
+    thinkingLevels: resolved.thinkingLevels,
     maxTokens: resolved.maxTokens,
     acceptsImages: resolved.acceptsImages,
     maxImagesPerPrompt: resolved.maxImagesPerPrompt,

@@ -1,5 +1,6 @@
 import type { AuthMode } from "@rakazo/core";
 import { router } from "expo-router";
+import type { NavigationState } from "expo-router/react-navigation";
 
 export const explicitSignInRoute = {
   pathname: "/sign-in",
@@ -17,4 +18,18 @@ export function replaceWithSignIn(
 ) {
   router.dismissTo("/");
   router.replace(route);
+}
+
+/** A session reset would discard creation forms and any Settings editor that vetoed dismissal. */
+export function pairingBlockedByEditor(stack: NavigationState) {
+  return stack.routes.some((route) => route.name === "(settings)" || route.name.startsWith("new-"));
+}
+
+/** Pairing changes the session. Back from a resumed share must land in the new inbox. */
+export function pairedSessionStack(stack: NavigationState, resumeShare: boolean) {
+  // Removing a mounted picker cancels the share. Keep its key and let it close itself if expired.
+  const picker = stack.routes.findLast((route) => route.name === "share");
+  const routes = [{ name: "index" }];
+  if (picker || resumeShare) routes.push(picker ?? { name: "share" });
+  return { ...stack, index: routes.length - 1, routes };
 }

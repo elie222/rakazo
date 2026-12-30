@@ -506,6 +506,11 @@
   .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-eye-lid {
     transition: none;
   }
+  /* Generic working relies on breathing motion; show a static ring when motion is reduced. */
+  .rakazo-logo-avatar[data-activity="working"] .logo-avatar-outline {
+    stroke: var(--status-working);
+    stroke-width: 3;
+  }
 }
 
 /* Native fades temporarily overlap continuing poses; their clocks do not restart. */

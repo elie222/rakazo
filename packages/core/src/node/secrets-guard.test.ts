@@ -50,6 +50,12 @@ describe("secrets-guard", () => {
       }),
     ).toThrow(/BETTER_AUTH_SECRET/);
     expect(() =>
+      resolveAuthSecret({
+        NODE_ENV: "production",
+        BETTER_AUTH_SECRET: "replace-with-32-plus-character-secret",
+      }),
+    ).toThrow(/BETTER_AUTH_SECRET/);
+    expect(() =>
       resolveEncryptionKey({
         NODE_ENV: "production",
         ENCRYPTION_KEY: DEV_ENCRYPTION_KEY_PLACEHOLDER,
@@ -256,6 +262,7 @@ describe("secrets-guard", () => {
     expect(timingSafeStringEqual("secret-toke", "secret-token")).toBe(false);
     expect(timingSafeStringEqual("Secret-token", "secret-token")).toBe(false);
     expect(timingSafeStringEqual(undefined, "secret-token")).toBe(false);
+    expect(timingSafeStringEqual(undefined, "")).toBe(false);
     expect(timingSafeStringEqual("", "")).toBe(true);
   });
 
@@ -273,6 +280,8 @@ describe("secrets-guard", () => {
     expect(hasValidBearerToken("secret-token", "secret-token")).toBe(false);
     expect(hasValidBearerToken("Basic secret-token", "secret-token")).toBe(false);
     expect(hasValidBearerToken(undefined, "secret-token")).toBe(false);
+    expect(hasValidBearerToken(undefined, "")).toBe(false);
+    expect(hasValidBearerToken("Basic secret-token", "")).toBe(false);
   });
 });
 

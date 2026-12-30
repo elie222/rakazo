@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AccountSecurity } from "@rakazo/contracts";
-import { identityConfirmationProviders } from "@rakazo/contracts";
+import { deletionConfirmed, deletionProviders } from "@rakazo/contracts";
 import { useRef, useState } from "react";
 import {
   Modal,
@@ -24,8 +24,11 @@ import {
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
 import { forgetSignedIn } from "../../lib/auth/returning-user";
 import { continueWithSso } from "../../lib/auth/sso";
+import { storeCancelRequired } from "../../lib/billing/store-cancel";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
+import { ErrorText } from "../ui/error-text";
 
 /**
  * Deleting the account: confirms it's the owner (password, a fresh SSO sign-in, or an emailed
@@ -40,17 +43,20 @@ export function useAccountDeletion({
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
+  const sideInsets = useSideInsets();
   const [open, setOpen] = useState(false);
   const [security, setSecurityState] = useState<AccountSecurity | null>(null);
+  const [storeBills, setStoreBills] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
-  const [ssoReauthenticated, setSsoReauthenticated] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
+  const consequences = t`This permanently deletes your account, bots, conversations, memories, files, and saved connections. This cannot be undone.`;
+  const storeNotice = t`Your App Store subscription keeps billing until you cancel it in the App Store.`;
   const disabled =
-    pending ||
-    (security?.hasPassword ? !password : !ssoReauthenticated && (!codeSent || !password.trim()));
+    pending || (!confirmed && (security?.hasPassword ? !password : !codeSent || !password.trim()));
 
   function setSecurity(value: AccountSecurity) {
     setSecurityState(value);
@@ -86,13 +92,17 @@ export function useAccountDeletion({
     busy.current = true;
     setPending(true);
     setError(null);
+    let keepsBilling = false;
     try {
-      const value = await fetchAccountSecurity();
+      const [value, required] = await Promise.all([fetchAccountSecurity(), storeCancelRequired()]);
+      keepsBilling = required;
+      setStoreBills(required);
       setSecurity(value);
-      if (!value.hasPassword) {
+      setConfirmed(deletionConfirmed(value));
+      if (!value.hasPassword || deletionConfirmed(value)) {
         setPassword("");
         setCodeSent(false);
-        setSsoReauthenticated(value.freshOidcAuth);
+
         setOpen(true);
         return;
       }
@@ -106,7 +116,7 @@ export function useAccountDeletion({
 
     const prompted = promptAccountDeletion({
       title: t`Delete your account?`,
-      message: t`This permanently deletes your account, bots, conversations, memories, files, and saved connections. This cannot be undone.`,
+      message: keepsBilling ? `${consequences}\n\n${storeNotice}` : consequences,
       cancelLabel: t`Cancel`,
       deleteLabel: t`Delete`,
       onSubmit: (value) => void submit(value, true),
@@ -118,28 +128,28 @@ export function useAccountDeletion({
   }
 
   async function submit(value: string, hasPassword = security?.hasPassword === true) {
-    if ((!value && !ssoReauthenticated) || pending || busy.current) return;
+    if ((!value && !confirmed) || pending || busy.current) return;
     busy.current = true;
     setPending(true);
     setError(null);
     try {
-      if (hasPassword) await deleteAccount(value);
+      if (hasPassword && !confirmed) await deleteAccount(value);
       else {
         const current = await fetchAccountSecurity();
         // A password gained while the dialog was open turns the code field into a
         // password field; the code must not survive as its value.
         if (current.hasPassword !== security?.hasPassword) setPassword("");
         setSecurity(current);
-        setSsoReauthenticated(current.freshOidcAuth);
+        setConfirmed(deletionConfirmed(current));
         const token = codeSent ? value.trim() : undefined;
         // Nothing can be sent without a password, a fresh sign-in proof, or a code:
         // an expired proof says so; the switched field asks for the new password.
-        if (current.hasPassword) return;
-        if (!current.freshOidcAuth && !token) {
+        if (current.hasPassword && !deletionConfirmed(current)) return;
+        if (!deletionConfirmed(current) && !token) {
           setError(t`Sign in again`);
           return;
         }
-        await deleteAccount(undefined, token);
+        await deleteAccount(undefined, deletionConfirmed(current) ? undefined : token);
       }
       setOpen(false);
       await forgetSignedIn();
@@ -161,7 +171,9 @@ export function useAccountDeletion({
       allowSwipeDismissal={!pending}
       onRequestClose={close}
     >
-      <View style={Platform.OS === "ios" ? styles.sheet : styles.dialogOverlay}>
+      <View
+        style={Platform.OS === "ios" ? { ...styles.sheet, ...sideInsets } : styles.dialogOverlay}
+      >
         {Platform.OS !== "ios" ? (
           <Pressable
             accessibilityLabel={t`Cancel`}
@@ -183,30 +195,30 @@ export function useAccountDeletion({
           style={Platform.OS === "ios" ? styles.sheetScroll : styles.dialogScroll}
         >
           <Text style={styles.dialogTitle}>{t`Delete your account?`}</Text>
-          <Text style={styles.dialogBody}>
-            {t`This permanently deletes your account, bots, conversations, memories, files, and saved connections. This cannot be undone.`}
-          </Text>
-          {!security?.hasPassword ? (
+          <Text style={styles.dialogBody}>{consequences}</Text>
+          {storeBills ? <Text style={styles.dialogBody}>{storeNotice}</Text> : null}
+          {!confirmed && !security?.hasPassword ? (
             <>
-              {(security ? identityConfirmationProviders(security) : []).map((provider) => (
+              {(security ? deletionProviders(security) : []).map((provider) => (
                 <NativeActionButton
                   key={provider.id}
-                  label={t`Sign in again`}
+                  label={provider.id === "google" ? t`Continue with Google` : t`Sign in again`}
                   disabled={pending}
                   onPress={() =>
                     void run(async () => {
-                      setSsoReauthenticated(await continueWithSso("reauthenticate", provider.id));
+                      setConfirmed(await continueWithSso("reauthenticate", provider.id));
                     })
                   }
                 />
               ))}
               {security?.emailDeletion ? (
                 <NativeActionButton
-                  label={t`Send deletion code`}
+                  label={codeSent ? t`Resend code` : t`Send deletion code`}
                   disabled={pending}
                   onPress={() =>
                     void run(async () => {
                       await requestAccountDeletionCode();
+                      setPassword("");
                       setCodeSent(true);
                     })
                   }
@@ -214,7 +226,10 @@ export function useAccountDeletion({
               ) : null}
             </>
           ) : null}
-          {security?.hasPassword || codeSent ? (
+          {!confirmed && codeSent && !security?.hasPassword ? (
+            <Text style={styles.dialogBody}>{t`Check your email for the deletion code`}</Text>
+          ) : null}
+          {!confirmed && (security?.hasPassword || codeSent) ? (
             <TextInput
               accessibilityLabel={security?.hasPassword ? t`Current password` : t`Deletion code`}
               autoCapitalize="none"
@@ -233,11 +248,7 @@ export function useAccountDeletion({
               value={password}
             />
           ) : null}
-          {error ? (
-            <Text accessibilityRole="alert" style={styles.dialogError}>
-              {error}
-            </Text>
-          ) : null}
+          {error ? <ErrorText>{error}</ErrorText> : null}
           <View style={styles.dialogActions}>
             <NativeActionButton
               label={t`Cancel`}
@@ -308,10 +319,6 @@ function createStyles() {
       color: native.label,
       paddingHorizontal: 14,
       fontSize: 16,
-    },
-    dialogError: {
-      color: tokens.destructive,
-      fontSize: 14,
     },
     dialogActions: {
       flexDirection: "row",

@@ -1,0 +1,79 @@
+appId: com.rakazo.app
+name: Onboarding post-checkout
+---
+# Relaunch into the now-subscribed account (no model connected yet).
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Personal|No runs yet|Chief|Connect a model|Account|Settings|Not now"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 2000
+
+# Dismiss passkey prompt if shown after landing in the inbox.
+- tapOn:
+    text: "Not now"
+    optional: true
+- tapOn:
+    text: "Skip"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 1500
+
+# If the simulator still had Activity mode toggled on from an earlier run, switch back to Inbox.
+- runFlow:
+    when:
+      visible: "No runs yet"
+    commands:
+      - tapOn:
+          id: "activity-toggle"
+          optional: true
+      - tapOn:
+          text: "Activity"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 2000
+
+- takeScreenshot: 10-inbox
+
+# Open first-time model connect screen (shows top 6 popular providers directly + More providers).
+- openLink: "rakazo:///models"
+- extendedWaitUntil:
+    visible: "ChatGPT subscription|Claude subscription|Connect a model"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 11-connect-model
+
+# Dismiss the Models sheet to return to inbox and try messaging a bot before connecting a model.
+- tapOn:
+    text: "Close"
+    optional: true
+- swipe:
+    direction: DOWN
+    duration: 400
+- extendedWaitUntil:
+    visible: "Chief|Personal|No runs yet"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 2000
+
+- runFlow:
+    when:
+      visible: "Chief"
+    commands:
+      - tapOn: "Chief"
+      - extendedWaitUntil:
+          visible: "Message Chief"
+          timeout: 15000
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - tapOn: "Message Chief"
+      - inputText: "Hello!"
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: "Connect a model"
+          timeout: 15000
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 12-first-chat-no-model

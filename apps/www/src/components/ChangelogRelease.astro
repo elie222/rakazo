@@ -1,0 +1,41 @@
+---
+import { formatReleaseDate } from "../changelog";
+import { GITHUB_RELEASES_URL } from "../site";
+
+type Props = {
+  release: {
+    version: string;
+    date: string | null;
+    anchor: string;
+    html: string;
+  };
+};
+
+const { release } = Astro.props;
+const isUnreleased = release.anchor === "unreleased";
+---
+
+<section class="changelog-release" id={release.anchor}>
+  <div class="changelog-release__head">
+    <h2>
+      <a class="changelog-release__version" href={`#${release.anchor}`}>
+        {isUnreleased ? release.version : `v${release.version}`}
+      </a>
+    </h2>
+    <div class="changelog-release__meta">
+      {release.date && <time datetime={release.date}>{formatReleaseDate(release.date)}</time>}
+      {
+        !isUnreleased && (
+          <a
+            href={`${GITHUB_RELEASES_URL}/tag/v${release.version}`}
+            target="_blank"
+            rel="noopener"
+          >
+            GitHub release
+          </a>
+        )
+      }
+    </div>
+  </div>
+  <div class="docs-prose changelog-release__body" set:html={release.html} />
+</section>

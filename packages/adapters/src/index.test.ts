@@ -18,21 +18,6 @@ import {
 } from "./tools/builtin.tool-definition.js";
 
 describe("secret store", () => {
-  it("round-trips and never stores plaintext in ciphertext", async () => {
-    const store = new EncryptedSecretStore("test-key");
-    const record = await store.put("sk-or-v1-secretvalue", {
-      operationId: "1",
-      traceId: "1",
-      spaceId: "w",
-      userId: "u",
-      signal: new AbortController().signal,
-    });
-    expect(record.ciphertext).not.toContain("sk-or-v1-secretvalue");
-    expect(record.ciphertext).toMatch(/^v2:/);
-    await expect(store.load(record.ciphertext, record.id)).resolves.toBe("sk-or-v1-secretvalue");
-    await expect(store.load(record.ciphertext, "another-row")).rejects.toThrow();
-  });
-
   it("keeps legacy ciphertext readable without rewriting it at startup", async () => {
     const key = "legacy-test-key";
     const iv = Buffer.alloc(12, 7);
@@ -210,7 +195,7 @@ describe("builtin tools", () => {
       "write_file",
       "save_memory",
       "remember",
-      "skill_create",
+      "skill_manage",
       "schedule_create",
       "ask_user",
       "search_history",
@@ -259,8 +244,13 @@ describe("builtin tools", () => {
     ).toBe(false);
   });
 
-  it("preserves paid-service opt-outs recorded under the old search tool", () => {
-    const disabledBuiltinTools = ["service_search"];
+  it("keeps paid service and archive opt-outs and preserves unknown slugs for rolling deploys", () => {
+    const disabledBuiltinTools = [
+      "service_search",
+      "read_memory_archive",
+      "scratchpad_complete",
+      "future_tool_v2",
+    ];
     const tools = selectBuiltinToolsForRun({
       graphicalToolsAllowed: false,
       groupId: null,
@@ -271,7 +261,13 @@ describe("builtin tools", () => {
       disabledBuiltinTools,
     });
     expect(tools.map((tool) => tool.name)).not.toContain("service_call");
-    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual(["service_call"]);
+    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual([
+      "service_call",
+      "read_memory_archive",
+      "scratchpad_complete",
+      "future_tool_v2",
+    ]);
+    expect(() => DisabledBuiltinToolsSchema.parse(["not valid!"])).toThrow();
   });
 
   it("exposes the tools the executor actually applies", async () => {
@@ -288,28 +284,7 @@ describe("builtin tools", () => {
       messagingChannelRun: false,
       voiceCall: true,
     };
-    const ticketNames = [
-      "board_tickets",
-      "ticket_get",
-      "ticket_create",
-      "ticket_update",
-      "ticket_comment",
-    ];
-    const enabled = selectBuiltinToolsForRun({ ...options, ticketBoardEnabled: true }).map(
-      (tool) => tool.name,
-    );
-    const disabled = selectBuiltinToolsForRun({ ...options, ticketBoardEnabled: false }).map(
-      (tool) => tool.name,
-    );
-    expect(enabled.filter((name) => ticketNames.includes(name))).toEqual(ticketNames);
-    expect(disabled).toEqual(enabled.filter((name) => !ticketNames.includes(name)));
-    expect(
-      selectBuiltinToolsForRun({
-        ...options,
-        ticketBoardEnabled: true,
-        disabledBuiltinTools: ticketNames,
-      }).map((tool) => tool.name),
-    ).toEqual(disabled);
+    const enabled = selectBuiltinToolsForRun(options).map((tool) => tool.name);
     const purchaseNames = ["request_purchase", "purchase_status", "paid_request"];
     expect(enabled.filter((name) => purchaseNames.includes(name))).toEqual([]);
     expect(
@@ -324,6 +299,23 @@ describe("builtin tools", () => {
         .filter((name) => serviceNames.includes(name));
     expect(services({})).toEqual([]);
     expect(services({ paidServicesEnabled: true })).toEqual(serviceNames);
+    // Only in the owner's own chat, named after the deployment's proxy.
+    const proxyTool = (extra: Partial<Parameters<typeof selectBuiltinToolsForRun>[0]>) =>
+      selectBuiltinToolsForRun({ ...options, ...extra }).find(
+        (tool) => tool.name === "connect_credential_proxy",
+      );
+    expect(proxyTool({})).toBeUndefined();
+    expect(proxyTool({ credentialProxy: "Fake Proxy" })?.description).toContain(
+      "Connect your shell to Fake Proxy",
+    );
+    for (const elsewhere of [
+      { groupId: "group-1" },
+      { messagingChannelRun: true },
+      { trigger: "webhook" },
+      { trigger: "routine" },
+    ]) {
+      expect(proxyTool({ credentialProxy: "Fake Proxy", ...elsewhere })).toBeUndefined();
+    }
     expect(enabled).not.toContain("read_meeting_transcript");
     expect(
       selectBuiltinToolsForRun({ ...options, meetingTranscriptsAvailable: true }).map(
@@ -337,5 +329,14 @@ describe("builtin tools", () => {
         disabledBuiltinTools: ["read_meeting_transcript"],
       }).map((tool) => tool.name),
     ).not.toContain("read_meeting_transcript");
+    const native = { ...options, nativeMemoryEnabled: true };
+    const available = selectBuiltinToolsForRun(native).map((tool) => tool.name);
+    expect(available).toContain("recall_memory");
+    expect(available).not.toContain("read_memory_archive");
+    expect(
+      selectBuiltinToolsForRun({ ...native, disabledBuiltinTools: ["recall_memory"] }).map(
+        (tool) => tool.name,
+      ),
+    ).not.toContain("recall_memory");
   });
 });

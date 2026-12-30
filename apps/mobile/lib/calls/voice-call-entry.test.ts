@@ -102,7 +102,7 @@ describe("mobile voice call entry", () => {
     });
 
     await expect(resolveVoiceCallPlan(fakes)).resolves.toEqual({
-      kind: "provider",
+      kind: "device",
       transcribe: true,
     });
   });
@@ -135,6 +135,33 @@ describe("mobile voice call entry", () => {
     });
     expect(fakes.loadVoiceStatus).not.toHaveBeenCalled();
   });
+
+  it("starts a live call without transcription or device dictation when realtime is ready", async () => {
+    const fakes = deps({
+      deviceVoice: false,
+      dictation: false,
+      status: { ready: true, transcribe: false, realtime: true, realtimeOnly: true },
+    });
+
+    await expect(resolveVoiceCallPlan({ ...fakes, autoLanguage: true })).resolves.toEqual({
+      kind: "provider",
+      transcribe: false,
+      realtime: true,
+      realtimeOnly: true,
+    });
+  });
+});
+
+it("uses on-device speech recognition for composer dictation when no server transcriber is set", async () => {
+  const fakes = deps({
+    deviceVoice: false,
+    dictation: true,
+    status: { ready: false, transcribe: false },
+  });
+  await expect(resolveVoiceCallPlan(fakes, "dictation")).resolves.toEqual({
+    kind: "device",
+    transcribe: false,
+  });
 });
 
 it.each([false, true])(
@@ -149,9 +176,9 @@ it.each([false, true])(
       kind: "provider",
       transcribe: true,
     });
-    await expect(resolveVoiceCallPlan(fakes)).resolves.toEqual({
-      kind: deviceVoice ? "dictation" : "settings",
-    });
+    await expect(resolveVoiceCallPlan(fakes)).resolves.toEqual(
+      deviceVoice ? { kind: "device", transcribe: true } : { kind: "settings" },
+    );
   },
 );
 
@@ -162,10 +189,10 @@ describe("probeProviderTranscribe", () => {
     await expect(probeProviderTranscribe(loadVoiceStatus)).resolves.toBe(true);
   });
 
-  it("is false when the provider is not ready", async () => {
+  it("accepts a transcriber without synthesis", async () => {
     const loadVoiceStatus = vi.fn(async () => ({ ready: false, transcribe: true }));
 
-    await expect(probeProviderTranscribe(loadVoiceStatus)).resolves.toBe(false);
+    await expect(probeProviderTranscribe(loadVoiceStatus)).resolves.toBe(true);
   });
 
   it("is false for a speak-only provider", async () => {

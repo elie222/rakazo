@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob, RealtimeFanout } from "@rakazo/adapter-kit";
-import { createDb, createThreadEvents, runAsSystem, storedMessageBlocks } from "@rakazo/db";
+import {
+  createDb,
+  createThreadEvents,
+  currentDbContext,
+  runAsSystem,
+  storedMessageBlocks,
+} from "@rakazo/db";
 import { vi } from "vitest";
 import { TelephonyEmulator } from "../providers/telephony/emulator/telephony-emulator.js";
 import { phoneCallBlock, phoneCallCardNonce } from "./phone-call-cards.js";
-import type { PlaceCallInput, PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
+import type { PlaceCallInput } from "./phone-call-request.js";
+import type { PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
 import { PhoneCallService } from "./phone-call-service.js";
 
 export const postgresOnly = Boolean(
@@ -22,7 +29,11 @@ export const CALLER_NAME = "Call tester";
 
 export function fakeJobs() {
   return {
-    enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+    enqueue: vi.fn(async (job: BackgroundJob) => {
+      if (job.name === "run.continue" && !currentDbContext()) {
+        throw new Error("run.continue enqueued outside runAsTenant/runAsSystem");
+      }
+    }),
     enqueueIn: vi.fn(async () => undefined),
     enqueueManyIn: vi.fn(async () => undefined),
     cancelIn: vi.fn(async () => undefined),
@@ -45,6 +56,7 @@ export function phoneCallFixture() {
   const organizationIds: string[] = [];
   // One phone network for the file, so provider ids stay unique across its calls.
   const telephony = new TelephonyEmulator();
+  const providerId = `emulator-${randomUUID()}`;
 
   /** A user with one bot, its thread and a running run, as `place` receives them. */
   async function seed(): Promise<PlaceCallRun> {
@@ -73,16 +85,13 @@ export function phoneCallFixture() {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await prismaOf().task.create({
-        data: { spaceId, userId, botId: bot.id, threadId, prompt: "Call", status: "running" },
-      });
       const run = await prismaOf().run.create({
         data: {
           spaceId,
           userId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Call",
           status: "running",
           trigger: "user_message",
         },
@@ -101,9 +110,9 @@ export function phoneCallFixture() {
       jobs,
       realtime: options.realtime,
       telephony,
-      providerId: "emulator",
+      providerId,
       publicOrigin: "http://127.0.0.1:3110",
-      limits: { maxNumbers: 10, dailyCalls: 10, maxCallMinutes: 5, ...options.limits },
+      limits: { maxNumbers: 100, dailyCalls: 10, maxCallMinutes: 5, ...options.limits },
     });
     return { calls, telephony, jobs };
   }
@@ -128,6 +137,7 @@ export function phoneCallFixture() {
           outcome: true,
           externalId: true,
           streamTokenHash: true,
+          wakePending: true,
         },
       }),
     );

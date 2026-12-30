@@ -2,13 +2,18 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
 import { billingPortalOffered, paymentOverdue } from "@rakazo/contracts";
 import { formatBillingPrice } from "@rakazo/i18n/billing";
-import { Button } from "@rakazo/ui-web";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { Button, Input } from "@rakazo/ui-web";
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccountMenu } from "../../components/account/AccountMenu";
+import type { BillingTarget } from "../../components/billing/CreditChoice";
 import { CreditChoice } from "../../components/billing/CreditChoice";
 import { useSignOut } from "../../lib/auth/sign-out";
+import { useCopyText } from "../../lib/copy-text";
+import { desktopBridge } from "../../lib/platform/desktop";
 import type { RpcClient } from "../../lib/query/rpc";
+import { useEventListener } from "../../lib/use-event-listener";
 import { AuthFrame, submitClass } from "./Auth";
 
 export function PaywallPage({
@@ -17,6 +22,7 @@ export function PaywallPage({
   dismissible = false,
   initialTier,
   initialInterval,
+  onDesktopCheckout,
 }: {
   status: BillingStatus;
   /** The space `status` was read for, so a choice bills the organization whose prices show. */
@@ -25,23 +31,131 @@ export function PaywallPage({
   dismissible?: boolean;
   initialTier?: ByokTier;
   initialInterval?: ByokInterval;
+  onDesktopCheckout?: (monthlyAmountCents?: number) => void;
 }) {
+  const [checkout, setCheckout] = useState<string>();
+  function openBilling(url: string, target: BillingTarget) {
+    if (desktopBridge()) {
+      onDesktopCheckout?.(typeof target === "object" ? target.monthlyAmountCents : undefined);
+      if (target !== "portal") {
+        setCheckout(url);
+        return;
+      }
+    }
+    window.location.assign(url);
+  }
+  if (checkout)
+    return <DesktopCheckout url={checkout} client={client} back={() => setCheckout(undefined)} />;
   // A new plan would bill beside the overdue one, so only the billing portal is offered.
   return status.funding !== undefined && !(paymentOverdue(status) && !dismissible) ? (
     <CreditChoice
       key={`${initialTier ?? ""}:${initialInterval ?? ""}`}
       status={status}
       client={client}
+      openBilling={openBilling}
       dismissible={dismissible}
       initialTier={initialTier}
       initialInterval={initialInterval}
     />
   ) : (
-    <LegacyPaywallPage status={status} client={client} />
+    <LegacyPaywallPage status={status} client={client} openBilling={openBilling} />
   );
 }
 
-function LegacyPaywallPage({ status, client }: { status: BillingStatus; client: RpcClient }) {
+function DesktopCheckout({
+  url,
+  client,
+  back,
+}: {
+  url: string;
+  client: RpcClient;
+  back: () => void;
+}) {
+  const { t } = useLingui();
+  const [copied, copy, copyFailed] = useCopyText();
+  const [launch, setLaunch] = useState<"opening" | "failed" | "opened">("opening");
+  const started = useRef(false);
+  function track(step: Parameters<RpcClient["analytics"]["desktopCheckout"]>[0]["step"]) {
+    void bestEffort("report checkout handoff", client.analytics.desktopCheckout({ step }));
+  }
+  async function open(retry: boolean) {
+    setLaunch("opening");
+    const bridge = desktopBridge();
+    try {
+      if (bridge?.openCheckout) {
+        const opened = await bridge.openCheckout(url);
+        setLaunch(opened ? "opened" : "failed");
+        track(!opened ? "failed" : retry ? "reopened" : "opened");
+      } else {
+        window.location.assign(url);
+        track("unconfirmed");
+        setLaunch("opened");
+      }
+    } catch {
+      setLaunch("failed");
+      track("failed");
+    }
+  }
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    track("created");
+    void open(false);
+  }, []);
+  useEventListener(window, "focus", () => track("returned"), { once: true });
+  return (
+    <AuthFrame
+      title={
+        launch === "failed" ? (
+          <Trans>Couldn’t open your browser</Trans>
+        ) : (
+          <Trans>Finish checkout in your browser</Trans>
+        )
+      }
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (launch !== "opening") void open(true);
+      }}
+    >
+      <div className="flex w-full flex-col gap-2">
+        <Button type="submit" size="xl" disabled={launch === "opening"}>
+          <Trans>Open checkout</Trans>
+        </Button>
+        <Button
+          type="button"
+          size="xl"
+          variant="outline"
+          onClick={async () => {
+            if (await copy(url)) track("copied");
+          }}
+        >
+          {copied ? <Trans>Copied</Trans> : <Trans>Copy checkout link</Trans>}
+        </Button>
+        {copyFailed && (
+          <Input
+            readOnly
+            value={url}
+            onFocus={(event) => event.currentTarget.select()}
+            aria-label={t`Checkout link`}
+          />
+        )}
+        <Button type="button" variant="ghost" onClick={back}>
+          <Trans>Back to plans</Trans>
+        </Button>
+      </div>
+    </AuthFrame>
+  );
+}
+
+function LegacyPaywallPage({
+  status,
+  client,
+  openBilling,
+}: {
+  status: BillingStatus;
+  client: RpcClient;
+  openBilling: (url: string, target: BillingTarget) => void;
+}) {
   const { t, i18n } = useLingui();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +170,10 @@ function LegacyPaywallPage({ status, client }: { status: BillingStatus; client: 
     setPending(true);
     setError(null);
     try {
-      const { url } = await (target === "checkout"
-        ? client.billing.checkout()
-        : client.billing.portal());
-      window.location.assign(url);
+      const { url } = await client.billing[target](
+        desktopBridge() ? { client: "desktop" } : undefined,
+      );
+      openBilling(url, target);
     } catch {
       setError(t`Could not open billing`);
     } finally {

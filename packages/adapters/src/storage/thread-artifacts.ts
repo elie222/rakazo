@@ -20,12 +20,15 @@ import {
 import {
   attachmentComputerPath,
   attachmentStoredName,
+  errorMessage,
   inferAttachmentMimeType,
   messageBlockForArtifact,
   validateAttachmentMimeType,
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  businessChatOfRun,
+  privateMemberOfRun,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
   withTransactionRetry,
@@ -88,8 +91,11 @@ export async function attachWorkspaceFileToThread(
     botId: input.botId,
     signal: new AbortController().signal,
   };
+  const memberUserId = await runPrivateMember(deps.prisma, input.runId);
   const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);
   const hash = createHash("sha256").update(input.bytes).digest("hex");
+  // Once the callback returns, a lost commit response can hide a committed row.
+  let mayHaveCommitted = false;
   // Concurrent runs in one thread contend for its sequence counters when onAttached posts
   // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
   const row = await withTransactionRetry(() =>
@@ -99,6 +105,7 @@ export async function attachWorkspaceFileToThread(
         spaceId: input.spaceId,
         botId: input.botId,
         groupId: input.groupId,
+        memberUserId,
         name,
       },
       async (tx, { rootArtifactId, version }) => {
@@ -109,6 +116,7 @@ export async function attachWorkspaceFileToThread(
             botId: input.botId,
             groupId: input.groupId,
             runId: input.runId,
+            memberUserId,
             name,
             description:
               input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null,
@@ -121,6 +129,7 @@ export async function attachWorkspaceFileToThread(
           },
         });
         await input.onAttached?.(tx, artifact);
+        mayHaveCommitted = true;
         return artifact;
       },
       // onAttached may post a message, which waits for the thread row; a snapshot read can
@@ -128,6 +137,7 @@ export async function attachWorkspaceFileToThread(
       THREAD_LOCK_TRANSACTION_OPTIONS,
     ),
   ).catch(async (error) => {
+    if (mayHaveCommitted) throw error;
     await deps.artifacts.remove(stored.id, context).catch(() => undefined);
     throw error;
   });
@@ -136,6 +146,22 @@ export async function attachWorkspaceFileToThread(
     deps.events?.publishSpaceChange?.(input.spaceId, "artifacts"),
   );
   return { artifactId: row.id, block: messageBlockForArtifact(row) };
+}
+
+/** A file a private or Business chat's run makes is that member's alone. */
+async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<string | null> {
+  const run = await prisma.run.findUnique({
+    where: { id: runId },
+    select: {
+      sourceMessageId: true,
+      thread: { select: { memberUserId: true, helperBotId: true } },
+    },
+  });
+  return (
+    (run ? await privateMemberOfRun(prisma, run, run.thread) : null) ??
+    (await businessChatOfRun(prisma, runId))?.memberUserId ??
+    null
+  );
 }
 
 function attachmentBlocks(blocks: MessageBlock[] | undefined) {
@@ -169,6 +195,53 @@ function threadFileMetadata(
     mimeType: row.mimeType,
     size: row.size,
     path: attachmentComputerPath(row.id, row.mimeType),
+  };
+}
+
+/** Only the sending turn can offer these bytes. Never resolve paths on the computer. */
+export function turnMediaLoader(
+  deps: { prisma: PrismaClient; artifacts?: ArtifactStore; maxUploadSizeBytes?: number },
+  blocks: MessageBlock[] | undefined,
+  context: AdapterContext,
+) {
+  const store = deps.artifacts;
+  const files = attachmentBlocks(blocks).filter(
+    (block) =>
+      block.kind === "file" &&
+      (block.mimeType.startsWith("audio/") || block.mimeType.startsWith("video/")),
+  );
+  if (!store?.getBounded || !files.length) return undefined;
+  return async (mimeTypes: readonly string[]) => {
+    const selected = files.filter((file) => mimeTypes.includes(file.mimeType));
+    if (!selected.length || !store.getBounded) return [];
+    context.signal.throwIfAborted();
+    const rows = await attachedArtifacts(deps.prisma, selected, context);
+    // Inline audio/video sent directly to a model stays bounded at 10 MiB even when larger uploads are allowed.
+    const INLINE_MODEL_MEDIA_MAX_BYTES = 10 * 1024 * 1024;
+    let remaining = Math.min(
+      deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES,
+      INLINE_MODEL_MEDIA_MAX_BYTES,
+    );
+    const media = [];
+    for (const file of selected) {
+      const row = rows.get(file.artifactId);
+      if (
+        !row ||
+        row.userId !== context.userId ||
+        row.groupId ||
+        (row.memberUserId && row.memberUserId !== context.userId) ||
+        row.mimeType !== file.mimeType ||
+        row.size <= 0 ||
+        row.size > remaining
+      )
+        return [];
+      context.signal.throwIfAborted();
+      const data = await store.getBounded(row.storageKey, context, row.size);
+      if (data.byteLength !== row.size) return [];
+      remaining -= data.byteLength;
+      media.push({ mimeType: row.mimeType, data });
+    }
+    return media;
   };
 }
 
@@ -344,7 +417,7 @@ export async function materializeEarlierFiles(
     } catch (error) {
       if (input.context.signal.aborted) throw error;
       getLogger().warn("earlier thread attachment was not copied to the computer", {
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
       });
     }
   }
@@ -424,6 +497,7 @@ async function storeHiddenArtifact(
     userId: input.userId,
     botId: input.botId,
     groupId: input.groupId ?? null,
+    memberUserId: await runPrivateMember(deps.prisma, input.runId),
   };
   const existing = await deps.prisma.artifact.findFirst({
     where: { ...owner, hash, mimeType: file.mimeType },

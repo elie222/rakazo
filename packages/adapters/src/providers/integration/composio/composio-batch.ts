@@ -5,14 +5,31 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
   GMAIL_SEND_EMAIL: {
     kind: "email",
     source: "Gmail",
-    keys: { to: "recipient_email", subject: "subject", body: "body" },
+    keys: { to: "recipient_email", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
     defaults: { user_id: "me", is_html: false },
+    preservedKeys: ["thread_id"],
     recipientAlias: "to",
+    singleRecipient: true,
+  },
+  OUTLOOK_SEND_EMAIL: {
+    kind: "email",
+    source: "Outlook",
+    keys: { to: "to_email", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
+    defaults: { user_id: "me", is_html: false, attachments: [] },
+    recipientAlias: "to",
+    singleRecipient: true,
   },
   SLACK_SEND_MESSAGE: {
     kind: "message",
     source: "Slack",
     keys: { to: "channel", body: "text" },
+    preservedKeys: ["thread_ts"],
+  },
+  TWITTER_CREATION_OF_A_POST: {
+    kind: "post",
+    source: "X",
+    keys: { body: "text", replyTo: "reply_in_reply_to_tweet_id" },
+    postLink: "https://x.com/i/web/status/",
   },
 };
 

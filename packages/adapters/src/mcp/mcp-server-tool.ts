@@ -4,17 +4,19 @@ import { deriveMcpSlug } from "@rakazo/core";
 import type { McpServer } from "@rakazo/db";
 import {
   allowConnectedTool,
+  assertPersonalToolAllowed,
   assertToolAllowed,
   availableInSpace,
   isUniqueViolation,
   organizationServerAt,
   ToolNotAllowedError,
+  withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { toStringRecord } from "../memory/memory-provider-factory.js";
 import { persistMessageInTransaction, runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
-import { removeMcpServerInTransaction } from "./mcp-server-removal.js";
+import { removeMcpServersInTransaction } from "./mcp-server-removal.js";
 import { assertNoMcpEndpointCredential, assertSafeRemoteUrl } from "./remote-mcp.js";
 
 export { deriveMcpSlug } from "@rakazo/core";
@@ -169,6 +171,7 @@ export async function addMcpServerFromTool(
     };
   }
   try {
+    await assertPersonalToolAllowed(deps.prisma, run.spaceId, "mcp");
     await assertToolAllowed(deps.prisma, run);
   } catch (error) {
     if (error instanceof ToolNotAllowedError) return { error: error.message };
@@ -195,6 +198,7 @@ export async function addMcpServerFromTool(
   let approvalResponseRunId: string | undefined;
   try {
     const created = await deps.prisma.$transaction(async (tx) => {
+      await assertPersonalToolAllowed(tx, run.spaceId, "mcp");
       if (storedCredential) {
         await tx.secret.create({
           data: {
@@ -309,8 +313,8 @@ export async function removeMcpServerFromTool(
   if (server.transport === "stdio") {
     return { error: "Local (stdio) MCP servers are removed in Settings." };
   }
-  const seqs = await deps.prisma.$transaction((tx) =>
-    removeMcpServerInTransaction(tx, run, server),
+  const seqs = await withMcpApprovalTransaction(deps.prisma, (tx) =>
+    removeMcpServersInTransaction(tx, run, [server]),
   );
   for (const event of seqs) {
     await deps.events.notify(event.threadId, event.seq);

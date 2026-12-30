@@ -12,8 +12,8 @@ import {
 import type { PaymentWalletStatus } from "@rakazo/contracts";
 import { WalletVerificationUrlSchema } from "@rakazo/contracts";
 import type { PaymentWallet, Prisma, PrismaClient } from "@rakazo/db";
+import { advisoryLock, paymentWalletLock } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { withRefreshLock } from "../locks/refresh-lock.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import {
@@ -76,7 +76,7 @@ function warn(message: string, error: unknown): void {
 
 /** Serializes credential changes for one user across the API and worker. */
 function lockWallet(tx: Prisma.TransactionClient, userId: string): Promise<unknown> {
-  return advisoryLock(tx, "payment-wallet", userId);
+  return advisoryLock(tx, paymentWalletLock(userId));
 }
 
 async function storeMaterial(
@@ -251,6 +251,7 @@ export async function paymentWalletStatus(
   let failure: unknown;
   const stored = await deps.prisma
     .$transaction(async (tx) => {
+      await lockWallet(tx, actor.userId);
       const updated = await tx.paymentWallet.updateMany({
         where: { id: row.id, ciphertext: row.ciphertext },
         data: {

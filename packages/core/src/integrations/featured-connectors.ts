@@ -18,6 +18,21 @@ export const FEATURED_CONNECTOR_LABELS: Record<FeaturedConnectorId, string> = {
   notion: "Notion",
 };
 
+/** Popular push-trigger apps surfaced for calm discovery in the routine trigger picker. */
+export const POPULAR_TRIGGER_APPS = [
+  { app: "github", label: "GitHub", site: "https://github.com" },
+  { app: "slack", label: "Slack", site: "https://slack.com" },
+  { app: "notion", label: "Notion", site: "https://notion.so" },
+  { app: "linear", label: "Linear", site: "https://linear.app" },
+  { app: "sentry", label: "Sentry", site: "https://sentry.io" },
+] as const;
+
+/** Site URLs used to resolve brand favicons for common trigger apps. */
+export const TRIGGER_APP_SITES: Record<string, string> = {
+  gmail: "https://mail.google.com",
+  ...Object.fromEntries(POPULAR_TRIGGER_APPS.map((entry) => [entry.app, entry.site])),
+};
+
 const FEATURED_ALIASES: Record<FeaturedConnectorId, readonly string[]> = {
   gmail: ["gmail", "googlemail", "google mail"],
   "google-calendar": ["googlecalendar", "google calendar", "google_calendar", "gcal"],
@@ -37,19 +52,20 @@ export type FeaturedConnectorTile = {
 /** Keep catalog screens responsive even when a provider exposes thousands of apps. */
 export const CONNECTION_CATALOG_PAGE_SIZE = 60;
 
-function normalizeConnectorKey(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+export const CONNECTOR_KEY_SEPARATORS = /[^a-z0-9]+/g;
+
+export function normalizeConnectorKey(value: string): string {
+  return value.toLowerCase().replace(CONNECTOR_KEY_SEPARATORS, "");
 }
 
+export const FEATURED_CONNECTOR_KEYS = new Map(
+  FEATURED_CONNECTOR_IDS.flatMap((id) =>
+    FEATURED_ALIASES[id].map((alias) => [normalizeConnectorKey(alias), id] as const),
+  ),
+);
+
 export function matchFeaturedConnectorId(value: string): FeaturedConnectorId | null {
-  const normalized = normalizeConnectorKey(value);
-  if (!normalized) return null;
-  for (const id of FEATURED_CONNECTOR_IDS) {
-    if (FEATURED_ALIASES[id].some((alias) => normalizeConnectorKey(alias) === normalized)) {
-      return id;
-    }
-  }
-  return null;
+  return FEATURED_CONNECTOR_KEYS.get(normalizeConnectorKey(value)) ?? null;
 }
 
 export function featuredConnectorProvidersMatch(left: string, right: string): boolean {

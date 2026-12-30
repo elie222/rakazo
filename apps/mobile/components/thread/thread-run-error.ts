@@ -6,8 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { MobileSnapshot } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
+import { useWebCheckout } from "../../lib/billing/store-billing";
 import { computerHoursOutCopy, runErrorActionLabel } from "../../lib/cards/run-error-presentation";
 import { openModelSettings } from "../../lib/models/model-settings";
+import { useModelSignIn } from "../../lib/models/model-sign-in";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useRunError } from "../cards/run-error-sheet";
 
@@ -16,6 +18,7 @@ export function useThreadRunError(
   run: MobileSnapshot["run"] | undefined,
   thread: {
     botId?: string;
+    sideThreadId?: string;
     groupId?: string;
     userId: string;
     isCurrentTarget: (botId?: string, groupId?: string) => boolean;
@@ -23,6 +26,7 @@ export function useThreadRunError(
 ) {
   const { botId } = thread;
   const router = useRouter();
+  const webCheckout = useWebCheckout();
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Hide the old failure while the live retry signal refreshes the thread.
   const [retriedRunId, setRetriedRunId] = useState<string | null>(null);
@@ -45,13 +49,17 @@ export function useThreadRunError(
   }, [asksBilling, failedRunId, refetch]);
   const billing = billingQuery.data ?? null;
   const hoursOut = needsPlan && billing ? computerHoursOutCopy(computerHoursOut(billing)) : null;
-  const normalizedRunError =
-    classified && hoursOut ? { ...classified, summary: hoursOut.summary } : classified;
+  const signIn = useModelSignIn(
+    // Only the run's owner can renew the sign-in it used.
+    classified?.recovery === "signIn" && run?.userId === thread.userId ? run.id : null,
+  );
+  const summary = signIn.summary ?? hoursOut?.summary;
+  const normalizedRunError = classified && summary ? { ...classified, summary } : classified;
   const label = needsPlan
-    ? billing?.canManage
+    ? billing?.canManage && webCheckout
       ? (hoursOut?.action ?? null)
       : null
-    : normalizedRunError
+    : normalizedRunError && !signIn.renewed
       ? runErrorActionLabel(normalizedRunError)
       : null;
   const runBotId = run?.botId ?? botId;
@@ -61,6 +69,7 @@ export function useThreadRunError(
         onPress: () => {
           setDetailsOpen(false);
           if (needsPlan) router.push("/billing");
+          else if (signIn.open) signIn.open();
           else if (normalizedRunError?.recovery === "model" && runBotId)
             router.push({ pathname: "/bot-settings", params: { botId: runBotId, focus: "model" } });
           // Without a bot to change, the model settings pick the default model instead.
@@ -71,7 +80,9 @@ export function useThreadRunError(
   const retrySave = useSave({
     save: (input: { botId?: string; groupId?: string; runId: string }, send) =>
       send("threads/retry", {
-        ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId! }),
+        ...(input.groupId
+          ? { groupId: input.groupId }
+          : { botId: input.botId!, sideThreadId: thread.sideThreadId }),
         runId: input.runId,
       }),
     onSaved: (_, input) => setRetriedRunId(input.runId),
@@ -91,7 +102,7 @@ export function useThreadRunError(
     run &&
     !retryingOther &&
     normalizedRunError &&
-    runErrorOffersRetry(normalizedRunError) &&
+    (signIn.renewed || runErrorOffersRetry(normalizedRunError)) &&
     canRetryRun(run, thread.userId) &&
     (botId || groupId)
       ? {
@@ -99,5 +110,14 @@ export function useThreadRunError(
           onPress: () => retrySave.run({ botId, groupId, runId: run.id }),
         }
       : null;
-  return { runError, normalizedRunError, runErrorAction, retry, detailsOpen, setDetailsOpen };
+  const expiringSignIn = !normalizedRunError ? signIn.expiring : null;
+  return {
+    runError,
+    normalizedRunError,
+    runErrorAction,
+    expiringSignIn,
+    retry,
+    detailsOpen,
+    setDetailsOpen,
+  };
 }

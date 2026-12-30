@@ -1,21 +1,86 @@
+import { MEDIA_JOB_KIND, recoverAbandonedBoot } from "@rakazo/adapters";
 import type { ThreadSnapshot } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
+  groupRunHeadline,
+  isToolQuestionOpen,
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { botRunStatuses, spaceIsShared } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import {
+  botRunStatuses,
+  isPrivateBot,
+  lockRows,
+  memberComputerScopeKey,
+  Prisma,
+  spaceIsShared,
+} from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
-import { THREAD_MESSAGE_PAGE_SIZE } from "../routes/shared.js";
+import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
 
+// Generic plans can use runs_thread_terminal_idx only with literal trigger exclusions.
+// Extending the catalog requires a corresponding SQL literal and an index migration.
+const hiddenTriggers = ["bot_message", ...BACKGROUND_RUN_TRIGGERS] as const;
+const triggerLiterals = {
+  bot_message: Prisma.sql`'bot_message'`,
+  tickets: Prisma.sql`'tickets'`,
+} satisfies Record<(typeof hiddenTriggers)[number], Prisma.Sql>;
+const hiddenTriggerSql = Prisma.join(hiddenTriggers.map((trigger) => triggerLiterals[trigger]));
+
+const PENDING_VIDEO_STATUSES = ["media_submitting", "media_pending", "media_polling"] as const;
+
+async function loadPendingVideos(tx: Prisma.TransactionClient, threadId: string) {
+  if (!tx.externalEffect?.findMany) return [];
+  const rows = await tx.externalEffect.findMany({
+    where: {
+      kind: MEDIA_JOB_KIND,
+      status: { in: [...PENDING_VIDEO_STATUSES] },
+      request: { path: ["tool"], equals: "generate_video" },
+      run: { threadId, trigger: { notIn: [...hiddenTriggers] } },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      createdAt: true,
+      run: { select: { botId: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    botId: row.run.botId,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { id: string }[]) {
+  if (!runs.length) return [];
+  return tx.event.findMany({
+    where: {
+      threadId,
+      runId: { in: runs.map((run) => run.id) },
+      type: {
+        in: [
+          "thread.progress",
+          "thread.subagent",
+          "run.started",
+          "run.waiting_input",
+          "computer.takeover.requested",
+          "agent.tool.called",
+        ],
+      },
+    },
+    orderBy: { seq: "asc" },
+  });
+}
+
 export async function threadSnapshot(
-  deps: { prisma: PrismaClient },
+  deps: { prisma: PrismaClient; events?: ThreadEvents },
   target: ThreadTarget,
   viewerId?: string,
 ): Promise<ThreadSnapshot> {
@@ -25,115 +90,124 @@ export async function threadSnapshot(
   // past thread.message.created while the ask message page still omits it — leaving
   // waiting_input with no AskCard.
   if (target.kind === "bot") {
-    const computerId = target.bot.computer?.id;
+    // A private bot's chat is the viewer's own, and so is the computer it works on.
+    const privateBot = isPrivateBot(target.bot);
+    const sharedComputer = privateBot ? null : target.bot.computer;
+    const sharedComputerId = sharedComputer?.id;
     const core = await deps.prisma.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
-        const [messagePage, last, activeRuns, busyOrFailed, shared, computer, work] =
-          await Promise.all([
-            loadMessagePage(tx, target.threadId, undefined, THREAD_MESSAGE_PAGE_SIZE),
-            tx.event.findFirst({
-              where: { threadId: target.threadId },
-              orderBy: { seq: "desc" },
-              select: { seq: true },
-            }),
-            tx.run.findMany({
-              where: {
-                botId: target.botId,
-                status: { in: [...ACTIVE_RUN_STATUSES] },
-                OR: [
-                  { trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] } },
-                  { status: { in: ["waiting_input", "waiting_takeover"] } },
-                ],
-                AND: [
-                  {
-                    OR: [
-                      { threadId: target.threadId },
-                      {
-                        trigger: BACKGROUND_HELPER_TRIGGER,
-                        status: "waiting_input",
-                        sourceMessage: { threadId: target.threadId },
-                      },
-                    ],
-                  },
-                ],
-              },
-              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-              include: { routine: { select: { name: true } } },
-            }),
-            tx.run.findFirst({
-              where: {
-                botId: target.botId,
-                threadId: target.threadId,
-                // Background ticket work stays silent; waiting is handled above.
-                trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
-                status: { in: [...ACTIVE_RUN_STATUSES, "failed"] },
-              },
-              // The id tiebreak keeps ordering deterministic under equal
-              // timestamps, matching the supersession probe below.
-              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            }),
-            spaceIsShared(tx, target.bot.spaceId),
-            computerId ? tx.computer.findUnique({ where: { id: computerId } }) : null,
-            resolveComputerWork(tx, {
-              computerId,
+        await lockRows(tx, { threads: target.threadId }, { mode: "share" });
+        const [
+          messagePage,
+          last,
+          activeRuns,
+          newestTerminal,
+          shared,
+          computer,
+          sharedWork,
+          pendingVideos,
+        ] = await Promise.all([
+          loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
+          tx.event.findFirst({
+            where: { threadId: target.threadId },
+            orderBy: { seq: "desc" },
+            select: { seq: true },
+          }),
+          tx.run.findMany({
+            where: {
               botId: target.botId,
-              botName: target.bot.name,
-            }),
-          ]);
-        const run = pickPrimaryPrivateActiveRun(activeRuns) ?? busyOrFailed;
-        // A failure only surfaces while it is still the newest terminal run, or a stale
-        // failure would reappear on every load. Compare by ordering, not timestamps:
-        // equal createdAt values reverse under gt/gte.
-        const newestTerminal =
-          run?.status === "failed"
-            ? await tx.run.findFirst({
-                where: {
-                  botId: target.botId,
-                  threadId: target.threadId,
-                  // Background failures must not bury a user-visible failure.
-                  trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
-                  status: { in: ["failed", "completed", "cancelled"] },
+              status: { in: [...ACTIVE_RUN_STATUSES] },
+              OR: [
+                { trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] } },
+                { status: { in: ["waiting_input", "waiting_takeover"] } },
+              ],
+              AND: [
+                {
+                  OR: [
+                    { threadId: target.threadId },
+                    {
+                      trigger: BACKGROUND_HELPER_TRIGGER,
+                      status: "waiting_input",
+                      sourceMessage: { threadId: target.threadId },
+                    },
+                  ],
                 },
-                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                select: { id: true },
+              ],
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            include: { routine: { select: { name: true } } },
+          }),
+          // A failure only surfaces while it is still the newest terminal run, or a stale
+          // failure would reappear on every load. Reading the single newest terminal run
+          // handles both failure lookup and supersession in one query.
+          tx.run.findFirst({
+            where: {
+              botId: target.botId,
+              threadId: target.threadId,
+              // Background ticket work stays silent; waiting is handled above.
+              trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
+              status: { in: ["failed", "completed", "cancelled"] },
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          }),
+          !privateBot && spaceIsShared(tx, target.bot.spaceId),
+          privateBot
+            ? viewerId
+              ? tx.computer.findUnique({
+                  where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
+                })
+              : null
+            : sharedComputerId
+              ? tx.computer.findUnique({ where: { id: sharedComputerId } })
+              : null,
+          !privateBot
+            ? resolveComputerWork(tx, {
+                computer: sharedComputer,
+                botId: target.botId,
+                botName: target.bot.name,
               })
-            : null;
-        const currentRun = run?.status === "failed" && newestTerminal?.id !== run.id ? null : run;
+            : null,
+          loadPendingVideos(tx, target.threadId),
+        ]);
+        const work =
+          sharedWork ??
+          (await resolveComputerWork(tx, {
+            computer,
+            botId: target.botId,
+            botName: target.bot.name,
+          }));
+        const primary = pickPrimaryPrivateActiveRun(activeRuns);
+        const failure = newestTerminal?.status === "failed" ? newestTerminal : null;
+        // A question left unanswered can wait for days; it must not hide a later reply's failure.
+        // Its run may be older than the question, so compare with when it began to wait.
+        const failedSince =
+          primary?.status === "waiting_input" &&
+          failure &&
+          (failure.completedAt ?? failure.createdAt) > primary.updatedAt;
+        const currentRun = failedSince ? failure : (primary ?? failure);
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
-        const liveEvents =
-          liveRuns.length > 0
-            ? await tx.event.findMany({
-                where: {
-                  threadId: target.threadId,
-                  runId: { in: liveRuns.map((run) => run.id) },
-                  type: {
-                    in: [
-                      "thread.progress",
-                      "thread.subagent",
-                      "run.waiting_input",
-                      "computer.takeover.requested",
-                      "agent.tool.called",
-                      "agent.tool.completed",
-                    ],
-                  },
-                },
-                orderBy: { seq: "asc" },
-              })
-            : [];
+        const [liveEvents, helperQuestionRuns] = await Promise.all([
+          loadLiveEvents(tx, target.threadId, liveRuns),
+          loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+        ]);
         return {
           messagePage,
           last,
           run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
-          activeRuns,
+          activeRuns: [...activeRuns, ...helperQuestionRuns],
           liveEvents,
           shared,
           computer,
           work,
+          pendingVideos,
         };
       },
       { timeout: 15_000, maxWait: 5_000 },
     );
+    let computer = core.computer;
+    if (await recoverAbandonedBoot({ prisma: deps.prisma, events: deps.events }, computer)) {
+      computer = await deps.prisma.computer.findUnique({ where: { id: computer!.id } });
+    }
     return {
       botId: target.botId,
       threadId: target.threadId,
@@ -142,83 +216,75 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
-      computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
+      computer: toComputerStatus(target.botId, computer, core.work, core.shared, viewerId),
+      ...(core.pendingVideos.length ? { pendingVideos: core.pendingVideos } : {}),
     };
   }
 
   const core = await deps.prisma.$transaction(
     async (tx) => {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
-      const [messagePage, last, activeRuns, recentTerminals, memberStatuses] = await Promise.all([
-        loadMessagePage(tx, target.threadId, undefined, THREAD_MESSAGE_PAGE_SIZE),
-        tx.event.findFirst({
-          where: { threadId: target.threadId },
-          orderBy: { seq: "desc" },
-          select: { seq: true },
-        }),
-        tx.run.findMany({
-          where: {
-            AND: [
-              {
-                OR: [
-                  { threadId: target.threadId },
-                  {
-                    trigger: BACKGROUND_HELPER_TRIGGER,
-                    status: "waiting_input",
-                    sourceMessage: { threadId: target.threadId },
-                  },
-                ],
-              },
-            ],
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-            // Waiting peer and ticket asks stay answerable. Busy ticket runs stay off
-            // the transcript; only their waiting_input / waiting_takeover states surface.
-            OR: [
-              { trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] } },
-              { status: { in: ["waiting_input", "waiting_takeover"] } },
-            ],
-          },
-          orderBy: { createdAt: "desc" },
-          include: { routine: { select: { name: true } } },
-        }),
-        // Recently updated terminals (completion bumps updatedAt). pickLatestTerminalRun then
-        // ranks by completedAt ?? createdAt so null timestamps cannot revive a stale failure.
-        tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
-            status: { in: ["failed", "completed", "cancelled"] },
-          },
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: 50,
-        }),
-        botRunStatuses(tx, target.memberBotIds),
-      ]);
-      const liveEvents =
-        activeRuns.length > 0
-          ? await tx.event.findMany({
-              where: {
-                threadId: target.threadId,
-                runId: { in: activeRuns.map((run) => run.id) },
-                type: {
-                  in: [
-                    "thread.progress",
-                    "thread.subagent",
-                    "run.waiting_input",
-                    "computer.takeover.requested",
-                    "agent.tool.called",
-                    "agent.tool.completed",
+      await lockRows(tx, { threads: target.threadId }, { mode: "share" });
+      const [messagePage, last, activeRuns, [terminalRun], memberStatuses, pendingVideos] =
+        await Promise.all([
+          loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
+          tx.event.findFirst({
+            where: { threadId: target.threadId },
+            orderBy: { seq: "desc" },
+            select: { seq: true },
+          }),
+          tx.run.findMany({
+            where: {
+              AND: [
+                {
+                  OR: [
+                    { threadId: target.threadId },
+                    {
+                      trigger: BACKGROUND_HELPER_TRIGGER,
+                      status: "waiting_input",
+                      sourceMessage: { threadId: target.threadId },
+                    },
                   ],
                 },
-              },
-              orderBy: { seq: "asc" },
-            })
-          : [];
-      const terminalRun = pickLatestTerminalRun(recentTerminals);
+              ],
+              status: { in: [...ACTIVE_RUN_STATUSES] },
+              // Waiting peer and ticket asks stay answerable. Busy ticket runs stay off
+              // the transcript; only their waiting_input / waiting_takeover states surface.
+              OR: [
+                { trigger: { notIn: [...hiddenTriggers] } },
+                { status: { in: ["waiting_input", "waiting_takeover"] } },
+              ],
+            },
+            orderBy: { createdAt: "desc" },
+            include: { routine: { select: { name: true } } },
+          }),
+          // A late metadata write must not change which run ended last. Older cancellations
+          // lack a completion timestamp, so rank them by creation time in the same query.
+          tx.$queryRaw<Array<Parameters<typeof mapRunWithRetryEligibility>[1]>>`
+          SELECT id, "userId", "botId", "threadId", "taskId", status, trigger, "routineId",
+                 "modelProvider", "modelId", error, "startedAt", "completedAt", "createdAt", "sourceMessageId"
+          FROM runs
+          WHERE "threadId" = ${target.threadId}
+            AND trigger NOT IN (${hiddenTriggerSql})
+            AND status IN ('failed', 'completed', 'cancelled')
+          ORDER BY COALESCE("completedAt", "createdAt") DESC, "createdAt" DESC, id DESC
+          LIMIT 1`,
+          botRunStatuses(tx, target.memberBotIds, viewerId),
+          loadPendingVideos(tx, target.threadId),
+        ]);
+      const [liveEvents, helperQuestionRuns] = await Promise.all([
+        loadLiveEvents(tx, target.threadId, activeRuns),
+        loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+      ]);
       return {
         messagePage,
         last,
         activeRuns,
+        helperQuestionRuns,
+        latestTerminal: terminalRun && {
+          id: terminalRun.id,
+          createdAt: terminalRun.createdAt.toISOString(),
+          completedAt: terminalRun.completedAt?.toISOString() ?? null,
+        },
         failedRun:
           terminalRun?.status === "failed" &&
           !activeRuns.some((run) => run.retryOfRunId === terminalRun.id)
@@ -230,11 +296,13 @@ export async function threadSnapshot(
             : null,
         liveEvents,
         memberStatuses,
+        pendingVideos,
       };
     },
     { timeout: 15_000, maxWait: 5_000 },
   );
-  const primaryActiveRun = pickPrimaryActiveRun(core.activeRuns);
+  const primaryActiveRuns = core.activeRuns.map(mapRun);
+  const activeRuns = [...primaryActiveRuns, ...core.helperQuestionRuns.map(mapRun)];
   return {
     groupId: target.groupId,
     groupName: target.groupName,
@@ -246,19 +314,45 @@ export async function threadSnapshot(
     cursor: core.last?.seq ?? -1,
     messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
     olderCursor: core.messagePage.olderCursor,
-    // Match the live reducer: a failed latest terminal stays in run even while siblings are
-    // still active or start late. A newer completed/cancelled terminal clears it.
-    run: core.failedRun ?? (primaryActiveRun ? mapRun(primaryActiveRun) : null),
-    activeRuns: core.activeRuns.map(mapRun),
+    run: groupRunHeadline(primaryActiveRuns, core.failedRun),
+    latestTerminal: core.latestTerminal,
+    activeRuns,
+    ...(core.pendingVideos.length ? { pendingVideos: core.pendingVideos } : {}),
   };
 }
 
-/** Keep waiting asks and takeovers in the group headline ahead of newer busy runs. */
-function pickPrimaryActiveRun<T extends { status: string }>(runs: readonly T[]): T | undefined {
-  return (
-    runs.find((run) => run.status === "waiting_input" || run.status === "waiting_takeover") ??
-    runs[0]
-  );
+/**
+ * Running background helpers that posted a pending tool_question card in this thread. Included in
+ * activeRuns so the card is answerable, without promoting the helper to the thread's primary run.
+ */
+function loadPendingToolQuestionHelperRuns(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  messages: ThreadSnapshot["messages"],
+  activeRuns: readonly { id: string }[],
+) {
+  const known = new Set(activeRuns.map((run) => run.id));
+  const missingIds = [
+    ...new Set(
+      messages.flatMap((message) =>
+        message.runId &&
+        !known.has(message.runId) &&
+        message.blocks.some((block) => isToolQuestionOpen(block))
+          ? [message.runId]
+          : [],
+      ),
+    ),
+  ];
+  if (missingIds.length === 0) return Promise.resolve([]);
+  return tx.run.findMany({
+    where: {
+      id: { in: missingIds },
+      trigger: BACKGROUND_HELPER_TRIGGER,
+      status: "running",
+      sourceMessage: { threadId },
+    },
+    include: { routine: { select: { name: true } } },
+  });
 }
 
 /** Private threads prioritize takeover, then live work, while pending cards stay active. */
@@ -273,28 +367,17 @@ function pickPrimaryPrivateActiveRun<T extends { status: string }>(
   );
 }
 
-function pickLatestTerminalRun<T extends { id: string; createdAt: Date; completedAt: Date | null }>(
-  runs: T[],
-): T | null {
-  if (runs.length === 0) return null;
-  return runs.reduce((best, run) => {
-    const bestEnd = (best.completedAt ?? best.createdAt).getTime();
-    const runEnd = (run.completedAt ?? run.createdAt).getTime();
-    if (runEnd !== bestEnd) return runEnd > bestEnd ? run : best;
-    if (run.createdAt.getTime() !== best.createdAt.getTime()) {
-      return run.createdAt > best.createdAt ? run : best;
-    }
-    return run.id > best.id ? run : best;
-  });
-}
-
 function messagesWithLiveEvents(
   persisted: ThreadSnapshot["messages"],
   liveEvents: Parameters<typeof projectMessages>[0],
   runs: NonNullable<Parameters<typeof projectMessages>[1]>,
 ) {
   const live = projectMessages(liveEvents, runs).filter((message) => {
-    if (message.blocks.some((block) => block.kind === "progress" || block.kind === "steps")) {
+    if (
+      message.blocks.some(
+        (block) => block.kind === "progress" || block.kind === "steps" || block.kind === "thinking",
+      )
+    ) {
       return true;
     }
     if (!message.id.startsWith("subagent:")) return false;

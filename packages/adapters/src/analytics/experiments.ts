@@ -32,7 +32,7 @@ export function createExperiments<C extends ExperimentCatalog = typeof EXPERIMEN
 
 export type Experiments = ReturnType<typeof createExperiments<typeof EXPERIMENTS>>;
 
-const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
+const walkthroughEvents = new Set<AnalyticsEvent["name"]>([
   "account_created",
   "screen_viewed",
   "signup_survey_answered",
@@ -42,23 +42,32 @@ const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
   "run_completed",
 ]);
 
+// Judged on a routine made in the first days and on whether people come back to message.
+const firstRoutineOfferEvents = new Set<AnalyticsEvent["name"]>([
+  "account_created",
+  "routine_created",
+  "message_sent",
+]);
+
 /** Use the account assignment even when billing syncs or a worker finishes the run later. */
 export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
   experiments: Experiments,
 ): ProductAnalytics | undefined {
-  if (!analytics || !experiments.running("signup-survey-order")) return analytics;
+  const walkthrough = experiments.running("onboarding-walkthrough");
+  const routineOffer = experiments.running("first-routine-offer");
+  if (!analytics || (!walkthrough && !routineOffer)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
-      // Outcomes join to this signup cohort. Accounts outside it are never enrolled by an outcome.
-      const eligibleSignup =
-        event.name !== "account_created" || event.surface === "web" || event.surface === "desktop";
-      const orderTags =
-        eligibleSignup && surveyOrderEvents.has(event.name)
-          ? experiments.tags("signup-survey-order", userId)
-          : undefined;
-      analytics.capture(userId, event, identity, orderTags ? { ...tags, ...orderTags } : tags);
+      let extra: Record<string, string> | undefined;
+      if (walkthrough && walkthroughEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
+      }
+      if (routineOffer && firstRoutineOfferEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("first-routine-offer", userId) };
+      }
+      analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { AgentImportNeed } from "@rakazo/contracts";
+import type { AgentImportNeed, AgentImportPlan, AgentImportSource } from "@rakazo/contracts";
 
 type ImportNeedMessage = { id: string; message: string; values?: Record<string, string> };
 
@@ -65,4 +65,36 @@ export function importNeedMessage(need: AgentImportNeed): ImportNeedMessage {
 
 export function englishImportNeed({ message, values }: ImportNeedMessage): string {
   return message.replace(/\{(\w+)\}/g, (match, name: string) => values?.[name] ?? match);
+}
+
+export function importSkipMessage(
+  entry: Pick<AgentImportPlan["skipped"][number], "reason" | "blockedByOrganization">,
+  source: AgentImportSource,
+): ImportNeedMessage {
+  switch (entry.reason) {
+    case "runtime":
+      return /* i18n */ { id: "90AAFu", message: "Not used by Rakazo" };
+    case "invalid_skill":
+      return /* i18n */ { id: "QEZEZN", message: "Not a valid skill" };
+    case "builtin":
+      return /* i18n */ { id: "-7fBMP", message: "Built-in" };
+    case "unsupported":
+      return entry.blockedByOrganization
+        ? /* i18n */ { id: "JNsT-o", message: "Blocked by your organization" }
+        : /* i18n */ { id: "kR-emp", message: "Not supported in Rakazo" };
+    case "connected":
+      return /* i18n */ { id: "R6lLw5", message: "Already connected" };
+    case "invalid_file":
+      return /* i18n */ { id: "QUyEZ3", message: "Could not read these files" };
+    case "reconnect":
+      return /* i18n */ { id: "V8qY-n", message: "Connect it again" };
+    case "contains_key":
+      return /* i18n */ { id: "I2yMBi", message: "Looks like it contains a key" };
+    case "not_copied":
+      return /* i18n */ { id: "KJ_eAL", message: "Excluded" };
+    case "default":
+      return source === "hermes"
+        ? /* i18n */ { id: "VHIcxi", message: "Default from Hermes" }
+        : /* i18n */ { id: "mxQegU", message: "Default from OpenClaw" };
+  }
 }

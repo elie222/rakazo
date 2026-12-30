@@ -28,7 +28,13 @@ export async function reviewOwnerContext(
           await ctx.trust.loadOwnerWords(),
           ...earlier,
           // Only a task that cannot hold outside text counts as the owner's words.
-          ...(taskPromptIsOutside(ctx.run, ctx.source.ownerStartedRun) ? [] : [ctx.task.prompt]),
+          ...(taskPromptIsOutside(
+            ctx.run,
+            ctx.source.ownerStartedRun && !ctx.source.senderUnverified,
+            ctx.task.prompt,
+          )
+            ? []
+            : [ctx.task.prompt]),
         ],
         outsideText: ctx.state.outsideText,
       })

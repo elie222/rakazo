@@ -87,12 +87,27 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     await close?.();
   });
 
+  const savePeerUpdate = () =>
+    createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [
+        {
+          kind: "bot_message_received",
+          fromBotId: "bot-peer",
+          fromBotName: "Reviewer",
+          text: "I filed the review.",
+        },
+      ],
+    });
+
   /** A typed message whose reply failed. */
   const failedReply = async ({
     trigger = "user",
     retryable = true,
     hasSource = true,
     hasFollowUp = false,
+    hasSavedPeerUpdate = false,
   } = {}) => {
     const message = await createThreadMessage(system, {
       threadId,
@@ -101,13 +116,17 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
       blocks: [{ kind: "text", text: "Summarize the open tickets." }],
     });
     const work = { spaceId: actor.spaceId, botId, threadId, userId: actor.userId };
-    const task = await system.task.create({
-      data: { ...work, prompt: "Summarize the open tickets.", status: "running" },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      ...work,
+      prompt: "Summarize the open tickets.",
+      status: "running",
+    };
     const run = await system.run.create({
       data: {
         ...work,
         taskId: task.id,
+        prompt: task.prompt,
         status: "running",
         trigger,
         sourceMessageId: hasSource ? message.id : null,
@@ -127,6 +146,7 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
         blocks: [{ kind: "text", text: "Only the urgent tickets." }],
       });
     }
+    if (hasSavedPeerUpdate) await savePeerUpdate();
     const attempt = await system.attempt.create({
       data: { runId: run.id, fence: 1, status: "running" },
     });
@@ -173,6 +193,20 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     });
   });
 
+  it.each(["before", "after"])(
+    "keeps a reply retryable when a peer update is saved %s failure",
+    async (timing) => {
+      const { run } = await failedReply({ hasSavedPeerUpdate: timing === "before" });
+      if (timing === "after") await savePeerUpdate();
+
+      const response = await call("get", { botId });
+      expect(await response.json()).toMatchObject({
+        json: { run: { id: run.id, retryable: true } },
+      });
+      expect((await retry(run.id)).status).toBe(200);
+    },
+  );
+
   it("drops retry eligibility when someone sends a newer group message", async () => {
     const groupId = await useGroupThread();
     const { run } = await failedReply();
@@ -194,11 +228,14 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     const groupId = await useGroupThread();
     const { run } = await failedReply();
     const work = { spaceId: actor.spaceId, botId, threadId, userId: actor.userId };
-    const task = await system.task.create({
-      data: { ...work, prompt: "Run a check.", status: "running" },
-    });
+
     await system.run.create({
-      data: { ...work, taskId: task.id, status: "running", trigger: "routine" },
+      data: {
+        ...work,
+        prompt: "Run a check.",
+        status: "running",
+        trigger: "routine",
+      },
     });
     const response = await call("get", { groupId });
     const body = (await response.json()) as { json: { run: { id: string; retryable?: boolean } } };
@@ -225,7 +262,7 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     const { runId } = first.body.json as { runId: string };
     const queued = await system.run.findUniqueOrThrow({
       where: { id: runId },
-      include: { task: true },
+      omit: { prompt: false },
     });
     expect(queued).toMatchObject({
       status: "queued",
@@ -237,7 +274,11 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
       modelId: "openai/gpt-4o",
       modelPinned: true,
     });
-    expect(queued.task.prompt).toBe("Summarize the open tickets.");
+    expect(queued.taskId).not.toBe(run.taskId);
+    await expect(
+      system.run.findUniqueOrThrow({ where: { taskId: run.taskId } }),
+    ).resolves.toMatchObject({ id: run.id, status: "failed" });
+    expect(queued.prompt).toBe("Summarize the open tickets.");
     expect((await system.message.findUniqueOrThrow({ where: { id: message.id } })).runId).toBe(
       runId,
     );
@@ -291,7 +332,7 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
           SELECT count(*)::int AS count
           FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock'
-            AND query LIKE 'SELECT id FROM threads WHERE id = % FOR UPDATE'
+            AND query LIKE '%FROM "threads"%FOR UPDATE'
         `;
           expect(waiting?.count).toBe(2);
         },
@@ -341,11 +382,8 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     async (status) => {
       const { run } = await failedReply();
       const work = { spaceId: actor.spaceId, botId, threadId, userId: actor.userId };
-      const task = await system.task.create({
-        data: { ...work, prompt: "work", status: "queued" },
-      });
       await system.run.create({
-        data: { ...work, taskId: task.id, status, trigger: "routine" },
+        data: { ...work, prompt: "work", status, trigger: "routine" },
       });
       expect((await retry(run.id)).status).toBe(409);
       expect(enqueue).not.toHaveBeenCalled();

@@ -18,8 +18,22 @@ const INTEGRATIONS_PATH = "/integrations";
 const MARK_SIZE = 26;
 // Matches the header's gap above its buttons, plus a little room for the home indicator.
 const HOME_INDICATOR_ROOM = 8;
+const FOOTER_BUTTON_SIZE = 44;
+const FOOTER_PADDING_TOP = 8;
 
-/** The sidebar's shortcuts to Settings and connected apps. */
+function footerPaddingBottom(insetsBottom: number) {
+  return 8 + Math.min(insetsBottom, HOME_INDICATOR_ROOM);
+}
+
+/** Room the floating sidebar footer needs beyond the bottom safe area. */
+export function inboxFooterRoom(insetsBottom: number) {
+  return Math.max(
+    0,
+    FOOTER_PADDING_TOP + FOOTER_BUTTON_SIZE + footerPaddingBottom(insetsBottom) - insetsBottom,
+  );
+}
+
+/** The sidebar's shortcuts to Settings and connected apps, floating over the list. */
 export function InboxFooter({ columnInsets }: { columnInsets: { left: number; right: number } }) {
   const inboxStyles = useThemedStyles(createInboxStyles);
   const styles = useThemedStyles(createStyles);
@@ -29,12 +43,13 @@ export function InboxFooter({ columnInsets }: { columnInsets: { left: number; ri
   const marks = useConnectedAppMarks();
   return (
     <View
+      pointerEvents="box-none"
       style={[
         styles.footer,
         {
           paddingLeft: 16 + columnInsets.left,
           paddingRight: 16 + columnInsets.right,
-          paddingBottom: 8 + Math.min(insets.bottom, HOME_INDICATOR_ROOM),
+          paddingBottom: footerPaddingBottom(insets.bottom),
         },
       ]}
     >
@@ -112,10 +127,14 @@ function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
     footer: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingTop: 8,
+      paddingTop: FOOTER_PADDING_TOP,
     },
     apps: { height: 44, justifyContent: "center" },
     appsButton: {

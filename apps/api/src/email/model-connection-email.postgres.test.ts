@@ -3,13 +3,20 @@ import {
   BillingEmulator,
   createLifecycleEmailSender,
   EmailEmulator,
+  GooglePlayBillingProvider,
+  GooglePlayEmulator,
   LIFECYCLE_EMAIL_GAP_MS,
 } from "@rakazo/adapters";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import type { Actor } from "@rakazo/contracts";
-import { LIFECYCLE_EMAIL_KINDS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, billingAccountForOrganization, claimProductEmail, createDb } from "@rakazo/db";
+import {
+  asSystem,
+  billingAccountForOrganization,
+  billingConfiguration,
+  claimProductEmail,
+  createDb,
+} from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBillingService } from "../billing/billing.js";
 import {
@@ -20,12 +27,18 @@ import {
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 const WEB_ORIGIN = "https://app.example.test";
+/** The mails this file covers; note-emails.postgres.test.ts has the others. */
+const KINDS = ["model-credit", "agent-import"] as const;
 type LifecycleJob = BackgroundJobPayloads["email.lifecycle"];
+const { plans: PLANS } = billingConfiguration()!;
+const STARTER_MICROS = BigInt(PLANS.trial.includedCreditCents) * 10_000n;
+const PLAN_CREDIT_MICROS = BigInt(PLANS.standard.includedCreditCents) * 10_000n;
 
 dbTests("model connection email", () => {
   const stamp = `connect-${process.pid}-${Date.now()}`;
   const ids: string[] = [];
   const provider = new BillingEmulator({ modelCredits: true, namespace: stamp });
+  const play = new GooglePlayEmulator();
   const email = new EmailEmulator();
   const queued: BackgroundJob[] = [];
   const jobs = {
@@ -50,9 +63,10 @@ dbTests("model connection email", () => {
     billing = createBillingService({
       prisma,
       provider,
+      stores: [new GooglePlayBillingProvider(play.config())],
       webOrigin: WEB_ORIGIN,
       scheduleLifecycleEmail: lifecycleEmailScheduler({
-        kinds: LIFECYCLE_EMAIL_KINDS,
+        kinds: KINDS,
         prisma,
         jobs,
         webOrigin: WEB_ORIGIN,
@@ -61,7 +75,7 @@ dbTests("model connection email", () => {
       }),
     });
     send = createLifecycleEmailSender({
-      kinds: LIFECYCLE_EMAIL_KINDS,
+      kinds: KINDS,
       prisma,
       email,
       jobs,
@@ -76,8 +90,7 @@ dbTests("model connection email", () => {
     await db.pool.end();
   });
 
-  /** An owner whose own-key trial just started, and the job that start queued. */
-  async function subscriber(label: string, service = billing) {
+  async function createOwner(label: string) {
     const id = `${stamp}-${label}`;
     ids.push(id);
     const actor: Actor = {
@@ -97,10 +110,21 @@ dbTests("model connection email", () => {
     await prisma.member.create({
       data: { id, organizationId: id, userId: id, role: "owner", createdAt },
     });
+    return { id, actor };
+  }
+
+  /** An owner whose legacy BYOK-only plan just started, and the jobs that start queued. */
+  async function subscriber(label: string, service = billing, trial = false, unified = false) {
+    const { id, actor } = await createOwner(label);
     const before = queued.length;
     await service.selectFunding(actor, "byok");
     const customer = (await billingAccountForOrganization(prisma, id))!.customerId;
-    provider.completeByokCheckout(customer);
+    const subscriptionId = provider.completeByokCheckout(customer);
+    if (!unified) {
+      const sub = provider.subscriptions.find((s) => s.subscriptionId === subscriptionId);
+      if (sub) sub.byokPriceCents = 1500;
+    }
+    if (!trial) provider.setStatus(customer, "active");
     await service.sync(customer);
     const [job, importJob] = queued.slice(before);
     return {
@@ -112,12 +136,35 @@ dbTests("model connection email", () => {
     };
   }
 
+  const PLAN_ALLOWANCE_MICROS = 0n;
   const sentTo = (id: string) =>
     email.sent.filter((message) => message.to === `${id}@example.test`);
   const claims = (id: string) => prisma.emailSend.count({ where: { userId: id } });
   const balance = async (id: string) =>
     (await prisma.modelCreditAccount.findUnique({ where: { organizationId: id } }))
       ?.balanceMicros ?? 0n;
+
+  it("queues onboarding once when a pending Play purchase becomes paid without a trial", async () => {
+    const { id, actor } = await createOwner("play");
+    const before = queued.length;
+    const { accountId } = await billing.startStorePurchase(actor);
+    play.buy("purchase", { accountId });
+    play.update("purchase", { subscriptionState: "SUBSCRIPTION_STATE_PENDING" });
+    await billing.verifyStorePurchase(actor, "purchase");
+    expect(queued).toHaveLength(before);
+
+    play.update("purchase", { subscriptionState: "SUBSCRIPTION_STATE_ACTIVE" });
+    await billing.syncStorePurchase("purchase");
+    await billing.verifyStorePurchase(actor, "purchase");
+    const added = queued.slice(before);
+    expect(added).toMatchObject([
+      { payload: { kind: "model-credit", organizationId: id, userId: id } },
+      { payload: { kind: "agent-import", organizationId: id, userId: id } },
+    ]);
+    expect(await balance(id)).toBe(0n);
+    await send(added[0]!.payload as LifecycleJob);
+    expect(await balance(id)).toBe(STARTER_MICROS);
+  });
 
   it("queues one job a day after an own-key plan starts, grants the credit and mails it once", async () => {
     const before = queued.length;
@@ -142,7 +189,7 @@ dbTests("model connection email", () => {
 
     const [message, ...extra] = sentTo(id);
     expect(extra).toHaveLength(0);
-    expect(await balance(id)).toBe(2_000_000n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + STARTER_MICROS);
     expect(message!.subject).toBe("Test subject");
     expect(message!.text).toContain(`${WEB_ORIGIN}/app`);
     expect(message!.text).toContain(`${WEB_ORIGIN}/sign-in?next=%2Fonboarding%2Fmodel`);
@@ -158,6 +205,35 @@ dbTests("model connection email", () => {
     ]);
   });
 
+  it("skips the reminder after the trial owner has tried the starter credits", async () => {
+    const { id, job } = await subscriber("tried", billing, true);
+    expect(await balance(id)).toBe(STARTER_MICROS);
+    await prisma.modelCreditLot.updateMany({
+      where: { organizationId: id },
+      data: { usedMicros: 1n, availableMicros: 1_999_999n },
+    });
+    await send(job);
+    expect(sentTo(id)).toHaveLength(0);
+  });
+
+  it("skips scheduling and sending the model-credit email for unified AI-included plans", async () => {
+    const before = queued.length;
+    const { id } = await subscriber("unified-plan", billing, false, true);
+    const added = queued.slice(before);
+    expect(added.map((entry) => entry.payload)).toEqual([
+      expect.objectContaining({ kind: "agent-import", organizationId: id, userId: id }),
+    ]);
+
+    await send({
+      kind: "model-credit",
+      organizationId: id,
+      userId: id,
+      message: { subject: "Test", text: "Test", html: "<p>Test</p>" },
+    });
+    expect(sentTo(id)).toHaveLength(0);
+    expect(await balance(id)).toBe(PLAN_CREDIT_MICROS);
+  });
+
   it("drops the job once the owner has connected a model", async () => {
     const { id, job } = await subscriber("connected");
     await prisma.userModelCredential.create({
@@ -166,7 +242,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(0);
     expect(await claims(id)).toBe(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 
   it("drops the job once a model is connected for the whole organization", async () => {
@@ -183,7 +259,7 @@ dbTests("model connection email", () => {
     });
     await send(job);
     expect(sentTo(id)).toHaveLength(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 
   it.each(["canceled", "unpaid"] as const)("drops the job when the plan is %s", async (status) => {
@@ -193,7 +269,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(0);
     expect(await claims(id)).toBe(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 
   it("sends nothing, and grants nothing, to an owner who was given the credit before", async () => {
@@ -202,7 +278,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(0);
     expect(await claims(id)).toBe(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 
   it("drops the job for an organization that runs on hosted credits", async () => {
@@ -221,7 +297,7 @@ dbTests("model connection email", () => {
     await send(chose.job);
     await send(funded.job);
     expect([...sentTo(chose.id), ...sentTo(funded.id)]).toHaveLength(0);
-    expect(await balance(chose.id)).toBe(0n);
+    expect(await balance(chose.id)).toBe(PLAN_ALLOWANCE_MICROS);
     expect(await balance(funded.id)).toBe(1n);
   });
 
@@ -234,7 +310,7 @@ dbTests("model connection email", () => {
     });
     await send(job);
     expect(sentTo(id)).toHaveLength(1);
-    expect(await balance(id)).toBe(2_000_001n);
+    expect(await balance(id)).toBe(STARTER_MICROS + 1n);
   });
 
   it("writes only to a verified, active owner who has not opted out, of an organization that is staying", async () => {
@@ -289,7 +365,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(1);
     // The credit came with the first try; the mail that announces it followed after the gap.
-    expect(await balance(id)).toBe(2_000_000n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + STARTER_MICROS);
   });
 
   it("lets only one of two different mails racing for the same person through", async () => {
@@ -407,6 +483,6 @@ dbTests("model connection email", () => {
     });
     await importSender(connectJob);
     expect(sentTo(id)).toHaveLength(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 });

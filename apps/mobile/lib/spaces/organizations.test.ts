@@ -1,4 +1,5 @@
 import type { OrganizationList } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adoptDeletedSpaceFallback } from "../api/api-server";
 import { markNavigatorMounted } from "../navigation/navigator-mounted";
@@ -8,13 +9,16 @@ import {
   activeOrganization,
   ensureOrganizations,
   leaveDeletedOrganization,
+  openInboxChat,
   organizationSwitchActions,
   organizationSwitchEpoch,
+  refreshOrganizationReads,
   selectSpaceAcrossOrganizations,
   switchOrganization,
 } from "./organizations";
 
 const state = vi.hoisted(() => ({
+  account: 1,
   selected: "space-a1" as string | null,
   remembered: {} as Record<string, string>,
   selectSpace: vi.fn(),
@@ -37,7 +41,10 @@ vi.mock("../api/api", () => ({
   rpc: state.rpc,
   selectedSpaceId: () => state.selected,
 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../api/session", () => ({
+  currentSessionGeneration: () => 1,
+  currentSessionAccountGeneration: () => state.account,
+}));
 
 const work: Organization = {
   id: "org-work",
@@ -87,6 +94,7 @@ let unmountNavigator: () => void = () => {};
 beforeEach(() => {
   unmountNavigator = markNavigatorMounted();
   queryClient.clear();
+  state.account = 1;
   state.selected = "space-a1";
   state.remembered = {};
   state.rpc.mockReset();
@@ -186,6 +194,69 @@ describe("switchOrganization", () => {
 describe("selectSpaceAcrossOrganizations", () => {
   const list: OrganizationList = { activeOrganizationId: work.id, organizations: [work, home] };
 
+  it("drops both queued and in-flight taps after an account switch", async () => {
+    const started = deferred();
+    const response = deferred<OrganizationList>();
+    state.rpc.mockImplementationOnce(() => {
+      started.resolve();
+      return response.promise;
+    });
+    const pending = selectSpaceAcrossOrganizations("space-b2");
+    await started.promise;
+    const queued = selectSpaceAcrossOrganizations("space-b1");
+    state.account++;
+    state.selected = "new-account";
+    response.resolve(list);
+    expect(await Promise.all([pending, queued])).toEqual([false, false]);
+    expect(state.selected).toBe("new-account");
+    expect(state.remembered).toEqual({});
+  });
+
+  it("cancels a pending chat when the user picks an organization during lookup", async () => {
+    const started = deferred();
+    const response = deferred<OrganizationList>();
+    state.rpc.mockImplementationOnce(() => {
+      started.resolve();
+      return response.promise;
+    });
+    const opened = vi.fn();
+    const failed = vi.fn();
+    const chat = openInboxChat("space-b2", opened, failed);
+    await started.promise;
+    const choice = switchOrganization(home, list.organizations);
+    response.resolve(list);
+    await Promise.all([chat, choice]);
+    expect(opened).not.toHaveBeenCalled();
+    expect(failed).not.toHaveBeenCalled();
+    expect(state.selected).toBe(home.defaultSpaceId);
+  });
+
+  it("returns to the secondary Space left through a chat result", async () => {
+    state.selected = "space-a2";
+    state.rpc.mockResolvedValue(list);
+    await selectSpaceAcrossOrganizations("space-b2", state.selectSpace);
+    await switchOrganization(work, list.organizations);
+    expect(state.selected).toBe("space-a2");
+  });
+
+  it("returns to the current Space when it is tapped during an earlier switch", async () => {
+    state.rpc.mockResolvedValue(list);
+    const opened: string[] = [];
+    const first = openInboxChat(
+      "space-b2",
+      () => opened.push("first"),
+      () => opened.push("failed"),
+    );
+    const last = openInboxChat(
+      "space-a1",
+      () => opened.push("last"),
+      () => opened.push("failed"),
+    );
+    await Promise.all([first, last]);
+    expect(state.selected).toBe("space-a1");
+    expect(opened).toEqual(["last"]);
+  });
+
   it("switches organizations for a Space in another one", async () => {
     state.rpc.mockResolvedValue(list);
     seed("space-a1");
@@ -281,6 +352,19 @@ describe("the organization list", () => {
     queryClient.setQueryData(listKey("space-b1"), before);
     await switchOrganization(home, [work, home]);
     expect(queryClient.getQueryState(listKey("space-b1"))?.isInvalidated).toBe(true);
+  });
+
+  it("discards a stale inbox prefetch when organization access changes", async () => {
+    const old = deferred<OrganizationList>();
+    const latest = { activeOrganizationId: work.id, organizations: [work] };
+    state.rpc.mockReturnValueOnce(old.promise).mockResolvedValueOnce(latest);
+    const pending = ensureOrganizations();
+    await vi.waitFor(() => expect(state.rpc).toHaveBeenCalledOnce());
+    await refreshOrganizationReads();
+    old.resolve({ activeOrganizationId: home.id, organizations: [home] });
+    await pending;
+    await ensureOrganizations();
+    expect(queryClient.getQueryData(listKey("space-a1"))).toEqual(latest);
   });
 
   it("loads again on the next inbox load after a failed first try", async () => {

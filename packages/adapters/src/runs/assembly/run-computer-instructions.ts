@@ -16,6 +16,7 @@ import {
   hostComputerInstruction,
   PRIVATE_WORKSPACE_INSTRUCTION,
   persistentComputerInstruction,
+  RESUMABLE_SERVICES_INSTRUCTION,
 } from "./run-instructions.prompt.js";
 
 export async function loadComputerInstructions(
@@ -30,7 +31,7 @@ export async function loadComputerInstructions(
 ) {
   const { deps } = hold;
   const { heldForTakeover } = hold.takeover;
-  const { bot } = parts.records;
+  const { bot, shellProxyInstruction } = parts.records;
   const { context } = parts.connected;
   const { computerAvailable, computerKind, computerMode, graphical, storedComputer } =
     parts.computer;
@@ -67,19 +68,27 @@ export async function loadComputerInstructions(
   const hostInstruction = hostEnvironment
     ? hostComputerInstruction(computerKind, hostEnvironment)
     : undefined;
+  // Shared platform computer guidance only; per-host/per-computer/per-bot details go in
+  // workspaceInstruction so the leading system prefix stays cacheable across users.
   const computerInstruction = [
     COMPUTER_USE_INSTRUCTION,
-    hostInstruction
-      ? `${baseComputerInstruction} ${hostInstruction}`
-      : dockerToolInstruction
-        ? `${baseComputerInstruction} ${dockerToolInstruction}`
-        : baseComputerInstruction,
+    !hostInstruction && dockerToolInstruction
+      ? `${baseComputerInstruction} ${dockerToolInstruction}`
+      : baseComputerInstruction,
+    sandboxKindCapabilities(computerKind).systemdOnResume &&
+      offeredToolNames.has("shell") &&
+      RESUMABLE_SERVICES_INSTRUCTION,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const workspaceInstruction = [
+    computerMode === "team" ? teamWorkspaceInstruction(bot.id) : PRIVATE_WORKSPACE_INSTRUCTION,
+    hostInstruction,
+    !sandboxKindCapabilities(computerKind).nativeShell && shellProxyInstruction,
     diskNoteInstruction(storedComputer),
   ]
     .filter(Boolean)
     .join(" ");
-  const workspaceInstruction =
-    computerMode === "team" ? teamWorkspaceInstruction(bot.id) : PRIVATE_WORKSPACE_INSTRUCTION;
   return { hostEnvironment, computerInstruction, workspaceInstruction };
 }
 

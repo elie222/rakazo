@@ -1,9 +1,12 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import {
+  legacyRoutineFromSubscriptions,
   PageIconColorSchema,
   ReplyQuotesSchema,
-  RoutineEventFiltersSchema,
+  RoutineEventFilterSchema,
+  RoutineSubscriptionsSchema,
 } from "@rakazo/contracts";
+import { conversationModeOf } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
   JsonColumnMismatchError,
@@ -11,6 +14,7 @@ import {
   reportJsonColumnOnce,
 } from "../database/json-column.js";
 import { runAsTenant } from "../database/row-security.js";
+import { readStateFor } from "../threads/thread-reads.js";
 
 const PAGE = 200;
 
@@ -84,24 +88,20 @@ export async function readAccountExport(
     prisma.spaceMember.findMany({
       where: { userId, space: { deletingAt: null } },
       orderBy: [{ space: { createdAt: "asc" } }, { spaceId: "asc" }],
-      select: { role: true, space: { select: { id: true, name: true, createdAt: true } } },
+      select: { space: { select: { id: true, name: true, createdAt: true } } },
     }),
   ]);
   return {
     userId,
     user,
-    spaces: memberships.map(({ role, space }) => {
+    spaces: memberships.map(({ space }) => {
       const tenant = { spaceId: space.id, userId };
       const written: Written = { artifacts: [], botIds: [] };
       return {
         id: space.id,
         name: space.name,
         createdAt: space.createdAt.toISOString(),
-        records: () =>
-          runGeneratorAsTenant(
-            tenant,
-            spaceRecords(prisma, tenant, { owner: role === "owner", written }),
-          ),
+        records: () => runGeneratorAsTenant(tenant, spaceRecords(prisma, tenant, written)),
         artifacts: async function* () {
           yield* written.artifacts;
         },
@@ -140,7 +140,7 @@ const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 async function* spaceRecords(
   prisma: PrismaClient,
   tenant: Tenant,
-  { owner, written }: { owner: boolean; written: Written },
+  written: Written,
 ): AsyncGenerator<AccountExportRecord> {
   const { spaceId, userId } = tenant;
   const sections = await prisma.botSection.findMany({
@@ -159,6 +159,12 @@ async function* spaceRecords(
   const bots = await prisma.bot.findMany({
     where: tenant,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    // The exporter's own mute, which lives on their read state rather than the shared bot: on
+    // the bot's chat, or for a private bot on the exporter's own chat with it.
+    include: {
+      thread: { select: { reads: readStateFor(userId) } },
+      memberThreads: { where: { memberUserId: userId }, select: { reads: readStateFor(userId) } },
+    },
   });
   const botIds = new Set(bots.map((bot) => bot.id));
   written.botIds.push(...botIds);
@@ -173,6 +179,9 @@ async function* spaceRecords(
       color: bot.color,
       avatarSet: bot.avatarSet,
       notifyOnFinish: bot.notifyOnFinish,
+      muted:
+        (conversationModeOf(bot) === "private" ? bot.memberThreads[0] : bot.thread)?.reads[0]
+          ?.muted ?? null,
       pinned: bot.pinned,
       position: bot.position,
       sectionId: bot.sectionId,
@@ -185,19 +194,25 @@ async function* spaceRecords(
       modelId: bot.modelId,
       thinkingLevel: bot.thinkingLevel,
       disabledBuiltinTools: bot.disabledBuiltinTools,
+      allSkills: bot.allSkills,
+      allowedSkillIds: bot.allowedSkillIds,
       teamChatAmbientEnabled: bot.teamChatAmbientEnabled,
       teamChatRules: bot.teamChatRules,
       crossSpaceCommunication: bot.crossSpaceCommunication,
       dailyCheckIns: bot.dailyCheckIns,
       fleetManagement: bot.fleetManagement,
       replyMode: bot.replyMode === "messages" ? "messages" : "chat",
+      conversationMode: conversationModeOf(bot),
       createdAt: iso(bot.createdAt),
     };
 
   const groups = await prisma.chatGroup.findMany({
     where: tenant,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    include: { members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
+    include: {
+      members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      thread: { select: { reads: readStateFor(userId) } },
+    },
   });
   const groupIds = new Set(groups.map((group) => group.id));
   const ownGroup = (id: string | null) => (id && groupIds.has(id) ? id : null);
@@ -210,14 +225,17 @@ async function* spaceRecords(
       sectionId: group.sectionId,
       archivedAt: isoOrNull(group.archivedAt),
       botIds: group.members.flatMap((member) => (botIds.has(member.botId) ? [member.botId] : [])),
+      muted: group.thread?.reads[0]?.muted ?? null,
       createdAt: iso(group.createdAt),
     };
 
   for (let cursor = ""; ; ) {
     const pages = await prisma.page.findMany({
-      where: { ...tenant, id: { gt: cursor } },
+      // Like files, a page from a private chat would come back reachable from shared chats.
+      where: { ...tenant, id: { gt: cursor }, memberUserId: null },
       orderBy: { id: "asc" },
       take: PAGE,
+      include: { sidebarPins: { where: { userId }, select: { createdAt: true } } },
     });
     for (const page of pages) {
       yield {
@@ -228,7 +246,7 @@ async function* spaceRecords(
         title: page.title,
         icon: page.icon,
         iconColor: PageIconColorSchema.safeParse(page.iconColor).data ?? null,
-        pinnedAt: isoOrNull(page.pinnedAt),
+        pinnedAt: isoOrNull(page.sidebarPins[0]?.createdAt ?? null),
         currentVersion: page.currentVersion,
         createdAt: iso(page.createdAt),
         updatedAt: iso(page.updatedAt),
@@ -260,9 +278,16 @@ async function* spaceRecords(
         id: { gt: cursor },
         externalConversationId: null,
         OR: [
-          { botId: { in: [...botIds] } },
-          { groupId: { in: [...groupIds] } },
-          { helperBotId: { in: [...botIds] } },
+          {
+            memberUserId: null,
+            OR: [
+              { botId: { in: [...botIds] } },
+              { groupId: { in: [...groupIds] } },
+              { helperBotId: { in: [...botIds] } },
+            ],
+          },
+          // The exporter's own private chats, whoever made the bot; helpers they started stay out.
+          { memberUserId: userId, memberBotId: { not: null } },
         ],
       },
       orderBy: { id: "asc" },
@@ -272,14 +297,21 @@ async function* spaceRecords(
         botId: true,
         groupId: true,
         helperBotId: true,
+        memberBotId: true,
+        memberBot: { select: { name: true } },
         historyCompactedUpToSeq: true,
         historyCompactionSummary: true,
         createdAt: true,
       },
     });
-    for (const thread of threads) {
+    for (const { memberBotId, memberBot, ...thread } of threads) {
       threadIds.add(thread.id);
-      yield { type: "thread", ...thread, createdAt: iso(thread.createdAt) };
+      yield {
+        type: "thread",
+        ...thread,
+        ...(memberBotId ? { memberBotId, memberBotName: memberBot?.name ?? "" } : {}),
+        createdAt: iso(thread.createdAt),
+      };
       for (let seq = -1; ; ) {
         const messages = await prisma.message.findMany({
           where: { threadId: thread.id, seq: { gt: seq } },
@@ -351,7 +383,8 @@ async function* spaceRecords(
   };
   for (let cursor = ""; ; ) {
     const roots = await prisma.artifact.findMany({
-      where: { ...tenant, id: { gt: cursor }, rootArtifactId: null },
+      // Files from private chats would come back shared, so they stay out like those chats.
+      where: { ...tenant, id: { gt: cursor }, rootArtifactId: null, memberUserId: null },
       orderBy: { id: "asc" },
       take: PAGE,
     });
@@ -359,7 +392,12 @@ async function* spaceRecords(
       yield artifactRecord(root);
       for (let version = 0; ; ) {
         const versions = await prisma.artifact.findMany({
-          where: { ...tenant, rootArtifactId: root.id, version: { gt: version } },
+          where: {
+            ...tenant,
+            rootArtifactId: root.id,
+            memberUserId: null,
+            version: { gt: version },
+          },
           orderBy: { version: "asc" },
           take: PAGE,
         });
@@ -396,7 +434,7 @@ async function* spaceRecords(
       };
       for (let revision = -1; ; ) {
         const revisions = await prisma.memoryRevision.findMany({
-          where: { documentId: document.id, revision: { gt: revision } },
+          where: { documentId: document.id, revision: { gt: revision, lte: document.revision } },
           orderBy: { revision: "asc" },
           take: PAGE,
         });
@@ -418,11 +456,68 @@ async function* spaceRecords(
     cursor = documents.at(-1)!.id;
   }
 
+  for (let cursor = ""; ; ) {
+    const documents = await prisma.memberMemoryDocument.findMany({
+      where: { spaceId, memberUserId: userId, id: { gt: cursor } },
+      orderBy: { id: "asc" },
+      take: PAGE,
+      include: { bot: { select: { name: true } } },
+    });
+    for (const document of documents) {
+      yield {
+        type: "member_memory_document",
+        id: document.id,
+        botId: document.botId,
+        botName: document.bot.name,
+        path: document.path,
+        content: document.content,
+        revision: document.revision,
+        createdAt: iso(document.createdAt),
+        updatedAt: iso(document.updatedAt),
+      };
+      for (let revision = -1; ; ) {
+        const revisions = await prisma.memberMemoryRevision.findMany({
+          // A save after the document was read must not leave history newer than its text.
+          where: { documentId: document.id, revision: { gt: revision, lte: document.revision } },
+          orderBy: { revision: "asc" },
+          take: PAGE,
+        });
+        for (const row of revisions)
+          yield {
+            type: "member_memory_revision",
+            id: row.id,
+            documentId: document.id,
+            revision: row.revision,
+            content: row.content,
+            sourceThreadId: ownThread(row.sourceThreadId),
+            createdAt: iso(row.createdAt),
+          };
+        if (revisions.length < PAGE) break;
+        revision = revisions.at(-1)!.revision;
+      }
+    }
+    if (documents.length < PAGE) break;
+    cursor = documents.at(-1)!.id;
+  }
+
   const routines = await prisma.routine.findMany({
-    where: { ...tenant, botId: { in: [...botIds] } },
+    where: { ...tenant, botId: { in: [...botIds] }, memberUserId: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  for (const routine of routines)
+  for (const routine of routines) {
+    const subscriptions = readJsonColumn(
+      RoutineSubscriptionsSchema,
+      routine.subscriptions,
+      { table: "routines", column: "subscriptions", id: routine.id },
+      "reject",
+    );
+    const watch = routine.watch;
+    const { filter, ...target } =
+      watch && typeof watch === "object" && !Array.isArray(watch) ? watch : {};
+    const { messageProvider, eventFilters } = legacyRoutineFromSubscriptions(
+      subscriptions,
+      filter == null ? undefined : RoutineEventFilterSchema.parse(filter),
+    );
     yield {
       type: "routine",
       id: routine.id,
@@ -434,26 +529,21 @@ async function* spaceRecords(
       timezone: routine.timezone,
       active: routine.active,
       notify: routine.notify,
+      sendToMessagingApp: routine.sendToMessagingApp,
       inChat: routine.inChat,
-      messageProvider: routine.messageProvider,
-      // An import brings routines in paused, so a condition that cannot be read is left for the
-      // owner to set again rather than stopping the archive.
-      eventFilters: readJsonColumn(
-        RoutineEventFiltersSchema,
-        routine.eventFilters,
-        { table: "routines", column: "eventFilters", id: routine.id },
-        { fallback: {} },
-      ),
+      messageProvider,
+      eventFilters,
       modelProvider: routine.modelProvider,
       modelId: routine.modelId,
       thinkingLevel: routine.thinkingLevel,
-      watch: json(routine.watch),
+      watch: json(watch ? target : null),
       endsAt: isoOrNull(routine.endsAt),
       createdAt: iso(routine.createdAt),
     };
+  }
 
   const scratchpad = await prisma.scratchpadItem.findMany({
-    where: { ...tenant, botId: { in: [...botIds] } },
+    where: { ...tenant, botId: { in: [...botIds] }, memberUserId: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const item of scratchpad)
@@ -482,66 +572,4 @@ async function* spaceRecords(
       files: json(skill.files),
       createdAt: iso(skill.createdAt),
     };
-
-  if (!owner) return;
-  const board = await prisma.board.findUnique({ where: { spaceId } });
-  if (!board) return;
-  yield { type: "board", id: board.id, name: board.name, ticketPrefix: board.ticketPrefix };
-  for (let number = 0; ; ) {
-    const tickets = await prisma.ticket.findMany({
-      where: { boardId: board.id, spaceId, number: { gt: number } },
-      orderBy: { number: "asc" },
-      take: PAGE,
-    });
-    for (const ticket of tickets) {
-      yield {
-        type: "ticket",
-        id: ticket.id,
-        number: ticket.number,
-        title: ticket.title,
-        description: ticket.description,
-        status: ticket.status,
-        priority: ticket.priority,
-        assigneeBotId: ownBot(ticket.assigneeBotId),
-        createdByBotId: ownBot(ticket.createdByBotId),
-        createdByExporter: ticket.createdByUserId === userId,
-        createdAt: iso(ticket.createdAt),
-        updatedAt: iso(ticket.updatedAt),
-        completedAt: isoOrNull(ticket.completedAt),
-        archivedAt: isoOrNull(ticket.archivedAt),
-      };
-      for (let cursor: { createdAt: Date; id: string } | null = null; ; ) {
-        const comments: Awaited<ReturnType<typeof prisma.ticketComment.findMany>> =
-          await prisma.ticketComment.findMany({
-            where: {
-              ticketId: ticket.id,
-              ...(cursor
-                ? {
-                    OR: [
-                      { createdAt: { gt: cursor.createdAt } },
-                      { createdAt: cursor.createdAt, id: { gt: cursor.id } },
-                    ],
-                  }
-                : {}),
-            },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            take: PAGE,
-          });
-        for (const comment of comments)
-          yield {
-            type: "ticket_comment",
-            id: comment.id,
-            ticketId: ticket.id,
-            authorBotId: ownBot(comment.authorBotId),
-            authoredByExporter: comment.authorUserId === userId,
-            body: comment.body,
-            createdAt: iso(comment.createdAt),
-          };
-        if (comments.length < PAGE) break;
-        cursor = comments.at(-1)!;
-      }
-    }
-    if (tickets.length < PAGE) break;
-    number = tickets.at(-1)!.number;
-  }
 }

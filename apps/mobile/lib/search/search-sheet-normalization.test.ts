@@ -21,6 +21,7 @@ const bot: SpaceBot = {
   parentBotId: null,
   status: "idle",
   runErrorId: null,
+  conversationMode: "shared",
 };
 const group: SpaceGroup = {
   ...common,

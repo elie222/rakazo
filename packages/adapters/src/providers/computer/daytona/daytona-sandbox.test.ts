@@ -15,7 +15,11 @@ import {
   DaytonaTimeoutError,
 } from "@daytona/sdk";
 import type { PageBrowserCommand } from "@rakazo/adapter-kit";
-import { SandboxRateLimitError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import {
+  SandboxRateLimitError,
+  SandboxUnavailableError,
+  WorkspaceTooLargeError,
+} from "@rakazo/adapter-kit";
 import { shellQuote } from "@rakazo/core/node/desktop-runtime";
 import { deferred } from "@rakazo/core/test-async";
 import { parse } from "shell-quote";
@@ -504,6 +508,7 @@ describe("DaytonaSandboxProvider", () => {
 
     await provider.stop(computer, context);
     expect(fixture.expireSignedPreviewUrl).toHaveBeenCalledWith(6100, "preview-token");
+    expect(fixture.sandbox.computerUse.stop).toHaveBeenCalledOnce();
     expect(fixture.stop).toHaveBeenCalledWith(120);
   });
 
@@ -560,6 +565,15 @@ describe("DaytonaSandboxProvider", () => {
     };
     const cases: Case[] = [
       { state: "started", expected: "running" },
+      {
+        state: "started",
+        desiredState: "stopped",
+        later: ["stopped"],
+        expected: "started",
+        call: "start",
+        // One poll of the start budget has passed.
+        timeout: 119,
+      },
       { state: "stopped", desiredState: "stopped", expected: "started", call: "start" },
       { state: "paused", desiredState: "paused", expected: "started", call: "start" },
       {
@@ -761,6 +775,37 @@ describe("DaytonaSandboxProvider", () => {
       fresh: false,
     };
 
+    it("does not stop after the caller aborts during teardown lookup", async () => {
+      const fixture = daytonaFixture({ id: "existing", state: "started" });
+      const provider = new DaytonaSandboxProvider({}, fixture.client);
+      const lookup = deferred<typeof fixture.sandbox>();
+      fixture.get.mockReturnValueOnce(lookup.promise);
+      const controller = new AbortController();
+      const stopping = provider.stop(computer, { ...context, signal: controller.signal });
+
+      controller.abort();
+      lookup.resolve(fixture.sandbox);
+
+      await expect(stopping).rejects.toThrow(/abort/i);
+      expect(fixture.stop).not.toHaveBeenCalled();
+      expect(fixture.sandbox.computerUse.stop).not.toHaveBeenCalled();
+    });
+
+    it("does not issue another stop after the caller aborts during a retry refresh", async () => {
+      const fixture = daytonaFixture({ id: "existing", state: "started" });
+      const provider = new DaytonaSandboxProvider({}, fixture.client);
+      const controller = new AbortController();
+      fixture.stop.mockRejectedValueOnce(new DaytonaNotFoundError("Region not found", 404));
+      fixture.refreshData.mockImplementationOnce(async () => {
+        controller.abort();
+      });
+
+      await expect(
+        provider.stop(computer, { ...context, signal: controller.signal }),
+      ).rejects.toThrow(/abort/i);
+      expect(fixture.stop).toHaveBeenCalledTimes(1);
+    });
+
     type Case = {
       state: SandboxState;
       later?: SandboxState[];
@@ -863,6 +908,18 @@ describe("DaytonaSandboxProvider", () => {
       if (expected) await expect(stopping).rejects.toThrow(expected.message);
       else await expect(stopping).resolves.toBeUndefined();
     });
+  });
+
+  it("skips guest shutdown and force-stops with discardUnsaved while revoking previews", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    await provider.connectScreen(computer, { view: "stream", interactive: false }, context);
+    await provider.stop(computer, context, { discardUnsaved: true });
+
+    expect(fixture.sandbox.computerUse.stop).not.toHaveBeenCalled();
+    expect(fixture.stop).toHaveBeenCalledWith(120, true);
+    expect(fixture.expireSignedPreviewUrl).toHaveBeenCalledWith(6100, "preview-token");
   });
 
   it("deletes the sandbox a timed-out create left behind", async () => {
@@ -1183,8 +1240,15 @@ describe("DaytonaSandboxProvider", () => {
       providerRef: "remote",
     };
 
+    fixture.remote.desiredState = "stopped";
     expect(await provider.isRunning(computer, context)).toBe(false);
     fixture.remote.state = "started";
+    await expect(provider.isRunning(computer, context)).rejects.toBeInstanceOf(
+      SandboxUnavailableError,
+    );
+    fixture.remote.desiredState = "started";
+    expect(await provider.isRunning(computer, context)).toBe(true);
+    fixture.remote.desiredState = undefined;
     expect(await provider.isRunning(computer, context)).toBe(true);
     expect(await provider.isRunning({ ...computer, kind: "e2b" }, context)).toBe(false);
     fixture.remote.missing = true;
@@ -1298,6 +1362,34 @@ describe("DaytonaSandboxProvider", () => {
     ).toBe(true);
 
     expect(provider.describe().capabilities.multiScreen).toBe(true);
+  });
+
+  it("refuses an already-aborted provision and deletes a sandbox created before abort", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      provider.provision(
+        { botId: "bot-a", homePath: "/unused" },
+        { ...context, signal: aborted.signal },
+      ),
+    ).rejects.toThrow();
+    expect(fixture.client.create).not.toHaveBeenCalled();
+
+    const duringCreate = new AbortController();
+    const created = deferred<typeof fixture.sandbox>();
+    fixture.client.create.mockReturnValueOnce(created.promise);
+    fixture.client.get.mockResolvedValueOnce(fixture.sandbox);
+    const pending = provider.provision(
+      { botId: "bot-a", homePath: "/unused" },
+      { ...context, signal: duringCreate.signal },
+    );
+    duringCreate.abort();
+    created.resolve(fixture.sandbox);
+    await expect(pending).rejects.toThrow();
+    expect(fixture.sandbox.delete).toHaveBeenCalledOnce();
   });
 });
 

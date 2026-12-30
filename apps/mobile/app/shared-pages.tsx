@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { errorText } from "../lib/api/user-error";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
@@ -13,6 +14,7 @@ import { useScreenQuery } from "../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../lib/query/settings-target";
 
 export default function SharedPagesScreen() {
+  const sideInsets = useSideInsets();
   const router = useRouter();
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -23,7 +25,11 @@ export default function SharedPagesScreen() {
   const items = list.isError ? [] : (list.data?.items ?? []);
   const next = list.isError ? null : list.data?.nextCursor;
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       {list.isPending ? <ActivityIndicator color={tokens.mutedForeground} /> : null}
       {list.error ? (
         <PageLoadFailure

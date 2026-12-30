@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -24,12 +24,14 @@ vi.mock("@rakazo/ui-web", () => ({
   Input: (props: ComponentProps<"input">) => <input {...props} />,
   Field: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   FieldGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  FormActions: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   FieldLabel: ({ htmlFor, children }: { htmlFor: string; children: ReactNode }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
   SectionHeading: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
+  CopyTextFallback: () => null,
   toast: { error: vi.fn() },
-  useCopyText: () => [false, () => undefined],
+  useCopyText: () => [false, () => Promise.resolve(true), false, () => undefined, ""],
 }));
 vi.mock("../account/ConfirmIdentityDialog", () => ({
   useIdentityConfirmation: () => ({

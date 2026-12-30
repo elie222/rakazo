@@ -8,6 +8,15 @@ export const MESSAGING_WEBHOOK_BASE_PATH = "/api/v1/messaging/webhook";
  * from per-message client nonces downstream.
  */
 export function mountMessagingWebhookRoutes(app: Hono, deps: { messaging: MessagingSurface }) {
+  app.all(`${MESSAGING_WEBHOOK_BASE_PATH}/:provider/:installationId`, async (c) => {
+    const response = deps.messaging.handleInstallationWebhook?.(
+      c.req.param("provider"),
+      c.req.param("installationId"),
+      c.req.raw,
+    );
+    if (!response) return c.json({ error: "Unknown provider" }, 404);
+    return response;
+  });
   app.all(`${MESSAGING_WEBHOOK_BASE_PATH}/:provider`, async (c) => {
     const response = deps.messaging.handleWebhook(c.req.param("provider"), c.req.raw);
     if (!response) return c.json({ error: "Unknown provider" }, 404);

@@ -1,11 +1,11 @@
 import { EventEmitter } from "node:events";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, installSecurityEventStore } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { UserDeviceSocket } from "./user-device-gateway.js";
 import {
   createUserDeviceToken,
-  hashUserDeviceToken,
   UserDeviceHub,
   UserDevices,
   userDeviceForwardSecret,
@@ -77,7 +77,7 @@ describePostgres("user devices (PostgreSQL)", () => {
         userId,
         name: "Laptop",
         platform: "linux",
-        tokenHash: hashUserDeviceToken(token),
+        tokenHash: hashToken(token),
         sessionId: session.id,
       },
     });
@@ -136,7 +136,7 @@ describePostgres("user devices (PostgreSQL)", () => {
           userId,
           name,
           platform: "linux",
-          tokenHash: hashUserDeviceToken(createUserDeviceToken()),
+          tokenHash: hashToken(createUserDeviceToken()),
           createdAt,
         },
       });
@@ -170,13 +170,13 @@ describePostgres("user devices (PostgreSQL)", () => {
         name: "Phone",
         platform: "android",
         kind: "mobile",
-        tokenHash: hashUserDeviceToken(token),
+        tokenHash: hashToken(token),
         createdAt: new Date(0),
       },
     });
     const computerId = `legacy-${suffix}`;
     const computerToken = createUserDeviceToken();
-    const computerTokenHash = hashUserDeviceToken(computerToken);
+    const computerTokenHash = hashToken(computerToken);
     const pairedAt = new Date(1000);
     const session = await prisma.session.create({
       data: {
@@ -232,7 +232,7 @@ describePostgres("user devices (PostgreSQL)", () => {
         userId,
         name: "Desktop",
         platform: "darwin",
-        tokenHash: hashUserDeviceToken(token),
+        tokenHash: hashToken(token),
         sessionId: session.id,
       },
     });
@@ -288,7 +288,7 @@ describePostgres("user devices (PostgreSQL)", () => {
         userId,
         name: "Desktop",
         platform: "darwin",
-        tokenHash: hashUserDeviceToken(token),
+        tokenHash: hashToken(token),
         sessionId: session.id,
       },
     });
@@ -340,7 +340,7 @@ describePostgres("user devices (PostgreSQL)", () => {
           platform: "linux",
           kind: "mobile",
           createdAt: new Date(0),
-          tokenHash: hashUserDeviceToken(createUserDeviceToken()),
+          tokenHash: hashToken(createUserDeviceToken()),
         },
       });
       async function connect(owner: string, reply: string, time: number) {
@@ -353,7 +353,7 @@ describePostgres("user devices (PostgreSQL)", () => {
             platform: "linux",
             kind: "computer",
             createdAt: new Date(time),
-            tokenHash: hashUserDeviceToken(token),
+            tokenHash: hashToken(token),
           },
         });
         const authenticated = await hub.authenticate(`Bearer ${token}`);

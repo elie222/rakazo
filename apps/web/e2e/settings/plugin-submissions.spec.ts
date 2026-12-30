@@ -69,6 +69,17 @@ test("an admin reviews plugin submissions from the emailed admin link", async ({
       json: { json: submissions.filter((row) => row.status === status) },
     });
   });
+  await page.route("**/rpc/marketplace/submissionCounts", async (route) => {
+    await route.fulfill({
+      json: {
+        json: {
+          pending: submissions.filter((row) => row.status === "pending").length,
+          approved: submissions.filter((row) => row.status === "approved").length,
+          rejected: submissions.filter((row) => row.status === "rejected").length,
+        },
+      },
+    });
+  });
   await page.route("**/rpc/marketplace/review", async (route) => {
     const input = route.request().postDataJSON().json as {
       id: string;
@@ -91,6 +102,9 @@ test("an admin reviews plugin submissions from the emailed admin link", async ({
 
   await page.goto("/admin/plugins");
   const panel = page.getByTestId("plugin-submissions");
+  await expect(panel.getByRole("tab", { name: "Pending" })).toContainText("3");
+  await expect(panel.getByRole("tab", { name: "Approved" })).toContainText("0");
+  await expect(panel.getByRole("tab", { name: "Rejected" })).toContainText("0");
   const rows = panel.getByTestId("plugin-submission");
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText("github.com/example/planning-notes");
@@ -125,6 +139,9 @@ test("an admin reviews plugin submissions from the emailed admin link", async ({
     { id: "submission-claim", decision: "approve" },
   ]);
 
+  await expect(panel.getByRole("tab", { name: "Pending" })).toContainText("0");
+  await expect(panel.getByRole("tab", { name: "Approved" })).toContainText("2");
+  await expect(panel.getByRole("tab", { name: "Rejected" })).toContainText("1");
   await panel.getByRole("tab", { name: "Rejected" }).click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("The repository has no manifest.");

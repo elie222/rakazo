@@ -1,9 +1,18 @@
-import { isServerRunError, normalizeRunError } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import { routineWakeupJob } from "@rakazo/adapter-kit";
+import { isComputerAllowanceUsed } from "@rakazo/contracts";
+import {
+  isOneShotRoutineCrons,
+  isServerRunError,
+  nextCronDateAcross,
+  normalizeRunError,
+} from "@rakazo/core";
+import type { Prisma, PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
+import { lockRows, runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RoutineRunRef } from "./routine-backoff.js";
-import { routineGroupThreadId } from "./routine-thread.js";
-import { postRoutineWatchMessage } from "./routine-watch.js";
+import { routineHomeThreadId } from "./routine-thread.js";
+import { firstWatchCheck, postRoutineWatchMessage } from "./routine-watch.js";
 
 /**
  * Failed runs in a row that pause a routine. A passing outage rarely fails more than a run or
@@ -24,7 +33,13 @@ async function failingStreak(
 ): Promise<{
   name: string;
   error: string;
-  routine: { threadId: string | null; spaceId: string };
+  failureCount: number;
+  routine: {
+    threadId: string | null;
+    spaceId: string;
+    userId: string;
+    memberUserId: string | null;
+  };
 } | null> {
   const routine = await client.routine.findUnique({
     where: { id: run.routineId },
@@ -35,6 +50,7 @@ async function failingStreak(
       failurePausedAt: true,
       threadId: true,
       spaceId: true,
+      memberUserId: true,
     },
   });
   if (!routine?.active || routine.userId !== run.userId) return null;
@@ -51,16 +67,26 @@ async function failingStreak(
     select: { status: true, error: true },
   });
   const error = recent[0]?.error;
-  if (!error || isServerRunError(error) || recent.length < ROUTINE_FAILURE_PAUSE_AFTER) {
+  if (!error || isServerRunError(error)) {
     return null;
   }
+  // An expired sign-in is already retired, so retrying cannot succeed until the user signs in again.
+  const threshold = pauseThreshold(error);
+  if (recent.length < threshold) return null;
   // A different failure, such as an internal error the call site never counts, breaks it.
   const cause = failureCause(error);
-  return recent.every(
-    (row) => row.status === "failed" && row.error && failureCause(row.error) === cause,
-  )
-    ? { name: routine.name, error, routine }
+  return recent
+    .slice(0, threshold)
+    .every((row) => row.status === "failed" && row.error && failureCause(row.error) === cause)
+    ? { name: routine.name, error, failureCount: threshold, routine }
     : null;
+}
+
+function pauseThreshold(error: string): number {
+  if (normalizeRunError(error).recovery === "signIn" || isComputerAllowanceUsed(error)) {
+    return 1;
+  }
+  return ROUTINE_FAILURE_PAUSE_AFTER;
 }
 
 function failureCause(error: string): string {
@@ -84,7 +110,7 @@ export async function pauseRoutineAfterRepeatedFailures(
   const paused = await bestEffort(
     "routine failure pause",
     deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await tx.$queryRaw`SELECT id FROM routines WHERE id = ${run.routineId} FOR UPDATE`;
+      await lockRows(tx, { routines: run.routineId });
       const streak = await failingStreak(tx, run);
       if (!streak) return null;
       await tx.routine.update({
@@ -95,51 +121,63 @@ export async function pauseRoutineAfterRepeatedFailures(
     }),
   );
   if (!paused) return;
-  const { kind, summary } = normalizeRunError(paused.error);
+  const { kind, recovery, summary } = normalizeRunError(paused.error);
   getLogger().warn("routine.paused_after_failures", {
     "routine.id": run.routineId,
     "space.id": run.spaceId,
     "bot.id": run.botId,
-    "routine.failure_count": ROUTINE_FAILURE_PAUSE_AFTER,
-    "run.failure_kind": kind ?? "unclassified",
+    "routine.failure_count": paused.failureCount,
+    "run.failure_kind": kind ?? recovery ?? "unclassified",
   });
   await bestEffort(
     "routine failure pause change",
     deps.events.publishSpaceChange?.(run.spaceId, "routines"),
   );
   // The chat its next run would use, as a scheduled tick picks it.
-  const threadId =
-    (await routineGroupThreadId(deps.prisma, paused.routine, run.botId)) ??
-    (
-      await deps.prisma.bot.findUnique({
-        where: { id: run.botId },
-        select: { thread: { select: { id: true } } },
-      })
-    )?.thread?.id;
+  const threadId = await bestEffort(
+    "routine failure pause thread",
+    routineHomeThreadId(deps.prisma, paused.routine, run.botId),
+  );
   if (!threadId) return;
+  const text =
+    recovery === "signIn"
+      ? `I paused the **${paused.name}** routine because your model sign-in expired.\n\nSign in again in Settings → Models, then turn the routine back on.`
+      : isComputerAllowanceUsed(paused.error)
+        ? `I paused the **${paused.name}** routine because you have no computer hours left.\n\nUpgrade your plan in Settings → Billing, or switch to a smaller computer or your own device in Settings → Computers, then turn the routine back on.`
+        : `I paused the **${paused.name}** routine because its last ${paused.failureCount} runs failed: ${summary}\n\nReply here and I'll help fix it.`;
   await postRoutineWatchMessage(deps, {
     spaceId: run.spaceId,
     threadId,
     botId: run.botId,
     role: "bot",
-    text: `I paused the **${paused.name}** routine because its last ${ROUTINE_FAILURE_PAUSE_AFTER} runs failed: ${summary}\n\nReply here and I'll help fix it.`,
+    text,
   });
 }
 
 /**
- * How the last finished run failed, for each routine that failing runs paused and that has not
- * been turned back on since, in the words its chat was told.
+ * Report the owner's last failure without attributing an old error to a manual stop.
  */
 export async function failurePausedRunErrors(
   prisma: PrismaClient,
-  routines: { id: string; userId: string; active: boolean; failurePaused: boolean }[],
+  routines: Pick<
+    Routine,
+    "id" | "userId" | "active" | "failurePaused" | "failurePausedAt" | "updatedAt"
+  >[],
 ): Promise<Map<string, string>> {
   const errors = new Map<string, string>();
   // One at a time: a bot can keep any number of paused routines.
-  for (const { id, userId, active, failurePaused } of routines) {
-    if (active || !failurePaused) continue;
+  for (const { id, userId, active, failurePaused, failurePausedAt, updatedAt } of routines) {
+    if (active || (!failurePaused && !failurePausedAt)) continue;
     const last = await prisma.run.findFirst({
-      where: { routineId: id, userId, trigger: "routine", status: { in: ["completed", "failed"] } },
+      where: {
+        routineId: id,
+        userId,
+        trigger: "routine",
+        status: { in: ["completed", "failed"] },
+        // The original backfill mistook a test while off for a resume. Only a run after the
+        // last edit can explain a fresh failure without reviving a pre-resume error.
+        ...(!failurePaused && { createdAt: { gt: updatedAt } }),
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { status: true, error: true },
     });
@@ -148,4 +186,112 @@ export async function failurePausedRunErrors(
     }
   }
   return errors;
+}
+
+function isCreditOrComputerPauseError(error: string): boolean {
+  return isComputerAllowanceUsed(error) || normalizeRunError(error).kind === "credit";
+}
+
+/**
+ * Re-enables routines in an organization that were auto-paused for exhausted computer hours or
+ * model credits once funds are added or a billing period resets. Routines paused manually or for
+ * other failures stay paused.
+ */
+export async function resumeCreditPausedRoutines(
+  deps: RoutineFailurePauseDeps & { jobs?: Pick<JobPublisher, "enqueue"> },
+  organizationId: string,
+  now = new Date(),
+): Promise<number> {
+  const candidates = await runAsSystem(
+    "find routines paused for exhausted credits or computer hours",
+    () =>
+      deps.prisma.routine.findMany({
+        where: {
+          active: false,
+          failurePaused: true,
+          space: { organizationId },
+          bot: { archivedAt: null },
+        },
+        select: {
+          id: true,
+          name: true,
+          spaceId: true,
+          botId: true,
+          userId: true,
+          memberUserId: true,
+          threadId: true,
+          crons: true,
+          timezone: true,
+          watch: true,
+          endsAt: true,
+        },
+      }),
+  );
+  if (candidates.length === 0) return 0;
+
+  let resumed = 0;
+  for (const routine of candidates) {
+    const last = await runAsSystem("check last run for credit-paused routine", () =>
+      deps.prisma.run.findFirst({
+        where: {
+          routineId: routine.id,
+          userId: routine.userId,
+          trigger: "routine",
+          status: { in: ["completed", "failed"] },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { status: true, error: true },
+      }),
+    );
+    if (last?.status !== "failed" || !last.error || !isCreditOrComputerPauseError(last.error)) {
+      continue;
+    }
+    const nextRunAt =
+      routine.watch != null
+        ? firstWatchCheck()
+        : routine.crons.length > 0 && !isOneShotRoutineCrons(routine.crons)
+          ? nextCronDateAcross(routine.crons, now, routine.timezone)
+          : null;
+    if (!nextRunAt || (routine.endsAt && nextRunAt > routine.endsAt)) continue;
+
+    const updated = await runAsSystem("resume credit-paused routine", () =>
+      deps.prisma.routine.updateMany({
+        where: { id: routine.id, active: false, failurePaused: true },
+        data: { active: true, failurePaused: false, failurePausedAt: null, nextRunAt },
+      }),
+    );
+    if (updated.count !== 1) continue;
+    resumed += 1;
+    if (deps.jobs) {
+      await bestEffort(
+        "enqueue resumed routine wakeup",
+        deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt)),
+      );
+    }
+    await bestEffort(
+      "publish resumed routine space change",
+      deps.events.publishSpaceChange?.(routine.spaceId, "routines"),
+    );
+    const threadId = await bestEffort(
+      "resumed routine home thread",
+      runAsSystem("find resumed routine home thread", () =>
+        routineHomeThreadId(deps.prisma, routine, routine.botId),
+      ),
+    );
+    if (threadId) {
+      await bestEffort(
+        "post resumed routine notice",
+        runAsSystem("post resumed routine notice", () =>
+          postRoutineWatchMessage(deps, {
+            spaceId: routine.spaceId,
+            threadId,
+            botId: routine.botId,
+            role: "bot",
+            text: `I resumed the **${routine.name}** routine now that credits and computer hours are available again.`,
+          }),
+        ),
+      );
+    }
+  }
+  return resumed;
 }

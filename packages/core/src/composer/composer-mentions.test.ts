@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   appendConnectorIntent,
   buildComposerMentionOptions,
+  canMentionTeammates,
+  composerMentionGroup,
   connectorIntentLine,
   filterComposerMentionTargets,
   mentionChipKey,
@@ -16,7 +18,36 @@ import {
 } from "./composer-mentions.js";
 import { mentionedGroupBotIds } from "./group-mentions.js";
 
+import { userMentionTargets } from "./user-mentions.js";
+
 describe("buildComposerMentionOptions", () => {
+  it("offers other people in shared chats and keeps their names and IDs on send", () => {
+    const roster = {
+      query: "",
+      bots: [],
+      groups: [],
+      routines: [],
+      connectors: [],
+      myUserId: "me",
+      people: [
+        { userId: "me", name: "Pat", email: "pat@example.test" },
+        { userId: "bea", name: "Bea Lee", email: "bea@example.test" },
+      ],
+    };
+    expect(canMentionTeammates({ conversationMode: "private" })).toBe(false);
+    expect(canMentionTeammates({ conversationMode: "shared", access: "selected" })).toBe(false);
+    expect(canMentionTeammates({ conversationMode: "shared" })).toBe(true);
+    const mentions = buildComposerMentionOptions(roster);
+    expect(mentions).toEqual(buildComposerMentionOptions({ ...roster, currentGroupId: "group" }));
+    const plan = resolveComposerSendPlan({
+      text: "@Bea Lee hello",
+      mentions,
+      hasAttachments: false,
+    });
+    expect(plan.trimmed).toBe("@Bea Lee hello");
+    expect(plan.mentionPayload).toEqual([{ kind: "person", id: "bea" }]);
+  });
+
   it("lists bots groups routines connectors and everyone", () => {
     const options = buildComposerMentionOptions({
       query: "",
@@ -34,10 +65,10 @@ describe("buildComposerMentionOptions", () => {
     expect(options.map((option) => option.kind)).toEqual([
       "everyone",
       "bot",
+      "connector",
+      "connector",
       "group",
       "routine",
-      "connector",
-      "connector",
     ]);
     expect(options.find((option) => option.kind === "bot")?.subtitle).toBe("Bot");
     expect(options.find((option) => option.name === "Gmail")?.subtitle).toBe("Connected");
@@ -52,9 +83,10 @@ describe("buildComposerMentionOptions", () => {
     }));
     const options = buildComposerMentionOptions({
       query: "",
-      currentGroupId: "g1",
-      includeEveryone: true,
-      groupMemberBotIds: ["b11", "b10"],
+      ...composerMentionGroup("g1", [
+        { botId: "b11", name: "Eleven" },
+        { botId: "b10", name: "Ten" },
+      ]),
       bots,
       groups: [],
       routines: [],
@@ -326,26 +358,68 @@ it("searches the readable fallback when a mention name is opaque", () => {
 });
 
 describe("mentionConnectorsFrom", () => {
-  it("lists connected apps, then catalog apps not yet covered by a connection", () => {
+  it("lists only real connections (connected first, then needing auth) and attaches catalog logos", () => {
     const catalogItem = { connected: false, noAuth: false };
     expect(
       mentionConnectorsFrom(
         [
-          { id: "c1", displayName: "Gmail", provider: "gmail", status: "connected" },
-          { id: "c2", displayName: "Notion", provider: "notion", status: "revoked" },
+          {
+            id: "c1",
+            connectorId: "k",
+            displayName: "Gmail",
+            provider: "gmail",
+            status: "connected",
+          },
+          {
+            id: "c2",
+            connectorId: "k",
+            displayName: "Notion",
+            provider: "notion",
+            status: "revoked",
+          },
         ],
         [
-          { ...catalogItem, connectorId: "k", slug: "GMAIL", name: "Google Mail" },
-          { ...catalogItem, connectorId: "k", slug: "gmail-work", name: "gmail" },
-          { ...catalogItem, connectorId: "k", slug: "notion", name: "Notion" },
-          { ...catalogItem, connectorId: "k", slug: "slack", name: "Slack", connected: true },
+          {
+            ...catalogItem,
+            connectorId: "k",
+            slug: "GMAIL",
+            name: "Google Mail",
+            logo: "https://example.test/gmail.svg",
+          },
+          { ...catalogItem, connectorId: "k", slug: "notion", name: "Notion", logo: null },
+          { ...catalogItem, connectorId: "k", slug: "slack", name: "Slack", connected: false },
           { ...catalogItem, connectorId: "k", slug: "weather", name: "Weather", noAuth: true },
         ],
       ),
     ).toEqual([
-      { id: "c1", name: "Gmail", authStatus: "connected", connectionId: "c1" },
-      { id: "catalog:k:notion", name: "Notion", authStatus: "needs_auth" },
+      {
+        id: "c1",
+        name: "Gmail",
+        authStatus: "connected",
+        connectionId: "c1",
+        logo: "https://example.test/gmail.svg",
+      },
+      { id: "c2", name: "Notion", authStatus: "needs_auth" },
     ]);
+  });
+
+  it("omits needs_auth real connections from mentionPayload and appends connector intent", () => {
+    const [notion] = buildComposerMentionOptions({
+      query: "",
+      bots: [],
+      groups: [],
+      routines: [],
+      connectors: mentionConnectorsFrom([
+        { id: "c2", displayName: "Notion", provider: "notion", status: "revoked" },
+      ]),
+    });
+    const plan = resolveComposerSendPlan({
+      text: "@Notion summarize",
+      mentions: [notion!],
+      hasAttachments: false,
+    });
+    expect(plan.mentionPayload).toEqual([]);
+    expect(plan.trimmed).toBe("summarize\n\nUse these connectors if relevant: Notion.");
   });
 });
 
@@ -424,6 +498,22 @@ describe("splitMentionText", () => {
       { text: ", " },
       { text: "@everyone", target: targets[2] },
       { text: "!" },
+    ]);
+  });
+
+  it("keeps a shared longer name plain without linking its unique prefix", () => {
+    const text = "ask @Research Writer and @Research";
+    const roster = userMentionTargets(
+      [
+        { botId: "short", name: "Research", color: "orange" },
+        { botId: "long", name: "Research Writer", color: "green" },
+      ],
+      text,
+      [{ id: "other", name: "research writer", color: "blue" }],
+    );
+    expect(splitMentionText(text, roster)).toEqual([
+      { text: "ask @Research Writer and " },
+      { text: "@Research", target: expect.objectContaining({ id: "short" }) },
     ]);
   });
 

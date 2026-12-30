@@ -94,7 +94,7 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
 
 export function normalizeImportProvider(provider: string): string {
   const id = provider.trim().toLowerCase();
-  return PROVIDER_ALIASES[id] ?? id;
+  return Object.hasOwn(PROVIDER_ALIASES, id) ? PROVIDER_ALIASES[id]! : id;
 }
 
 export function parseDotEnv(content: string): Record<string, string> {
@@ -232,6 +232,8 @@ function projectConfig(
         ...strings(model, ["default", "model", "provider"]),
         ...(keepModelKey ? keyEntry(model, "api_key", "base_url") : {}),
       },
+      // The zone Hermes runs jobs in when a job names none.
+      ...strings(config, ["timezone"]),
       ...(providers.length ? { providers: Object.fromEntries(providers) } : {}),
       ...(custom.length ? { custom_providers: custom } : {}),
       mcp_servers: mcpServers(config.mcp_servers),

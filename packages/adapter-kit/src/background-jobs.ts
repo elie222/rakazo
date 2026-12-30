@@ -1,9 +1,15 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
-import type { UnreferencedMachine } from "./computers.js";
+import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
 import type { TransactionalEmail } from "./notifications.js";
 
+// Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
+export const SEAT_SYNC_TASK = "billing.sync-seats" as const;
+export const SEAT_JOB_PREFIX = `${SEAT_SYNC_TASK}:`;
+export const SEAT_LEASE_PREFIX = "billing-seats:";
+
 export interface BackgroundJobPayloads {
+  [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
   "page.revise": { requestId: string };
   /** Removes an installed page app whose token was never used: its install never finished. */
@@ -11,7 +17,8 @@ export interface BackgroundJobPayloads {
   "routine.wakeup": { routineId: string; scheduledFor: string };
   /** Run a failed routine run once more; the payload names the failed run. */
   "routine.retry": { runId: string };
-  "computer.sleep": { computerId: string };
+  "computer.checkpoint": { computerId: string; target: string };
+  "computer.sleep": { computerId: string; renewHold?: boolean };
   /** Tell an API caller's callback address that its task settled; rechecks until it does. */
   "task.callback": { taskId: string };
   "computer.update": { updateId: string };
@@ -28,17 +35,15 @@ export interface BackgroundJobPayloads {
    * A placed phone call whose process stopped renewing its lease: point its audio at a live
    * process, or settle it when the call already ended.
    */
-  "phone_call.recover": { callId: string };
+  /** `hold`: only renew the call's credit hold, or end the call when it cannot. */
+  "phone_call.recover": { callId: string; hold?: boolean };
+  /** Retry termination independently of the media lease, which postpones recovery. */
+  "phone_call.hangup": { callId: string };
+  /** Wake the thread once the media holder finishes writing the final transcript. */
+  "phone_call.wake": { callId: string; threadId: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
-  "memory.purge-history": {
-    spaceId: string;
-    userId: string;
-    botId: string;
-    threadId: string;
-    generations: number[];
-    connectionIdentity: string;
-  };
+  "memory.purge-history": z.infer<typeof memoryPurge>;
   /**
    * `messageIds`: what the person sent while the run worked, which the run also answered.
    * `pending`: cleanup captured before submission. `unconfirmed` keeps checking through the
@@ -60,6 +65,8 @@ export interface BackgroundJobPayloads {
       source: { spaceId: string; userId: string; botId: string; threadId: string };
     };
   };
+  /** A separate task keeps older workers from dropping the destination check during a deploy. */
+  "memory.submit-turn": z.infer<typeof memorySubmission>;
   /** Backup for one recorded outgoing chat message, and the conversation queued behind it. */
   "messaging.send": { outboundId: string };
   /**
@@ -85,6 +92,8 @@ export interface BackgroundJobPayloads {
      * ahead makes it due now.
      */
     follower?: boolean;
+    /** Its transport cannot prove the sender (`MessagingInboundMessage.senderUnverified`). */
+    senderUnverified?: true;
   };
   /** Backup for recording and sending what an ended run said where its turn came from. */
   "messaging.reply": { runId: string };
@@ -142,6 +151,19 @@ export interface BackgroundJobPayloads {
   };
   /** Deletes a provider machine once no stored computer points at it and none may still keep it. */
   "computer.machine-cleanup": UnreferencedMachine;
+  /** Deletes a retired member computer with its machine and home; `userId` is its member. */
+  "computer.member-cleanup": { spaceId: string; userId: string; computerId: string };
+  /** Deletes an expired, failed, or deleting ephemeral dev sandbox. */
+  "dev-sandbox.cleanup": { sandboxId: string };
+  /** Deletes an ephemeral dev sandbox's provider machine after its row is gone (e.g. Space/Bot delete). */
+  "dev-sandbox.machine-delete": {
+    kind: string;
+    providerRef: string;
+    ownConnection: boolean;
+    connectionUserId: string | null;
+  };
+  /** Deletes a replaced or removed dev sandbox template snapshot at its provider. */
+  "dev-sandbox.template-delete": DevSandboxTemplateTarget;
   /** Backup for answering one inbound team-chat message, and the end of its routine routing. */
   "team_chat.engage": { externalMessageId: string };
   /** Decide whether a conversation's unanswered team-chat messages need the bot. */
@@ -159,7 +181,9 @@ export interface BackgroundJobPayloads {
       | "transcript"
       | "transcript-check"
       | "cleanup";
-    detached?: { provider: string; externalId?: string; recordingId?: string };
+    detached?: { provider: string; scheduled?: boolean; externalId?: string; recordingId?: string };
+    /** Renew the session's credit hold, or leave when it cannot; the previous release ignores it. */
+    hold?: boolean;
   };
   "purchase.poll": { purchaseId: string };
   /** Check a submitted video and post it when ready; the ID is the bot-visible job ID. */
@@ -232,13 +256,17 @@ export interface BackgroundJobAttempt {
   max: number;
 }
 
-export type BackgroundJobHandlers = {
+type JobHandlers = {
   [Name in BackgroundJobName]: (
     payload: BackgroundJobPayloads[Name],
     execution?: BackgroundJobExecution,
     attempt?: BackgroundJobAttempt,
   ) => Promise<void>;
 };
+
+// Only the API has billing credentials. General workers must not claim seat updates.
+export type BackgroundJobHandlers = Omit<JobHandlers, "billing.sync-seats"> &
+  Partial<Pick<JobHandlers, "billing.sync-seats">>;
 
 /**
  * Files one direct message's backup settle lists by name, those past the attachment cap
@@ -258,12 +286,30 @@ const lifecycleEmailPayload = z.object({
   }),
 });
 
-// compat-shim(after v0.20.0): delayed reminders can outlive the release that retired them.
-const retiredModelConnectionReminder = lifecycleEmailPayload.extend({
-  kind: z.literal("model-connection"),
+const memorySubmission = z.object({
+  runId: z.string().min(1),
+  messageIds: z.array(z.string().min(1)).optional(),
+  target: z.object({
+    connectionIdentity: z.string().min(1),
+    generation: z.number().int().min(0),
+    scope: z.enum(["isolated", "shared"]),
+    storage: z.enum(["turn", "session"]).optional(),
+  }),
+});
+
+const memoryPurge = z.object({
+  spaceId: z.string().min(1),
+  userId: z.string().min(1),
+  botId: z.string().min(1),
+  threadId: z.string().min(1),
+  generations: z.array(z.number().int().min(0)).min(1),
+  connectionIdentity: z.string().min(1),
+  recheck: z.literal(true).optional(),
+  botDeleted: z.literal(true).optional(),
 });
 
 const payloadSchemas = {
+  [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
   "run.continue": z.object({ runId: z.string().min(1) }),
@@ -273,7 +319,11 @@ const payloadSchemas = {
   }),
   "routine.retry": z.object({ runId: z.string().min(1) }),
   "computer.update": z.object({ updateId: z.string().min(1) }),
-  "computer.sleep": z.object({ computerId: z.string().min(1) }),
+  "computer.checkpoint": z.object({
+    computerId: z.string().min(1),
+    target: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
+  "computer.sleep": z.object({ computerId: z.string().min(1), renewHold: z.boolean().optional() }),
   "task.callback": z.object({ taskId: z.string().min(1) }),
   "computer.control-expire": z.object({
     computerId: z.string().min(1),
@@ -288,20 +338,16 @@ const payloadSchemas = {
     callId: z.string().min(1),
     releaseAnswerKey: z.uuid().optional(),
   }),
-  "phone_call.recover": z.object({ callId: z.uuid() }),
+  "phone_call.recover": z.object({ callId: z.uuid(), hold: z.boolean().optional() }),
+  "phone_call.hangup": z.object({ callId: z.uuid() }),
+  "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),
     userId: z.string().min(1).optional(),
   }),
-  "memory.purge-history": z.object({
-    spaceId: z.string().min(1),
-    userId: z.string().min(1),
-    botId: z.string().min(1),
-    threadId: z.string().min(1),
-    generations: z.array(z.number().int().min(0)).min(1),
-    connectionIdentity: z.string().min(1),
-  }),
+  "memory.purge-history": memoryPurge,
+  "memory.submit-turn": memorySubmission,
   "memory.retain-turn": z.object({
     runId: z.string().min(1),
     messageIds: z.array(z.string().min(1)).optional(),
@@ -340,6 +386,7 @@ const payloadSchemas = {
       )
       .max(MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS),
     follower: z.boolean().optional(),
+    senderUnverified: z.literal(true).optional(),
   }),
   "messaging.reply": z.object({ runId: z.string().min(1) }),
   "messaging.deliver": z.object({ runId: z.string().min(1).optional() }),
@@ -394,10 +441,32 @@ const payloadSchemas = {
     machineId: z.string().min(1),
     homeKey: z.string().min(1).optional(),
   }),
+  "computer.member-cleanup": z.object({
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    computerId: z.string().min(1),
+  }),
+  "dev-sandbox.cleanup": z.object({
+    sandboxId: z.string().min(1),
+  }),
+  "dev-sandbox.machine-delete": z.object({
+    kind: z.string().min(1),
+    providerRef: z.string().min(1),
+    ownConnection: z.boolean(),
+    connectionUserId: z.string().min(1).nullable(),
+  }),
+  "dev-sandbox.template-delete": z.object({
+    kind: z.string().min(1),
+    templateRef: z.string().min(1),
+    ownConnection: z.boolean(),
+    connectionUserId: z.string().min(1).nullable(),
+  }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
-  "meeting.calendar-sync": z.object({ connectionId: z.string().min(1) }),
+  "meeting.calendar-sync": z.object({
+    connectionId: z.string().min(1),
+  }),
   "meeting.work": z.object({
     sessionId: z.string().min(1),
     action: z.enum([
@@ -411,11 +480,13 @@ const payloadSchemas = {
     ]),
     detached: z
       .object({
+        scheduled: z.boolean().optional(),
         provider: z.string().min(1),
         externalId: z.string().min(1).optional(),
         recordingId: z.string().min(1).optional(),
       })
       .optional(),
+    hold: z.boolean().optional(),
   }),
   "purchase.poll": z.object({ purchaseId: z.string().min(1) }),
   "media.poll": z.object({ jobId: z.string().min(1) }),
@@ -435,21 +506,19 @@ export function parseBackgroundJob(name: string, payload: unknown): BackgroundJo
 }
 
 export async function dispatchBackgroundJob(
-  handlers: BackgroundJobHandlers,
+  handlers: Partial<BackgroundJobHandlers>,
   name: string,
   payload: unknown,
   execution?: BackgroundJobExecution,
   attempt?: BackgroundJobAttempt,
 ): Promise<void> {
-  if (name === "email.lifecycle" && retiredModelConnectionReminder.safeParse(payload).success) {
-    return;
-  }
   const job = parseBackgroundJob(name, payload);
   const handler = handlers[job.name] as (
     payload: typeof job.payload,
     execution?: BackgroundJobExecution,
     attempt?: BackgroundJobAttempt,
   ) => Promise<void>;
+  if (!handler) throw new Error(`No handler registered for ${name}`);
   if (attempt) await handler(job.payload, execution, attempt);
   else if (execution) await handler(job.payload, execution);
   else await handler(job.payload);
@@ -636,20 +705,6 @@ export function callExpireJob(
   };
 }
 
-export function phoneCallRecoverJobKey(callId: string): string {
-  return `phone_call.recover:${callId}`;
-}
-
-/** Recovers a phone call once its lease would have lapsed without renewal. */
-export function phoneCallRecoverJob(callId: string, availableAt: Date): BackgroundJob {
-  return {
-    name: "phone_call.recover",
-    payload: { callId },
-    availableAt,
-    replaceKey: phoneCallRecoverJobKey(callId),
-  };
-}
-
 export function historyCompactJobKey(threadId: string): string {
   return `history.compact:${threadId}`;
 }
@@ -661,101 +716,6 @@ export function historyCompactJobKey(threadId: string): string {
  * provider errors without storming.
  */
 export const HISTORY_COMPACT_MAX_ATTEMPTS = 4;
-
-export function messagingSendJobKey(outboundId: string): string {
-  return `messaging.send:${outboundId}`;
-}
-
-/** Tries of one outgoing chat message's backup job before the message is declared lost. */
-export const MESSAGING_SEND_MAX_ATTEMPTS = 5;
-
-/**
- * Backup for one outgoing chat message, due once the send that recorded it has had its time.
- * A clean failure moves it up; the job's retries carry on from there.
- */
-export function messagingSendJob(outboundId: string, availableAt: Date): BackgroundJob {
-  return {
-    name: "messaging.send",
-    payload: { outboundId },
-    availableAt,
-    replaceKey: messagingSendJobKey(outboundId),
-    maxAttempts: MESSAGING_SEND_MAX_ATTEMPTS,
-  };
-}
-
-export function messagingInboundSettleJobKey(provider: string, handle: string): string {
-  return `messaging.inbound_settle:${JSON.stringify([provider, handle])}`;
-}
-
-/**
- * Tries of one direct message's backup settle. Its work is a few keyed writes, so a handful rides
- * out a brief outage, and a job that cannot settle is given up within minutes, not days.
- */
-export const MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS = 5;
-
-/** The queue one sender's direct-message settles share, so their jobs run one at a time. */
-export function messagingInboundSettleQueue(identityId: string): string {
-  return `messaging.inbound:${identityId}`;
-}
-
-/**
- * Backup for settling one direct message whose files download after its webhook was answered.
- * One sender's jobs share a queue, so after a restart they still settle in the order they came.
- */
-export function messagingInboundSettleJob(
-  payload: BackgroundJobPayloads["messaging.inbound_settle"],
-  availableAt: Date,
-): BackgroundJob {
-  return {
-    name: "messaging.inbound_settle",
-    payload,
-    availableAt,
-    replaceKey: messagingInboundSettleJobKey(payload.provider, payload.handle),
-    queueName: messagingInboundSettleQueue(payload.identityId),
-    maxAttempts: MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
-  };
-}
-
-export function messagingReplyJobKey(runId: string): string {
-  return `messaging.reply:${runId}`;
-}
-
-export function messagingReplyJob(runId: string, availableAt?: Date): BackgroundJob {
-  return {
-    name: "messaging.reply",
-    payload: { runId },
-    replaceKey: messagingReplyJobKey(runId),
-    ...(availableAt ? { availableAt } : {}),
-  };
-}
-
-export function teamChatEngageJobKey(externalMessageId: string): string {
-  return `team_chat.engage:${externalMessageId}`;
-}
-
-/** Backup for answering an inbound team-chat message, or the end of its routine routing. */
-export function teamChatEngageJob(externalMessageId: string, availableAt: Date): BackgroundJob {
-  return {
-    name: "team_chat.engage",
-    payload: { externalMessageId },
-    availableAt,
-    replaceKey: teamChatEngageJobKey(externalMessageId),
-  };
-}
-
-/**
- * One conversation's ambient decision, due once it has been quiet. Each new message moves it
- * later, and the queue keeps two decisions for one conversation from running at once.
- */
-export function teamChatAmbientJob(conversationId: string, availableAt: Date): BackgroundJob {
-  return {
-    name: "team_chat.ambient",
-    payload: { conversationId },
-    availableAt,
-    replaceKey: `team_chat.ambient:${conversationId}`,
-    queueName: `team_chat.ambient:${conversationId}`,
-  };
-}
 
 export function historyCompactJob(threadId: string, userId?: string): BackgroundJob {
   return {
@@ -772,7 +732,8 @@ export function memoryPurgeHistoryJob(
   return {
     name: "memory.purge-history",
     payload,
-    replaceKey: `memory.purge-history:${JSON.stringify([payload.spaceId, payload.botId, payload.threadId, payload.generations, payload.connectionIdentity])}`,
+    ...(payload.recheck && { availableAt: new Date(Date.now() + 120_000) }),
+    replaceKey: `memory.purge-history:${payload.recheck ? "recheck:" : ""}${JSON.stringify([payload.spaceId, payload.botId, payload.threadId, payload.generations, payload.connectionIdentity])}`,
     maxAttempts: 12,
   };
 }
@@ -830,6 +791,27 @@ export function machineCleanupJob(machine: UnreferencedMachine, availableAt: Dat
     payload: machine,
     availableAt,
     replaceKey: machineCleanupJobKey(machine.provider, machine.machineId),
+    maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
+  };
+}
+
+export function memberComputerCleanupJobKey(computerId: string): string {
+  return `computer.member-cleanup:${computerId}`;
+}
+
+/**
+ * Deletes a retired member computer with its machine and home: due at `availableAt` as the
+ * backup to the cleanup right after the retirement commits, or now after that cleanup failed.
+ */
+export function memberComputerCleanupJob(
+  payload: BackgroundJobPayloads["computer.member-cleanup"],
+  availableAt?: Date,
+): BackgroundJob {
+  return {
+    name: "computer.member-cleanup",
+    payload,
+    ...(availableAt ? { availableAt } : {}),
+    replaceKey: memberComputerCleanupJobKey(payload.computerId),
     maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
   };
 }

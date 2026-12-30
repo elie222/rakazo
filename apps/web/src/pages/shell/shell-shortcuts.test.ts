@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +85,21 @@ describe("shellShortcut", () => {
     expect(shellShortcut(keyEvent({ key: "k", metaKey: true, shiftKey: true }), macApp)).toBeNull();
     expect(shellShortcut(keyEvent({ key: "k", metaKey: true, altKey: true }), macApp)).toBeNull();
     expect(shellShortcut(keyEvent({ key: "k", metaKey: true, repeat: true }), macApp)).toBeNull();
+  });
+
+  it("takes a letter key by its position on a layout without Latin letters", () => {
+    const press = (key: string, code: string, shiftKey = false) =>
+      shellShortcut(keyEvent({ key, code, ctrlKey: true, shiftKey }), windowsApp);
+    expect(press("л", "KeyK")).toEqual({ type: "command-menu" });
+    expect(press("Д", "KeyL")).toEqual({ type: "quote-selection" });
+    expect(press("Ф", "KeyA", true)).toEqual({ type: "integrations" });
+    // The Arabic B key types two characters.
+    expect(press("لا", "KeyB")).toEqual({ type: "toggle-sidebar" });
+    // AZERTY has A where QWERTY has Q, and a question mark where it has Shift+M.
+    expect(press("A", "KeyQ", true)).toEqual({ type: "integrations" });
+    expect(press("?", "KeyM", true)).toBeNull();
+    // An accented Latin letter stays itself.
+    expect(press("é", "KeyK")).toBeNull();
   });
 
   it("toggles the sidebar with Cmd on Apple keyboards and Ctrl elsewhere", () => {

@@ -45,7 +45,12 @@ for name in BETTER_AUTH_SECRET ENCRYPTION_KEY SCREEN_PROXY_SECRET SANDBOX_SUPERV
   existing="$(sed -n "s/^${name}=//p" "$tmp/cwd/.env")"
   [[ "$existing" != "$updater_token" ]] || fail "updater token reuses an application secret"
 done
-! grep -q '^COMPOSE_PROFILES=' "$tmp/cwd/.env" || fail "updater profile enabled without consent"
+if [[ "$(uname -s)" == Linux ]]; then
+  grep -qx 'COMPOSE_PROFILES=updater' "$tmp/cwd/.env" || fail "updater profile was not enabled on Linux"
+  grep -qx "RAKAZO_DEPLOY_DIR=$tmp/cwd" "$tmp/cwd/.env" || fail "deploy dir was not recorded on Linux"
+else
+  ! grep -q '^COMPOSE_PROFILES=' "$tmp/cwd/.env" || fail "updater profile enabled on non-Linux host"
+fi
 
 printf '\nRAKAZO_IMAGE_TAG_PREVIOUS=sha-1111111111111111111111111111111111111111\nRAKAZO_COMPUTER_IMAGE_TAG_PREVIOUS=sha-1111111111111111111111111111111111111111\n' >> "$tmp/cwd/.env"
 again="$(run_install)" || fail "second run failed: $again"

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
-import { MessagingDelivery } from "@rakazo/adapters";
+import { MessagingDelivery, STOPPED_BY_MESSAGE_NOTE } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -10,7 +10,6 @@ import {
   runAsSystem,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { STOPPED_BY_MESSAGE_NOTE } from "../threads/thread-stop.js";
 import { createMessagingInboundHandler } from "./messaging-inbound.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -107,9 +106,8 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
       threadId: identity.threadId,
       userId: identity.userId,
     };
-    const task = await system.task.create({ data: { ...owner, prompt: "work", status: "queued" } });
     return system.run.create({
-      data: { ...owner, taskId: task.id, status: "running", trigger: "user" },
+      data: { ...owner, prompt: "work", status: "running", trigger: "user" },
     });
   };
   const status = async (id: string) =>
@@ -247,7 +245,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
         name: "Replies",
         prompt: "Answer the message",
         crons: [],
-        messageProvider: "test",
+        subscriptions: [{ kind: "chat", provider: "test" }],
         active: true,
       },
     });

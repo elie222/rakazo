@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { AccountSecurity } from "@rakazo/contracts";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -7,7 +7,7 @@ import { fetchAccountSecurity, requestAccountDeletionCode } from "../../lib/auth
 import { authClient } from "../../lib/auth/auth";
 import { hasSignedInBefore, rememberSignedIn } from "../../lib/auth/returning-user";
 import { ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
-import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { runSessionSsoFlow } from "../../lib/auth/sso-flow";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { AccountAccess, LinkSsoRow } from "./AccountAccess";
@@ -32,7 +32,7 @@ vi.mock("../../lib/auth/auth", () => ({
   authClient: { linkSocial: vi.fn(), signIn: { social: vi.fn() }, deleteUser: vi.fn() },
 }));
 vi.mock("../../lib/auth/sso-flow", () => ({
-  runSsoFlow: vi.fn(async (begin) => begin(true, (url: string) => `popup:${url}`)),
+  runSessionSsoFlow: vi.fn(async (begin) => begin(true, (url: string) => `popup:${url}`)),
 }));
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -83,7 +83,10 @@ it("uses the shared desktop flow for linking", async () => {
   await render();
   await click("Link SSO");
   const failed = `${window.location.origin}${window.location.pathname}?sso-link=oidc`;
-  expect(runSsoFlow).toHaveBeenCalledWith(expect.any(Function), [window.location.href, failed]);
+  expect(runSessionSsoFlow).toHaveBeenCalledWith(expect.any(Function), [
+    window.location.href,
+    failed,
+  ]);
   expect(authClient.linkSocial).toHaveBeenCalledWith(
     expect.objectContaining({
       provider: "oidc",
@@ -102,7 +105,7 @@ it("shows a failed link's redirect error on the SSO row, not under Delete accoun
     expect(host.firstElementChild?.contains(alerts[0]!)).toBe(true);
     await click("Delete");
     await click("Sign in again");
-    const clean = `${window.location.origin}/`;
+    const clean = `${window.location.origin}/?confirm-deletion=1`;
     expect(authClient.signIn.social).toHaveBeenCalledWith(
       expect.objectContaining({ errorCallbackURL: `popup:${clean}` }),
     );
@@ -114,15 +117,31 @@ it("uses the shared desktop flow for account-bound deletion reauthentication", a
   await render();
   await click("Delete");
   await click("Sign in again");
-  expect(runSsoFlow).toHaveBeenCalledWith(expect.any(Function), [window.location.href]);
+  const returnTo = new URL(window.location.href);
+  returnTo.searchParams.set("confirm-deletion", "1");
+  expect(runSessionSsoFlow).toHaveBeenCalledWith(expect.any(Function), [returnTo.href]);
   expect(authClient.signIn.social).toHaveBeenCalledWith(
     expect.objectContaining({
       disableRedirect: true,
       additionalData: { reauthenticate: true },
-      callbackURL: `popup:${window.location.href}`,
-      errorCallbackURL: `popup:${window.location.href}`,
+      callbackURL: `popup:${returnTo.href}`,
+      errorCallbackURL: `popup:${returnTo.href}`,
     }),
   );
+});
+it("returns to a separate final confirmation after Google authentication", async () => {
+  window.history.replaceState(null, "", "/?confirm-deletion=1");
+  vi.mocked(fetchAccountSecurity).mockResolvedValue({
+    ...security,
+    recentDeletionAuth: true,
+    emailDeletion: true,
+    googleDeletion: true,
+  });
+  await render();
+  expect(deleteButton().disabled).toBe(false);
+  expect(host.textContent).not.toContain("Send deletion code");
+  expect(authClient.deleteUser).not.toHaveBeenCalled();
+  expect(window.location.search).toBe("");
 });
 it("shows the password deletion path for legacy account security", async () => {
   vi.mocked(fetchAccountSecurity).mockResolvedValue({ ...security, hasPassword: true, sso: null });
@@ -157,15 +176,15 @@ it("refreshes an expired proof before submitting and offers reauthentication", a
   expect(host.textContent).toContain("Sign in again");
 });
 it("keeps account SSO actions available for retry", async () => {
-  vi.mocked(runSsoFlow).mockReturnValue(new Promise(() => undefined));
+  vi.mocked(runSessionSsoFlow).mockReturnValue(new Promise(() => undefined));
   await render();
   await click("Link SSO");
   await click("Link SSO");
-  expect(runSsoFlow).toHaveBeenCalledTimes(2);
+  expect(runSessionSsoFlow).toHaveBeenCalledTimes(2);
   await click("Delete");
   await click("Sign in again");
   await click("Sign in again");
-  expect(runSsoFlow).toHaveBeenCalledTimes(4);
+  expect(runSessionSsoFlow).toHaveBeenCalledTimes(4);
 });
 
 it("requires a nonempty code and allows it after the proof expires", async () => {
@@ -243,7 +262,9 @@ it("keeps sign-in from starting SSO by itself once deletion is asked, even if th
 });
 
 it("links the selected dedicated provider through the authenticated desktop flow", async () => {
-  vi.mocked(runSsoFlow).mockImplementation(async (begin) => begin(true, (url) => `popup:${url}`));
+  vi.mocked(runSessionSsoFlow).mockImplementation(async (begin) =>
+    begin(true, (url) => `popup:${url}`),
+  );
   await act(async () => root.render(<LinkSsoRow provider={{ id: "google", name: "Google" }} />));
   await click("Link Google");
   expect(authClient.linkSocial).toHaveBeenCalledWith(

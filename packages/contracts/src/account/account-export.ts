@@ -1,8 +1,8 @@
 import * as z from "zod";
 import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
-import { BotSchema } from "../bots/bot.js";
+import { AllowedSkillIdsSchema, BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
-import { Id, IsoDate, ReplyModeSchema } from "../ids.js";
+import { ConversationModeSchema, Id, IsoDate, ReplyModeSchema } from "../ids.js";
 import { RoutineEventFiltersSchema, RoutineSchema } from "../routines/routine.js";
 import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-message.js";
 
@@ -11,7 +11,9 @@ import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-messag
  *
  * - `manifest.json` comes first: the format, version and the exported spaces.
  * - `spaces/<spaceId>/records.jsonl`: one `AccountExportRecord` per line. A record only refers to
- *   records earlier in the same file, except `bot.parentBotId`, which may point forward.
+ *   records earlier in the same file, except `bot.parentBotId`, which may point forward, and the
+ *   bot of the exporter's private chat or private memory, which is absent when someone else
+ *   made that bot. An import leaves those chats and that memory out.
  * - `spaces/<spaceId>/artifacts/<artifactId>`: each artifact's bytes, after the records.
  * - `spaces/<spaceId>/homes/<botId>/<path>`: each bot's workspace files, after the records.
  * - `spaces/<spaceId>/executables.json`: after the workspace files, which of them are executable
@@ -72,6 +74,11 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     color: z.string(),
     avatarSet: z.string(),
     notifyOnFinish: z.boolean(),
+    /**
+     * The exporter's own mute of the bot's chat; absent in archives written before mutes were
+     * personal.
+     */
+    muted: z.boolean().nullable().optional(),
     pinned: z.boolean(),
     position: z.number().int(),
     sectionId: Id.nullable(),
@@ -84,12 +91,17 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     modelId: z.string().nullable(),
     thinkingLevel: z.string().nullable(),
     disabledBuiltinTools: z.array(z.string()),
+    // Older archives have neither: their bots use every skill.
+    allSkills: z.boolean().optional(),
+    allowedSkillIds: AllowedSkillIdsSchema.optional(),
     teamChatAmbientEnabled: z.boolean(),
     teamChatRules: z.string(),
     crossSpaceCommunication: z.boolean(),
     dailyCheckIns: z.boolean().default(true),
     fleetManagement: z.boolean(),
     replyMode: ReplyModeSchema.default("chat"),
+    // Older archives have none: their bots were shared.
+    conversationMode: ConversationModeSchema.optional(),
     createdAt: IsoDate,
   }),
   z.object({
@@ -100,6 +112,10 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     sectionId: Id.nullable(),
     archivedAt: IsoDate.nullable(),
     botIds: z.array(Id),
+    /**
+     * The exporter's own mute of the group's chat; absent in older archives.
+     */
+    muted: z.boolean().nullable().optional(),
     createdAt: IsoDate,
   }),
   /** A bot's or a group's conversation, or the thread a bot's background helper worked in. */
@@ -110,6 +126,9 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     groupId: Id.nullable(),
     /** Absent from archives written before helpers had threads. */
     helperBotId: Id.nullable().optional(),
+    /** The exporter's own private chat with this bot. Absent from shared chats and older archives. */
+    memberBotId: Id.optional(),
+    memberBotName: z.string().optional(),
     historyCompactedUpToSeq: z.number().int().nullable(),
     historyCompactionSummary: z.string().nullable(),
     createdAt: IsoDate,
@@ -189,6 +208,27 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     sourceThreadId: Id.nullable(),
     createdAt: IsoDate,
   }),
+  /** The exporter's own private memory with a bot. */
+  z.object({
+    type: z.literal("member_memory_document"),
+    id: Id,
+    botId: Id,
+    botName: z.string(),
+    path: z.string(),
+    content: z.string(),
+    revision: z.number().int(),
+    createdAt: IsoDate,
+    updatedAt: IsoDate,
+  }),
+  z.object({
+    type: z.literal("member_memory_revision"),
+    id: Id,
+    documentId: Id,
+    revision: z.number().int(),
+    content: z.string(),
+    sourceThreadId: Id.nullable(),
+    createdAt: IsoDate,
+  }),
   z.object({
     type: z.literal("routine"),
     id: Id,
@@ -200,6 +240,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     timezone: z.string(),
     active: z.boolean(),
     notify: z.boolean(),
+    sendToMessagingApp: z.boolean().default(false),
     /** Absent in exports from older servers. */
     inChat: z.boolean().default(false),
     messageProvider: z.string().nullable(),
@@ -281,7 +322,11 @@ export const ExportManifestSchema = z.object({
     avatarSet: BotAvatarSetSchema.optional(),
   }),
   memory: z.array(z.object({ path: z.string(), content: z.string() })),
-  routines: z.array(RoutineSchema.pick({ name: true, prompt: true, crons: true, timezone: true })),
+  routines: z.array(
+    RoutineSchema.pick({ name: true, prompt: true, crons: true, timezone: true }).extend({
+      endsAt: IsoDate.nullish(),
+    }),
+  ),
   files: z.array(
     z.object({ path: z.string(), content: z.string(), encoding: z.literal("base64").optional() }),
   ),

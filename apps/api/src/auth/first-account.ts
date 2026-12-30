@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Auth } from "@rakazo/auth";
-import { checkBreachedPassword } from "@rakazo/auth";
-import { isMessagingEmail, MAX_PASSWORD_LENGTH } from "@rakazo/core";
+import { checkBreachedPassword, unprovenAddressRecord } from "@rakazo/auth";
+import {
+  isMessagingEmail,
+  MAX_PASSWORD_LENGTH,
+  MIN_FIRST_ACCOUNT_PASSWORD_LENGTH,
+} from "@rakazo/core";
 import type { Db, HeldLease } from "@rakazo/db";
 import {
   assertLeaseHeld,
@@ -23,7 +27,7 @@ import {
 
 const firstAccountInput = z.object({
   email: z.string().trim().toLowerCase().max(254).email(),
-  password: z.string().min(16).max(MAX_PASSWORD_LENGTH),
+  password: z.string().min(MIN_FIRST_ACCOUNT_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
   token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
 
@@ -44,12 +48,15 @@ async function claimFirstAccount(
         name: "Account",
         email,
         emailVerified: true,
+        // The setup link is issued from a server shell, the same trust as the admin CLI grant.
+        serverAdmin: true,
         accounts: {
           create: { id: randomUUID(), accountId: id, providerId: "credential", password: hash },
         },
       },
       select: { id: true },
     });
+    await tx.verification.create({ data: { id: randomUUID(), ...unprovenAddressRecord(id) } });
     await bootstrapUserSpace(tx, user);
     await tx.deploymentSettings.update({
       where: { id: "default" },
@@ -84,9 +91,19 @@ export function mountFirstAccount(
     }
     const parsed = firstAccountInput.safeParse(body);
     if (!parsed.success) {
-      const { token, email } = z.flattenError(parsed.error).fieldErrors;
+      const { token, email, password } = z.flattenError(parsed.error).fieldErrors;
       if (token) return c.body(null, 403);
       if (email) return c.json({ code: "INVALID_EMAIL" }, 400);
+      if (password) {
+        const issue = parsed.error.issues.find((i) => i.path[0] === "password");
+        if (issue?.code === "too_small") {
+          return c.json(
+            { code: "PASSWORD_TOO_SHORT", minLength: MIN_FIRST_ACCOUNT_PASSWORD_LENGTH },
+            400,
+          );
+        }
+        if (issue?.code === "too_big") return c.json({ code: "PASSWORD_TOO_LONG" }, 400);
+      }
       return c.body(null, 400);
     }
 
@@ -126,7 +143,7 @@ export function mountFirstAccount(
           await recordSecurityEvent({
             type: "auth.sign_up",
             userId: claim.userId,
-            metadata: { via: "/first-account" },
+            metadata: { via: "/first-account", serverAdmin: true },
           });
         }
         return c.body(null, claim.status);

@@ -2,7 +2,7 @@ import { ph, t } from "@lingui/core/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { formatCron, formatRoutineEnd } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
-import { routineEventFilterText } from "@rakazo/i18n/routine-event";
+import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
 
 /** Triggers set up on web. Mobile lists them and can remove them; of these it adds only a webhook. */
@@ -12,16 +12,17 @@ export type RoutineWebTrigger = "webhookEnabled" | "githubEnabled" | "messagePro
 export function routineWebTriggers(
   routine: Pick<Routine, RoutineWebTrigger>,
 ): Array<{ key: RoutineWebTrigger; label: string }> {
-  const message =
-    routine.messageProvider === "slack"
-      ? t`Slack message`
-      : routine.messageProvider === "teams"
-        ? t`Teams message`
-        : t`Message event`;
   return [
     ...(routine.webhookEnabled ? [{ key: "webhookEnabled" as const, label: t`Webhook` }] : []),
     ...(routine.githubEnabled ? [{ key: "githubEnabled" as const, label: t`Git event` }] : []),
-    ...(routine.messageProvider ? [{ key: "messageProvider" as const, label: message }] : []),
+    ...(routine.messageProvider
+      ? [
+          {
+            key: "messageProvider" as const,
+            label: routineMessageTriggerLabel(routine.messageProvider),
+          },
+        ]
+      : []),
     ...(routine.watch ? [{ key: "watch" as const, label: t`When something changes` }] : []),
   ];
 }
@@ -110,4 +111,15 @@ export function deviceTimeZone(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The zone a new routine starts in: the account's, so travel doesn't move its schedule, or the
+ * device's when the account has none.
+ */
+export function newRoutineTimeZone(
+  accountZone: string | null | undefined,
+  deviceZone: string | null | undefined = deviceTimeZone(),
+): string {
+  return accountZone?.trim() || deviceZone?.trim() || "UTC";
 }

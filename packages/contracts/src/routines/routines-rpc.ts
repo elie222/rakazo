@@ -1,7 +1,8 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { TimeZoneSchema } from "../account/preferences.js";
-import { Id, IsoDate, ThinkingLevelSchema } from "../ids.js";
+import { PageRoutineActionInput, PageRoutineActionRevision } from "../artifacts/page-abilities.js";
+import { Id, IsoDate, OptionalModelChoiceFields } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
   ROUTINE_HISTORY_PAGE_SIZE,
@@ -15,8 +16,10 @@ import {
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
   RoutineSchema,
+  RoutineWatchSettingsSchema,
 } from "./routine.js";
-import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
+import { RoutineSubscriptionsSchema } from "./routine-subscriptions.js";
+import { McpRoutineEventTypeSchema } from "./routine-watch.js";
 
 export const routinesRpc = {
   routines: {
@@ -55,7 +58,7 @@ export const routinesRpc = {
             active: z.boolean().optional(),
             notify: z.boolean().optional(),
             inChat: z.boolean().optional(),
-            rememberItems: z.boolean().optional(),
+            sendToMessagingApp: z.boolean().optional(),
             /**
              * Only the owner of the routine and its bot, with a computer paired, may send it. Turning
              * it on approves `prompt`, the text the editor shows, so it must come with it.
@@ -74,25 +77,31 @@ export const routinesRpc = {
             emailSenders: RoutineEmailSendersSchema.nullable().optional(),
             /** Replaces every trigger's condition; `{}` lets every event start it again. */
             eventFilters: RoutineEventFiltersSchema.optional(),
+            /** Replaces all event subscriptions; `[]` clears event triggers. */
+            subscriptions: RoutineSubscriptionsSchema.optional(),
+            /** The editor's original list, checked before replacing subscriptions. */
+            expectedSubscriptions: RoutineSubscriptionsSchema.optional(),
             /** Null clears the routine's own model and runs it on the bot's. */
-            modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
-            modelId: z.string().trim().min(1).max(200).nullable().optional(),
-            thinkingLevel: ThinkingLevelSchema.nullable().optional(),
+            ...OptionalModelChoiceFields,
             /** ISO datetime to arm a never-run one-shot. */
             runAt: IsoDate.optional(),
             /** Null removes the change trigger. */
-            watch: RoutineWatchSchema.nullable().optional(),
+            watch: RoutineWatchSettingsSchema.nullable().optional(),
             endsAt: IsoDate.nullable().optional(),
           })
           .superRefine((value, ctx) => {
-            if (
-              value.crons &&
-              value.crons.length === 0 &&
+            const clearingLegacyEvents =
               value.webhookEnabled === false &&
               value.githubEnabled === false &&
               value.messageProvider === null &&
-              value.emailSenders === null &&
-              value.watch === null
+              value.emailSenders === null;
+            const clearingSubscriptions =
+              value.subscriptions !== undefined && value.subscriptions.length === 0;
+            if (
+              value.crons &&
+              value.crons.length === 0 &&
+              value.watch === null &&
+              (clearingSubscriptions || (value.subscriptions === undefined && clearingLegacyEvents))
             ) {
               ctx.addIssue({
                 code: "custom",
@@ -112,6 +121,14 @@ export const routinesRpc = {
         }),
       )
       // groupId is the group chat the run went to, null when it ran in the bot's own chat.
+      .output(z.object({ runId: Id, groupId: Id.nullable() })),
+    runFromPage: oc
+      .input(
+        PageRoutineActionInput.extend({
+          revision: PageRoutineActionRevision,
+          clientNonce: z.uuid(),
+        }),
+      )
       .output(z.object({ runId: Id, groupId: Id.nullable() })),
   },
 };

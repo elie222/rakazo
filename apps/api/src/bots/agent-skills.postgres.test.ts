@@ -60,7 +60,7 @@ describePostgres("renaming a skill under PostgreSQL row-level security", () => {
       const remote = await routine(second.id, userId);
       const other = await routine(second.id, otherUserId);
       const actor = { spaceId: first.id, userId, email, isDeploymentOwner: false };
-      const publishSpaceChange = vi.fn(async () => undefined);
+      const publishSpaceChange = vi.fn(async (_spaceId: string, _topic: string) => undefined);
       const service = createAgentSkillsService(db.prisma, { publishSpaceChange });
       const routineIds = [local.id, remote.id, other.id];
 
@@ -89,9 +89,15 @@ describePostgres("renaming a skill under PostgreSQL row-level security", () => {
         [remote.id]: "Run @Weekly review.",
         [other.id]: "Run @Saved review.",
       });
-      expect(publishSpaceChange).toHaveBeenCalledTimes(2);
-      expect(publishSpaceChange).toHaveBeenCalledWith(first.id, "routines");
-      expect(publishSpaceChange).toHaveBeenCalledWith(second.id, "routines");
+      expect(publishSpaceChange.mock.calls).toEqual(
+        expect.arrayContaining([
+          [first.id, "routines"],
+          [second.id, "routines"],
+        ]),
+      );
+      expect(
+        publishSpaceChange.mock.calls.filter(([, topic]) => topic === "routines"),
+      ).toHaveLength(2);
     } finally {
       try {
         await fixtures.organization.deleteMany({ where: { id: organizationId } });

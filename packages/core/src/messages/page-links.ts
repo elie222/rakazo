@@ -36,7 +36,7 @@ function codeSkips(text: string): Int32Array {
       while (containers.length < depth + 1) containers.push({ end: text.length });
     }
     const char = text.charCodeAt(at);
-    if (char === 10) lineStart = at + 1;
+    if (char === 10 || (char === 13 && text.charCodeAt(at + 1) !== 10)) lineStart = at + 1;
     if ((char !== 96 && char !== 126) || text.charCodeAt(at - 1) === char) continue;
     let end = at + 1;
     while (text.charCodeAt(end) === char) end++;
@@ -213,10 +213,15 @@ export function pageReply(
   if (!page || chosenReplyId) return { text };
   const target = pageReplyTargetId(messages, page.id);
   if (target) return { text, replyToMessageId: target };
-  return { text: `${pageLink(page)}\n${text}` };
+  return { text: `${quotePageContent(pageLink(page))}\n\n${text}` };
+}
+
+/** Keep every page-authored line inside the quote, including blank lines. */
+export function quotePageContent(text: string) {
+  return text.replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/^/gm, "> ");
 }
 
 /** A Markdown link naming the page, to `page:<id>` unless given where it goes. */
 export function pageLink(page: { id: string; title: string }, href = `page:${page.id}`): string {
-  return `[${page.title.replace(/[\\[\]]/g, "\\$&")}](${href})`;
+  return `[${page.title.replace(/[\r\n\u2028\u2029]+/g, " ").replace(/[\\[\]]/g, "\\$&")}](${href})`;
 }

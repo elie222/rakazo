@@ -106,12 +106,15 @@ export function buildMcpUpdateMaterial(
           Object.entries(next).map(([name, value]) => [name, value || (stored[name] ?? "")]),
         );
   const env = "env" in config ? keepBlank(config.env, material.env) : undefined;
-  // A header sent blank to keep a value that cannot follow it to a new endpoint has none left.
+  // A header sent blank keeps its stored value unless the endpoint moved. A header with
+  // neither a typed nor a stored value is not a credential, so drop it rather than store "".
+  const nonEmpty = (values: Record<string, string>) =>
+    Object.fromEntries(Object.entries(values).filter(([, value]) => value));
   const headers =
     "headers" in config
-      ? options.endpointChanged
-        ? Object.fromEntries(Object.entries(config.headers).filter(([, value]) => value))
-        : keepBlank(config.headers, material.headers)
+      ? nonEmpty(
+          options.endpointChanged ? config.headers : keepBlank(config.headers, material.headers),
+        )
       : undefined;
   const files =
     config.transport === "stdio"
@@ -125,7 +128,7 @@ export function buildMcpUpdateMaterial(
       storedArgs?.length ||
       (material.env && Object.keys(material.env).length > 0) ||
       (storedFiles && Object.keys(storedFiles).length > 0) ||
-      (material.headers && Object.keys(material.headers).length > 0) ||
+      (material.headers && Object.values(material.headers).some(Boolean)) ||
       material.oauthClient ||
       material.oauth,
   );
@@ -253,4 +256,26 @@ export function mcpUpdateMoves(
       update.material.oauthClient?.authorization_server !==
         material.oauthClient?.authorization_server)
   );
+}
+
+/** Loads and parses an MCP server's stored credential JSON without throwing on unreadable or malformed rows. */
+export async function readMcpSecretMaterial(
+  secrets: { load(ciphertext: string, id: string): Promise<string> },
+  secret: { id: string; ciphertext: string } | null,
+): Promise<{ material: Record<string, unknown>; malformed: boolean; loadFailure?: unknown }> {
+  if (!secret) return { material: {}, malformed: false };
+  let plaintext: string;
+  try {
+    plaintext = await secrets.load(secret.ciphertext, secret.id);
+  } catch (loadFailure) {
+    return { material: {}, malformed: false, loadFailure };
+  }
+  try {
+    const value = JSON.parse(plaintext);
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return { material: value as Record<string, unknown>, malformed: false };
+  } catch {
+    // Existing malformed secrets are replaced only when new credentials are supplied or the endpoint moves.
+  }
+  return { material: {}, malformed: true };
 }

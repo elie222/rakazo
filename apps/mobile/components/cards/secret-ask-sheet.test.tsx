@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { BLOCKED_ITEM_ANSWER, UNCHOSEN_ITEM_ANSWER } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -14,6 +14,17 @@ const insets = vi.hoisted(() => ({ top: 0, bottom: 0, left: 0, right: 0 }));
 const native = vi.hoisted(() => ({
   commands: [] as string[],
   endEditing: {} as Record<string, (event: { nativeEvent: { text: string } }) => void>,
+}));
+
+vi.mock("../native/sheet-bar", () => ({
+  SheetBar: ({ leading, trailing }: { leading?: ReactNode; trailing?: ReactNode }) => (
+    <div>
+      {leading}
+      {trailing}
+    </div>
+  ),
+  SheetBarClose: () => null,
+  SheetBarConfirm: () => null,
 }));
 
 vi.mock("react-native", async () => {
@@ -47,7 +58,7 @@ vi.mock("react-native", async () => {
       modal.show = onShow;
       return <div data-presentation={presentationStyle}>{children}</div>;
     },
-    Platform: { OS: "ios" },
+    Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
     View,
     ScrollView: ({
       children,
@@ -122,6 +133,8 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../../lib/native/native", () => ({
+  native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../native/native-action-button", () => ({

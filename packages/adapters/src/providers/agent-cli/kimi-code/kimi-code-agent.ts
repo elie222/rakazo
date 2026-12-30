@@ -1,6 +1,6 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { privateProfile } from "../../../cli-models/cli-process.js";
+import { privateProfile, writeFilteredTomlConfig } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { KIMI_CODE_CLI_PROVIDER_ID } from "./provider-id.js";
 
@@ -31,22 +31,14 @@ function kimiCodeAgentFile(instructions: string, toolServer: string): string {
 }
 
 /**
- * The turn's config: the profile's model settings, plus a rule that lets the tool server's tools
- * run without Kimi Code asking first. Rakazo approves its own tools, and any other request stops
- * the turn.
+ * The turn's config overrides: disable telemetry and allow the tool server's tools without
+ * Kimi Code asking first. Rakazo approves its own tools, and any other request stops the turn.
  */
-async function kimiCodeConfig(profileConfig: string, toolServer: string): Promise<string> {
-  // Loaded only when a Kimi Code turn starts.
-  const { parse, stringify } = await import("smol-toml");
-  const profile = parse(profileConfig);
-  const kept = Object.fromEntries(
-    KEPT_SETTINGS.flatMap((key) => (key in profile ? [[key, profile[key]]] : [])),
-  );
-  return stringify({
-    ...kept,
+function kimiCodeConfigOverrides(toolServer: string): Record<string, unknown> {
+  return {
     telemetry: false,
     permission: { rules: [{ decision: "allow", pattern: kimiToolName(toolServer, "*") }] },
-  });
+  };
 }
 
 /** Kimi Code's name for an MCP server's tool: sanitized parts, hashed past 64 characters. */
@@ -82,14 +74,11 @@ export const kimiCodeAgent: AcpAgentDescriptor = {
     const profile = await privateProfile(PROFILE_DIRECTORY, "Kimi Code");
     const home = join(files, "kimi-home");
     await mkdir(join(home, "agents"), { recursive: true, mode: 0o700 });
-    let config = "";
-    try {
-      config = await readFile(join(profile, "config.toml"), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    await writeFile(join(home, "config.toml"), await kimiCodeConfig(config, toolServer), {
-      mode: 0o600,
+    await writeFilteredTomlConfig({
+      profileDir: profile,
+      targetDir: home,
+      keptKeys: KEPT_SETTINGS,
+      overrides: kimiCodeConfigOverrides(toolServer),
     });
     // Sessions live with the profile so a chat's next turn can resume its session.
     for (const shared of ["credentials", "sessions"]) {

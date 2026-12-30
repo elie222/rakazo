@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { Pressable } from "react-native";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 
 export function ReplyDismissButton({ onPress }: { onPress: () => void }) {
+  const tokens = useMobileTokens();
   return (
     <Pressable
       accessibilityRole="button"
@@ -15,7 +16,7 @@ export function ReplyDismissButton({ onPress }: { onPress: () => void }) {
         ios="xmark.circle.fill"
         android="close-circle"
         size={20}
-        color={mobileTokens().mutedForeground}
+        color={tokens.mutedForeground}
       />
     </Pressable>
   );

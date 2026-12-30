@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, getOAuthState } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins";
@@ -12,6 +13,8 @@ export interface OidcConfig {
   issuer: string;
   clientId: string;
   clientSecret: string;
+  /** Discovery document to load when it is not `<issuer>/.well-known/openid-configuration`. */
+  discoveryUrl?: string;
   name: string;
   scopes: string[];
   allowSignupBypass: boolean;
@@ -64,7 +67,12 @@ export function oidcDiscovery(config: OidcConfig) {
       {
         providerId: "oidc",
         name: config.name,
-        discoveryUrl: `${config.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
+        discoveryUrl:
+          config.discoveryUrl ??
+          `${config.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
+        // The document supplies the endpoints and signing keys. Sending a header makes the
+        // library follow redirects itself and refuse a hop to another origin.
+        discoveryHeaders: { accept: "application/json" },
         clientId: config.clientId,
         clientSecret: config.clientSecret,
         scopes: [...new Set(["openid", "email", "profile", ...config.scopes])],
@@ -111,19 +119,17 @@ export function oidcDiscovery(config: OidcConfig) {
         if (pending) return pending;
         if (Date.now() < nextAttempt) return Promise.reject(unavailable());
         pending = (async () => {
-          let timeout: ReturnType<typeof setTimeout> | undefined;
+          const deadline = requestDeadline(8_000, "OIDC discovery timed out");
           try {
-            const result = await Promise.race([
+            const result = await withAbort(
               // The library may log upstream error detail. Keep discovery errors generic.
               generic.init({
                 ...ctx,
                 socialProviders: ctx.socialProviders.filter((item) => item.id !== "oidc"),
                 logger: { ...ctx.logger, error: () => undefined },
               }),
-              new Promise<never>((_, reject) => {
-                timeout = setTimeout(() => reject(unavailable()), 8_000);
-              }),
-            ]);
+              deadline.signal,
+            );
             const discovered = result.context.socialProviders[0];
             if (
               !discovered ||
@@ -145,7 +151,7 @@ export function oidcDiscovery(config: OidcConfig) {
             schedule(delay);
             throw unavailable();
           } finally {
-            clearTimeout(timeout);
+            deadline.dispose();
             pending = undefined;
           }
         })();

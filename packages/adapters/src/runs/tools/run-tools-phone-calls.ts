@@ -1,6 +1,6 @@
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
-import type { PlaceCallInput } from "../../phone-calls/phone-call-service.js";
-import { canonicalPlaceCall, placeCallCardSummary } from "../../phone-calls/phone-call-service.js";
+import type { PlaceCallInput } from "../../phone-calls/phone-call-request.js";
+import { canonicalPlaceCall, placeCallCardSummary } from "../../phone-calls/phone-call-request.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { refusal } from "../turn/tool-refusal.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
@@ -52,7 +52,7 @@ export const phoneCallTools: ToolHandlers = {
     if (!phoneCalls) return call.finish({ error: "Phone calls are not available." });
     return call.finish(
       await phoneCalls.readForBot(
-        { userId: ctx.run.userId, botId: ctx.bot.id },
+        { userId: ctx.run.userId, botId: ctx.bot.id, threadId: ctx.thread.id },
         String(call.args.call_id ?? ""),
       ),
     );

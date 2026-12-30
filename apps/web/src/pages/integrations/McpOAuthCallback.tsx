@@ -19,8 +19,8 @@ export function McpOAuthCallbackPage() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const handledState = useRef<string | null>(null);
+  const appReturn = mcpOAuthAppReturnUrl(params);
   useEffect(() => {
-    const appReturn = mcpOAuthAppReturnUrl(params);
     if (appReturn) {
       window.location.replace(appReturn);
       return;
@@ -45,9 +45,13 @@ export function McpOAuthCallbackPage() {
     try {
       spaceId = localStorage.getItem(spaceKey);
     } catch {
-      // Without storage it finishes in the selected Space.
+      // The server can recover the originating Space from the OAuth session.
     }
-    const client = spaceId === null ? rpc : createSpaceRpc(spaceId || null);
+    const complete = async () => {
+      const origin = spaceId ?? (await rpc.mcp.oauth.sessionSpace({ sessionId: state }));
+      const client = origin === null ? rpc : createSpaceRpc(origin || null);
+      return client.mcp.oauth.complete({ sessionId: state, code, state });
+    };
     const forget = () => {
       try {
         localStorage.removeItem(spaceKey);
@@ -55,10 +59,14 @@ export function McpOAuthCallbackPage() {
         // A key left behind only names a finished sign-in's Space.
       }
     };
-    void client.mcp.oauth
-      .complete({ sessionId: state, code, state })
-      .then(() => {
+    void complete()
+      .then((result) => {
         forget();
+        if (result.cardError) {
+          setDone(true);
+          fail(result.cardError);
+          return;
+        }
         const channel = new BroadcastChannel(POPUP_NAME);
         channel.postMessage({ type: "mcp-oauth-complete", sessionId: state });
         channel.close();
@@ -73,23 +81,28 @@ export function McpOAuthCallbackPage() {
         forget();
         fail(errorText(err, t`Could not complete OAuth`));
       });
-  }, [navigate, params, t]);
-  const showReturn = Boolean(error) && !window.name.startsWith(`${POPUP_NAME}:`);
+  }, [appReturn, navigate, params, t]);
+  const showReturn =
+    Boolean(appReturn) || (Boolean(error) && !window.name.startsWith(`${POPUP_NAME}:`));
   return (
     <div className="grid min-h-screen place-items-center bg-background p-6 text-center">
       <div>
         <div className="text-heading3 text-foreground">
-          {error ? (
-            <Trans>OAuth connection failed</Trans>
-          ) : done ? (
+          {done ? (
             <Trans>Connected</Trans>
+          ) : error ? (
+            <Trans>OAuth connection failed</Trans>
           ) : (
             <Trans>Finishing MCP connection…</Trans>
           )}
         </div>
         {error ? <p className="mt-2 max-w-md text-body text-muted-foreground">{error}</p> : null}
         {showReturn ? (
-          <Button type="button" className="mt-5" onClick={() => navigate("/app")}>
+          <Button
+            type="button"
+            className="mt-5"
+            onClick={() => (appReturn ? window.location.assign(appReturn) : navigate("/app"))}
+          >
             <Trans>Return to Rakazo</Trans>
           </Button>
         ) : (

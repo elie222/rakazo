@@ -120,6 +120,14 @@ const RULES = {
     title: "a package loaded with import() is never imported statically",
     fix: "Optional packages load only once configured (AGENTS.md). Import it with import() where it is needed, or with import type for types; a dev script or test may import it statically.",
   },
+  "package-cycle": {
+    title: "workspace packages form no dependency cycles",
+    fix: "Workspace dependencies must be acyclic so builds and typechecks layer cleanly. Extract the shared piece into a lower package both sides can import.",
+  },
+  cycle: {
+    title: "shipped modules form no static circular imports",
+    fix: "Break the value-level import cycle: switch type-only imports to `import type`, extract the shared piece into a lower module both sides import, or pass the dependency as an argument.",
+  },
 };
 
 const REGEX_LITERAL = String.raw`(?<=(?:[(,=:\[!&|?{;>]|return)\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/`;
@@ -208,6 +216,105 @@ function findEagerImports(sources) {
       .filter(({ kind, specifier }) => kind === "static" && lazy.has(externalPackage(specifier)))
       .map(({ specifier }) => ({ rule: "lazy", file, specifier })),
   );
+}
+
+/** Tarjan's strongly connected components of size > 1, each sorted and ordered by its first node. */
+function stronglyConnectedCycles(adjacency) {
+  let nextIndex = 0;
+  const index = new Map();
+  const lowlink = new Map();
+  const onStack = new Set();
+  const stack = [];
+  const cycles = [];
+
+  function visit(node) {
+    index.set(node, nextIndex);
+    lowlink.set(node, nextIndex);
+    nextIndex += 1;
+    stack.push(node);
+    onStack.add(node);
+    for (const target of adjacency.get(node) ?? []) {
+      if (!adjacency.has(target)) continue;
+      if (!index.has(target)) {
+        visit(target);
+        lowlink.set(node, Math.min(lowlink.get(node), lowlink.get(target)));
+      } else if (onStack.has(target)) {
+        lowlink.set(node, Math.min(lowlink.get(node), index.get(target)));
+      }
+    }
+    if (lowlink.get(node) === index.get(node)) {
+      const group = [];
+      while (true) {
+        const member = stack.pop();
+        onStack.delete(member);
+        group.push(member);
+        if (member === node) break;
+      }
+      if (group.length > 1) cycles.push(group.sort());
+    }
+  }
+
+  for (const node of adjacency.keys()) {
+    if (!index.has(node)) visit(node);
+  }
+  return cycles.sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+/** Workspace packages whose declared dependencies form a cycle. */
+function findPackageCycles(workspaces) {
+  const adjacency = new Map(
+    workspaces.map((workspace) => [
+      workspace.name,
+      [...workspace.dependencies, ...workspace.devDependencies],
+    ]),
+  );
+  return stronglyConnectedCycles(adjacency).map((group) => ({
+    rule: "package-cycle",
+    entry: group.join(" <-> "),
+  }));
+}
+
+const RESOLVE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".mjs", ".cjs", ".js", ".jsx"];
+
+function resolveRelativeModule(fromFile, specifier, knownFiles) {
+  const base = path.posix.join(path.posix.dirname(fromFile), specifier);
+  if (knownFiles.has(base)) return base;
+  const stem = base.replace(/\.(?:[cm]?jsx?)$/, "");
+  for (const extension of RESOLVE_EXTENSIONS) {
+    if (knownFiles.has(`${stem}${extension}`)) return `${stem}${extension}`;
+  }
+  for (const extension of RESOLVE_EXTENSIONS) {
+    if (knownFiles.has(`${base}/index${extension}`)) return `${base}/index${extension}`;
+  }
+  return undefined;
+}
+
+/** Shipped modules linked into a value-level circular import by static relative imports. */
+function findModuleCycles(sources) {
+  const shipped = sources.filter(
+    ({ file }) => !isTestCode(file) && !/(?:^|\/)generated\//.test(file),
+  );
+  const knownFiles = new Set(shipped.map(({ file }) => file));
+  const adjacency = new Map();
+  for (const { file, imports } of shipped) {
+    const targets = new Set();
+    for (const { specifier, kind } of imports) {
+      if (kind !== "static" || !/^\.\.?(?:\/|$)/.test(specifier)) continue;
+      const target = resolveRelativeModule(file, specifier, knownFiles);
+      if (target && target !== file) targets.add(target);
+    }
+    adjacency.set(file, [...targets].sort());
+  }
+  const violations = [];
+  for (const group of stronglyConnectedCycles(adjacency)) {
+    const members = new Set(group);
+    for (const file of group) {
+      for (const target of adjacency.get(file) ?? []) {
+        if (members.has(target)) violations.push({ rule: "cycle", file, specifier: target });
+      }
+    }
+  }
+  return violations;
 }
 
 function describeWorkspace(dir, manifest) {
@@ -346,7 +453,7 @@ function findViolations(sources, workspaces) {
   return violations;
 }
 
-const entry = ({ file, specifier }) => `${file} -> ${specifier}`;
+const entry = (violation) => violation.entry ?? `${violation.file} -> ${violation.specifier}`;
 
 const tracked = execFileSync("git", ["ls-files", "-z"], {
   cwd: root,
@@ -361,9 +468,12 @@ const sources = tracked
     const imports = extractImports(readFileSync(path.join(root, file), "utf8"));
     return { file, imports, specifiers: imports.map(({ specifier }) => specifier) };
   });
+const workspaces = loadWorkspaces(tracked);
 const violations = [
-  ...findViolations(sources, loadWorkspaces(tracked)),
+  ...findViolations(sources, workspaces),
   ...findEagerImports(sources),
+  ...findPackageCycles(workspaces),
+  ...findModuleCycles(sources),
 ];
 const allowlist = JSON.parse(readFileSync(path.join(root, ALLOWLIST_FILE), "utf8"));
 
@@ -559,6 +669,64 @@ test("flags a static import of a package that server code loads with import()", 
   assert.deepEqual(findEagerImports(sources).map(entry), [
     "packages/adapters/src/eager.ts -> @vendor/sdk",
   ]);
+});
+
+test("flags package and value-level module import cycles while allowing type and dynamic edges", () => {
+  const source = (file, text) => ({ file, imports: extractImports(text) });
+  const sources = [
+    source("packages/core/src/a.ts", 'import { b } from "./b.js"; export const a = b;'),
+    source("packages/core/src/b.ts", 'import { a } from "./a.js"; export const b = a;'),
+    source(
+      "packages/core/src/type-a.ts",
+      'import type { B } from "./type-b.js"; export type A = B;',
+    ),
+    source(
+      "packages/core/src/type-b.ts",
+      'import { x } from "./type-a.js"; export type B = typeof x;',
+    ),
+    source("packages/core/src/dyn-a.ts", 'export const load = () => import("./dyn-b.js");'),
+    source(
+      "packages/core/src/dyn-b.ts",
+      'import { load } from "./dyn-a.js"; export const y = load;',
+    ),
+    source("packages/core/src/a.test.ts", 'import { a } from "./a.js";'),
+  ];
+  assert.deepEqual(findModuleCycles(sources).map(entry), [
+    "packages/core/src/a.ts -> packages/core/src/b.ts",
+    "packages/core/src/b.ts -> packages/core/src/a.ts",
+  ]);
+
+  // Adding a new internal edge inside an existing 3-file cycle reports that edge as a new violation.
+  const triBase = [
+    source("packages/core/src/a.ts", 'import { b } from "./b.js"; export const a = b;'),
+    source("packages/core/src/b.ts", 'import { c } from "./c.js"; export const b = c;'),
+    source("packages/core/src/c.ts", 'import { a } from "./a.js"; export const c = a;'),
+  ];
+  const triWithShortcut = [
+    source(
+      "packages/core/src/a.ts",
+      'import { b } from "./b.js"; import { c } from "./c.js"; export const a = [b, c];',
+    ),
+    ...triBase.slice(1),
+  ];
+  const baseEdges = new Set(findModuleCycles(triBase).map(entry));
+  const freshEdges = findModuleCycles(triWithShortcut)
+    .map(entry)
+    .filter((edge) => !baseEdges.has(edge));
+  assert.deepEqual(freshEdges, ["packages/core/src/a.ts -> packages/core/src/c.ts"]);
+
+  const pkgs = [
+    describeWorkspace("packages/alpha", {
+      name: "@rakazo/alpha",
+      dependencies: { "@rakazo/beta": "workspace:*" },
+    }),
+    describeWorkspace("packages/beta", {
+      name: "@rakazo/beta",
+      dependencies: { "@rakazo/alpha": "workspace:*" },
+    }),
+    describeWorkspace("packages/leaf", { name: "@rakazo/leaf" }),
+  ];
+  assert.deepEqual(findPackageCycles(pkgs).map(entry), ["@rakazo/alpha <-> @rakazo/beta"]);
 });
 
 test("reads the workspace list past a comment or a blank line", () => {

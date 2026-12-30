@@ -7,7 +7,7 @@ import {
   isLocalhostOrLoopbackIp,
   isNonPublicAddress,
 } from "@rakazo/contracts";
-import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal, settleWithTimeout } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { Agent } from "undici";
 import {
@@ -25,7 +25,6 @@ import { isBlockedHostname } from "../../../web/web-ssrf.js";
 
 const SERENITY_TIMEOUT_MS = 15_000;
 const SERENITY_TERMINATE_TIMEOUT_MS = 2_000;
-export const MAX_SERENITY_FACT_CHARS = 10_000;
 /** Hosted Serenity rejects larger facts; self-hosted brains share the same bound. */
 export const MAX_SERENITY_FACT_BYTES = 4096;
 export const MAX_SERENITY_PROVENANCE_CHARS = 500;
@@ -358,14 +357,7 @@ async function withSerenityClient<T>(
     // Each verb opens its own MCP session; end it server-side instead of leaving it to expire.
     // The SDK's DELETE ignores our request signal, so bound it before closing.
     if (transport.sessionId) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        transport.terminateSession().catch(() => undefined),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, SERENITY_TERMINATE_TIMEOUT_MS);
-        }),
-      ]);
-      clearTimeout(timer);
+      await settleWithTimeout(transport.terminateSession(), SERENITY_TERMINATE_TIMEOUT_MS);
     }
     await client.close().catch(() => undefined);
     await pinnedFetch?.close().catch(() => undefined);
@@ -599,13 +591,9 @@ function parseRecallFacts(payload: unknown): SerenityRecallFact[] {
       kind?: unknown;
       entity_slug?: unknown;
     };
-    const fact =
-      typeof row.fact === "string" ? row.fact.trim().slice(0, MAX_SERENITY_FACT_CHARS) : "";
+    const fact = typeof row.fact === "string" ? row.fact.trim() : "";
     const factId = typeof row.fact_id === "string" ? row.fact_id : "";
-    const provenance =
-      typeof row.provenance === "string"
-        ? row.provenance.trim().slice(0, MAX_SERENITY_PROVENANCE_CHARS)
-        : "";
+    const provenance = typeof row.provenance === "string" ? row.provenance.trim() : "";
     if (!fact || !factId) continue;
     parsed.push({
       factId,

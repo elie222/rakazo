@@ -21,6 +21,8 @@ export function agentImportUncheckedByDefault(plan: AgentImportPlan): string[] {
     // Key-looking text reaches a bot only when the user ticks it.
     ...[...plan.instructions, ...plan.memory, ...plan.skills].filter((item) => item.containsKey),
     ...plan.routines.filter((item) => looksLikeCredential(item.content)),
+    // Workspace files are always opt-in: never imported unless explicitly selected.
+    ...(plan.workspaceFiles ?? []),
   ].map((item) => item.id);
 }
 
@@ -55,5 +57,6 @@ export function agentImportSelection(
     apiKeys: chosen(plan.apiKeys).map((item) => item.id),
     // Not asked about: what the import cannot set up always goes to the new bot's chat.
     leftovers: chosen(plan.leftovers).map((item) => item.id),
+    workspaceFiles: chosen(plan.workspaceFiles ?? []).map((item) => item.id),
   };
 }

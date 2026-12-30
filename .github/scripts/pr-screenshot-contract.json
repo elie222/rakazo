@@ -12,12 +12,14 @@
     "browser_wait_for",
     "browser_resize",
     "browser_handle_dialog",
-    "browser_take_screenshot"
+    "browser_take_screenshot",
+    "browser_start_video",
+    "browser_stop_video"
   ],
   "schema": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["screenshots", "complete", "blocker"],
+    "required": ["screenshots", "complete", "blocker", "video"],
     "properties": {
       "complete": {
         "type": "boolean"
@@ -44,6 +46,9 @@
             }
           }
         }
+      },
+      "video": {
+        "type": "string"
       }
     }
   }

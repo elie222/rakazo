@@ -42,8 +42,8 @@ Admins can switch new computers to Wuying without editing the environment.
 
 1. Make yourself an admin: add your account's email to `RAKAZO_ADMIN_EMAILS` in `.env`, set
    `COMPUTER_SETTINGS_ENABLED=true`, and restart the API. The email must be verified.
-2. Open **Settings → Computers**.
-3. Under **New computers run on**, choose **Wuying**.
+2. Open **Admin → Server defaults**.
+3. Under **Bot computers**, choose **Wuying**.
 4. Fill in the desktop ID, end user ID, region (defaults to `cn-hangzhou`), AccessKey ID and
    secret, MCP gateway URL and MCP token, then **Save**.
 

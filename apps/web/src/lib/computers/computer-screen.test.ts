@@ -544,4 +544,14 @@ describe("screen frame detail emoji limit", () => {
       screenFrameMessage({ rakazoScreen: "failed", detail: `${"a".repeat(199)}😀 tail` })?.detail,
     ).toBe("a".repeat(199));
   });
+
+  it("rejects loopback URLs with implicit default ports on a different port and malformed URLs", () => {
+    vi.stubGlobal("window", { location: { href: "http://localhost:3000/" } });
+    try {
+      expect(embeddableScreenUrl("http://127.0.0.1/secret")).toBeNull();
+      expect(embeddableScreenUrl("http://[::1")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

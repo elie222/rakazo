@@ -8,18 +8,15 @@ test("clicking inside the composer border focuses the message field", async ({
   await completeOnboarding(page);
   const field = page.getByRole("combobox", { name: /^Message/ });
   const bar = page.getByTestId("composer-bar");
-  const send = bar.getByRole("button", { name: "Send" });
+  const call = bar.getByTestId("call-button");
   await expect(field).toBeVisible();
-  await expect(send).toBeDisabled();
+  await expect(call).toBeEnabled();
   await field.blur();
 
   const barBox = await bar.boundingBox();
   const fieldBox = await field.boundingBox();
-  const sendBox = await send.boundingBox();
-  if (!barBox || !fieldBox || !sendBox) throw new Error("Composer is not visible");
-  await page.mouse.click(sendBox.x + sendBox.width / 2, sendBox.y + sendBox.height / 2);
-  await expect(field).not.toBeFocused();
 
+  if (!barBox || !fieldBox) throw new Error("Composer is not visible");
   const fieldCenterX = fieldBox.x + fieldBox.width / 2;
   await page.mouse.click(fieldCenterX, barBox.y + 4);
   await expect(field).toBeFocused();

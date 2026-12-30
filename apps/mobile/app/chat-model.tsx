@@ -9,6 +9,7 @@ import { ModelPickerList } from "../components/models/model-picker-list";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { MenuPicker } from "../components/ui/menu-picker";
 import { errorText } from "../lib/api/user-error";
+import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
@@ -48,6 +49,7 @@ export default function ChatModelScreen() {
       })
     : null;
   const choices = state?.choices ?? null;
+  const connectChoices = connectableCliChoices(state?.connectableCliProviders);
   // The level in use: the saved one, or the model's default while none is saved.
   const thinking =
     (save.pending ? save.input?.thinkingLevel : bot.data?.thinkingLevel) ??
@@ -60,9 +62,18 @@ export default function ChatModelScreen() {
     <ModelPickerList
       latestOnly
       choices={choices}
+      connectChoices={connectChoices}
       selectedKey={state?.shownKey ?? ""}
       error={failure && !choices ? errorText(failure, t`Could not load model settings`) : null}
       onSelect={(choice) => {
+        const href = connectableCliHref(choice, {
+          needsModel: me.data?.needsModel || me.data?.starterCredits,
+          credentialCount: credentials.data?.length ?? 0,
+        });
+        if (href) {
+          router.push(href);
+          return;
+        }
         const modelKey = state?.pickedModelKey(choice.key);
         if (modelKey === undefined) return;
         // A new model starts on its own default thinking, as it does from the bot's settings.

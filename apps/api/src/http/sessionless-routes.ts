@@ -5,11 +5,19 @@
 export const INBOUND_DELIVERY_ROUTES = {
   "POST /api/v1/bots/:botId/webhook": "the bot's webhook secret as a bearer token",
   "POST /api/v1/bots/:botId/github": "a body signature made with the bot's webhook secret",
+  "POST /api/v1/triggers/webhook/:provider":
+    "the trigger provider's signature or push identity, verified by its adapter",
   "POST /api/meetings/calendar/webhook": "the calendar provider’s timestamped body signature",
   "POST /api/meetings/events": "the meeting provider’s timestamped body signature",
   "POST /api/v1/email/inbound": "the mail relay's shared secret as a bearer token",
   "ALL /api/v1/messaging/webhook/:provider": "the platform's signature, checked by its adapter",
+  "ALL /api/v1/messaging/webhook/:provider/:installationId":
+    "the platform's signature, checked by its adapter",
   "POST /api/v1/phone/webhook": "the platform's signature, checked by its adapter",
+  "POST /api/v1/billing/store/webhook":
+    "the store push identity and audience, verified by its adapter",
+  "POST /api/v1/billing/store/app-store/webhook":
+    "the store signature and certificate chain, verified by its adapter",
   "POST /api/v1/billing/webhook": "the billing provider's signature, checked by its adapter",
   "POST /api/phone-calls/events": "the telephony provider's signature over the URL and body",
   "POST /api/phone-calls/inbound": "the telephony provider's signature over the URL and body",
@@ -26,6 +34,7 @@ export const INBOUND_DELIVERY_ROUTES = {
  */
 export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   ...INBOUND_DELIVERY_ROUTES,
+  "GET /api/v1/billing/plans": "public: plan prices and allowances for the pricing page",
   "GET /api/auth/capabilities": "public: sign-in options and whether first-account setup is open",
   "POST /api/auth/first-account":
     "the private operator-issued link, consumed when the first account is created",
@@ -41,6 +50,7 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/meetings/media": "public: static meeting camera page, no session data",
   "GET /api/meetings/media/tile.css": "public: static camera tile styles",
   "GET /api/meetings/media/mark.webp": "public: static camera tile mark",
+  "GET /api/meetings/media/font.woff": "public: static camera tile font",
   "GET /api/meetings/media/bridge.js": "public: static camera media bridge",
   "GET /api/meetings/media/audio-worklet.js": "public: static audio worklet",
   "GET /api/meetings/media/session": "a signed expiring bearer grant scoped to one meeting",
@@ -61,6 +71,12 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/v1/pages/shared/:token/images/:imageId":
     "public to anyone holding the page's share link, for a picture its current version shows",
   "GET /api/v1/integration-claims": "public: approved claims, read when the marketing site builds",
+  "GET /api/v1/plugin-submissions/approved":
+    "public: approved plugins, read when the marketing site builds",
+  "GET /api/v1/plugin-submissions/:id/share":
+    "public: share page for an approved plugin, when share cards are configured",
+  "GET /api/v1/plugin-submissions/:id/share.jpg":
+    "public: congratulations card image for an approved plugin, when share cards are configured",
   "POST /api/v1/plugin-submissions": "public: anyone may submit a plugin, limited per address",
   "POST /api/v1/plugin-submissions/preview":
     "public: reads a public GitHub repository anonymously, limited per address",
@@ -75,6 +91,7 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /.well-known/oauth-authorization-server": "public: MCP sign-in server metadata",
   "GET /.well-known/oauth-protected-resource": "public: MCP resource metadata",
   "GET /.well-known/oauth-protected-resource/api/mcp": "public: MCP resource metadata",
+  "POST /api/monitoring/desktop-sso": "public: rate-limited anonymous sign-in diagnostics only",
   "GET /api/monitoring/config": "public: where clients send error reports, from configuration",
   "POST /api/monitoring/tunnel": "public: forwards an error report to the configured project only",
   "POST /api/monitoring/native/:surface/api/0/envelope/":

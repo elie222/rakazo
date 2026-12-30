@@ -63,11 +63,19 @@ export function installDesktopEarlyErrorReporting(): void {
 
 /** The SDK costs memory for the whole session, so it loads only once there is something to send. */
 function loadSdk(): Promise<typeof ElectronSentry> {
-  loading ??= import("@sentry/electron/main").then((Sentry) => {
-    if (!sdk) initSdk(Sentry);
-    sdk = Sentry;
-    return Sentry;
-  });
+  if (!loading) {
+    const pending = import("@sentry/electron/main")
+      .then((Sentry) => {
+        if (!sdk) initSdk(Sentry);
+        sdk = Sentry;
+        return Sentry;
+      })
+      .catch((error: unknown) => {
+        if (loading === pending) loading = undefined;
+        throw error;
+      });
+    loading = pending;
+  }
   return loading;
 }
 
@@ -78,10 +86,7 @@ function deliver(
   tags?: Record<string, string>,
 ): void {
   const send = async () => {
-    const Sentry = await loadSdk().catch((failure: unknown) => {
-      loading = undefined;
-      throw failure;
-    });
+    const Sentry = await loadSdk();
     if (current !== generation || activeEndpoint === undefined) return;
     activeTransport ??= Sentry.makeElectronTransport({ ...transportOptions!, url: activeEndpoint });
     Sentry.captureException(error, {

@@ -30,3 +30,15 @@ it.each([true, false])(
     expect(send).toHaveBeenCalledExactlyOnceWith("onboarding/promptFocus", { botId: "bot-new" });
   },
 );
+
+it.each([true, false])(
+  "drops a late onboarding response after switching to a group (immediate: %s)",
+  async (immediate) => {
+    const send = vi.fn().mockResolvedValue({});
+    allowFocusPrompt("bot-new");
+    cancelFocusPrompt();
+    scheduleFocusPrompt("bot-new", immediate, send);
+    await vi.advanceTimersByTimeAsync(FOCUS_PROMPT_DELAY_MS);
+    expect(send).not.toHaveBeenCalled();
+  },
+);

@@ -1,4 +1,6 @@
 import * as z from "zod";
+import { decodeHtmlEntities } from "../text/markdown-text.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 
 /**
  * A small form a tool's server asks the person in the middle of a call (MCP elicitation, form
@@ -57,6 +59,8 @@ export type ToolQuestionField = z.infer<typeof ToolQuestionFieldSchema>;
 export const ToolQuestionSchema = z.object({
   /** The integration that asked, by the name the person gave it. */
   source: z.string().max(200),
+  /** Set from the configured endpoint, never from the server's form. */
+  requestedBy: z.string().max(80).optional(),
   message: z.string().max(TOOL_QUESTION_MESSAGE_MAX),
   fields: z.array(ToolQuestionFieldSchema).max(TOOL_QUESTION_FIELDS_MAX),
 });
@@ -107,7 +111,7 @@ export function checkToolQuestionValues(
 /** The JSON Schema formats a form may name, checked as the server will read them. */
 const FORMATS: Record<"email" | "uri" | "date" | "date-time", (value: string) => boolean> = {
   email: (value) => /^[^\s@]+@[^\s@]+$/.test(value),
-  uri: (value) => URL.canParse(value),
+  uri: (value) => tryParseUrl(value) !== undefined,
   date: (value) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const time = new Date(`${value}T00:00:00Z`);
@@ -192,11 +196,98 @@ export function toolQuestionSentValues(
   return Object.fromEntries(out);
 }
 
-/** What a card shows: its stored status, or the answer this client just sent until it lands. */
+/** What a card shows: its stored status, the answer this client just sent, or expired past deadline. */
 export function toolQuestionShownStatus(
   status: "pending" | "accepted" | "declined" | "expired",
   sent: "accept" | "decline" | undefined,
+  expiresAt?: string,
+  nowMs = Date.now(),
 ): "pending" | "accepted" | "declined" | "expired" {
-  if (status !== "pending" || !sent) return status;
-  return sent === "accept" ? "accepted" : "declined";
+  if (status !== "pending") return status;
+  if (sent) return sent === "accept" ? "accepted" : "declined";
+  if (expiresAt !== undefined) {
+    const expiresAtMs = Date.parse(expiresAt);
+    if (Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs) return "expired";
+  }
+  return status;
+}
+
+const approvalOrder = [
+  "ALLOW_ONCE",
+  "ALLOW_RESOURCE_ALWAYS",
+  "ALLOW_OWNER_ALWAYS",
+  "ALLOW_AUDIENCE_ALWAYS",
+  "ALLOW_TOOL_ALWAYS",
+  "DENY_ONCE",
+] as const;
+export type ToolApprovalValue = (typeof approvalOrder)[number];
+
+/** A standalone decision can replace the form. Even a denial goes back as the requested
+ * form value. Unknown options keep the whole question in its original form. */
+export function toolApprovalChoices(fields: readonly ToolQuestionField[]) {
+  const [field] = fields;
+  if (
+    fields.length !== 1 ||
+    field?.type !== "choice" ||
+    !field.required ||
+    field.name !== "approval_choice"
+  )
+    return;
+  const offered = new Set(field.options.map((option) => option.value));
+  const choices = approvalOrder.filter((value) => offered.has(value));
+  if (
+    !offered.has("ALLOW_ONCE") ||
+    !offered.has("DENY_ONCE") ||
+    choices.length !== field.options.length
+  )
+    return;
+  return {
+    label: field.label === field.name ? undefined : field.label,
+    description: field.description,
+    actions: choices.map((value) => ({
+      value,
+      primary: value === "ALLOW_ONCE",
+      values: { [field.name]: value },
+    })),
+  };
+}
+
+/** Plain text runs only. Never interpret links, images, HTML or arbitrary Markdown.
+ * Break up comma-separated quoted subjects without guessing their contents. */
+export function toolApprovalText(message: string) {
+  const parts = message.replace(
+    /\*\*"[^"\n]+"\*\*(?:,\s*\*\*"[^"\n]+"\*\*)+(?:\.[ \t]+)?/g,
+    (list) => {
+      const items = Array.from(list.matchAll(/\*\*"([^"\n]+)"\*\*/g), (match) => `• ${match[1]}`);
+      return `\n${items.join("\n")}\n\n`;
+    },
+  );
+  // Parse emphasis before unescaping snippets so escaped stars stay literal.
+  const runs: { text: string; strong: boolean }[] = [];
+  function add(raw: string, strong: boolean) {
+    if (!raw) return;
+    const text = decodeHtmlEntities(raw.replace(/\\([\\!"#$%&'()*+,\-./:;<=>?@[\]^_{|}~])/g, "$1"));
+    // A numeric entity must not be able to reverse an address or hide text.
+    runs.push({ text: text.replace(/(?![\n\t])[\p{Cc}\p{Bidi_Control}]/gu, ""), strong });
+  }
+  let start = 0;
+  for (const match of parts.matchAll(/\\.|(\*{2,3})([^*\n]+?)\1/g)) {
+    if (!match[2]) continue;
+    add(parts.slice(start, match.index), false);
+    add(match[2], true);
+    start = match.index + match[0].length;
+  }
+  add(parts.slice(start), false);
+  return runs;
+}
+
+/** Answers are sealed to the waiting call. A reloaded card only knows the form
+ * was answered, which can also mean the person chose a denial. */
+export function toolQuestionReceipt(
+  status: ReturnType<typeof toolQuestionShownStatus>,
+  choice: ToolQuestionDraft[string],
+) {
+  if (status !== "accepted") return status;
+  if (choice === "DENY_ONCE") return "declined";
+  return typeof choice === "string" && choice.startsWith("ALLOW_") ? "approved" : "answered";
 }

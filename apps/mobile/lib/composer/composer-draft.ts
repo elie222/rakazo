@@ -1,5 +1,10 @@
 import type { ComposerMentionBinding } from "@rakazo/core";
-import { validateComposerMentionBindings } from "@rakazo/core";
+import {
+  chatThreadKey,
+  composerDraftKey,
+  legacyBotDraftKey,
+  validateComposerMentionBindings,
+} from "@rakazo/core";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase } from "../api/api";
 
@@ -8,18 +13,24 @@ export type ComposerDraftScope = { apiBase: string; userId: string; threadKey: s
 
 export type ComposerDraft = { text: string; bindings: ComposerMentionBinding[] };
 
-/** Uses the web draft key (`bot:<id>` or `group:<id>`) inside the server and account. */
+/**
+ * Uses the web draft key (`bot:<id>` or `group:<id>`, narrowed to the bot's thread on screen)
+ * inside the server and account, so a bot's shared and private chats keep separate drafts.
+ */
 export function composerDraftScope(
   userId: string,
   botId: string | undefined,
   groupId: string | undefined,
+  botThreadId?: string,
 ): ComposerDraftScope | undefined {
   if (!userId || (!botId && !groupId)) return undefined;
   try {
     return {
       apiBase: currentApiBase(),
       userId,
-      threadKey: groupId ? `group:${groupId}` : `bot:${botId}`,
+      threadKey: groupId
+        ? composerDraftKey({ groupId })
+        : chatThreadKey(composerDraftKey({ botId: botId! }), botThreadId),
     };
   } catch {
     return undefined;
@@ -143,20 +154,79 @@ function promoteRecoveredDraft(drafts: Directory, scope: ComposerDraftScope): vo
   }
 }
 
-/** Same record as the web binding record; bindings that no longer match the text are dropped. */
-export function readComposerDraft(scope: ComposerDraftScope | undefined): ComposerDraft {
-  if (!scope) return { text: "", bindings: [] };
-  try {
-    const drafts = draftsRoot();
+// Only failed writes live here. A successful retry discards the in-memory copy.
+const unsavedDrafts = new Map<string, { draft: ComposerDraft; legacy?: ComposerDraftScope }>();
+// In-memory cache of the last read/written draft per file URI, validated against exists/mtime/size.
+const draftMemoryCache = new Map<
+  string,
+  { exists: boolean; mtime: number; size: number; draft: ComposerDraft | undefined; text?: string }
+>();
+
+function fileFingerprint(file: File): { mtime: number; size: number } | null {
+  const mtime = file.lastModified;
+  const size = file.size;
+  return typeof mtime === "number" && mtime > 0 && typeof size === "number"
+    ? { mtime, size }
+    : null;
+}
+
+function readCachedDraftFile(file: File): ComposerDraft | undefined {
+  if (!file.exists) {
+    draftMemoryCache.delete(file.uri);
+    return undefined;
+  }
+  const fp = fileFingerprint(file);
+  if (fp) {
+    const cached = draftMemoryCache.get(file.uri);
+    if (cached && cached.exists && cached.mtime === fp.mtime && cached.size === fp.size) {
+      return cached.draft;
+    }
+  }
+  const draft = readDraftRecord(file);
+  if (fp) {
+    draftMemoryCache.set(file.uri, { exists: true, mtime: fp.mtime, size: fp.size, draft });
+  }
+  return draft;
+}
+
+function readScopeDraft(drafts: Directory, scope: ComposerDraftScope): ComposerDraft | undefined {
+  const primary = draftFile(drafts, scope);
+  const next = nextDraftFile(drafts, scope);
+  if (next.exists) {
     try {
       promoteRecoveredDraft(drafts, scope);
     } catch {
       // Still readable from the next file; the next save retries the move first.
     }
-    return (
-      readDraftRecord(draftFile(drafts, scope)) ??
-      readDraftRecord(nextDraftFile(drafts, scope)) ?? { text: "", bindings: [] }
-    );
+  }
+  return readCachedDraftFile(primary) ?? readCachedDraftFile(next);
+}
+
+function draftKey({ apiBase, userId, threadKey }: ComposerDraftScope) {
+  return JSON.stringify([apiBase, userId, threadKey]);
+}
+
+/** Same record as the web binding record; bindings that no longer match the text are dropped. */
+export function readComposerDraft(scope: ComposerDraftScope | undefined): ComposerDraft {
+  if (!scope) return { text: "", bindings: [] };
+  const unsaved = unsavedDrafts.get(draftKey(scope));
+  if (unsaved) return unsaved.draft;
+  try {
+    const drafts = draftsRoot();
+    const current = readScopeDraft(drafts, scope);
+    if (current) return current;
+    // Move a draft saved under the earlier `bot:<id>` key into `bot:<id>:<threadId>` once.
+    const legacyKey = legacyBotDraftKey(scope.threadKey);
+    if (legacyKey) {
+      const legacyScope = { ...scope, threadKey: legacyKey };
+      const legacy = readScopeDraft(drafts, legacyScope);
+      if (legacy) {
+        unsavedDrafts.set(draftKey(scope), { draft: legacy, legacy: legacyScope });
+        writeComposerDraft(scope, legacy.text, legacy.bindings);
+        return legacy;
+      }
+    }
+    return { text: "", bindings: [] };
   } catch {
     // Evicted, corrupt, or unavailable storage starts an empty composer.
     return { text: "", bindings: [] };
@@ -169,6 +239,8 @@ export function writeComposerDraft(
   text: string,
   bindings: readonly ComposerMentionBinding[],
 ): boolean {
+  const key = draftKey(scope);
+  const legacy = unsavedDrafts.get(key)?.legacy;
   try {
     const drafts = draftsRoot();
     const file = draftFile(drafts, scope);
@@ -176,17 +248,53 @@ export function writeComposerDraft(
     if (!text) {
       if (file.exists) file.delete();
       if (next.exists) next.delete();
-      return true;
+      draftMemoryCache.set(file.uri, { exists: false, mtime: 0, size: 0, draft: undefined });
+      draftMemoryCache.delete(next.uri);
+    } else {
+      const serialized = JSON.stringify({ version: 1, text, bindings });
+      const existingFp = file.exists ? fileFingerprint(file) : null;
+      const cached = draftMemoryCache.get(file.uri);
+      if (
+        existingFp &&
+        cached?.exists &&
+        cached.text === serialized &&
+        existingFp.mtime === cached.mtime &&
+        existingFp.size === cached.size
+      ) {
+        unsavedDrafts.delete(key);
+        return true;
+      }
+      draftFolder(drafts, scope).create({ intermediates: true, idempotent: true });
+      if (next.exists) promoteRecoveredDraft(drafts, scope);
+      // Replace the saved draft only once the new one is fully written.
+      next.create({ overwrite: true });
+      next.writeSync(serialized);
+      next.moveSync(file, { overwrite: true });
+      draftMemoryCache.delete(next.uri);
+      const writtenFp = file.exists ? fileFingerprint(file) : null;
+      if (writtenFp) {
+        draftMemoryCache.set(file.uri, {
+          exists: true,
+          mtime: writtenFp.mtime,
+          size: writtenFp.size,
+          draft: { text, bindings: [...bindings] },
+          text: serialized,
+        });
+      } else {
+        draftMemoryCache.delete(file.uri);
+      }
     }
-    draftFolder(drafts, scope).create({ intermediates: true, idempotent: true });
-    promoteRecoveredDraft(drafts, scope);
-    // Replace the saved draft only once the new one is fully written.
-    next.create({ overwrite: true });
-    next.writeSync(JSON.stringify({ version: 1, text, bindings }));
-    next.moveSync(file, { overwrite: true });
+    if (legacy) {
+      // Keep the migration pending until clearing this thread cannot revive the old draft.
+      const old = draftFile(drafts, legacy);
+      const oldNext = nextDraftFile(drafts, legacy);
+      if (oldNext.exists) oldNext.delete();
+      if (old.exists) old.delete();
+    }
+    unsavedDrafts.delete(key);
     return true;
   } catch {
-    // The draft still lives in the composer.
+    unsavedDrafts.set(key, { draft: { text, bindings: [...bindings] }, legacy });
     return false;
   }
 }

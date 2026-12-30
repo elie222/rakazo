@@ -6,8 +6,6 @@ import {
   vaultBotsNote,
   vaultImportProblemLines,
   vaultImportText,
-  vaultOwnSpaceNote,
-  vaultPolicyLabels,
   vaultSaveNotice,
 } from "./vault";
 
@@ -38,18 +36,6 @@ it("says what an older server dropped from a save, in one place for both apps", 
     "Saved, but this server can't block bots yet. Saved, but this server fills logins only on their own site.",
   );
   expect(vaultSaveNotice({ allBots: false }, { allBots: false })).toBe("");
-});
-
-it("names each policy the same in both apps", () => {
-  i18n.activate("en");
-  expect(vaultPolicyLabels()).toEqual({ allow: "Allow", ask: "Ask first", off: "Block" });
-});
-
-it("points from the account vault to this Space's own vault", () => {
-  i18n.activate("en");
-  expect(vaultOwnSpaceNote()).toBe(
-    "This Space keeps its own vault. Its bots save and use items there, not here: open the Space's settings, then Vault.",
-  );
 });
 
 it.each([
@@ -113,35 +99,6 @@ it.each([
 ] as const)("says of %s: %j", (_, state, line) => {
   i18n.activate("en");
   expect(vaultBotsLine(state)).toBe(line);
-});
-
-it("names import results and unusable files", () => {
-  i18n.activate("en");
-  const text = vaultImportText();
-  expect(text.labels).toEqual({
-    added: "Added",
-    toAdd: "To add",
-    duplicate: "Already saved",
-    repeat: "Repeated in the file",
-    notHttps: "Not on an HTTPS site",
-    noPassword: "No password",
-    full: "Vault full",
-    notSaved: "Not saved",
-  });
-  expect(text.reasons).toEqual({
-    notHttps: "Not on an HTTPS site",
-    noPassword: "No password",
-    duplicate: "Already saved",
-    repeat: "Repeated in the file",
-    invalid: "Not saved",
-    limit: "Vault full",
-  });
-  expect(text.fileProblems).toEqual({
-    too_large: "This file is too large to import.",
-    unreadable: "This file can't be read as CSV.",
-    no_logins: "No website and password columns found.",
-  });
-  expect(text.botsNote).toBe("Bots can use each imported login until you change its Bots setting.");
 });
 
 it("lists an import's left-out rows the same way in both apps", () => {

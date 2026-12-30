@@ -1,0 +1,16 @@
+name: PR metadata request
+run-name: "PR metadata request #${{ github.event.pull_request.number }}"
+
+# Signal only. The default branch independently identifies and validates the PR.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo "Requesting metadata validation"

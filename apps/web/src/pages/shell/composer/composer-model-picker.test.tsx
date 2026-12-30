@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { Bot } from "@rakazo/contracts";
@@ -428,5 +428,50 @@ describe("ComposerModelPicker", () => {
     });
     act(() => connect.click());
     expect(onConnect).toHaveBeenCalledOnce();
+  });
+
+  it("offers unconnected local CLI providers and jumps to their setup when picked", async () => {
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "acme",
+        providerName: "Acme",
+        id: "fast",
+        label: "Fast",
+        thinkingLevels: ["low", "high"],
+      },
+      {
+        provider: "antigravity-cli",
+        providerName: "Gemini (Antigravity CLI)",
+        id: "antigravity-cli",
+        label: "Gemini (Antigravity CLI)",
+        auth: "cli",
+        placeholder: true,
+        cliSetup: { signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login' },
+      },
+    ] as never);
+    const onConnectProvider = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ComposerModelPicker
+            bot={bot}
+            onSaved={vi.fn()}
+            onConnect={vi.fn()}
+            onConnectProvider={onConnectProvider}
+            open
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    const cliOption = await vi.waitFor(() => {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+        row.textContent?.includes("Gemini (Antigravity CLI)"),
+      );
+      if (!option) throw new Error("no CLI provider row");
+      return option;
+    });
+    act(() => cliOption.click());
+    expect(onConnectProvider).toHaveBeenCalledWith("antigravity-cli");
   });
 });

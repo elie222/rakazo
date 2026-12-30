@@ -2,6 +2,7 @@ import type {
   Composio,
   ConnectedAccountStatus,
   ToolRouterCreateSessionConfig,
+  ToolRouterSession,
 } from "@composio/core";
 import type {
   AdapterContext,
@@ -24,7 +25,9 @@ import {
   composioAccountTools,
   composioOwner,
   personalSessionConnections,
+  scopedAccountCallError,
 } from "./composio-account-tools.js";
+import { resolveComposioAppAction } from "./composio-app-action.js";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
 import type { ToolkitDirectoryEntry } from "./composio-catalog-cache.js";
 import {
@@ -33,6 +36,7 @@ import {
   mergeCatalogWithConnected,
 } from "./composio-catalog-cache.js";
 import { composioSlugKey } from "./composio-connection-state.js";
+import { personalDiscovery } from "./composio-discovery.js";
 import {
   collectLogIds,
   composioResultError,
@@ -50,6 +54,7 @@ import {
   returnsToolSchemas,
   withComputerFileInputs,
 } from "./composio-file-inputs.js";
+import { COMPOSIO_CONNECTOR_CAPABILITIES, ComposioReads } from "./composio-reads.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
 export type { PluginConnectionRow } from "./composio-connection-state.js";
@@ -78,10 +83,10 @@ function rethrowSanitizedIntegrationError(error: unknown): never {
 
 type SdkSession = Awaited<ReturnType<Composio["create"]>>;
 
-export type ComposioSession = Pick<
-  SdkSession,
-  "sessionId" | "toolkits" | "tools" | "execute" | "authorize"
->;
+export type ComposioSession = Pick<SdkSession, "sessionId" | "toolkits" | "tools" | "authorize"> & {
+  // The SDK's session interface leaves out the request options its class accepts.
+  execute: ToolRouterSession<unknown, unknown, never>["execute"];
+};
 
 /** The Composio SDK surface the connector uses; offline tests inject a stateful fake. */
 export type ComposioClient = {
@@ -104,12 +109,17 @@ export type ComposioClient = {
     };
     tools: {
       list(
-        query: { toolkit_slug: string; limit: number; cursor?: string },
+        query: { toolkit_slug?: string; tool_slugs?: string; limit: number; cursor?: string },
         options?: { signal?: AbortSignal },
       ): Promise<{
         items: unknown[];
         next_cursor?: string | null;
       }>;
+      retrieve(
+        slug: string,
+        query: Record<string, never>,
+        options?: { signal?: AbortSignal },
+      ): Promise<unknown>;
     };
   };
   authConfigs: {
@@ -289,15 +299,22 @@ export class ComposioConnector implements ComposioProvider {
     );
     return active.includes(accountId) ? (await this.sdk()).tools : undefined;
   });
+  private readonly discovery = personalDiscovery(
+    () => this.sessionFor("__rakazo_catalog__"),
+    (userId, connections) => this.sessionForExecute(userId, connections),
+  );
   private readonly catalogSessions = new Map<string, string>();
   private readonly executeSessions = new Map<string, { sessionId: string; key: string }>();
+
+  private readonly reads = new ComposioReads(() => this.sdk());
+  declaredReads = this.reads.declaredReads.bind(this.reads);
 
   describe() {
     return {
       id: "composio",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { discover: true, oauth: true, secretsBrokered: true },
+      capabilities: COMPOSIO_CONNECTOR_CAPABILITIES,
     };
   }
 
@@ -457,6 +474,7 @@ export class ComposioConnector implements ComposioProvider {
 
   async warmDirectory(): Promise<void> {
     await this.directory();
+    await this.discovery.warm();
   }
 
   private async canonicalizeToolkits(toolkits: string[]): Promise<string[]> {
@@ -613,33 +631,21 @@ export class ComposioConnector implements ComposioProvider {
     (tool, args, context) => this.prepareFileInputs(tool, args, context),
   );
 
-  resolveCall(call: ConnectorCall, context: AdapterContext) {
-    return this.accountTools.resolveCall(call, context);
+  async resolveCall(call: ConnectorCall, context: AdapterContext) {
+    return (
+      (await this.accountTools.resolveCall(call, context)) ??
+      (await resolveComposioAppAction(call, context, async (slug, signal) =>
+        (await this.sdk()).getClient().tools.retrieve(slug, {}, { signal }),
+      ))
+    );
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
     const [personal, shared] = await Promise.all([
-      this.discoverPersonalTools(context),
+      this.discovery.discover(context),
       this.accountTools.discoverTools(context),
     ]);
     return [...personal, ...shared];
-  }
-
-  private async discoverPersonalTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const connections = personalSessionConnections(context);
-    if (connections.length === 0) return [];
-    try {
-      const { session } = await this.sessionForExecute(context.userId, connections);
-      if (!session) return [];
-      return asConnectorTools(await session.tools());
-    } catch (error) {
-      // An outage or a cancelled request hides the tools for this turn only.
-      if (!isComposioOutage(error)) throw error;
-      getLogger().warn("composio tool discovery unavailable", {
-        error: sanitizeIntegrationError(error),
-      });
-      return [];
-    }
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
@@ -649,7 +655,12 @@ export class ComposioConnector implements ComposioProvider {
     }
     const executed = [];
     try {
-      const connections = personalSessionConnections(context, call);
+      const scopedError = scopedAccountCallError(call, context);
+      if (scopedError) {
+        yield { type: "error", message: scopedError };
+        return;
+      }
+      const connections = personalSessionConnections(context);
       const { session, reconnect, connectedAccounts } = await this.sessionForExecute(
         context.userId,
         connections,
@@ -687,10 +698,12 @@ export class ComposioConnector implements ComposioProvider {
         item.args = await this.prepareFileInputs(item.tool, item.args, context);
       }
       for (const item of planned) {
+        context.signal.throwIfAborted();
         const result = await session.execute(
           item.tool,
           item.args,
           item.account && item.pinCount > 1 ? { account: item.account } : undefined,
+          { signal: context.signal },
         );
         // A failed or hook-blocked call can come back with an empty error.
         if (result.error || result.resultType !== "completed") {
@@ -733,6 +746,9 @@ export class ComposioConnector implements ComposioProvider {
         message: withRecoveryHint(sanitizeIntegrationError(error)),
         ...(logIds.length > 0 ? { logIds } : {}),
       };
+      // Composio may have run a cancelled call. Ending without a result leaves its effect
+      // uncertain, so a resumed run verifies it instead of sending it again.
+      context.signal.throwIfAborted();
     }
   }
 

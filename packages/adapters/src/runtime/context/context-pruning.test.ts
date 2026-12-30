@@ -5,6 +5,7 @@ import {
   pruneComputerScreenshotContext,
   pruneForRebuild,
   pruneStalePageStateContext,
+  requiredRebuildImageCount,
 } from "./context-pruning.js";
 import { SCREENSHOT_REMOVED_NOTE, TOOL_IMAGE_REMOVED_NOTE } from "./runtime-context.prompt.js";
 
@@ -61,6 +62,21 @@ describe("context pruning on rebuild", () => {
       { type: "text", text: expect.stringContaining("page s1") },
     ]);
     expect(pruned[1]).toMatchObject({ toolCallId: "s1", toolName: "browser_snapshot" });
+  });
+
+  it("does not charge backup image capacity for page state the rebuild discards", () => {
+    const image = { type: "image", data: "Zml4dHVyZQ==", mimeType: "image/png" } as const;
+    const oldest = pageResult("s1", "computer_observe");
+    const latest = pageResult("s4", "computer_observe");
+    expect(
+      requiredRebuildImageCount([
+        { role: "user", content: "Inspect the page", timestamp: 1 },
+        { ...oldest, content: [...oldest.content, image] },
+        pageResult("s2", "browser_snapshot"),
+        pageResult("s3", "browser_snapshot"),
+        { ...latest, content: [...latest.content, image] },
+      ]),
+    ).toBe(1);
   });
 
   it("neither trims nor counts small page-state results such as errors and receipts", () => {

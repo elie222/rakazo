@@ -6,7 +6,7 @@ import {
   endCallBeforeSignOut,
   forgetSignedInUser,
   sessionChangedUnderPage,
-} from "../calls/call-session";
+} from "../calls/call-runtime-hooks";
 import { clearComposerDrafts } from "../composer/composer-draft";
 import { clearSpaceSelection } from "../query/rpc";
 import { cancelSsoFlow } from "./sso-flow";
@@ -98,6 +98,16 @@ export function isAddingAccount(userId: string): boolean {
     // No storage: nothing is being added.
   }
   return false;
+}
+
+/** Leaves sign-in when the account already in use signed in again, as no other account arrives. */
+export function finishAddingAccount(signedInUserId: string): void {
+  try {
+    if (sessionStorage.getItem(ADDING_ACCOUNT_KEY) !== signedInUserId) return;
+  } catch {
+    return;
+  }
+  cancelAddingAccount();
 }
 
 export function cancelAddingAccount(): void {

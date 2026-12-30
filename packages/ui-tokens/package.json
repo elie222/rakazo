@@ -17,8 +17,8 @@
     "export:app-icons": "node scripts/export-app-icons.ts"
   },
   "devDependencies": {
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

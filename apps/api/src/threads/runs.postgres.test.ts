@@ -34,13 +34,10 @@ describe.skipIf(!enabled)("run activity (PostgreSQL)", () => {
           });
           const { threadId } = await resolveThreadTarget(prisma, actor, { botId: bot.id });
           const scope = { spaceId: actor.spaceId, userId: actor.userId, botId: bot.id, threadId };
-          const task = await prisma.task.create({
-            data: { ...scope, prompt: "Inspect the sample", status: "completed" },
-          });
           const run = await prisma.run.create({
             data: {
               ...scope,
-              taskId: task.id,
+              prompt: "Inspect the sample",
               status: "completed",
               trigger: "user",
               completedAt: new Date(Date.UTC(2026, 0, 1, 0, sequence)),
@@ -55,6 +52,17 @@ describe.skipIf(!enabled)("run activity (PostgreSQL)", () => {
           groups: [],
         });
         expect(recent.map((run) => run.runId)).toEqual([eligible.runId]);
+
+        // A bot that switched to private chats hides its former shared chat's runs.
+        await prisma.bot.update({
+          where: { id: eligible.botId },
+          data: { conversationMode: "private" },
+        });
+        const afterSwitch = await listSpaceRuns(prisma, actor, "recent", undefined, {
+          bots: [eligible.botId],
+          groups: [],
+        });
+        expect(afterSwitch).toEqual([]);
       });
     } finally {
       await runAsSystem("clean test fixture", async () => {

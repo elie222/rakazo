@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStoredPreference, readStoredString, writeStoredString } from "./stored-preference";
 

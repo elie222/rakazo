@@ -1,7 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { text } from "node:stream/consumers";
 import type { AdapterContext, KeyProvider, SecretStore } from "@rakazo/adapter-kit";
 import { EncryptedSecretStore } from "@rakazo/adapters";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import { LocalKeyProvider, masterKeysFromEnv } from "@rakazo/db";
 import type { Row } from "./transfer-selection.js";
@@ -64,7 +64,7 @@ function context(signal: AbortSignal): AdapterContext {
 }
 
 /** Whether a value is sealed with a Space key rather than `ENCRYPTION_KEY`. */
-export const sealedWithSpaceKey = (value: string) => value.startsWith(CONTENT_PREFIX);
+const sealedWithSpaceKey = (value: string) => value.startsWith(CONTENT_PREFIX);
 
 /** The destination's keys, as import uses them and as export seals for them. */
 export class DestinationSeals {
@@ -135,13 +135,22 @@ export class SealTranslator {
     return (await this.destination.secrets.put(plaintext, context(this.signal), { recordId })).ref;
   }
 
+  async openSpaceKey(row: Row) {
+    const context = keyContext(row);
+    return {
+      id: String(row.id),
+      ...context,
+      key: await this.source.spaceKeys.unwrap(wrapped(row), context),
+    };
+  }
+
   /** The row's space key wrapped by the destination's active master key, checked both ways. */
   async spaceKey(row: Row): Promise<{ masterKeyId: string; wrappedKey: string }> {
     const key = Buffer.from(await this.source.spaceKeys.unwrap(wrapped(row), keyContext(row)));
     try {
       const next = await this.destination.spaceKeys.wrap(key, keyContext(row));
       const back = Buffer.from(await this.destination.spaceKeys.unwrap(next, keyContext(row)));
-      if (back.length !== key.length || !timingSafeEqual(back, key))
+      if (!secretEquals(back, key))
         throw new TransferError(`Space key ${String(row.id)} did not survive wrapping`);
       return next;
     } finally {

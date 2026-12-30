@@ -42,6 +42,12 @@ const NON_PUBLIC_IPV4 = ranges([
   ["240.0.0.0", 4], // reserved, including 255.255.255.255 broadcast
 ]);
 
+const DOCUMENTATION_IPV4 = ranges([
+  ["192.0.2.0", 24],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+]);
+
 /** Ranges a person's own network uses: loopback, RFC 1918, and CGNAT (Tailscale). */
 const PRIVATE_NETWORK_IPV4 = ranges([
   ["10.0.0.0", 8],
@@ -128,6 +134,20 @@ export function isNonPublicAddress(address: string): boolean {
   if (first === 0x2001 && group(v6, 1) < 0x200) return true;
   const embedded = embeddedIpv4(v6);
   return embedded !== undefined && inRanges(embedded, NON_PUBLIC_IPV4);
+}
+
+/** Addresses reserved for documentation, including IPv4 embedded in IPv6. */
+export function isDocumentationAddress(address: string): boolean {
+  const value = canonical(address);
+  const v4 = parseIpv4(value);
+  if (v4 !== undefined) return inRanges(v4, DOCUMENTATION_IPV4);
+  const v6 = parseIpv6(value);
+  if (v6 === undefined) return false;
+  const first = group(v6, 0);
+  const second = group(v6, 1);
+  if ((first === 0x2001 && second === 0x0db8) || (first === 0x3fff && second < 0x1000)) return true;
+  const embedded = embeddedIpv4(v6);
+  return embedded !== undefined && inRanges(embedded, DOCUMENTATION_IPV4);
 }
 
 /**
@@ -276,6 +296,10 @@ function mappedIpv4(v6: Ipv6): Ipv4 | undefined {
 function embeddedIpv4(v6: Ipv6): Ipv4 | undefined {
   const mapped = mappedIpv4(v6);
   if (mapped !== undefined) return mapped;
+  // ::ffff:0:0:0/96 IPv4-translated (RFC 2765 SIIT).
+  if (isUnspecifiedPrefix(v6, 4) && group(v6, 4) === 0xffff && group(v6, 5) === 0) {
+    return lowIpv4(v6);
+  }
   // ::/96 IPv4-compatible (deprecated).
   if (isUnspecifiedPrefix(v6, 6)) return lowIpv4(v6);
   // 64:ff9b::/96 NAT64 well-known prefix.
@@ -341,4 +365,10 @@ export function normalizeServerUrl(input: string): string | null {
   // Rakazo serves its renderer, RPC, and auth routes from one origin. Keeping a
   // user-supplied path would make the setup probe and the loaded app disagree.
   return url.origin;
+}
+
+export function isBlockedHostname(hostname: string): boolean {
+  const host = normalizeHost(hostname);
+  if (isInternalHostname(host) || isCloudMetadataHost(host)) return true;
+  return ipVersion(host) !== 0 && isNonPublicAddress(host);
 }

@@ -3,13 +3,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
+import { SandboxAllowanceUsedError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   asSystem,
+  billingConfiguration,
   createDb,
+  creditAccount,
   reconcileComputerRuns,
+  reconcileCreditPurchase,
   recordComputerRunEnd,
   recordComputerRunStart,
+  reserveCredits,
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
@@ -83,14 +88,143 @@ describePostgres("computer runs (PostgreSQL)", () => {
     };
     // Starts run in the signed-in user's request, so they also prove the tenant policy.
     const start = () => runAsTenant(tenant, () => provisionComputer(deps, computer.id, context));
-    const sleep = () => runAsSystem("idle job", () => sleepComputerIfIdle(deps, computer.id));
+    const sleep = (mode?: "shutdown") =>
+      runAsSystem("idle job", () => sleepComputerIfIdle(deps, computer.id, mode));
     const runs = () =>
       system.computerRun.findMany({
         where: { computerId: computer.id },
         orderBy: { startedAt: "asc" },
       });
-    return { id, computer, sandbox, tenant, start, sleep, runs };
+    return { id, computer, sandbox, tenant, start, sleep, runs, jobs: deps.jobs };
   }
+
+  describe("charged to credits", () => {
+    let settings: { modelCreditsEnabled: boolean } | null;
+    const configuration = billingConfiguration()!;
+    beforeAll(async () => {
+      settings = await system.deploymentSettings.findUnique({
+        where: { id: "default" },
+        select: { modelCreditsEnabled: true },
+      });
+      await system.deploymentSettings.upsert({
+        where: { id: "default" },
+        create: { id: "default", modelCreditsEnabled: true },
+        update: { modelCreditsEnabled: true },
+      });
+    });
+    afterAll(async () => {
+      vi.unstubAllEnvs();
+      if (settings)
+        await system.deploymentSettings.update({ where: { id: "default" }, data: settings });
+      else await system.deploymentSettings.delete({ where: { id: "default" } });
+    });
+    // $0.36 an hour, 100 micros a second, at every size; ten-minute holds.
+    const billed = () => {
+      vi.stubEnv(
+        "BILLING_CONFIGURATION",
+        JSON.stringify({
+          ...configuration,
+          kinds: {
+            ...configuration.kinds,
+            computer: {
+              unitPricesUsd: { "standard-hour": 0.36, "large-hour": 0.36, "xlarge-hour": 0.36 },
+              longestHoldMinutes: 10,
+            },
+          },
+        }),
+      );
+    };
+    const fund = (id: string, cents: number) =>
+      reconcileCreditPurchase(system, id, { id: `${id}-${cents}`, amountCents: cents });
+
+    it("holds a billed computer's time, stops it when no more can be funded and charges what it ran", async () => {
+      billed();
+      const o = await owner();
+      Object.assign(o.sandbox, { billsWhileRunning: () => true });
+      await creditAccount(system, o.id);
+      await expect(o.start()).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
+
+      await fund(o.id, 100);
+      await o.start();
+      const [run] = await o.runs();
+      expect(run).toMatchObject({ hourlyPriceMicros: 360_000n });
+      // Ten minutes, plus the seconds provisioning ran before the hold.
+      const held = run!.heldUntil!.getTime() - run!.startedAt.getTime();
+      expect(held).toBeGreaterThanOrEqual(600_000);
+      expect(held).toBeLessThan(610_000);
+      expect(o.jobs.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: { computerId: o.id },
+          replaceKey: `computer.billing-hold:${o.id}`,
+        }),
+      );
+
+      // Another charge takes the rest, and the hold is about to run out.
+      const { balanceMicros } = await creditAccount(system, o.id);
+      await reserveCredits(system, "model", o.id, Number(balanceMicros) / 1_000_000);
+      await system.computerRun.update({
+        where: { id: run!.id },
+        data: { heldUntil: new Date(Date.now() + 30_000) },
+      });
+      await o.sleep();
+
+      expect((await system.computer.findUniqueOrThrow({ where: { id: o.id } })).state).toBe(
+        "suspended",
+      );
+      const [ended] = await o.runs();
+      expect(ended).toMatchObject({ endReason: "allowance" });
+      expect(ended!.settledAt).not.toBeNull();
+      const seconds = (ended!.endedAt!.getTime() - ended!.startedAt.getTime()) / 1000;
+      const [hold] = await system.billingEntry.findMany({
+        where: { id: { startsWith: `computer:${o.id}:` } },
+      });
+      expect(hold).toMatchObject({
+        pending: false,
+        amountMicros: -BigInt(Math.ceil(seconds * 100)),
+      });
+    });
+
+    it("only records a computer on its owner's own provider account", async () => {
+      billed();
+      const o = await owner();
+      const provision = o.sandbox.provision.bind(o.sandbox);
+      Object.assign(o.sandbox, {
+        billsWhileRunning: () => true,
+        ownConnection: async () => true,
+        provision: async (...args: Parameters<typeof provision>) => ({
+          ...(await provision(...args)),
+          ownConnection: true,
+        }),
+      });
+      await creditAccount(system, o.id);
+
+      await o.start();
+      expect(await o.runs()).toMatchObject([{ ownConnection: true, hourlyPriceMicros: null }]);
+      await o.sleep();
+      expect(
+        await system.billingEntry.count({ where: { id: { startsWith: `computer:${o.id}:` } } }),
+      ).toBe(0);
+    });
+  });
+
+  it("stops a computer on shutdown despite the lease a killed turn left behind", async () => {
+    const o = await owner();
+    await o.start();
+    await system.computerExecutionLease.create({
+      data: {
+        computerId: o.computer.id,
+        botId: o.id,
+        runId: o.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    await o.sleep();
+    expect(await o.runs()).toMatchObject([{ endedAt: null }]);
+
+    await o.sleep("shutdown");
+    expect(await o.runs()).toMatchObject([{ endReason: "stopped" }]);
+  });
 
   it("opens a run when the computer starts and ends it when idle shutdown stops it", async () => {
     const o = await owner();
@@ -149,23 +283,14 @@ describePostgres("computer runs (PostgreSQL)", () => {
       include: { thread: true },
     });
     const threadId = bot.thread!.id;
-    const task = await system.task.create({
-      data: {
-        spaceId: o.id,
-        userId: o.id,
-        botId: bot.id,
-        threadId,
-        prompt: "Log in",
-        status: "running",
-      },
-    });
+
     const run = await system.run.create({
       data: {
         spaceId: o.id,
         userId: o.id,
         botId: bot.id,
         threadId,
-        taskId: task.id,
+        prompt: "Log in",
         status: "running",
         trigger: "user_message",
         computerUseStartedAt: new Date(),
@@ -211,23 +336,13 @@ describePostgres("computer runs (PostgreSQL)", () => {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await system.task.create({
-        data: {
-          spaceId: o.id,
-          userId: o.id,
-          botId: bot.id,
-          threadId,
-          prompt: "Compare venues",
-          status: "running",
-        },
-      });
       const run = await system.run.create({
         data: {
           spaceId: o.id,
           userId: o.id,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Compare venues",
           status: "running",
           trigger,
           leaseExpiresAt: new Date(Date.now() + 60_000),
@@ -259,9 +374,32 @@ describePostgres("computer runs (PostgreSQL)", () => {
     },
   );
 
-  it("ends the run when the provider has already lost the sandbox", async () => {
+  it("requires recovery when the disk disappears after a skipped backup", async () => {
     const o = await owner();
-    await o.start();
+    const original = await o.start();
+    await system.computer.update({
+      where: { id: o.id },
+      data: { homeRevision: "earlier", homeRevisionAt: new Date(0) },
+    });
+    o.sandbox.exportWorkspace = async function* () {
+      yield* [];
+      throw new SandboxUnresponsiveError("interrupted");
+    };
+
+    await o.sleep();
+
+    expect(await system.computer.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({
+      state: "suspended",
+      homeRevision: "earlier",
+      providerRef: original.providerRef,
+    });
+    vi.spyOn(o.sandbox, "provision").mockResolvedValueOnce({ ...original, fresh: true });
+    await expect(o.start()).rejects.toMatchObject({ name: "ComputerRecoveryRequiredError" });
+  });
+
+  it("ends a lost run but refuses a blank replacement before the first save", async () => {
+    const o = await owner();
+    const original = await o.start();
     o.sandbox.exportWorkspace = async function* () {
       yield* [];
       throw Object.assign(new Error("sandbox removed"), { name: "SandboxNotFoundError" });
@@ -271,8 +409,10 @@ describePostgres("computer runs (PostgreSQL)", () => {
 
     expect(await system.computer.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({
       state: "stopped",
-      providerRef: null,
+      providerRef: original.providerRef,
     });
+    vi.spyOn(o.sandbox, "provision").mockResolvedValueOnce({ ...original, fresh: true });
+    await expect(o.start()).rejects.toMatchObject({ name: "ComputerRecoveryRequiredError" });
     expect(await o.runs()).toEqual([
       expect.objectContaining({ endedAt: expect.any(Date), endReason: "gone" }),
     ]);

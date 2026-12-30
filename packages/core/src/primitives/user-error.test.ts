@@ -3,11 +3,13 @@ import {
   authErrorMessage,
   credentialIssue,
   errorHelpUrl,
+  errorMessage,
   isAbandonedRequest,
   isConnectionFailure,
   isNetworkFailure,
   isServerUnreachable,
   isTechnicalErrorMessage,
+  isUnreadableResponse,
   userErrorMessage,
 } from "./user-error.js";
 
@@ -37,6 +39,18 @@ describe("isServerUnreachable", () => {
     }
     expect(isServerUnreachable(new Error("Request canceled"))).toBe(false);
     expect(isServerUnreachable(null)).toBe(false);
+  });
+});
+
+describe("isUnreadableResponse", () => {
+  it("counts a reply that failed to parse, through causes, but not an answer the server gave", () => {
+    expect(isUnreadableResponse(new SyntaxError("Unexpected end of JSON input"))).toBe(true);
+    expect(isUnreadableResponse(new Error("Bad reply", { cause: new SyntaxError("x") }))).toBe(
+      true,
+    );
+    expect(isUnreadableResponse(Object.assign(new Error("No"), { status: 409 }))).toBe(false);
+    expect(isUnreadableResponse(new TypeError("Failed to fetch"))).toBe(false);
+    expect(isUnreadableResponse(null)).toBe(false);
   });
 });
 
@@ -218,5 +232,17 @@ describe("errorHelpUrl", () => {
     { code: "UNKNOWN", helpUrl: "https://untrusted.example.test" },
   ])("does not invent a guide or accept an external link: %j", (error) => {
     expect(errorHelpUrl(error)).toBeUndefined();
+  });
+});
+
+describe("errorMessage", () => {
+  it("returns an Error's message and falls back for empty messages or non-Errors", () => {
+    expect(errorMessage(new Error("boom"))).toBe("boom");
+    expect(errorMessage(new Error(""))).toBe("");
+    expect(errorMessage(new Error(""), "fallback")).toBe("fallback");
+    expect(errorMessage("plain text")).toBe("plain text");
+    expect(errorMessage("plain text", "fallback")).toBe("fallback");
+    expect(errorMessage(null)).toBe("null");
+    expect(errorMessage(null, "")).toBe("");
   });
 });

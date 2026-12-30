@@ -1,9 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { tryParseUrl } from "@rakazo/contracts";
 import {
   Button,
   Field,
   FieldGroup,
   FieldLabel,
+  FormActions,
   Input,
   SectionHeading,
   Textarea,
@@ -39,7 +41,8 @@ const EMPTY: Draft = {
 };
 
 function host(url: string): string {
-  return URL.canParse(url) ? new URL(url).host : url;
+  const parsed = tryParseUrl(url);
+  return parsed ? parsed.host : url;
 }
 
 /**
@@ -86,12 +89,13 @@ export function McpDefaultClientsSettings() {
       </Notice>
     ) : null;
   }
+  const draftIssuerHref = draft ? tryParseUrl(draft.issuer.trim())?.href : undefined;
   const secretSaved = settings.clients.some(
     (client) =>
       client.secretSaved &&
       client.clientId === draft?.clientId.trim() &&
-      URL.canParse(draft.issuer.trim()) &&
-      client.issuer === new URL(draft.issuer.trim()).href,
+      draftIssuerHref !== undefined &&
+      client.issuer === draftIssuerHref,
   );
   const set = (patch: Partial<Draft>) =>
     setDraft((current) => ({ ...(current ?? EMPTY), ...patch }));
@@ -137,9 +141,8 @@ export function McpDefaultClientsSettings() {
                 <Pencil />
               </Button>
               <Button
-                variant="ghost"
+                variant="destructive-ghost"
                 size="icon-sm"
-                className="text-muted-foreground hover:text-destructive"
                 aria-label={t`Remove client for ${host(client.issuer)}`}
                 disabled={remove.pending}
                 onClick={() => remove.run(client.issuer)}
@@ -254,14 +257,14 @@ export function McpDefaultClientsSettings() {
               </Disclosure>
             </FieldGroup>
           </fieldset>
-          <div className="flex items-center gap-3">
-            <Button type="submit" size="sm" disabled={save.pending}>
-              <Trans>Save</Trans>
-            </Button>
+          <FormActions>
             <Button type="button" variant="secondary" size="sm" onClick={() => setDraft(null)}>
               <Trans>Cancel</Trans>
             </Button>
-          </div>
+            <Button type="submit" size="sm" disabled={save.pending}>
+              <Trans>Save</Trans>
+            </Button>
+          </FormActions>
         </form>
       ) : (
         <Button variant="secondary" size="sm" onClick={() => setDraft(EMPTY)}>

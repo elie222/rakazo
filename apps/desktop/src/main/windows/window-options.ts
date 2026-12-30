@@ -27,22 +27,33 @@ export function paintedBackground(color: string | null | undefined) {
   return color && HEX_COLOR.test(color) ? color : null;
 }
 
-/** The background the app's page last painted, and the system appearance at the time. */
-export type SavedBackground = { color: string; systemUsesDarkColors: boolean };
+/** The background the app's page last painted, and the system appearance and server at the time. */
+export type SavedBackground = { color: string; systemUsesDarkColors: boolean; origin?: string };
 
 /** A saved background read back from disk, or null when it is missing or not one. */
 export function parseSavedBackground(text: string | null): SavedBackground | null {
   try {
     const value: unknown = JSON.parse(text ?? "null");
     if (typeof value !== "object" || value === null) return null;
-    const { color, systemUsesDarkColors } = value as Record<string, unknown>;
+    const { color, systemUsesDarkColors, origin } = value as Record<string, unknown>;
     const background = paintedBackground(typeof color === "string" ? color : null);
-    return background !== null && typeof systemUsesDarkColors === "boolean"
-      ? { color: background, systemUsesDarkColors }
-      : null;
+    if (background === null || typeof systemUsesDarkColors !== "boolean") return null;
+    return typeof origin === "string" && origin !== ""
+      ? { color: background, systemUsesDarkColors, origin }
+      : { color: background, systemUsesDarkColors };
   } catch {
     return null;
   }
+}
+
+/** Keeps a saved background only when it came from the same server or predates origin tracking. */
+export function serverSavedBackground(
+  saved: SavedBackground | null,
+  origin: string | null,
+): SavedBackground | null {
+  if (saved === null) return null;
+  if (saved.origin !== undefined && saved.origin !== origin) return null;
+  return saved;
 }
 
 function isDark(color: string) {
@@ -71,7 +82,7 @@ function windowChrome(platform: NodeJS.Platform) {
   return {
     show: true,
     autoHideMenuBar: true,
-    frame: mac || platform === "win32",
+    frame: true,
     titleBarStyle: mac ? ("hiddenInset" as const) : undefined,
     trafficLightPosition: mac ? { x: 16, y: 19 } : undefined,
   };
@@ -87,11 +98,13 @@ export const APP_WINDOW_MIN_HEIGHT = 480;
 
 /** Opens as a window inside the screen's work area rather than filling it. */
 export function browserWindowOptions(platform: NodeJS.Platform, workArea: WorkArea) {
+  const minWidth = Math.min(APP_WINDOW_MIN_WIDTH, workArea.width);
+  const minHeight = Math.min(APP_WINDOW_MIN_HEIGHT, workArea.height);
   return {
-    width: Math.min(1280, Math.round(workArea.width * 0.8)),
-    height: Math.min(840, Math.round(workArea.height * 0.85)),
-    minWidth: Math.min(APP_WINDOW_MIN_WIDTH, workArea.width),
-    minHeight: Math.min(APP_WINDOW_MIN_HEIGHT, workArea.height),
+    width: Math.max(minWidth, Math.min(1280, Math.round(workArea.width * 0.8))),
+    height: Math.max(minHeight, Math.min(840, Math.round(workArea.height * 0.85))),
+    minWidth,
+    minHeight,
     ...windowChrome(platform),
   };
 }

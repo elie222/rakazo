@@ -72,6 +72,7 @@ async function context(row: { status: string }, signalled = true) {
       overLimitActionCalls: 0,
     },
     abortController: new AbortController(),
+    toolAbortController: new AbortController(),
     computer: {
       lazy: { throwIfFailed: () => {} },
       checkpoint: { flush: vi.fn() },

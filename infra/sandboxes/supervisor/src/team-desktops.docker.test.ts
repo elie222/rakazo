@@ -56,7 +56,7 @@ it.skipIf(process.env.VERIFY_DOCKER_TEAM_SCREENS !== "1").each([false, true])(
       ] as const) {
         commands[`ensure${bot}`] = managed
           ? managedDesktopCommand(`bot-${bot}`, `run-${bot}:1`, env, `view-${bot}`)
-          : ensureScreenCommand(index, `bot-${bot}`, `view-${bot}`, env);
+          : ensureScreenCommand(index, `bot-${bot}`, `view-${bot}`);
         commands[`open${bot}`] =
           `nohup ${browserLauncherPath(screenPorts(index, env).displayNumber)} http://127.0.0.1:${bot === "b" ? 8091 : 8090}/${bot} </dev/null >/tmp/browser-open-${bot}.log 2>&1 &`;
         commands[`debug${bot}`] = String(screenPorts(index, env).debugPort);

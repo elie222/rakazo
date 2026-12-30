@@ -6,8 +6,8 @@ import { SidebarShelf } from "./sidebar-shelf";
 import type { SnoozeChat } from "./use-chat-snooze";
 
 export type SnoozedChat =
-  | { kind: "bot"; chat: Space["bots"][number] }
-  | { kind: "group"; chat: Space["groups"][number] };
+  | { kind: "bot"; origin?: string; chat: Space["bots"][number] }
+  | { kind: "group"; origin?: string; chat: Space["groups"][number] };
 
 /** Snoozed chats from every listed space, folded at the bottom of the sidebar, with wake times. */
 export function SnoozedChats({
@@ -32,7 +32,7 @@ export function SnoozedChats({
   };
   return (
     <SidebarShelf title={<Trans>Snoozed</Trans>} count={snoozed.length}>
-      {snoozed.map(({ kind, chat }) => (
+      {snoozed.map(({ kind, chat, origin }) => (
         <div
           key={`${kind}:${chat.id}`}
           className="group/shelf flex items-center gap-2 rounded-lg px-2.5 py-1 hover:bg-sidebar-accent"
@@ -57,6 +57,9 @@ export function SnoozedChats({
             )}
             <span className="min-w-0 flex-1 truncate text-body text-foreground/75" dir="auto">
               {chat.name}
+              {origin ? (
+                <span className="block truncate text-label text-muted-foreground">{origin}</span>
+              ) : null}
             </span>
             <span className="shrink-0 text-label text-faint-foreground tabular-nums group-focus-within/shelf:hidden group-hover/shelf:hidden">
               {wakeLabel(chat.snoozedUntil)}

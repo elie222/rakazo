@@ -114,10 +114,19 @@ async function runTool(
     {
       // The member's settings lock always finds the membership row.
       $queryRaw: async () => [{ locked: 1 }],
+      space: {
+        findUniqueOrThrow: async () => ({
+          organization: {
+            allowNeverAsk: true,
+          },
+        }),
+      },
       spaceMember: { findUnique: async () => ({ id: "member-1" }) },
       run: {
         findUnique: async () => run,
-        findUniqueOrThrow: async () => run,
+        findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+          args?.select?.prompt ? { id: run.taskId, prompt: "Sign in to the site" } : run,
+        ),
         findFirst: async () => ({ bot: { notifyOnFinish: false }, thread: { groupId: null } }),
         updateMany: async ({ data }: { data: Record<string, unknown> }) => {
           Object.assign(run, data);
@@ -156,7 +165,7 @@ async function runTool(
       },
       message: { create: async ({ data }: { data: object }) => ({ id: "message-1", ...data }) },
       event: { create: async ({ data }: { data: object }) => ({ seq: 1, ...data }) },
-      task: { findUniqueOrThrow: async () => ({ id: run.taskId, prompt: "Sign in to the site" }) },
+
       vaultCredential: {
         findFirst: async ({ where }: { where: Record<string, unknown> }) =>
           vault.find((row) => inVault(row, where)) ?? null,
@@ -260,7 +269,7 @@ afterEach(() => {
 describe("request_secret for a website login", () => {
   it("tells the bot a login may not be saved", () => {
     const tool = builtinAgentTools.find((entry) => entry.name === "request_secret")!;
-    expect(tool.description).toContain("The user may choose not to save a login");
+    expect(tool.description).toContain("If the result says saved false");
   });
 
   it("returns a saved login as before", async () => {

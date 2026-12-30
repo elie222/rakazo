@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput, MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { PAGE_WEB_APP_SPACE_PARAM } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import { buttonVariants } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
@@ -9,7 +10,6 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AskCard } from "../components/messages/AskCard";
 import { PageLoading } from "../components/PageLoading";
 import { WindowChrome } from "../components/WindowChrome";
-import { followStream } from "../lib/query/follow-stream";
 import { useSpaceQueries } from "../lib/query/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/query/space-rpc";
 
@@ -40,21 +40,25 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
     }),
     refetchOnWindowFocus: "always",
   });
-  const subscribe = queries.notifications.subscribe.call;
-  const { refetch } = asks;
-  useEffect(
-    () =>
-      followStream(
-        (signal) => subscribe(undefined, { signal }),
-        (frame) => {
-          if (frame.type === "runs") void refetch();
-        },
-      ),
-    [subscribe, refetch],
-  );
+  const { refetch, isPending } = asks;
+  useEffect(() => {
+    // Each stream opens with a runs signal. During the first read, refetch would join it.
+    if (isPending) return;
+    return followStream(
+      (signal) => queries.notifications.subscribe.call(undefined, { signal }),
+      (frame) => {
+        if (frame.type === "runs") void refetch();
+      },
+    );
+  }, [queries, refetch, isPending]);
   const answer = async (
     message: ThreadMessage,
-    input: { answer: string; fields?: LoginFieldInput[]; remember?: false; dismiss?: true },
+    input: {
+      answer: CardAnswer["answer"];
+      fields?: LoginFieldInput[];
+      remember?: false;
+      dismiss?: true;
+    },
   ) => {
     await rpc.externalConversations.answer({
       externalConversationId: conversationId,

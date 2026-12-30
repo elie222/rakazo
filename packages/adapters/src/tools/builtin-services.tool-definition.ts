@@ -7,7 +7,7 @@ export const serviceTools: ConnectorTool[] = [
   {
     name: "web_search",
     description:
-      "Search the public web. Returns titles, URLs, and snippets. Use when you need current information or links; follow with web_fetch to read a page. Does not need a computer.",
+      "Search the public web. Returns titles, URLs, snippets, and publication dates when known. Use when you need current information or links; follow with web_fetch to read a page. Does not need a computer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -24,7 +24,7 @@ export const serviceTools: ConnectorTool[] = [
   {
     name: "web_fetch",
     description:
-      "Fetch a public http(s) page as readable text (title + content), or an image to look at. Read-only; no JavaScript. Use after web_search when you need the page itself.",
+      "Read public pages as text (title + content) or view an image. Prefer this for public lookups. Use the browser only where rendering, sign-in or interaction is needed.",
     inputSchema: {
       type: "object",
       properties: {

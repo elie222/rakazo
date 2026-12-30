@@ -7,12 +7,17 @@ import type {
 } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
-import { scopeConnectorTools } from "../../../integrations/connector-accounts.js";
+import {
+  connectorAccountGroup,
+  scopeConnectorTools,
+} from "../../../integrations/connector-accounts.js";
 import {
   CATALOG_EXECUTE,
   CATALOG_SEARCH,
   catalogEntries,
+  catalogGroupLabel,
   DIRECT_TOOL_LIMIT,
+  deferredCatalogTools,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
   lazyCatalogTools,
@@ -74,24 +79,48 @@ export function callUsesToolkit(call: ConnectorCall, toolkit: string, toolkits: 
   });
 }
 
-export function personalSessionConnections(context: AdapterContext, call?: ConnectorCall) {
-  const personal = (context.connectedConnections ?? []).filter(
+/** The viewer's own Composio accounts, not their organization's. */
+export function personalComposioConnections(context: AdapterContext) {
+  return (context.connectedConnections ?? []).filter(
     ({ connectorId, organizationId }) => connectorId === "composio" && !organizationId,
   );
-  const scoped = scopedAccounts(context).filter(({ organizationId }) => !organizationId);
+}
+
+export function personalSessionConnections(
+  context: AdapterContext,
+  scoped = scopedAccounts(context),
+) {
   const scopedIds = new Set(scoped.map(({ id }) => id));
-  const unscoped = personal.filter(({ id }) => !scopedIds.has(id));
-  const toolkits = personal.map(({ externalId }) => externalId);
-  // Older calls can still name a scoped app directly. The advertised session only sees
-  // apps that aren't in the account catalog.
-  if (
-    call &&
-    (unscoped.length === 0 ||
-      scoped.some(({ externalId }) => callUsesToolkit(call, externalId, toolkits)))
-  ) {
-    return personal;
-  }
-  return unscoped;
+  return personalComposioConnections(context).filter(({ id }) => !scopedIds.has(id));
+}
+
+export function scopedAccountCallError(
+  call: ConnectorCall,
+  context: AdapterContext,
+): string | undefined {
+  const scoped = scopedAccounts(context);
+  if (scoped.length === 0) return undefined;
+  const connections = personalSessionConnections(context, scoped);
+  const sharedToolkits = new Set(connections.map(({ externalId }) => composioSlugKey(externalId)));
+  const toolkits = [...connections, ...scoped].map(({ externalId }) => externalId);
+  const scopedOnly = scoped.find(
+    ({ externalId }) =>
+      !sharedToolkits.has(composioSlugKey(externalId)) &&
+      callUsesToolkit(call, externalId, toolkits),
+  );
+  if (!scopedOnly) return undefined;
+  const app = scopedOnly.externalId;
+  const accounts = scoped.filter(
+    ({ externalId }) => composioSlugKey(externalId) === composioSlugKey(app),
+  );
+  const groups = accounts.map((account) =>
+    JSON.stringify(catalogGroupLabel(connectorAccountGroup(account), "account", account.id)),
+  );
+  const reason =
+    accounts.length > 1
+      ? `${app} has more than one connected account.`
+      : `${app} is connected through an organization account.`;
+  return `${reason} Use the account-specific tool for the account you want, or if ${COMPOSIO_ACCOUNT_SEARCH} is available, call it with one of these group labels: ${groups.join(", ")}.`;
 }
 
 function accountRef(account: ConnectedConnector) {
@@ -113,8 +142,17 @@ export function composioAccountTools(
     context: AdapterContext,
   ) => Promise<Record<string, unknown>>,
 ) {
+  // Keep app definitions stable from discovery through execution. Account routes
+  // and permissions still come from the current call, never from the snapshot.
+  const catalogsByRun = new WeakMap<AbortSignal, Map<string, Promise<ConnectorTool[]>>>();
+
   async function tools(context: AdapterContext) {
-    const catalogs = new Map<string, Promise<ConnectorTool[]>>();
+    context.signal.throwIfAborted();
+    let catalogs = catalogsByRun.get(context.signal);
+    if (!catalogs) {
+      catalogs = new Map();
+      catalogsByRun.set(context.signal, catalogs);
+    }
     const groups = await Promise.all(
       scopedAccounts(context).map(async (account) => {
         if (!accountRef(account)) {
@@ -127,6 +165,7 @@ export function composioAccountTools(
         let catalog = catalogs.get(app);
         if (!catalog) {
           catalog = list(context, account.externalId).catch((error) => {
+            catalogs.delete(app);
             getLogger().warn("Connected account tools unavailable", {
               error: sanitizeIntegrationError(error),
             });
@@ -179,6 +218,8 @@ export function composioAccountTools(
       const result = await session.execute(
         route.toolName,
         await prepareArgs(route.toolName, call.args, context),
+        undefined,
+        { signal: context.signal },
       );
       if (result.error || result.resultType !== "completed") {
         yield {
@@ -194,18 +235,32 @@ export function composioAccountTools(
       yield { type: "result", data: sanitizePayload({ data: result.data, logId: result.logId }) };
     } catch (error) {
       yield { type: "error", message: withRecoveryHint(sanitizeIntegrationError(error)) };
+      // As in ComposioConnector.execute: a cancelled call may have run, so it gets no result.
+      context.signal.throwIfAborted();
     }
   }
 
   async function discoverTools(context: AdapterContext) {
+    if (context.mcpDiscovery && !context.pinnedWatch) {
+      if (!scopedAccounts(context).length) return [];
+      return accountSearchNames(
+        deferredCatalogTools(
+          catalogToolPrefix("composio"),
+          "composio",
+          "app",
+          context.mcpDiscovery === "resume" ? await tools(context) : undefined,
+        ),
+      );
+    }
     const available = await tools(context);
     if (available.length <= DIRECT_TOOL_LIMIT) return available;
-    return lazyCatalogTools(
-      catalogToolPrefix("composio"),
-      "composio",
-      "app",
-      catalogEntries(available),
-    ).map((tool) =>
+    return accountSearchNames(
+      lazyCatalogTools(catalogToolPrefix("composio"), "composio", "app", catalogEntries(available)),
+    );
+  }
+
+  function accountSearchNames(catalog: ConnectorTool[]) {
+    return catalog.map((tool) =>
       tool.route?.toolName === CATALOG_SEARCH
         ? {
             ...tool,

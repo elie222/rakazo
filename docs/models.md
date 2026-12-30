@@ -10,16 +10,19 @@ Open **Settings → Models**. Under **Add provider**, pick a provider and connec
 - **Sign in with ChatGPT** to use an eligible plan's Codex allowance.
 - **Connect API key** for OpenAI, Anthropic, Google, OpenRouter and many others.
 - **OpenAI-compatible server URL** for a model you host yourself, such as Ollama or vLLM on your own
-  machine. Paste the address and its models are found automatically; choose one. If none are found,
-  choose **Try again**. Under **Advanced** you can set the protocol and custom headers. After you
-  connect, open the model under the provider to set its **Context limit**, **Supports images** and
-  **Supports thinking**.
+  machine, or a remote gateway that serves the OpenAI API (for example
+  `https://gateway.example.com/v1` with the gateway's API key). Paste the address and its models
+  are found automatically; choose one. If none are found, choose **Try again**. Under
+  **Advanced** you can set the protocol and custom headers. After you connect, open the model
+  under the provider to set its **Protocol**, **Context limit**, **Supports images** and **Thinking**.
 
 For project-scoped connections, enter the **Project ID** and **Region** alongside the API key.
 Use the region where your model is available; the form starts with `global`. These settings
 belong to each connection and are used both when checking the key and when running a bot.
 
 Connected providers are listed under **Providers** and are available in every [space](./spaces.md).
+You can connect the same provider more than once; the bot model picker lists each connection's
+models separately and runs the bot on the connection you pick.
 
 Have a ChatGPT, Claude, OpenCode, or other plan? See [Model subscriptions](./model-subscriptions.md)
 for connection options, separate API billing, and provider restrictions.
@@ -33,6 +36,9 @@ for connection options, separate API billing, and provider restrictions.
 **Main model** is what every bot uses unless you choose otherwise. Choose **Add fallback** to list
 backup models; if the main model fails or hits a limit, the bot moves to the next one. **Move up**
 and **Move down** set the order.
+
+A bot with its own model can still use the account’s fallback list. If you choose a specific
+connection for the bot, Rakazo keeps that connection and skips account fallbacks.
 
 Each model has a **Thinking** level, from **Minimal** to **Max**. Higher thinking is slower and
 costs more, and helps on hard, multi-step work.
@@ -54,8 +60,10 @@ model, for example a cheaper one for a simple daily check.
 
 ## Usage
 
-On web and desktop, **Settings → Usage** shows runs, tokens and cost by model. On mobile,
-**Settings** shows a **Usage** summary. For a breakdown by model, type `/` at the start of a draft
+On web and desktop, **Settings → Usage** shows runs, tokens and cost by model, plus remaining
+allowance and reset times for connected ChatGPT and Claude subscriptions (with a refresh button per
+connection). On mobile, **Settings** shows a **Usage** summary and subscription allowances under
+**Account**. For a breakdown by model, type `/` at the start of a draft
 in a bot chat and choose **Settings: Usage**.
 
 ## Compatible server wire protocol
@@ -65,9 +73,10 @@ protocol, the shared `models/connect` RPC accepts `apiProtocol: "responses"` (Op
 or `apiProtocol: "anthropic-messages"` (Anthropic Messages API) alongside `provider:
 "openai-compatible"`, `baseUrl`, and `modelId`. Use `apiProtocol: "chat-completions"` to switch back.
 The settings screens offer the same choice as **Protocol** when a custom server URL is connected.
-This optional API setting applies to one saved connection; it does not change other connections or
-require an environment variable. Changing the base URL through the API without specifying a protocol
-resets it to Chat Completions.
+To use a different protocol for one model, open **Manage model → Protocol** or set
+`settings.apiProtocol` in `models/saveModelSettings`. Choose **Default** or omit the field to
+follow the connection. Changing the server URL clears per-model protocols and defaults the
+connection to Chat Completions unless you specify another protocol.
 Anthropic Messages reads the key with Anthropic's own headers and posts to `/v1/messages`, so the
 base URL stays the server root, with or without `/v1`. The same private-endpoint opt-in, HTTPS,
 redirect and custom-header checks apply to every protocol.

@@ -1,9 +1,14 @@
 import path from "node:path";
-import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerFileEntry,
+  ComputerRef,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerMode, MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
-import { inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
+import { errorMessage, inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@rakazo/core/plot-catalog";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -206,14 +211,14 @@ export async function listFilesFromTool(
   sandbox: SandboxProvider,
   workspace: RunWorkspace,
   args: Record<string, unknown>,
+  listStoppedFiles?: (storedPath: string) => Promise<ComputerFileEntry[] | undefined>,
 ) {
   const { botId, computerMode, computer, context, runSecrets } = workspace;
   const requestedPath = String(args.path ?? "");
-  const entries = await sandbox.listFiles(
-    await computer(),
-    resolveBotWorkspacePath(computerMode, botId, requestedPath),
-    context,
-  );
+  const storedPath = resolveBotWorkspacePath(computerMode, botId, requestedPath);
+  const entries =
+    (await listStoppedFiles?.(storedPath)) ??
+    (await sandbox.listFiles(await computer(), storedPath, context));
   return {
     path: requestedPath,
     entries: entries.map((entry) => ({
@@ -327,7 +332,7 @@ function chartPlottedFields(spec: unknown, data?: unknown): string | undefined {
     }
   }
   if (fields.size === 0) return undefined;
-  return [...fields].sort().join("|");
+  return JSON.stringify([...fields].sort());
 }
 
 function chartDataKey(data: unknown): string | undefined {
@@ -486,15 +491,12 @@ export async function renderPlotFromTool(
     }
     return finish({ ok: true, path: outPath, attached });
   } catch (error) {
-    const message = redactSecrets(
-      error instanceof Error ? error.message : String(error),
-      runSecrets,
-    );
+    const message = redactSecrets(errorMessage(error), runSecrets);
     if (isSandboxProviderOutage(error)) getLogger().warn("render_plot failed", { reason: message });
     else if (!checkingSpec) getLogger().error(`render_plot failed for bot ${botId}: ${message}`);
     return finish({
       error: message,
-      hint: 'Call render_plot with {"charts": true} for runnable example specs, or {"help": true} for the full guide.',
+      hint: 'Use {"charts": "<keyword>"} to search examples or {"help": true} for the guide.',
     });
   }
 }

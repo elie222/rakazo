@@ -1,4 +1,5 @@
 import type { BillingProvider } from "@rakazo/adapter-kit";
+import { GooglePlayBillingProvider, GooglePlayEmulator } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import {
   BILLING_WEBHOOK_MAX_BODY_BYTES,
   BILLING_WEBHOOK_PATH,
   mountBillingRoutes,
+  STORE_WEBHOOK_PATH,
 } from "./billing-webhook.js";
 
 const actor: Actor = {
@@ -20,6 +22,8 @@ const actor: Actor = {
 function mount(
   parseWebhook: BillingProvider["parseWebhook"],
   options: {
+    stores?: Parameters<typeof mountBillingRoutes>[1]["stores"];
+    syncStorePurchase?: BillingService["syncStorePurchase"];
     sync?: () => Promise<void>;
     reportPartnerSales?: () => Promise<void>;
     actor?: Actor | null;
@@ -31,7 +35,13 @@ function mount(
   const syncForActor = vi.fn(async () => undefined);
   const app = new Hono();
   mountBillingRoutes(app, {
-    billing: { sync, syncForActor, reportPartnerSales } as unknown as BillingService,
+    stores: options.stores ?? [],
+    billing: {
+      sync,
+      syncForActor,
+      reportPartnerSales,
+      syncStorePurchase: options.syncStorePurchase,
+    } as unknown as BillingService,
     provider: {
       parseWebhook,
       customerForPayment: options.customerForPayment ?? (async () => null),
@@ -152,5 +162,24 @@ describe("billing checkout return", () => {
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://app.example.com");
     expect(syncForActor).not.toHaveBeenCalled();
+  });
+});
+
+describe("store billing webhook", () => {
+  it("requires a signed notification and only confirms delivery after a successful sync", async () => {
+    const play = new GooglePlayEmulator();
+    const provider = new GooglePlayBillingProvider(play.config());
+    const sync = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+    const { app } = mount(() => null, { stores: [provider], syncStorePurchase: sync });
+    const { raw, headers } = play.push({
+      subscriptionNotification: { notificationType: 2, purchaseToken: "purchase" },
+    });
+    expect((await app.request(STORE_WEBHOOK_PATH, post(raw))).status).toBe(401);
+    expect(sync).not.toHaveBeenCalled();
+    const deliver = () => app.request(STORE_WEBHOOK_PATH, { method: "POST", headers, body: raw });
+    expect((await deliver()).status).toBe(503);
+    expect((await deliver()).status).toBe(200);
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(sync).toHaveBeenCalledWith("purchase");
   });
 });

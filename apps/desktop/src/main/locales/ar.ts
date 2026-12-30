@@ -6,10 +6,22 @@ export const AR_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "إبطال الوصول إلى الحاسوب المحلي",
   "Change Rakazo Server…": "تغيير خادم Rakazo…",
   "Switch Server": "تبديل الخادم",
+  "Open Server in New Window": "فتح الخادم في نافذة جديدة",
   "Add Server…": "إضافة خادم…",
   "Hide {name}": "إخفاء {name}",
   "Hide Others": "إخفاء الآخرين",
   "Show All": "إظهار الكل",
+  "Menu bar chat": "الدردشة من شريط القوائم",
+  "Show message previews in menu bar": "إظهار معاينات الرسائل في شريط القوائم",
+  Expand: "توسيع",
+  "No messages yet": "لا توجد رسائل بعد",
+  Reply: "رد",
+  "Loading…": "جارٍ التحميل…",
+  "Load more": "تحميل المزيد",
+  Unread: "غير مقروءة",
+  "Working…": "جارٍ العمل…",
+  "Could not send the message": "تعذّر إرسال الرسالة",
+  "Couldn't load conversation": "تعذّر تحميل المحادثة",
   "Quick Ask": "سؤال سريع",
   "Open Rakazo": "فتح Rakazo",
   "Recent Bots": "البوتات الأخيرة",
@@ -50,6 +62,7 @@ export const AR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "جارٍ التحقق من وجود تحديثات…",
   "Downloading Update…": "جارٍ تنزيل التحديث…",
   "Restart to Update…": "إعادة التشغيل للتحديث…",
+  "Installing Update…": "جارٍ تثبيت التحديث…",
   "Downloading Rakazo {version}…": "جارٍ تنزيل Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} جاهز للتثبيت.",
   Restart: "إعادة التشغيل",
@@ -72,14 +85,38 @@ export const AR_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "تعذّر الوصول إلى خادم التحديثات.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "هل تسمح لمزوّد الخدمة الصوتية بقراءة محتوى {app} والتحكم فيه أثناء حديثك؟",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "سيتلقى المزوّد صوتك ونص النافذة، وقد يرى صورًا لنافذة التطبيق بأكملها.",
+  "Allow hands-free Live on this device": "السماح باستخدام Live دون استخدام اليدين على هذا الجهاز",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "يمكن لوضع Live دون استخدام اليدين التبديل بين التطبيقات والنقر وملء الحقول الفارغة دون طلب إذنك. قد تؤدي أصوات قريبة أو معلومات مضللة على الشاشة إلى تنفيذ إجراءات.",
+  "Allow and start Live": "السماح وبدء Live",
+  "Allow {provider} to control apps when you start Live?":
+    "هل تسمح لـ {provider} بالتحكم في التطبيقات عند بدء Live؟",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "يبدأ Live بتطبيق {app} ويمكنه التبديل بين التطبيقات. يتلقى {provider} صوتك ونصوص النوافذ وصور نوافذ التطبيقات. يسري هذا الإذن على جلسات Live المستقبلية على هذا الجهاز. يمكنك إلغاء هذا الإذن في إعدادات التحكم المباشر.",
+  "your voice provider": "مزوّد الصوت لديك",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "يتلقى {provider} صوتك ويمكنه قراءة محتوى التطبيقات التي تطلب من Live فتحها والتحكم فيها، بما في ذلك رؤية صور نوافذها. يمكنك إلغاء هذا الإذن في إعدادات التحكم المباشر.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "يتلقى {provider} أوامرك كنص ويمكنه قراءة محتوى التطبيقات والتحكم فيها ورؤية صور نوافذها. يبقى الصوت على جهاز Mac هذا ما لم توقف تحويل الصوت إلى نص محليًا. يمكنك إلغاء هذا الإذن في إعدادات التحكم المباشر.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "هل تسمح لمزوّد الصوت بقراءة التطبيقات التي تنتقل إليها والتحكم فيها خلال هذه الجلسة، بدءًا من {app}؟",
+  "Live control": "التحكم المباشر",
+  "Click the app you want to control by voice.": "انقر على التطبيق الذي تريد التحكم فيه بصوتك.",
+  "Start live control": "بدء التحكم المباشر",
   "Allow local computer access?": "هل تسمح بالوصول إلى الحاسوب المحلي؟",
   "Allow bots to use this computer?": "هل تسمح للبوتات باستخدام هذا الحاسوب؟",
+  "Let a bot browse through this computer?": "هل تسمح لبوت بتصفح الويب عبر هذا الكمبيوتر؟",
+  "Approved sites": "المواقع المسموح بها",
   Cancel: "إلغاء",
   Allow: "سماح",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "يمكن للبوتات على {host} تشغيل الأوامر وقراءة الملفات وتغييرها وفتح التطبيقات بصلاحيات حسابك. يمكنك إبطال الوصول من الإعدادات.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "يمكن للبوتات على هذا المثيل المحلي تشغيل الأوامر وقراءة الملفات وتغييرها وفتح التطبيقات بصلاحيات حسابك. يمكنك إبطال الوصول من قائمة التطبيق.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "يمكن للبوتات على هذا المثيل المحلي تشغيل الأوامر وقراءة الملفات وتغييرها وفتح التطبيقات بصلاحيات حسابك. يمكنك إيقافه من الإعدادات.",
   "Local computer access requires an app-managed local instance.":
     "يتطلب الوصول إلى الحاسوب المحلي مثيلًا محليًا يديره التطبيق.",
   "Local server is unavailable": "الخادم المحلي غير متاح",
@@ -147,8 +184,6 @@ export const AR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "تعذّر الوصول إلى هذا العنوان.",
   "A connection attempt is already running.": "توجد محاولة اتصال قيد التشغيل بالفعل.",
   "Could not open that server. {detail}": "تعذّر فتح هذا الخادم. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "تعذّرت إعادة الاتصال بالخادم المحفوظ. {detail}",
   "The server page did not become ready.": "لم تصبح صفحة الخادم جاهزة.",
   "Page failed to load.": "فشل تحميل الصفحة.",
   "Renderer stopped ({reason}).": "توقف العارض ({reason}).",
@@ -191,6 +226,8 @@ export const AR_MESSAGES: Record<string, string> = {
     "لم تبدأ خدمات Rakazo. راجع المخرجات أدناه، ثم أعد المحاولة.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "بدأ المكدس لكن تطبيق الويب لم يستجب. أعد المحاولة وراجع المخرجات أدناه.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "تأكد من إمكانية قراءة ملف ‎.env‎ للمكدس المحلي لتطبيق سطح المكتب ومن أن حجمه لا يتجاوز 4 MiB، ثم أعد المحاولة.",
   "Could not prepare the local stack. Retry.": "تعذّر تجهيز المكدس المحلي. أعد المحاولة.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "تعذّر إيقاف المكدس المحلي. تأكد من أن Docker قيد التشغيل، ثم حاول مرة أخرى.",
@@ -260,4 +297,53 @@ export const AR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "هل تسمح لـ {name} بعرض الإشعارات؟",
   "{name} was removed.": "تمت إزالة {name}.",
   "Move to Trash": "نقل إلى سلة المهملات",
+  "Can't read this part of the screen.": "تتعذر قراءة هذا الجزء من الشاشة.",
+  "Click something to ask about it, or drag to select an area.":
+    "انقر على عنصر للسؤال عنه، أو اسحب لتحديد منطقة.",
+  "Drag the app into the list and turn it on.": "اسحب التطبيق إلى القائمة ثم فعّله.",
+  "Return to Rakazo": "العودة إلى Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "تعمل ميزة «أشِر واسأل» في التطبيقات الأخرى. حرّك نافذة Rakazo جانبًا.",
+  "Can't tell which window is on top here.": "يتعذر معرفة النافذة التي في المقدمة هنا.",
+  "Password fields can't be picked.": "لا يمكن اختيار حقول كلمات السر.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "الاختيار غير متاح على سطح المكتب هذا. اضغط على Enter للسؤال دون اختيار.",
+  "Point and Ask": "أشِر واسأل",
+  "Region of {app}": "منطقة من {app}",
+  Screen: "الشاشة",
+  "Screen region": "منطقة من الشاشة",
+  "This looks like a password or key, so it can't be picked.":
+    "يبدو هذا ككلمة سر أو مفتاح، لذا لا يمكن اختياره.",
+  "This window is private, so it can't be picked.": "هذه النافذة خاصة، لذا لا يمكن اختيارها.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "لاختيار منطقة، اسمح لـ Rakazo في إعدادات النظام > الخصوصية والأمن > تسجيل الشاشة.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "للاختيار، اسمح لـ Rakazo في إعدادات النظام > الخصوصية والأمن > تسهيلات الاستخدام.",
+  "Turn on accessibility support to pick.": "شغّل دعم تسهيلات الاستخدام للاختيار.",
+  "Can’t reach Rakazo Cloud": "تعذّر الوصول إلى Rakazo Cloud",
+  "Can’t reach {host}": "تعذّر الوصول إلى {host}",
+  "Reconnecting…": "جارٍ إعادة الاتصال…",
+  "Switch server": "تبديل الخادم",
+  "Let bots on {host} use Calendar?": "هل تسمح لبوتات {host} باستخدام التقويم؟",
+  "They can read your events and add new ones.": "يمكنها قراءة أحداثك وإضافة أحداث جديدة.",
+  "Let bots on {host} use Reminders?": "هل تسمح لبوتات {host} باستخدام التذكيرات؟",
+  "They can read your reminders, add new ones and mark them done.":
+    "يمكنها قراءة تذكيراتك وإضافة تذكيرات جديدة ووضع علامة عليها كمكتملة.",
+  "Let bots on {host} use Notes?": "هل تسمح لبوتات {host} باستخدام الملاحظات؟",
+  "They can read your notes and create new ones.": "يمكنها قراءة ملاحظاتك وإنشاء ملاحظات جديدة.",
+  "Let bots on {host} use Messages?": "هل تسمح لبوتات {host} باستخدام الرسائل؟",
+  "They can read your texts. You approve each text before it is sent.":
+    "يمكنها قراءة رسائلك. أنت توافق على كل رسالة قبل إرسالها.",
+  "Let bots on {host} use Contacts?": "هل تسمح لبوتات {host} باستخدام جهات الاتصال؟",
+  "They can search your contacts.": "يمكنها البحث في جهات اتصالك.",
+  "Let bots on {host} use Mail?": "هل تسمح لبوتات {host} باستخدام البريد؟",
+  "They can search and read your email and save drafts.":
+    "يمكنها البحث في بريدك الإلكتروني وقراءته وحفظ المسودات.",
+  "Let bots on {host} see this Mac’s location?": "هل تسمح لبوتات {host} برؤية موقع جهاز Mac هذا؟",
+  "They can see where this Mac is.": "يمكنها رؤية مكان جهاز Mac هذا.",
+  "You can revoke access from the app menu.": "يمكنك إلغاء الوصول من قائمة التطبيق.",
+  "Send this text to {recipient}?": "هل تريد إرسال هذه الرسالة إلى {recipient}؟",
+  "From a bot on {host}": "من بوت على {host}",
+  Send: "إرسال",
+  "Revoke Mac App Access": "إلغاء الوصول إلى تطبيقات Mac",
 };

@@ -11,7 +11,7 @@ import {
   shapes,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactElement } from "react";
-import { useContext, useState } from "react";
+import { memo, useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import type { InboxRowAction } from "../../lib/inbox/inbox-swipe";
 import { inboxRowActions } from "../../lib/inbox/inbox-swipe";
@@ -32,7 +32,7 @@ let lastRowHeight = 0;
  * A chat row with a native context menu, hosted in the inbox's SwiftUI list or in its own
  * one-row list when embedded in an activity section.
  */
-export function InboxSwipeRow({
+export const InboxSwipeRow = memo(function InboxSwipeRow({
   rowKey,
   unread,
   pinned,
@@ -45,6 +45,8 @@ export function InboxSwipeRow({
   onEditSection,
   snoozed,
   onSnooze,
+  onReorder,
+  canDelete,
   children,
 }: InboxSwipeRowProps) {
   const scheme = useResolvedAppearance();
@@ -84,6 +86,8 @@ export function InboxSwipeRow({
             onEditSection={onEditSection}
             snoozed={snoozed}
             onSnooze={onSnooze}
+            onReorder={onReorder}
+            canDelete={canDelete}
           />
         </ContextMenu.Items>
       </ContextMenu>
@@ -92,7 +96,9 @@ export function InboxSwipeRow({
     return (
       <SwipeActions modifiers={rowModifiers}>
         {menu}
-        <SwipeActions.Actions edge="leading">{swipeButton(actions.leading)}</SwipeActions.Actions>
+        {actions.leading ? (
+          <SwipeActions.Actions edge="leading">{swipeButton(actions.leading)}</SwipeActions.Actions>
+        ) : null}
         <SwipeActions.Actions edge="trailing">
           {actions.trailing.map(swipeButton)}
         </SwipeActions.Actions>
@@ -152,4 +158,4 @@ export function InboxSwipeRow({
       </Host>
     </View>
   );
-}
+});

@@ -11,6 +11,7 @@ import { isVoiceProviderFailure } from "../voice/http-errors.js";
 import type { VoiceDeps } from "./voice.js";
 import {
   disconnectVoiceCredential,
+  effectiveVoiceStatus,
   MAX_SPEAK_REQUEST_BYTES,
   MAX_TRANSCRIBE_REQUEST_BYTES,
   mountVoiceHttpRoutes,
@@ -34,9 +35,24 @@ describe("toVoiceStatus", () => {
       configured: true,
       ready: false,
       transcribe: true,
+      realtime: false,
       provider: "elevenlabs",
       voiceId: "",
     });
+  });
+
+  it("keeps calls on a sign-in of their own from going on with the voice provider's key", () => {
+    const openai = (realtimeModel: string) =>
+      toVoiceStatus({ provider: "openai", voiceId: "cove", realtimeModel }).realtimeOnly;
+    expect(openai("gpt-live-chatgpt")).toBe(true);
+    expect(openai("gpt-live")).toBeUndefined();
+  });
+
+  it("tells a provider that only holds calls from a key that also reads aloud", () => {
+    const status = (provider: string, realtimeModel?: string) =>
+      toVoiceStatus({ provider, voiceId: "cove", realtimeModel });
+    expect(status("openai-codex")).toMatchObject({ ready: true, synthesize: false });
+    expect(status("openai", "gpt-live-chatgpt").synthesize).toBeUndefined();
   });
 
   it("is ready once a voice is chosen", () => {
@@ -49,6 +65,7 @@ describe("toVoiceStatus", () => {
       configured: false,
       ready: false,
       transcribe: false,
+      realtime: false,
       provider: null,
       voiceId: "",
     });
@@ -212,13 +229,21 @@ function makeDisconnectDeps(
   const prisma = {
     userVoiceCredential: {
       findMany,
+      findFirst: vi.fn().mockResolvedValue(null),
       deleteMany: credentialDeleteMany,
       count: voiceCount,
     },
-    spaceVoicePreference: { deleteMany: preferenceDeleteMany },
-    userVoicePreference: { deleteMany: accountPreferenceDeleteMany },
+    spaceVoicePreference: {
+      findMany: vi.fn().mockResolvedValue([]),
+      deleteMany: preferenceDeleteMany,
+    },
+    userVoicePreference: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      deleteMany: accountPreferenceDeleteMany,
+    },
     userModelCredential: { count: modelCount },
     secret: { deleteMany: secretDeleteMany },
+    $queryRaw: vi.fn().mockResolvedValue([{ bypass: "off", key: "", login: "" }]),
     $transaction: vi.fn(),
   };
   prisma.$transaction.mockImplementation(async (callback: (tx: typeof prisma) => unknown) =>
@@ -362,6 +387,501 @@ describe("disconnectVoiceCredential", () => {
     );
     expect(transaction).not.toHaveBeenCalled();
   });
+
+  function makeStatefulVoiceDeps(initial: {
+    credentials: Array<{
+      id: string;
+      userId: string;
+      provider: string;
+      secretId: string;
+      transcriptionEnabled?: boolean;
+      createdAt?: Date;
+      updatedAt?: Date;
+    }>;
+    accountPreferences?: Array<{
+      userId: string;
+      credentialId: string;
+      isDefault: boolean;
+      voiceId: string;
+      speechModel?: string | null;
+      realtimeModel?: string | null;
+      updatedAt?: Date;
+    }>;
+    spacePreferences?: Array<{
+      spaceId: string;
+      userId: string;
+      credentialId: string;
+      isDefault: boolean;
+      voiceId: string;
+      speechModel?: string | null;
+      realtimeModel?: string | null;
+      updatedAt?: Date;
+    }>;
+    spaceOverrides?: Array<{ spaceId: string; userId: string }>;
+  }) {
+    const credentials = initial.credentials.map((row) => ({
+      transcriptionEnabled: true,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      ...row,
+    }));
+    const accountPreferences = (initial.accountPreferences ?? []).map((row) => ({
+      speechModel: null,
+      realtimeModel: null,
+      updatedAt: new Date(0),
+      ...row,
+    }));
+    const spacePreferences = (initial.spacePreferences ?? []).map((row) => ({
+      speechModel: null,
+      realtimeModel: null,
+      updatedAt: new Date(0),
+      ...row,
+    }));
+    const spaceOverrides = initial.spaceOverrides ?? [];
+
+    const matchesIn = (value: string, filter: string | { in: string[] } | { not: string }) => {
+      if (typeof filter === "string") return value === filter;
+      if ("in" in filter) return filter.in.includes(value);
+      return value !== filter.not;
+    };
+
+    const byRecency = <T extends { updatedAt: Date; credentialId?: string; id?: string }>(
+      rows: T[],
+    ) =>
+      [...rows].sort((a, b) => {
+        const time = b.updatedAt.getTime() - a.updatedAt.getTime();
+        if (time !== 0) return time;
+        return (b.credentialId ?? b.id ?? "").localeCompare(a.credentialId ?? a.id ?? "");
+      });
+
+    const prisma = {
+      userVoiceCredential: {
+        findMany: vi.fn(async ({ where }: { where: { userId: string; provider?: string } }) =>
+          credentials.filter(
+            (row) =>
+              row.userId === where.userId &&
+              (where.provider === undefined || row.provider === where.provider),
+          ),
+        ),
+        findFirst: vi.fn(async ({ where }: { where: { userId: string; provider?: string } }) => {
+          const matching = credentials.filter(
+            (row) =>
+              row.userId === where.userId &&
+              (where.provider === undefined || row.provider === where.provider),
+          );
+          return byRecency(matching)[0] ?? null;
+        }),
+        deleteMany: vi.fn(
+          async ({ where }: { where: { userId: string; id: { in: string[] } } }) => {
+            const before = credentials.length;
+            for (let i = credentials.length - 1; i >= 0; i--) {
+              if (
+                credentials[i]!.userId === where.userId &&
+                where.id.in.includes(credentials[i]!.id)
+              ) {
+                credentials.splice(i, 1);
+              }
+            }
+            return { count: before - credentials.length };
+          },
+        ),
+        count: vi.fn(
+          async ({ where }: { where: { secretId: string } }) =>
+            credentials.filter((row) => row.secretId === where.secretId).length,
+        ),
+      },
+      userVoicePreference: {
+        findFirst: vi.fn(
+          async ({
+            where,
+            include,
+          }: {
+            where: {
+              userId: string;
+              isDefault?: boolean;
+              credentialId?: string | { in: string[] };
+            };
+            include?: { credential?: boolean };
+          }) => {
+            const matching = accountPreferences.filter(
+              (row) =>
+                row.userId === where.userId &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId)),
+            );
+            const sorted = [...matching].sort((a, b) => {
+              if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+              return byRecency([a, b])[0] === a ? -1 : 1;
+            });
+            const row = sorted[0];
+            if (!row) return null;
+            if (!include?.credential) return row;
+            const credential = credentials.find((c) => c.id === row.credentialId);
+            return credential ? { ...row, credential } : null;
+          },
+        ),
+        deleteMany: vi.fn(
+          async ({ where }: { where: { userId: string; credentialId: { in: string[] } } }) => {
+            const before = accountPreferences.length;
+            for (let i = accountPreferences.length - 1; i >= 0; i--) {
+              if (
+                accountPreferences[i]!.userId === where.userId &&
+                where.credentialId.in.includes(accountPreferences[i]!.credentialId)
+              ) {
+                accountPreferences.splice(i, 1);
+              }
+            }
+            return { count: before - accountPreferences.length };
+          },
+        ),
+        updateMany: vi.fn(
+          async ({
+            where,
+            data,
+          }: {
+            where: {
+              userId: string;
+              isDefault?: boolean;
+              credentialId?: string | { not: string };
+            };
+            data: { isDefault?: boolean };
+          }) => {
+            let count = 0;
+            for (const row of accountPreferences) {
+              if (
+                row.userId === where.userId &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId))
+              ) {
+                if (data.isDefault !== undefined) row.isDefault = data.isDefault;
+                count++;
+              }
+            }
+            return { count };
+          },
+        ),
+        upsert: vi.fn(
+          async ({
+            where,
+            create,
+            update,
+          }: {
+            where: { userId_credentialId: { userId: string; credentialId: string } };
+            create: {
+              userId: string;
+              credentialId: string;
+              isDefault?: boolean;
+              voiceId?: string;
+            };
+            update: { isDefault?: boolean; voiceId?: string };
+          }) => {
+            const existing = accountPreferences.find(
+              (row) =>
+                row.userId === where.userId_credentialId.userId &&
+                row.credentialId === where.userId_credentialId.credentialId,
+            );
+            if (existing) {
+              Object.assign(existing, update);
+              return existing;
+            }
+            const created = {
+              userId: create.userId,
+              credentialId: create.credentialId,
+              isDefault: create.isDefault ?? false,
+              voiceId: create.voiceId ?? "",
+              speechModel: null,
+              realtimeModel: null,
+              updatedAt: new Date(),
+            };
+            accountPreferences.push(created);
+            return created;
+          },
+        ),
+      },
+      spaceVoicePreference: {
+        findMany: vi.fn(
+          async ({
+            where,
+          }: {
+            where: {
+              userId: string;
+              spaceId?: string;
+              isDefault?: boolean;
+              credentialId?: string | { in: string[] };
+            };
+          }) =>
+            spacePreferences.filter(
+              (row) =>
+                row.userId === where.userId &&
+                (where.spaceId === undefined || row.spaceId === where.spaceId) &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId)),
+            ),
+        ),
+        findFirst: vi.fn(
+          async ({
+            where,
+            include,
+          }: {
+            where: {
+              userId: string;
+              spaceId: string;
+              isDefault?: boolean;
+              credentialId?: string | { in: string[] };
+            };
+            include?: { credential?: boolean };
+          }) => {
+            const matching = spacePreferences.filter(
+              (row) =>
+                row.userId === where.userId &&
+                row.spaceId === where.spaceId &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId)),
+            );
+            const sorted = [...matching].sort((a, b) => {
+              if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+              return byRecency([a, b])[0] === a ? -1 : 1;
+            });
+            const row = sorted[0];
+            if (!row) return null;
+            if (!include?.credential) return row;
+            const credential = credentials.find((c) => c.id === row.credentialId);
+            return credential ? { ...row, credential } : null;
+          },
+        ),
+        deleteMany: vi.fn(
+          async ({ where }: { where: { userId: string; credentialId: { in: string[] } } }) => {
+            const before = spacePreferences.length;
+            for (let i = spacePreferences.length - 1; i >= 0; i--) {
+              if (
+                spacePreferences[i]!.userId === where.userId &&
+                where.credentialId.in.includes(spacePreferences[i]!.credentialId)
+              ) {
+                spacePreferences.splice(i, 1);
+              }
+            }
+            return { count: before - spacePreferences.length };
+          },
+        ),
+        updateMany: vi.fn(
+          async ({
+            where,
+            data,
+          }: {
+            where: {
+              userId: string;
+              spaceId?: string;
+              isDefault?: boolean;
+              credentialId?: string | { not: string };
+            };
+            data: { isDefault?: boolean };
+          }) => {
+            let count = 0;
+            for (const row of spacePreferences) {
+              if (
+                row.userId === where.userId &&
+                (where.spaceId === undefined || row.spaceId === where.spaceId) &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId))
+              ) {
+                if (data.isDefault !== undefined) row.isDefault = data.isDefault;
+                count++;
+              }
+            }
+            return { count };
+          },
+        ),
+        upsert: vi.fn(
+          async ({
+            where,
+            create,
+            update,
+          }: {
+            where: {
+              spaceId_userId_credentialId: {
+                spaceId: string;
+                userId: string;
+                credentialId: string;
+              };
+            };
+            create: {
+              spaceId: string;
+              userId: string;
+              credentialId: string;
+              isDefault?: boolean;
+              voiceId?: string;
+            };
+            update: { isDefault?: boolean; voiceId?: string };
+          }) => {
+            const key = where.spaceId_userId_credentialId;
+            const existing = spacePreferences.find(
+              (row) =>
+                row.spaceId === key.spaceId &&
+                row.userId === key.userId &&
+                row.credentialId === key.credentialId,
+            );
+            if (existing) {
+              Object.assign(existing, update);
+              return existing;
+            }
+            const created = {
+              spaceId: create.spaceId,
+              userId: create.userId,
+              credentialId: create.credentialId,
+              isDefault: create.isDefault ?? false,
+              voiceId: create.voiceId ?? "",
+              speechModel: null,
+              realtimeModel: null,
+              updatedAt: new Date(),
+            };
+            spacePreferences.push(created);
+            return created;
+          },
+        ),
+      },
+      spaceSettingOverride: {
+        findUnique: vi.fn(
+          async ({
+            where,
+          }: {
+            where: {
+              spaceId_userId_setting: { spaceId: string; userId: string; setting: string };
+            };
+          }) => {
+            const key = where.spaceId_userId_setting;
+            return spaceOverrides.some(
+              (row) => row.spaceId === key.spaceId && row.userId === key.userId,
+            )
+              ? { setting: key.setting }
+              : null;
+          },
+        ),
+      },
+      userModelCredential: { count: vi.fn().mockResolvedValue(0) },
+      secret: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      $queryRaw: vi.fn().mockResolvedValue([{ bypass: "off", key: "", login: "" }]),
+      $transaction: vi.fn(),
+    };
+    prisma.$transaction.mockImplementation(async (callback: (tx: typeof prisma) => unknown) =>
+      callback(prisma),
+    );
+    return {
+      prisma: prisma as unknown as PrismaClient,
+      deps: {
+        prisma: prisma as unknown as PrismaClient,
+        secrets: { put: vi.fn(), load: vi.fn() },
+      } as unknown as VoiceDeps,
+    };
+  }
+
+  it("promotes the remaining connected provider to account default when disconnecting the default", async () => {
+    const { deps, prisma } = makeStatefulVoiceDeps({
+      credentials: [
+        { id: "cred-openai", userId: actor.userId, provider: "openai", secretId: "sec-openai" },
+        { id: "cred-11", userId: actor.userId, provider: "elevenlabs", secretId: "sec-11" },
+      ],
+      accountPreferences: [
+        { userId: actor.userId, credentialId: "cred-openai", isDefault: false, voiceId: "alloy" },
+        { userId: actor.userId, credentialId: "cred-11", isDefault: true, voiceId: "rachel" },
+      ],
+    });
+
+    await disconnectVoiceCredential(deps, actor, { provider: "elevenlabs" });
+
+    await expect(db.findDefaultVoiceCredential(prisma, actor)).resolves.toMatchObject({
+      id: "cred-openai",
+      provider: "openai",
+      isDefault: true,
+      voiceId: "alloy",
+    });
+    await expect(effectiveVoiceStatus(deps, actor)).resolves.toMatchObject({
+      configured: true,
+      ready: true,
+      provider: "openai",
+      voiceId: "alloy",
+    });
+  });
+
+  it("promotes a remaining credential that had no account preference row yet", async () => {
+    const { deps, prisma } = makeStatefulVoiceDeps({
+      credentials: [
+        { id: "cred-openai", userId: actor.userId, provider: "openai", secretId: "sec-openai" },
+        { id: "cred-11", userId: actor.userId, provider: "elevenlabs", secretId: "sec-11" },
+      ],
+      accountPreferences: [
+        { userId: actor.userId, credentialId: "cred-11", isDefault: true, voiceId: "rachel" },
+      ],
+    });
+
+    await disconnectVoiceCredential(deps, actor, { provider: "elevenlabs" });
+
+    await expect(db.findDefaultVoiceCredential(prisma, actor)).resolves.toMatchObject({
+      id: "cred-openai",
+      provider: "openai",
+      isDefault: true,
+    });
+  });
+
+  it("promotes a remaining provider in every Space override whose default was disconnected", async () => {
+    const overrideSpace = { userId: actor.userId, spaceId: "space-2" };
+    const { deps, prisma } = makeStatefulVoiceDeps({
+      credentials: [
+        { id: "cred-openai", userId: actor.userId, provider: "openai", secretId: "sec-openai" },
+        { id: "cred-11", userId: actor.userId, provider: "elevenlabs", secretId: "sec-11" },
+      ],
+      accountPreferences: [
+        { userId: actor.userId, credentialId: "cred-openai", isDefault: true, voiceId: "alloy" },
+      ],
+      spacePreferences: [
+        {
+          spaceId: "space-2",
+          userId: actor.userId,
+          credentialId: "cred-11",
+          isDefault: true,
+          voiceId: "rachel",
+        },
+        {
+          spaceId: "space-2",
+          userId: actor.userId,
+          credentialId: "cred-openai",
+          isDefault: false,
+          voiceId: "nova",
+        },
+      ],
+      spaceOverrides: [overrideSpace],
+    });
+
+    await disconnectVoiceCredential(deps, actor, { provider: "elevenlabs" });
+
+    await expect(db.findDefaultVoiceCredential(prisma, overrideSpace)).resolves.toMatchObject({
+      id: "cred-openai",
+      provider: "openai",
+      isDefault: true,
+      voiceId: "nova",
+    });
+  });
+
+  it("does not promote another provider when disconnecting a non-default provider", async () => {
+    const { deps, prisma } = makeStatefulVoiceDeps({
+      credentials: [
+        { id: "cred-openai", userId: actor.userId, provider: "openai", secretId: "sec-openai" },
+        { id: "cred-11", userId: actor.userId, provider: "elevenlabs", secretId: "sec-11" },
+      ],
+      accountPreferences: [
+        { userId: actor.userId, credentialId: "cred-openai", isDefault: false, voiceId: "alloy" },
+        { userId: actor.userId, credentialId: "cred-11", isDefault: false, voiceId: "rachel" },
+      ],
+    });
+
+    await disconnectVoiceCredential(deps, actor, { provider: "elevenlabs" });
+
+    await expect(db.findDefaultVoiceCredential(prisma, actor)).resolves.toBeNull();
+  });
 });
 
 describe("isVoiceProviderFailure", () => {
@@ -400,7 +920,7 @@ describe("prepareVoice", () => {
   function depsWith(summarize?: ReturnType<typeof vi.fn>) {
     const prisma = {
       bot: { findFirst: vi.fn().mockResolvedValue({ voiceId: "voice-1" }) },
-      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+      aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -425,6 +945,13 @@ describe("prepareVoice", () => {
       speechSummary: summarize ? { summarize, minChars: 600 } : undefined,
     } as unknown as VoiceDeps;
   }
+
+  it("prepares the full reply without contacting a summary model when only a voice is supplied", async () => {
+    const summarize = vi.fn().mockResolvedValue("Summary");
+    const result = await prepareVoice(depsWith(summarize), actor, { text: long, voiceId: "clear" });
+    expect(summarize).not.toHaveBeenCalled();
+    expect(result.utterances.join(" ")).toContain("every check passed");
+  });
 
   it("reads a long bot reply as the bot model's summary", async () => {
     const summarize = vi.fn().mockResolvedValue("Deploy done. Next, the release notes.");
@@ -497,7 +1024,7 @@ describe("synthesizeVoice", () => {
       .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
-      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+      aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -542,7 +1069,7 @@ describe("synthesizeVoice", () => {
       .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
-      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+      aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -592,7 +1119,7 @@ describe("synthesizeVoice", () => {
       },
     });
     const prisma = {
-      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+      aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue({ setting: "voice" }) },
       userVoicePreference: { findFirst: vi.fn().mockResolvedValue(preference("account-voice")) },
       spaceVoicePreference: { findFirst: vi.fn().mockResolvedValue(preference("space-voice")) },
@@ -611,6 +1138,66 @@ describe("synthesizeVoice", () => {
     expect(synthesize.mock.calls[1]?.[0]).toMatchObject({ voiceId: "space-voice" });
   });
 
+  function botVoiceDeps(synthesize: ReturnType<typeof vi.fn>) {
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
+    const prisma = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ voiceId: "bot-voice" }) },
+      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      userVoicePreference: {
+        findFirst: vi.fn().mockResolvedValue({
+          voiceId: "voice-1",
+          credential: { id: "cred-1", provider: "fish-audio", secretId: "secret-1" },
+        }),
+      },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "cipher" }),
+      },
+    };
+    return { prisma, secrets: { load: () => "fish-key" } } as unknown as VoiceDeps;
+  }
+
+  it("speaks with the default voice when the provider refuses the bot's saved one", async () => {
+    const synthesize = vi
+      .fn()
+      .mockRejectedValueOnce(new VoiceProviderRefusedError("unknown voice", 400))
+      .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
+
+    const clip = await synthesizeVoice(botVoiceDeps(synthesize), actor, {
+      botId: "bot-1",
+      text: "Hello",
+    });
+
+    expect(synthesize.mock.calls.map(([request]) => request.voiceId)).toEqual([
+      "bot-voice",
+      "voice-1",
+    ]);
+    expect(clip.voiceId).toBe("voice-1");
+  });
+
+  it("retries only once and reports why the default voice failed", async () => {
+    const synthesize = vi
+      .fn()
+      .mockRejectedValueOnce(new VoiceProviderRefusedError("unknown voice", 404))
+      .mockRejectedValue(new VoiceProviderRefusedError("busy", 429));
+
+    await expect(
+      synthesizeVoice(botVoiceDeps(synthesize), actor, { botId: "bot-1", text: "Hello" }),
+    ).rejects.toMatchObject({ code: "VOICE_RATE_LIMITED" });
+    expect(synthesize).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a voice named in the request", "asked-voice", 404],
+    ["a rate limit", undefined, 429],
+  ])("does not retry %s", async (_case, voiceId, status) => {
+    const synthesize = vi.fn().mockRejectedValue(new VoiceProviderRefusedError("refused", status));
+
+    await expect(
+      synthesizeVoice(botVoiceDeps(synthesize), actor, { botId: "bot-1", voiceId, text: "Hello" }),
+    ).rejects.toThrow();
+    expect(synthesize).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["VOICE_OUT_OF_CREDIT", 402],
     ["VOICE_KEY_REJECTED", 403],
@@ -625,7 +1212,7 @@ describe("synthesizeVoice", () => {
       );
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
-      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+      aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -671,10 +1258,10 @@ describe("synthesizeVoice", () => {
 
 describe("voiceCredentialPlaintext", () => {
   it("keeps a hosted provider's key as the secret and requires one", () => {
-    expect(voiceCredentialPlaintext({ provider: "openai", plaintext: "sk-test-key" })).toBe(
+    expect(voiceCredentialPlaintext({ provider: "elevenlabs", plaintext: "sk-test-key" })).toBe(
       "sk-test-key",
     );
-    expect(() => voiceCredentialPlaintext({ provider: "openai", plaintext: "  " })).toThrow(
+    expect(() => voiceCredentialPlaintext({ provider: "elevenlabs", plaintext: "  " })).toThrow(
       "Enter an API key.",
     );
   });
@@ -692,7 +1279,7 @@ describe("voiceCredentialPlaintext", () => {
     expect(() => voiceCredentialPlaintext({ provider: "xai", plaintext: "short" })).toThrow(
       "Enter an API key.",
     );
-    expect(() => voiceCredentialPlaintext({ provider: "openai", plaintext: "" })).toThrow(
+    expect(() => voiceCredentialPlaintext({ provider: "elevenlabs", plaintext: "" })).toThrow(
       "Enter an API key.",
     );
   });
@@ -1008,17 +1595,10 @@ describe("voice transcription", () => {
 
   function deps(
     provider: string,
-    overrides: { preference?: unknown | null; load?: () => string; consent?: boolean } = {},
+    overrides: { preference?: unknown | null; load?: () => string } = {},
   ) {
     return {
       prisma: {
-        aiDataConsent: {
-          findFirst: vi
-            .fn()
-            .mockImplementation(async ({ where }) =>
-              overrides.consent ? { recipientKey: where.recipientKey } : null,
-            ),
-        },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         userVoicePreference: {
           findFirst: vi.fn().mockResolvedValue(
@@ -1048,73 +1628,37 @@ describe("voice transcription", () => {
     } as unknown as VoiceDeps;
   }
 
-  it("checks synthesis consent before each clip using the speech endpoint", async () => {
-    const baseUrl = "https://speak.example.test/v1";
-    const sttBaseUrl = "https://transcribe.example.test/v1";
-    const provider = "openai-compatible";
-    const settings = { consent: true, load: () => serializeAsOwner({ baseUrl, sttBaseUrl }) };
-    const speech = deps(provider, settings);
-    const synthesize = vi
-      .fn()
-      .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/wav" });
-    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
-
-    await synthesizeVoice(speech, actor, { text: "First sentence." });
-    settings.consent = false;
-    await expect(
-      synthesizeVoice(speech, actor, { text: "Second sentence." }),
-    ).rejects.toMatchObject({
-      kind: "FORBIDDEN",
-      code: "AI_CONSENT_REQUIRED",
-    });
-
-    const recipient = adapters.aiRecipient({ provider, use: "voice", baseUrl });
-    expect(speech.prisma.aiDataConsent.findFirst).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ recipientKey: recipient?.key }) }),
-    );
-    expect(synthesize).toHaveBeenCalledTimes(1);
-  });
-
-  it("refuses to send a recording after consent for the transcription server is withdrawn", async () => {
-    const provider = "openai-compatible";
-    const sttBaseUrl = "https://transcribe.example.test/v1";
-    const speech = deps(provider, {
-      load: () => serializeAsOwner({ baseUrl: "https://speak.example.test/v1", sttBaseUrl }),
-    });
-    const createProvider = vi.spyOn(adapters, "createVoiceProvider");
-
-    await expect(
-      transcribeVoice(speech, actor, { audio: new Uint8Array([1, 2]), mimeType: "audio/ogg" }),
-    ).rejects.toMatchObject({ kind: "FORBIDDEN", code: "AI_CONSENT_REQUIRED" });
-    expect(speech.prisma.aiDataConsent.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          recipientKey: adapters.aiRecipient({ provider, use: "voice", baseUrl: sttBaseUrl })?.key,
-        }),
-      }),
-    );
-    expect(createProvider).not.toHaveBeenCalled();
-  });
-
-  it("uses the primary endpoint's consent when one server handles both speech operations", async () => {
+  it("sends speech on the person's own connection without asking again", async () => {
     const provider = "openai-compatible";
     const baseUrl = "https://speech.example.test/v1";
-    const speech = deps(provider, { consent: true, load: () => serializeAsOwner({ baseUrl }) });
+    const speech = deps(provider, { load: () => serializeAsOwner({ baseUrl }) });
     const transcribe = vi.fn().mockResolvedValue({ text: "spoken words" });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
 
     await expect(
       transcribeVoice(speech, actor, { audio: new Uint8Array([1, 2]), mimeType: "audio/ogg" }),
     ).resolves.toEqual({ text: "spoken words" });
-    expect(speech.prisma.aiDataConsent.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          recipientKey: adapters.aiRecipient({ provider, use: "voice", baseUrl })?.key,
-        }),
-      }),
+  });
+
+  it("keeps speech available without opening the connection for dictation or incoming audio", async () => {
+    const provider = "openai-compatible";
+    const speech = deps(provider, {
+      preference: { voiceId: "alloy", credential: { provider, transcriptionEnabled: false } },
+      load: () => serializeAsOwner({ baseUrl: "https://speech.example.test/v1" }),
+    });
+    const audio = { audio: new Uint8Array([1]), mimeType: "audio/ogg" };
+    await expect(effectiveVoiceStatus(speech, actor)).resolves.toMatchObject({
+      ready: true,
+      transcribe: false,
+    });
+    await expect(transcribeVoice(speech, actor, audio)).rejects.toBeInstanceOf(
+      adapters.NoVoiceConfigured,
     );
+    await expect(transcribeInboundVoice(speech, owner, audio)).resolves.toBeNull();
+    expect(speech.secrets.load).not.toHaveBeenCalled();
+    await expect(resolveVoiceTarget(speech, actor, {})).resolves.toMatchObject({
+      voiceId: "alloy",
+    });
   });
 
   it("returns the transcript from the owner's default voice provider", async () => {
@@ -1122,7 +1666,7 @@ describe("voice transcription", () => {
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
 
     await expect(
-      transcribeInboundVoice(deps("openai", { consent: true }), owner, {
+      transcribeInboundVoice(deps("openai"), owner, {
         audio: new Uint8Array([1, 2]),
         mimeType: "audio/ogg",
       }),
@@ -1142,7 +1686,7 @@ describe("voice transcription", () => {
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
     const controller = new AbortController();
 
-    await transcribeInboundVoice(deps("openai", { consent: true }), owner, {
+    await transcribeInboundVoice(deps("openai"), owner, {
       audio: new Uint8Array([1, 2]),
       mimeType: "audio/ogg",
       signal: controller.signal,
@@ -1151,19 +1695,6 @@ describe("voice transcription", () => {
       expect.anything(),
       expect.objectContaining({ signal: controller.signal }),
     );
-  });
-
-  it("keeps inbound audio as an attachment without transcription consent", async () => {
-    const transcribe = vi.fn();
-    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
-
-    await expect(
-      transcribeInboundVoice(deps("openai"), owner, {
-        audio: new Uint8Array([1]),
-        mimeType: "audio/ogg",
-      }),
-    ).resolves.toBeNull();
-    expect(transcribe).not.toHaveBeenCalled();
   });
 
   it("returns null when the owner has no default voice credential", async () => {

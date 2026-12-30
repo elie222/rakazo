@@ -3,13 +3,21 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
 import { EmailEmulator, ObjectAgentHomeStore, PrismaAgentHomeRecords } from "@rakazo/adapters";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
-import { asSystem, ContentKeyRing, createDb, LocalKeyProvider, withLease } from "@rakazo/db";
+import {
+  asSystem,
+  ContentKeyRing,
+  createDb,
+  LeaseLostError,
+  LocalKeyProvider,
+  withLease,
+} from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryObjectStorage } from "../../../../packages/adapters/src/storage/object-storage.test-support.js";
-import { homeRetentionSweep } from "./home-retention.js";
+import { deletionDates, homeRetentionSweep } from "./home-retention.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -258,12 +266,11 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     },
   );
 
-  it("sends one warning for more computers than one batch", async () => {
-    const extra = Array.from({ length: 501 }, (_, index) => `${id}-${index}`);
-    await system.computer.createMany({
+  const addUnusedComputers = (extra: string[], spaceId = id) =>
+    system.computer.createMany({
       data: extra.map((computerId) => ({
         id: computerId,
-        spaceId: id,
+        spaceId,
         userId: id,
         scopeKey: computerId,
         homeKey: computerId,
@@ -274,6 +281,10 @@ describePostgres("saved home retention (PostgreSQL)", () => {
         homeStorageKey: "unused",
       })),
     });
+
+  it("sends one warning for more computers than one batch", async () => {
+    const extra = Array.from({ length: 501 }, (_, index) => `${id}-${index}`);
+    await addUnusedComputers(extra);
     await sweep();
     await sweep();
     expect(errors).toEqual([]);
@@ -351,6 +362,153 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     await sweep();
     expect(errors).toEqual([]);
     expect(await objects()).toHaveLength(1);
+  });
+
+  const advanceRetryByOneDay = () =>
+    system.$executeRaw`UPDATE "user" SET "homeNoticeRetryAfter" = "homeNoticeRetryAfter" - interval '24 hours' WHERE id = ${id}`;
+
+  it("uses database time for retries and starts the full warning period at delivery", async () => {
+    const refused = new EmailRecipientRejectedError("Recipient refused");
+    vi.spyOn(email, "send").mockRejectedValueOnce(refused);
+    travel(-1);
+    const [{ before }] = await system.$queryRaw<
+      [{ before: Date }]
+    >`SELECT clock_timestamp() AS "before"`;
+    await sweep();
+    expect(errors).toEqual([refused]);
+    const owner = await system.user.findUniqueOrThrow({
+      where: { id },
+      select: { homeNoticeRetryAfter: true },
+    });
+    expect(owner.homeNoticeRetryAfter?.getTime()).toBeGreaterThanOrEqual(before.getTime() + DAY);
+
+    const extra = `${id}-later`;
+    await addUnusedComputers([extra]);
+    // Even a sweep on a host whose clock is ahead must respect the database deadline.
+    travel(3);
+    await sweep();
+    expect(sent()).toHaveLength(0);
+    await advanceRetryByOneDay();
+    await sweep();
+    expect(sent()).toHaveLength(1);
+    const warnedAt = new Date(now);
+    expect(
+      await system.homeDeletionNotice.count({
+        where: {
+          computerId: { in: [id, extra] },
+          warnedAt,
+          deleteAfter: deletionDates(warnedAt).deleteAfter,
+        },
+      }),
+    ).toBe(2);
+    expect(await objects()).toHaveLength(1);
+    travel(6);
+    await sweep();
+    expect(await objects()).toHaveLength(1);
+    travel(3);
+    await sweep();
+    expect(await objects()).toHaveLength(0);
+  });
+
+  it("serializes warnings across organizations with the same owner", async () => {
+    const other = `${id}-other`;
+    const refused = new EmailRecipientRejectedError("Recipient refused");
+    await system.organization.create({
+      data: { id: other, name: other, slug: other, createdAt: new Date() },
+    });
+    try {
+      await system.member.create({
+        data: {
+          id: other,
+          organizationId: other,
+          userId: id,
+          role: "owner",
+          createdAt: new Date(),
+        },
+      });
+      await system.space.create({
+        data: { id: other, organizationId: other, name: "Other", isDefault: true },
+      });
+      const send = vi.spyOn(email, "send").mockImplementationOnce(async () => {
+        await addUnusedComputers([other], other);
+        await sweep();
+        throw refused;
+      });
+      await sweep();
+      await sweep();
+      expect(errors).toEqual([refused]);
+      expect(send).toHaveBeenCalledTimes(1);
+      await advanceRetryByOneDay();
+      await sweep();
+      expect(sent()).toHaveLength(2);
+    } finally {
+      await system.organization.delete({ where: { id: other } });
+    }
+  });
+
+  const expireRecipientLease = () =>
+    system.lease.update({
+      where: { key: `home-deletion-recipient:${id}` },
+      data: { expiresAt: new Date(0) },
+    });
+
+  it("does not dispatch after losing the recipient lease during the owner read", async () => {
+    const read = prisma.user.findUnique;
+    const lookup = vi.spyOn(prisma.user, "findUnique").mockImplementationOnce((async (
+      args: Parameters<typeof read>[0],
+    ) => {
+      const owner = await read(args);
+      await expireRecipientLease();
+      return owner;
+    }) as never);
+    try {
+      await sweep();
+      expect(errors).toEqual([expect.any(LeaseLostError)]);
+      expect(sent()).toHaveLength(0);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it("keeps the retry delay when the provider refuses after lease expiry", async () => {
+    const refused = new EmailRecipientRejectedError("Recipient refused");
+    vi.spyOn(email, "send").mockImplementationOnce(async () => {
+      await expireRecipientLease();
+      throw refused;
+    });
+    await sweep();
+    await sweep();
+    expect(sent()).toHaveLength(0);
+    expect(errors).toEqual([refused]);
+    await advanceRetryByOneDay();
+    await sweep();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("keeps the retry delay if the recipient lease expires after delivery", async () => {
+    const deliver = email.send.bind(email);
+    vi.spyOn(email, "send").mockImplementationOnce(async (message) => {
+      await deliver(message);
+      await expireRecipientLease();
+    });
+    await sweep();
+    expect(sent()).toHaveLength(1);
+    expect(
+      await system.homeDeletionNotice.findUniqueOrThrow({ where: { computerId: id } }),
+    ).toMatchObject({ warnedAt: null, deleteAfter: null });
+    expect(errors).toEqual([expect.any(LeaseLostError)]);
+    await sweep();
+    expect(sent()).toHaveLength(1);
+    travel(1);
+    await advanceRetryByOneDay();
+    await sweep();
+    expect(sent()).toHaveLength(2);
+    expect(
+      await system.homeDeletionNotice.findUniqueOrThrow({ where: { computerId: id } }),
+    ).toMatchObject({
+      warnedAt: new Date(now),
+      deleteAfter: deletionDates(new Date(now)).deleteAfter,
+    });
   });
 
   it("never deletes without a delivered warning", async () => {

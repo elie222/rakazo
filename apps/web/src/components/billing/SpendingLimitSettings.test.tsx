@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -28,6 +28,12 @@ vi.mock("@rakazo/ui-web", async () => {
   const Choices = createContext<Choice | null>(null);
   return {
     toast,
+    FormActions: ({ destructive, children }: { destructive?: ReactNode; children: ReactNode }) => (
+      <>
+        {destructive}
+        {children}
+      </>
+    ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Button: ({
       variant: _variant,

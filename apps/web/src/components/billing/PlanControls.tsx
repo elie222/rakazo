@@ -9,12 +9,20 @@ import type {
 import {
   ByokIntervalSchema,
   byokYearlySavingsPercent,
+  centsToCredits,
   creditAmountChoices,
   HeldCreditAmountSchema,
 } from "@rakazo/contracts";
 import { tierPriceCents } from "@rakazo/core";
-import { formatBillingAmount, formatBillingPrice, formatMonthlyPrice } from "@rakazo/i18n/billing";
-import { tierComputerSummary } from "@rakazo/i18n/computer-usage";
+import {
+  formatBillingAmount,
+  formatBillingPrice,
+  formatCredits,
+  formatMonthlyPrice,
+  planUsageLabel,
+  tierAiUsageLabel,
+} from "@rakazo/i18n/billing";
+import { tierComputerLabel } from "@rakazo/i18n/computer-usage";
 import {
   Select,
   SelectContent,
@@ -57,7 +65,9 @@ export function ByokTierSelect({
           { amount: cents, currency: "usd", interval, intervalCount: 1 },
           i18n.locale,
         );
-    return [{ offer, price }];
+    const aiUsage = tierAiUsageLabel(offer.aiUsageMultiple, i18n.locale);
+    const computer = tierComputerLabel(offer.computerSize);
+    return [{ offer, price, aiUsage, computer }];
   });
   const chosen = offered.find(({ offer }) => offer.tier === value);
   return (
@@ -90,15 +100,16 @@ export function ByokTierSelect({
         className="w-auto min-w-(--anchor-width)"
       >
         <SelectGroup>
-          {offered.map(({ offer, price }) => (
+          {offered.map(({ offer, price, aiUsage, computer }) => (
             <SelectItem key={offer.tier} value={offer.tier} className="py-2">
               <span className="flex flex-1 flex-col gap-0.5">
                 <span className="flex justify-between gap-4">
                   <span>{offer.name}</span>
                   <span className="text-muted-foreground">{price}</span>
                 </span>
-                <span className="text-label text-muted-foreground">
-                  {tierComputerSummary(offer)}
+                <span className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
+                  {aiUsage ? <span>{aiUsage}</span> : null}
+                  <span>{computer}</span>
                 </span>
               </span>
             </SelectItem>
@@ -123,6 +134,7 @@ export function ByokIntervalToggle({
 }) {
   const { t } = useLingui();
   const savings = byokYearlySavingsPercent(monthlyCents, annualCents);
+  const twoMonthsFree = annualCents === monthlyCents * 10;
   return (
     <ToggleGroup
       aria-label={t`Billing period`}
@@ -140,31 +152,54 @@ export function ByokIntervalToggle({
       </ToggleGroupItem>
       <ToggleGroupItem value="year">
         <Trans>Yearly</Trans>
-        {savings > 0 ? <span className="text-success">−{savings}%</span> : null}
+        {twoMonthsFree ? (
+          <span className="text-success">
+            <Trans>2 months free</Trans>
+          </span>
+        ) : savings > 0 ? (
+          <span className="text-success">−{savings}%</span>
+        ) : null}
       </ToggleGroupItem>
     </ToggleGroup>
   );
 }
 
 export function CreditAmountSelect({
+  offered,
   value,
+  held,
   onChange,
   monthly = false,
   compact = false,
 }: {
+  /** The amounts the server lets this organization buy. */
+  offered: readonly CreditAmount[];
   value: HeldCreditAmount;
+  /** The plan's own amount, kept on offer when it is retired so a change can be undone. */
+  held?: HeldCreditAmount;
   onChange: (amount: HeldCreditAmount) => void;
+  /** A monthly plan, priced per month beside how much usage it includes. */
   monthly?: boolean;
   /** As tall as the buttons around it, for a row of controls. */
   compact?: boolean;
 }) {
   const { t, i18n } = useLingui();
-  const items = creditAmountChoices(value).map((amount) => ({
+  const items = creditAmountChoices(held ?? value, offered).map((amount) => ({
     value: amount,
     label: monthly
       ? formatMonthlyPrice(amount, i18n.locale)
+      : formatCredits(centsToCredits(amount), i18n.locale),
+    usage: monthly
+      ? planUsageLabel(amount, i18n.locale)
       : formatBillingAmount(amount, "usd", i18n.locale),
   }));
+  const chosen = items.find((item) => item.value === value);
+  const row = (item: (typeof items)[number]) => (
+    <span className="flex flex-1 justify-between gap-4">
+      <span>{item.label}</span>
+      {item.usage ? <span className="text-muted-foreground">{item.usage}</span> : null}
+    </span>
+  );
   return (
     <Select
       value={value}
@@ -174,17 +209,21 @@ export function CreditAmountSelect({
       items={items}
     >
       <SelectTrigger
-        aria-label={monthly ? t`Monthly credits` : t`Credit amount`}
+        aria-label={monthly ? t`Monthly plan` : t`Credits`}
         size={compact ? "default" : "xl"}
-        className="w-full"
+        className={compact ? "min-w-56" : "w-full"}
       >
-        <SelectValue />
+        {chosen ? row(chosen) : <SelectValue />}
       </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false} align="start">
+      <SelectContent
+        alignItemWithTrigger={false}
+        align="start"
+        className="w-auto min-w-(--anchor-width)"
+      >
         <SelectGroup>
           {items.map((item) => (
             <SelectItem key={item.value} value={item.value} className="py-2 text-body-lg">
-              {item.label}
+              {row(item)}
             </SelectItem>
           ))}
         </SelectGroup>

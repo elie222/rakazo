@@ -361,6 +361,20 @@ describe("Stripe prepaid model credits", () => {
     const created = requests.find((r) => r.path === "/v1/prices" && r.params.has("unit_amount"));
     expect(created?.params.get("lookup_key")).toBe("rakazo_byok_max_monthly_14900");
     expect(created?.params.get("recurring[interval]")).toBe("month");
+
+    const declined = fixture({
+      "/v1/subscriptions": {
+        data: [subscription("rakazo_byok_pro_monthly_4900", 4900)],
+        has_more: false,
+      },
+      "POST /v1/subscriptions/sub_byok": Response.json(
+        { error: { type: "card_error", code: "insufficient_funds", message: "declined" } },
+        { status: 402 },
+      ),
+    });
+    await expect(
+      declined.provider.changeByokPlan("cus_fixture", "sub_byok", change),
+    ).rejects.toBeInstanceOf(BillingPaymentNotCompletedError);
   });
   it("reports the price an own-key subscription was bought at", async () => {
     const { provider } = fixture({

@@ -4,7 +4,9 @@ import { ACTIVE_RUN_STATUSES, ClientError, canRetryRun } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  findNewerReplyInput,
   IsolationError,
+  lockRows,
   readJsonColumn,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -14,8 +16,9 @@ import {
 } from "@rakazo/db";
 import * as z from "zod";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import { enqueueRunsNeedingContinue } from "./send-receipt.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { enqueueRunsNeedingContinue, lockAndLoadGroupMembers } from "./thread-target.js";
+import { lockAndLoadGroupMembers } from "./thread-target.js";
 
 class StaleRetryError extends ClientError {
   constructor() {
@@ -74,10 +77,7 @@ export async function findRetryableReplySource(
   });
   if (!source) return null;
   const [newerMessage, busyRun] = await Promise.all([
-    tx.message.findFirst({
-      where: { threadId, role: "user", seq: { gt: source.seq } },
-      select: { id: true },
-    }),
+    findNewerReplyInput(tx, { threadId, afterSeq: source.seq }),
     tx.run.findFirst({
       where: { threadId, botId, status: { in: [...ACTIVE_RUN_STATUSES] } },
       select: { id: true },
@@ -102,7 +102,7 @@ export async function retryThreadRun(
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const members =
         target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+      await lockRows(tx, { threads: target.threadId });
       // A concurrent request may have just queued this retry while we waited for the lock.
       const existing = await tx.run.findUnique({
         where: { retryOfRunId: runId },
@@ -122,9 +122,7 @@ export async function retryThreadRun(
       }
       const failed = await tx.run.findFirst({
         where: { id: runId, spaceId: actor.spaceId, threadId: target.threadId },
-        include: {
-          task: { select: { prompt: true } },
-        },
+        omit: { prompt: false },
       });
       if (!failed) throw new IsolationError();
       const botId = failed.botId;
@@ -134,24 +132,14 @@ export async function retryThreadRun(
       const source = await findRetryableReplySource(tx, failed, actor.userId);
       if (!source) throw new StaleRetryError();
       if (target.kind === "bot") {
-        await assertTeachingSendAllowed(tx, actor.spaceId, botId);
+        await assertTeachingSendAllowed(tx, actor, botId);
       }
-      const task = await tx.task.create({
-        data: {
-          spaceId: actor.spaceId,
-          botId,
-          threadId: target.threadId,
-          userId: actor.userId,
-          prompt: failed.task.prompt,
-          status: "queued",
-        },
-      });
       const run = await tx.run.create({
         data: {
           spaceId: actor.spaceId,
           botId,
           threadId: target.threadId,
-          taskId: task.id,
+          prompt: failed.prompt,
           userId: actor.userId,
           status: "queued",
           trigger: failed.trigger,

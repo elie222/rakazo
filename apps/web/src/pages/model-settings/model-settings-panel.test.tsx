@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { ModelCredential } from "@rakazo/contracts";
@@ -16,6 +16,12 @@ vi.mock("@rakazo/ui-web", () => ({
     <button type="button" onClick={onClick}>
       {children}
     </button>
+  ),
+  FormActions: ({ children, destructive }: { children?: ReactNode; destructive?: ReactNode }) => (
+    <div>
+      {destructive}
+      {children}
+    </div>
   ),
   ModelSettingsFields: ({
     maxTokens,

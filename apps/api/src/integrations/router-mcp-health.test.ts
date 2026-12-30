@@ -4,6 +4,7 @@ import {
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
   McpOAuthClientRequiredError,
   McpOAuthRefusedError,
+  McpOAuthUnsupportedAuthError,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerConnection } from "@rakazo/contracts";
@@ -74,6 +75,8 @@ describe("MCP server health", () => {
         if (key === "OR") return (value as Row[]).some(matches);
         if (key === "AND") return (value as Row[]).every(matches);
         const current = (server as Row)[key];
+        if (key === "healthMessage" && value && typeof value === "object" && "not" in value)
+          return current !== null && current !== value.not;
         if (key === "healthCheckedAt" && value && typeof value === "object" && "lte" in value) {
           return current instanceof Date && value.lte instanceof Date && current <= value.lte;
         }
@@ -110,6 +113,7 @@ describe("MCP server health", () => {
         findUnique: vi.fn(async () => ({ email: "owner@rakazo.test", emailVerified: true })),
         findUniqueOrThrow: vi.fn(async () => ({
           email: "owner@rakazo.test",
+          emailVerified: true,
           name: "Owner",
           secrets: [],
         })),
@@ -343,6 +347,38 @@ describe("MCP server health", () => {
       expect(tested.health.checkedAt).not.toBeNull();
     });
 
+    it.each([
+      { failureAt: 4, expected: "ok" },
+      { failureAt: 6, expected: "error" },
+    ])(
+      "orders a manual failure at $failureAt against discovery at 5",
+      async ({ failureAt, expected }) => {
+        const h = harness({
+          probe: async () => {
+            Object.assign(h.row() as Row, {
+              healthStatus: "ok",
+              healthToolCount: 3,
+              healthCheckedAt: new Date(5),
+            });
+            return { status: "error", message: "timeout", observedAt: new Date(failureAt) };
+          },
+        });
+        const tested = await h.client.mcp.servers.test({ id: "server-1" });
+        expect(tested.health.status).toBe(expected);
+        expect(h.row()?.healthStatus).toBe(expected);
+      },
+    );
+
+    it("preserves the previous observation when shutdown interrupts a manual probe", async () => {
+      const h = harness({
+        row: baseRow({ healthStatus: "ok", healthToolCount: 4 }),
+        probe: async () => ({ status: "unknown" }),
+      });
+      const tested = await h.client.mcp.servers.test({ id: "server-1" });
+      expect(tested.health).toMatchObject({ status: "ok", toolCount: 4 });
+      expect(h.updateMany).not.toHaveBeenCalled();
+    });
+
     it("refuses another user's server without probing it", async () => {
       const { clientFor, probe } = harness();
 
@@ -547,6 +583,20 @@ describe("MCP server health", () => {
       expect(row()?.healthStatus).toBe("ok");
     });
 
+    it("returns a newer health observation when the installing write loses", async () => {
+      const { client, updateMany, row } = harness({ row: null });
+      updateMany.mockImplementationOnce(async () => {
+        Object.assign(row()!, {
+          healthStatus: "ok",
+          healthToolCount: 7,
+          healthCheckedAt: new Date(),
+        });
+        return { count: 0 };
+      });
+      const created = await client.mcp.servers.create(stdioInput);
+      expect(created.health).toMatchObject({ status: "ok", toolCount: 7 });
+    });
+
     it("probes a new remote server without claiming it is installing", async () => {
       const { client, probe } = harness({ row: null });
 
@@ -747,14 +797,19 @@ describe("MCP server health", () => {
       }
     });
 
-    it("asks for a client ID when the server cannot register one", async () => {
+    it.each([
+      { refusal: new McpOAuthClientRequiredError(1), code: MCP_OAUTH_CLIENT_REQUIRED },
+      { refusal: new McpOAuthUnsupportedAuthError(["private_key_jwt"]), code: null },
+    ])("shows every client why sign-in was refused: $refusal.name", async ({ refusal, code }) => {
       const h = harness({
         row: baseRow({ transport: "streamable_http", endpoint: "https://mcp.example.test/mcp" }),
       });
+      const publishSpaceChange = vi.fn(async () => {});
       Object.assign(h.deps, {
+        events: { ...h.deps.events, publishSpaceChange },
         mcpOAuth: {
           ...(h.deps.mcpOAuth as object),
-          begin: vi.fn().mockRejectedValue(new McpOAuthClientRequiredError(1)),
+          begin: vi.fn().mockRejectedValue(refusal),
         },
       });
       const client = createRouterClient(createRouter(h.deps), {
@@ -773,15 +828,16 @@ describe("MCP server health", () => {
           serverId: "server-1",
           redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
         }),
-      ).rejects.toMatchObject({ code: MCP_OAUTH_CLIENT_REQUIRED });
+      ).rejects.toMatchObject({ code: refusal.code });
       expect(h.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: "server-1", revision: 1 } }),
       );
+      expect(publishSpaceChange).toHaveBeenCalledWith("workspace-1", "capabilities");
       (h.deps.prisma.mcpServer as unknown as { findMany: unknown }).findMany = vi.fn(async () => [
         h.row(),
       ]);
       const [listed] = await client.mcp.servers.list();
-      expect(listed?.health).toMatchObject({ status: "error", code: MCP_OAUTH_CLIENT_REQUIRED });
+      expect(listed?.health).toMatchObject({ status: "error", message: refusal.message, code });
     });
 
     it.each([

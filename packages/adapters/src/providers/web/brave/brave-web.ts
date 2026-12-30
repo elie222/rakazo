@@ -6,6 +6,17 @@ const responseSchema = z.object({
   grounding: z.object({
     generic: z.array(searchResultSource.extend({ snippets: z.array(z.string()) })),
   }),
+  // Keyed by result URL; `age` is [long date, YYYY-MM-DD, relative age] when known.
+  sources: z
+    .record(
+      z.string(),
+      z
+        .object({ age: z.array(z.unknown()) })
+        .nullish()
+        .catch(null),
+    )
+    .nullish()
+    .catch(null),
 });
 
 export const braveSearch: JsonWebSearch = async (query, maxResults, request) => {
@@ -19,8 +30,10 @@ export const braveSearch: JsonWebSearch = async (query, maxResults, request) => 
     }),
   );
   if (!result.success) throw new Error("Invalid Brave search response");
-  return result.data.grounding.generic.map((hit) => ({
+  const { grounding, sources } = result.data;
+  return grounding.generic.map((hit) => ({
     ...hit,
     snippet: hit.snippets.join("\n\n"),
+    published: sources?.[hit.url]?.age[1],
   }));
 };

@@ -2,7 +2,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { PageVisibility } from "@rakazo/contracts";
 import { pageSharingLabel } from "@rakazo/i18n/page-review";
-import type { CSSProperties } from "react";
+import { Skeleton } from "@rakazo/ui-web";
+import type { ComponentProps, CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { PageFrame } from "./PageFrame";
@@ -35,11 +36,13 @@ function PagePreview({
   document,
   title,
   failed,
+  lists,
   onOpen,
 }: {
   document: string | null;
   title: string;
   failed: boolean;
+  lists?: ComponentProps<typeof PageFrame>["lists"];
   onOpen: () => void;
 }) {
   const { t } = useLingui();
@@ -98,7 +101,8 @@ function PagePreview({
         if (!entry) return;
         if (!entry.isIntersecting) {
           const preview = livePreviews.get(key);
-          if (preview) preview.near = false;
+          if (preview && livePreviews.size > LIVE_PREVIEWS) preview.drop();
+          else if (preview) preview.near = false;
           return;
         }
         livePreviews.delete(key);
@@ -172,6 +176,7 @@ function PagePreview({
               <PageFrame
                 document={document}
                 title={title}
+                lists={lists}
                 onHeight={setPageHeight}
                 previewScrollTop={scroll.top / PREVIEW_SCALE}
               />
@@ -179,15 +184,23 @@ function PagePreview({
           ) : null}
           {drawn ? null : (
             // The page's shape until it draws, so the card never sits empty; still once it can't load.
-            <div
-              className={`pointer-events-none absolute inset-0 flex flex-col gap-3 bg-card px-6 pt-6 ${failed ? "" : "motion-safe:animate-pulse"}`}
-            >
-              <div className="h-5 w-2/5 rounded-[6px] bg-foreground/[0.06]" />
-              <div className="h-3 w-3/5 rounded-[5px] bg-foreground/[0.05]" />
+            <div className="pointer-events-none absolute inset-0 flex flex-col gap-3 bg-card px-6 pt-6">
+              <Skeleton
+                className={`h-5 w-2/5 rounded-[6px] ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+              />
+              <Skeleton
+                className={`h-3 w-3/5 rounded-[5px] ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+              />
               <div className="mt-2 grid grid-cols-3 gap-2">
-                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
-                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
-                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
+                <Skeleton
+                  className={`h-12 rounded-sm ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+                />
+                <Skeleton
+                  className={`h-12 rounded-sm ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+                />
+                <Skeleton
+                  className={`h-12 rounded-sm ${failed ? "animate-none" : "motion-reduce:animate-none"}`}
+                />
               </div>
               {failed ? (
                 <p className="text-center text-muted-foreground text-body">{t`This page couldn't load`}</p>
@@ -219,15 +232,20 @@ export function PageCard({
   updated = false,
   updatedAt,
   visibility,
+  spaceWide,
   failed = false,
+  lists,
 }: {
   title: string;
   /** When the page last changed, said under its title. */
   updatedAt?: string;
   visibility?: PageVisibility;
+  spaceWide?: boolean;
   document: string | null;
   /** The page could not be read, so its preview stops looking like it is loading. */
   failed?: boolean;
+  /** Reads the lists the preview shows. */
+  lists?: ComponentProps<typeof PageFrame>["lists"];
   /** Absent once the page is deleted: the card stays in the chat and opens nothing. */
   onOpen?: () => void;
   /** A newer version of this page appears further down the chat. */
@@ -235,7 +253,7 @@ export function PageCard({
 }) {
   const { t } = useLingui();
   const when = updatedAt ? formatRelativeTime(updatedAt) : "";
-  const sharing = pageSharingLabel(visibility);
+  const sharing = pageSharingLabel(visibility, spaceWide);
   return (
     <div
       data-testid="page-card"
@@ -243,7 +261,13 @@ export function PageCard({
       className="group/page-card relative w-full max-w-[561px] overflow-hidden pointer-coarse:min-[900px]:max-w-[639px] rounded-[24px] bg-card ring-[0.5px] ring-border has-focus-visible:ring-2 has-focus-visible:ring-ring data-deleted:bg-transparent data-deleted:opacity-70"
     >
       {onOpen ? (
-        <PagePreview document={document} title={title} failed={failed} onOpen={onOpen} />
+        <PagePreview
+          document={document}
+          title={title}
+          failed={failed}
+          lists={lists}
+          onOpen={onOpen}
+        />
       ) : null}
       <div
         className={`flex h-[73px] items-center gap-[14px] border-t border-foreground/[0.04] px-5 pointer-fine:group-has-[[data-page-preview-scroll]]/page-card:relative ${onOpen ? "motion-safe:transition-colors pointer-fine:group-hover/page-card:bg-foreground/[0.045] pointer-fine:has-focus-visible:bg-foreground/[0.045]" : ""}`}

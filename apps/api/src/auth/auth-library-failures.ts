@@ -24,7 +24,8 @@ export function authLibraryLogger(event: string) {
       const failure = { event, message, error };
       const held = authLibraryFailures.getStore();
       if (held) held.push(failure);
-      else logAuthLibraryFailure(failure, true);
+      // Outside a request, such as an API key check, the status is on the error itself.
+      else logAuthLibraryFailure(failure, !isClientRefusal(error));
     },
   };
 }
@@ -48,6 +49,11 @@ export async function withAuthLibraryFailures(handle: () => Promise<Response>) {
   } finally {
     for (const failure of failures) logAuthLibraryFailure(failure, crashed);
   }
+}
+
+function isClientRefusal(error: Error | undefined) {
+  const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
+  return typeof status === "number" && status >= 400 && status < 500;
 }
 
 function logAuthLibraryFailure({ event, message, error }: AuthLibraryFailure, crashed: boolean) {

@@ -6,6 +6,7 @@ import {
   captureScreenshot,
   chooseOption,
   completeOnboarding,
+  createBotFromPicker,
   openBotPanel,
   refocus,
   rpc,
@@ -19,7 +20,7 @@ test("closing an edited new routine asks before discarding changes", async ({ pa
   await page.getByTestId("routine-create-button").click();
 
   const editor = page.getByTestId("side-panel");
-  const name = editor.locator("label:has-text('Name') input");
+  const name = editor.getByLabel("Name");
   await name.fill("Morning report");
   await editor.getByRole("button", { name: "Close", exact: true }).click();
 
@@ -37,7 +38,7 @@ test("closing an edited new routine asks before discarding changes", async ({ pa
 
 async function addScheduleTrigger(page: Page, freq: string) {
   await page.getByRole("button", { name: "Add trigger" }).click();
-  await page.getByRole("menuitem", { name: "On a schedule" }).hover();
+  await page.getByRole("menuitem", { name: "On a schedule" }).press("ArrowRight");
   await page.getByRole("menuitem", { name: freq, exact: true }).click();
 }
 
@@ -91,7 +92,7 @@ test("a delayed schedule is visible only while the routine is active", async ({
   const delay = page.getByRole("status").filter({ hasText: "Schedule delayed" });
   await expect(delay).toBeVisible();
   await captureScreenshot(page, testInfo, "routine-schedule-delayed");
-  const name = page.locator("label:has-text('Name') input");
+  const name = page.getByLabel("Name");
   await name.fill("Unsaved report name");
   scheduleDelayed = false;
   await refocus(page);
@@ -139,8 +140,8 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   await openBotPanel(page);
 
   await page.getByRole("button", { name: /Tokyo check-in/ }).click();
-  await page.locator("label:has-text('Name') input").fill("Weekday check-in");
-  await page.locator("label:has-text('Instruction') textarea").fill("Send the revised update");
+  await page.getByLabel("Name").fill("Weekday check-in");
+  await page.getByLabel("Instruction").fill("Send the revised update");
   await chooseOption(page.getByLabel("How often"), "Weekdays");
   const patch = await saveAndReturn(page, "routines/update");
   for (const column of ["modelProvider", "modelId", "thinkingLevel"])
@@ -170,7 +171,7 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator("label:has-text('Name') input")).toHaveValue("Weekday check-in");
+  await expect(page.getByLabel("Name")).toHaveValue("Weekday check-in");
 
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   const removeResponse = page.waitForResponse(
@@ -183,8 +184,8 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
 
   // A routine runs on the bot's model until another is picked.
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Model check");
-  await page.locator("label:has-text('Instruction') textarea").fill("Check the inbox");
+  await page.getByLabel("Name").fill("Model check");
+  await page.getByLabel("Instruction").fill("Check the inbox");
   await addScheduleTrigger(page, "Every day");
 
   await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
@@ -231,23 +232,39 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   await expect(page.getByRole("button", { name: /Model check/ })).toContainText("llama-3.3-70b");
 
   await page.getByRole("button", { name: /Model check/ }).click();
-  await page.locator("label:has-text('Name') input").fill("Renamed model check");
+  await page.getByLabel("Name").fill("Renamed model check");
   const renamePatch = await saveAndReturn(page, "routines/update");
   for (const column of ["modelProvider", "modelId", "thinkingLevel"])
     expect(renamePatch).not.toHaveProperty(column);
 
   await page.reload();
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
   expect((await rpc<Routine[]>(page, "routines/list", { botId })).map((r) => r.name)).toEqual([
     "Renamed model check",
   ]);
   await expect(updatedButton).toHaveCount(0);
 });
 
-test("a routine owner can turn on item tracking", async ({ page }, testInfo) => {
+test("a routine owner can change delivery and item tracking", async ({ page }, testInfo) => {
   await signup(page, `routine-items-${Date.now()}@rakazo.test`, "password12", "Routine items");
   await completeOnboarding(page);
   const botId = activeBotId(page);
+  await page.route("**/rpc/messaging/status", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          enabled: true,
+          providers: ["telegram"],
+          addresses: {},
+          openSignup: false,
+          identities: [
+            { id: "linked", botId, botName: "Rakazo", provider: "telegram", address: "example" },
+          ],
+        },
+      },
+    }),
+  );
+  await page.reload();
   const routine = await rpc<Routine>(page, "routines/create", {
     botId,
     name: "Morning digest",
@@ -258,22 +275,18 @@ test("a routine owner can turn on item tracking", async ({ page }, testInfo) => 
   await page.getByRole("button", { name: /Morning digest/ }).click();
   await page.getByRole("button", { name: "Advanced", exact: true }).click();
 
-  const setting = page.getByRole("checkbox", { name: "Remember reported and skipped items" });
-  await expect(setting).not.toBeChecked();
-  await setting.click();
-  await expect(setting).toBeChecked();
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await captureScreenshot(page, testInfo, `routine-remember-items-${theme}`);
-  }
+  const delivery = page.getByRole("switch", { name: "Also send replies to Telegram" });
+  await expect(delivery).toBeChecked();
+  await delivery.click();
   await page.keyboard.press("Escape");
   expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     routineId: routine.id,
-    rememberItems: true,
+    sendToMessagingApp: false,
   });
   const saved = await rpc<Routine[]>(page, "routines/list", { botId });
-  expect(saved.find(({ id }) => id === routine.id)?.rememberItems).toBe(true);
+  expect(saved.find(({ id }) => id === routine.id)).toMatchObject({
+    sendToMessagingApp: false,
+  });
 });
 
 test("a routine's end date shows in its row and the editor removes it", async ({
@@ -317,17 +330,19 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   const stamp = Date.now();
   await signup(page, `routine-email-${stamp}@rakazo.test`, "password12", "Routine Email");
   await completeOnboarding(page);
+  // The onboarding bot is named Rakazo, a reserved address, so it gets no suggestion.
+  await createBotFromPicker(page, { name: "Triage Helper" });
   const botId = activeBotId(page);
   await openBotPanel(page);
 
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Inbox triage");
-  await page.locator("label:has-text('Instruction') textarea").fill("Summarize what I forward.");
+  await page.getByLabel("Name").fill("Inbox triage");
+  await page.getByLabel("Instruction").fill("Summarize what I forward.");
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "Email" }).click();
 
   const name = page.getByRole("textbox", { name: "Email address" });
-  await expect(name).not.toHaveValue("");
+  await expect(name).toHaveValue("triage-helper");
   await name.fill("postmaster");
   await page.getByRole("button", { name: "Claim" }).click();
   await expect(page.getByRole("alert")).toHaveText("That address isn't available");
@@ -342,8 +357,7 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await captureScreenshot(page, testInfo, "routine-email-trigger-condition");
 
   expect(await saveAndReturn(page, "routines/create")).toMatchObject({
-    emailSenders: "domain",
-    eventFilters: { email: { contains: ["invoice", "past due"] } },
+    subscriptions: [{ kind: "email", senders: "domain", contains: ["invoice", "past due"] }],
   });
   await expect(page.getByRole("button", { name: /Inbox triage/ })).toContainText(
     'Email with "invoice" or "past due"',
@@ -353,18 +367,25 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   expect(saved).toMatchObject({
     name: "Inbox triage",
     crons: [],
-    emailSenders: "domain",
-    eventFilters: { email: { contains: ["invoice", "past due"] } },
+    subscriptions: [{ kind: "email", senders: "domain", contains: ["invoice", "past due"] }],
   });
   expect(await rpc(page, "bots/emailAddress", { botId })).toEqual({
     domain: "bots.rakazo.test",
     address: `triage-${stamp}@bots.rakazo.test`,
+    allowedRecipients: [],
   });
 
   if (!saved) throw new Error("The email routine was not saved");
   await rpc<Routine>(page, "routines/update", {
     routineId: saved.id,
-    eventFilters: { email: { contains: ["invoice", "past due"], where: { subject: ["billing"] } } },
+    subscriptions: [
+      {
+        kind: "email",
+        senders: "domain",
+        contains: ["invoice", "past due"],
+        where: { subject: ["billing"] },
+      },
+    ],
   });
   await page.reload();
   await openBotPanel(page);
@@ -378,9 +399,9 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await captureScreenshot(page, testInfo, "routine-email-field-condition-dark");
   await removeCondition.click();
-  expect(await saveAndReturn(page, "routines/update")).toMatchObject({
-    eventFilters: { email: { contains: ["invoice", "past due"] } },
-  });
+  expect((await saveAndReturn(page, "routines/update")).subscriptions).toEqual([
+    { kind: "email", senders: "domain", contains: ["invoice", "past due"] },
+  ]);
 });
 
 test("a successful routine create is not reported as failed when refresh fails", {
@@ -393,14 +414,13 @@ test("a successful routine create is not reported as failed when refresh fails",
 
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Persisted routine");
-  await page.locator("label:has-text('Instruction') textarea").fill("Run once each morning");
+  await page.getByLabel("Name").fill("Persisted routine");
+  await page.getByLabel("Instruction").fill("Run once each morning");
   await addScheduleTrigger(page, "Every day");
 
-  await page.route(
-    "**/rpc/routines/list",
-    (route) => route.fulfill({ status: 500, body: "refresh failed" }),
-    { times: 1 },
+  // Every refresh fails: a newer refresh aborts an older one, so failing only the first may fail none.
+  await page.route("**/rpc/routines/list", (route) =>
+    route.fulfill({ status: 500, body: "refresh failed" }),
   );
   const createResponse = page.waitForResponse(
     (response) => response.url().includes("/rpc/routines/create") && response.ok(),
@@ -458,7 +478,7 @@ test("switching bots while a routine save is pending does not reopen stale state
 
   await openBotPanel(page);
   await page.getByRole("button", { name: /First routine/ }).click();
-  await page.locator("label:has-text('Name') input").fill("First routine updated");
+  await page.getByLabel("Name").fill("First routine updated");
 
   let releaseUpdate!: () => void;
   let sawUpdate!: () => void;
@@ -524,7 +544,7 @@ test("switching bots while a routine save is pending does not reopen stale state
   );
 
   const botList = page.locator("aside").first();
-  await botList.getByRole("button", { name: /^Chief/ }).click();
+  await botList.getByRole("button", { name: /^Rakazo/ }).click();
   await staleListIntercepted;
   await botList.getByRole("button", { name: /^Second/ }).click();
   await page.waitForURL(new RegExp(`/app/${secondBot.id}$`));
@@ -566,8 +586,8 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await captureScreenshot(page, testInfo, "routine-watch-01-routines-list");
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Inbox watch");
-  await page.locator("label:has-text('Instruction') textarea").fill("Summarize what arrived");
+  await page.getByLabel("Name").fill("Inbox watch");
+  await page.getByLabel("Instruction").fill("Summarize what arrived");
   await addScheduleTrigger(page, "Every day");
   await expect(page.getByLabel("How often")).toHaveText("Every day");
   await captureScreenshot(page, testInfo, "routine-watch-02-editor-scheduled");
@@ -592,7 +612,7 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await expect(card.getByRole("textbox", { name: "Files or folders, one per line" })).toBeEmpty();
   await captureScreenshot(page, testInfo, "routine-watch-04-empty-card");
   await kind.click();
-  await expect(page.getByRole("option")).toHaveCount(4);
+  await expect(page.getByRole("option")).toHaveCount(6);
   await captureScreenshot(page, testInfo, "routine-watch-05-kind-menu");
   await page.keyboard.press("Escape");
   await card
@@ -662,8 +682,8 @@ test("an HTTPS change trigger saves and reopens", async ({ page }, testInfo) => 
   const botId = activeBotId(page);
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Status watch");
-  await page.locator("label:has-text('Instruction') textarea").fill("Report what changed.");
+  await page.getByLabel("Name").fill("Status watch");
+  await page.getByLabel("Instruction").fill("Report what changed.");
   // Keep this saved watch inactive: no real endpoint is contacted by the offline UI test.
   await page.getByRole("switch", { name: "Active", exact: true }).click();
   await page.getByRole("button", { name: "Add trigger" }).click();

@@ -1,10 +1,10 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createMediaGenerationProvider } from "./media-generation-factory.js";
 import {
   FakeMediaGenerationProvider,
   FalMediaGenerationProvider,
+  GENERATED_VIDEO_MAX_BYTES,
 } from "./media-generation-provider.js";
 
 const context: AdapterContext = {
@@ -77,6 +77,7 @@ describe("media generation connection", () => {
       images: true,
       video: false,
       offline: false,
+      imageEdits: true,
     });
     expect(createMediaGenerationProvider({ ...env, MEDIA_GENERATION_BASE_URL: "" })?.id).toBe(
       "openai",
@@ -102,7 +103,7 @@ describe("media generation connection", () => {
         MEDIA_GENERATION_API_KEY: "fake-key",
         MEDIA_GENERATION_VIDEO_MODEL: "video/model",
       })?.capabilities,
-    ).toEqual({ images: false, video: true, offline: false });
+    ).toEqual({ images: false, video: true, offline: false, imageEdits: false });
   });
   it("has an offline image and async video implementation", async () => {
     const provider = new FakeMediaGenerationProvider();
@@ -194,6 +195,12 @@ describe("media generation connection", () => {
     });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it.each([400, 422])("recognizes a rejected video submission (HTTP %i)", async (status) => {
+    const { provider } = setup(new Response(null, { status }));
+    await expect(
+      provider.generateVideo({ prompt: "move", durationSeconds: 4 }, context),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+  });
   it("sanitizes network errors and malformed responses", async () => {
     const { provider, fetch } = setup();
     fetch.mockRejectedValueOnce(new Error("fake-key private endpoint"));
@@ -221,7 +228,7 @@ describe("media generation connection", () => {
   it("rejects oversized output with and without Content-Length", async () => {
     for (const headers of [
       new Headers({
-        "content-length": String(ATTACHMENT_MAX_BYTES + 1),
+        "content-length": String(GENERATED_VIDEO_MAX_BYTES + 1),
         "content-type": "video/mp4",
       }),
       new Headers({ "content-type": "video/mp4" }),
@@ -229,7 +236,7 @@ describe("media generation connection", () => {
       const { provider } = setup(
         json({ status: "COMPLETED" }),
         json(videoResult),
-        new Response(new Uint8Array(ATTACHMENT_MAX_BYTES + 1), { headers }),
+        new Response(new Uint8Array(GENERATED_VIDEO_MAX_BYTES + 1), { headers }),
       );
       await expect(provider.pollVideo(jobId, context)).rejects.toMatchObject({
         code: "output_limit",

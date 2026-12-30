@@ -1,17 +1,31 @@
 # yaml-language-server: $schema=https://storage.googleapis.com/coderabbit_public_assets/schema.v2.json
 reviews:
+  profile: "quiet"
   # No "review skipped" comment on the PRs CodeRabbit sits out.
   review_status: false
+  poem: false
+  high_level_summary: false
+  collapse_walkthrough: true
+  path_filters:
+    - "!pnpm-lock.yaml"
+    - "!CHANGELOG.md"
+    - "!packages/i18n/locales/**"
   path_instructions:
     - path: "**/*"
       instructions: >-
-        Do not request comments that restate code, tests, or schema fields.
-        Request a comment only when you can name a missing contract or constraint
-        the code cannot express and explain why it matters.
-  # Qodo is the default reviewer; CodeRabbit only reviews PRs labeled
+        Report concrete regressions introduced by this change that threaten
+        correctness, security, privacy, data integrity, availability, or
+        performance. Identify a reachable trigger and the observable impact.
+        Skip speculative edge cases, style preferences, redundant comments, and
+        defensive changes without a demonstrated failure. Do not request
+        comments that restate code, tests, or schema fields. Request a comment
+        only when you can name a missing contract or constraint the code cannot
+        express and explain why it matters.
+  # Greptile is the default reviewer; CodeRabbit only reviews PRs labeled
   # review:cr (see .github/workflows/review-bot.yml).
   auto_review:
     enabled: false
+    drafts: false
     labels:
       - "review:cr"
   tools:

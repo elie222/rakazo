@@ -426,19 +426,32 @@ function findInlineCodeClose(text: string, from: number, n: number): number {
 }
 
 function takeLinks(text: string): string {
-  const closeBracket = closerAt(text, "[", "]");
-  const closeParen = closerAt(text, "(", ")");
+  return takeLinksRange(text, closerAt(text, "[", "]"), closerAt(text, "(", ")"), 0, text.length);
+}
+
+function takeLinksRange(
+  text: string,
+  closeBracket: Array<number | undefined>,
+  closeParen: Array<number | undefined>,
+  start: number,
+  end: number,
+): string {
   let out = "";
-  let i = 0;
-  while (i < text.length) {
-    const image = text.startsWith("![", i);
+  let i = start;
+  while (i < end) {
+    const image = text[i] === "!" && i + 1 < end && text[i + 1] === "[";
     if (image || text[i] === "[") {
       const open = image ? i + 1 : i;
       const labelEnd = closeBracket[open];
-      if (labelEnd !== undefined && text[labelEnd + 1] === "(") {
+      if (
+        labelEnd !== undefined &&
+        labelEnd < end &&
+        labelEnd + 1 < end &&
+        text[labelEnd + 1] === "("
+      ) {
         const destEnd = closeParen[labelEnd + 1];
-        if (destEnd !== undefined) {
-          out += text.slice(open + 1, labelEnd);
+        if (destEnd !== undefined && destEnd < end) {
+          out += takeLinksRange(text, closeBracket, closeParen, open + 1, labelEnd);
           i = destEnd + 1;
           continue;
         }

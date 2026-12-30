@@ -1,3 +1,5 @@
+import { DAY_MS } from "../primitives/time.js";
+
 /**
  * A snoozed chat leaves the viewer's list until its wake time, then returns marked as woken
  * until they open it. A bot waiting on an answer stays snoozed: its question was usually there
@@ -5,7 +7,7 @@
  */
 type SnoozableChat = { snoozedUntil?: string | null };
 
-function wakeTime(chat: SnoozableChat): number | null {
+export function chatWakeTime(chat: SnoozableChat): number | null {
   if (!chat.snoozedUntil) return null;
   const time = Date.parse(chat.snoozedUntil);
   return Number.isNaN(time) ? null : time;
@@ -13,13 +15,13 @@ function wakeTime(chat: SnoozableChat): number | null {
 
 /** Hidden from the list: snoozed into the future. */
 export function chatSnoozed(chat: SnoozableChat, now: number): boolean {
-  const wake = wakeTime(chat);
+  const wake = chatWakeTime(chat);
   return wake !== null && wake > now;
 }
 
 /** Back in the list after its snooze ended, until the viewer opens it. */
 export function chatWoke(chat: SnoozableChat, now: number): boolean {
-  const wake = wakeTime(chat);
+  const wake = chatWakeTime(chat);
   return wake !== null && wake <= now;
 }
 
@@ -27,7 +29,7 @@ export function chatWoke(chat: SnoozableChat, now: number): boolean {
 export function nextChatWake(chats: Iterable<SnoozableChat>, now: number): number | null {
   let next: number | null = null;
   for (const chat of chats) {
-    const wake = wakeTime(chat);
+    const wake = chatWakeTime(chat);
     if (wake !== null && wake > now && (next === null || wake < next)) next = wake;
   }
   return next;
@@ -53,8 +55,6 @@ export function snoozePresetTime(preset: SnoozePreset, now: Date): Date {
   wake.setDate(wake.getDate() + days);
   return wake;
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How a wake time names its day: nothing today, the weekday within a week, else the date. */
 export function snoozeWakeDay(wake: Date, now: Date): Intl.DateTimeFormatOptions | null {
@@ -91,19 +91,28 @@ export function createSnoozeQueue() {
     newest.set(key, choice);
     change.apply(until);
     const sent = (tail.get(key) ?? Promise.resolve()).then(() =>
-      change.send(until).then(
-        () => {
-          saved.set(key, until);
-          return null;
-        },
-        (error: unknown) => ({ error }),
-      ),
+      Promise.resolve()
+        .then(() => change.send(until))
+        .then(
+          () => {
+            saved.set(key, until);
+            return null;
+          },
+          (error: unknown) => ({ error }),
+        ),
     );
     tail.set(key, sent);
     void sent.then((failed) => {
-      if (tail.get(key) === sent) tail.delete(key);
-      if (newest.get(key) !== choice) return;
-      if (failed) change.apply(saved.get(key) ?? null);
+      const drained = tail.get(key) === sent;
+      const isNewest = newest.get(key) === choice;
+      const fallback = saved.get(key) ?? null;
+      if (drained) {
+        tail.delete(key);
+        newest.delete(key);
+        saved.delete(key);
+      }
+      if (!isNewest) return;
+      if (failed) change.apply(fallback);
       change.settled(failed);
     });
   };

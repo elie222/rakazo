@@ -1,17 +1,11 @@
-import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
+import { REMOTE_LINUX_COMPUTER_CAPABILITIES } from "../../../computers/computer-provider-descriptor.js";
 
 export const instaboxComputer: ComputerProviderDefinition = {
   capabilities: {
-    terminal: true,
-    inPlaceUpdate: true,
-    nativeShell: false,
-    runsOnUserMachine: false,
-    screen: DEFAULT_COMPUTER_SCREEN,
-    serverHomeMount: "never",
-    serverOwnsStoredTeamHome: true,
-    storedHomeIsBackup: false,
+    ...REMOTE_LINUX_COMPUTER_CAPABILITIES,
     sizedUsage: true,
+    remoteDiskMount: "in-guest",
   },
   env: { instaboxApiKey: { name: "INSTABOX_API_KEY", required: true } },
   settings: {

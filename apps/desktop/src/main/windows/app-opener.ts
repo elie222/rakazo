@@ -1,4 +1,5 @@
-type OpenOnce = (targetUrl: string, switching: boolean) => Promise<boolean>;
+export type OpenMode = "launch" | "switch" | "alongside";
+type OpenOnce = (targetUrl: string, mode: OpenMode) => Promise<boolean>;
 
 /**
  * Keeps one app open in flight. A launch or reopen joins it. A server switch
@@ -9,9 +10,10 @@ export function createAppOpener(openOnce: OpenOnce) {
   let inFlight: Promise<boolean> | null = null;
   return {
     busy: () => inFlight !== null,
-    open(targetUrl: string, { switching = false } = {}): Promise<boolean> {
-      if (inFlight !== null) return switching ? Promise.resolve(false) : inFlight;
-      inFlight = openOnce(targetUrl, switching).finally(() => {
+    pending: () => inFlight,
+    open(targetUrl: string, mode: OpenMode = "launch"): Promise<boolean> {
+      if (inFlight !== null) return mode === "launch" ? inFlight : Promise.resolve(false);
+      inFlight = openOnce(targetUrl, mode).finally(() => {
         inFlight = null;
       });
       return inFlight;

@@ -9,18 +9,30 @@ import {
   DialogTitle,
 } from "@rakazo/ui-web";
 import { useEffect, useState } from "react";
+import {
+  thisComputerQuery,
+  userDevicesQuery,
+} from "../../components/computers/ComputerDeviceSettings";
 import { sandboxCheckFailureMessage } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSave } from "../../lib/query/query";
+import { useQueryUserId, useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
+
+// A fresh account read may come from a different landing Space while this one is paused.
+export function withHostComputerChoice(previous: Me | null | undefined, next: Me) {
+  if (!previous) return next;
+  if (previous.userId !== next.userId) return previous;
+  const { computerHost, canChooseHostComputer, sandboxProvider } = next;
+  return { ...previous, computerHost, canChooseHostComputer, sandboxProvider };
+}
 
 export function HostComputerPrompt({
   initialMe,
   onMeUpdated,
 }: {
   initialMe?: Me;
-  onMeUpdated?: (me: Me) => void;
+  onMeUpdated?: (update: (previous: Me | null | undefined) => Me | null | undefined) => void;
 }) {
   const desktop = desktopBridge();
   const [configuring, setConfiguring] = useState(false);
@@ -62,7 +74,9 @@ export function HostComputerPrompt({
     <HostComputerDialog
       configuring={configuring}
       onClose={() => setOpen(false)}
-      onMeUpdated={onMeUpdated}
+      onMeUpdated={
+        onMeUpdated && ((me) => onMeUpdated((previous) => withHostComputerChoice(previous, me)))
+      }
     />
   );
 }
@@ -80,7 +94,9 @@ function HostComputerDialog({
   const desktop = desktopBridge();
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const userId = useQueryUserId();
   const choice = useSave({
+    stale: [thisComputerQuery(userId).queryKey, userDevicesQuery(userId).queryKey],
     // Resolves false when the person declined access, which leaves the choice open.
     save: async (computerHost: "docker" | "this-mac", client) => {
       if (!desktop?.computer?.managesHostChoice)

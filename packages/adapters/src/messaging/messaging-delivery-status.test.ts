@@ -32,22 +32,17 @@ type ReceiptRow = {
   updatedAt: Date;
 };
 
-function createFakePrisma(
-  seed: {
-    outbound?: OutboundRow[];
-    identities?: Array<{ id: string; provider: string }>;
-    receipts?: ReceiptRow[];
-  } = {},
-) {
+function createFakePrisma(seed: { outbound?: OutboundRow[]; receipts?: ReceiptRow[] } = {}) {
   const outbound = [...(seed.outbound ?? [])];
-  const identities = [...(seed.identities ?? [])];
   const receipts = [...(seed.receipts ?? [])];
 
   const tx = {
     messagingOutbound: {
-      findMany: vi.fn(async ({ where }: { where: { providerHandle: string } }) =>
+      findMany: vi.fn(async ({ where }: { where: { provider: string; providerHandle: string } }) =>
         outbound
-          .filter((row) => row.providerHandle === where.providerHandle)
+          .filter(
+            (row) => row.provider === where.provider && row.providerHandle === where.providerHandle,
+          )
           .map((row) => ({ ...row })),
       ),
       update: vi.fn(
@@ -56,11 +51,6 @@ function createFakePrisma(
           Object.assign(row, data);
           return { ...row };
         },
-      ),
-    },
-    messagingIdentity: {
-      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-        identities.filter((identity) => where.id.in.includes(identity.id)),
       ),
     },
     messagingDeliveryReceipt: {

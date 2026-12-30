@@ -6,22 +6,13 @@ import {
   cronFromPreset,
   cronIntervalAmounts,
   localizedClock,
+  routineScheduleTimes,
 } from "@rakazo/core";
 import { useUiLocale } from "../../lib/i18n/i18n";
 import { SettingsGroup, SettingsInputRow } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 
 const UNITS: CronUnit[] = ["minutes", "hours", "days"];
-const TIMES = [
-  "6:00 AM",
-  "7:00 AM",
-  "8:00 AM",
-  "9:00 AM",
-  "12:00 PM",
-  "3:00 PM",
-  "6:00 PM",
-  "9:00 PM",
-];
 const TIMED: CronFreq[] = ["Every day", "Weekdays", "Every week", "Every month"];
 const REMOVE = "remove";
 
@@ -51,7 +42,7 @@ export function RoutineScheduleEditor({
     hours: t`hours`,
     days: t`days`,
   };
-  const times = TIMES.includes(value.time) ? TIMES : [...TIMES, value.time];
+  const times = routineScheduleTimes(value.time);
   const patch = (partial: Partial<CronPreset>) => onChange({ ...value, ...partial });
   return (
     <SettingsGroup>

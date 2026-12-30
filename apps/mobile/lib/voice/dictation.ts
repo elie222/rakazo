@@ -135,11 +135,16 @@ let supported: Promise<string[]> | null = null;
  */
 function supportedLocales(recognizer: SpeechRecognizer): Promise<string[]> {
   if (Platform.OS !== "ios") return Promise.resolve([]);
-  supported ??= recognizer.getSupportedLocales({}).then(
+  if (supported) return supported;
+  const pending = recognizer.getSupportedLocales({}).then(
     (result) => result.locales,
-    () => [],
+    () => {
+      if (supported === pending) supported = null;
+      return [];
+    },
   );
-  return supported;
+  supported = pending;
+  return pending;
 }
 
 /** A session older than this one can never deliver a final. */
@@ -227,13 +232,6 @@ export async function listen(opts: {
     transientError: false,
   };
   active = session;
-  opts.signal?.addEventListener(
-    "abort",
-    () => {
-      if (active === session) stop();
-    },
-    { once: true },
-  );
   session.subs = [
     recognizer.addListener("result", (event) => onResult(session, event)),
     recognizer.addListener("end", () => onEnd(session)),
@@ -247,6 +245,14 @@ export async function listen(opts: {
       armGrace(session);
     }),
   ];
+  if (opts.signal) {
+    const signal = opts.signal;
+    const onAbort = () => {
+      if (active === session) stop();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    session.subs.push({ remove: () => signal.removeEventListener("abort", onAbort) });
+  }
   if (opts.onLevel) {
     // The recognizer reports -2 to 10, where anything under 0 is inaudible.
     session.subs.push(
@@ -340,11 +346,13 @@ function onResult(session: Session, event: ResultEvent): void {
     session.heard = heard;
   }
   const text = transcript(session);
-  if (!text) return;
+  if (!text && !session.ownEndpoint) return;
   // With the caller's own pause limit, only new words count as being heard.
   if (session.ownEndpoint && text === session.reported) return;
   session.reported = text;
   session.onInterim?.(text);
+  // Clear withdrawn words from the composer without counting silence as new speech.
+  if (!text) return;
   // Any result means the caller was just heard, so the quiet gap restarts here — including
   // a phrase the recognizer finalises after repeating it, whose boundary is a breath.
   armSilence(session);

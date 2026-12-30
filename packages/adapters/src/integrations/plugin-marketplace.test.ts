@@ -337,4 +337,15 @@ describe("marketplace service", () => {
       skippedEntries: 0,
     });
   });
+  it("reads nothing and reports nothing unavailable when the registries are off", async () => {
+    const read = vi.fn();
+    const service = createPluginMarketplace(read, []);
+    await service.warm();
+    expect(await service.catalog("")).toEqual({
+      entries: [],
+      unavailableRegistries: [],
+      skippedEntries: 0,
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
 });

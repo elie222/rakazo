@@ -7,8 +7,15 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import type { Actor, MessagingInstallationSummary } from "@rakazo/contracts";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, isUniqueViolation, runAsSystem } from "@rakazo/db";
+import {
+  IsolationError,
+  isSpaceMember,
+  isUniqueViolation,
+  ownerStillActive,
+  runAsSystem,
+} from "@rakazo/db";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import {
@@ -19,7 +26,16 @@ import {
 } from "../secrets/secret-cleanup.js";
 import { installationSenderAddress } from "./installed-messaging-surface.js";
 
-type BotChoice = { id: string; name: string };
+type BotChoice = { id: string; name: string; spaceName?: string };
+
+/** The user's own active bots in spaces they still belong to that are neither paused nor being deleted. */
+function ownBotsWhere(userId: string) {
+  return {
+    userId,
+    archivedAt: null,
+    space: { pausedAt: null, deletingAt: null, memberships: { some: { userId } } },
+  } satisfies Prisma.BotWhereInput;
+}
 
 /** OAuth state is short-lived, single-use and tied to a user, space and bot. */
 export class MessagingInstallations implements MessagingInstallationStore {
@@ -34,16 +50,21 @@ export class MessagingInstallations implements MessagingInstallationStore {
     return { prisma: this.prisma, secrets: this.secrets, jobs: this.cleanupJobs };
   }
 
-  /** Without a chosen bot, the workspace answers as the user's first bot in the current space. */
+  /**
+   * A workspace answers as any of the user's own bots, in any Space they belong to; without a
+   * choice, as their first bot in the current Space.
+   */
   async start(actor: Actor, botId?: string): Promise<string> {
     const bot = botId
-      ? await this.prisma.bot.findFirst({
-          where: { id: botId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
-          select: { id: true, spaceId: true },
-        })
+      ? await runAsSystem("resolve chosen messaging bot", () =>
+          this.prisma.bot.findFirst({
+            where: { id: botId, ...ownBotsWhere(actor.userId) },
+            select: { id: true, spaceId: true },
+          }),
+        )
       : await this.defaultBot(actor);
     if (!bot) throw new IsolationError("Bot not found");
-    const state = randomBytes(32).toString("base64url");
+    const state = mintToken();
     await runAsSystem("start messaging workspace installation", async () => {
       await this.prisma.messagingInstallSession.deleteMany({
         where: { userId: actor.userId, expiresAt: { lt: new Date() } },
@@ -91,18 +112,11 @@ export class MessagingInstallations implements MessagingInstallationStore {
         where: { id: session.id, expiresAt: { gt: new Date() } },
       });
       if (claimed.count !== 1) throw new MessagingInstallRefusedError("Authorization expired");
-      // Membership and bot ownership can change while Slack is authorizing.
+      // Membership, bot ownership and the space's pause or deletion can change while Slack is authorizing.
       const bot = await this.prisma.bot.findFirst({
-        where: {
-          id: session.botId,
-          spaceId: session.spaceId,
-          userId: session.userId,
-          archivedAt: null,
-        },
+        where: { id: session.botId, spaceId: session.spaceId, ...ownBotsWhere(session.userId) },
       });
-      const member = await this.prisma.spaceMember.findFirst({
-        where: { spaceId: session.spaceId, userId: session.userId },
-      });
+      const member = await isSpaceMember(this.prisma, session);
       if (!bot || !member)
         throw new MessagingInstallRefusedError("Installation owner is no longer available");
       const external = await this.provider.exchange(code);
@@ -197,7 +211,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
 
   /**
    * A user's workspaces from every space they belong to: the connection is theirs, not the space's.
-   * `bots` are the user's own bots in the current space, which a workspace connected here can use;
+   * `bots` are the user's own bots in all those spaces, any of which a new workspace can answer as;
    * a shared space also lists teammates' bots, which a workspace never answers as.
    */
   async list(
@@ -221,23 +235,28 @@ export class MessagingInstallations implements MessagingInstallationStore {
         orderBy: { createdAt: "asc" },
       });
       const bots = await this.prisma.bot.findMany({
-        where: {
-          userId: actor.userId,
-          archivedAt: null,
-          spaceId: { in: [actor.spaceId, ...rows.map((row) => row.spaceId)] },
-        },
-        select: { id: true, name: true, spaceId: true },
+        where: ownBotsWhere(actor.userId),
+        select: { id: true, name: true, spaceId: true, space: { select: { name: true } } },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
       const botsIn = (spaceId: string) =>
         bots.filter((bot) => bot.spaceId === spaceId).map(({ id, name }) => ({ id, name }));
+      const manySpaces = new Set(bots.map((bot) => bot.spaceId)).size > 1;
+      // The current Space's bots first, the default when connecting without a choice.
+      const current = (bot: { spaceId: string }) => (bot.spaceId === actor.spaceId ? 0 : 1);
       return {
         installations: rows.map(({ bot, spaceId, ...row }) => ({
           ...row,
           botName: bot.name,
           bots: botsIn(spaceId),
         })),
-        bots: botsIn(actor.spaceId),
+        bots: bots
+          .toSorted((a, b) => current(a) - current(b) || a.space.name.localeCompare(b.space.name))
+          .map(({ id, name, space }) => ({
+            id,
+            name,
+            ...(manySpaces ? { spaceName: space.name } : {}),
+          })),
       };
     });
   }
@@ -395,17 +414,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
   ) {
     const row = await this.prisma.messagingInstallation.findUnique({ where });
     if (!row) return null;
-    const [bot, member] = await Promise.all([
-      this.prisma.bot.findFirst({
-        where: { id: row.botId, spaceId: row.spaceId, userId: row.userId, archivedAt: null },
-        select: { id: true },
-      }),
-      this.prisma.spaceMember.findFirst({
-        where: { spaceId: row.spaceId, userId: row.userId },
-        select: { id: true },
-      }),
-    ]);
-    return bot && member ? row : null;
+    return (await ownerStillActive(this.prisma, row, { ownBot: true })) ? row : null;
   }
 }
 

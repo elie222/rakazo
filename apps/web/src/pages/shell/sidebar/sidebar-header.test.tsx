@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { RakazoDesktop } from "@rakazo/contracts";
 import type { ReactNode } from "react";
@@ -44,6 +44,7 @@ function renderHeader(mini = false) {
         setMobileSidebarOpen={noop}
         setPanel={noop}
         navigate={noop}
+        openNewSection={noop}
         setNewSpaceOpen={noop}
         openAgentImport={noop}
         setCreateBotOpen={noop}

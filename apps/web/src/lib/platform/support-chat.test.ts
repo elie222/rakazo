@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { afterEach, expect, it } from "vitest";
 import { showSupportChat } from "./support-chat.js";
 

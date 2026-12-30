@@ -29,9 +29,11 @@ export type CopiedTable = {
   /** Space keys: unwrapped with the source's master keys and wrapped with the destination's. */
   rewrap?: true;
   leaves?: string;
+  /** Table has a deferred drop migration and may no longer exist once dropped. */
+  optional?: true;
 };
 
-export type SkippedTable = {
+type SkippedTable = {
   skip: string;
   /** Rows of the moving Spaces or members left behind, counted for the report. */
   count?: string;
@@ -40,7 +42,7 @@ export type SkippedTable = {
   optional?: true;
 };
 
-export type TablePlan = CopiedTable | SkippedTable;
+type TablePlan = CopiedTable | SkippedTable;
 
 export function isSkipped(plan: TablePlan): plan is SkippedTable {
   return "skip" in plan;
@@ -122,8 +124,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   // Spaces and their members
   spaces: { space: `id = ANY($1)` },
   space_members: bySpace,
-  ai_data_consents: bySpace,
-  ai_data_declines: bySpace,
+  ai_data_decisions: bySpace,
   action_approval_rules: bySpace,
   action_auto_review_preferences: bySpace,
   space_model_preferences: bySpace,
@@ -136,10 +137,15 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
 
   // Bots, chats and work
   bots: bySpace,
+  bot_members: bySpace,
   bot_sections: bySpace,
   bot_deletions: bySpace,
   bot_email_addresses: { space: `"botId" IN (${SPACE_BOTS})` },
   bot_email_messages: bySpace,
+  email_labels: bySpace,
+  bot_email_message_labels: {
+    space: `"messageId" IN (SELECT m.id FROM bot_email_messages m WHERE m."spaceId" = ANY($1))`,
+  },
   bot_email_sends: { space: `"botId" IN (${SPACE_BOTS})` },
   bot_mcp_servers: bySpace,
   bot_secrets: { space: IN_SPACES, secrets: [{ column: "ciphertext", recordId: rowId }] },
@@ -156,24 +162,19 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   messages: { space: `"threadId" IN (${SPACE_THREADS})` },
   pruned_message_nonces: { space: `"threadId" IN (${SPACE_THREADS})` },
   events: bySpace,
-  tasks: bySpace,
-  task_callbacks: bySpace,
   runs: bySpace,
+  task_callbacks: bySpace,
   attempts: { space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))` },
   steering_messages: {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },
   routines: bySpace,
-  routine_items: bySpace,
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,
   scratchpad_items: bySpace,
   taught_skills: bySpace,
   agent_imports: bySpace,
-  boards: bySpace,
-  tickets: bySpace,
-  ticket_comments: bySpace,
   external_conversations: bySpace,
   external_messages: {
     space: `"externalConversationId" IN (SELECT e.id FROM external_conversations e WHERE e."spaceId" = ANY($1))`,
@@ -193,8 +194,19 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   memory_revisions: {
     space: `"documentId" IN (SELECT d.id FROM memory_documents d WHERE d."spaceId" = ANY($1))`,
   },
+  member_memory_documents: bySpace,
+  member_memory_revisions: {
+    space: `"documentId" IN (SELECT d.id FROM member_memory_documents d WHERE d."spaceId" = ANY($1))`,
+  },
+  memory_suggestions: bySpace,
   artifacts: bySpace,
   pages: bySpace,
+  sidebar_pins: bySpace,
+  collections: bySpace,
+  collection_records: bySpace,
+  collection_record_keys: bySpace,
+  collection_record_relations: bySpace,
+  collection_record_activities: bySpace,
   page_versions: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_images: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_grants: { space: `"pageId" IN (${SPACE_PAGES})` },
@@ -224,6 +236,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   mcp_server_spaces: {
     space: `${IN_SPACES} AND "serverId" IN (${sharedItemIds("mcp_servers")})`,
   },
+  organization_mcp_server_spaces: bySpace,
   agent_skills: SHARED_ITEM,
   agent_skill_spaces: {
     space: `${IN_SPACES} AND "skillId" IN (${sharedItemIds("agent_skills")})`,
@@ -249,15 +262,36 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   meeting_sessions: bySpace,
   meeting_allowance_uses: bySpace,
-  meeting_calendar_connections: bySpace,
+  meeting_calendar_connections: {
+    ...bySpace,
+    secrets: [{ column: "accountCiphertext", recordId: (row) => `meeting-calendar:${row.id}` }],
+  },
   meeting_calendar_rules: {
     space: `"connectionId" IN (SELECT mcc.id FROM meeting_calendar_connections mcc WHERE mcc."spaceId" = ANY($1))`,
   },
   meeting_calendar_bookings: {
     space: `"connectionId" IN (SELECT mcc.id FROM meeting_calendar_connections mcc WHERE mcc."spaceId" = ANY($1))`,
   },
+  external_trigger_accounts: {
+    ...bySpace,
+    secrets: [
+      {
+        column: "credentialsCiphertext",
+        recordId: (row) => `app-trigger:${row.spaceId}:${row.userId}`,
+      },
+    ],
+  },
+  external_triggers: bySpace,
 
   // Left behind
+  dev_sandboxes: {
+    skip: "ephemeral dev sandboxes are bound to the source install's provider",
+    ...leftWith(IN_SPACES),
+  },
+  dev_sandbox_templates: {
+    skip: "dev sandbox template snapshots are bound to the source install's provider",
+    ...leftWith(IN_SPACES),
+  },
   session: { skip: SIGN_IN, count: OWN },
   passkey: { skip: "a passkey is bound to the source's domain", count: OWN },
   verification: { skip: SIGN_IN },
@@ -276,10 +310,13 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   rateLimit: { skip: TRANSIENT },
   push_registrations: { skip: DEVICE, count: OWN },
   call_push_devices: { skip: DEVICE, count: OWN },
+  desktop_push_devices: { skip: DEVICE, count: OWN },
   work_activity_tokens: { skip: DEVICE, count: OWN },
   work_activity_start_tokens: { skip: DEVICE, count: OWN },
   user_devices: { skip: DEVICE, count: OWN },
   user_device_connections: { skip: DEVICE },
+  browser_sync_connections: { skip: DEVICE, ...leftWith(IN_SPACES) },
+  browser_sync_sites: { skip: DEVICE, ...leftWith(IN_SPACES) },
   device_grants: { skip: DEVICE },
   device_invocations: { skip: QUEUED, ...leftWith(IN_SPACES) },
   scim_connection_bindings: { skip: INSTALL },
@@ -321,7 +358,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   referrals: { skip: BILLING },
   partner_sales: { skip: BILLING },
   access_grants: { skip: BILLING },
-  computer_allowance_grants: { skip: BILLING },
+  computer_allowance_grants: { skip: BILLING, optional: true },
   media_charges: { skip: BILLING },
   model_credit_accounts: { skip: BILLING },
   free_byok_tiers: { skip: BILLING },
@@ -336,6 +373,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   deployment_settings: { skip: INSTALL },
   integration_provider_configs: { skip: INSTALL },
   plugin_submissions: { skip: INSTALL },
+  bot_template_shares: {
+    skip: "a shared template is listed by the admins who reviewed it; share again on the destination",
+    ...leftWith(`"botId" IN (${SPACE_BOTS})`),
+  },
   _prisma_migrations: { skip: INSTALL },
   // Made by the migration runner only once it holds back a deferred migration.
   _deferred_migrations: { skip: INSTALL, optional: true },
@@ -354,7 +395,7 @@ export const SOFT_REFERENCES: ReadonlyArray<{ table: string; column: string; tar
   { table: "bots", column: "webhookSecretId", target: "secrets" },
 ];
 
-export const SCOPES = ["space", "organization", "user"] as const;
+const SCOPES = ["space", "organization", "user"] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /** The condition that selects a copied table's rows, for the given parts. */

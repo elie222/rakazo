@@ -73,7 +73,7 @@ export function jobPayloadBindings(payload: unknown): LogBindings {
   if (!isPlainObject(payload)) return {};
   const bindings: LogBindings = {};
   for (const [key, value] of Object.entries(payload)) {
-    const field = PAYLOAD_IDS[key];
+    const field = Object.hasOwn(PAYLOAD_IDS, key) ? PAYLOAD_IDS[key] : undefined;
     if (field && typeof value === "string" && value.length > 0) bindings[field] = value;
   }
   return bindings;

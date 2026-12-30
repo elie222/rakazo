@@ -68,6 +68,7 @@ describe("repoIdentity", () => {
     const identity = "github.com/elie222/rakazo";
     expect(repoIdentity("https://github.com/elie222/rakazo")).toBe(identity);
     expect(repoIdentity("https://github.com/elie222/rakazo.git")).toBe(identity);
+    expect(repoIdentity("https://github.com/elie222/rakazo.GIT")).toBe(identity);
     expect(repoIdentity("git@github.com:elie222/rakazo.git")).toBe(identity);
     expect(repoIdentity("ssh://git@github.com/Elie222/Rakazo")).toBe(identity);
     expect(repoIdentity("not a url")).toBeNull();
