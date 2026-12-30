@@ -10,6 +10,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Integrations from "../../app/(settings)/integrations";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
+// Preload the react-native wrapper before ctrl-dom's VirtualClock runs so the dynamic
+// import in browser-auth resolves on the next microtask instead of racing Vite's first transform.
+import "../platform/browser-auth-native";
 import { queryClient, rpcQuery } from "../query/query";
 
 const state = vi.hoisted(() => ({
@@ -1312,9 +1315,7 @@ it("registers an OAuth MCP server and starts the existing browser callback flow"
     { serverId: "oauth-server", client: "mobile" },
     expect.anything(),
   );
-  await vi.waitFor(() =>
-    expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize"),
-  );
+  expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize");
 
   const row = () => container.querySelector('[data-testid="registered-mcp-server"]');
   expect(row()?.textContent).toBe("TTestNot connectedConnect");
@@ -1826,9 +1827,7 @@ it("auto-searches the public catalog when nothing matches locally, and signs in 
     { name: "Tracker", endpoint: "https://mcp.tracker.example/mcp", client: "mobile" },
     expect.anything(),
   );
-  await vi.waitFor(() =>
-    expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize"),
-  );
+  expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize");
   expect(state.rpc).not.toHaveBeenCalledWith(
     "mcp/oauth/complete",
     expect.anything(),
