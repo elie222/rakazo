@@ -3,7 +3,7 @@ import { DEFAULT_MODEL_CONTEXT_WINDOW } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "../../../tools/builtin.tool-definition.js";
 import type * as RuntimeContext from "../../context/runtime-context.js";
-import { REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
+import { CONTEXT_BUDGET_MAX_TOKENS, REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
 
 const fakeAgentState = vi.hoisted(() => ({
   thinkingLevels: [] as string[],
@@ -179,11 +179,11 @@ describe("Pi agent thinking level", () => {
       undefined,
       undefined,
       undefined,
-      { contextWindow: 1000000, maxTokens: 8192 },
+      { contextWindow: 131_072, maxTokens: 8192 },
     );
     expect(fakeAgentState.models[0]).toMatchObject({
       id: "fixture/newer-model",
-      contextWindow: 1000000,
+      contextWindow: 131_072,
       maxTokens: 8192,
     });
   });
@@ -322,7 +322,7 @@ describe("Pi agent thinking level", () => {
       id: "stealth/ox-alpha",
       provider: "openrouter",
       reasoning: true,
-      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      contextWindow: Math.min(DEFAULT_MODEL_CONTEXT_WINDOW, CONTEXT_BUDGET_MAX_TOKENS),
       maxTokens: REASONING_MODEL_MAX_TOKENS,
     });
     // Unknown OpenRouter PI_DEFAULT_MODEL must not force thinking off (#114).

@@ -837,14 +837,14 @@ describe("a reply cut off at the output limit", () => {
     vi.stubEnv("PI_DEFAULT_MODEL", "@preset/long-reply");
     const preset = model("openrouter", "@preset/long-reply", {
       reasoning: true,
-      contextWindow: 262_144,
+      contextWindow: 200_000,
       maxTokens: 32_768,
     });
     providerState.stream
       .mockImplementationOnce(() => replyAtLimit(preset, "Part one, then"))
       .mockImplementation(() => streamedReply(preset, " part two."));
     const events = await run(request(preset));
-    expect(sentOptions().map((options) => options.maxTokens)).toEqual([32_768, 65_536]);
+    expect(sentOptions().map((options) => options.maxTokens)).toEqual([32_768, 50_000]);
     expect(events.at(-1)).toEqual({ type: "done", text: "Part one, then part two." });
   });
 

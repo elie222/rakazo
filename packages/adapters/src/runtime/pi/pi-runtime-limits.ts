@@ -145,9 +145,15 @@ export function billedPromptTokens(usage: {
  */
 export const REASONING_MODEL_MAX_TOKENS = 32_768;
 
-/** The model's window capped by a smaller budget for this run. */
+/**
+ * Context sent per call stops growing past this, whatever the model's window: a run rarely needs
+ * more, and each later call re-reads the whole prefix. One large tool result still fits.
+ */
+export const CONTEXT_BUDGET_MAX_TOKENS = 200_000;
+
+/** The model's window capped by the product budget and any smaller budget for this run. */
 export function effectiveContextWindow(modelWindow: number, runBudget?: number): number {
-  return runBudget ? Math.min(modelWindow, runBudget) : modelWindow;
+  return Math.min(modelWindow, runBudget || Infinity, CONTEXT_BUDGET_MAX_TOKENS);
 }
 
 export function cappedRequestedOutput(maxTokens?: number, cap?: number): number | undefined {

@@ -3509,7 +3509,7 @@ describe("Pi runtime account request ceilings", () => {
   const llamaCppOverflow = (contextSize: number) =>
     `400: ${JSON.stringify({ code: 400, message: `request (19563 tokens) exceeds the available context size (${contextSize} tokens), try increasing it`, type: "exceed_context_size_error", n_prompt_tokens: 19563, n_ctx: contextSize })}`;
   const compatibleModel = () => {
-    const targetModel = model("openai-compatible", "fixture-local", 262_144);
+    const targetModel = model("openai-compatible", "fixture-local", 131_072);
     providerState.models.set(
       `${targetModel.provider}/${targetModel.id}`,
       targetModel as unknown as Record<string, unknown>,
@@ -3544,7 +3544,7 @@ describe("Pi runtime account request ceilings", () => {
       );
     });
     const events = await run(input);
-    expect(windows).toEqual([262_144, 5100]);
+    expect(windows).toEqual([131_072, 5100]);
     expect(input.model).not.toHaveProperty("contextWindow");
     expect(events).toContainEqual(expect.objectContaining({ type: "done", text: "Ready" }));
   });

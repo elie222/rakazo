@@ -4,6 +4,7 @@ import type { AdapterContext, AgentRunRequest, AgentUsage } from "@rakazo/adapte
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import {
+  CONTEXT_BUDGET_MAX_TOKENS,
   effectiveContextWindow,
   effectiveOutputReserve,
   operatorMaxTokens,
@@ -123,6 +124,7 @@ const SNAPSHOT_CATALOG_MAX_BYTES = 8192;
 /** The context policy's tuning, part of the prompt version so a change shows up in run outcomes. */
 export const CONTEXT_POLICY_SETTINGS = {
   defaultStrategy: DEFAULT_CONTEXT_STRATEGY,
+  contextBudgetMaxTokens: CONTEXT_BUDGET_MAX_TOKENS,
   recentToolResultsToKeep: RECENT_TOOL_RESULTS_TO_KEEP,
   wholeToolResultsMaxTokens: WHOLE_TOOL_RESULTS_MAX_TOKENS,
   verbatimToolResults: [...VERBATIM_TOOL_RESULTS],
@@ -643,8 +645,7 @@ export function createRuntimeContextPolicy(
         return selectContext(history, { ...selectionOptions, truncateToolResults: false });
       } catch (error) {
         if (!(error instanceof ContextBudgetError)) throw error;
-        // The catalog is recoverable through history tools. Release it before shortening
-        // evidence from the latest tool step.
+        // History tools can recover the catalog: release it before shortening latest-step evidence.
         return selectContext(history, {
           ...selectionOptions,
           protectedIndexes: protectedIndexes.filter((index) => index !== navigationIndex),
