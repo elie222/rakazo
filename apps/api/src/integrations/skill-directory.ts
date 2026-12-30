@@ -1,5 +1,12 @@
 import type { SkillDirectoryEntry } from "@rakazo/contracts";
-import { ClientError, cancelResponseBody, deadlineSignal, isRecord } from "@rakazo/core";
+import {
+  ClientError,
+  cancelResponseBody,
+  deadlineSignal,
+  isRecord,
+  ResponseTooLargeError,
+  readResponseTextWithin,
+} from "@rakazo/core";
 
 const SKILLS_DIRECTORY_URL = "https://skills.sh/api/search";
 const RESPONSE_LIMIT = 512_000;
@@ -69,33 +76,18 @@ export async function searchSkillDirectory(input: {
 }
 
 async function readBoundedBody(response: Response, signal: AbortSignal): Promise<string> {
-  const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > RESPONSE_LIMIT) {
-    cancelResponseBody(response);
-    throw new SkillDirectoryUnavailableError("Skill directory response is too large");
-  }
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let body = "";
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > RESPONSE_LIMIT) {
-        await reader.cancel();
-        throw new SkillDirectoryUnavailableError("Skill directory response is too large");
-      }
-      body += decoder.decode(value, { stream: true });
-    }
-    return body + decoder.decode();
+    return await readResponseTextWithin(response, {
+      maxBytes: RESPONSE_LIMIT,
+      tooLargeMessage: "Skill directory response is too large",
+      signal,
+    });
   } catch (error) {
+    if (error instanceof ResponseTooLargeError) {
+      throw new SkillDirectoryUnavailableError(error.message);
+    }
     if (error instanceof SkillDirectoryUnavailableError || signal.aborted) throw error;
     throw new SkillDirectoryUnavailableError(undefined, { cause: error });
-  } finally {
-    reader.releaseLock();
   }
 }
 
