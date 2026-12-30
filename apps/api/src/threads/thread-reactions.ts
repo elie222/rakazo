@@ -1,6 +1,11 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock, MessageReaction } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, messageReaction, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  ClientError,
+  messageReaction,
+  QUEUE_HOLDING_RUN_STATUSES,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
@@ -19,6 +24,7 @@ import {
   enqueueRunsNeedingContinue,
   sendRunClientNonce,
 } from "./send-receipt.js";
+import { lockDirectChatRoute } from "./thread-external-chat.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { lockAndLoadGroupMembers } from "./thread-target.js";
 
@@ -48,9 +54,14 @@ export async function reactToThreadMessage(
     // Group before thread, the order every group writer uses.
     const members =
       target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
-    await lockRows(tx, { threads: target.threadId });
+    if (target.kind === "bot") {
+      if (await lockDirectChatRoute(tx, actor, target))
+        throw new ClientError("BAD_REQUEST", "This assistant chat accepts plain text messages.");
+    } else {
+      await lockRows(tx, { threads: target.threadId });
+    }
     const parent = await tx.message.findFirst({
-      where: { id: input.messageId, threadId: target.threadId },
+      where: { id: input.messageId, threadId: target.threadId, externalChat: false },
       select: { id: true, seq: true, role: true, botId: true, runId: true },
     });
     if (!parent) throw new IsolationError();

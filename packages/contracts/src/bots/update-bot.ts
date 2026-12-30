@@ -46,6 +46,8 @@ export const UpdateBotInput = z
     modelId: z.string().trim().min(1).max(200).nullable().optional(),
     /** The connection to run the model on; a model change without it clears the pin. */
     modelCredentialId: Id.nullable().optional(),
+    externalChatId: Id.nullable().optional(),
+    externalChatRevision: z.int().min(1).max(2_147_483_647).optional(),
     thinkingLevel: ThinkingLevelSchema.nullable().optional(),
     teamChatAmbientEnabled: z.boolean().optional(),
     teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).optional(),
@@ -63,6 +65,13 @@ export const UpdateBotInput = z
     expectedSettings: BotSettingsValuesSchema.optional(),
   })
   .superRefine((value, ctx) => {
+    if ((typeof value.externalChatId === "string") !== (value.externalChatRevision !== undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Select an assistant chat and its current connection revision together",
+        path: ["externalChatRevision"],
+      });
+    }
     const providerProvided = value.modelProvider !== undefined;
     const modelProvided = value.modelId !== undefined;
     if (value.modelCredentialId && !value.modelProvider) {

@@ -28,6 +28,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import { hasExternalChat } from "../threads/thread-external-chat.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import {
   deploymentSupportsRealtime,
@@ -368,7 +369,9 @@ export function apiLiveVoice(
     trustedOrigin: deps.trustedOrigin,
     resolveBotThread: async (actor, botId) => {
       const target = await resolveThreadTarget(deps.prisma, actor, { botId });
-      return target.kind === "bot" ? { botId: target.botId, threadId: target.threadId } : null;
+      return target.kind === "bot" && !hasExternalChat(target.bot)
+        ? { botId: target.botId, threadId: target.threadId }
+        : null;
     },
     assertCanSend: (actor, botId) => assertTeachingSendAllowed(deps.prisma, actor, botId),
     openRealtime: (actor, request, account) => openInAppRealtime(deps, actor, request, account),

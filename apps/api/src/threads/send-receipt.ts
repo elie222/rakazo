@@ -37,7 +37,14 @@ export async function replayExistingSend(
   {
     releaseTakeover,
     preserveTakeover,
-  }: { releaseTakeover?: (runId: string) => Promise<void>; preserveTakeover: boolean },
+    verifyRoute,
+  }: {
+    releaseTakeover?: (runId: string) => Promise<void>;
+    preserveTakeover: boolean;
+    verifyRoute?: (
+      runs: Array<{ externalChatId: string | null; externalChatRevision: number | null }>,
+    ) => Promise<void>;
+  },
 ) {
   if (!clientNonce) return null;
   const message = await findSendReceipt(deps.prisma, threadId, clientNonce);
@@ -75,6 +82,7 @@ export async function replayExistingSend(
   }
   // An explicit empty list is the receipt for a message addressed only to people.
   if (!runs.length && receiptRunIds?.length !== 0) return null;
+  await verifyRoute?.(runs);
   const pendingSteering =
     !preserveTakeover && releaseTakeover
       ? await deps.prisma.steeringMessage.findFirst({

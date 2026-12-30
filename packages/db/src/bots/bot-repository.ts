@@ -401,6 +401,10 @@ export function createRepos(
       const canEdit = canEditBotRecord(bot, actor.userId, spaceOwner, bot.members?.[0]?.role);
       return {
         ...mapped,
+        ...(bot.userId === actor.userId && {
+          externalChatId: bot.externalChatId ?? null,
+          externalChatRevision: bot.externalChatRevision ?? null,
+        }),
         isPrimary: bot.primaryForUserId === actor.userId,
         proactiveEnabled: bot.primaryForUserId === actor.userId && bot.proactiveEnabled,
         canBePrimary:

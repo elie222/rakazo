@@ -763,13 +763,14 @@ describePostgres("account export (PostgreSQL)", () => {
             conversationMode: "private",
           },
         });
-      const chat = async (userId: string, botId: string, text: string) => {
+      const chat = async (userId: string, botId: string, text: string, externalChat = false) => {
         const thread = await prisma.thread.create({
           data: { spaceId: space, userId, memberUserId: userId, memberBotId: botId },
         });
         await createThreadMessage(prisma, {
           threadId: thread.id,
           role: "user",
+          externalChat,
           blocks: [{ kind: "text", text }],
         });
         return thread.id;
@@ -782,7 +783,7 @@ describePostgres("account export (PostgreSQL)", () => {
           data: { documentId: document.id, revision: 1, content, sourceThreadId: threadId },
         });
       };
-      const ownChat = await chat(member, ownBot, "Own bot hears AMBER");
+      const ownChat = await chat(member, ownBot, "Own bot hears AMBER", true);
       // A private bot's mute lives on the member's own chat with it.
       await prisma.threadRead.create({
         data: { threadId: ownChat, userId: member, spaceId: space, muted: true },
@@ -873,7 +874,7 @@ describePostgres("account export (PostgreSQL)", () => {
           select: {
             memberUserId: true,
             memberBot: { select: { name: true, conversationMode: true } },
-            messages: { select: { blocks: true } },
+            messages: { select: { blocks: true, externalChat: true } },
           },
         }),
       );
@@ -881,7 +882,9 @@ describePostgres("account export (PostgreSQL)", () => {
         {
           memberUserId: importer,
           memberBot: { name: ownBot, conversationMode: "private" },
-          messages: [{ blocks: [{ kind: "text", text: "Own bot hears AMBER" }] }],
+          messages: [
+            { blocks: [{ kind: "text", text: "Own bot hears AMBER" }], externalChat: true },
+          ],
         },
       ]);
       const again = recordsOf(await download(importer), importedSpace);

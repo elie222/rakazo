@@ -803,7 +803,7 @@ async function loadRunSourceMessage({ deps, run }: RunHold) {
   const sourceMessage =
     (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
       ? await deps.prisma.message.findUnique({
-          where: { id: run.sourceMessageId },
+          where: { id: run.sourceMessageId, externalChat: false },
           select: {
             id: true,
             nativeCalendarDeviceDigest: true,

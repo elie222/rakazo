@@ -11,6 +11,7 @@ import type {
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { assistantConnectionMode } from "@rakazo/contracts";
 import { isRecord, mcpApprovalProvider } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { loadUsableBotMcpServers } from "@rakazo/db";
@@ -38,8 +39,13 @@ import {
   resolveCatalogCall,
   UnknownCatalogToolError,
 } from "../tools/lazy-tool-catalog.js";
+import { AssistantNotSentError, assistantOperation } from "./assistant-chat.js";
 import type { McpToolOutcome } from "./mcp-action-approval.js";
-import { lookupMcpApprovalActions, McpApprovalConnectionChanged } from "./mcp-action-approval.js";
+import {
+  authorizeMcpCall,
+  lookupMcpApprovalActions,
+  McpApprovalConnectionChanged,
+} from "./mcp-action-approval.js";
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import {
   mcpCatalogGroups,
@@ -374,7 +380,9 @@ export class McpConnector implements ConnectorProvider {
       userId: context.userId,
       botId: context.botId,
     });
-    const all = [...assigned, ...shared.map(sharedMcpAssignment)];
+    const all = [...assigned, ...shared.map(sharedMcpAssignment)].filter(
+      ({ server }) => assistantConnectionMode(server) !== "direct",
+    );
     // Only a pinned watch can disambiguate same-slug servers by route.
     const ownSlugs = new Set(
       all.filter((item) => !item.server.organizationId).map((item) => item.server.slug),
@@ -702,6 +710,11 @@ export class McpConnector implements ConnectorProvider {
     }
     const { server } = assignment;
     const { toolName, appResourceUri } = call.route;
+    const assistant = assistantOperation(server, call.route, context.botId, call.executionId);
+    if (assistant === false) {
+      yield { type: "error", message: "This assistant connection is unavailable for this call." };
+      return;
+    }
     const { askPerson } = context;
     const requestedBy =
       server.transport === "stdio" ? undefined : mcpApprovalProvider(server.endpoint);
@@ -711,15 +724,9 @@ export class McpConnector implements ConnectorProvider {
       (session) =>
         session.callTool(toolName, call.args, {
           signal: context.signal,
-          authorize: async () => {
-            const current = await currentMcpAssignment(this.prisma, server.id, context);
-            if (
-              !current ||
-              current.server.revision !== server.revision ||
-              !mcpToolAllowed(current, toolName)
-            )
-              throw new McpApprovalConnectionChanged();
-          },
+          assistantOperationId: assistant?.id,
+          authorize: () =>
+            authorizeMcpCall(this.prisma, context, server, toolName, assistant?.mode),
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
@@ -732,10 +739,14 @@ export class McpConnector implements ConnectorProvider {
       call.approvalBinding,
     );
     if ("error" in outcome) {
+      if (assistant?.mode === "direct" && outcome.notInvoked) throw new AssistantNotSentError();
       yield { type: "error", message: outcome.error };
       return;
     }
     const { result, secrets } = outcome;
+    if (assistant?.mode === "ask" && !result.isError) {
+      await authorizeMcpCall(this.prisma, context, server, toolName, assistant.mode);
+    }
     const deduplicatedContent = withoutDuplicatedStructuredText(
       result.content,
       result.structuredContent,
@@ -833,7 +844,7 @@ export class McpConnector implements ConnectorProvider {
         await recordAuth(true);
       if (!replaced && !keepsMcpSession(used, error, context.signal))
         await this.sessions.evictOnFailure(key, error, context.signal);
-      return { error: sanitizeConnectorError(error, secrets()) };
+      return { error: sanitizeConnectorError(error, secrets()), notInvoked: !used };
     }
   }
 

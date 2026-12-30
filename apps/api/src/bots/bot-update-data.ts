@@ -1,6 +1,32 @@
+import { requireAssistantConnection } from "@rakazo/adapters";
 import type { UpdateBotInput } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { botChatMutedFor } from "@rakazo/db";
+
+export function externalChatChange(input: UpdateBotInput) {
+  if (input.externalChatId === null) return null;
+  if (input.externalChatId && input.externalChatRevision !== undefined) {
+    return {
+      id: input.externalChatId,
+      revision: input.externalChatRevision,
+      verify: requireAssistantConnection,
+    };
+  }
+}
+
+export function writesBotSettings(input: UpdateBotInput, data: ReturnType<typeof botUpdateData>) {
+  return (
+    input.externalChatId !== undefined ||
+    input.isPrimary !== undefined ||
+    input.proactiveEnabled !== undefined ||
+    input.expectedInstructions !== undefined ||
+    input.expectedSettings !== undefined ||
+    input.expectedColor !== undefined ||
+    input.expectedAvatarSet !== undefined ||
+    input.expectedDisabledBuiltinTools !== undefined ||
+    Object.values(data).some((value) => value !== undefined)
+  );
+}
 
 /** The shared bot fields a settings save writes; the caller's own mute is not one of them. */
 export function botUpdateData(

@@ -14,6 +14,7 @@ import {
 } from "@rakazo/db";
 import { buildUserMessageBlocks } from "../content/artifacts.js";
 import type { sendThreadMessage } from "./thread-dispatch.js";
+import { directChatAdmission } from "./thread-external-chat.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { lockAndLoadGroupMembers } from "./thread-target.js";
 
@@ -74,6 +75,7 @@ export async function sendHelperReply(
   if (!found) throw unavailable;
   // Recheck after any concurrent finalization.
   await lockRows(tx, { threads: [target.threadId, found.threadId] });
+  if (target.kind === "bot") await directChatAdmission(actor, input, withRoutines)(tx, target);
   const helper = await tx.run.findFirst({
     where: { ...where, id: found.id },
     select: {

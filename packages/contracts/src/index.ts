@@ -71,6 +71,7 @@ export * from "./ids.js";
 export * from "./integrations/agent-import.js";
 export * from "./integrations/agent-import-setup.js";
 export * from "./integrations/approvals.js";
+export * from "./integrations/assistant-chat.js";
 export * from "./integrations/connection-setup-error.js";
 export * from "./integrations/connections.js";
 export * from "./integrations/connector-errors.js";

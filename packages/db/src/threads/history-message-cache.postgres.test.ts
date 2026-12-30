@@ -147,4 +147,46 @@ describePostgres("xmin-keyed encrypted history cache (PostgreSQL)", () => {
       }
     });
   });
+
+  it("excludes the external transcript before applying the history limit, cold and warm", async () => {
+    const runRef = { id: runId, threadId, botId, userId };
+    await runAsTenant({ spaceId, userId }, async () => {
+      const ordinary = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Ordinary conversation" }],
+      });
+      await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        externalChat: true,
+        blocks: [{ kind: "text", text: "External question" }],
+      });
+      const external = await createThreadMessage(prisma, {
+        threadId,
+        role: "bot",
+        externalChat: true,
+        blocks: [{ kind: "text", text: "External answer" }],
+      });
+      const reply = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Ordinary reply" }],
+        replyToMessageId: external.id,
+        replyQuote: "External answer",
+      });
+      const read = () => loadRunHistoryMessages(prisma, runRef, 2);
+      for (const history of [await read(), await read()]) {
+        expect(history.map((message) => message.id)).toEqual([reply.id, ordinary.id]);
+        expect(history[0]).toMatchObject({
+          replyToMessageId: null,
+          replyQuote: null,
+          replyTo: null,
+        });
+      }
+      expect(await prisma.message.findUnique({ where: { id: external.id } })).toMatchObject({
+        blocks: [{ kind: "text", text: "External answer" }],
+      });
+    });
+  });
 });

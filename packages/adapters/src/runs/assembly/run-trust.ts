@@ -225,6 +225,7 @@ export function createRunTrustLoaders(
           threadId: run.threadId,
           role: "user",
           authorUserId: run.userId,
+          externalChat: false,
           // A text that may be forged is not the owner's word.
           OR: [
             { clientNonce: null },

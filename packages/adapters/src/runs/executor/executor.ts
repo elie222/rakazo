@@ -122,10 +122,16 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
       onRunStarted?.();
       hold.dispatchHandedOff = Boolean(onRunStarted);
       if (hold.setupFailure) throw hold.setupFailure.error;
+      if (hold.assistantChat) {
+        const { runAssistantChatTurn } = await import("../turn/assistant-chat-turn.js");
+        await runAssistantChatTurn(hold);
+        return;
+      }
       const turn = await assembleRunTurn(services, hold);
       if (!turn) return;
       await runModelTurn(services, hold, turn, { dispatchedAt, lookupDone, claimedAt });
     } catch (setupError) {
+      if (hold.assistantChat) throw setupError;
       await retryRunSetup(
         hold.deps,
         run,

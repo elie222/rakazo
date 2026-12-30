@@ -734,6 +734,7 @@ export function mcpRoutes(ctx: RouterContext) {
             },
           );
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
+          signalCapabilitiesChange(deps.prisma, deps.events, context.actor.spaceId);
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
           return {
             server: mcpServerDto(
@@ -762,6 +763,12 @@ export function mcpRoutes(ctx: RouterContext) {
             removeMcpServersInTransaction(tx, context.actor, [server]),
           );
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
+          signalCapabilitiesChange(
+            deps.prisma,
+            deps.events,
+            context.actor.spaceId,
+            server.organizationId,
+          );
           return { ok: true as const };
         }),
       },
@@ -871,6 +878,7 @@ export function mcpRoutes(ctx: RouterContext) {
             return { rows, seqs };
           });
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
+          signalCapabilitiesChange(deps.prisma, deps.events, context.actor.spaceId);
           return rows.map(mcpAssignmentDto);
         }),
       },

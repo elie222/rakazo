@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { requireAssistantConnection } from "./assistant-chat.js";
 import {
   currentMcpAssignment,
   mcpToolAllowed,
@@ -10,12 +11,36 @@ import {
 
 export type McpToolOutcome =
   | { result: CallToolResult; binding: object; secrets: string[] }
-  | { error: string };
+  | { error: string; notInvoked?: boolean };
 
 export class McpApprovalConnectionChanged extends Error {
   constructor() {
     super("MCP connection changed before the call could run");
   }
+}
+
+export async function authorizeMcpCall(
+  prisma: PrismaClient,
+  context: AdapterContext,
+  server: McpServer,
+  toolName: string,
+  mode?: "ask" | "direct",
+) {
+  if (mode) {
+    if (!context.botId) throw new McpApprovalConnectionChanged();
+    await requireAssistantConnection(prisma, {
+      mode,
+      userId: context.userId,
+      spaceId: context.spaceId,
+      botId: context.botId,
+      serverId: server.id,
+      revision: server.revision,
+    });
+    return;
+  }
+  const current = await currentMcpAssignment(prisma, server.id, context);
+  if (!current || current.server.revision !== server.revision || !mcpToolAllowed(current, toolName))
+    throw new McpApprovalConnectionChanged();
 }
 
 /** Metadata for an authorized wrapper. Its result cannot reach the bot or ask for input. */

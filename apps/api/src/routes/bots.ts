@@ -88,7 +88,13 @@ import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
 import { botUpdateAccess } from "../bots/bot-update-access.js";
-import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
+import {
+  botUpdateData,
+  expectedModelFor,
+  externalChatChange,
+  ownMuteWrite,
+  writesBotSettings,
+} from "../bots/bot-update-data.js";
 import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
@@ -481,15 +487,7 @@ export function botsRoutes(ctx: RouterContext) {
           existing,
           input.notifyOnFinish,
         );
-        const writesShared =
-          input.isPrimary !== undefined ||
-          input.proactiveEnabled !== undefined ||
-          Object.values(data).some((value) => value !== undefined) ||
-          input.expectedInstructions !== undefined ||
-          input.expectedSettings !== undefined ||
-          compareAvatar ||
-          expectedTools ||
-          expectedModel !== undefined;
+        const writesShared = expectedModel !== undefined || writesBotSettings(input, data);
         if (writesShared) {
           const updated = await commitBotUpdate({
             onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
@@ -501,7 +499,9 @@ export function botsRoutes(ctx: RouterContext) {
             botId: input.botId,
             isPrimary: input.isPrimary,
             proactiveEnabled: input.proactiveEnabled,
+            externalChat: externalChatChange(input),
             emitBotUpdated:
+              input.externalChatId !== undefined ||
               input.isPrimary !== undefined ||
               input.proactiveEnabled !== undefined ||
               botProfileLabelsChanged({ ...input, avatarSet }) ||

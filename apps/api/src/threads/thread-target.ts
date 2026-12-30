@@ -1,6 +1,6 @@
 import type { Actor, GroupMember, MentionTargetInput } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
-import { resolveGroupTargets } from "@rakazo/core";
+import { ClientError, resolveGroupTargets } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   connectionIn,
@@ -9,6 +9,7 @@ import {
   IsolationError,
   lockSpaceGroup,
 } from "@rakazo/db";
+import { hasExternalChat } from "./thread-external-chat.js";
 
 export type ThreadTarget =
   | {
@@ -88,12 +89,25 @@ export async function lockAndLoadGroupMembers(
     include: {
       members: {
         where: { bot: { archivedAt: null } },
-        include: { bot: { select: { id: true, name: true, color: true, avatarSet: true } } },
+        include: {
+          bot: {
+            select: {
+              id: true,
+              name: true,
+              color: true,
+              avatarSet: true,
+              externalChatId: true,
+              externalChatRevision: true,
+            },
+          },
+        },
         orderBy: [{ createdAt: "asc" }, { botId: "asc" }],
       },
     },
   });
   if (!group || group.members.length < GROUP_MEMBER_MIN) throw new IsolationError();
+  if (group.members.some(({ bot }) => hasExternalChat(bot)))
+    throw new ClientError("CONFLICT", "An external assistant chat cannot take part in a group.");
   return group.members.map((member) => ({
     botId: member.bot.id,
     name: member.bot.name,

@@ -235,8 +235,15 @@ async function lockAndRevalidateGroupBots(
 ): Promise<void> {
   const sorted = [...new Set(botIds)].sort();
   if (sorted.length === 0) return;
-  const rows = await tx.$queryRaw<Array<{ id: string; access: string }>>`
-    SELECT id, "access" FROM bots
+  const rows = await tx.$queryRaw<
+    Array<{
+      id: string;
+      access: string;
+      externalChatId: string | null;
+      externalChatRevision: number | null;
+    }>
+  >`
+    SELECT id, "access", "externalChatId", "externalChatRevision" FROM bots
     WHERE id = ANY(${sorted}::text[])
       AND "spaceId" = ${actor.spaceId}
       AND "archivedAt" IS NULL
@@ -247,6 +254,8 @@ async function lockAndRevalidateGroupBots(
   if (rows.some((row) => row.access === "selected")) {
     throw new ClientError("CONFLICT", RESTRICTED_BOT_GROUP_ERROR);
   }
+  if (rows.some((row) => row.externalChatId != null || row.externalChatRevision != null))
+    throw new ClientError("CONFLICT", "An external assistant chat cannot take part in a group.");
 }
 
 /**

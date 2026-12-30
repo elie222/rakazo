@@ -314,6 +314,7 @@ type InFlightCall = {
  * answers a call, so the handler runs inside that call's async context.
  */
 const askingOwner = new AsyncLocalStorage<string>();
+export const assistantRequestSignal = new AsyncLocalStorage<AbortSignal>();
 
 /**
  * Routes a server's `elicitation/create` to the tool call it belongs to. The protocol does not
@@ -447,6 +448,7 @@ export async function callMcpToolAsking(
     idleMs: number;
     totalMs: number;
     asker?: McpCallAsker;
+    assistantOperationId?: string;
     authorize?: () => Promise<void>;
   },
 ) {
@@ -473,19 +475,26 @@ export async function callMcpToolAsking(
     clock,
     signal: callSignal,
   });
-  const { meta } = mcpRequestDecoration(router ? mcpClientCapabilities(true) : undefined);
+  const decoration = mcpRequestDecoration(router ? mcpClientCapabilities(true) : undefined);
+  const meta = options.assistantOperationId
+    ? { ...decoration.meta, "rakazo.dev/operation-id": options.assistantOperationId }
+    : decoration.meta;
   const request = { name, arguments: args, ...(meta ? { _meta: meta } : {}) };
   try {
     return await askingOwner.run(owner, async () => {
       let params: typeof request & { requestState?: string; inputResponses?: unknown } = request;
       for (let round = 1; ; round += 1) {
         if (options.authorize) await options.authorize();
-        const result = await client.callTool(params, CallRoundResultSchema, {
-          signal,
-          timeout: NO_SDK_TIMEOUT_MS,
-          // A progress handler is what asks the server for progress reports at all.
-          onprogress: () => clock.progress(),
-        });
+        const send = () =>
+          client.callTool(params, CallRoundResultSchema, {
+            signal,
+            timeout: NO_SDK_TIMEOUT_MS,
+            // A progress handler is what asks the server for progress reports at all.
+            onprogress: () => clock.progress(),
+          });
+        const result = await (options.assistantOperationId
+          ? assistantRequestSignal.run(callSignal, send)
+          : send());
         if (result.resultType !== "input_required") return result;
         if (!router)
           return callEndedWithoutInput(

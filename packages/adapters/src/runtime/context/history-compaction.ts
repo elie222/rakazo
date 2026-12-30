@@ -255,7 +255,7 @@ export async function compactHistory(
   const previousSummary = thread.historyCompactionSummary?.trim() || null;
   if (thread.nextMessageSeq < (thread.historyCompactionRetryAfterSeq ?? 0)) return;
   const needsLocalBootstrap =
-    previousGeneration === 0 && previousCursor !== null && !previousSummary;
+    previousGeneration === 0 && previousCursor !== null && thread.historyCompactionSummary === null;
   const wasClearedBeforeGenerationTracking = needsLocalBootstrap
     ? Boolean(
         await deps.prisma.event.findFirst({
@@ -277,6 +277,7 @@ export async function compactHistory(
     botId?: string | null;
     authorUserId?: string | null;
     blocks: unknown;
+    externalChat: boolean;
   }> = [];
   let bootstrappingLocalSummary = false;
   if (needsLocalBootstrap) {
@@ -295,6 +296,7 @@ export async function compactHistory(
         botId: true,
         authorUserId: true,
         blocks: true,
+        externalChat: true,
       },
     });
     batch = bootstrapCandidates.reverse();
@@ -331,6 +333,7 @@ export async function compactHistory(
         botId: true,
         authorUserId: true,
         blocks: true,
+        externalChat: true,
       },
     });
     if (batch.some((message, index) => message.seq !== fromSeqExclusive + index + 1)) {
@@ -340,10 +343,40 @@ export async function compactHistory(
   }
   if (batch.length === 0) return;
 
+  const saveCompaction = (lastSeq: number, summary: string) =>
+    deps.prisma.thread.updateMany({
+      where: {
+        id: threadId,
+        historyCompactedUpToSeq: previousCursor,
+        historyCompactionGeneration: previousGeneration,
+      },
+      data: {
+        historyCompactedUpToSeq: lastSeq,
+        historyCompactionSummary: summary,
+        historyCompactionRetryAfterSeq: null,
+      },
+    });
+  let lastSeq = batch.at(-1)!.seq;
+  const readable = batch.filter((message) => !message.externalChat);
+  if (readable.length === 0) {
+    const advanced = await saveCompaction(lastSeq, previousSummary ?? "");
+    if (
+      advanced.count &&
+      shouldEnqueueCompaction(
+        thread.nextMessageSeq,
+        lastSeq,
+        HISTORY_WINDOW_SIZE,
+        COMPACTION_BATCH_SIZE,
+      )
+    )
+      await deps.jobs.enqueue(historyCompactJob(threadId, requesterId));
+    return;
+  }
+
   // The summarizer reads who said what, labelled the way a run's history is: each person as "User"
   // (by name only in a space several people share) and each bot by its current name, including a
   // bot that has since been archived or that relayed a message here.
-  const authorBotId = (message: (typeof batch)[number]) =>
+  const authorBotId = (message: (typeof readable)[number]) =>
     message.role === "bot"
       ? (message.botId ?? botId)
       : message.role === "user"
@@ -351,18 +384,18 @@ export async function compactHistory(
         : undefined;
   const [botNames, people] = await Promise.all([
     loadBotNames(deps.prisma, thread.spaceId, [
-      ...new Set(batch.flatMap((message) => authorBotId(message) ?? [])),
+      ...new Set(readable.flatMap((message) => authorBotId(message) ?? [])),
     ]),
     deps.prisma.spaceMember
       .count({ where: { spaceId: thread.spaceId } })
-      .then((count) => loadSpacePeople(deps.prisma, count, thread.userId, batch)),
+      .then((count) => loadSpacePeople(deps.prisma, count, thread.userId, readable)),
   ]);
-  const speaker = (message: (typeof batch)[number]) => {
+  const speaker = (message: (typeof readable)[number]) => {
     const botId = authorBotId(message);
     if (botId) return botNames.get(botId) ?? UNKNOWN_BOT_SPEAKER;
     return message.role === "user" ? personLineSpeaker(people, message) : message.role;
   };
-  const transcriptParts = batch.map(
+  const transcriptParts = readable.map(
     (message) => `${speaker(message)}: ${blocksToAgentHistoryText(storedMessageBlocks(message))}`,
   );
   let transcript = transcriptParts.join("\n\n");
@@ -388,17 +421,17 @@ export async function compactHistory(
       );
       const prefixBudget = transcriptBudget - marker.length;
       if (prefixBudget > 0) {
-        batch = batch.slice(0, 1);
+        lastSeq = readable[0]!.seq;
         transcript = `${sliceWellFormed(oversized, prefixBudget)}${marker}`;
         getLogger().warn("history.compact truncated oversized message", {
           "thread.id": threadId,
-          "history.compact.message_seq": batch[0]!.seq,
+          "history.compact.message_seq": lastSeq,
           "history.compact.message_chars": oversized.length,
           "history.compact.max_transcript_chars": transcriptBudget,
         });
       }
     } else {
-      batch = batch.slice(0, fittingParts.length);
+      lastSeq = readable[fittingParts.length - 1]!.seq;
       transcript = fittingParts.join("\n\n");
     }
   }
@@ -542,19 +575,7 @@ export async function compactHistory(
     return;
   }
 
-  const lastSeq = batch[batch.length - 1]!.seq;
-  const advanced = await deps.prisma.thread.updateMany({
-    where: {
-      id: threadId,
-      historyCompactedUpToSeq: previousCursor,
-      historyCompactionGeneration: previousGeneration,
-    },
-    data: {
-      historyCompactedUpToSeq: lastSeq,
-      historyCompactionSummary: summary,
-      historyCompactionRetryAfterSeq: null,
-    },
-  });
+  const advanced = await saveCompaction(lastSeq, summary);
   if (advanced.count === 0) return;
 
   // Local compaction is first-party behavior and must not depend on an optional external store.

@@ -132,6 +132,8 @@ export const BotSchema = z.object({
   modelId: z.string().nullable(),
   /** The connection the model runs on, when its owner picked one. */
   modelCredentialId: Id.nullable().optional(),
+  externalChatId: Id.nullable().optional(),
+  externalChatRevision: z.int().positive().nullable().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable(),
   teamChatAmbientEnabled: z.boolean(),
   teamChatRules: z.string(),

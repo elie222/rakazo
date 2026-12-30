@@ -18,7 +18,11 @@ export async function pickReplyQuotes(
   hasAttachments: boolean,
 ) {
   const rows = await tx.message.findMany({
-    where: { id: { in: [...new Set(requested.map((quote) => quote.messageId))] }, threadId },
+    where: {
+      id: { in: [...new Set(requested.map((quote) => quote.messageId))] },
+      threadId,
+      externalChat: false,
+    },
     select: { id: true, role: true, blocks: true },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));

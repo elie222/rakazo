@@ -182,7 +182,7 @@ describe("reaction messages", () => {
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.message.findFirst).toHaveBeenCalledWith({
-      where: { id: "parent", threadId: "thread-1" },
+      where: { id: "parent", threadId: "thread-1", externalChat: false },
       select: { id: true, seq: true, role: true, botId: true, runId: true },
     });
     tx.message.findFirst.mockResolvedValueOnce(null);
@@ -2038,7 +2038,6 @@ describe("sendThreadMessage", () => {
       seq: 4,
       runIds: ["run-waiting-1", "run-waiting-2"],
     });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
     // The original send already counted this message.
     expect(analytics.capture).not.toHaveBeenCalled();
     expect(prisma.run.findMany).toHaveBeenCalledWith({
@@ -3840,7 +3839,7 @@ describe("sendThreadMessage", () => {
     );
     expect(result).toMatchObject({ runId: "run-1", taskId: "task-1" });
     expect(tx.message.findFirst).toHaveBeenCalledWith({
-      where: { id: "parent", threadId: "thread-1" },
+      where: { id: "parent", threadId: "thread-1", externalChat: false },
       select: {
         id: true,
         blocks: true,
@@ -4372,7 +4371,9 @@ describe("sendThreadMessage", () => {
       );
 
       expect(tx.message.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: "parent", threadId: "thread-1" } }),
+        expect.objectContaining({
+          where: { id: "parent", threadId: "thread-1", externalChat: false },
+        }),
       );
       expect(tx.event.create).toHaveBeenCalledWith({
         data: expect.objectContaining({

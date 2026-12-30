@@ -58,6 +58,7 @@ export async function loadRecentVoiceChat(
   const rows = await prisma.message.findMany({
     where: {
       threadId,
+      externalChat: false,
       OR: [
         { role: "user", authorUserId: userId },
         { role: "user", authorUserId: null, runId: { not: null } },

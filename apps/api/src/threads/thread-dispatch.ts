@@ -80,6 +80,12 @@ import {
   sendRunClientNonce,
 } from "./send-receipt.js";
 import { loadActiveRunsForDispatch } from "./thread-active-runs.js";
+import type { ExternalChatIntent } from "./thread-external-chat.js";
+import {
+  directChatAdmission,
+  ExternalChatChangedError,
+  sameExternalChat,
+} from "./thread-external-chat.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput, sendAttachmentBlocks } from "./thread-image-admission.js";
 import type { ThreadTarget } from "./thread-target.js";
@@ -232,6 +238,8 @@ export async function sendThreadMessage(
     fromPage?: true;
     pointSources?: PointSourceInput[];
     clientNonce?: string;
+    expectedExternalChat?: ExternalChatIntent;
+    nativeCalendarDeviceKey?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
     /** No model to start a turn: the send may only stop active work. */
@@ -241,6 +249,8 @@ export async function sendThreadMessage(
   /** Runs saved with the message, after the thread lock and before the message is routed. */
   startRoutines?: (tx: Prisma.TransactionClient) => Promise<Array<{ id: string; status: string }>>,
 ) {
+  if (target.kind !== "bot" && input.expectedExternalChat) throw new ExternalChatChangedError();
+  const directRoute = directChatAdmission(actor, input, Boolean(startRoutines));
   if (input.meetingTranscript) {
     const text = meetingTranscriptMessage(input.meetingTranscript);
     if (!messageTextFits(text))
@@ -252,6 +262,18 @@ export async function sendThreadMessage(
     replayExistingSend(deps, target.threadId, input.clientNonce, {
       releaseTakeover,
       preserveTakeover: Boolean(input.meetingTranscript || input.helperReply),
+      verifyRoute:
+        target.kind === "bot"
+          ? (runs) =>
+              deps.prisma.$transaction(async (tx) => {
+                const route = await directRoute(tx, target);
+                if (
+                  (route && runs.length !== 1) ||
+                  runs.some((run) => !sameExternalChat(run, route))
+                )
+                  throw new ExternalChatChangedError();
+              }, THREAD_LOCK_TRANSACTION_OPTIONS)
+          : undefined,
     });
   const existing = await replay();
   if (existing) return existing;
@@ -272,6 +294,10 @@ export async function sendThreadMessage(
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
+      const admittedExternalChat =
+        target.kind === "bot" && input.expectedExternalChat && !input.helperReply
+          ? await directRoute(tx, target)
+          : undefined;
       const author = deps.sender ? deps.sender.author : await loadMessageAuthor(tx, actor.userId);
       let routineRuns: Array<{ id: string; status: string }> = [];
       const picked = input.replyQuotes
@@ -295,7 +321,7 @@ export async function sendThreadMessage(
       let repliedQuestionRunId: string | undefined;
       if (replyToMessageIdInput) {
         const reply = await tx.message.findFirst({
-          where: { id: replyToMessageIdInput, threadId: target.threadId },
+          where: { id: replyToMessageIdInput, threadId: target.threadId, externalChat: false },
           select: {
             id: true,
             blocks: true,
@@ -398,7 +424,7 @@ export async function sendThreadMessage(
           mentionTargets.connectorMentionIds,
         );
         // Match message counter locking before inspecting runs, without changing counters on rejection.
-        await lockRows(tx, { threads: target.threadId });
+        const externalChat = admittedExternalChat ?? (await directRoute(tx, target));
         if (sourceBlocks.length) {
           await assertPointChat(tx, actor, target.botId, target.threadId);
           for (const { imageArtifactId } of sourceBlocks) {
@@ -413,6 +439,16 @@ export async function sendThreadMessage(
         }
         routineRuns = (await startRoutines?.(tx)) ?? [];
         const activeRuns = await loadActiveRunsForDispatch(tx, target.threadId, target.botId);
+        const stopping =
+          activeRuns.length > 0 &&
+          !routineRuns.length &&
+          !input.replyQuotes &&
+          isStopMessage(input);
+        if (externalChat && activeRuns.length && !stopping)
+          throw new ClientError(
+            "CONFLICT",
+            "Wait for the assistant's reply or stop it before sending.",
+          );
         if (wakeBot && input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
@@ -433,6 +469,7 @@ export async function sendThreadMessage(
           tx,
           {
             threadId: target.threadId,
+            externalChat: Boolean(externalChat),
             role: "user",
             authorUserId: actor.userId,
             blocks,
@@ -468,14 +505,22 @@ export async function sendThreadMessage(
           });
           return { message, alertUserIds, runs: [], routineRuns, eventSeq: event.seq };
         }
-        // A bare "stop" from the owner while work is active is the Stop button, not a reply.
-        const stopping =
-          activeRuns.length > 0 &&
-          !routineRuns.length &&
-          !input.replyQuotes &&
-          isStopMessage(input);
         if (input.noModel && !stopping) {
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
+        }
+        if (externalChat && stopping) {
+          const [run] = activeRuns;
+          if (!run) throw new IsolationError();
+          const event = await appendEventInTransaction(tx, {
+            spaceId: actor.spaceId,
+            threadId: target.threadId,
+            botId: target.botId,
+            type: "thread.message.created",
+            runId: run.id,
+            payload: { ...messagePayload, runIds: [run.id] },
+          });
+          const stop = await cancelThreadRuns(actor, target, { botId: target.botId })(tx);
+          return { message, runs: [run], routineRuns, eventSeq: event.seq, stop };
         }
         const answered: typeof activeRuns = [];
         const targetedRunId = targetedQuestionRun(activeRuns);
@@ -603,6 +648,7 @@ export async function sendThreadMessage(
           prompt,
           clientNonce: sendRunClientNonce(input.clientNonce, message.id),
           payload: messagePayload,
+          externalChat,
         });
         // The active set was read under the thread lock. An idle chat has nothing to supersede.
         if (activeRuns.length)

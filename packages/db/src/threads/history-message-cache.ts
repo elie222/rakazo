@@ -25,6 +25,7 @@ export interface CachedHistoryMessage {
     role: string;
     botId: string | null;
     blocks: Prisma.JsonValue;
+    externalChat: boolean;
   } | null;
   clientNonce: string | null;
   steeringMessages: Array<{ id: string }>;

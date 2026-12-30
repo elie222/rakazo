@@ -168,7 +168,11 @@ function bounded<T extends { messages: ReturnType<typeof reference>[] }>(respons
  */
 const searchableText = Prisma.sql`jsonb_path_query_array(m.blocks,
   '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "subagent").result')::text || translate(jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "file" || @.kind == "image").name')::text, '._-', '   ') || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "steps").steps[*].label')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "steps").steps[*].note')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "products").items[*].title')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "products").items[*].price')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "products").items[*].store')::text`;
-const columns = Prisma.sql`m.id, m.seq, m.role, m."runId", m."replyToMessageId", m."createdAt", m.blocks, m."threadId", t."groupId" AS "groupId"`;
+const columns = Prisma.sql`m.id, m.seq, m.role, m."runId",
+  CASE WHEN m."replyToMessageId" IS NOT NULL AND EXISTS (
+    SELECT 1 FROM messages parent WHERE parent.id = m."replyToMessageId" AND parent."externalChat"
+  ) THEN NULL ELSE m."replyToMessageId" END AS "replyToMessageId",
+  m."createdAt", m.blocks, m."threadId", t."groupId" AS "groupId"`;
 
 /** Replies that used tools; matches the predicate of messages_tool_work_idx exactly. */
 const TOOL_WORK = Prisma.sql`m.role = 'bot' AND jsonb_path_exists(m.blocks, '$[*] ? (@.kind == "steps")')`;
@@ -183,7 +187,7 @@ async function visible(
   const historyBot = myChats
     ? Prisma.sql`COALESCE(t."botId", t."memberBotId", ${scope.botId})`
     : Prisma.sql`${scope.botId}`;
-  const notWaiting = Prisma.sql`NOT EXISTS (
+  const modelVisible = Prisma.sql`NOT m."externalChat" AND NOT EXISTS (
     SELECT 1 FROM steering_messages pending
     WHERE pending."messageId" = m.id AND pending."botId" = ${historyBot}
       AND pending."runId" IS NULL
@@ -195,7 +199,7 @@ async function visible(
     const botVisibility = visibleBotSql(userId, spaceOwner);
     return Prisma.sql`
     t."spaceId" = ${scope.spaceId}
-    AND ${notWaiting}
+    AND ${modelVisible}
     ${targetThreadId ? Prisma.sql`AND t.id = ${targetThreadId}` : Prisma.empty}
     AND ((t."groupId" IS NULL AND EXISTS (
       SELECT 1 FROM bots b WHERE b.id = t."botId" AND b."spaceId" = ${scope.spaceId}
@@ -211,7 +215,7 @@ async function visible(
   const channel = scope.channelId;
   return Prisma.sql`
     t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}
-    AND ${notWaiting}
+    AND ${modelVisible}
     AND (t."botId" = ${scope.botId} OR t."memberBotId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g JOIN chat_group_members member ON member."groupId" = g.id
       WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}

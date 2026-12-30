@@ -102,6 +102,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
 
   async function connect({
     delegates,
+    externalChat = false,
     recent = false,
     historySeeded = false,
     resume = false,
@@ -110,6 +111,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     called,
   }: {
     delegates: boolean;
+    externalChat?: boolean;
     recent?: boolean;
     historySeeded?: boolean;
     resume?: boolean;
@@ -122,6 +124,12 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const seeded = await db.seed();
     const { threadId, botId, userId, spaceId } = seeded;
     await fixture(async () => {
+      if (externalChat) {
+        await prisma.bot.update({
+          where: { id: botId },
+          data: { externalChatId: `chat-${botId}`, externalChatRevision: 1 },
+        });
+      }
       await prisma.run.update({ where: { id: seeded.id }, data: { status: "completed" } });
       await prisma.user.update({ where: { id: userId }, data: { timezone: "Europe/Warsaw" } });
       // A result turn starts only for a person who is still in the space.
@@ -167,6 +175,20 @@ postgres("live voice bridge (PostgreSQL)", () => {
               blocks: [{ kind: "text", text }],
             });
           }
+          await createThreadMessageInTransaction(tx, {
+            threadId,
+            role: "user",
+            authorUserId: userId,
+            externalChat: true,
+            blocks: [{ kind: "text", text: "Private assistant question" }],
+          });
+          await createThreadMessageInTransaction(tx, {
+            threadId,
+            role: "bot",
+            botId,
+            externalChat: true,
+            blocks: [{ kind: "text", text: "Private assistant answer" }],
+          });
         }),
       );
     const events = createThreadEvents(prisma, realtime);
@@ -236,9 +258,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
       client.terminate();
       await new Promise<void>((resolve) => http.close(() => resolve()));
     });
-    await vi.waitFor(() =>
-      expect(toClient.map(({ type }) => type)).toContain(standalone ? "select_screen" : "ready"),
-    );
+    await vi.waitFor(() => {
+      if (externalChat && client.readyState === WebSocket.CLOSED) return;
+      expect(toClient.map(({ type }) => type)).toContain(standalone ? "select_screen" : "ready");
+    });
 
     const runs = () =>
       fixture(() =>
@@ -405,6 +428,13 @@ postgres("live voice bridge (PostgreSQL)", () => {
     };
   }
 
+  it("refuses a connected external chat before opening a voice provider", async () => {
+    const { client, session, toClient } = await connect({ delegates: true, externalChat: true });
+    expect(session).toBeUndefined();
+    expect(client.readyState).toBe(WebSocket.CLOSED);
+    expect(toClient.some((message) => message.type === "ready")).toBe(false);
+  });
+
   it.each(["delegation", "setup", "append"])(
     "silently seeds the last six visible texts once via %s",
     async (mode) => {
@@ -416,6 +446,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       });
       const history = session.request.initialHistory;
       expect(session.request.delegation?.context).not.toContain("jacket");
+      expect(history).not.toContain("Private assistant");
       expect(history).toMatch(/jacket for cycling.*Which colour.*Green or blue/s);
       expect(history).not.toContain("too old");
       expect(history).not.toContain("private receipt");

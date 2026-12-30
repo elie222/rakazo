@@ -427,7 +427,12 @@ export class LiveVoiceBridge {
               await this.deps.assertCanSend(actor, target.botId);
             }
             const bot = await this.deps.prisma.bot.findFirst({
-              where: { id: target.botId, spaceId: actor.spaceId },
+              where: {
+                id: target.botId,
+                spaceId: actor.spaceId,
+                externalChatId: null,
+                externalChatRevision: null,
+              },
               select: { id: true, name: true, instructions: true, voiceId: true },
             });
             if (!bot) throw new Error("Bot not found.");

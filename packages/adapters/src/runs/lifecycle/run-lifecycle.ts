@@ -555,6 +555,12 @@ export async function requeueComputerRun(
   await wakeRun(deps.jobs, runId, { at: retryAt });
 }
 
+type BotRunRoute = {
+  computerSwitching: boolean;
+  externalChatId: string | null;
+  externalChatRevision: number | null;
+};
+
 /**
  * Claims a due run for this worker under a new fence and marks it running. Undefined when the
  * run is not due, another worker holds it, or its Space takes no new work.
@@ -634,25 +640,22 @@ export async function claimRun(
             data: { status: "interrupted", finishedAt: now },
           });
         }
-        // For an ordinary first-turn user chat, read computerSwitching while we already hold
-        // the transaction connection so startClaimedAttempt skips a separate bot lookup, while
-        // keeping attempt creation after claim commit so post-claim DB failovers still recover.
-        let computerSwitching: boolean | undefined;
+        let preloadedBotRoute: BotRunRoute | undefined;
         if (
           claimed.count === 1 &&
           firstChat &&
           typeof tx.$queryRaw === "function" &&
           typeof deps.prisma.$connect === "function"
         ) {
-          const [row] = await tx.$queryRaw<Array<{ computerSwitching: boolean }>>`
-            SELECT "computerSwitching" FROM bots WHERE id = ${run.botId}
+          [preloadedBotRoute] = await tx.$queryRaw<BotRunRoute[]>`
+            SELECT "computerSwitching", "externalChatId", "externalChatRevision"
+            FROM bots WHERE id = ${run.botId}
           `;
-          if (row) computerSwitching = row.computerSwitching;
         }
         return {
           count: claimed.count,
           startedAt: firstChat ? now : null,
-          computerSwitching,
+          preloadedBotRoute,
         };
       },
       waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
@@ -677,7 +680,7 @@ export async function claimRun(
       fence,
       current,
       stampedStartedAt: leased.startedAt,
-      computerSwitching: leased.computerSwitching,
+      preloadedBotRoute: leased.preloadedBotRoute,
     };
   }
   const started = await deps.prisma.run.updateMany({
@@ -694,7 +697,7 @@ export async function claimRun(
     fence,
     current,
     stampedStartedAt: null as Date | null,
-    computerSwitching: undefined as boolean | undefined,
+    preloadedBotRoute: undefined,
   };
 }
 

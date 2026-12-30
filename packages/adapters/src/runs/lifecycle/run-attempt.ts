@@ -165,6 +165,7 @@ export async function claimRunAttempt(deps: ExecutorDeps, run: ContinuableRun, w
     // Nothing renews or releases the claim yet; an attempt lets the caller retry a failed setup.
     setupFailure = { error };
     started = {
+      assistantChat: false,
       computerLease: null,
       // The failed write may have committed with its reply lost; a second row would stay running.
       attempt: await retryWhileDatabaseUnavailable(
@@ -182,7 +183,7 @@ export async function claimRunAttempt(deps: ExecutorDeps, run: ContinuableRun, w
     };
   }
   const helperConversation =
-    run.trigger === BACKGROUND_HELPER_TRIGGER && run.sourceMessageId
+    !started.assistantChat && run.trigger === BACKGROUND_HELPER_TRIGGER && run.sourceMessageId
       ? await deps.prisma.message.findFirst({
           where: { id: run.sourceMessageId, botId: run.botId, thread: { spaceId: run.spaceId } },
           select: { threadId: true },
@@ -214,27 +215,30 @@ async function startClaimedAttempt(
     current,
     takeover,
     stampedStartedAt,
-    computerSwitching,
+    preloadedBotRoute,
   }: ClaimedRun,
 ) {
   const { resumeCheckpoint, heldForTakeover, takeoverResume } = takeover;
+  const pinned = run.externalChatId != null || run.externalChatRevision != null;
+  const route = pinned
+    ? undefined
+    : (preloadedBotRoute ??
+      (await deps.prisma.bot.findUniqueOrThrow({
+        where: { id: run.botId },
+        select: { computerSwitching: true, externalChatId: true, externalChatRevision: true },
+      })));
+  const assistantChat =
+    pinned || route?.externalChatId != null || route?.externalChatRevision != null;
   // Only takeover resumes need the computer before model work starts.
-  const needsComputerNow = heldForTakeover || Boolean(takeoverResume);
+  const needsComputerNow = !assistantChat && (heldForTakeover || Boolean(takeoverResume));
   const [leaseTarget] = await Promise.all([
     needsComputerNow
       ? runComputerTarget(deps.prisma, run)
-      : computerSwitching !== undefined
-        ? Promise.resolve({ computerSwitching, computerId: null, scope: null })
-        : deps.prisma.bot
-            .findUniqueOrThrow({
-              where: { id: run.botId },
-              select: { computerSwitching: true },
-            })
-            .then(({ computerSwitching: switching }) => ({
-              computerSwitching: switching,
-              computerId: null,
-              scope: null,
-            })),
+      : Promise.resolve({
+          computerSwitching: !assistantChat && route?.computerSwitching,
+          computerId: null,
+          scope: null,
+        }),
     deps.events.publishSpaceChange?.(run.spaceId, "runs"),
   ]);
   if (!leaseTarget.computerId && needsComputerNow) throw new Error("Bot has no computer");
@@ -242,7 +246,7 @@ async function startClaimedAttempt(
     await requeueComputerRun(deps, runId, workerId, fence, resumeCheckpoint, heldForTakeover);
     return;
   }
-  if (takeoverResume) {
+  if (!assistantChat && takeoverResume) {
     try {
       await settleReleasedTakeoverCards(
         deps.prisma,
@@ -354,7 +358,7 @@ async function startClaimedAttempt(
     );
     throw error;
   }
-  return { computerLease, attempt, executionStartedAt, firstLateSince };
+  return { assistantChat, computerLease, attempt, executionStartedAt, firstLateSince };
 }
 
 type RunClaim = NonNullable<Awaited<ReturnType<typeof claimRunAttempt>>>;

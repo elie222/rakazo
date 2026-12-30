@@ -43,7 +43,8 @@ postgres("history retrieval (PostgreSQL)", () => {
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,
-        "replyToMessageId" text, "createdAt" timestamptz, blocks jsonb);
+        "replyToMessageId" text, "createdAt" timestamptz, blocks jsonb,
+        "externalChat" boolean NOT NULL DEFAULT false);
       CREATE TEMP TABLE steering_messages ("messageId" text, "botId" text, "runId" text,
         UNIQUE ("messageId", "botId"));
       CREATE TEMP TABLE runs (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text,
@@ -68,6 +69,56 @@ postgres("history retrieval (PostgreSQL)", () => {
   afterAll(async () => {
     await prisma?.$disconnect();
     await pool?.end();
+  });
+  it("keeps external chat text out of model history in this chat and across chats", async () => {
+    await pool.query(`
+      INSERT INTO bots (id, "spaceId", "userId", "conversationMode")
+        VALUES ('external-bot', 'synthetic-space', 'synthetic-user', 'private');
+      INSERT INTO threads VALUES ('external-thread', 'synthetic-space', 'synthetic-user', NULL,
+        NULL, 'external-bot', 'synthetic-user');
+      INSERT INTO messages VALUES
+        ('local-before', 'external-thread', 1, 'user', NULL, NULL, '2026-01-01',
+          '[{"kind":"text","text":"fable normal"}]', false),
+        ('external-user', 'external-thread', 2, 'user', NULL, NULL, '2026-01-02',
+          '[{"kind":"text","text":"fable external question"}]', true),
+        ('external-reply', 'external-thread', 3, 'bot', NULL, NULL, '2026-01-03',
+          '[{"kind":"text","text":"fable external answer"}]', true),
+        ('local-after', 'external-thread', 4, 'bot', NULL, 'external-reply', '2026-01-04',
+          '[{"kind":"text","text":"fable normal reply"}]', false);
+    `);
+    const local = { ...scope, threadId: "external-thread", botId: "external-bot" };
+    const other = {
+      ...scope,
+      allowMyChats: true,
+      privateMemberUserId: scope.userId,
+      requesterUserId: scope.userId,
+    };
+    const chatIds = (result: { messages: Array<{ messageId: string }> }) =>
+      result.messages.map((message) => message.messageId);
+    expect(chatIds(await searchHistory(prisma, local, { query: "fable" }))).toEqual([
+      "local-after",
+      "local-before",
+    ]);
+    const crossChat = await searchHistory(prisma, other, {
+      scope: "my_chats",
+      queries: ["fable", "external"],
+    });
+    expect(chatIds(crossChat)).toEqual(["local-after", "local-before"]);
+    expect(crossChat.messages[0]?.replyToMessageId).toBeNull();
+    expect(
+      chatIds(
+        await readHistory(prisma, other, { threadId: local.threadId, messageId: "external-reply" }),
+      ),
+    ).toEqual([]);
+    expect(
+      chatIds(
+        await readHistory(prisma, other, {
+          threadId: local.threadId,
+          messageId: "local-before",
+          direction: "newer",
+        }),
+      ),
+    ).toEqual(["local-after"]);
   });
   it("hides waiting messages per bot in searches, anchors and neighbors until assigned", async () => {
     await pool.query(`

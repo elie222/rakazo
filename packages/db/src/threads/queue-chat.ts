@@ -22,6 +22,7 @@ export async function queueChatTurn(
     prompt: string;
     clientNonce?: string;
     payload: Record<string, unknown>;
+    externalChat?: { externalChatId: string; externalChatRevision: number };
   },
 ) {
   const { spaceId, threadId, botId, userId } = input;
@@ -38,6 +39,7 @@ export async function queueChatTurn(
         trigger: "user",
         clientNonce: input.clientNonce,
         sourceMessageId: input.messageId,
+        ...input.externalChat,
       },
     });
     await tx.message.update({ where: { id: input.messageId }, data: { runId: run.id } });
@@ -77,9 +79,10 @@ export async function queueChatTurn(
       RETURNING "nextEventSeq" - 1 AS seq
     ), queued AS (
       INSERT INTO runs (id, "spaceId", "threadId", "botId", "userId", "taskId", prompt, status, trigger,
-                        "clientNonce", "sourceMessageId", "updatedAt")
+                        "clientNonce", "sourceMessageId", "updatedAt", "externalChatId", "externalChatRevision")
       SELECT ${runId}, ${spaceId}, ${threadId}, ${botId}, ${userId}, ${task.taskId}, ${work.prompt}, 'queued', 'user',
-             ${input.clientNonce ?? null}, ${input.messageId}, now()
+             ${input.clientNonce ?? null}, ${input.messageId}, now(),
+             ${input.externalChat?.externalChatId ?? null}, ${input.externalChat?.externalChatRevision ?? null}
       FROM next RETURNING id
     )
     INSERT INTO events (id, "spaceId", "threadId", "botId", seq, type, payload, "runId")

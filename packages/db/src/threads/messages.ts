@@ -56,6 +56,7 @@ const HISTORY_MESSAGE_REPLY_TO_SELECT = {
   role: true,
   botId: true,
   blocks: true,
+  externalChat: true,
 } satisfies Prisma.MessageSelect;
 
 const HISTORY_MESSAGE_SCALAR_SELECT_BASE = {
@@ -153,6 +154,7 @@ export async function loadRunHistoryMessages(
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
   const routineWindow = Prisma.sql`m."threadId" = ${run.threadId}
+    AND NOT m."externalChat"
     AND ${afterCompactionCursorSql(run.threadId)} AND ${routineReadableSql(run.userId, run.botId)}`;
   const readableIds = routine
     ? (
@@ -183,6 +185,7 @@ export async function loadRunHistoryMessages(
   const recentWhere = {
     ...seqRange,
     threadId: run.threadId,
+    externalChat: false,
     ...(readableIds ? { id: { in: readableIds } } : {}),
     ...(groupTurn
       ? {
@@ -240,10 +243,9 @@ export async function loadRunHistoryMessages(
   const recentIds = new Set(recent.map((message) => message.id));
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)
-    // What a message replied to may be anyone's, so a routine reads no reply targets.
     .map((message) => ({
       ...message,
-      ...(routine
+      ...(routine || message.replyTo?.externalChat
         ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
         : {}),
       // A result already in the recent window uses that window's replay budget.
@@ -273,6 +275,7 @@ async function earlierRoutineResults(
     CROSS JOIN LATERAL (
       SELECT m.id FROM messages m
       WHERE m."runId" = r.id AND m."threadId" = ${run.threadId} AND m.role = 'bot'
+        AND NOT m."externalChat"
         AND ${afterCompactionCursorSql(run.threadId)}
       ORDER BY m.seq DESC
       LIMIT 1
@@ -338,6 +341,7 @@ async function loadCachedThreadHistory(
     LEFT JOIN messages r ON r.id = m."replyToMessageId"
     LEFT JOIN runs rn ON rn.id = m."runId"
     WHERE m."threadId" = ${run.threadId}
+      AND NOT m."externalChat"
       ${afterFilter}
       ${throughFilter}
     ORDER BY m.seq DESC
@@ -371,12 +375,12 @@ async function loadCachedThreadHistory(
     const [fetched, replyRows] = await Promise.all([
       includeToolHistory
         ? prisma.message.findMany({
-            where: { threadId: run.threadId, id: { in: missedIds } },
+            where: { threadId: run.threadId, id: { in: missedIds }, externalChat: false },
             select: HISTORY_MESSAGE_SCALAR_SELECT,
           })
         : prisma.message
             .findMany({
-              where: { threadId: run.threadId, id: { in: missedIds } },
+              where: { threadId: run.threadId, id: { in: missedIds }, externalChat: false },
               select: HISTORY_MESSAGE_SCALAR_SELECT_BASE,
             })
             .then((rows) =>
@@ -484,6 +488,7 @@ export async function loadCurrentRunImageMessages(
   const imageFilter = {
     threadId: run.threadId,
     role: "user",
+    externalChat: false,
     blocks: { array_contains: [{ kind: "image" }] },
   } as const;
   if (run.trigger !== "helper") {
@@ -535,7 +540,7 @@ export async function loadRunSourceAttachmentMessages(
   ];
   if (!candidateIds.length) return [];
   return client.message.findMany({
-    where: { threadId: run.threadId, role: "user", id: { in: candidateIds } },
+    where: { threadId: run.threadId, role: "user", id: { in: candidateIds }, externalChat: false },
     select: { id: true, blocks: true },
     orderBy: { seq: "asc" },
   });
@@ -552,6 +557,7 @@ export function isPartialReplyClientNonce(clientNonce: string | null | undefined
 
 export interface CreateThreadMessageInput {
   threadId: string;
+  externalChat?: boolean;
   role: "user" | "bot" | "system";
   blocks: MessageBlock[];
   /** A bot reply's tool calls as sent and returned, for its later runs only. */
@@ -599,7 +605,7 @@ export async function createThreadMessageInTransaction(
       data: { nextMessageSeq: { increment: 1 } },
       select: { nextMessageSeq: true, spaceId: true },
     }));
-  await assertRunCanWriteHistory(tx, input.runId, {
+  const writingRun = await assertRunCanWriteHistory(tx, input.runId, {
     allowCancelled: input.allowCancelledRun,
     lease: input.lease,
   });
@@ -623,6 +629,7 @@ export async function createThreadMessageInTransaction(
         threadId: input.threadId,
         seq: thread.nextMessageSeq - 1,
         role: input.role,
+        externalChat: input.externalChat || writingRun?.externalChatId != null,
         blocks: split.blocks as Prisma.InputJsonValue,
         ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
         botId: input.botId,
@@ -713,6 +720,7 @@ export async function assertRunCanWriteHistory(
   const run = await tx.run.findUnique({
     where: { id: runId },
     select: {
+      externalChatId: true,
       status: true,
       startedAt: true,
       firstResponseAt: true,

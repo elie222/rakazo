@@ -10,15 +10,20 @@ import {
   createRepos,
   createThreadEvents,
   createThreadMessage,
+  createThreadMessageInTransaction,
   finalizeRun,
+  lockRows,
   provisionMessagingIdentity,
+  queueChatTurn,
   runAsSystem,
   runAsTenant,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
+import { resolveThreadTarget } from "./thread-target.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -30,7 +35,8 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
   let actor: Actor;
   let botId: string;
   let threadId: string;
-  let call: (path: string, input: Record<string, unknown>) => Promise<Response>;
+  let env: { agentRuntime: string; deploymentModelConfigured: boolean };
+  let call: (path: string, input: Record<string, unknown>, viewer?: Actor) => Promise<Response>;
   const enqueue = vi.fn().mockResolvedValue(undefined);
 
   beforeAll(() => {
@@ -53,26 +59,27 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     botId = identity.botId;
     actor = { spaceId: identity.spaceId, userId: identity.userId } as Actor;
     threadId = (await system.thread.findFirstOrThrow({ where: { botId } })).id;
+    env = { agentRuntime: "scripted", deploymentModelConfigured: false };
     const deps = {
       prisma,
       events: createThreadEvents(prisma),
       jobs: { enqueue, cancel: vi.fn(), close: async () => undefined },
       secrets: { load: vi.fn() },
       sandbox: {},
-      env: { agentRuntime: "scripted", deploymentModelConfigured: false },
+      env,
     } as unknown as RouterDeps;
     // Domain errors answer with their own status, as in the app.
     const handler = new RPCHandler(createRouter(deps), {
       clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
     });
-    call = async (path, input) => {
+    call = async (path, input, viewer = actor) => {
       const { response } = await handler.handle(
         new Request(`http://127.0.0.1/rpc/threads/${path}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ json: input }),
         }),
-        { prefix: "/rpc", context: { actor } },
+        { prefix: "/rpc", context: { actor: viewer } },
       );
       return response!;
     };
@@ -108,6 +115,14 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     hasSource = true,
     hasFollowUp = false,
     hasSavedPeerUpdate = false,
+    externalChat,
+  }: {
+    trigger?: string;
+    retryable?: boolean;
+    hasSource?: boolean;
+    hasFollowUp?: boolean;
+    hasSavedPeerUpdate?: boolean;
+    externalChat?: { externalChatId: string; externalChatRevision: number };
   } = {}) => {
     const message = await createThreadMessage(system, {
       threadId,
@@ -132,9 +147,11 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
         sourceMessageId: hasSource ? message.id : null,
         leaseOwner: "test-worker",
         leaseFence: 1,
-        modelProvider: "openrouter",
-        modelId: "openai/gpt-4o",
-        modelPinned: true,
+        ...(externalChat ?? {
+          modelProvider: "openrouter",
+          modelId: "openai/gpt-4o",
+          modelPinned: true,
+        }),
       },
     });
     await system.message.update({ where: { id: message.id }, data: { runId: run.id } });
@@ -184,6 +201,258 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     threadId = (await system.thread.findFirstOrThrow({ where: { groupId: group.id } })).id;
     return group.id;
   };
+
+  const bindExternalChat = async () => {
+    const expected = { id: randomUUID(), revision: 4 };
+    const externalChat = { externalChatId: expected.id, externalChatRevision: expected.revision };
+    await system.bot.update({
+      where: { id: botId },
+      data: { conversationMode: "private", ...externalChat },
+    });
+    const target = await runAsTenant(actor, () => resolveThreadTarget(prisma, actor, { botId }));
+    threadId = target.threadId;
+    return { expected, externalChat };
+  };
+
+  const directSend = (input: Record<string, unknown> = {}) =>
+    call("send", { botId, text: "Tell me a story.", ...input });
+
+  it("admits a pinned owner reply without a model and replays the same nonce", async () => {
+    env.agentRuntime = "pi";
+    expect((await directSend()).status).toBe(400);
+    const { expected, externalChat } = await bindExternalChat();
+    const clientNonce = randomUUID();
+    const input = { expectedExternalChat: expected, clientNonce };
+    const first = await directSend(input);
+    expect(first.status).toBe(200);
+    const receipt = await first.json();
+    const duplicate = await directSend(input);
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toEqual(receipt);
+    const stored = await system.run.findMany({
+      where: { threadId },
+      select: {
+        externalChatId: true,
+        externalChatRevision: true,
+        userId: true,
+        trigger: true,
+        sourceMessage: { select: { blocks: true, authorUserId: true } },
+      },
+    });
+    expect(stored).toEqual([
+      {
+        ...externalChat,
+        userId: actor.userId,
+        trigger: "user",
+        sourceMessage: {
+          authorUserId: actor.userId,
+          blocks: [{ kind: "text", text: "Tell me a story." }],
+        },
+      },
+    ]);
+  });
+
+  it("rejects stale send intent when binding, switching revisions, and unbinding", async () => {
+    const { expected } = await bindExternalChat();
+    expect((await directSend()).status).toBe(409);
+    expect((await directSend({ expectedExternalChat: { ...expected, revision: 3 } })).status).toBe(
+      409,
+    );
+    const clientNonce = randomUUID();
+    expect((await directSend({ expectedExternalChat: expected, clientNonce })).status).toBe(200);
+    await system.bot.update({
+      where: { id: botId },
+      data: { externalChatId: null, externalChatRevision: null },
+    });
+    expect((await directSend({ expectedExternalChat: expected, clientNonce })).status).toBe(409);
+    expect((await directSend({ expectedExternalChat: expected })).status).toBe(409);
+    expect(await system.message.count({ where: { threadId } })).toBe(1);
+  });
+
+  it.each(["bind", "unbind"] as const)(
+    "rejects a send that already resolved the bot when settings %s it",
+    async (change) => {
+      const { expected, externalChat } = await bindExternalChat();
+      const unbound = { externalChatId: null, externalChatRevision: null };
+      if (change === "bind") await system.bot.update({ where: { id: botId }, data: unbound });
+      const { response } = await system.$transaction(async (tx) => {
+        await lockRows(tx, { threads: threadId });
+        const [holder] = await tx.$queryRaw<Array<{ pid: number }>>`
+          SELECT pg_backend_pid() AS pid`;
+        const response = directSend(change === "unbind" ? { expectedExternalChat: expected } : {});
+        await vi.waitFor(async () => {
+          const [activity] = await system.$queryRaw<Array<{ waiting: boolean }>>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity WHERE ${holder!.pid} = ANY(pg_blocking_pids(pid))
+            ) AS waiting`;
+          expect(activity?.waiting).toBe(true);
+        }, 3_000);
+        await tx.bot.update({
+          where: { id: botId },
+          data: change === "bind" ? externalChat : unbound,
+        });
+        return { response };
+      }, THREAD_LOCK_TRANSACTION_OPTIONS);
+      expect((await response).status).toBe(409);
+      expect(await system.message.count({ where: { threadId } })).toBe(0);
+    },
+  );
+
+  it("rejects nontext input and holds one outstanding reply before writing another message", async () => {
+    const { expected } = await bindExternalChat();
+    const input = { expectedExternalChat: expected };
+    for (const extra of [
+      { text: "x".repeat(8_001) },
+      { artifactIds: [randomUUID()] },
+      { mentions: [{ kind: "bot", id: botId }] },
+      { replyToMessageId: randomUUID() },
+    ]) {
+      expect((await directSend({ ...input, ...extra })).status).toBe(400);
+    }
+    expect(
+      (
+        await call("send", {
+          botId,
+          expectedThreadId: threadId,
+          ...input,
+          meetingTranscript: "A meeting.",
+        })
+      ).status,
+    ).toBe(400);
+    expect(await system.message.count({ where: { threadId } })).toBe(0);
+    const results = await Promise.all([
+      directSend({ ...input, clientNonce: randomUUID() }),
+      directSend({ ...input, clientNonce: randomUUID() }),
+    ]);
+    expect(results.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(1);
+    expect(await system.steeringMessage.count({ where: { message: { threadId } } })).toBe(0);
+    expect((await directSend({ ...input, text: "stop" })).status).toBe(200);
+    expect(await system.run.findFirst({ where: { threadId }, select: { status: true } })).toEqual({
+      status: "cancelled",
+    });
+    expect(await system.steeringMessage.count({ where: { message: { threadId } } })).toBe(0);
+  });
+
+  it("refuses the binding in a side chat or in another member's own private thread", async () => {
+    const { expected } = await bindExternalChat();
+    const parent = await createThreadMessage(system, {
+      threadId,
+      role: "bot",
+      botId,
+      blocks: [{ kind: "text", text: "Start a side chat here." }],
+    });
+    expect(
+      (
+        await call("react", {
+          botId,
+          messageId: parent.id,
+          reaction: "👍",
+          clientNonce: randomUUID(),
+        })
+      ).status,
+    ).toBe(400);
+    const side = await system.thread.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        memberUserId: actor.userId,
+        sideChatOfMessageId: parent.id,
+      },
+    });
+    expect(
+      (await directSend({ expectedExternalChat: expected, sideThreadId: side.id })).status,
+    ).toBe(403);
+    const guestId = randomUUID();
+    await system.user.create({
+      data: { id: guestId, name: "Visitor", email: `${guestId}@example.test` },
+    });
+    try {
+      const { organizationId } = await system.space.findUniqueOrThrow({
+        where: { id: actor.spaceId },
+        select: { organizationId: true },
+      });
+      const createdAt = new Date();
+      await system.member.create({
+        data: { id: randomUUID(), organizationId, userId: guestId, role: "member", createdAt },
+      });
+      const response = await call(
+        "send",
+        { botId, text: "Another member knows the binding.", expectedExternalChat: expected },
+        { ...actor, userId: guestId },
+      );
+      expect(response.status).toBe(403);
+      expect(await system.message.count({ where: { authorUserId: guestId } })).toBe(0);
+    } finally {
+      await system.user.delete({ where: { id: guestId } });
+    }
+    expect(await system.message.count({ where: { threadId: side.id } })).toBe(0);
+  });
+
+  it("keeps the original external route on retry and rejects it after rebinding", async () => {
+    const { externalChat } = await bindExternalChat();
+    const { message, run } = await failedReply({ externalChat });
+    const first = await retry(run.id);
+    expect(first.status).toBe(200);
+    expect(await system.run.findUnique({ where: { retryOfRunId: run.id } })).toMatchObject({
+      ...externalChat,
+      sourceMessageId: message.id,
+    });
+    await system.bot.update({
+      where: { id: botId },
+      data: { externalChatRevision: { increment: 1 } },
+    });
+    expect((await retry(run.id)).status).toBe(409);
+    expect(await system.run.count({ where: { retryOfRunId: run.id } })).toBe(1);
+  });
+
+  it("refuses to retry an ordinary reply with a newly bound external chat", async () => {
+    await bindExternalChat();
+    const { run } = await failedReply();
+    expect((await retry(run.id)).status).toBe(409);
+    expect(await system.run.count({ where: { retryOfRunId: run.id } })).toBe(0);
+  });
+
+  it("rejects adding a bound bot to a group and sending to an existing bound group", async () => {
+    await bindExternalChat();
+    await expect(useGroupThread()).rejects.toMatchObject({ code: "CONFLICT" });
+    await system.bot.update({
+      where: { id: botId },
+      data: { externalChatId: null, externalChatRevision: null },
+    });
+    const groupId = await useGroupThread();
+    await bindExternalChat();
+    const groupThread = await system.thread.findFirstOrThrow({ where: { groupId } });
+    const response = await call("send", { groupId, text: "Talk to the group." });
+    expect(response.status).toBe(409);
+    expect(await system.message.count({ where: { threadId: groupThread.id, role: "user" } })).toBe(
+      0,
+    );
+  });
+
+  it("pins the route when the queue uses Prisma without a reserved run id", async () => {
+    const { externalChat } = await bindExternalChat();
+    const { run } = await system.$transaction(async (tx) => {
+      const text = "Is there a reply?";
+      const source = await createThreadMessageInTransaction(tx, {
+        threadId,
+        role: "user",
+        authorUserId: actor.userId,
+        blocks: [{ kind: "text", text }],
+      });
+      return queueChatTurn(system, tx, {
+        ...actor,
+        botId,
+        threadId,
+        reservedRunId: null,
+        messageId: source.id,
+        prompt: text,
+        payload: { messageId: source.id },
+        externalChat,
+      });
+    });
+    expect(await system.run.findUnique({ where: { id: run.id } })).toMatchObject(externalChat);
+  });
 
   it("includes retry eligibility when the chat is opened after the failure", async () => {
     const { run } = await failedReply();
@@ -324,15 +593,19 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
     const pending: Promise<Awaited<ReturnType<typeof retry>>>[] = [];
     // Both requests must reach the thread lock before either can create the retry.
     await system.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+      await lockRows(tx, { threads: threadId });
+      const [holder] = await tx.$queryRaw<Array<{ pid: number }>>`
+        SELECT pg_backend_pid() AS pid`;
       pending.push(retry(run.id), retry(run.id));
       await vi.waitFor(
         async () => {
           const [waiting] = await system.$queryRaw<Array<{ count: number }>>`
-          SELECT count(*)::int AS count
-          FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'
-            AND query LIKE '%FROM threads WHERE id = ANY(%FOR UPDATE'
+          WITH RECURSIVE blocked(pid) AS (
+            SELECT ${holder!.pid}::int
+            UNION
+            SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
+          )
+          SELECT count(*)::int - 1 AS count FROM blocked
         `;
           expect(waiting?.count).toBe(2);
         },

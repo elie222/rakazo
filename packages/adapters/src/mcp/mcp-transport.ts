@@ -17,6 +17,7 @@ import { closeMcpResource } from "./mcp-close.js";
 import type { ToolCacheState } from "./mcp-discovery-timing.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
+  assistantRequestSignal,
   callMcpToolAsking,
   McpElicitationRouter,
   mcpClientCapabilities,
@@ -300,7 +301,7 @@ export function secureFetch(
       redirect: "manual",
       // Request's derived signal can lose its abort link when the temporary
       // Request is collected. Forward the caller's signal for the whole SSE body.
-      signal: mcpRequestSignal(input, init),
+      signal: mcpRequestSignal(input, init, assistantRequestSignal.getStore()),
     } satisfies RequestInit;
     const response = localHttp
       ? await localFetch(url, requestInit)
@@ -649,6 +650,7 @@ export class McpSession {
       signal?: AbortSignal;
       timeoutMs?: number;
       asker?: McpCallAsker;
+      assistantOperationId?: string;
       authorize?: () => Promise<void>;
     },
   ): Promise<CallToolResult> {
@@ -660,6 +662,7 @@ export class McpSession {
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),
       asker: options?.asker,
+      assistantOperationId: options?.assistantOperationId,
       authorize: options?.authorize,
     })) as CallToolResult;
     // Allowlist standard MCP CallToolResult fields so external servers cannot inject

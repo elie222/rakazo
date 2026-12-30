@@ -204,6 +204,7 @@ describe("loadCurrentRunImageMessages", () => {
       where: {
         threadId: "thread-1",
         role: "user",
+        externalChat: false,
         blocks: { array_contains: [{ kind: "image" }] },
         id: { in: ["m-1", "m-2"] },
       },

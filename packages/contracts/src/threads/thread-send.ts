@@ -78,6 +78,9 @@ const sendFields = chatTarget.safeExtend({
   clientNonce: z.string().min(1).max(200).optional(),
   /** The chat the client shows; the send is refused when the bot's chat for this person moved. */
   expectedThreadId: Id.optional(),
+  expectedExternalChat: z
+    .object({ id: Id, revision: z.int().min(0).max(2_147_483_647) })
+    .optional(),
 });
 
 const threadSendFields = sendFields.superRefine((input, ctx) => {

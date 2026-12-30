@@ -120,6 +120,24 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
     expect(await history({ channelId: "channel-a" })).toEqual([ids.channel, ids.ownReply].sort());
   });
 
+  it("excludes the external transcript in an uncached history read", async () => {
+    const created = [];
+    for (const role of ["user", "bot"] as const) {
+      const message = await createThreadMessage(system, {
+        threadId,
+        role,
+        externalChat: true,
+        blocks: [{ kind: "text", text: `External ${role}` }],
+      });
+      created.push(message.id);
+    }
+    try {
+      expect(await history()).toEqual(Object.values(ids).sort());
+    } finally {
+      await system.message.deleteMany({ where: { id: { in: created } } });
+    }
+  });
+
   it("adds the last reply of each earlier routine run that posted one, however far back", async () => {
     const routine = await system.routine.create({
       data: { spaceId, botId, userId, threadId, name: "Digest", prompt: "Send it", crons: [] },

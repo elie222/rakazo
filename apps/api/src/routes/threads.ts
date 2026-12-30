@@ -245,7 +245,7 @@ export function threadsRoutes(ctx: RouterContext) {
       startSideChat: authed.threads.startSideChat.handler(async ({ context: { actor }, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, actor, input);
         const anchor = await deps.prisma.message.findFirst({
-          where: { id: input.messageId, threadId },
+          where: { id: input.messageId, threadId, externalChat: false },
           select: { id: true, blocks: true },
         });
         if (!anchor || !canReadThreadBlocks(anchor.blocks, actor.userId))

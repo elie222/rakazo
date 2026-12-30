@@ -17,6 +17,7 @@ import {
   addSpaceMemberInTransaction,
   isSpaceOwner,
 } from "../spaces/space-members.js";
+import { assertAssistantChatUnshared } from "./bot-external-chat.js";
 import {
   assertCanChangeBot,
   isPrivateBot,
@@ -317,6 +318,7 @@ export async function distributeBot(
       requireOrganizationAdmin: true,
     });
     const bot = await lockBotForSettings(tx, actor, input.botId);
+    assertAssistantChatUnshared(bot);
     if (!added || !isPrivateBot(bot) || bot.updatedAt.toISOString() !== input.expectedUpdatedAt)
       throw new ClientError("CONFLICT", "Sharing changed. Refresh and try again.");
     if (bot.access === "selected") {
@@ -389,6 +391,13 @@ export async function setBotAccess(
         "CONFLICT",
         "Access settings changed while you were editing. Refresh and try again.",
       );
+    }
+
+    if (
+      (input.access === "space" && locked.access === "selected") ||
+      (input.access === "selected" && input.members?.some(({ userId }) => userId !== locked.userId))
+    ) {
+      assertAssistantChatUnshared(locked);
     }
 
     if (input.access === "selected") {

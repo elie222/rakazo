@@ -777,6 +777,7 @@ class AccountImporter implements ArchiveSink {
         threadId,
         seq: record.seq,
         role: record.role,
+        externalChat: record.externalChat,
         blocks: settleRunningHelpers(
           remapPageLinks(remapIds(record.blocks, space.ids), space.ids) as unknown[],
         ) as Prisma.InputJsonValue,

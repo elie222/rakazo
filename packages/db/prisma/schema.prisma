@@ -1420,6 +1420,8 @@ model Bot {
   speakInInternalMeetings Boolean @default(false)
   speakInExternalMeetings Boolean @default(false)
   autoSpeak         Boolean           @default(false)
+  externalChatId    String?           @unique
+  externalChatRevision Int?
   modelProvider     String?
   modelId           String?
   /// The connection the bot's model prefers, used when the member running it owns that connection.
@@ -1638,6 +1640,7 @@ model ThreadRead {
 
 model Message {
   sideChats        Thread[]  @relation("SideChats")
+  externalChat     Boolean   @default(false)
   id               String    @id @default(cuid())
   threadId         String
   thread           Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
@@ -1760,6 +1763,8 @@ model Run {
   userId               String
   status               String
   trigger              String
+  externalChatId       String?
+  externalChatRevision Int?
   modelProvider        String?
   modelId              String?
   thinkingLevel        String?

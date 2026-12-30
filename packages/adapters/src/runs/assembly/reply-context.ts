@@ -19,6 +19,7 @@ type QuotedMessage = {
   role: string;
   botId?: string | null;
   blocks: unknown;
+  externalChat?: boolean;
 };
 type ReplyMessage = QuotedMessage & {
   replyToMessageId?: string | null;
@@ -36,6 +37,7 @@ function replyContext(
   source: ReplyMessage,
   threadId: string,
 ): { note: string; quotes: ReplyQuote[] } | undefined {
+  if (source.replyTo?.externalChat) return undefined;
   const target = source.replyTo?.threadId === threadId ? source.replyTo : undefined;
   const emoji = messageReaction({ ...source, blocks: messageBlocks(source) });
   // A deleted first source leaves its stored quotes, so the other passages still reach the bot.
@@ -156,13 +158,13 @@ export async function loadReplyContext(
     return replyContext(loaded, threadId);
   const selection = { id: true, threadId: true, role: true, botId: true, blocks: true } as const;
   const source = await prisma.message.findFirst({
-    where: { id: sourceMessageId, threadId },
+    where: { id: sourceMessageId, threadId, externalChat: false },
     select: {
       ...selection,
       replyToMessageId: true,
       replyQuote: true,
       replyQuotes: true,
-      replyTo: { select: selection },
+      replyTo: { select: { ...selection, externalChat: true } },
     },
   });
   return source ? replyContext(source, threadId) : undefined;

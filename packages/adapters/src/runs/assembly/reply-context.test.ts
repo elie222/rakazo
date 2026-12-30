@@ -49,9 +49,18 @@ describe("reply context", () => {
     const { prisma, findFirst } = harness(target);
     const context = (await loadReplyContext(prisma, "thread-1", "user-reply"))?.note;
     expect(findFirst).toHaveBeenCalledWith({
-      where: { id: "user-reply", threadId: "thread-1" },
+      where: { id: "user-reply", threadId: "thread-1", externalChat: false },
       select: expect.objectContaining({
-        replyTo: { select: { id: true, threadId: true, role: true, botId: true, blocks: true } },
+        replyTo: {
+          select: {
+            id: true,
+            threadId: true,
+            role: true,
+            botId: true,
+            blocks: true,
+            externalChat: true,
+          },
+        },
       }),
     });
     expect(context).toContain('"messageId":"message-first"');
@@ -134,6 +143,26 @@ describe("reply context", () => {
   it("does not expose targets from another thread", async () => {
     const { prisma } = harness({ ...target, threadId: "other-thread" });
     expect((await loadReplyContext(prisma, "thread-1", "user-reply"))?.note).toBeUndefined();
+  });
+
+  it("omits external chat targets and their stored excerpts from current and replayed replies", async () => {
+    const externalTarget = { ...target, externalChat: true };
+    for (const excerpt of [null, "Hello!"]) {
+      const { prisma } = harness(externalTarget, excerpt);
+      expect(await loadReplyContext(prisma, "thread-1", "user-reply")).toBeUndefined();
+      expect(
+        messageToAgentHistoryText({
+          id: "user-reply",
+          threadId: "thread-1",
+          role: "user",
+          blocks: [{ kind: "text", text: "My follow-up" }],
+          replyToMessageId: externalTarget.id,
+          replyQuote: excerpt,
+          replyQuotes: excerpt ? [{ messageId: externalTarget.id, quote: excerpt }] : null,
+          replyTo: externalTarget,
+        }),
+      ).toBe("My follow-up");
+    }
   });
 
   it("preserves attachment descriptions and escapes quote delimiters", async () => {

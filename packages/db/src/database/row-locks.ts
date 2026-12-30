@@ -5,7 +5,16 @@ import { Prisma } from "./client.js";
  * Every transaction takes row locks in this order, ids ascending within a table, so no two
  * transactions can each hold a row the other waits for.
  */
-const LOCK_ORDER = ["spaces", "chat_groups", "threads", "runs", "bots", "computers"] as const;
+const LOCK_ORDER = [
+  "mcp_servers",
+  "spaces",
+  "chat_groups",
+  "threads",
+  "runs",
+  "bots",
+  "bot_mcp_servers",
+  "computers",
+] as const;
 
 type RowLocks = Partial<
   Record<(typeof LOCK_ORDER)[number], string | readonly string[] | null | undefined>
@@ -16,11 +25,13 @@ type TakenLocks = { last: Position; held: Set<string> };
 
 const takenByTransaction = new WeakMap<object, TakenLocks>();
 
-/** Locks the named rows `FOR UPDATE` in the one shared order. */
+/** Locks the named rows in the one shared order. */
 export async function lockRows(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   rows: RowLocks,
+  mode: "update" | "share" = "update",
 ): Promise<void> {
+  const strength = mode === "share" ? Prisma.sql`FOR SHARE` : Prisma.sql`FOR UPDATE`;
   for (const [rank, table] of LOCK_ORDER.entries()) {
     const value = rows[table];
     if (!value) continue;
@@ -29,7 +40,7 @@ export async function lockRows(
     if (isVitestRuntime()) recordInOrder(tx, rank, ids);
     await tx.$queryRaw`
       SELECT id FROM ${Prisma.raw(table)} WHERE id = ANY(${ids}::text[])
-      ORDER BY id COLLATE "C" FOR UPDATE`;
+      ORDER BY id COLLATE "C" ${strength}`;
   }
 }
 

@@ -5,7 +5,7 @@ import {
   redactSecrets,
   redactSecretsAfter,
 } from "@rakazo/core";
-import { RunHistoryWriteError, recordUsage, runLeaseTopic } from "@rakazo/db";
+import { RunHistoryWriteError, recordUsage } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
@@ -15,6 +15,7 @@ import type { RunContext } from "../assembly/run-context.js";
 import { saveTurnCheckpoint, saveTurnForHandback } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { isExactNoResponse } from "../assembly/silent-reply.js";
+import { watchRunLease } from "../lifecycle/run-lease-watch.js";
 import { requeueComputerRun, requeueInterruptedRun } from "../lifecycle/run-lifecycle.js";
 import { subagentMarksUnread } from "../lifecycle/run-notifications.js";
 import {
@@ -119,8 +120,9 @@ export async function consumeRunEvents(
   };
   // A quiet model call or a long tool streams no events, so Stop would otherwise go unseen
   // until the next event or heartbeat.
-  let watching = true;
-  const watch = watchRunLease(ctx, () => watching);
+  const watch = watchRunLease(deps, runId, async (active) => {
+    if ((await runLeaseLost(ctx, active)) && active()) ctx.abortController.abort();
+  });
   try {
     for await (const event of withRuntimeCleanup(events, ctx.toolAbortController)) {
       if (ctx.state.approval.pausePending) return true;
@@ -223,65 +225,10 @@ export async function consumeRunEvents(
     }
     return false;
   } finally {
-    watching = false;
     await watch.stop();
     // Run completion clears thinking too; never let this replace the turn's own outcome.
     await publishThinking(false).catch(() => {});
   }
-}
-
-/** Without a database-backed signal, such as on an embedded database, a turn looks this often. */
-const UNSIGNALLED_LEASE_CHECK_MS = 1_000;
-
-/**
- * Look at the run whenever the database signals a change to its status, lease or takeover,
- * and once right after listening so a change made before then is not missed. A lost lease
- * aborts the turn. The heartbeat stays the backup when a signal could not arrive.
- */
-function watchRunLease(ctx: RunContext, active: () => boolean) {
-  const { realtime } = ctx.deps;
-  let checking = false;
-  let again = false;
-  const check = () => {
-    if (!active()) return;
-    if (checking) {
-      again = true;
-      return;
-    }
-    checking = true;
-    void bestEffort(
-      "check run lease",
-      runLeaseLost(ctx, active).then((lost) => {
-        // A read still in flight when the turn ended must not cancel the work that follows it.
-        if (lost && active()) ctx.abortController.abort();
-      }),
-    ).finally(() => {
-      checking = false;
-      if (again) {
-        again = false;
-        check();
-      }
-    });
-  };
-  const subscribed = realtime
-    ? bestEffort(
-        "watch run lease",
-        realtime.subscribe(runLeaseTopic(ctx.runId), check).then((unsubscribe) => {
-          check();
-          return unsubscribe;
-        }),
-      )
-    : Promise.resolve(undefined);
-  const backup = realtime?.describe().capabilities.distributed
-    ? undefined
-    : setInterval(check, UNSIGNALLED_LEASE_CHECK_MS);
-  backup?.unref?.();
-  return {
-    async stop() {
-      clearInterval(backup);
-      await (await subscribed)?.();
-    },
-  };
 }
 
 /** Whether the run is no longer this attempt's: cancelled, released, or its takeover ended. */

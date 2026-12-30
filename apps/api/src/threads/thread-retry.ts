@@ -17,6 +17,7 @@ import {
 import * as z from "zod";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { enqueueRunsNeedingContinue } from "./send-receipt.js";
+import { lockDirectChatRoute, sameExternalChat } from "./thread-external-chat.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { lockAndLoadGroupMembers } from "./thread-target.js";
 
@@ -102,16 +103,49 @@ export async function retryThreadRun(
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const members =
         target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
-      await lockRows(tx, { threads: target.threadId });
+      const externalChat =
+        target.kind === "bot" ? await lockDirectChatRoute(tx, actor, target) : undefined;
+      if (target.kind === "group") await lockRows(tx, { threads: target.threadId });
+      const assertRetryRoute = (run: {
+        botId: string;
+        trigger: string;
+        routineId: string | null;
+        delegatedFromRunId: string | null;
+        externalChatId: string | null;
+        externalChatRevision: number | null;
+      }) => {
+        if (
+          !sameExternalChat(run, externalChat) ||
+          (externalChat &&
+            (target.kind !== "bot" ||
+              run.botId !== target.botId ||
+              run.trigger !== "user" ||
+              run.routineId ||
+              run.delegatedFromRunId))
+        )
+          throw new StaleRetryError();
+      };
       // A concurrent request may have just queued this retry while we waited for the lock.
       const existing = await tx.run.findUnique({
         where: { retryOfRunId: runId },
-        select: { id: true, status: true, threadId: true, userId: true, botId: true },
+        select: {
+          id: true,
+          status: true,
+          threadId: true,
+          userId: true,
+          botId: true,
+          trigger: true,
+          routineId: true,
+          delegatedFromRunId: true,
+          externalChatId: true,
+          externalChatRevision: true,
+        },
       });
       if (existing) {
         if (existing.threadId !== target.threadId || existing.userId !== actor.userId) {
           throw new IsolationError();
         }
+        assertRetryRoute(existing);
         if (
           existing.status === "cancelled" ||
           (members && !members.some((member) => member.botId === existing.botId))
@@ -125,6 +159,7 @@ export async function retryThreadRun(
         omit: { prompt: false },
       });
       if (!failed) throw new IsolationError();
+      assertRetryRoute(failed);
       const botId = failed.botId;
       if (members && !members.some((member) => member.botId === botId)) {
         throw new StaleRetryError();
@@ -146,6 +181,8 @@ export async function retryThreadRun(
           groupReplyOptional: failed.groupReplyOptional,
           sourceMessageId: source.id,
           retryOfRunId: failed.id,
+          externalChatId: failed.externalChatId,
+          externalChatRevision: failed.externalChatRevision,
           ...(failed.modelPinned
             ? {
                 modelProvider: failed.modelProvider,

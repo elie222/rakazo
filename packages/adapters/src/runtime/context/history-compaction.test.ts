@@ -254,6 +254,7 @@ type HarnessMessage = {
   botId?: string;
   blocks: MessageBlock[];
   authorUserId?: string;
+  externalChat?: boolean;
 };
 
 function compactionHarness(
@@ -549,6 +550,27 @@ describe("recordHistoryCompactAttemptsExhausted", () => {
 });
 
 describe("compactHistory", () => {
+  it("advances past external chat without summarizing it, then summarizes ordinary messages", async () => {
+    const messages: HarnessMessage[] = Array.from({ length: 53 }, (_, seq) => ({
+      seq,
+      role: "user",
+      blocks: [{ kind: "text", text: seq <= 50 ? "Muse transcript" : "Rakazo transcript" }],
+      externalChat: seq <= 50,
+    }));
+    const harness = compactionHarness({ deploymentModelKey: "openrouter-key", messages });
+
+    await compactHistory(harness.deps, "thread-1");
+    expect(harness.runtime.run).not.toHaveBeenCalled();
+    expect(harness.thread.historyCompactedUpToSeq).toBe(49);
+
+    await compactHistory(harness.deps, "thread-1");
+    expect(harness.runtime.run).toHaveBeenCalledOnce();
+    const [request] = harness.runtime.run.mock.calls[0]!;
+    expect(request.prompt).toContain("Rakazo transcript");
+    expect(request.prompt).not.toContain("Muse transcript");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(52);
+  });
+
   it("summarizes the next batch, saves it through the provider, and advances the cursor", async () => {
     const harness = compactionHarness({ deploymentModelKey: "openrouter-key" });
 

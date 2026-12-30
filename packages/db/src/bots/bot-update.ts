@@ -7,12 +7,19 @@ import { currentDbContext, runAsSystemInTransaction } from "../database/row-secu
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
+import type { ExternalChatChange } from "./bot-external-chat.js";
+import {
+  assertAssistantChatUnshared,
+  lockAssistantChatServers,
+  updateBotExternalChat,
+} from "./bot-external-chat.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { botSettingsLock } from "./bot-locks.js";
 import {
   assertBotIdleForModeSwitch,
   assertCanChangeLockedBot,
   ensureMemberThread,
+  lockBotForSettings,
 } from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
@@ -30,7 +37,15 @@ export async function commitBotUpdate(
     spaceId: string;
     threadId: string;
     botId: string;
-    data: Omit<Prisma.BotUncheckedUpdateInput, "instructions"> & { instructions?: string };
+    data: Omit<
+      Prisma.BotUncheckedUpdateInput,
+      "instructions" | "externalChatId" | "externalChatRevision"
+    > & {
+      instructions?: string;
+      externalChatId?: never;
+      externalChatRevision?: never;
+    };
+    externalChat?: ExternalChatChange;
     isPrimary?: boolean;
     proactiveEnabled?: boolean;
     emitBotUpdated: boolean;
@@ -114,6 +129,7 @@ export async function commitBotUpdate(
     options.isPrimary === undefined &&
     options.proactiveEnabled === undefined &&
     !options.emitBotUpdated &&
+    options.externalChat === undefined &&
     options.data.conversationMode === undefined &&
     options.data.instructions === undefined &&
     !options.instructionRestore &&
@@ -148,6 +164,9 @@ export async function commitBotUpdate(
     // other is about to hide.
     await tx.$queryRaw`
       SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(options.botId)}, 0))::text AS "lock"`;
+    if (options.actor && options.externalChat !== undefined) {
+      await lockAssistantChatServers(tx, options.actor, options.botId, options.externalChat);
+    }
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -186,13 +205,29 @@ export async function commitBotUpdate(
         throw new ClientError("BAD_REQUEST", "Change one assistant setting at a time.");
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`primary:${userId}`}, 0))::text`;
     }
-    if (options.actor)
-      await assertCanChangeLockedBot(
-        tx,
-        options.actor,
-        options.botId,
-        data.conversationMode !== undefined,
-      );
+    const lockedBot = options.actor
+      ? await assertCanChangeLockedBot(
+          tx,
+          options.actor,
+          options.botId,
+          data.conversationMode !== undefined,
+        )
+      : options.externalChat !== undefined || data.conversationMode === "shared"
+        ? await lockBotForSettings(tx, options, options.botId)
+        : undefined;
+    if (lockedBot && data.conversationMode === "shared") assertAssistantChatUnshared(lockedBot);
+    const externalChat =
+      options.externalChat !== undefined && lockedBot
+        ? await updateBotExternalChat(tx, {
+            actor: options.actor,
+            spaceId: options.spaceId,
+            botId: options.botId,
+            bot: lockedBot,
+            change: options.externalChat,
+          })
+        : undefined;
+    if (externalChat && data.conversationMode === "shared")
+      assertAssistantChatUnshared(externalChat);
     if (options.isPrimary !== undefined || options.proactiveEnabled !== undefined) {
       const userId = options.actor!.userId;
       const primary = await tx.bot.findFirst({
@@ -259,7 +294,7 @@ export async function commitBotUpdate(
         : undefined;
     const { userId: ownerId, ...updated } = await tx.bot.update({
       where,
-      data,
+      data: { ...data, ...externalChat },
       select: {
         id: true,
         name: true,

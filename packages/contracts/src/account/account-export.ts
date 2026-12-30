@@ -136,6 +136,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     threadId: Id,
     seq: z.number().int(),
     role: z.string(),
+    externalChat: z.literal(true).optional(),
     blocks: json,
     botId: Id.nullable(),
     replyToMessageId: Id.nullable(),

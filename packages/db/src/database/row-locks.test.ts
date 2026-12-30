@@ -5,7 +5,7 @@ function transaction() {
   const locked: Array<{ sql: string; ids: unknown }> = [];
   const tx = {
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      locked.push({ sql: strings.join("?"), ids: values.at(-1) });
+      locked.push({ sql: strings.join("?"), ids: values[1] });
       return [];
     },
   };

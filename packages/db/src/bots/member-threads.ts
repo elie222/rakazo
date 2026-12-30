@@ -253,7 +253,7 @@ export async function assertCanChangeBot(
 
 export async function lockBotForSettings(
   tx: Prisma.TransactionClient,
-  actor: Pick<Actor, "spaceId" | "userId">,
+  actor: Pick<Actor, "spaceId">,
   botId: string,
 ) {
   const [bot] = await tx.$queryRaw<
@@ -265,9 +265,12 @@ export async function lockBotForSettings(
       computerId: string | null;
       computerSwitching: boolean;
       updatedAt: Date;
+      externalChatId: string | null;
+      externalChatRevision: number | null;
     }>
   >`
-    SELECT "userId", "conversationMode", "access", "spaceRole", "computerId", "computerSwitching", "updatedAt" FROM bots
+    SELECT "userId", "conversationMode", "access", "spaceRole", "computerId", "computerSwitching", "updatedAt",
+      "externalChatId", "externalChatRevision" FROM bots
     WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} FOR UPDATE`;
   if (!bot) throw new IsolationError();
   return bot;

@@ -319,6 +319,7 @@ async function* spaceRecords(
             id: true,
             seq: true,
             role: true,
+            externalChat: true,
             blocks: true,
             botId: true,
             replyToMessageId: true,
@@ -328,10 +329,11 @@ async function* spaceRecords(
             createdAt: true,
           },
         });
-        for (const { replyQuotes, pinnedAt, ...message } of messages)
+        for (const { externalChat, replyQuotes, pinnedAt, ...message } of messages)
           yield {
             type: "message",
             ...message,
+            ...(externalChat ? { externalChat } : {}),
             ...exportedReplyQuotes(message.id, replyQuotes),
             ...(pinnedAt ? { pinnedAt: iso(pinnedAt) } : {}),
             blocks: json(message.blocks),
