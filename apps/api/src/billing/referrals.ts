@@ -125,7 +125,7 @@ export function createReferrals(deps: {
     },
 
     /**
-     * Called whenever the invited organization's subscription grants access. The outcome is saved
+     * Called once the invited organization's first paid invoice settles. The outcome is saved
      * before granting and every grant is idempotent, so the next sync finishes an interrupted
      * reward exactly as decided. A failure never blocks the sync.
      */
