@@ -1270,6 +1270,18 @@ describe("createStreamingRedactor breaks between turns", () => {
 });
 
 describe("createStreamingRedactor", () => {
+  it("keeps percent-encoded credentials private across chunks without folding ordinary letters", () => {
+    const secrets = ["Demo+/", "Demo%2B%2F", "2fend"];
+    const text = "demo%2b%2f Demo%2B%2fend Demo%2b%2F tail";
+    const stream = createStreamingRedactor(secrets);
+    const live = Array.from(text, (chunk) => stream.push(chunk)).join("");
+    expect(live + stream.finish()).toBe("demo%2b%2f [redacted] [redacted] tail");
+    expect(containsSecret("Demo%2b%2f", secrets)).toBe(true);
+    expect(containsSecret("demo%2b%2f", secrets)).toBe(false);
+    expect(containsSecret("Demo%2b%2f", ["Demo%2B%2F"])).toBe(false);
+    expect(redactSecrets("other%2f Demo%2b%2f", secrets)).toBe("other%2f [redacted]");
+  });
+
   it.each(["45,123", "45° 7′ 22.8″N", "45%C2%B007%2722.8%22N", "4.5123e1"])(
     "keeps transformed coordinates private across chunks: %s",
     (angle) => {

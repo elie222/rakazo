@@ -14,8 +14,20 @@ export function oauthMaterialSecrets(material: OAuthMaterial): string[] {
   if (material.queryAuth) {
     const { secret } = material.queryAuth;
     add(secret);
-    add(new URLSearchParams({ q: secret }).toString().slice(2));
-    add(encodeURIComponent(toUSVString(secret)));
+    const form = new URLSearchParams({ q: secret }).toString().slice(2);
+    const scalar = toUSVString(secret);
+    add(scalar);
+    const component = encodeURIComponent(scalar);
+    // RFC 3986 escapes punctuation that encodeURIComponent leaves literal.
+    const strict = component.replace(
+      /[!'()*]/g,
+      (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+    // Proxies may serialize spaces as either "+" or "%20".
+    for (const spelling of [form.replaceAll("+", "%20"), component, strict]) {
+      add(spelling);
+      add(spelling.replaceAll("%20", "+"));
+    }
   }
   add(material.oauth?.tokens?.access_token);
   add(material.oauth?.tokens?.refresh_token);

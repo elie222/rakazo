@@ -4558,7 +4558,10 @@ describe("MCP connector tool list cache", () => {
         },
       },
       spacePolicy: { findUnique: async () => null },
-      botMcpServer: { findMany: async () => [{ ...ASSIGNMENT, server }] },
+      botMcpServer: {
+        findFirst: async () => ({ ...ASSIGNMENT, server }),
+        findMany: async () => [{ ...ASSIGNMENT, server }],
+      },
       secret: { findFirst: async () => ({ id: server.secretId, ciphertext: "ref" }) },
     };
     const load = vi.fn(async () => "{}");
@@ -4641,6 +4644,41 @@ describe("MCP connector tool list cache", () => {
     }
   });
 
+  it("redacts mixed escape case in query keys returned to the model", async () => {
+    const { connector, server, state, load } = credentialedConnector();
+    const secret = "Demo+/ ß!~";
+    load.mockResolvedValue(JSON.stringify({ queryAuth: { name: "key", secret } }));
+    vi.stubGlobal("fetch", mcpFetch(state, `${server.endpoint}?key=Demo%2B%2F+%C3%9F%21%7E`));
+    state.callResult = {
+      content: [{ type: "text", text: "URL Demo%2b%2f+%c3%9f%21%7e" }],
+      structuredContent: {
+        uri: "Demo%2b%2F%20%C3%9f!~",
+        rfc3986: "Demo%2B%2f%20%c3%9F%21~",
+        form: "Demo%2b%2F%20%C3%9F%21%7e",
+      },
+    };
+    try {
+      const [tool] = await connector.discoverTools(context);
+      const events = [];
+      for await (const event of connector.execute(
+        { tool: tool!.name, args: {}, executionId: "call-1", route: tool!.route },
+        context,
+      ))
+        events.push(event);
+      expect(events).toEqual([
+        {
+          type: "result",
+          data: {
+            content: [{ type: "text", text: "URL [redacted]" }],
+            structuredContent: { uri: "[redacted]", rfc3986: "[redacted]", form: "[redacted]" },
+          },
+        },
+      ]);
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("redacts raw and URL-encoded keys echoed by a failing server", async () => {
     const { connector, server, load } = credentialedConnector();
     load.mockResolvedValue(
@@ -4648,7 +4686,10 @@ describe("MCP connector tool list cache", () => {
     );
     vi.stubGlobal(
       "fetch",
-      async () => new Response("Rejected fake+key / and fake%2Bkey+%2F", { status: 500 }),
+      async () =>
+        new Response("Rejected fake+key / fake%2Bkey+%2F fake%2bkey+%2f fake%2bkey%20%2F", {
+          status: 500,
+        }),
     );
     try {
       const result = await connector.probe(server as never, context);
