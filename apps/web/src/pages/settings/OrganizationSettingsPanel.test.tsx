@@ -287,6 +287,32 @@ describe("renaming the organization", () => {
     expect(organizations.rename).toHaveBeenCalledTimes(1);
   });
 
+  it("does not save an old name over a rename made elsewhere", async () => {
+    async function renamedElsewhere(name: string) {
+      organizations.list.mockResolvedValue(listed(name));
+      await act(() => queryClient.invalidateQueries());
+      await settle();
+    }
+    await render();
+    await renamedElsewhere("Theirs");
+    await act(async () => {
+      nameInput().focus();
+      nameInput().blur();
+    });
+    expect(organizations.rename).not.toHaveBeenCalled();
+    expect(nameInput().value).toBe("Theirs");
+
+    // A name saved here gives way to a later rename too.
+    organizations.list.mockResolvedValue(listed("Team"));
+    await type(nameInput(), "Team");
+    await act(async () => commit());
+    await settle();
+    await renamedElsewhere("Other");
+    await act(async () => commit());
+    expect(organizations.rename).toHaveBeenCalledTimes(1);
+    expect(nameInput().value).toBe("Other");
+  });
+
   it("still shows the new name elsewhere when the panel has gone before the rename ends", async () => {
     const renaming = deferred<{ id: string; name: string }>();
     organizations.rename.mockReturnValue(renaming.promise);

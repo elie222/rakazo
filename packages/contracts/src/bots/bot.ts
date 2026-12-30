@@ -214,6 +214,7 @@ export type BotSection = z.infer<typeof BotSectionSchema>;
 export const BOT_NAME_MAX_LENGTH = 80;
 export const BOT_DESCRIPTION_MAX_LENGTH = 4000;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 20000;
+export const AllowedSkillIdsSchema = z.array(z.string().trim().min(1).max(120)).max(200);
 
 export const AVATAR_DESIGNER_PREFIX = "avatar-designer:";
 

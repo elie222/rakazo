@@ -256,12 +256,15 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
     return signal ? withAbort(this.addressLookup, signal) : this.addressLookup;
   }
 
-  /** A deep link's "/start <code>" reaches linking as a message; Rakazo handles no commands. */
+  /**
+   * Rakazo handles no commands, so each reaches the bot as a message, a deep link's
+   * "/start <code>" included. A bare "/start" only opens the chat, so it stays unanswered.
+   */
   protected override parseSlashCommand(
     message: Parameters<TelegramAdapter["parseSlashCommand"]>[0],
   ): ReturnType<TelegramAdapter["parseSlashCommand"]> {
     const command = super.parseSlashCommand(message);
-    return command?.command === "/start" && command.text ? null : command;
+    return command?.command === "/start" && !command.text ? command : null;
   }
 
   protected override async telegramFetch<TResult>(
@@ -299,6 +302,16 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
     return !card && typeof message === "object" && "markdown" in message
       ? telegramFallbackText(message.markdown)
       : super.renderPlainTextMessage(message, card);
+  }
+
+  /** The SDK gives a video note, its message's only file, no type. The Bot API says it is MPEG4. */
+  protected override extractAttachments(
+    message: Parameters<TelegramAdapter["extractAttachments"]>[0],
+  ): ReturnType<TelegramAdapter["extractAttachments"]> {
+    const attachments = super.extractAttachments(message);
+    return message.video_note
+      ? attachments.map((file) => ({ ...file, name: "video-note.mp4", mimeType: "video/mp4" }))
+      : attachments;
   }
 }
 

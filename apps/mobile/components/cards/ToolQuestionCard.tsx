@@ -142,7 +142,7 @@ export function ToolQuestionCard({
 }: {
   block: ToolQuestionBlock;
   messageId: string;
-  target: MobileArtifactTarget;
+  target: MobileArtifactTarget & { sideThreadId?: string };
   canAnswer: boolean;
   onDone?: () => void | Promise<void>;
 }) {

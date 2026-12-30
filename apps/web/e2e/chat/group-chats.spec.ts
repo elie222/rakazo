@@ -246,9 +246,9 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await captureScreenshot(page, testInfo, "answered-question-composer-reply");
 
   const firstMessage = transcript.locator("[data-message-id]").first();
-  await firstMessage.hover();
   const replyButton = firstMessage.getByRole("button", { name: "Reply" });
-  await expect(replyButton).toBeVisible();
+  // Focus keeps the buttons usable when a late reply moves the message from under the pointer.
+  await replyButton.focus();
   await replyButton.click();
   await expect(page.getByTestId("reply-chip")).toContainText(`You: ${sentText}`);
   await expect(

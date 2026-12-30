@@ -546,6 +546,8 @@ export function BotSettings({
         setVoiceId(saved[4]);
       }
       setError(errorText(err, t`Could not save`));
+      // The skills row holds its own choice and undoes it when this rejects.
+      if (patchOverrides?.allSkills !== undefined) throw err;
     } finally {
       pendingSavesRef.current -= 1;
       if (pendingSavesRef.current === 0) {
