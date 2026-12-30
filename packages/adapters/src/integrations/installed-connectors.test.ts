@@ -947,6 +947,28 @@ describe("OpenAPI connector import", () => {
     expect(String(fetch.mock.calls[0]![0])).toBe("https://93.184.216.34/v1/items");
   });
 
+  it.each([
+    [100, 0],
+    [101, 1],
+  ])("keeps 100 of %i operations and counts %i left out", async (total, omitted) => {
+    const paths = Object.fromEntries(
+      Array.from({ length: total }, (_, index) => [
+        `/items/${index}`,
+        { get: { operationId: `getItem${index}` } },
+      ]),
+    );
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ paths: { ...paths, "/unnamed": { get: {} } } }));
+    const prepared = await prepareApiInstall({
+      source: "https://93.184.216.34/openapi.json",
+      config: { openApi: true, auth: { type: "none" } },
+      remote: { fetch },
+    });
+    expect(prepared.operationCount).toBe(100);
+    expect(prepared.omittedOperationCount).toBe(omitted);
+  });
+
   describe("real-world OpenAPI documents", () => {
     const listPaths = { "/items": { get: { operationId: "listItems" } } };
     const importFrom = (document: Record<string, unknown>, url?: string) =>

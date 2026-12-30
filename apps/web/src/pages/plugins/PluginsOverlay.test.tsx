@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
   me: vi.fn(),
+  toast: vi.fn(),
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -63,6 +64,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "Spinner",
     ].map((name) => [name, container]),
     ["useCopyText", () => [false, () => {}]],
+    ["toast", api.toast],
     [
       "DropdownMenuItem",
       ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>
@@ -139,6 +141,7 @@ beforeEach(() => {
   api.capabilities.list.mockReset().mockResolvedValue([]);
   api.capabilities.sourcePresets.mockReset().mockResolvedValue([]);
   api.capabilities.install.mockReset().mockResolvedValue({ id: "cap-1" });
+  api.toast.mockReset();
   api.capabilities.catalogSearch
     .mockReset()
     .mockImplementation(async (input: { usePublicCatalog?: boolean }) =>
@@ -557,4 +560,51 @@ it("installs a self-hosted Postiz API preset with an encrypted API key instead o
     credential: "synthetic-postiz-api-key",
     config: { preset: "postiz-api" },
   });
+});
+
+async function addOpenApiSource() {
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  const openApi = [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === "OpenAPI",
+  )!;
+  await act(async () => openApi.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  await flush();
+}
+
+it.each([
+  [140, [["Added the first 100 of 240 operations."]]],
+  [0, []],
+])("says so when an import left %i operations out", async (omittedOperationCount, toasts) => {
+  api.capabilities.install.mockResolvedValue({
+    id: "cap-1",
+    operationCount: 100,
+    omittedOperationCount,
+  });
+  await addOpenApiSource();
+
+  expect(api.capabilities.install).toHaveBeenCalledOnce();
+  expect(api.toast.mock.calls).toEqual(toasts);
+});
+
+it("leaves you where you went when a slow import finishes after you left its form", async () => {
+  const installed = deferred<unknown>();
+  api.capabilities.install.mockReturnValue(installed.promise);
+  await addOpenApiSource();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click(),
+  );
+  await act(async () =>
+    installed.resolve({ id: "cap-1", operationCount: 100, omittedOperationCount: 140 }),
+  );
+  await flush();
+
+  expect(api.toast).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain("Your apps");
 });

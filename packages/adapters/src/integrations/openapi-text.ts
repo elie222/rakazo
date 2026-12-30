@@ -1,8 +1,49 @@
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { cancelResponseBody } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { parse as parseYaml } from "yaml";
+import type { RemoteTransportDependencies, RemoteUrlPolicy } from "../mcp/remote-mcp.js";
+import { createSafeRemoteFetch } from "../mcp/remote-mcp.js";
+import { readBoundedText } from "./connector-http.js";
+import { combineSignals } from "./connector-safety.js";
+
+type DocumentRequest = { url: URL; headers: Record<string, string> };
+
+/** The document's host need not be the API's, so it gets the credential only when it asks. */
+export async function loadOpenApiDocument(
+  open: DocumentRequest,
+  keyed: DocumentRequest | undefined,
+  signal?: AbortSignal,
+  remote: RemoteTransportDependencies & RemoteUrlPolicy = {},
+): Promise<Record<string, unknown>> {
+  const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
+  const deadline = combineSignals(signal, AbortSignal.timeout(15_000));
+  const send = ({ url, headers }: DocumentRequest) => safeFetch(url, { headers, signal: deadline });
+  try {
+    let response = await send(open);
+    if (keyed && (response.status === 401 || response.status === 403)) {
+      cancelResponseBody(response);
+      response = await send(keyed);
+    }
+    if (!response.ok) {
+      cancelResponseBody(response);
+      throw new ConnectionSetupError(`OpenAPI document returned HTTP ${response.status}`);
+    }
+    const size = Number(response.headers.get("content-length") ?? 0);
+    if (size > 2_000_000) {
+      cancelResponseBody(response);
+      throw new ConnectionSetupError("OpenAPI document is too large");
+    }
+    const { text, truncated } = await readBoundedText(response, 2_000_000);
+    if (truncated) throw new ConnectionSetupError("OpenAPI document is too large");
+    return parseOpenApiText(text);
+  } finally {
+    await bestEffort("close OpenAPI document fetch", safeFetch.close());
+  }
+}
 
 /** OpenAPI documents may be published as JSON or YAML; JSON is tried first. */
-export function parseOpenApiText(text: string): Record<string, unknown> {
+function parseOpenApiText(text: string): Record<string, unknown> {
   let document: unknown;
   try {
     document = JSON.parse(text);

@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { act, createElement, useEffect, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { Alert } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Integrations from "../../app/(settings)/integrations";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
@@ -1720,20 +1721,23 @@ it("keeps the search over an open app and returns to the results on a new search
   expect(container.textContent).toContain("Example app");
 });
 
+/** Chooses an entry of the header's native menu. */
+function pick(label: string) {
+  return act(async () =>
+    state.navigation.setOptions.mock.calls
+      .findLast(([options]) => options.unstable_headerRightItems)?.[0]
+      .unstable_headerRightItems()[0]
+      .menu.items.find((entry: { label: string }) => entry.label === label)
+      .onPress(),
+  );
+}
+
 it("clears a failed add when another type is picked from the header menu", async () => {
   state.headerMenu = true;
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
     proc === "mcp/servers/create" ? Promise.reject(new Error()) : fallback?.(proc, args),
   );
-  const pick = (label: string) =>
-    act(async () =>
-      state.navigation.setOptions.mock.calls
-        .findLast(([options]) => options.unstable_headerRightItems)?.[0]
-        .unstable_headerRightItems()[0]
-        .menu.items.find((entry: { label: string }) => entry.label === label)
-        .onPress(),
-    );
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
@@ -1974,3 +1978,40 @@ it("installs a self-hosted Postiz API preset with an API key instead of MCP OAut
     expect.anything(),
   );
 });
+
+it.each([
+  ["shown", 140, [["Added the first 100 of 240 operations."]]],
+  ["shown", 0, []],
+  ["left", 140, []],
+])(
+  "on a screen %s, says so when an import left %i operations out",
+  async (screen, omitted, alerts) => {
+    state.headerMenu = true;
+    vi.mocked(Alert.alert).mockClear();
+    const fallback = state.rpc.getMockImplementation();
+    const installed = deferred<unknown>();
+    state.rpc.mockImplementation((proc: string, args: unknown) =>
+      proc === "capabilities/install" ? installed.promise : fallback?.(proc, args),
+    );
+    await render();
+    await act(async () => catalog.resolve([]));
+    await settle();
+    await pick("OpenAPI");
+    await press("Verify and add");
+    if (screen === "left") {
+      state.focused = false;
+      await render();
+    }
+    await act(async () =>
+      installed.resolve({ id: "cap-1", operationCount: 100, omittedOperationCount: omitted }),
+    );
+    await settle();
+
+    expect(state.rpc).toHaveBeenCalledWith(
+      "capabilities/install",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(vi.mocked(Alert.alert).mock.calls).toEqual(alerts);
+  },
+);

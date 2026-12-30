@@ -166,7 +166,7 @@
   "packages/adapters/src/devices/transport/desktop-forwarding.ts": 2,
   "packages/adapters/src/devices/transport/user-device-client.ts": 4,
   "packages/adapters/src/integrations/graphql-connectors.ts": 2,
-  "packages/adapters/src/integrations/installed-connectors.ts": 2,
+  "packages/adapters/src/integrations/installed-connectors.ts": 1,
   "packages/adapters/src/integrations/plugin-marketplace.ts": 1,
   "packages/adapters/src/mcp/mcp-connector.ts": 1,
   "packages/adapters/src/mcp/mcp-package-installer.ts": 6,
