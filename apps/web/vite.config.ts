@@ -41,9 +41,9 @@ export default defineConfig(({ command, mode }) => {
   const proxy = apiProxy(api, () => proxyHosts);
   return {
     optimizeDeps: {
-      // Shell and markdown are lazy-loaded; crawling Shell at dev startup prevents mid-navigation
-      // dep re-optimization (504 Outdated Optimize Dep) in dev and E2E runs.
-      entries: ["index.html", "src/pages/Shell.tsx"],
+      // Shell, settings, and markdown are lazy-loaded; crawling them at dev startup prevents
+      // mid-navigation dep re-optimization (504 Outdated Optimize Dep) in dev and E2E runs.
+      entries: ["index.html", "src/pages/Shell.tsx", "src/pages/settings/SettingsOverlay.tsx"],
     },
     build: {
       sourcemap: !e2ePreview,
