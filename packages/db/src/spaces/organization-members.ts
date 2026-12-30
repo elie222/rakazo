@@ -16,6 +16,7 @@ import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.j
 import { MemberBudgetPermissionError, monthlyMemberUsage } from "../billing/member-budget.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import {
@@ -209,7 +210,7 @@ export async function setMemberBudget(
     if (!role) throw new OrganizationMemberNotFoundError();
     if (actor !== "owner" && (role === "owner" || userId === memberUserId))
       throw new MemberBudgetPermissionError();
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { model_credit_accounts: organizationId });
     await tx.member.update({
       where: { organizationId_userId: { organizationId, userId: memberUserId } },
       data: { monthlyCreditBudgetCents: budgetCents },

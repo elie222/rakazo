@@ -1,4 +1,5 @@
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { hasBillingAccess, isOwnerRole } from "./billing.js";
 import { trialTerms } from "./billing-configuration.js";
 import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
@@ -26,7 +27,7 @@ export async function grantModelCredit(
   if (amountMicros <= 0n) return "ineligible";
   await creditAccount(prisma, organizationId);
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { model_credit_accounts: organizationId });
     if (await tx.billingEntry.findUnique({ where: { source: id }, select: { id: true } }))
       // Only the owner it was given to: one who took the organization over later got nothing.
       return (await tx.user.findFirst({
@@ -35,7 +36,7 @@ export async function grantModelCredit(
       }))
         ? "already-granted"
         : "ineligible";
-    await tx.$queryRaw`SELECT "organizationId" FROM billing_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { billing_accounts: organizationId });
     const organization = await tx.organization.findUnique({
       where: { id: organizationId },
       select: {

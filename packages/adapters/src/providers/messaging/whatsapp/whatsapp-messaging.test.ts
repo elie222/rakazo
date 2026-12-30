@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import type { AttachmentTransport } from "@chat-adapter/shared";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import {
@@ -24,7 +24,7 @@ function surface() {
         whatsappVerifyToken: "fake-verify-token",
         whatsappApiUrl: undefined,
         whatsappBotUsername: undefined,
-        whatsappMediaMaxBytes: ATTACHMENT_MAX_BYTES,
+        whatsappMediaMaxBytes: ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
       },
       {},
     ),
@@ -233,11 +233,11 @@ describe("WhatsApp inbound file downloads", () => {
   it("holds files to the default upload limit when none is set", async () => {
     lookup();
     const whatsapp = downloader();
-    await expect(whatsapp.downloadMedia("media-1", serves(ATTACHMENT_MAX_BYTES))).resolves.toBe(
-      ATTACHMENT_MAX_BYTES,
-    );
     await expect(
-      whatsapp.downloadMedia("media-1", serves(ATTACHMENT_MAX_BYTES + 1, false)),
+      whatsapp.downloadMedia("media-1", serves(ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES)),
+    ).resolves.toBe(ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES);
+    await expect(
+      whatsapp.downloadMedia("media-1", serves(ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES + 1, false)),
     ).rejects.toThrow("Attachment exceeds the download limit");
   });
 

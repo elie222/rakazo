@@ -3,6 +3,7 @@ import { ModelAccountError, routineWakeupJob } from "@rakazo/adapter-kit";
 import type { RunErrorKind } from "@rakazo/contracts";
 import { nextCronDateAcross, nextRoutineRunDateAcross, normalizeRunError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { lockRows } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 /** The first account-error failure holds the routine this long; each further one doubles it. */
@@ -171,7 +172,7 @@ async function updateSchedule(
   const { routineId } = run;
   try {
     const changed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await tx.$queryRaw`SELECT id FROM routines WHERE id = ${routineId} FOR UPDATE`;
+      await lockRows(tx, { routines: routineId });
       const routine = await tx.routine.findUnique({
         where: { id: routineId },
         select: {
