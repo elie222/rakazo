@@ -38,6 +38,18 @@ let maxControlNodes = 8000
 struct ControlSnapshot<Item> {
   let items: [Item]
   let truncated: Bool
+
+  // Unprompted direct press requires proving no same-label sibling exists anywhere
+  // in the window, so a truncated walk must fail closed.
+  func unique(where matches: (Item) -> Bool) -> Item? {
+    guard !truncated else { return nil }
+    var found: Item?
+    for item in items where matches(item) {
+      if found != nil { return nil }
+      found = item
+    }
+    return found
+  }
 }
 
 // Walk controls breadth-first up to a bounded node cap so shallow window chrome

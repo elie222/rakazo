@@ -109,11 +109,8 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
     }
     guard step == "press", let role = request["role"] as? String,
       let label = request["label"] as? String else { return "stale" }
-    func unique(_ snapshot: ControlSnapshot<Control>?) -> Control? {
-      let matches = snapshot?.items.filter { $0.role == role && $0.label == label }
-      return matches?.count == 1 ? matches?.first : nil
-    }
-    guard let before = unique(original), let current = unique(controls(root)),
+    guard let before = original?.unique(where: { $0.role == role && $0.label == label }),
+      let current = controls(root)?.unique(where: { $0.role == role && $0.label == label }),
       CFEqual(before.node, current.node), before.box == current.box,
       let owner: AXUIElement = attribute(current.node, kAXWindowAttribute), CFEqual(owner, root),
       let enabled: Bool = attribute(current.node, kAXEnabledAttribute), enabled,

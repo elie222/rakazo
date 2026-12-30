@@ -63,6 +63,19 @@ let bounded = walk(browser, maxNodes: 8)
 precondition(bounded != nil)
 precondition(bounded!.truncated)
 precondition(bounded!.items == ["Reload"])
+// Truncated snapshots must fail closed on unprompted direct press, even when a label looks unique.
+precondition(bounded!.unique(where: { $0 == "Reload" }) == nil)
+
+// Complete snapshots resolve a unique control and reject duplicates.
+let duplicate = FakeNode("AXWindow", children: [
+  FakeNode("AXButton", label: "Save"),
+  FakeNode("AXButton", label: "Save"),
+  FakeNode("AXButton", label: "Cancel"),
+])
+let complete = walk(duplicate, maxNodes: 10)
+precondition(complete != nil && !complete!.truncated)
+precondition(complete!.unique(where: { $0 == "Cancel" }) == "Cancel")
+precondition(complete!.unique(where: { $0 == "Save" }) == nil)
 
 // Exact boundary is not marked truncated; one more node marks truncated.
 let three = FakeNode("AXWindow", children: [
