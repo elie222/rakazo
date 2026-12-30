@@ -3,6 +3,7 @@ import {
   mcpApprovalProvider,
   mcpEndpointRequiresOAuthClient,
   mcpOAuthIssuerHint,
+  mcpPresetClientRequirement,
 } from "./mcp-oauth-issuers.js";
 import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
 
@@ -54,6 +55,25 @@ describe("mcpEndpointRequiresOAuthClient", () => {
     for (const path of ["devtools", "whatsapp_business_tools", "ads-other"]) {
       expect(mcpEndpointRequiresOAuthClient(`https://mcp.facebook.com/${path}`)).toBe(false);
       expect(mcpOAuthIssuerHint(`https://www.facebook.com/${path}`)).toBeUndefined();
+    }
+  });
+  it("works when URL.canParse is undefined", () => {
+    const originalCanParse = Object.getOwnPropertyDescriptor(URL, "canParse");
+    Object.defineProperty(URL, "canParse", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(mcpPresetClientRequirement("https://gmailmcp.googleapis.com/mcp/v1")).toEqual({
+        requiresClientSecret: true,
+      });
+      expect(mcpPresetClientRequirement("not-a-url")).toBeUndefined();
+      expect(mcpOAuthIssuerHint("https://accounts.google.com")).toMatchObject({ name: "Google" });
+    } finally {
+      if (originalCanParse) {
+        Object.defineProperty(URL, "canParse", originalCanParse);
+      }
     }
   });
 });
