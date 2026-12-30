@@ -10,6 +10,7 @@ import {
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
+import { lockRows } from "../database/row-locks.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -918,7 +919,7 @@ export async function assertRunCanWriteHistory(
 ) {
   if (!runId) return;
   const lease = options?.lease;
-  if (lease) await tx.$queryRaw`SELECT id FROM runs WHERE id = ${runId} FOR SHARE`;
+  if (lease) await lockRows(tx, { runs: runId }, { mode: "share" });
   const run = await tx.run.findUnique({
     where: { id: runId },
     select: {

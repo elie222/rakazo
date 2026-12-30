@@ -5,6 +5,7 @@ import type { CloudAgent, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  lockRows,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -83,10 +84,8 @@ export async function executeCloudAgentTool(
   if (name === "cloud_agent_launch") {
     const result = await deps.prisma.$transaction(async (tx) => {
       // Serialize with clearThread before creating either the intent or its card.
-      await tx.thread.update({
-        where: { id: run.threadId, spaceId: context.spaceId },
-        data: { nextMessageSeq: { increment: 0 } },
-      });
+      const [thread] = await lockRows(tx, { threads: run.threadId }, { spaceId: context.spaceId });
+      if (!thread) throw new Error("Cloud agent chat is gone");
       const existing = await tx.cloudAgent.findUnique({
         where: { operationKey: context.operationId },
       });

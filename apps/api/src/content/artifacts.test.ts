@@ -629,7 +629,7 @@ describe("configured artifact upload limit", () => {
     ).rejects.toThrow("Unsupported attachment type");
     expect(put).not.toHaveBeenCalled();
   });
-  it("rejects oversized attachments before storage and accepts uploads above the old cap", async () => {
+  it("caps legacy base64 RPC uploads at 10 MiB even when streaming uploads allow more", async () => {
     const stored = new Error("reached storage");
     const put = vi.fn().mockRejectedValue(stored);
     const deps = {
@@ -644,9 +644,9 @@ describe("configured artifact upload limit", () => {
         mimeType: "text/plain",
         contentBase64: Buffer.alloc(size).toString("base64"),
       });
-    await expect(upload(deps.maxUploadSizeBytes + 1)).rejects.toThrow("12 MiB limit");
+    await expect(upload(10 * 1024 * 1024 + 1)).rejects.toThrow("10 MiB limit");
     expect(put).not.toHaveBeenCalled();
-    await expect(upload(deps.maxUploadSizeBytes)).rejects.toBe(stored);
+    await expect(upload(10 * 1024 * 1024)).rejects.toBe(stored);
     expect(put).toHaveBeenCalledOnce();
   });
 });

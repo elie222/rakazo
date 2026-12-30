@@ -184,14 +184,12 @@ export function fakePurchasePrisma(fixture: {
     ...spending.client,
     purchase,
     thread: {
-      updateMany: async ({ where }: { where: Row }) => ({
-        count:
-          live.thread &&
-          where.id === fixture.threadId &&
-          where.historyCompactionGeneration === live.threadGeneration
-            ? 1
-            : 0,
-      }),
+      count: async ({ where }: { where: Row }) =>
+        live.thread &&
+        where.id === fixture.threadId &&
+        where.historyCompactionGeneration === live.threadGeneration
+          ? 1
+          : 0,
       findUniqueOrThrow: async () => ({ historyCompactionGeneration: live.threadGeneration }),
     },
     spaceMember: { findUnique: async () => (live.member ? { id: "member" } : null) },

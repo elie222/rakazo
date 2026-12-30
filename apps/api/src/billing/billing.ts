@@ -36,7 +36,6 @@ import {
   computerHourPriceMicros,
   createBillingAccount,
   creditAccount,
-  ensureUnifiedPlanAllowance,
   evictReadCache,
   expireModelCredits,
   fundableComputerAllowance,
@@ -67,6 +66,7 @@ import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
 import { activateByokPlan } from "./activate-byok-plan.js";
+import { notifyCreditsAdded, refreshOrganizationCredits } from "./billing-credits-refresh.js";
 import type { BillingService } from "./billing-service.js";
 import { createByokPlanChanger } from "./byok-plan-changes.js";
 import {
@@ -119,6 +119,7 @@ export function createBillingService(deps: {
   experiments?: Experiments;
   partnerProgram?: PartnerProgram;
   scheduleLifecycleEmail?: ScheduleLifecycleEmail;
+  onCreditsAdded?: (organizationId: string) => Promise<void> | void;
 }): BillingService {
   const { prisma, provider } = deps;
   const appUrl = `${deps.webOrigin}/app`;
@@ -210,11 +211,13 @@ export function createBillingService(deps: {
           where: { ...funded, mode: null },
           data,
         });
-        if (added)
+        if (added) {
           await prisma.modelCreditAccount.updateMany({
             where: { ...funded, pendingCreditCheckout: true },
             data,
           });
+          await notifyCreditsAdded(account.organizationId, deps.onCreditsAdded);
+        }
         if (first.count > 0)
           await bestEffort(
             "credits connect analytics",
@@ -680,15 +683,13 @@ export function createBillingService(deps: {
     async status(actor) {
       if (modelCredits) {
         const { organizationId, isOwner } = await organization(actor);
-        if (isOwner)
-          await applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) =>
-            getLogger().error("access grant failed", error),
-          );
+        await refreshOrganizationCredits(prisma, actor, organizationId, {
+          isOwner,
+          managedModelsAvailable: deps.managedModelsAvailable,
+          onCreditsAdded: deps.onCreditsAdded,
+        });
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
-        if (deps.managedModelsAvailable !== false) {
-          await ensureUnifiedPlanAllowance(prisma, organizationId);
-        }
         const hourMicros = deps.sandbox
           ? sandboxDisplayedHourMicros(deps.sandbox)
           : (computerHourPriceMicros(undefined) ?? 0);

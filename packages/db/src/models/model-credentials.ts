@@ -371,7 +371,7 @@ export async function lockValidatedCliConnection(
   const matched = await tx.$executeRaw`UPDATE user_model_credentials SET "secretId" = "secretId"
     WHERE id = ${checked.id} AND "userId" = ${checked.userId} AND "secretId" = ${checked.secretId}`;
   // Refresh replaces the catalog in place. Lock the validated version through the model write.
-  await lockRows(tx, { secrets: checked.secretId }, "share");
+  await lockRows(tx, { secrets: checked.secretId }, { mode: "share" });
   const catalog = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
     WHERE id = ${checked.secretId} AND "userId" = ${checked.userId} AND "spaceId" IS NULL
       AND encode(sha256(convert_to(ciphertext, 'UTF8')), 'hex') = ${checked.catalogHash}`;

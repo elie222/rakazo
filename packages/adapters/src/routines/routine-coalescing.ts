@@ -1,6 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import type { Prisma } from "@rakazo/db";
-import { appendEventInTransaction } from "@rakazo/db";
+import { appendEventInTransaction, lockRows } from "@rakazo/db";
 
 /**
  * The run key of a test run. The caller's id keeps another member from ever taking it, and the
@@ -61,8 +61,8 @@ export async function findPendingRoutineTick(
     modelPinned?: true;
   },
 ) {
-  // Cancellation records an event on the thread. Take that lock before any queued run rows.
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${config.threadId} FOR NO KEY UPDATE`;
+  // Cancellation records an event on the thread.
+  await lockRows(tx, { threads: config.threadId }, { mode: "noKeyUpdate" });
   const pristine: Prisma.RunWhereInput = {
     routineId: config.routineId,
     // Older firings did not distinguish recurring ticks from one-shot schedules.

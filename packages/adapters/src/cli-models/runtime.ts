@@ -151,7 +151,7 @@ export function cliModelRuntime(
               deps.prisma.$transaction(async (tx) => {
                 // Match bot settings writes: lock the bot before the credential.
                 // Membership or archive state may change during CLI initialization.
-                if (!resource) await lockRows(tx, { runs: request.runId }, "share");
+                if (!resource) await lockRows(tx, { runs: request.runId }, { mode: "share" });
                 const member = await lockBotMember(
                   tx,
                   request.botId,
@@ -177,7 +177,7 @@ export function cliModelRuntime(
                     secrets: profile.secretId,
                     routines: routine?.id,
                   },
-                  "share",
+                  { mode: "share" },
                 );
                 const [current] = await tx.$queryRaw<
                   Array<{ ciphertext: string }>
@@ -217,7 +217,11 @@ export function cliModelRuntime(
                     tx,
                     "lock the owner's pending page revision for CLI dispatch",
                     async () => {
-                      await lockRows(tx, { page_revision_requests: resource.requestId }, "share");
+                      await lockRows(
+                        tx,
+                        { page_revision_requests: resource.requestId },
+                        { mode: "share" },
+                      );
                       return tx.$queryRaw<Array<{ id: string }>>`SELECT r.id
                       FROM page_revision_requests r JOIN page_comments c ON c.id = r."commentId"
                       JOIN pages p ON p.id = c."pageId"

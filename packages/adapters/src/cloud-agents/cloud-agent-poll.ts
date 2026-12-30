@@ -12,6 +12,7 @@ import {
   assertLeaseHeld,
   changeMessageBlocks,
   LeaseHeldError,
+  lockRows,
   Prisma,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
@@ -343,15 +344,8 @@ async function finishPoll(
   abandoned = false,
 ) {
   const committed = await deps.prisma.$transaction(async (tx) => {
-    // Same lock order as clearing chat: thread first, then message/run changes.
-    const thread = await tx.thread.updateMany({
-      where: {
-        id: agent.threadId,
-        spaceId: agent.spaceId,
-      },
-      data: { nextEventSeq: { increment: 0 } },
-    });
-    const message = thread.count
+    const [thread] = await lockRows(tx, { threads: agent.threadId }, { spaceId: agent.spaceId });
+    const message = thread
       ? await tx.message.findFirst({
           where: {
             id: agent.messageId ?? "",

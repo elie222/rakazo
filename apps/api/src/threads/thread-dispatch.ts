@@ -270,7 +270,7 @@ export async function sendThreadMessage(
   let text = input.text;
   const commit = () =>
     deps.prisma.$transaction(async (tx) => {
-      // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
+      // A Space being deleted takes no new turns.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const author = deps.sender ? deps.sender.author : await loadMessageAuthor(tx, actor.userId);
       let routineRuns: Array<{ id: string; status: string }> = [];
@@ -632,7 +632,6 @@ export async function sendThreadMessage(
         actor,
         mentionTargets.connectorMentionIds,
       );
-      // Group ownership is locked first, then the thread, as in the normal write path.
       await lockRows(tx, { threads: target.threadId });
       routineRuns = (await startRoutines?.(tx)) ?? [];
       let activeRuns = await tx.run.findMany({

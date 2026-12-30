@@ -54,8 +54,8 @@ async function pollWithCard(blocks: unknown, saved = agent) {
       create: vi.fn(async () => found),
     },
     event: { create: vi.fn(async () => ({ seq: 1 })) },
-    // Takes, checks and releases the agent's lease.
-    $queryRaw: vi.fn(async () => [{ fence: 1n }]),
+    // Locks the chat, and takes, checks and releases the agent's lease.
+    $queryRaw: vi.fn(async () => [{ id: "thread-1", fence: 1n }]),
   };
   const prisma = {
     ...tx,

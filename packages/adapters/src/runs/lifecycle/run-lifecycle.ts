@@ -595,7 +595,7 @@ export async function claimRun(
         // A human follow-up is created under the thread lock. Take it before checking the queue
         // so the run sees the committed follow-up, or its own claim is seen by follow-up creation.
         if (waitsForChat) {
-          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+          await lockRows(tx, { threads: run.threadId }, { mode: "noKeyUpdate" });
         }
         const now = new Date();
         const claimed = await tx.run.updateMany({
