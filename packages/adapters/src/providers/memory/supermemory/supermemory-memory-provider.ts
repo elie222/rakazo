@@ -37,11 +37,6 @@ import {
 export const SUPERMEMORY_PROVIDER_ID = "supermemory";
 export { SUPERMEMORY_CLOUD_BASE_URL };
 
-/** A self-hosted server needs the operator's setting unless it was checked to be public. */
-export function supermemoryRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  return settings.mode === "local" && localServiceTrust(settings) === "private";
-}
-
 function isSupermemoryCloudBaseUrl(baseUrl: string): boolean {
   try {
     return new URL(baseUrl).origin === new URL(SUPERMEMORY_CLOUD_BASE_URL).origin;

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { AdapterContext, ArtifactStore, SecretStore } from "@rakazo/adapter-kit";
 import { forgetPageShareSecrets } from "@rakazo/adapters";
 import type {
@@ -21,6 +21,7 @@ import {
   pageWebAppUrl,
 } from "@rakazo/contracts";
 import { ClientError, escapeSearchWildcards } from "@rakazo/core";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type {
   PageShareSecret,
   Prisma,
@@ -103,10 +104,6 @@ function pageSummary(row: SummaryRow): PageSummary {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-function hashPageShareToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 /** A page deleted between the ownership read and the write, by another tab, reads as gone. */
@@ -600,7 +597,7 @@ export async function setPageVisibility(
         })
       : null;
   if (existing) return { visibility: "link", shareUrl: existing };
-  const token = randomBytes(32).toString("base64url");
+  const token = mintToken();
   const stored = await deps.secrets.put(token, {
     operationId: `page-share:${row.id}`,
     traceId: `page-share:${row.id}`,
@@ -614,7 +611,7 @@ export async function setPageVisibility(
       deps.prisma,
       row.id,
       {
-        tokenHash: hashPageShareToken(token),
+        tokenHash: hashToken(token),
         secret: {
           id: stored.id,
           data: {
@@ -683,7 +680,7 @@ async function sharedPageVersion(prisma: PrismaClient, token: string) {
   if (pageShareTokenFromSlug(token) !== token) return null;
   const page = await runAsSystem("page share link", () =>
     prisma.page.findUnique({
-      where: { shareTokenHash: hashPageShareToken(token) },
+      where: { shareTokenHash: hashToken(token) },
       select: {
         visibility: true,
         title: true,

@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 
 /** How far a signed delivery's timestamp may sit from the server clock, either way. */
 const WEBHOOK_SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
@@ -45,7 +46,7 @@ export function hasValidWebhookSignature(
     if (!entry.startsWith("v1,")) continue;
     const candidate = Buffer.from(entry.slice(3), "base64");
     // Every listed signature is compared so the answer does not depend on which one matched.
-    if (candidate.byteLength === expected.byteLength && timingSafeEqual(candidate, expected)) {
+    if (secretEquals(candidate, expected)) {
       valid = true;
     }
   }

@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type {
   JobPublisher,
   MeetingCalendarEvent,
@@ -9,6 +9,7 @@ import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/ada
 import type { Actor, MeetingCalendarUpcoming } from "@rakazo/contracts";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError, deadlineSignal } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -918,9 +919,7 @@ export class MeetingCalendarService {
   private matchConnectionRef(ref?: string) {
     const id = ref?.split(".", 1)[0];
     if (!id || !ref || !/^[0-9a-f-]{36}$/u.test(id)) return null;
-    const expected = Buffer.from(signCalendarConnectionRef(this.options.oauthStateKey, id));
-    const received = Buffer.from(ref);
-    return expected.length === received.length && timingSafeEqual(expected, received) ? id : null;
+    return secretEquals(ref, signCalendarConnectionRef(this.options.oauthStateKey, id)) ? id : null;
   }
 
   private backup(connectionId: string, workMs = SYNC_MS) {
