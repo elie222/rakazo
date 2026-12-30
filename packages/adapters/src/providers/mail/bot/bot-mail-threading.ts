@@ -15,11 +15,27 @@ export function makeOutboundMessageId(rowId: string, domain: string): string {
   return `<${rowId}@${cleanDomain}>`;
 }
 
-/** Build a plus-tagged Reply-To address carrying the thread id as a threading fallback. */
-export function makeReplyToAddress(botName: string, threadId: string, domain: string): string {
+/**
+ * Whether outbound bot mail includes the `+t.<threadId>` tag on Reply-To.
+ * On by default; set `BOT_MAIL_REPLY_TO_THREAD_TAG=false` (or `0`) to keep Reply-To identical to From.
+ */
+export function botMailUsesThreadTag(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const raw = env.BOT_MAIL_REPLY_TO_THREAD_TAG?.trim().toLowerCase();
+  return raw !== "false" && raw !== "0";
+}
+
+/** Build a Reply-To address, optionally carrying a plus-tagged thread id fallback. */
+export function makeReplyToAddress(
+  botName: string,
+  threadId: string,
+  domain: string,
+  options?: { includeThreadTag?: boolean },
+): string {
   const cleanDomain = domain.trim().toLowerCase();
   const cleanName = botName.trim().toLowerCase();
-  if (SAFE_TAG_RE.test(threadId)) {
+  if (options?.includeThreadTag !== false && SAFE_TAG_RE.test(threadId)) {
     const taggedLocal = `${cleanName}+${THREAD_TAG_PREFIX}${threadId}`;
     if (Buffer.byteLength(taggedLocal, "utf8") <= MAX_LOCAL_PART_OCTETS) {
       return `${taggedLocal}@${cleanDomain}`;

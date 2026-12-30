@@ -31,6 +31,7 @@ import {
   BOT_EMAIL_SUBJECT_MAX_CHARS,
 } from "./bot-mail-limits.js";
 import {
+  botMailUsesThreadTag,
   effectiveThreadId,
   makeOutboundMessageId,
   makeReplyToAddress,
@@ -355,7 +356,9 @@ export async function sendBotEmailCore(
   }
   const threadId = original ? effectiveThreadId(original) : rowId;
   const outboundMessageId = makeOutboundMessageId(rowId, domain);
-  const replyTo = makeReplyToAddress(emailAddr.name, threadId, domain);
+  const replyTo = makeReplyToAddress(emailAddr.name, threadId, domain, {
+    includeThreadTag: botMailUsesThreadTag(),
+  });
   const now = new Date();
 
   // Saved before it goes: a retry after a crash finds it and never sends the email twice.
