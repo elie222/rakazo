@@ -689,3 +689,24 @@ it("scopes skills per bot from Settings and defaults to All", async () => {
   await act(flush);
   expect(onSave).toHaveBeenLastCalledWith({ allSkills: true, allowedSkillIds: ["skill-1"] });
 });
+
+it("goes back to the saved skills when the choice cannot be saved", async () => {
+  const save = deferred();
+  const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(() => save.promise);
+  await renderSettings(onSave, { ...bot, allSkills: true, allowedSkillIds: [] });
+
+  const allSkills = () =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')].find(
+      (item) => item.textContent?.trim() === "All skills",
+    )!;
+  await act(async () => allSkills().click());
+  await act(flush);
+  // No second choice can start while this one is unsettled.
+  expect(allSkills().getAttribute("aria-checked")).toBe("false");
+  expect(allSkills().disabled).toBe(true);
+
+  await act(async () => save.reject(new Error("Network failed")));
+  await act(flush);
+  expect(allSkills().getAttribute("aria-checked")).toBe("true");
+  expect(container.textContent).toContain("Network failed");
+});
