@@ -71,10 +71,8 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
   var approvedAt: TimeInterval = 0
   var focused: AXUIElement?
   func sameControls() -> Bool {
-    guard let original, let current = controls(root),
-      original.truncated == current.truncated,
-      original.items.count == current.items.count else { return false }
-    return zip(original.items, current.items).allSatisfy { a, b in
+    guard let original, let current = controls(root) else { return false }
+    return original.matches(current) { a, b in
       CFEqual(a.node, b.node) && a.role == b.role && a.label == b.label && a.box == b.box
     }
   }

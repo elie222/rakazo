@@ -39,8 +39,13 @@ struct ControlSnapshot<Item> {
   let items: [Item]
   let truncated: Bool
 
-  // Unprompted direct press requires proving no same-label sibling exists anywhere
-  // in the window, so a truncated walk must fail closed.
+  // Both direct press and foreground commit require a complete control snapshot,
+  // so truncated walks fail closed.
+  func matches(_ other: ControlSnapshot<Item>, by areEquivalent: (Item, Item) -> Bool) -> Bool {
+    guard !truncated, !other.truncated, items.count == other.items.count else { return false }
+    return zip(items, other.items).allSatisfy(areEquivalent)
+  }
+
   func unique(where matches: (Item) -> Bool) -> Item? {
     guard !truncated else { return nil }
     var found: Item?
