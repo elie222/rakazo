@@ -63,3 +63,7 @@ Run `pnpm duplicates --report` to see cross-client matches ranked by size. The p
 The scanner looks across gaps of up to ten lines and reports structural similarity from 0.55 to catch shared logic around different API calls. It skips renamed fragments made up of long identifier lists, such as React dependencies and destructured props. Exact copies still count. A match can be intentional, and different implementations can have the same bug or diverge without matching. Use shared behavior tests for invariants.
 
 The baseline records each pair of paths and a digest of both fragments without line numbers. After removing a match or deciding it belongs on both platforms, run `pnpm duplicates --write-baseline` and review the diff. Explain any new allowances in the PR.
+
+## Nightly repo-wide duplication
+
+`pnpm duplicates:repo` runs the same jscpd scanner over `apps/api/src` and `packages/*` (excluding `packages/testkit`, generated files and vendored UI components) against `scripts/checks/repo-duplicates.baseline.json`. It runs in `.github/workflows/nightly-verification.yml` rather than PR lint so PR CI stays fast while catching new cross-file copy-paste daily. Use `--report` to inspect matches, `--tighten` to drop resolved allowances, or `--write-baseline` for intentionally separate matches.
