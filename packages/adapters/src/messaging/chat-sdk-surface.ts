@@ -18,7 +18,7 @@ import type {
 } from "@rakazo/adapter-kit";
 
 import { trimEndChars } from "@rakazo/contracts";
-import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@rakazo/core";
+import { deadlineSignal, MAX_RETRY_AFTER_MS, readRequestBodyText, withAbort } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
@@ -923,22 +923,8 @@ function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
  * trustworthy Content-Length) is cut off at the cap instead of being
  * buffered whole. Returns null once the cap is exceeded.
  */
-export async function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
-  const reader = request.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
+export function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
+  return readRequestBodyText(request, maxBytes);
 }
 
 function parseJson(body: string): unknown {

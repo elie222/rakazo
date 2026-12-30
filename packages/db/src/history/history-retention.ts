@@ -2,6 +2,7 @@ import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { createRetentionPruner } from "../account/security-events.js";
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystem } from "../database/row-security.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -42,9 +43,8 @@ async function pruneThreadChunk(
 ) {
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
-      // The lock every message writer takes: a send or a compaction save waits for this commit.
-      const [thread] = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
+      // A send or a compaction save waits for this commit.
+      const [thread] = await lockRows(tx, { threads: threadId }, { mode: "noKeyUpdate" });
       if (!thread) return;
       // A waiting question or takeover is still answered from this chat, helpers' included.
       const active = await tx.run.findFirst({

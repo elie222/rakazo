@@ -315,7 +315,7 @@ const MALFORMED_KEY_HEADER =
 
 /** The provider says the selected model is gone or cannot serve this kind of request. */
 const MODEL_UNAVAILABLE =
-  /^(?:unsupported|unknown|unrecognized)[ _-]model\b(?![ :]+(?:parameters?|fields?|options?|settings?)\b)|\bmodel\b(?:(?!\.\s)[\s\S]){0,80}?\b(?:not found|does not exist|unavailable|not available|not supported|isn['\u2019]t supported|(?:is|has been) deprecated|does(?: not|n['\u2019]t) support|requires the use of|requires [\w -]{1,30}\bregions?|is hosted outside\b|is not a chat model|only supports (?:the )?(?:\/|[\w ./-]{1,40}\b(?:endpoint|API)\b))|\bnot supported (?:with|by|for) (?:this|the) model\b|^feature 'tool calls' is not (?:currently )?supported\b|^Invalid inference request\. Check the model's supported parameters\b|\bDEGRADED function cannot be invoked\b/i;
+  /^(?:unsupported|unknown|unrecognized)[ _-]model\b(?![ :]+(?:parameters?|fields?|options?|settings?)\b)|\bmodel\b(?:(?!\.\s)[\s\S]){0,80}?\b(?:not found|does not exist|unavailable|not available|not supported|isn['\u2019]t supported|(?:is|has been) deprecated|does(?: not|n['\u2019]t) support|requires the use of|requires [\w -]{1,30}\bregions?|is hosted outside\b|is not a chat model|only supports (?:the )?(?:\/|[\w ./-]{1,40}\b(?:endpoint|API)\b))|\bnot supported (?:with|by|for) (?:this|the) model\b|^feature 'tool calls' is not (?:currently )?supported\b|^Invalid inference request\. Check the model's supported parameters\b|\bDEGRADED function cannot be invoked\b|\bthe provided model identifier is invalid\b/i;
 
 const PROVIDER_CONTEXT_OVERFLOW =
   /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i;
@@ -492,6 +492,16 @@ export function normalizeRunError(
     };
   }
   if (MALFORMED_KEY_HEADER.test(trimmed)) {
+    return {
+      summary: translate("{provider} rejected the API key. Check your connection settings.", {
+        provider: translate("Your model provider"),
+      }),
+      details,
+      recovery: "connection",
+      kind: "auth",
+    };
+  }
+  if (/^Azure OpenAI base URL is required\b/i.test(trimmed)) {
     return {
       summary: translate("{provider} rejected the API key. Check your connection settings.", {
         provider: translate("Your model provider"),
@@ -708,7 +718,8 @@ export function normalizeRunError(
     payload.code === "model_terms_required" ||
     (status === 400 && /^Model \S+ (?:is not|isn['’]t) included in /i.test(message)) ||
     (!(status !== undefined && status >= 500) &&
-      /\b(?:trains?|training) on (?:request|prompt|user|your) data\b/i.test(message))
+      (/\b(?:trains?|training) on (?:request|prompt|user|your) data\b/i.test(message) ||
+        /\brequires? beta access\b/i.test(message)))
   ) {
     // The key works, but the provider refuses this model to the account or plan, serves it
     // only inside its own apps, or the account's privacy settings exclude models that train on

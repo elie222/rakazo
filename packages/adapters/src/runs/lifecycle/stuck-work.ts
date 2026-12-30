@@ -18,6 +18,7 @@ import {
   chatHoldsFor,
   chatMutedByDefault,
   expireStuckRun,
+  lockRows,
   runAttentionHears,
   runHoldsOwnSecrets,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -343,7 +344,7 @@ async function claimStuckReminder(
   run: StuckCandidate,
   now: Date,
 ): Promise<string | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: run.threadId });
   const current = await tx.run.findUnique({
     where: { id: run.id },
     select: { status: true, updatedAt: true },
@@ -399,7 +400,7 @@ async function markStuckNoticeDelivered(
   eventId: string,
   run: StuckCandidate,
 ) {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: run.threadId });
   const payload = deliveredNotice(run);
   const updated = await tx.event.updateMany({
     where: { id: eventId },

@@ -10,6 +10,7 @@ import type {
   AppTriggerWebhookOutcome,
   NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
+import { cancelResponseBody } from "@rakazo/core";
 import * as z from "zod";
 import type {
   StoredTriggerAccount,
@@ -247,7 +248,7 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!userRes.ok) {
-      await userRes.body?.cancel();
+      cancelResponseBody(userRes);
       throw new Error(`Gmail userinfo request failed (${userRes.status})`);
     }
     const userInfo = userInfoSchema.parse(await userRes.json());
@@ -274,7 +275,7 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       headers: { authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    await response.body?.cancel();
+    cancelResponseBody(response);
     if (!response.ok && response.status !== 404 && response.status !== 401) {
       throw new Error(`Gmail watch stop failed (${response.status})`);
     }
@@ -337,11 +338,11 @@ export class GmailTriggerProvider implements AppTriggerProvider {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (historyRes.status === 404) {
-        await historyRes.body?.cancel();
+        cancelResponseBody(historyRes);
         return { events: [], cursor: incomingHistoryId };
       }
       if (!historyRes.ok) {
-        await historyRes.body?.cancel();
+        cancelResponseBody(historyRes);
         throw new Error(`Gmail history.list failed (${historyRes.status})`);
       }
       const history = historyListSchema.parse(await historyRes.json());
@@ -395,7 +396,7 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`Gmail watch failed (${response.status})`);
     }
     const watched = watchResponseSchema.parse(await response.json());
@@ -417,11 +418,11 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (response.status === 404) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       return null;
     }
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`Gmail messages.get failed (${response.status})`);
     }
     return messageMetadataSchema.parse(await response.json());
@@ -443,7 +444,7 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`${errorLabel} (${response.status})`);
     }
     return tokenResponseSchema.parse(await response.json());
@@ -502,7 +503,7 @@ export class GmailTriggerProvider implements AppTriggerProvider {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        cancelResponseBody(response);
         throw new Error(`Google signing keys could not be read: ${response.status}`);
       }
       const { keys } = certsSchema.parse(await response.json());

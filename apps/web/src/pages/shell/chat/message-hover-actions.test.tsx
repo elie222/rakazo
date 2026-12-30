@@ -243,3 +243,36 @@ it.each([undefined, "Ada"])("omits a missing time from the action label for %s",
     speakerName ? "Message actions, Ada" : "Message actions",
   );
 });
+
+it("mounts reaction emoji buttons only when the reactions popover opens", async () => {
+  const onReact = vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>(
+    async () => undefined,
+  );
+  act(() =>
+    root.render(
+      <MessageHoverActions
+        message={message}
+        side="start"
+        onReply={vi.fn()}
+        onMarkUnread={vi.fn()}
+        onReact={onReact}
+      />,
+    ),
+  );
+
+  const findThumbsUp = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.getAttribute("aria-label") === "👍",
+    );
+
+  expect(findThumbsUp()).toBeUndefined();
+
+  const reactTrigger = document.querySelector<HTMLButtonElement>('button[aria-label="React"]');
+  await click(reactTrigger);
+  const thumbsUp = findThumbsUp();
+  expect(thumbsUp).toBeDefined();
+
+  await click(thumbsUp);
+  expect(onReact).toHaveBeenCalledWith(message, "👍");
+  expect(findThumbsUp()).toBeUndefined();
+});

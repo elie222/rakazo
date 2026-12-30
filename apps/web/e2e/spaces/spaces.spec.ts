@@ -313,3 +313,27 @@ test("the space Calendar shows Spanish weekdays and all-day entry details", asyn
   await expect(dialog.getByText("planned", { exact: true })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "calendar-entry-dialog-es");
 });
+
+test("a dialog taller than a zoomed-in window scrolls to its buttons", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `dialog-zoom-${Date.now()}@rakazo.test`, "password12", "Zoom Tester");
+  await completeOnboarding(page);
+  await rpc(page, "preferences/update", { labToggle: { feature: "calendar", enabled: true } });
+  await page.goto("/app/calendar");
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New calendar entry" });
+  const title = dialog.getByLabel("Title");
+  await title.fill("Planning day");
+
+  // A 1280 by 1024 window at 400% zoom.
+  await page.setViewportSize({ width: 320, height: 256 });
+  await title.scrollIntoViewIfNeeded();
+  await expect(title).toBeInViewport({ ratio: 1 });
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  await save.scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await captureScreenshot(page, testInfo, "dialog-zoomed-in");
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+});

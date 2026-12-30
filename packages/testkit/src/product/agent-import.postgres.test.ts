@@ -1061,6 +1061,15 @@ describeIntegration("agent import", () => {
         },
       );
     };
+    const endsAt = "2098-09-30T22:59:59.999Z";
+    await rpc(app, cookie, "routines/create", {
+      botId: juniper.id,
+      name: "Watering",
+      prompt: "Plan the watering.",
+      crons: ["0 7 * * *"],
+      timezone: "Europe/Lisbon",
+      endsAt,
+    });
     // Deflated, a workspace file this repetitive would inflate past what the import accepts.
     await workspaceFile(otter.id, "compost-log.md", "- Turned pile B.\n".repeat(200_000));
     const exportZip = (botIds: string[]) =>
@@ -1102,7 +1111,11 @@ describeIntegration("agent import", () => {
       expect(text).toBe(JSON.stringify({ ...single, exportedAt }, null, 2));
     }
     const read = await readRakazoBotArchive(zipped, { bytes: zipped.length * 10 });
-    expect(read.map((entry) => "exported" in entry)).toEqual([true, true]);
+    expect(
+      read.map(
+        (entry) => "exported" in entry && entry.exported.routines.map((routine) => routine.endsAt),
+      ),
+    ).toEqual([[endsAt], []]);
 
     // One workspace file larger than an export file refuses its bot rather than going missing.
     await workspaceFile(juniper.id, "seed-catalog.txt", "x".repeat(17 * 1024 * 1024));

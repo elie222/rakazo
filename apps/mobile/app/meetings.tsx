@@ -141,9 +141,7 @@ function OnlineMeetings({
     enabled: Boolean(botId && list.data?.enabled),
   });
   const calendarStatusRetry = list.data?.enabled && showCalendarStatusRetry(calendar);
-  // Bots rarely overlap, so only the newest one with a time limit counts down.
   const endingAt = list.data?.meetings.find((meeting) => meeting.endsAt)?.endsAt;
-  const countdown = useCountdown(endingAt);
   const focused = useIsFocused();
   useSpaceChanges(
     "meetings",
@@ -259,53 +257,86 @@ function OnlineMeetings({
       ) : null}
       {!list.error && list.data?.meetings.length ? (
         <SettingsGroup accessibilityLabel={t`Recent meetings`}>
-          {list.data.meetings.map((meeting) => {
-            const canRead = meeting.transcriptAvailable;
-            const canLeave = canLeaveMeeting(meeting.status);
-            const time =
-              canRead || !canLeave ? meetingTime(meeting.createdAt, dateLocale) : undefined;
-            return (
-              <SettingsRow
-                key={meeting.id}
-                title={meetingPlatformLabel(meeting.platform)}
-                detail={
-                  canRead
-                    ? time
-                    : (meeting.error ??
-                      (countdown !== null && meeting.endsAt === endingAt
-                        ? countdownLabel(countdown)
-                        : meetingStatusLabel(meeting.status)))
-                }
-                value={canRead ? undefined : time}
-                chevron={canRead ? "right" : undefined}
-                accessibilityRole={canRead ? "button" : undefined}
-                accessibilityHint={canRead ? t`View transcript` : undefined}
-                onPress={
-                  canRead
-                    ? () =>
-                        router.push({
-                          pathname: "/meeting-transcript",
-                          params: { id: meeting.id, botId },
-                        })
-                    : undefined
-                }
-                trailing={
-                  canLeave ? (
-                    <NativeActionButton
-                      label={t`Leave meeting`}
-                      prominence="secondary"
-                      size="compact"
-                      disabled={busy}
-                      onPress={() => leave.run(meeting.id)}
-                    />
-                  ) : undefined
-                }
-              />
-            );
-          })}
+          {list.data.meetings.map((meeting) => (
+            <MeetingHistoryRow
+              key={meeting.id}
+              meeting={meeting}
+              botId={botId}
+              dateLocale={dateLocale}
+              activeEndingAt={meeting.endsAt === endingAt ? endingAt : undefined}
+              busy={busy}
+              onLeave={() => leave.run(meeting.id)}
+            />
+          ))}
         </SettingsGroup>
       ) : null}
     </ScrollView>
+  );
+}
+
+function MeetingHistoryRow({
+  meeting,
+  botId,
+  dateLocale,
+  activeEndingAt,
+  busy,
+  onLeave,
+}: {
+  meeting: {
+    id: string;
+    platform: Parameters<typeof meetingPlatformLabel>[0];
+    status: Parameters<typeof canLeaveMeeting>[0] & Parameters<typeof meetingStatusLabel>[0];
+    transcriptAvailable: boolean;
+    createdAt: number;
+    error?: string | null;
+    endsAt?: string | null;
+  };
+  botId: string;
+  dateLocale: string;
+  activeEndingAt?: string;
+  busy: boolean;
+  onLeave: () => void;
+}) {
+  const { t } = useLingui();
+  const router = useRouter();
+  const countdown = useCountdown(activeEndingAt);
+  const canRead = meeting.transcriptAvailable;
+  const canLeave = canLeaveMeeting(meeting.status);
+  const time = canRead || !canLeave ? meetingTime(meeting.createdAt, dateLocale) : undefined;
+  return (
+    <SettingsRow
+      title={meetingPlatformLabel(meeting.platform)}
+      detail={
+        canRead
+          ? time
+          : (meeting.error ??
+            (countdown !== null ? countdownLabel(countdown) : meetingStatusLabel(meeting.status)))
+      }
+      value={canRead ? undefined : time}
+      chevron={canRead ? "right" : undefined}
+      accessibilityRole={canRead ? "button" : undefined}
+      accessibilityHint={canRead ? t`View transcript` : undefined}
+      onPress={
+        canRead
+          ? () =>
+              router.push({
+                pathname: "/meeting-transcript",
+                params: { id: meeting.id, botId },
+              })
+          : undefined
+      }
+      trailing={
+        canLeave ? (
+          <NativeActionButton
+            label={t`Leave meeting`}
+            prominence="secondary"
+            size="compact"
+            disabled={busy}
+            onPress={onLeave}
+          />
+        ) : undefined
+      }
+    />
   );
 }
 

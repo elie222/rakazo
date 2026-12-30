@@ -20,6 +20,7 @@ import {
   changeMessageBlocks,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  lockRows,
   runAsSystem,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -124,8 +125,7 @@ export async function settleCallRequest(
   },
 ): Promise<CallRequestBlock | null> {
   const result = await deps.prisma.$transaction(async (tx) => {
-    // Match clearThread: thread first, then messages.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: input.threadId });
     const message = await tx.message.findUnique({
       where: {
         threadId_clientNonce: {

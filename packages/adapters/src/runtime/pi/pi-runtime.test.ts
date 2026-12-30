@@ -136,6 +136,38 @@ describe("describeToolActivity", () => {
     expect(line).not.toContain("user:");
   });
 
+  it("distinguishes read-only checks from updates for update_preferences and update_bot", () => {
+    expect(describeToolActivity("update_preferences", {})).toBe("Checking preferences");
+    expect(
+      describeToolActivity("update_preferences", { timezone: null, streamReplies: undefined }),
+    ).toBe("Checking preferences");
+    expect(describeToolActivity("update_preferences", { timezone: "UTC" })).toBe(
+      "Updating preferences",
+    );
+    expect(describeToolActivity("update_preferences", { marketingEmails: false })).toBe(
+      "Updating preferences",
+    );
+
+    expect(describeToolActivity("update_bot", {})).toBe("Checking bot settings");
+    expect(describeToolActivity("update_bot", { bot_id: "b1" })).toBe("Checking bot settings");
+    expect(describeToolActivity("update_bot", { instructions_offset: 0 })).toBe(
+      "Checking bot settings",
+    );
+    expect(describeToolActivity("update_bot", { instructionsOffset: 100 })).toBe(
+      "Checking bot settings",
+    );
+    expect(describeToolActivity("update_bot", { model: null, name: " " })).toBe(
+      "Checking bot settings",
+    );
+    expect(describeToolActivity("update_bot", { name: "Helper" })).toBe("Updating bot settings");
+    expect(describeToolActivity("update_bot", { bot_id: "b1", name: "Helper" })).toBe(
+      "Updating bot settings",
+    );
+    expect(describeToolActivity("update_bot", { notifyOnFinish: false })).toBe(
+      "Updating bot settings",
+    );
+  });
+
   it("falls back to the humanized tool name", () => {
     expect(describeToolActivity("destination_write", undefined)).toBe("Using destination write");
   });

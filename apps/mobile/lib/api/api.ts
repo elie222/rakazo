@@ -798,12 +798,14 @@ async function request(
         | undefined;
       const message = errorText(typeof error?.message === "string" ? error.message : "");
       const unauthorized = res.status === 401;
-      // A pinned chat can recover the current selection, never a later one or another Space.
-      const canRecover =
+      // A pinned request can recover only while it still targets the active session (and Space).
+      const canRecoverSession =
         !options.requestContext ||
-        ((proc === "threads/get" || proc === "threads/head") &&
-          requestApiBase === currentApiBase() &&
-          options.requestContext.sessionGeneration === currentSessionGeneration() &&
+        (requestApiBase === currentApiBase() &&
+          options.requestContext.sessionGeneration === currentSessionGeneration());
+      const canRecoverSpace =
+        !options.requestContext ||
+        (canRecoverSession &&
           options.requestContext.selectionGeneration === spaceSelectionGeneration &&
           (requestSpaceId ?? null) === selectedSpaceId());
       // Without a Space header a 401 means the server no longer accepts the
@@ -817,7 +819,7 @@ async function request(
         !controller.signal.aborted &&
         requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
-        canRecover &&
+        canRecoverSession &&
         !passwordChangesInFlight &&
         requestSessionGeneration === currentSessionGeneration()
       ) {
@@ -852,7 +854,7 @@ async function request(
         requestSpaceId &&
         selectedSpaceId() === requestSpaceId &&
         spaceSelectionGeneration === requestSpaceGeneration &&
-        canRecover &&
+        canRecoverSpace &&
         !options.skipSpaceAuthRecovery
       ) {
         cachedSpaceId = "";

@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { BOT_MESSAGE_MAX_HOPS, deadlineSignal, redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { isSpaceOwner } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RunContext } from "../../runs/assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "../../runs/tools/run-tool-gate.js";
@@ -848,11 +849,7 @@ async function deleteMessage(ctx: RunContext, call: ToolCall) {
 async function deletesAnyPost(ctx: RunContext): Promise<boolean> {
   if (ctx.source.messagingChannelRun) return false;
   if (ctx.bot.userId === ctx.run.userId) return true;
-  const member = await ctx.deps.prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: ctx.run.spaceId, userId: ctx.run.userId } },
-    select: { role: true },
-  });
-  return member?.role === "owner";
+  return isSpaceOwner(ctx.deps.prisma, ctx.run);
 }
 
 const NOT_YOURS = "Only the person this post was written for or the bot's owner can delete it.";

@@ -81,8 +81,29 @@ describe("createClient", () => {
       (async () => {
         for await (const part of client.chat("Scout", "hi")) parts.push(part);
       })(),
-    ).rejects.toThrow("stopped before it finished");
+    ).rejects.toThrow(/^The reply stopped before it finished$/);
     expect(parts).toEqual(["Hel"]);
+  });
+
+  it.each([
+    { finish: "length", drop: false, status: 504, reason: "The bot is still working" },
+    { finish: null, drop: false, status: 502, reason: "The reply stopped before it finished" },
+    { finish: null, drop: true, status: 502, reason: "The reply stopped before it finished" },
+  ])("names the task to wait for: $status, dropped $drop", async (reply) => {
+    const chunk = { choices: [{ delta: {}, finish_reason: reply.finish }] };
+    const body = async function* () {
+      yield new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`);
+      // What fetch throws when the connection drops.
+      if (reply.drop) throw new TypeError("terminated");
+    };
+    const client = createClient(
+      config,
+      async () =>
+        new Response(ReadableStream.from(body()), { headers: { "x-rakazo-task-id": "task-1" } }),
+    );
+    await expect(client.chat("Scout", "hi").next()).rejects.toEqual(
+      new ApiError(reply.status, `${reply.reason}; run \`rakazo task wait task-1\` for the rest`),
+    );
   });
 
   it("reports a task stream's refusal with its own status", async () => {

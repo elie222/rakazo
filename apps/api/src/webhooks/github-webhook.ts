@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   githubPayloadEvent,
@@ -8,6 +7,7 @@ import {
 } from "@rakazo/adapters";
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
+import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
@@ -33,9 +33,7 @@ export function hasValidGithubSignature(
   secret: string,
   raw: Uint8Array,
 ): boolean {
-  if (!signature || !GITHUB_SIGNATURE.test(signature)) return false;
-  const expected = `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
-  return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  return verifyHexHmac(signature, secret, raw, "sha256=");
 }
 
 const GITHUB_EVENT_NAMES = new Set([

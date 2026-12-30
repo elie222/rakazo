@@ -3,6 +3,7 @@ import { locationSecrets } from "@rakazo/core";
 import type * as Db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
+import { recordEffect } from "../lifecycle/run-effects.js";
 import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
@@ -488,5 +489,140 @@ describe("gateToolCall: reply_business_chat", () => {
     await expect(gateToolCall(ctx as never, request, undefined)).rejects.toThrow("asks the user");
     expect(plans).toEqual(["ask"]);
     expect(ctx.deps.prisma.externalConversation.findFirst).toHaveBeenCalledOnce();
+  });
+});
+
+describe("gateToolCall: the card for a command on a chosen computer", () => {
+  const paired = (name: string) => async () => [
+    { deviceId: "device-1", name: "Home", connected: false },
+    { deviceId: "device-2", name, connected: true },
+  ];
+
+  function toolRequest(name: string, args: Record<string, unknown>, call = "call-own") {
+    const executionId = JSON.stringify(["pi-tool", "main", call]);
+    const request: ToolRequest = {
+      name,
+      args,
+      executionId,
+      connectorCall: { tool: name, args, executionId, route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: name,
+      fleetSummary: undefined,
+      heldForApproval: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    vi.mocked(recordEffect).mockResolvedValueOnce({
+      duplicate: false,
+      effect: { id: `effect-${call}`, status: "intended" },
+    } as never);
+    return request;
+  }
+
+  function approvalContext(
+    list: () => Promise<unknown>,
+    pauseRunForInput: (input: { blocks: unknown[] }) => Promise<unknown>,
+  ) {
+    return {
+      deps: {
+        prisma: {
+          externalEffect: { findMany: async () => [] },
+          run: { updateMany: async () => ({ count: 1 }) },
+          space: {
+            findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+          },
+        },
+        events: { pauseRunForInput },
+        userDevices: {
+          connected: async () => ({ deviceId: "device-2", name: "Office", platform: "darwin" }),
+          list,
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      attempt: { id: "attempt-1" },
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true, userComputerOwner: "user-1" },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      computer: { checkpoint: { flush: async () => {} } },
+      settleRunningHelpers: async () => {},
+      secrets: [],
+      state: {
+        approval: {},
+        effects: {
+          consumedIds: new Set(),
+          counts: new Map(),
+          occurrences: [],
+          pendingTurnCheckpoints: new Map(),
+        },
+      },
+      trust: {
+        loadApprovalRules: async () => [],
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+  }
+
+  async function card(
+    list: () => Promise<unknown>,
+    name = "user_computer_shell",
+    args: Record<string, unknown> = { command: "ls", computerId: "device-2" },
+  ) {
+    const requested = structuredClone(args);
+    const pauseRunForInput = vi.fn(async (_input: { blocks: unknown[] }) => ({
+      continuationRunId: null,
+    }));
+    const ctx = approvalContext(list, pauseRunForInput);
+    await gateToolCall(ctx as never, toolRequest(name, args), undefined);
+    // What runs after approval is unchanged.
+    expect(vi.mocked(recordEffect).mock.lastCall?.[4]).toEqual(requested);
+    return pauseRunForInput.mock.lastCall?.[0].blocks[0];
+  }
+
+  it("asks again after a card that failed to show", async () => {
+    const pauseRunForInput = vi
+      .fn(async (_input: { blocks: unknown[] }) => ({ continuationRunId: null }))
+      .mockRejectedValueOnce(new Error("write conflict"));
+    const ctx = approvalContext(paired("Office"), pauseRunForInput);
+    const args = { command: "ls", computerId: "device-2" };
+    await expect(
+      gateToolCall(ctx as never, toolRequest("user_computer_shell", args, "call-1"), undefined),
+    ).rejects.toThrow("write conflict");
+    await gateToolCall(ctx as never, toolRequest("user_computer_shell", args, "call-2"), undefined);
+    expect(pauseRunForInput).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the computer on one line in place of its id", async () => {
+    expect(await card(paired("Office\nCommand: PC"))).toMatchObject({
+      detail: "Computer: Office Command: PC\nCommand: ls",
+    });
+  });
+
+  it.each([
+    ["is not listed", async () => []],
+    ["has a blank name", paired(" ")],
+    ["shares its name with another", paired(" Home")],
+    [
+      "cannot be listed",
+      async () => {
+        throw new Error("offline");
+      },
+    ],
+  ])("keeps the id when the computer %s", async (_case, list) => {
+    expect(await card(list)).toMatchObject({ detail: "Command: ls\nComputer ID: device-2" });
+  });
+
+  it("does not let the model name a computer in an argument the call ignores", async () => {
+    const args = { app: "Safari", query: "Inbox", computer: "Office" };
+    const shown = await card(paired("Office"), "user_computer_observe", args);
+    expect(JSON.stringify(shown)).toContain("Inbox");
+    expect(JSON.stringify(shown)).not.toContain("Office");
   });
 });

@@ -6,6 +6,7 @@ import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeLockedBot,
+  lockRows,
   restoreBotUnderComputerQuota,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -69,7 +70,7 @@ export async function resumeRoutinesAfterRestore(
     // Under the row lock, so the schedule is computed from the routine as it stands, and with
     // its wakeup in the same transaction, so a routine is never on without one.
     await deps.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM routines WHERE id = ${id} FOR UPDATE`;
+      await lockRows(tx, { routines: id });
       const routine = await tx.routine.findFirst({
         where: { ...marked, id },
         select: { botId: true, active: true, crons: true, timezone: true, watch: true },

@@ -46,6 +46,7 @@ import {
   resizeRuntimeTarget,
   resolveRuntimeModel,
   sameModelTarget,
+  targetAcceptsImages,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
@@ -427,7 +428,7 @@ export class PiAgentRuntime implements AgentRuntime {
           requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;
-            if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
+            if (prepared.hasCurrentImages && !targetAcceptsImages(target)) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
             }
             // Scope the session after fallback selects the connection, independently of history.

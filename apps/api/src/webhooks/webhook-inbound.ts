@@ -8,6 +8,7 @@ import {
   isOwnerChat,
   isPermanentDecryptFailure,
   linkedChatThread,
+  matchesSecretRef,
   OwnerChatMovedError,
   ownerChatThreadId,
   wakeRun,
@@ -161,7 +162,8 @@ function subscribeWebhookCache(secrets: SecretStore, cache: WebhookSecretCache):
   if (caches.has(cache)) return;
   caches.add(cache);
   secrets.onChange?.((ref) => {
-    for (const [botId, entry] of cache) if (entry.ciphertext === ref) cache.delete(botId);
+    for (const [botId, entry] of cache)
+      if (matchesSecretRef(ref, entry.ciphertext)) cache.delete(botId);
   });
 }
 

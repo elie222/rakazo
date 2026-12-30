@@ -335,13 +335,19 @@ it("names the expired sign-in, then offers the reply again once it is renewed", 
 });
 
 it.each([
-  ["active", false, "This month's computer hours are used up.", "Upgrade"],
-  ["trialing", false, "Your trial's computer hours are used up.", "Start plan now"],
-  ["trialing", true, "Cancelled trials have no computer hours.", "Renew plan"],
+  ["active", false, false, "This month's computer hours are used up.", "Upgrade"],
+  ["active", false, true, "This month's computer hours are used up.", "Add extra credits"],
+  ["trialing", false, true, "Your trial's computer hours are used up.", "Start plan now"],
+  ["trialing", true, true, "Cancelled trials have no computer hours.", "Renew plan"],
 ] as const)(
-  "says why computer hours ran out on a %s plan (cancelling: %s) and opens billing",
-  (state, cancelAtPeriodEnd, summary, label) => {
-    billing.status = { state, cancelAtPeriodEnd, canManage: true } as BillingStatus;
+  "says why computer hours ran out on a %s plan (cancelling: %s, top-up: %s) and opens billing",
+  (state, cancelAtPeriodEnd, creditPurchasesEnabled, summary, label) => {
+    billing.status = {
+      state,
+      cancelAtPeriodEnd,
+      canManage: true,
+      creditPurchasesEnabled,
+    } as BillingStatus;
     const onOpenBilling = vi.fn();
     renderComposer(async () => true, {
       runError: "No computer hours left.",
@@ -3338,4 +3344,24 @@ it("renews the nonce on reopening a draft quoted while its send was pending", as
   expect(send.mock.calls[0]?.[0]).toBe("Revise this");
   expect(send.mock.calls[1]?.[0]).toContain("Monday");
   expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2]);
+});
+
+it("fires onMentionOpen once when a mention query opens or restores from draft", () => {
+  const onMentionOpen = vi.fn();
+  const textarea = renderComposer(async () => true, { onMentionOpen });
+  type(textarea, "hello ");
+  expect(onMentionOpen).not.toHaveBeenCalled();
+  type(textarea, "hello @");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+  type(textarea, "hello @bo");
+  type(textarea, "hello");
+  type(textarea, "hello @b");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+
+  act(() => root?.unmount());
+  container?.remove();
+  replaceComposerDraft("bot:bot-1", "hi @bo", []);
+  const onMentionOpenRestored = vi.fn();
+  renderComposer(async () => true, { onMentionOpen: onMentionOpenRestored });
+  expect(onMentionOpenRestored).toHaveBeenCalledTimes(1);
 });

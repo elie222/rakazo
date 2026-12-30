@@ -7,8 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { cancelResponseBody, deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { createParser } from "eventsource-parser";
 import {
   checkMediaModelId,
@@ -176,7 +175,7 @@ export class OpenAICodexMediaGenerationProvider implements MediaGenerationProvid
         redirect: "error",
       });
       if (!response.ok) {
-        void bestEffort("cancel codex media response", response.body?.cancel());
+        cancelResponseBody(response);
         throw mediaHttpError(response.status);
       }
       rawSse = new TextDecoder().decode(await readBodyCapped(response, MAX_SSE_BYTES, signal));

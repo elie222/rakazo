@@ -192,7 +192,7 @@ export function persistentComputerInstruction(options: {
 }
 
 export const RESUMABLE_SERVICES_INSTRUCTION =
-  "Idle sleep can end processes. Only when asked to restart a service on resume, enable it with systemd as the guest user and verify it. Keep its files in the workspace. A service cannot run while the computer sleeps.";
+  "Idle sleep can end processes. Only when asked to restart a service on resume, enable it with systemd as the guest user and verify it. Keep its files in the workspace. For portable backups, run workspace writers including containers as the workspace user when supported. For private service data, use a service-native export with appropriate access controls. Never weaken permissions to make a backup work. A service cannot run while the computer sleeps.";
 
 export function dockerComputerToolInstruction(
   computerKind: string,
@@ -613,7 +613,7 @@ export function splitUserTurnInstructions(parts: {
         ? "For a remote MCP server, pass its URL as app to connect_app. Wait for the user to approve the card."
         : "When the user asks you to add or connect an MCP server (and gives you its details), use add_mcp_server. When add_mcp_server posts an approval card, end with one short sentence asking the user to approve it. You will be told when they connect it.",
     ),
-    "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, open what you made and check it holds what you will say it does; say plainly what failed or is missing.",
+    "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, check files or pages you created hold what you will say they do; trust a successful write tool's result instead of re-listing to confirm it, and say plainly what failed or is missing.",
     "Copy pagination cursors exactly. Stop when there is no next page. For a rejected cursor, recheck the last good result. If rate limited, stop retrying that request this turn. Report verified results and gaps.",
     "Keep reasoning and working notes private, including before tool calls.",
     replyGuidanceForOfferedTools(parts.replyGuidance, parts.disabledBuiltinTools),

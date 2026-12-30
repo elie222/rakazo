@@ -5,6 +5,17 @@ import {
 } from "./screen-proxy-response.js";
 
 describe("screen proxy response isolation", () => {
+  it("opens the screen page when the computer's host marks it as a download", () => {
+    const headers = safeScreenProxyResponseHeaders({
+      "content-type": "text/html",
+      "Content-Disposition": "attachment",
+    });
+    expect(headers).toMatchObject({ "content-type": "text/html" });
+    expect(Object.keys(headers).map((name) => name.toLowerCase())).not.toContain(
+      "content-disposition",
+    );
+  });
+
   it("removes connection-specific headers before enforcing the screen sandbox", () => {
     const headers = safeScreenProxyResponseHeaders({
       Connection: [

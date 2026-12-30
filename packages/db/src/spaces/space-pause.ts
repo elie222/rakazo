@@ -3,7 +3,8 @@ import { z } from "zod";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { lockRows } from "../database/row-locks.js";
+import { transaction } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import type { ThreadEvents } from "../threads/events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "../threads/events.js";
@@ -67,9 +68,7 @@ export async function cancelPausedSpaceRuns(
   });
   let cancelled = 0;
   for (const { threadId } of threads) {
-    const stopped = await withTransactionRetry(() =>
-      prisma.$transaction((tx) => cancelInThread(tx, threadId, where)),
-    );
+    const stopped = await transaction(prisma, (tx) => cancelInThread(tx, threadId, where));
     if (!stopped) continue;
     cancelled += stopped.count;
     await events.notify(threadId, stopped.seq);
@@ -83,7 +82,7 @@ async function cancelInThread(
   threadId: string,
   where: Prisma.RunWhereInput & { spaceId: string },
 ): Promise<{ seq: number; count: number } | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: threadId });
   // A resume can land between the caller's read and this lock.
   if (!(await spacePaused(tx, where.spaceId))) return null;
   const runs = await tx.run.findMany({
@@ -154,12 +153,10 @@ export async function queueSteeringAfterResume(
   );
   let queued = 0;
   for (const { threadId, botId } of chats.values()) {
-    const runId = await withTransactionRetry(() =>
-      prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-        return createPendingSteeringRun(tx, { spaceId, threadId, botId });
-      }),
-    );
+    const runId = await transaction(prisma, async (tx) => {
+      await lockRows(tx, { threads: threadId });
+      return createPendingSteeringRun(tx, { spaceId, threadId, botId });
+    });
     if (runId) queued++;
   }
   return queued;

@@ -200,7 +200,7 @@ jobs:
             pids+=("$!")
           }
 
-          run_bg "Script tests" node --test scripts/lazy-vendors.test.mjs scripts/checks/*.test.mjs scripts/release/*.test.mjs scripts/exploratory-qa/*.test.mjs
+          run_bg "Script tests" node --test scripts/lazy-vendors.test.mjs scripts/pnpm.test.mjs scripts/setup-worktree.test.mjs scripts/verify-web.test.mjs scripts/checks/*.test.mjs scripts/release/*.test.mjs scripts/exploratory-qa/*.test.mjs
           if [[ "$ALL_PACKAGES" == true ]]; then
             run_bg "Host operations safety tests" python3 infra/compose/host-safeguards.test.py
             run_bg "Preview startup tests" python3 infra/preview/start.test.py
@@ -264,7 +264,7 @@ jobs:
           WHOLE: ${{ github.event_name == 'pull_request' && needs.changes.outputs.unit_shards == '[1]' }}
           SHARD: ${{ matrix.shard }}
         run: |
-          if [[ "$WHOLE" == true ]]; then pnpm run test $PROJECTS; else pnpm run test $PROJECTS --shard="$SHARD/4"; fi
+          if [[ "$WHOLE" == true ]]; then pnpm exec vitest run $PROJECTS; else pnpm exec vitest run $PROJECTS --shard="$SHARD/4"; fi
       - name: Unit tests for affected packages
         if: github.event_name == 'pull_request' && needs.changes.outputs.all_packages == 'false'
         env:
