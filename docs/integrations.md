@@ -94,6 +94,14 @@ For a custom MCP server, choose how to authenticate and which spaces and bots ca
 The current space is included when you add the server. Choose **Add server**, or **Save and sign in**
 for OAuth. Credentials are encrypted and never sent to the model.
 
+If a server requires a URL such as `https://example.com/mcp?region=us&key=EXAMPLE`,
+enter `https://example.com/mcp?region=us` as the server URL. Choose **Query parameter**,
+enter `key` as the name and paste the API key in the password field. Keep keys out of chat.
+Rakazo adds the encrypted credential only when sending requests to that server. The server
+and its proxies may log request URLs, so prefer a header when the server supports one.
+To rotate a key, open **Advanced** and enter a new value. A blank value keeps the saved key
+at the same address. Clear the parameter name to remove it.
+
 Open **Your apps** to change access. Choose **Manage MCP servers** there to test connections,
 sign in again, or change server settings.
 

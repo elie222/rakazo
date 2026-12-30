@@ -604,10 +604,10 @@ async function closeMcpSession(session: ScopedMcpSession): Promise<void> {
   await session.safeFetch.close().catch(() => undefined);
 }
 
-/** A saved MCP endpoint is stored and shown in plaintext, so its credentials belong in headers. */
+/** A saved MCP endpoint is stored and shown in plaintext, so credentials must be supplied separately. */
 export function assertNoMcpEndpointCredential(endpoint: string): void {
-  const name = sensitiveQueryParameter(new URL(endpoint));
-  if (name) throw new ConnectionSetupError(`Put ${name} in a header instead of the server URL`);
+  if (sensitiveQueryParameter(new URL(endpoint)))
+    throw new ConnectionSetupError("Keep keys out of the URL. Use Query parameter or a header.");
 }
 
 export async function assertSafeRemoteUrl(

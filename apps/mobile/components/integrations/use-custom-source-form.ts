@@ -79,6 +79,7 @@ export function useCustomSourceForm({
         const secret = credential.trim();
         const config = {
           ...customMcpServerInput(displayName, url),
+          ...(sourceAuth === "query" ? { queryAuth: { name: authHeader.trim(), secret } } : {}),
           ...(sourceAuth === "bearer" && secret ? { secret } : {}),
           ...(sourceAuth === "header" && secret
             ? { headers: { [authHeader.trim()]: secret } }

@@ -1,3 +1,4 @@
+import { toUSVString } from "node:util";
 import { mcpOAuthEnvReferences } from "@rakazo/contracts";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 
@@ -10,6 +11,12 @@ export function oauthMaterialSecrets(material: OAuthMaterial): string[] {
   const values: string[] = [];
   const add = (value: string | undefined) => addSecret(values, value);
   add(material.secret);
+  if (material.queryAuth) {
+    const { secret } = material.queryAuth;
+    add(secret);
+    add(new URLSearchParams({ q: secret }).toString().slice(2));
+    add(encodeURIComponent(toUSVString(secret)));
+  }
   add(material.oauth?.tokens?.access_token);
   add(material.oauth?.tokens?.refresh_token);
   add(material.oauthClient?.client_secret);

@@ -117,7 +117,9 @@ describe("addMcpServerFromTool", () => {
       { name: "Brex", transport: "streamable_http", endpoint: "http://localhost/mcp?token=abc" },
       "exec-1",
     );
-    expect(result).toEqual({ error: "Put token in a header instead of the server URL" });
+    expect(result).toEqual({
+      error: "Keep keys out of the URL. Use Query parameter or a header.",
+    });
   });
 });
 

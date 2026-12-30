@@ -48,6 +48,7 @@ import {
 import type { McpOAuthRequirements } from "./mcp-oauth-network.js";
 import {
   authorizeAtIssuer,
+  checkQueryConnection,
   inspectOAuthRequirements,
   oauthFetch,
   startRemoteAuthorization,
@@ -214,6 +215,7 @@ export class McpOAuthBroker {
       material.oauth?.tokens ||
       material.oauth?.clientInformation ||
       material.secret ||
+      material.queryAuth ||
       Object.keys(material.headers ?? {}).length
     )
       return;
@@ -270,6 +272,8 @@ export class McpOAuthBroker {
       throw new McpOAuthRefusedError("The server address changed. Reopen the connection card.");
     const context = { spaceId: input.spaceId, userId: input.userId };
     let loaded = await this.loadMaterial(server, context);
+    if (server.endpoint && loaded.material.queryAuth)
+      return checkQueryConnection(server, loaded.material, this.network, this.allowPrivateEndpoint);
     const defaultClients = await this.defaultClients.load();
     if (!loaded.material.oauthClient && !loaded.material.oauth?.tokens) {
       const inherited = await this.prepareAccountClient(

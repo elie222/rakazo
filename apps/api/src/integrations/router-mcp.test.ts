@@ -312,6 +312,56 @@ describe("MCP pre-registered OAuth client", () => {
     };
   }
 
+  it("stores query authentication only in the secret and drops it on a move", async () => {
+    const { client, material, server } = harness();
+    const config = {
+      transport: "streamable_http" as const,
+      slug: "maps",
+      name: "Maps",
+      endpoint: "http://localhost:3100/mcp?region=us",
+    };
+    const queryAuth = { name: "key", secret: "fake-key+123" };
+    const created = await client.mcp.servers.create({ ...config, queryAuth });
+    expect(created).toMatchObject({
+      hasSecret: true,
+      endpoint: config.endpoint,
+      queryParameter: "key",
+      headerKeys: [],
+    });
+    expect(JSON.stringify([server(), created])).not.toContain(queryAuth.secret);
+    expect(material()).toMatchObject({ queryAuth });
+    await client.mcp.servers.update({
+      id: created.id,
+      config: { ...config, endpoint: "http://localhost:3100/other" },
+    });
+    expect(server()?.secretId).toBeNull();
+  });
+
+  it("replaces the whole query credential and rejects an ambiguous plaintext URL", async () => {
+    const { client, material, server } = harness();
+    const config = {
+      transport: "sse" as const,
+      slug: "maps",
+      name: "Maps",
+      endpoint: "http://localhost:3100/mcp",
+    };
+    const created = await client.mcp.servers.create({
+      ...config,
+      queryAuth: { name: "key", secret: "fake-old" },
+    });
+    const queryAuth = { name: "signature", secret: "fake-new" };
+    await client.mcp.servers.update({ id: created.id, config: { ...config, queryAuth } });
+    expect(material()).toEqual({ queryAuth });
+    await expect(
+      client.mcp.servers.create({
+        ...config,
+        queryAuth,
+        endpoint: `${config.endpoint}?signature=placeholder`,
+      }),
+    ).rejects.toThrow();
+    expect(JSON.stringify(server())).not.toContain(queryAuth.secret);
+  });
+
   it("stores the client encrypted and returns only its ID", async () => {
     const { client, material, server } = harness();
 
@@ -549,7 +599,7 @@ describe("MCP pre-registered OAuth client", () => {
       }),
     ).rejects.toMatchObject({
       name: "ConnectionSetupError",
-      message: "Put api_key in a header instead of the server URL",
+      message: "Keep keys out of the URL. Use Query parameter or a header.",
     });
     expect(secrets.put).not.toHaveBeenCalled();
     expect(prisma.mcpServer.create).not.toHaveBeenCalled();

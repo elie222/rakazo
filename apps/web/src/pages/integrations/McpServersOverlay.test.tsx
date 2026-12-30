@@ -962,6 +962,45 @@ it("says when reopening could not refresh, while still showing the cached server
   }
 });
 
+it("adds query authentication without putting the key in the endpoint or headers", async () => {
+  mocks.list.mockReset().mockResolvedValue([]);
+  mocks.create.mockReset().mockResolvedValue(server("maps"));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((item) => item.textContent === label)!;
+  const type = (selector: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(button("Query parameter")).toBeDefined());
+    await act(async () => button("Query parameter").click());
+    const endpoint = "https://maps.example.test/mcp?locale=en";
+    await act(async () => {
+      type("#mcp-name", "Maps");
+      type("#mcp-endpoint", endpoint);
+      type('[aria-label="Query parameter name"]', "access_key");
+    });
+    expect(button("Add server").disabled).toBe(true);
+    await act(async () => type('[aria-label="Query parameter value"]', "fake+key"));
+    await act(async () => button("Add server").click());
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpoint,
+        headers: {},
+        secret: undefined,
+        queryAuth: { name: "access_key", secret: "fake+key" },
+      }),
+    );
+    expect(connectMcpOauth).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("keeps the first server's form open until saving it has finished", async () => {
   const created = {
     ...server("docs"),

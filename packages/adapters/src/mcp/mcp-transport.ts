@@ -7,6 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import type { McpQueryAuth } from "@rakazo/contracts";
 import { isLocalhostOrLoopbackIp, MCP_APP_READ_TIMEOUT_MS } from "@rakazo/contracts";
 import { cancelResponseBody } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
@@ -32,6 +33,8 @@ import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-
 import { MCP_REQUEST_VERSION } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { mcpEndpointHeaders } from "./mcp-server-headers.js";
+import type { OAuthMaterial } from "./oauth/mcp-oauth-material.js";
+import { mcpBearerHeader } from "./oauth/mcp-oauth-secrets.js";
 import type { RemoteTransportDependencies, SafeRemoteFetch } from "./remote-mcp.js";
 import {
   createSafeRemoteFetch,
@@ -59,7 +62,38 @@ export interface McpUrlPolicy {
 export interface McpHeaderPolicy {
   /** Additional SDK request headers allowed beyond defaults and configured headers. */
   allowedHeaders?: readonly string[];
+  queryAuth?: McpQueryAuth | null;
   headers?: Record<string, string>;
+}
+
+/** Chat confirmation and normal sessions must use the same transport and credentials. */
+export function remoteMcpSettings(
+  server: { endpoint: string | null; transport: string },
+  material: OAuthMaterial,
+  allowPrivateEndpoint: boolean,
+) {
+  const { endpoint: url, transport } = server;
+  if (!url) throw new Error("MCP endpoint is required");
+  const endpoint = new URL(url);
+  const localHttp = endpoint.protocol === "http:" && isLocalhostOrLoopbackIp(endpoint.hostname);
+  return {
+    url,
+    urlPolicy: {
+      allowHttpLocalhost: localHttp,
+      allowLocalHttpCredentials: localHttp,
+      allowPrivateEndpoint,
+    },
+    headerPolicy: {
+      headers: {
+        ...material.headers,
+        ...(material.secret ? { Authorization: mcpBearerHeader(material.secret) } : {}),
+      },
+      queryAuth: material.queryAuth,
+    },
+    transport: transport === "sse" ? "sse" : "streamable-http",
+    allowLegacySse: transport === "sse",
+    fallbackToSse: false,
+  } satisfies McpRemoteOptions;
 }
 
 export interface McpRemoteOptions {
@@ -209,6 +243,7 @@ export function secureFetch(
     isLocalhostOrLoopbackIp(resourceUrl.hostname)
       ? resourceUrl.origin
       : undefined;
+  const query = headerPolicy.queryAuth;
   const allowed = new Set(
     [
       ...DEFAULT_HEADERS,
@@ -237,6 +272,9 @@ export function secureFetch(
       allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint,
       allowSafeRedirects: {
         validateTarget: (nextUrl) => {
+          if (query && nextUrl.origin !== resourceUrl.origin)
+            throw new Error("Query authentication requires a same-origin redirect");
+          if (query) nextUrl.searchParams.set(query.name, query.secret);
           validateUrl(nextUrl, {
             ...urlPolicy,
             allowHttpLocalhost: nextUrl.origin === localOrigin,
@@ -302,6 +340,14 @@ export function secureFetch(
       // Request is collected. Forward the caller's signal for the whole SSE body.
       signal: mcpRequestSignal(input, init),
     } satisfies RequestInit;
+    // Keep credentials out of the SDK endpoint, including the SSE message URL.
+    if (
+      query &&
+      url.origin === resourceUrl.origin &&
+      (!localHttp || urlPolicy.allowLocalHttpCredentials)
+    ) {
+      url.searchParams.set(query.name, query.secret);
+    }
     const response = localHttp
       ? await localFetch(url, requestInit)
       : await safeRemoteFetch(url, requestInit);

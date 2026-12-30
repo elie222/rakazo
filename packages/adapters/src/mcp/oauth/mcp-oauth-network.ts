@@ -17,7 +17,13 @@ import { combineSignals, sanitizeConnectorError } from "../../integrations/conne
 import { isUnreachableHost } from "../../integrations/connector-source.js";
 import { closeMcpResource } from "../mcp-close.js";
 import type { FailedOAuthRequest } from "../mcp-server-health.js";
-import { mcpRequestSignal, secureFetch, withEndpointOriginFallback } from "../mcp-transport.js";
+import {
+  McpSession,
+  mcpRequestSignal,
+  remoteMcpSettings,
+  secureFetch,
+  withEndpointOriginFallback,
+} from "../mcp-transport.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import type { McpOAuthDefaultClientSource } from "./mcp-oauth-default-clients.js";
 import { defaultClientApplies, defaultListsServer } from "./mcp-oauth-default-clients.js";
@@ -239,6 +245,29 @@ export async function authorizeAtIssuer(
       provider,
     ),
   );
+}
+
+/** A chat card still needs a successful handshake. Never attach a query key to OAuth discovery. */
+export async function checkQueryConnection(
+  server: { endpoint: string | null; transport: string },
+  material: OAuthMaterial,
+  network: RemoteTransportDependencies,
+  allowPrivateEndpoint: boolean,
+) {
+  const session = new McpSession();
+  try {
+    await session.connectRemote({
+      ...remoteMcpSettings(server, material, allowPrivateEndpoint),
+      network,
+    });
+    return { status: "authorization_not_requested" as const };
+  } catch {
+    throw new McpOAuthRefusedError(
+      "Could not connect with the saved API key. Check the MCP server settings.",
+    );
+  } finally {
+    await session.close();
+  }
 }
 
 /** The MCP endpoint probe of a remote server: connect, and if it does not ask for

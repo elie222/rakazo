@@ -32,6 +32,7 @@ export async function reusableClient(
     material.oauth?.tokens ||
     material.oauth?.clientInformation ||
     material.secret ||
+    material.queryAuth ||
     Object.keys(material.headers ?? {}).length
   )
     return;

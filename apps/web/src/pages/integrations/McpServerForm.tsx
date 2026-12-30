@@ -5,6 +5,8 @@ import {
   mcpHeaderEditValid,
   mcpOAuthClientInput,
   mcpOAuthIssuerHint,
+  mcpQueryEditValid,
+  mcpQueryInput,
   mcpServerHeaders,
 } from "@rakazo/core";
 import {
@@ -42,7 +44,7 @@ type EnvRow = { id: number; name: string; value: string; file: boolean };
 export type McpServerDraft = {
   catalogNote?: string;
   spaceIds?: string[];
-  auth?: "none" | "bearer" | "header" | "oauth";
+  auth?: "none" | "bearer" | "header" | "query" | "oauth";
   access: AgentAccess;
   /** Added for the whole organization instead of only the member. */
   organization: boolean;
@@ -50,6 +52,8 @@ export type McpServerDraft = {
   name: string;
   endpoint: string;
   secret: string;
+  queryName: string;
+  queryValue: string;
   headerName: string;
   headerValue: string;
   oauthClientId: string;
@@ -91,6 +95,8 @@ export function emptyMcpServerDraft(transport: McpTransport): McpServerDraft {
     name: "",
     endpoint: "",
     secret: "",
+    queryName: "",
+    queryValue: "",
     headerName: "Authorization",
     headerValue: "",
     oauthClientId: "",
@@ -124,6 +130,7 @@ export function mcpServerDraftFor(
     endpoint: server.endpoint ?? "",
     command: server.command ?? "",
     verbatimResults: server.verbatimResults,
+    queryName: server.queryParameter ?? "",
     headerName: server.headerKeys[0] ?? "Authorization",
     oauthClientId: server.oauthClientId ?? "",
     oauthAuthorizationServer: server.oauthAuthorizationServer ?? "",
@@ -191,6 +198,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         name: draft.name.trim(),
         transport: draft.transport,
         endpoint: draft.endpoint.trim(),
+        queryAuth: mcpQueryInput(draft, editing?.queryParameter),
         headers,
         secret: draft.secret || undefined,
         oauthClient: mcpOAuthClientInput(oauthEdit),
@@ -323,7 +331,9 @@ export function McpServerForm({
             onValueChange={(value) =>
               update({
                 transport: value as McpTransport,
-                ...(!editing ? { secret: "", headerValue: "", auth: undefined } : {}),
+                ...(!editing
+                  ? { secret: "", headerValue: "", queryName: "", queryValue: "", auth: undefined }
+                  : {}),
               })
             }
           >
@@ -410,6 +420,8 @@ export function McpServerForm({
                 update({
                   auth: auth as McpServerDraft["auth"],
                   secret: "",
+                  queryName: auth === "query" ? "key" : "",
+                  queryValue: "",
                   headerName: "x-api-key",
                   headerValue: "",
                 })
@@ -418,6 +430,7 @@ export function McpServerForm({
                 { value: "none", label: t`No authentication` },
                 { value: "bearer", label: t`Bearer token` },
                 { value: "header", label: t`API key header` },
+                { value: "query", label: t`Query parameter` },
                 { value: "oauth", label: t`OAuth` },
               ]}
             />
@@ -426,6 +439,9 @@ export function McpServerForm({
         {!editing && draft.transport !== "stdio" && draft.auth === "bearer" ? tokenField : null}
         {!editing && draft.transport !== "stdio" && draft.auth === "header" ? (
           <McpHeaderFields draft={draft} update={update} />
+        ) : null}
+        {!editing && draft.transport !== "stdio" && draft.auth === "query" ? (
+          <McpQueryFields draft={draft} update={update} />
         ) : null}
         <Disclosure
           open={draft.advancedOpen}
@@ -538,7 +554,10 @@ export function McpServerForm({
                 ) : null}
               </Field>
             ) : editing ? (
-              <McpHeaderFields draft={draft} update={update} />
+              <>
+                <McpHeaderFields draft={draft} update={update} />
+                <McpQueryFields draft={draft} update={update} stored={!!editing.queryParameter} />
+              </>
             ) : null}
             <McpOAuthClientFields
               draft={draft}
@@ -579,6 +598,9 @@ export function McpServerForm({
         className="w-full"
         disabled={
           saving ||
+          (draft.transport !== "stdio" &&
+            (!mcpQueryEditValid(draft, editing?.queryParameter) ||
+              (!editing && draft.auth === "query" && !draft.queryValue.trim()))) ||
           (!editing &&
             draft.transport !== "stdio" &&
             ((draft.auth === "bearer" && !draft.secret.trim()) ||
@@ -604,6 +626,36 @@ export function McpServerForm({
           <Trans>Add server</Trans>
         )}
       </Button>
+    </div>
+  );
+}
+
+export function McpQueryFields({
+  draft,
+  update,
+  stored,
+}: {
+  draft: McpServerDraft;
+  update: (patch: Partial<McpServerDraft>) => void;
+  stored?: boolean;
+}) {
+  const { t } = useLingui();
+  return (
+    <div className="grid grid-cols-[.7fr_1fr] gap-2">
+      <Input
+        aria-label={t`Query parameter name`}
+        placeholder={t`Query parameter name`}
+        value={draft.queryName}
+        onChange={(e) => update({ queryName: e.target.value })}
+      />
+      <Input
+        aria-label={t`Query parameter value`}
+        type="password"
+        autoComplete="new-password"
+        placeholder={stored ? t`New API key` : t`API key`}
+        value={draft.queryValue}
+        onChange={(e) => update({ queryValue: e.target.value })}
+      />
     </div>
   );
 }

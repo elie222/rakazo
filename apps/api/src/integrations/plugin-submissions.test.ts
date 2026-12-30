@@ -272,7 +272,7 @@ describe("public plugin submissions", () => {
     const { rows, prisma } = fakePrisma();
     const { submit, email } = routes(prisma);
     const source = "https://mcp.example.test/mcp?api_key=sk-test-123";
-    const message = "Put api_key in a header instead of the server URL";
+    const message = "Keep keys out of the URL. Use Query parameter or a header.";
     const previewed = await submit({ source }, PLUGIN_SUBMISSION_PREVIEW_PATH);
     expect(previewed.status).toBe(400);
     expect(await previewed.json()).toEqual({ error: message });

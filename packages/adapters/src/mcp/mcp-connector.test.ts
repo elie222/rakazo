@@ -4593,6 +4593,41 @@ describe("MCP connector tool list cache", () => {
     },
   );
 
+  it("authenticates initialization and tool listing without changing the stored URL", async () => {
+    const endpoint = "https://mcp.example.test/mcp?region=us&region=eu";
+    const { connector, server, state, load } = credentialedConnector(endpoint);
+    load.mockResolvedValue(
+      JSON.stringify({ queryAuth: { name: "access_key", secret: "fake+/ &=?" } }),
+    );
+    vi.stubGlobal("fetch", mcpFetch(state, `${endpoint}&access_key=fake%2B%2F+%26%3D%3F`));
+    try {
+      expect(await connector.probe(server as never, context)).toMatchObject({ status: "ok" });
+      expect(state.lists).toBe(1);
+      expect(server.endpoint).toBe(endpoint);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("redacts raw and URL-encoded keys echoed by a failing server", async () => {
+    const { connector, server, load } = credentialedConnector();
+    load.mockResolvedValue(
+      JSON.stringify({ queryAuth: { name: "signature", secret: "fake+key /" } }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response("Rejected fake+key / and fake%2Bkey+%2F", { status: 500 }),
+    );
+    try {
+      const result = await connector.probe(server as never, context);
+      expect(result.status).toBe("error");
+      expect(result.message).not.toContain("fake");
+      expect(result.message).toContain("[redacted]");
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("reports the HTTP status when a rejected tools/list looks like a successful result", async () => {
     const { connector, server, state } = credentialedConnector();
     state.sessionNotFound = 1;

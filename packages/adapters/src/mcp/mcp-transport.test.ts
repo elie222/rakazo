@@ -116,6 +116,41 @@ describe("MCP transport seam", () => {
     }
   });
 
+  it("only attaches the key on the configured origin, including redirects", async () => {
+    const urls: string[] = [];
+    const endpoint = new URL("https://acme.example/mcp");
+    const fetch = secureFetch(
+      endpoint,
+      {},
+      { queryAuth: { name: "key", secret: "fake-key" } },
+      {
+        ...TEST_NETWORK,
+        fetch: async (input, init) => {
+          urls.push(logicalHref(input, init));
+          if (urls.length === 1)
+            return new Response(null, { status: 307, headers: { location: "/next?page=1" } });
+          if (urls.length === 2)
+            return new Response(null, {
+              status: 307,
+              headers: { location: "https://www.acme.example/next" },
+            });
+          return new Response(null, { status: 204 });
+        },
+      },
+    );
+    try {
+      await expect(fetch(endpoint)).rejects.toThrow(/same-origin/);
+      await fetch("https://other.example/discovery");
+      expect(urls).toEqual([
+        "https://acme.example/mcp?key=fake-key",
+        "https://acme.example/next?page=1&key=fake-key",
+        "https://other.example/discovery",
+      ]);
+    } finally {
+      await fetch.close();
+    }
+  });
+
   it("bounds both SDK and dispatcher close, and observes a late cleanup rejection", async () => {
     const session = new McpSession();
     await session.connectRemote({
