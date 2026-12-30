@@ -437,6 +437,44 @@ describe("Stripe billing HTTP boundary", () => {
     expect(snapshot).not.toHaveProperty("cancellationComment");
   });
 
+  it("opens the portal to cancel the current subscription, else on its home page", async () => {
+    let refusal: number | undefined;
+    const { wire, provider } = setup((wire) => async (input, init) => {
+      if (refusal && String(init?.body).includes("flow_data"))
+        wire.failures.push({ status: refusal, message: "Refused" });
+      return wire.fetch(input, init);
+    });
+    const { customerId } = await provider.createCustomer(owner);
+    const open = () =>
+      provider.createPortal({ customerId, returnUrl: urls.successUrl, cancel: true });
+    const home = { customer: customerId, return_url: urls.successUrl };
+    const subscribe = async (status?: string) => {
+      await provider.createCheckout({ customerId, seats: 1, ...urls });
+      return wire.completeCheckout(customerId, status);
+    };
+
+    await subscribe("canceled");
+    await open();
+    expect(wire.requests.at(-1)!.form).toEqual(home);
+
+    const current = await subscribe();
+    await open();
+    expect(wire.requests.at(-1)!.form).toEqual({
+      ...home,
+      "flow_data[type]": "subscription_cancel",
+      "flow_data[subscription_cancel][subscription]": current,
+    });
+
+    // Cancelling is turned off in the portal settings, or the subscription is gone meanwhile.
+    for (const status of [400, 404]) {
+      refusal = status;
+      await expect(open()).resolves.toEqual({ url: expect.stringContaining(customerId) });
+      expect(wire.requests.at(-1)!.form).toEqual(home);
+    }
+    refusal = 401;
+    await expect(open()).rejects.toThrow("Stripe request failed (401)");
+  });
+
   it("classifies a deleted customer without wedging", async () => {
     const { wire, provider } = setup();
     const { customerId } = await provider.createCustomer(owner);

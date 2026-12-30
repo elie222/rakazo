@@ -65,6 +65,21 @@ describe("billing status", () => {
     expect(provider.endTrial).not.toHaveBeenCalled();
   });
 
+  it("asks for the portal's cancel screen only when cancelling", async () => {
+    const { billing, provider, prisma } = service(async () => price);
+    const createPortal = vi.fn().mockResolvedValue({ url: "https://billing.example.com" });
+    Object.assign(provider, { createPortal });
+    vi.mocked(prisma.billingAccount.findUnique).mockResolvedValue({
+      organizationId: "org-1",
+      customerId: "cus-1",
+    } as never);
+
+    await billing.portal(actor, undefined, "cancel");
+    expect(createPortal.mock.lastCall![0]).toMatchObject({ customerId: "cus-1", cancel: true });
+    await billing.portal(actor);
+    expect(createPortal.mock.lastCall![0]).toMatchObject({ cancel: false });
+  });
+
   it("answers payment required when the card is not charged", async () => {
     const { billing, provider, prisma } = service(async () => price);
     vi.mocked(prisma.billingAccount.findUnique).mockResolvedValue({

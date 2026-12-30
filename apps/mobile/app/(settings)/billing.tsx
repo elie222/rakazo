@@ -15,7 +15,12 @@ import {
   offeredCreditAmounts,
   usdToCredits,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  ownKeySubscriptionCents,
+  subscribedTier,
+  subscriptionLive,
+  tierPriceCents,
+} from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
@@ -220,6 +225,11 @@ export default function BillingScreen() {
             : [];
         })
       : [];
+  const openPortal = (flow?: "cancel") =>
+    action(async (send) => {
+      const result = await send("billing/portal", { client: "mobile", ...(flow && { flow }) });
+      return openBillingPage(result.url, send, status.storeManaged);
+    });
   const tierRow = currentTier ? (
     <SettingsRow
       title={currentTier.name}
@@ -234,7 +244,13 @@ export default function BillingScreen() {
       contentContainerStyle={[styles.content, stacked && styles.compactContent]}
       contentInsetAdjustmentBehavior="automatic"
     >
-      <SettingsGroup>
+      <SettingsGroup
+        footer={
+          !status.canManage && subscriptionLive(status.state)
+            ? t`Only the organization owner can change or cancel billing.`
+            : undefined
+        }
+      >
         <SettingsRow
           title={t`Plan`}
           detail={
@@ -324,6 +340,14 @@ export default function BillingScreen() {
             title={plan && !status.byokFreeUntil ? t`Change plan` : t`Choose a plan`}
             chevron="right"
             onPress={() => openFromSettingsSheet(router, "/paywall?dismissible=1")}
+          />
+        ) : null}
+        {status.canManage && subscriptionLive(status.state) && !status.cancelAtPeriodEnd ? (
+          <SettingsRow
+            title={status.state === "trialing" ? t`Cancel trial` : t`Cancel plan`}
+            chevron="right"
+            disabled={pending}
+            onPress={() => openPortal("cancel")}
           />
         ) : null}
       </SettingsGroup>
@@ -567,12 +591,7 @@ export default function BillingScreen() {
             title={t`Manage billing`}
             chevron="right"
             disabled={pending}
-            onPress={() =>
-              action(async (send) => {
-                const result = await send("billing/portal", { client: "mobile" });
-                return openBillingPage(result.url, send, status.storeManaged);
-              })
-            }
+            onPress={() => openPortal()}
           />
         </SettingsGroup>
       ) : null}

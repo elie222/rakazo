@@ -276,6 +276,54 @@ it("opens the billing portal of the window's space, and says so when it cannot",
   container.remove();
 });
 
+it.each([
+  [{}, "Cancel trial", false],
+  [{ state: "active" }, "Cancel plan", false],
+  [{ state: "active", funding: "credits", monthlyAmountCents: 2000 }, "Cancel plan", false],
+  [{ cancelAtPeriodEnd: true }, null, false],
+  [{ canManage: false }, null, true],
+  [{ canManage: false, funding: undefined }, null, true],
+  [{ canManage: false, state: "none" }, null, false],
+])("offers to cancel a live plan to its owner only: %o", async (overrides, label, note) => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const shown = { ...status, hasCustomer: true, ...overrides };
+  let portalInput: unknown;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      if (!request.url.endsWith("/billing/portal")) return Response.json({ json: shown });
+      portalInput = ((await request.json()) as { json: unknown }).json;
+      return Response.json({ json: { url: "about:blank#cancel" } });
+    }),
+  );
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(panel(createSpaceRpc("space-a"), "space-a"));
+    await flush();
+  });
+  await vi.waitFor(() => expect(container.textContent).not.toBe(""));
+
+  const offered = [...container.querySelectorAll("button")]
+    .map((candidate) => candidate.textContent)
+    .filter((text) => text?.startsWith("Cancel "));
+  expect(offered).toEqual(label ? [label] : []);
+  expect(container.textContent?.includes("Only the organization owner can")).toBe(note);
+  if (label) {
+    await act(async () => {
+      button(container, label).click();
+      await flush();
+    });
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("about:blank#cancel"));
+    expect(portalInput).toEqual({ flow: "cancel" });
+  }
+  act(() => root.unmount());
+  container.remove();
+});
+
 it("keeps showing loaded billing if a later refresh fails", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const client = createSpaceRpc("space-a");

@@ -31,6 +31,7 @@ import { z } from "zod";
 import { cardSnapshotFields, stripeCardSchema } from "./stripe-card.js";
 import { encodeStripeForm } from "./stripe-form.js";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
+import { stripePortal } from "./stripe-portal.js";
 
 const STRIPE_API_VERSION = "2026-09-30.endive";
 const WEBHOOK_TOLERANCE_SECONDS = 300;
@@ -58,7 +59,6 @@ const priceSchema = z.object({
   }),
 });
 const idSchema = z.object({ id: z.string().min(1) });
-const urlSchema = z.object({ url: z.string().min(1) });
 const checkoutSessionSchema = z.object({ id: z.string().min(1), url: z.string().min(1) });
 const subscriptionSchema = z.object({
   id: z.string(),
@@ -744,14 +744,10 @@ export class StripeBillingProvider implements BillingProvider {
     }
   }
 
-  async createPortal(input: { customerId: string; returnUrl: string }) {
-    const session = urlSchema.parse(
-      await this.request("POST", "/v1/billing_portal/sessions", {
-        customer: input.customerId,
-        return_url: input.returnUrl,
-      }),
-    );
-    return { url: session.url };
+  createPortal(input: Parameters<BillingProvider["createPortal"]>[0]) {
+    const current = async () =>
+      pickStripeSubscription(await this.listLiveSubscriptions(input.customerId));
+    return stripePortal(this.request.bind(this), current, input);
   }
 
   async getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null> {

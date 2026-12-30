@@ -97,7 +97,9 @@ export const billingRpc = {
       )
       .output(z.object({ url: z.string().url() })),
     portal: oc
-      .input(z.object({ client: BillingClientSchema }).optional())
+      .input(
+        z.object({ client: BillingClientSchema, flow: z.literal("cancel").optional() }).optional(),
+      )
       .output(z.object({ url: z.string().url() })),
     /** Owners only: the account id an app store purchase must carry, after checking none conflicts. */
     startStorePurchase: oc

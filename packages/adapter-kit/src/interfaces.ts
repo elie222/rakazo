@@ -752,7 +752,15 @@ export interface BillingProvider {
   expireOpenCheckouts(customerId: string): Promise<void>;
   /** Expires checkout session `id` so it cannot be paid; a no-op once it is no longer open. */
   expireCheckout(id: string): Promise<void>;
-  createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
+  /**
+   * Opens the billing portal; with `cancel`, on the screen that cancels the customer's current
+   * subscription, or on the home page when it cannot.
+   */
+  createPortal(input: {
+    customerId: string;
+    returnUrl: string;
+    cancel?: boolean;
+  }): Promise<{ url: string }>;
   /** Current subscription for the customer, preferring one that grants access. */
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
   /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */

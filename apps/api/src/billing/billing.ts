@@ -836,7 +836,7 @@ export function createBillingService(deps: {
       }
     },
 
-    async portal(actor, client) {
+    async portal(actor, client, flow) {
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
       if (!account) throw new err.BillingAccountNotFoundError();
@@ -846,6 +846,7 @@ export function createBillingService(deps: {
         provider.createPortal({
           customerId,
           returnUrl: nativeReturnUrl(client) ?? appUrl,
+          cancel: flow === "cancel",
         }),
       );
     },
