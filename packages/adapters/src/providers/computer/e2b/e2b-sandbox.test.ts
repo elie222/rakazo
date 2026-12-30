@@ -380,14 +380,24 @@ describe("E2B computer backend", () => {
   });
 
   it("creates once when the real SDK answers 503, leaving retries to the lifecycle", async () => {
-    const requests = await withApiAnswering(503, async () => {
-      const provider = new E2BSandboxProvider("e2b_test");
-      await expect(
-        provider.provision({ botId: "bot-1", homePath: "/unused" }, context),
-      ).rejects.toMatchObject({ statusCode: 503 });
-    });
+    const bodies: unknown[] = [];
+    const requests = await withApiAnswering(
+      503,
+      async () => {
+        const provider = new E2BSandboxProvider("e2b_test");
+        await expect(
+          provider.provision({ botId: "bot-1", homePath: "/unused" }, context),
+        ).rejects.toMatchObject({ statusCode: 503 });
+      },
+      (body) => bodies.push(body),
+    );
     // A replayed create could start a second sandbox if the first 503 came after it started.
     expect(requests).toEqual(["POST /v2/sandboxes"]);
+    expect(bodies).toEqual([
+      expect.objectContaining({
+        network: expect.objectContaining({ allowPublicTraffic: false }),
+      }),
+    ]);
   });
 
   it.each([
@@ -977,7 +987,11 @@ describe("sandbox-gone detection", () => {
 });
 
 /** Runs `work` against a local API that answers every request with `status`; returns the requests. */
-async function withApiAnswering(status: number, work: () => Promise<void>): Promise<string[]> {
+async function withApiAnswering(
+  status: number,
+  work: () => Promise<void>,
+  onBody?: (body: unknown) => void,
+): Promise<string[]> {
   const requests: string[] = [];
   const server = createServer((request, response) => {
     // Local tools can probe any listening loopback port; the SDK never calls the root.
@@ -985,9 +999,16 @@ async function withApiAnswering(status: number, work: () => Promise<void>): Prom
       response.writeHead(404).end();
       return;
     }
-    requests.push(`${request.method} ${request.url}`);
-    response.writeHead(status, { "content-type": "application/json" });
-    response.end(JSON.stringify({ code: status, message: "sandbox unavailable" }));
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      if (onBody && chunks.length > 0) {
+        onBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      }
+      requests.push(`${request.method} ${request.url}`);
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify({ code: status, message: "sandbox unavailable" }));
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
