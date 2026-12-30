@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { MODEL_CREDIT_CAP_REACHED_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
@@ -49,7 +50,7 @@ export async function setModelCreditCap(
   if (capMicros !== null && (capMicros < 0n || capMicros > 10_000_000_000n))
     throw new Error("Usage cap must be between $0 and $10,000");
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "user" WHERE id=${userId} FOR UPDATE`;
+    await lockRows(tx, { user: userId });
     const previous = await tx.user.findUniqueOrThrow({
       where: { id: userId },
       select: { modelCreditCapMicros: true },

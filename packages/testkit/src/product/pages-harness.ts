@@ -5,6 +5,7 @@ import type { AdapterContext, AgentRunRequest, AgentRuntimeEvent } from "@rakazo
 import { listPiCatalog, ScriptedAgentRuntime } from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
 import type { ThreadSnapshot } from "@rakazo/contracts";
+import { lockRows } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, vi } from "vitest";
 import type { BotIntroHarness } from "../discard-bot-intro.js";
 import { discardBotIntroFromCreate } from "../discard-bot-intro.js";
@@ -94,7 +95,7 @@ export function usePagesHarness(onReady: (handles: PagesHandles) => void) {
   ): Promise<T> {
     return db().$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT id FROM pages WHERE id = ${pageId} FOR UPDATE`;
+        await lockRows(tx, { pages: pageId });
         const [held] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
         const waitFor = (count: number) =>
           vi.waitFor(

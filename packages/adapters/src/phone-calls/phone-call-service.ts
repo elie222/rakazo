@@ -535,7 +535,7 @@ export class PhoneCallService {
         });
         if (!target) return null;
         await lockRows(tx, { threads: target.threadId });
-        await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+        await lockRows(tx, { phone_calls: callId });
         // Read through the client: toLabel and outcome are sealed content.
         const call = await tx.phoneCall.findUnique({
           where: { id: callId },
@@ -707,7 +707,7 @@ export class PhoneCallService {
     return runAsSystem("record a phone hangup", () =>
       this.deps.prisma.$transaction(async (tx) => {
         if ("lease" in input) {
-          await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+          await lockRows(tx, { phone_calls: callId });
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: input.lease.fence });
           // A user may have requested hangup already. Keep their reason and the agent's summary.
           if (input.outcome) {

@@ -9,6 +9,7 @@ import {
   assertLeaseHeld,
   hasModelAccess,
   LeaseHeldError,
+  lockRows,
   needsBillingPortal,
   Prisma,
   runAsSystem,
@@ -457,7 +458,7 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
       WHERE c.id = ${computerId} FOR UPDATE OF c, n`;
     if (!locked || (deps.remoteDiskHome && locked.homeDiskMountTokenId)) return undefined;
     const { organizationId } = locked;
-    await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`;
+    await lockRows(tx, { organization: organizationId });
     await tx.$queryRaw`
       SELECT "organizationId" FROM billing_accounts WHERE "organizationId" = ${organizationId}
       FOR SHARE`;
