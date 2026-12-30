@@ -280,11 +280,15 @@ async function readFeed(xml: string): Promise<{ title: string; text: string } | 
   };
   let title: string | undefined;
   const lines: string[] = [];
-  for (const element of feed.querySelectorAll("*")) {
+  const unread = [feed];
+  for (let element = unread.pop(); element; element = unread.pop()) {
     if (element.localName === "item" || element.localName === "entry") lines.push("");
-    // Atom may hold XHTML as elements, which belong to the field around them.
+    // Atom may hold XHTML as elements. They belong to the field around them, so nothing is read twice.
     const child = element.firstElementChild;
-    if (element.namespaceURI === XHTML || (child && child.namespaceURI !== XHTML)) continue;
+    if (child && child.namespaceURI !== XHTML) {
+      for (const inner of [...element.children].reverse()) unread.push(inner);
+      continue;
+    }
     const text = fieldText(element);
     if (!text) continue;
     if (element.localName === "title") title ??= text;

@@ -385,6 +385,10 @@ describe("keyless HTTP web provider", () => {
       `<feed><entry><content><div xmlns="http://www.w3.org/1999/xhtml">deep${"<p>a</p>".repeat(20_000)}</div></content></entry></feed>`,
     ],
     [
+      "fields inside fields",
+      `<feed><entry>${'<a><b xmlns="http://www.w3.org/1999/xhtml">x'.repeat(2_000)}deep${"</b></a>".repeat(2_000)}</entry></feed>`,
+    ],
+    [
       "an entity of its own",
       `<!DOCTYPE rss [<!ENTITY big "${"a".repeat(100_000)}">]><rss><channel><title>deep${"&big;".repeat(20_000)}</title></channel></rss>`,
     ],
