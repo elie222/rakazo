@@ -11,9 +11,9 @@ import {
   createWorkspaceCalendarEntry,
   deleteWorkspaceCalendarEntry,
   listWorkspaceCalendarRange,
+  requireSpaceMember,
   updateWorkspaceCalendarEntry,
 } from "@rakazo/db";
-import { requireSpaceMembership } from "./space-membership.js";
 
 export async function listCalendarRange(
   prisma: PrismaClient,
@@ -21,7 +21,7 @@ export async function listCalendarRange(
   input: CalendarRangeInput,
   extraSources: readonly CalendarSource[] = [],
 ): Promise<CalendarEntry[]> {
-  await requireSpaceMembership(prisma, actor);
+  await requireSpaceMember(prisma, actor);
   return listWorkspaceCalendarRange(
     prisma,
     actor,
@@ -40,7 +40,7 @@ export async function createCalendarEntry(
   input: CreateCalendarEntryInput,
   events?: ThreadEvents,
 ): Promise<CalendarEntry> {
-  await requireSpaceMembership(prisma, actor);
+  await requireSpaceMember(prisma, actor);
   return createWorkspaceCalendarEntry(prisma, actor, input, { events });
 }
 
@@ -50,7 +50,7 @@ export async function updateCalendarEntry(
   input: UpdateCalendarEntryInput,
   events?: ThreadEvents,
 ): Promise<CalendarEntry> {
-  await requireSpaceMembership(prisma, actor);
+  await requireSpaceMember(prisma, actor);
   return updateWorkspaceCalendarEntry(prisma, actor, input, events);
 }
 
@@ -60,6 +60,6 @@ export async function deleteCalendarEntry(
   recordId: string,
   events?: ThreadEvents,
 ): Promise<{ ok: true }> {
-  await requireSpaceMembership(prisma, actor);
+  await requireSpaceMember(prisma, actor);
   return deleteWorkspaceCalendarEntry(prisma, actor, recordId, events);
 }

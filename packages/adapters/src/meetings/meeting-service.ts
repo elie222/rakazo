@@ -19,6 +19,7 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   holdSession,
+  isSpaceMember,
   LeaseHeldError,
   minuteKindHourMicros,
   runAsSystem,
@@ -904,14 +905,7 @@ export class MeetingService {
   }
 
   private async member(row: Pick<Session, "spaceId" | "userId">) {
-    return this.deps.prisma.spaceMember.findFirst({
-      where: {
-        spaceId: row.spaceId,
-        userId: row.userId,
-        member: { user: { deactivatedAt: null } },
-      },
-      select: { id: true },
-    });
+    return isSpaceMember(this.deps.prisma, row, { activeAccount: true });
   }
 
   private requireEnabled(spaceId: string) {
