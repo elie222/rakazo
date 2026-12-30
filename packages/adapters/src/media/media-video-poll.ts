@@ -264,8 +264,8 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
         data: { status: "media_failed" },
       });
       if (failed.count) {
-        await releaseMediaHold(tx, job.id);
         await onSettled(tx, "failed");
+        await releaseMediaHold(tx, job.id);
       }
       return failed.count > 0;
     });
