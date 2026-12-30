@@ -77,6 +77,8 @@ describe("hold to talk", () => {
     act(() => root?.unmount());
     container?.remove();
     watchers.clear();
+    Object.assign(dictation.state, { status: "listening" });
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -110,7 +112,6 @@ describe("hold to talk", () => {
       },
     });
     act(() => root?.render(<Harness key="desktop" onText={onText} />));
-    vi.stubGlobal("rakazoDesktop", undefined);
     act(() => hidden());
     expect(dictation.stop).not.toHaveBeenCalled();
 

@@ -32,13 +32,13 @@ export function useSettingsSearch(
         add(t`Sidebar density`, t`Compact`, t`Comfortable`);
         if (desktop?.appIcon) add(t`App icon`);
         add(t`Bot style`, t`Avatar`);
+        add(t`Language`);
+        add(t`Timezone`);
         if (desktop?.background) {
           add(t`Start with Windows`);
           add(t`Minimize to tray`);
           add(t`Close to tray`);
         }
-        add(t`Language`);
-        add(t`Timezone`);
         add(t`Chat`);
         add(t`Send with Enter`);
         add(t`Model picker in chat`);

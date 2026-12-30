@@ -4,18 +4,24 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { BrowserWindow } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { desktop } from "../desktop-state.js";
+import { desktop, SIGN_IN_ARGUMENT } from "../desktop-state.js";
 import { revealApp } from "../windows/second-instance.js";
 import { commitServerWindow } from "../windows/server-windows.js";
 import { changeBackgroundSetting, keepInTray, loadTraySettings } from "./background.js";
 
-const windows = vi.hoisted(() => ({ userData: "", launchItems: [] as object[] }));
+const windows = vi.hoisted(() => ({
+  userData: "",
+  launchItems: [] as object[],
+  startArgs: [] as string[],
+}));
 vi.mock("electron", () => ({
   app: {
     isPackaged: true,
     getPath: () => windows.userData,
     getLoginItemSettings: () => ({ launchItems: windows.launchItems }),
-    setLoginItemSettings: ({ openAtLogin, name }: { openAtLogin: boolean; name: string }) => {
+    setLoginItemSettings: (entry: { openAtLogin: boolean; name: string; args: string[] }) => {
+      const { openAtLogin, name } = entry;
+      windows.startArgs = entry.args;
       windows.launchItems = openAtLogin ? [{ name, scope: "user", enabled: true }] : [];
     },
   },
@@ -23,8 +29,7 @@ vi.mock("electron", () => ({
 
 const opened: BrowserWindow[] = [];
 
-function openWindow() {
-  let visible = true;
+function openWindow(visible = true) {
   let minimized = false;
   let destroyed = false;
   const events = new EventEmitter();
@@ -94,6 +99,10 @@ it.each([
   const minimized = openWindow();
   minimized.minimize();
   expect(minimized.onTaskbar()).toBe(!choice.minimizeToTray);
+  // The page drops an unsent recording on this signal.
+  expect(minimized.webContents.send.mock.calls).toEqual(
+    choice.minimizeToTray ? [["desktop.background.hidden"]] : [],
+  );
   revealApp(minimized.browserWindow);
   expect(minimized.isVisible()).toBe(true);
 
@@ -132,6 +141,13 @@ it("brings back every server window from the tray and closes one while another i
   expect(first.isDestroyed()).toBe(false);
 });
 
+it("brings back a window that started hidden along with one opened after it", () => {
+  const atSignIn = openWindow(false);
+  const second = openWindow();
+  revealApp(second.browserWindow);
+  expect(atSignIn.isVisible()).toBe(true);
+});
+
 it.each(["{", "null", '{"closeToTray":"yes"}'])(
   "turns everything off for a damaged file: %s",
   (text) => {
@@ -146,6 +162,7 @@ it.each(["{", "null", '{"closeToTray":"yes"}'])(
 
 it("reads Start with Windows from Windows, including when Task Manager turned it off", () => {
   expect(changeBackgroundSetting("startWithWindows", true)?.startWithWindows).toBe(true);
+  expect(windows.startArgs).toEqual([SIGN_IN_ARGUMENT]);
   windows.launchItems = [{ name: "Rakazo", scope: "user", enabled: false }];
   expect(changeBackgroundSetting("closeToTray", false)?.startWithWindows).toBe(false);
 });

@@ -4,6 +4,7 @@ import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import type { IpcCaller, IpcHandler } from "../ipc/ipc.js";
 import { sentFrom } from "../ipc/ipc.js";
+import { revealSecondInstanceWindow } from "../windows/second-instance.js";
 
 /** The trust boundary: only a click on Allow here lets bots use this computer. */
 async function confirmComputerAccess(detail: string) {
@@ -26,7 +27,7 @@ async function confirmComputerAccess(detail: string) {
 /** A bot asks while the person may be elsewhere, so bring the prompt to them. */
 export function confirmRemoteComputerAccess(host: string) {
   if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed()) {
-    if (!desktop.mainWindow.isVisible()) desktop.mainWindow.show();
+    if (!desktop.mainWindow.isVisible()) revealSecondInstanceWindow(desktop.mainWindow);
     else if (!desktop.mainWindow.isFocused()) app.dock?.bounce("informational");
   }
   return confirmComputerAccess(

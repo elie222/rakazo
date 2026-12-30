@@ -11,6 +11,7 @@ function runPreload(
   argv: string[] = [],
   env: Record<string, string> = {},
   page?: EventTarget,
+  navigator?: object,
 ) {
   const invoke =
     (ipc.invoke as ReturnType<typeof vi.fn>) ?? vi.fn(async (channel: string) => ({ channel }));
@@ -24,6 +25,7 @@ function runPreload(
   vm.runInNewContext(source, {
     process: { platform, argv, env },
     history,
+    navigator,
     crypto,
     Event,
     window: page ?? {
@@ -93,6 +95,33 @@ describe("desktop preload bridge", () => {
       expect(bridge.nativeWindowFrame).toBe(platform !== "darwin");
     },
   );
+
+  it("lets a Windows page change startup or come forward only right after a click", async () => {
+    const userActivation = { isActive: false };
+    const { invoke, exposeInMainWorld } = runPreload(
+      "preload.cjs",
+      {},
+      "win32",
+      [],
+      {},
+      undefined,
+      {
+        userActivation,
+      },
+    );
+    const { background } = exposeInMainWorld.mock.calls[0]![1] as RakazoDesktop;
+    expect(await background!.set("startWithWindows", true)).toBeNull();
+    await background!.show();
+    expect(invoke).not.toHaveBeenCalled();
+
+    userActivation.isActive = true;
+    await background!.set("startWithWindows", true);
+    await background!.show();
+    expect(invoke.mock.calls).toEqual([
+      ["desktop.background.set", "startWithWindows", true],
+      ["desktop.background.show"],
+    ]);
+  });
 
   it("exposes the scoped desktop bridges", async () => {
     const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, "linux", [

@@ -46,3 +46,15 @@ it("saves one choice at a time and leaves out Start with Windows when it is not 
   expect(set).toHaveBeenCalledWith("closeToTray", true);
   await vi.waitFor(() => expect(switches()).toEqual(["false", "true"]));
 });
+
+it("shows all three when offered and puts a refused choice back", async () => {
+  const off = { startWithWindows: false, minimizeToTray: false, closeToTray: false };
+  const set = vi.fn(async () => null);
+  window.rakazoDesktop = { background: { get: async () => off, set } } as unknown as RakazoDesktop;
+  await act(async () => root.render(<BackgroundSettings />));
+  await vi.waitFor(() => expect(switches()).toEqual(["false", "false", "false"]));
+
+  await act(async () => container.querySelector<HTMLElement>("[role=switch]")!.click());
+  expect(set).toHaveBeenCalledWith("startWithWindows", true);
+  await vi.waitFor(() => expect(switches()).toEqual(["false", "false", "false"]));
+});

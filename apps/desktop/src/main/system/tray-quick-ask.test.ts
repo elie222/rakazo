@@ -54,7 +54,7 @@ afterEach(() => {
   desktop.mainWindow = null;
   desktop.currentTargetUrl = null;
   desktop.setupWindow = null;
-  desktop.quitting = false;
+  desktop.quitting = desktop.trayReady = false;
   document.body.replaceChildren();
 });
 

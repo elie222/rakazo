@@ -54,30 +54,35 @@ test.afterEach(async () => {
   }
 });
 
-test("starts hidden at sign-in, but shows unfinished setup", async () => {
+function launchAtSignIn(env: Record<string, string>) {
+  return electron.launch({
+    args: [".", "--opened-at-sign-in"],
+    cwd: path.resolve(import.meta.dirname, ".."),
+    env: { ...process.env, RAKAZO_PERFORMANCE_USER_DATA: userData, ...env },
+  });
+}
+
+test("shows unfinished setup at sign-in", async () => {
+  app = await launchAtSignIn({ RAKAZO_FORCE_SETUP: "1" });
+  await shownWindow(app);
+});
+
+test("starts hidden at sign-in once set up", async () => {
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("fixture has no port");
-  const launch = (env: Record<string, string>) =>
-    electron.launch({
-      args: [".", "--opened-at-sign-in"],
-      cwd: path.resolve(import.meta.dirname, ".."),
-      env: { ...process.env, RAKAZO_PERFORMANCE_USER_DATA: userData, ...env },
-    });
-  app = await launch({ RAKAZO_FORCE_SETUP: "1" });
-  await shownWindow(app);
-  await app.close();
-
   const url = `http://127.0.0.1:${address.port}/`;
-  app = await launch({ RAKAZO_WEB_URL: url });
-  const visible = () =>
+  app = await launchAtSignIn({ RAKAZO_WEB_URL: url });
+  const loadedWindows = () =>
     app!.evaluate(
       ({ BrowserWindow }, target) =>
         BrowserWindow.getAllWindows()
-          .filter((win) => win.webContents.getURL() === target && !win.webContents.isLoading())
+          // The hidden one-pixel window that looks for older storage is not the app.
+          .filter((win) => win.getSize()[0]! > 1 && !win.webContents.isLoading())
+          .filter((win) => win.webContents.getURL() === target)
           .map((win) => win.isVisible()),
       url,
     );
-  await expect.poll(visible).toEqual([false]);
+  await expect.poll(loadedWindows, { timeout: 0 }).toEqual([false]);
 });
 
 test("launches with a narrow preload bridge and an isolated renderer", async () => {

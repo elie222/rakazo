@@ -4,7 +4,7 @@ import type { RakazoDesktopBackgroundSettings } from "@rakazo/contracts";
 import { app, BrowserWindow } from "electron";
 import { desktop, SIGN_IN_ARGUMENT } from "../desktop-state.js";
 import { handleIpc } from "../ipc/ipc.js";
-import { revealSecondInstanceWindow } from "../windows/second-instance.js";
+import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { hasOtherServerWindow, trayWindows } from "../windows/server-windows.js";
 import { reportDesktopError } from "./monitoring.js";
 
@@ -74,7 +74,10 @@ export function registerBackground() {
   handleIpc("desktop.background.get", currentSettings, currentSettings);
   handleIpc("desktop.background.set", (_event, key, on) => changeBackgroundSetting(key, on));
   handleIpc("desktop.background.show", (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = secondInstanceWindow(
+      desktop.setupWindow,
+      BrowserWindow.fromWebContents(event.sender),
+    );
     if (win && !desktop.quitting) revealSecondInstanceWindow(win);
   });
 }
@@ -88,6 +91,8 @@ export function keepInTray(win: BrowserWindow) {
     win.webContents.send("desktop.background.hidden");
     win.hide();
   };
+  // Started hidden at sign-in.
+  if (!win.isVisible()) trayWindows.add(win);
   win.on("minimize", () => {
     if (allowed("minimizeToTray")) hide();
   });

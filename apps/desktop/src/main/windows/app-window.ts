@@ -64,6 +64,7 @@ import { installRendererRecovery } from "./renderer-recovery.js";
 import {
   hasOtherServerWindow,
   openServerUrls,
+  trayWindows,
   usesManagedRenderer,
   warmWindows,
   windowForServer,
@@ -468,6 +469,8 @@ function currentWindowBounds(win: BrowserWindow): SavedWindowBounds {
 }
 /** Synchronous, so a later save can never land before an earlier one and quitting cannot lose it. */
 function saveWindowBounds(win: BrowserWindow) {
+  // In the tray a maximized window does not say it is maximized.
+  if (trayWindows.has(win)) return;
   try {
     writeFileSync(windowBoundsFile(), JSON.stringify(currentWindowBounds(win)), "utf8");
   } catch (error) {

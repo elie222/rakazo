@@ -14,7 +14,7 @@ import { normalizeServerUrl, serversAfterSwitch } from "../setup/setup-config.js
 /** Only committed windows participate. A pending switch owns the desktop until it settles. */
 const windows = new Map<BrowserWindow, DesktopSetup | null>();
 export const warmWindows = new WeakSet<BrowserWindow>();
-/** Windows hidden in the tray by the person's Minimize to tray or Close to tray choice. */
+/** Windows waiting in the tray, on Windows only. */
 export const trayWindows = new Set<BrowserWindow>();
 
 export function windowForServer(url: string) {

@@ -369,6 +369,19 @@ it("drops saved chats deleted while the app was closed or away, and not on every
   forget.mockRestore();
 });
 
+it("re-reads the roster while hidden only for an app that can sit in the tray", async () => {
+  await open("/app/home");
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  server.personal!.bots = ["errands"];
+  await rosterSignal();
+  expect(window.location.pathname).toBe("/app/home");
+
+  vi.stubGlobal("rakazoDesktop", { background: {} });
+  await rosterSignal();
+  expect(window.location.pathname).toBe("/app/errands");
+  vi.restoreAllMocks();
+});
+
 describe("a roster re-read while the shell opens a chat in another space", () => {
   it.each([
     ["the signal", rosterSignal],
