@@ -2197,6 +2197,21 @@ describe("ObjectAgentHomeStore", () => {
     await expect(store.removeFolders("team-1", "bots", ["gone"])).resolves.toBe(true);
   });
 
+  it("returns false when the stored archive is missing because the computer was deleted", async () => {
+    const { store, rows, storage } = await setup(["team-1"]);
+    await store.commit("team-1", await staged({ "bots/gone/notes.txt": "deleted bot" }), context);
+    // biome-ignore lint/correctness/useYield: test stub throws before yielding any chunks
+    storage.get = async function* () {
+      rows.splice(0, 1);
+      throw Object.assign(new Error("UnknownError"), {
+        name: "NoSuchKey",
+        $metadata: { httpStatusCode: 404 },
+      });
+    };
+
+    await expect(store.removeFolders("team-1", "bots", ["gone"])).resolves.toBe(false);
+  });
+
   it("keeps the rest of a home never stored when its first save fails", async () => {
     const { store, storage } = await setup(["team-1"]);
     await mkdir(path.join(store.pathFor("team-1"), "bots/gone"), { recursive: true });

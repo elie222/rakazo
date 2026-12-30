@@ -487,13 +487,14 @@ async function finalReply(ctx: RunContext) {
 async function enqueueHistoryCompaction(ctx: RunContext) {
   const { deps, run, thread } = ctx;
   try {
-    const updatedThread = await deps.prisma.thread.findUniqueOrThrow({
+    const updatedThread = await deps.prisma.thread.findUnique({
       where: { id: thread.id },
       select: {
         nextMessageSeq: true,
         historyCompactedUpToSeq: true,
       },
     });
+    if (!updatedThread) return;
     if (
       (deps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" &&
       shouldEnqueueCompaction(

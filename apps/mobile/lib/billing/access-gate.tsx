@@ -166,11 +166,14 @@ function AccessError({
   const custom = usesCustomApiBase(server);
   const kind = loadFailureKind(error);
   const offline = kind === "offline";
+  const sessionExpired = kind === "session";
   const title = offline
     ? t`Could not reach the server`
-    : failed === "session"
-      ? t`Could not load access`
-      : t`Could not load billing`;
+    : sessionExpired
+      ? t`Your session expired`
+      : failed === "session"
+        ? t`Could not load access`
+        : t`Could not load billing`;
   const detail = [
     custom && offline && displaySavedServer(server),
     isTimeoutError(error) && t`Request timed out`,
@@ -186,12 +189,20 @@ function AccessError({
         </Text>
       ) : null}
       <View style={styles.actions}>
-        <NativeActionButton
-          label={t`Try again`}
-          disabled={busy}
-          fill={false}
-          onPress={() => void retry()}
-        />
+        {sessionExpired ? (
+          <NativeActionButton
+            label={t`Sign in`}
+            fill={false}
+            onPress={() => router.replace(explicitSignInRoute)}
+          />
+        ) : (
+          <NativeActionButton
+            label={t`Try again`}
+            disabled={busy}
+            fill={false}
+            onPress={() => void retry()}
+          />
+        )}
         {custom ? (
           <NativeActionButton
             label={t`Change server`}

@@ -317,8 +317,10 @@ const MascotAvatar = memo(function MascotAvatar({
     if (!svg) return;
     // Every copy of a bot's avatar moves together, however long each has been on screen.
     const animations = syncAvatarAnimations(svg, phaseMs);
-    const syncMorph = () =>
-      svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
+    const syncMorph = () => {
+      const seconds = ((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000;
+      if (Number.isFinite(seconds)) svg.setCurrentTime?.(seconds);
+    };
     // jsdom has no SMIL clock, so these are optional.
     if (!visible) {
       svg.pauseAnimations?.();

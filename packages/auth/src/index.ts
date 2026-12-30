@@ -48,6 +48,7 @@ import {
 import {
   accountSecurity,
   oidcProofKey,
+  sendVerificationEmailOrWarn,
   sessionForAuthHook,
   signedBearer,
 } from "./account-security.js";
@@ -367,9 +368,8 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               new URL("/sign-in", env.webOrigin).href,
             );
             const locale = await emailLocaleOf({ id: user.id }, request?.headers);
-            await env.email!.send(
-              await verificationEmail(user.email, verificationUrl.href, locale),
-            );
+            const msg = await verificationEmail(user.email, verificationUrl.href, locale);
+            await sendVerificationEmailOrWarn(env.email!, msg, env.onEmailError);
           }
         : undefined,
     },

@@ -402,7 +402,7 @@ it("keeps verified chat visible during a failed session refresh but honors a rej
   mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
   await act(async () => queryClient.refetchQueries({ queryKey }));
   expect(container.textContent).toBe("chat");
-  mocks.rpc.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
+  mocks.rpc.mockRejectedValue(Object.assign(new Error("Forbidden"), { status: 403 }));
   await act(async () => queryClient.refetchQueries({ queryKey }));
   expect(button("Try again")).toBeTruthy();
   mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
@@ -414,6 +414,15 @@ it("keeps verified chat visible during a failed session refresh but honors a rej
   mocks.rpc.mockImplementation(verified);
   await act(async () => button("Try again").click());
   expect(container.textContent).toBe("chat");
+});
+
+it("offers Sign in instead of Try again when the access check hits an expired session", async () => {
+  mocks.rpc.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toContain("Your session expired");
+  expect(container.textContent).not.toContain("Try again");
+  await act(async () => button("Sign in")!.click());
+  expect(mocks.replace).toHaveBeenCalledWith({ pathname: "/sign-in", params: { mode: "in" } });
 });
 
 it("offers to change an unreachable custom server but not the default one", async () => {
