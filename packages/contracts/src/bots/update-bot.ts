@@ -3,6 +3,7 @@ import { ConversationModeSchema, Id, OptionalModelChoiceFields, ReplyModeSchema 
 import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
 import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
 import {
+  AllowedSkillIdsSchema,
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
@@ -58,7 +59,7 @@ export const UpdateBotInput = z
     /** Replace the disabled tools only while this set still holds. */
     expectedDisabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
     allSkills: z.boolean().optional(),
-    allowedSkillIds: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
+    allowedSkillIds: AllowedSkillIdsSchema.optional(),
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
   })
