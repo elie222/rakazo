@@ -32,6 +32,7 @@ export const AnalyticsScreen = z.enum([
   "bot_profile",
   "routine",
   "new_bot",
+  "plan_intro",
   "plans",
 ]);
 export const AnalyticsSurface = z.enum(["web", "desktop", "ios", "android"]);

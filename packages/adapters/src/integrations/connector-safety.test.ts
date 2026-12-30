@@ -31,13 +31,21 @@ it("keeps paging tokens while redacting known secrets in those fields", () => {
     nextPageToken: "fixture-next",
     next_page_token: "fixture-snake-case",
     pageToken: "fixture-current",
+    NextToken: "fixture-next-token",
+    next_token: "fixture-next-token-snake-case",
+    NextContinuationToken: "fixture-continuation",
+    pagination_token: "fixture-pagination",
     page_token: "fixture-secret",
     accessToken: "fixture-credential",
+    token: "fixture-bare",
+    continuation_token: "fixture-sign-in",
   };
   expect(JSON.parse(redactKeptToolText(JSON.stringify(result), ["fixture-secret"]))).toEqual({
     ...result,
     page_token: "[redacted]",
     accessToken: "[redacted]",
+    token: "[redacted]",
+    continuation_token: "[redacted]",
   });
 });
 
