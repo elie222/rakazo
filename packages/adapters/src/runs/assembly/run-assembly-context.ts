@@ -37,7 +37,10 @@ import { createReplyState } from "../lifecycle/run-progress.js";
 import { approvalRuleCallArgs, SUGGEST_APPROVAL_RULE } from "../tools/run-tools-approval-rules.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withPromptImages } from "../turn/run-turn-images.js";
-import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
+import {
+  missingTurnImagesInstruction,
+  videoReferenceFilenames,
+} from "../turn/run-turn-images.prompt.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
 import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
@@ -590,6 +593,7 @@ export async function buildTurnPrompt(
     (run.trigger === "user" || run.trigger === "messaging") && !speakers
       ? history.findLast((m) => m.role === "user" && m.id !== currentTurnMessage?.id)
       : undefined;
+  const videoOffered = tools.some((tool) => tool.name === "generate_video");
   const prompt = [
     replyContext,
     parts.meetingContext,
@@ -599,6 +603,10 @@ export async function buildTurnPrompt(
       : previous
         ? conversationReplyPrompt(previous.content, basePrompt)
         : basePrompt,
+    // Without a computer the model gets image bytes but no filenames for the video tool.
+    turnBlocks?.length && !parts.computer.currentTurnFiles.length && videoOffered
+      ? videoReferenceFilenames(turnBlocks)
+      : undefined,
     takeoverResume?.promptNote,
     approvalContinuation,
     voiceCall
@@ -679,6 +687,7 @@ export async function buildTurnPrompt(
     runtimeHistory,
     resumeHistoryMessageIds: resumeHistory?.representedMessageIds,
     resumeAnswerReplyContexts: resumeHistory?.answerReplyContexts,
+    videoOffered,
     botDirectory,
     turnCheckpoint,
     routineNextRunAt: routine?.active ? (routine.nextRunAt ?? undefined) : undefined,

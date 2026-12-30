@@ -25,6 +25,7 @@ function setup(
   options: {
     blocks?: unknown[];
     imageEdits?: boolean;
+    videoImageReference?: boolean;
     threadId?: string;
     gif?: Uint8Array;
     photo?: Uint8Array;
@@ -50,8 +51,17 @@ function setup(
   } = {},
 ) {
   const provider = new FakeMediaGenerationProvider();
-  Object.assign(provider.capabilities, { imageEdits: options.imageEdits ?? true });
-  if (options.trial) Object.assign(provider.prices, { imageMicros: 50_000 });
+  Object.assign(provider.capabilities, {
+    imageEdits: options.imageEdits ?? true,
+    videoImageReference: options.videoImageReference,
+  });
+  const submit = vi.spyOn(provider, "generateVideo");
+  const enqueue = vi.fn().mockResolvedValue(undefined);
+  const createJob = vi.fn(async ({ data }: { data: { request: unknown } }) => ({
+    id: "job",
+    ...data,
+  }));
+  if (options.trial) Object.assign(provider.prices, { imageMicros: 50_000, videoMicros: 800_000 });
   const rows: Record<string, { mimeType: string; storageKey: string; botId?: string }> = {
     original: { mimeType: "image/jpeg", storageKey: "key-original" },
     marked: { mimeType: "image/png", storageKey: "key-marked" },
@@ -109,6 +119,7 @@ function setup(
   });
   const ctx = {
     deps: {
+      jobs: { enqueue },
       events: { notify: vi.fn(async () => {}) },
       prisma: fakePrisma({
         deploymentSettings: {
@@ -169,6 +180,8 @@ function setup(
           ),
         },
         externalEffect: {
+          create: createJob,
+          updateMany: vi.fn(async () => ({ count: 1 })),
           findMany: vi.fn(async () => []),
           findFirst: vi.fn(async () =>
             options.generated
@@ -258,6 +271,7 @@ function setup(
       },
     },
   } as unknown as RunContext;
+  ctx.providers.media.video = ctx.providers.media.image;
   const call = (args: Record<string, unknown>, recoverOnly = false) =>
     callMediaTool(
       ctx,
@@ -266,6 +280,15 @@ function setup(
     );
   return {
     call,
+    video: (args: Record<string, unknown>, recoverOnly = false) =>
+      callMediaTool(
+        ctx,
+        { name: "generate_video", args, executionId: "video" } as ToolCall,
+        recoverOnly,
+      ),
+    submit,
+    createJob,
+    enqueue,
     get,
     readFile,
     copyEarlierFiles,
@@ -273,6 +296,95 @@ function setup(
     images: () => attachedSourceImages(ctx),
   };
 }
+
+describe("generate_video with a reference picture", () => {
+  const args = { prompt: "animate", referenceImage: "photo-marked.png" };
+
+  it("reads only the named attachment and keeps the bytes out of both durable requests", async () => {
+    const { video, get, submit, createJob, enqueue } = setup({
+      videoImageReference: true,
+      imageEdits: false,
+    });
+    expect(await video(args)).toMatchObject({ status: "queued", jobId: "job" });
+    expect(get.mock.calls).toEqual([["key-marked", expect.anything()]]);
+    expect(submit.mock.calls[0]?.[0].images).toEqual([
+      { mimeType: "image/png", bytes: await picture("key-marked") },
+    ]);
+    expect(createJob.mock.calls[0]![0].data.request).toEqual({
+      tool: "generate_video",
+      prompt: "animate",
+      executionId: "video",
+      mediaSource: { kind: "connection", connectionId: "connection", model: "m" },
+      threadGeneration: 0,
+    });
+    expect(enqueue.mock.calls[0]![0].payload).toEqual({ jobId: "job" });
+  });
+
+  it("never adds an attachment to a text-only submission", async () => {
+    const { video, get, submit } = setup({ videoImageReference: true });
+    await video({ prompt: "animate" });
+    expect(get).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenCalledWith({ prompt: "animate" }, expect.anything());
+  });
+
+  it("does not submit a text-only video when the reference is unreadable", async () => {
+    const { video, submit, createJob } = setup({
+      videoImageReference: true,
+      blocks: [{ kind: "image", artifactId: "broken", name: args.referenceImage }],
+    });
+    expect(await video(args)).toHaveProperty("error");
+    expect(createJob).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("refuses ambiguous, hidden or unavailable references before reading or reserving", async () => {
+    const block = { kind: "image", artifactId: "marked", name: args.referenceImage };
+    for (const options of [
+      { videoImageReference: false },
+      { hosted: true, trial: true },
+      { threadId: "other" },
+      { blocks: [{ ...block, skipModel: true }] },
+      { steered: { reply: [{ ...block, artifactId: "original" }] } },
+    ]) {
+      const { video, get, createJob, publishedBlocks } = setup({
+        videoImageReference: true,
+        ...options,
+      });
+      expect(await video(args)).toHaveProperty("error");
+      expect(publishedBlocks).toEqual([]);
+      expect(get).not.toHaveBeenCalled();
+      expect(createJob).not.toHaveBeenCalled();
+    }
+  });
+
+  it("accepts only a single filename at submission and never reads a computer file", async () => {
+    const { video, get, readFile } = setup({ videoImageReference: true, computer: true });
+    for (const referenceImage of [
+      ["photo.jpg", "photo-marked.png"],
+      "https://example.test/frame.png",
+      "frames/frame.png",
+      "",
+    ]) {
+      expect(await video({ ...args, referenceImage })).toHaveProperty("error");
+    }
+    expect(await video({ ...args, durationSeconds: 7 })).toHaveProperty("error");
+    expect(await video({ ...args, images: ["original"] })).toHaveProperty("error");
+    expect(await video({ ...args, use_attached_images: true })).toHaveProperty("error");
+    expect(get).not.toHaveBeenCalled();
+    expect(readFile).not.toHaveBeenCalled();
+  });
+
+  it("returns a saved result on replay or recovery without rereading or resubmitting", async () => {
+    const { video, get, submit } = setup({ videoImageReference: true, generated: true });
+    expect(await video({ jobId: "job", referenceImage: args.referenceImage })).toHaveProperty(
+      "error",
+    );
+    for (const recoverOnly of [false, true])
+      expect(await video(args, recoverOnly)).toMatchObject({ status: "completed" });
+    expect(get).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+});
 
 describe("generate_image with attached pictures", () => {
   it("passes the message's pictures in the order they were attached", async () => {

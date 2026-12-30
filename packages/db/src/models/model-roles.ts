@@ -10,6 +10,7 @@ import {
   backupChoiceKey,
   canAddModelRoleChoice,
   canonicalPiProviderId,
+  MediaModelRoleSchema,
   modelRoleChoiceKey,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
@@ -138,11 +139,11 @@ export async function mediaModelPrimaries(
   const { table, owner } = roleRows(prisma, target);
   const where = {
     ...owner,
-    // Keep a blocked image choice so routing can refuse a hosted fallback. The adapter
+    // Keep a blocked media choice so routing can refuse a hosted fallback. The adapter
     // checks which connections are allowed separately before loading any credential.
-    OR: [{ role: "image" }, ...visibleChoices(target).OR],
+    OR: [{ role: { in: MediaModelRoleSchema.options } }, ...visibleChoices(target).OR],
     position: 0,
-    role: { in: ["main", "image", "video"] },
+    role: { in: ["main", ...MediaModelRoleSchema.options] },
   };
   const rows = await table.findMany({ where, orderBy: [{ role: "asc" }], select: storedChoice });
   const primary = (role: string) => {

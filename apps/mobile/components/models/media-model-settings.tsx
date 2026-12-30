@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useImageModelPicker } from "@rakazo/chat-ui/settings";
+import { useMediaModelPicker } from "@rakazo/chat-ui/settings";
 import type {
   MediaModelChoice,
   MediaModelRole,
@@ -43,12 +43,10 @@ export function MediaModelSettings({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createModelsStyles);
-  const image = useImageModelPicker(view, t`Enter image model ID…`);
-  const imageLabel = image.connection
-    ? t`Model ID for ${image.connection.connectionLabel}`
-    : undefined;
-  const optionsFor = (role: MediaModelRole) =>
-    role === "image" ? image.options : view[role].options;
+  const pickers = {
+    image: useMediaModelPicker(view.image, t`Enter image model ID…`),
+    video: useMediaModelPicker(view.video, t`Enter video model ID…`),
+  };
   const saving = useSave({
     target,
     save: (input: { role: MediaModelRole; choice: MediaModelChoice | null }, send) =>
@@ -60,7 +58,7 @@ export function MediaModelSettings({
       }),
     onSaved: (next, input) => {
       queryClient.setQueryData(readKey, next);
-      if (input.role === "image") image.close();
+      pickers[input.role].close();
     },
   });
   const roles = (
@@ -68,7 +66,7 @@ export function MediaModelSettings({
       ["image", t`Image model`],
       ["video", t`Video model`],
     ] as const
-  ).filter(([role]) => optionsFor(role).length > 0);
+  ).filter(([role]) => pickers[role].options.length > 0);
   function selectedChoice(role: MediaModelRole): MediaModelChoice | null {
     if (saving.pending && saving.input?.role === role) return saving.input.choice;
     return view[role].selected;
@@ -80,7 +78,7 @@ export function MediaModelSettings({
   const openMediaPicker = useLiveModelPicker(
     openPicker,
     ({ role, title }: { role: MediaModelRole; title: string }) => {
-      const options = optionsFor(role);
+      const options = pickers[role].options;
       const shownKey = selectedKey(role);
       return {
         title,
@@ -96,7 +94,7 @@ export function MediaModelSettings({
         onSelect: (choice) => {
           const option = options.find((entry) => choiceKey(entry) === choice.key);
           if (option && !option.modelId) {
-            image.edit(option.credentialId);
+            pickers[role].edit(option.credentialId);
             return;
           }
           if (option && choice.key !== shownKey)
@@ -110,6 +108,10 @@ export function MediaModelSettings({
   );
   if (!visible || roles.length === 0) return null;
   return roles.map(([role, title]) => {
+    const picker = pickers[role];
+    const modelLabel = picker.connection
+      ? t`Model ID for ${picker.connection.connectionLabel}`
+      : undefined;
     const shownKey = selectedKey(role);
     const shown = shownKey
       ? view[role].options.find((option) => choiceKey(option) === shownKey)
@@ -129,17 +131,17 @@ export function MediaModelSettings({
             : undefined
         }
       >
-        {role === "image" && image.connection ? (
+        {picker.connection ? (
           <View style={{ paddingHorizontal: 16 }}>
-            <Text style={styles.sectionTitle}>{imageLabel}</Text>
+            <Text style={styles.sectionTitle}>{modelLabel}</Text>
             <TextInput
-              accessibilityLabel={imageLabel}
+              accessibilityLabel={modelLabel}
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={200}
               editable={!saving.pending}
-              value={image.modelId}
-              onChangeText={image.setModelId}
+              value={picker.modelId}
+              onChangeText={picker.setModelId}
               style={[styles.keyInput, styles.nestedInput]}
             />
             <View style={styles.statusRow}>
@@ -149,14 +151,14 @@ export function MediaModelSettings({
                 disabled={saving.pending}
                 onPress={() => {
                   saving.reset();
-                  image.close();
+                  picker.close();
                 }}
               />
               <NativeActionButton
                 label={t`Save`}
                 fill={false}
-                disabled={saving.pending || !image.choice}
-                onPress={() => image.choice && saving.run({ role, choice: image.choice })}
+                disabled={saving.pending || !picker.choice}
+                onPress={() => picker.choice && saving.run({ role, choice: picker.choice })}
               />
             </View>
           </View>

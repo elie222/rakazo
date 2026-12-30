@@ -94,6 +94,12 @@ export const computerTools: ConnectorTool[] = [
       properties: {
         prompt: { type: "string", minLength: 1, maxLength: 4000 },
         durationSeconds: { type: "integer", minimum: 1 },
+        referenceImage: {
+          type: "string",
+          minLength: 1,
+          description:
+            "Only when asked to animate a picture, give its exact filename from the current attachments. Requires a compatible video model.",
+        },
         jobId: { type: "string", minLength: 1, maxLength: 200 },
       },
     },

@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BASE64_LENGTH, ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { FAKE_VIDEO_BASE64 } from "../../../media/fake-media-assets.js";
 import { OpenAIMediaGenerationProvider } from "./openai-media.js";
 
 const context: AdapterContext = {
@@ -367,8 +368,12 @@ describe("images API media generation", () => {
     await expect(provider.generateImage({ prompt: " " }, context)).rejects.toMatchObject({
       code: "invalid_input",
     });
-    await expect(provider.generateVideo()).rejects.toMatchObject({ code: "unsupported" });
-    await expect(provider.pollVideo()).rejects.toMatchObject({ code: "unsupported" });
+    await expect(provider.generateVideo({ prompt: "move" }, context)).rejects.toMatchObject({
+      code: "unsupported",
+    });
+    await expect(provider.pollVideo("clip", context)).rejects.toMatchObject({
+      code: "unsupported",
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
   it("preserves cancellation without making a request", async () => {
@@ -389,5 +394,144 @@ describe("images API media generation", () => {
     expect(
       () => new OpenAIMediaGenerationProvider({ apiKey: "fake-key", imageModel, baseUrl }),
     ).toThrow();
+  });
+});
+
+describe("compatible video generation", () => {
+  const baseUrl = "https://gateway.example.test/prefix/openai/v1";
+  const videoModel = "lab/[team]video 2";
+  const id = "video-1==";
+  const provider = (gatewayFetch: typeof fetch) =>
+    new OpenAIMediaGenerationProvider({ apiKey: "fixture", baseUrl, videoModel, gatewayFetch });
+
+  it("sends exactly one reference as an inline image on submission only", async () => {
+    const gateway = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id, status: "queued" }))
+      .mockResolvedValueOnce(json({ id, status: "in_progress" }));
+    const server = provider(gateway);
+    expect(server.capabilities.videoImageReference).toBe(true);
+    const image = { bytes: new Uint8Array(PNG), mimeType: "image/png" };
+    await server.generateVideo({ prompt: "move", durationSeconds: 12, images: [image] }, context);
+    expect(JSON.parse(gateway.mock.calls[0]![1]!.body as string)).toEqual({
+      model: videoModel,
+      prompt: "move",
+      seconds: "12",
+      input_reference: { image_url: `data:image/png;base64,${b64(PNG)}` },
+    });
+    await server.pollVideo(id, context);
+    expect(gateway.mock.calls[1]![1]!.body).toBeUndefined();
+    await expect(
+      server.generateVideo({ prompt: "move", images: [image, image] }, context),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(gateway).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses only the selected server for submission, progress and content", async () => {
+    const bytes = new Uint8Array(Buffer.from(FAKE_VIDEO_BASE64, "base64"));
+    const gateway = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({ id, status: "queued", progress: null, polling_url: "https://other.example/job" }),
+      )
+      .mockResolvedValueOnce(json({ id, status: "in_progress", progress: 40 }))
+      .mockResolvedValueOnce(
+        json({ id, status: "completed", video_url: "https://other.example/file" }),
+      )
+      .mockResolvedValueOnce(
+        new Response(bytes, { headers: { "content-type": "application/octet-stream" } }),
+      );
+    const server = provider(gateway);
+    expect(await server.generateVideo({ prompt: " move ", durationSeconds: 8 }, context)).toEqual({
+      id,
+      status: "queued",
+    });
+    expect(await server.pollVideo(id, context)).toEqual({ id, status: "running", progress: 40 });
+    expect(await server.pollVideo(id, context)).toEqual({
+      id,
+      status: "completed",
+      output: { bytes, mimeType: "video/mp4" },
+    });
+    expect(gateway.mock.calls.map(([url, init]) => [init?.method, url])).toEqual([
+      ["POST", `${baseUrl}/videos`],
+      ["GET", `${baseUrl}/videos/${id}`],
+      ["GET", `${baseUrl}/videos/${id}`],
+      ["GET", `${baseUrl}/videos/${id}/content`],
+    ]);
+    expect(JSON.parse(gateway.mock.calls[0]![1]!.body as string)).toEqual({
+      model: videoModel,
+      prompt: "move",
+      seconds: "8",
+    });
+    for (const [, init] of gateway.mock.calls) {
+      expect(init?.redirect).toBe("error");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fixture");
+    }
+  });
+
+  it("saves even a completed submission for the first poll and omits an absent key", async () => {
+    const gatewayFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id, status: "completed" }));
+    const server = new OpenAIMediaGenerationProvider({
+      apiKey: "",
+      baseUrl,
+      videoModel,
+      gatewayFetch,
+    });
+    expect(await server.generateVideo({ prompt: "move" }, context)).toEqual({
+      id,
+      status: "running",
+    });
+    expect(gatewayFetch).toHaveBeenCalledTimes(1);
+    const init = gatewayFetch.mock.calls[0]![1]!;
+    expect(new Headers(init.headers).has("authorization")).toBe(false);
+    expect(JSON.parse(init.body as string).seconds).toBe("4");
+  });
+
+  it("rejects unsafe IDs, unsupported lengths and ambiguous submission responses without retrying", async () => {
+    const gateway = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ request_id: id }))
+      .mockResolvedValueOnce(json({ id: "../file", status: "queued" }));
+    const server = provider(gateway);
+    await expect(server.pollVideo("../file", context)).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    await expect(
+      server.generateVideo({ prompt: "move", durationSeconds: 7 }, context),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(gateway).not.toHaveBeenCalled();
+    for (let attempt = 0; attempt < 2; attempt++)
+      await expect(server.generateVideo({ prompt: "move" }, context)).rejects.toMatchObject({
+        diagnostic: "invalid_response",
+      });
+    expect(gateway).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["\0\0\0\x18ftyp", "\0\0\0\x10ftypavif0000data", "\0\0\0\x10ftypM4A 0000data"])(
+    "rejects a truncated or non-video binary download (%#)",
+    async (body) => {
+      const gateway = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(json({ id, status: "completed" }))
+        .mockResolvedValueOnce(
+          new Response(body, { headers: { "content-type": "application/octet-stream" } }),
+        );
+      await expect(provider(gateway).pollVideo(id, context)).rejects.toMatchObject({
+        code: "provider_failure",
+      });
+    },
+  );
+
+  it("preserves cancellation before polling", async () => {
+    const controller = new AbortController();
+    const gateway = vi.fn<typeof fetch>();
+    const server = provider(gateway);
+    controller.abort(new Error("cancelled"));
+    await expect(server.pollVideo(id, { ...context, signal: controller.signal })).rejects.toThrow(
+      "cancelled",
+    );
+    expect(gateway).not.toHaveBeenCalled();
   });
 });

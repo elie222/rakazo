@@ -123,3 +123,39 @@ it("clears the selected image model back to Same as main model when removed", as
     expect.objectContaining({ role: "image", credentialId: null, modelId: null }),
   );
 });
+
+it("saves a custom video ID independently of the image model on the same connection", async () => {
+  const customConnections = [{ credentialId: "key", connectionLabel: "Work", provider: "lab" }];
+  const media = {
+    image: { ...images.image, customConnections },
+    video: { options: [], selected: null, customConnections },
+  };
+  models.media.mockResolvedValue(media);
+  models.setMedia.mockResolvedValue(media);
+  const client = new QueryClient();
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MediaModelSettings userId="u" spaceId="s" scope="account" connectionIds={["key"]} />
+      </QueryClientProvider>,
+    );
+  });
+  await act(flush);
+  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Change Video model"]')!;
+  await act(async () => trigger.click());
+  const enter = document.querySelector<HTMLElement>('[role="option"]')!;
+  await act(async () => enter.click());
+  const input = host.querySelector<HTMLInputElement>("form input")!;
+  expect(input.value).toBe("");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      input,
+      " lab/clip ",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => input.form!.requestSubmit());
+  expect(models.setMedia).toHaveBeenCalledWith(
+    expect.objectContaining({ role: "video", credentialId: "key", modelId: "lab/clip" }),
+  );
+});

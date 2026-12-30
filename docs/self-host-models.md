@@ -623,8 +623,29 @@ server URL, key and custom headers. Linked output images are downloaded separate
 without those credentials. Choosing a model that can read images in chat does not
 give it image generation support.
 
-Bot media tools are disabled by default. Configure the worker (and API for inline
-execution) with a provider and its generic HTTP connection:
+For text-to-video, choose **More models → Video model → Enter video model ID…**
+under a personal compatible connection. Enter the exact video alias and save.
+Rakazo sends JSON to `POST /videos`, expects a job with `id` and `status`, checks
+`GET /videos/{id}` on the server and downloads the MP4 from
+`GET /videos/{id}/content` using the same connection.
+Clips default to 4 seconds and can also be 8 or 12 seconds.
+
+To animate a picture, attach it to your message and ask the bot to animate it.
+Give it a unique filename if you attach several pictures. `generate_video` takes
+one filename in `referenceImage`. The server must accept a data URL in
+`input_reference.image_url` on submission. Text-only requests send no picture.
+
+Upgrade the API and all workers before selecting a video model. Older workers cannot finish
+these jobs. Use the base URL that serves those three routes. For example, if chat uses
+`https://gateway.example/v1` and video uses `https://gateway.example/openai/v1/videos`,
+add a separate connection with base URL `https://gateway.example/openai/v1`.
+Enter the model ID manually if the server has no model list. Keep your chat
+model on its original connection. Rakazo never guesses a different path or
+switches to a hosted provider when this choice is blocked. Changing the server
+URL stops delivery of pending videos from that connection.
+
+A deployment-wide media provider is optional and disabled by default. To offer
+one, configure the worker (and API for inline execution) with its HTTP connection.
 
 ```dotenv
 MEDIA_GENERATION_PROVIDER=fal
@@ -664,8 +685,8 @@ the corresponding fal queue API and Flux/Wan input and output shapes, or the Ima
 base64 image data (`b64_json`) in the response. Credentials stay on the server. Set these in
 your deployment secret configuration; never commit actual credentials.
 
-Bots use `generate_image` to attach one image (PNG, JPEG or WebP) or `generate_video` to submit a
-four-second MP4. The video tool returns a job ID and queued/running status. The
+Bots use `generate_image` to attach one image (PNG, JPEG or WebP) or `generate_video` to
+request an MP4. The video tool returns a job ID and queued/running status. The
 worker keeps checking the job in the background, including after a restart, and
 posts the finished video to the chat that asked for it, once; the bot then gets a
 turn to follow up. A video that fails, or is still unfinished after an hour, is
@@ -674,13 +695,13 @@ again with `jobId` to check progress. Use the existing per-bot tool switches and
 control access. Both tools require approval by default. Task runs keep
 these chat-only media tools unavailable so task work stays in Tasks.
 
-Each run allows at most two submissions (including failures). Submissions are
+Each run allows at most two video submissions (including failures). Submissions are
 never retried automatically: a lost response can mean the provider accepted and
 charged for the request. Provider errors omit remote response bodies. Configure
 account budgets and rate limits with your provider; the run cap is not a currency
-budget. Provider 429 responses are returned without automatic retries. Outputs
-must fit both the 10 MiB media ceiling and the configured attachment limit;
-larger outputs are rejected.
+budget. Provider 429 responses are returned without automatic retries. Generated
+videos are limited to 50 MiB. Images must fit both the 10 MiB media ceiling
+and the configured attachment limit.
 
 Images use existing inline chat rendering. MP4 files can be previewed with native
 video controls on web and Electron and opened/downloaded through the existing

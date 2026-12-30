@@ -152,9 +152,11 @@ function settledArtifactId(result: unknown): string | undefined {
 }
 
 /** The pictures a message offers its bot, leaving out any its sender kept out of model turns. */
-function modelPictureIds(blocks: MessageBlock[]): string[] {
+function modelPictureIds(blocks: MessageBlock[], name?: string): string[] {
   return blocks.flatMap((block) =>
-    block.kind === "image" && !block.skipModel ? [block.artifactId] : [],
+    block.kind === "image" && !block.skipModel && (name === undefined || block.name === name)
+      ? [block.artifactId]
+      : [],
   );
 }
 
@@ -167,9 +169,9 @@ const PICTURES_TOO_LARGE = `The attached pictures are too large to edit: togethe
 /**
  * The pictures of the newest message this run took in with any (its source, a reply to its
  * question or one sent while it worked, or what a helper was started with), in the order they
- * were attached.
+ * were attached. A named reference must be unique across all those messages.
  */
-async function attachedPictureIds(ctx: RunContext): Promise<unknown[]> {
+async function attachedPictureIds(ctx: RunContext, name?: string): Promise<unknown[]> {
   const { deps, run, thread } = ctx;
   const messages = await loadRunSourceAttachmentMessages(deps.prisma, {
     threadId: thread.id,
@@ -185,9 +187,11 @@ async function attachedPictureIds(ctx: RunContext): Promise<unknown[]> {
           orderBy: { seq: "asc" },
         })
       : [];
-  const ids = [...started, ...messages]
-    .map((message) => modelPictureIds(storedMessageBlocks(message)))
-    .findLast((attached) => attached.length);
+  const pictures = [...started, ...messages].map((message) =>
+    modelPictureIds(storedMessageBlocks(message), name),
+  );
+  if (name !== undefined) return pictures.flat();
+  const ids = pictures.findLast((attached) => attached.length);
   return (ids ?? []).slice(0, SOURCE_IMAGES_MAX);
 }
 
@@ -346,9 +350,14 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
     !deps.artifacts
   )
     return { error: MEDIA_UNAVAILABLE };
+  if (
+    name === "generate_video" &&
+    (args.images !== undefined || args.use_attached_images !== undefined)
+  )
+    return { error: MEDIA_REFUSALS.videoReference };
   // Only a well-formed video check reads its saved job; anything else gets the tool's own refusal.
   const saved =
-    name === "generate_video" && args.prompt === undefined
+    name === "generate_video" && args.prompt === undefined && args.referenceImage === undefined
       ? await savedJobSource(ctx, args.jobId)
       : undefined;
   if (saved === null) return { error: VIDEO_JOB_UNAVAILABLE };
@@ -399,6 +408,17 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
     executionId: applied?.effect.id ?? executionId,
     recoverOnly,
     images,
+    async readVideoReference(filename) {
+      const ids = await attachedPictureIds(ctx, filename);
+      if (ids.length !== 1) return MEDIA_REFUSALS.videoReference;
+      try {
+        const [picture] = await attachedSourceImages(ctx, ids);
+        return picture ?? MEDIA_REFUSALS.videoReference;
+      } catch (error) {
+        if (error instanceof UnreadablePictureError) return error.message;
+        throw error;
+      }
+    },
     provider: mediaGeneration,
     source: source.record,
     prisma: deps.prisma,

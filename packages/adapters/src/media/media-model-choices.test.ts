@@ -37,7 +37,7 @@ function prisma(
 }
 
 describe("media model choices", () => {
-  it("allows an explicit image alias on a compatible connection without assuming a default", async () => {
+  it("allows explicit media aliases on a compatible connection without assuming defaults", async () => {
     const provider = "openai-compatible";
     const db = prisma([{ id: "server", provider, label: "Lab" }]);
     const view = await mediaModelsView(db, target);
@@ -46,19 +46,18 @@ describe("media model choices", () => {
       selected: null,
       customConnections: [{ credentialId: "server", connectionLabel: "Lab", provider }],
     });
-    expect(view.video).toEqual({ options: [], selected: null });
+    expect(view.video).toEqual(view.image);
     const choice = { credentialId: "server", modelId: "lab/[me]draw v2" };
-    await setMediaModel(db, target, "image", choice);
-    expect(updateModelRole).toHaveBeenCalledWith(db, target, "image", {
-      primary: { ...choice, provider },
-      backups: [],
-    });
-    await expect(setMediaModel(db, target, "video", choice)).rejects.toBeInstanceOf(
-      MediaModelUnavailableError,
-    );
-    await expect(
-      setMediaModel(db, target, "image", { ...choice, modelId: " " }),
-    ).rejects.toBeInstanceOf(MediaModelUnavailableError);
+    for (const role of ["image", "video"] as const) {
+      await setMediaModel(db, target, role, choice);
+      expect(updateModelRole).toHaveBeenCalledWith(db, target, role, {
+        primary: { ...choice, provider },
+        backups: [],
+      });
+      await expect(
+        setMediaModel(db, target, role, { ...choice, modelId: " " }),
+      ).rejects.toBeInstanceOf(MediaModelUnavailableError);
+    }
   });
 
   it("offers each connection's image models and runs the newest one's default", async () => {

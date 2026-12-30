@@ -13,6 +13,7 @@ import {
   requestImagesApiImage,
 } from "../../../media/images-api.js";
 import { UNKNOWN_MODEL_PRICES } from "../../../media/media-generation-provider.js";
+import { VideosApi } from "../../../media/videos-api.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
 
 const API = "https://api.openai.com/v1";
@@ -41,7 +42,7 @@ export const OPENAI_IMAGE_MODELS = [
 
 /**
  * The Images API (`POST /images/generations`, and `POST /images/edits` for pictures to edit).
- * Servers that speak the same API work through the base URL. It has no video.
+ * Personal compatible servers can also opt into the Videos API at their own base URL.
  */
 export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
   readonly id;
@@ -50,10 +51,12 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
   readonly pricesListed;
   private readonly rates;
   private readonly baseUrl: string;
+  private readonly videos?: VideosApi;
   constructor(
     private readonly options: {
       apiKey: string;
-      imageModel: string;
+      imageModel?: string;
+      videoModel?: string;
       baseUrl?: string;
       gatewayFetch?: typeof fetch;
       fetch?: typeof fetch;
@@ -62,25 +65,37 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
   ) {
     this.id = options.gatewayFetch ? "openai-compatible" : "openai";
     this.baseUrl = mediaBaseUrl(options.baseUrl ?? API);
-    if (!options.gatewayFetch) checkMediaModelId(options.imageModel);
+    if (!options.gatewayFetch) checkMediaModelId(options.imageModel ?? "");
+    if (options.videoModel && options.gatewayFetch && options.baseUrl) {
+      this.videos = new VideosApi({
+        baseUrl: this.baseUrl,
+        apiKey: options.apiKey,
+        fetch: options.gatewayFetch,
+        allowBinaryDownload: true,
+      });
+    }
     // DALL·E edits only take uploaded files, not the JSON this adapter sends.
     this.capabilities = {
-      images: true,
-      video: false,
+      images: Boolean(options.imageModel),
+      video: Boolean(this.videos),
+      ...(this.videos && { videoImageReference: true }),
       offline: false,
-      imageEdits: Boolean(options.gatewayFetch) || !options.imageModel.startsWith("dall-e"),
+      imageEdits: Boolean(
+        options.imageModel && (options.gatewayFetch || !options.imageModel.startsWith("dall-e")),
+      ),
     };
     // An alias on someone else's server says nothing about the price it charges.
-    this.rates = options.gatewayFetch ? undefined : MODELS.get(options.imageModel);
+    this.rates =
+      options.gatewayFetch || !options.imageModel ? undefined : MODELS.get(options.imageModel);
     this.prices = {
       imageMicros: this.rates?.imageMicros ?? UNKNOWN_MODEL_PRICES.imageMicros,
-      videoMicros: 0,
+      videoMicros: this.videos ? UNKNOWN_MODEL_PRICES.videoMicros : 0,
     };
     this.pricesListed = { image: Boolean(this.rates), video: false };
   }
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia> {
     const images = input.images ?? [];
-    if (images.length && !this.capabilities.imageEdits)
+    if (!this.options.imageModel || (images.length && !this.capabilities.imageEdits))
       return Promise.reject(new MediaGenerationError("unsupported"));
     return requestImagesApiImage(
       {
@@ -115,10 +130,30 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
       context,
     );
   }
-  async generateVideo(): Promise<MediaVideoJob> {
-    throw new MediaGenerationError("unsupported");
+  async quoteVideo(seconds = 4) {
+    return this.videos && [4, 8, 12].includes(seconds)
+      ? this.prices.videoMicros * (seconds / 4)
+      : undefined;
   }
-  async pollVideo(): Promise<MediaVideoJob> {
-    throw new MediaGenerationError("unsupported");
+  async generateVideo(
+    input: MediaGenerationInput,
+    context: AdapterContext,
+  ): Promise<MediaVideoJob> {
+    if (!this.videos) throw new MediaGenerationError("unsupported");
+    if (
+      (input.images?.length ?? 0) > 1 ||
+      (await this.quoteVideo(input.durationSeconds)) === undefined
+    )
+      throw new MediaGenerationError("invalid_input");
+    const reference = input.images?.[0];
+    return this.videos.submit(input, context, {
+      model: this.options.videoModel,
+      seconds: String(input.durationSeconds ?? 4),
+      ...(reference && { input_reference: { image_url: imageDataUrl(reference) } }),
+    });
+  }
+  async pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob> {
+    if (!this.videos) throw new MediaGenerationError("unsupported");
+    return this.videos.poll(id, context);
   }
 }

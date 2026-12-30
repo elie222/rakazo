@@ -31,6 +31,7 @@ import {
   resolveModelAuth,
 } from "../runtime/pi/models/model-auth-resolution.js";
 import { createOpenAiCompatibleFetch } from "../runtime/pi/models/pi-openai-compatible-provider.js";
+import { credentialDigest } from "../secrets/credential-digest.js";
 import type { MediaKind } from "./media-models.js";
 
 /**
@@ -42,6 +43,7 @@ export const mediaSourceSchema = z.discriminatedUnion("kind", [
     kind: z.literal("connection"),
     connectionId: z.string().min(1),
     model: z.string().min(1),
+    endpointDigest: z.string().optional(),
   }),
   z.object({ kind: z.literal("hosted") }),
 ]);
@@ -176,7 +178,7 @@ export async function mediaConnections(
 }
 export type MediaConnection = Awaited<ReturnType<typeof mediaConnections>>[number];
 
-// A policy change can hide the chosen server. Keep that choice from routing pictures elsewhere.
+// A policy change can hide the chosen server. Keep that choice from routing media elsewhere.
 function isManualChoice(role: MediaModelRole, provider?: string) {
   return provider && modelProviderDefinition(provider)?.media?.[ROLE_KIND[role]] === "manual";
 }
@@ -207,13 +209,14 @@ export function mediaChoice(
 }
 
 /** Builds the connection's media provider from its stored key or OAuth token; undefined once it is gone. */
-async function connectionProvider(
+async function connectionSource(
   deps: MediaSourceDeps,
   scope: MediaScope,
   connectionId: string,
-  models: { imageModel?: string; videoModel?: string },
+  role: MediaModelRole,
+  model: string,
   signal?: AbortSignal,
-): Promise<MediaGenerationProvider | undefined> {
+) {
   const connection = await deps.prisma.userModelCredential.findFirst({
     where: { id: connectionId, ...personalModelIn(scope) },
     select: { provider: true, secretId: true },
@@ -233,10 +236,18 @@ async function connectionProvider(
     getLogger().warn("media.connection_secret_unreadable", { "media.connection_id": connectionId });
     return undefined;
   }
+  const record: Extract<MediaSourceRecord, { kind: "connection" }> = {
+    kind: "connection",
+    connectionId,
+    model,
+  };
+  const models = role === "image" ? { imageModel: model } : { videoModel: model };
   if (media.images === "manual") {
-    if (secret.kind !== "openai_compatible" || !models.imageModel) return undefined;
-    return media.create({
-      imageModel: models.imageModel,
+    if (secret.kind !== "openai_compatible") return undefined;
+    // A server edit must not send an in-flight job ID to the new destination.
+    if (role === "video") record.endpointDigest = credentialDigest(secret.baseUrl);
+    const provider = media.create({
+      ...models,
       apiKey: secret.apiKey ?? "",
       baseUrl: secret.baseUrl,
       gatewayFetch: createOpenAiCompatibleFetch(undefined, undefined, {
@@ -244,13 +255,15 @@ async function connectionProvider(
         allowPrivate: deps.mcpAllowPrivateEndpoint,
       }),
     });
+    return { record, provider };
   }
   if (secret.kind === "api_key") {
-    return media.create({
+    const provider = media.create({
       apiKey: secret.key,
       zeroDataRetention: secret.zeroDataRetention,
       ...models,
     });
+    return { record, provider };
   }
   if (secret.kind === "oauth" && !secret.reconnectRequired) {
     try {
@@ -279,11 +292,12 @@ async function connectionProvider(
           )
         : await resolveModelAuth(plaintext, connection.provider, { signal });
       if (resolved.secret.kind !== "oauth") return undefined;
-      return media.create({
+      const provider = media.create({
         apiKey: resolved.apiKey,
         accountId: oauthCredentialAccountId(resolved.secret.credential),
         ...models,
       });
+      return { record, provider };
     } catch (error) {
       if (signal?.aborted) throw error;
       getLogger().warn("media.connection_oauth_unusable", {
@@ -297,14 +311,14 @@ async function connectionProvider(
 }
 
 /** The provider that made, or will keep checking, a video job saved with this source. */
-export function mediaVideoProviderForSource(
+export async function mediaVideoProviderForSource(
   deps: MediaSourceDeps,
   scope: MediaScope,
   source: MediaSourceRecord,
 ): Promise<MediaGenerationProvider | undefined> {
-  return source.kind === "hosted"
-    ? Promise.resolve(deps.mediaGeneration)
-    : connectionProvider(deps, scope, source.connectionId, { videoModel: source.model });
+  if (source.kind === "hosted") return deps.mediaGeneration;
+  const current = await connectionSource(deps, scope, source.connectionId, "video", source.model);
+  return current?.record.endpointDigest === source.endpointDigest ? current?.provider : undefined;
 }
 
 /**
@@ -336,24 +350,18 @@ export async function resolveRunMediaSources(
     const choice = mediaChoice(role, connections, chosen, main);
     if (!choice) return fallback && (() => Promise.resolve(fallback));
     const { connection, model } = choice;
-    let own: Promise<MediaGenerationProvider | undefined> | undefined;
+    let own: Promise<ResolvedMediaSource | undefined> | undefined;
     return async (signal) => {
       // A failed or unusable key lookup is not kept, so a later call in the same turn tries again.
-      own ??= connectionProvider(
-        deps,
-        scope,
-        connection.id,
-        role === "image" ? { imageModel: model } : { videoModel: model },
-        signal,
-      ).catch((error: unknown) => {
-        own = undefined;
-        throw error;
-      });
-      const provider = await own;
-      if (!provider) own = undefined;
-      return provider
-        ? { record: { kind: "connection", connectionId: connection.id, model }, provider }
-        : fallback;
+      own ??= connectionSource(deps, scope, connection.id, role, model, signal).catch(
+        (error: unknown) => {
+          own = undefined;
+          throw error;
+        },
+      );
+      const resolved = await own;
+      if (!resolved) own = undefined;
+      return resolved ?? fallback;
     };
   };
   return {

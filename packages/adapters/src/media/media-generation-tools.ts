@@ -19,9 +19,10 @@ import {
 import type { MediaSourceRecord } from "./media-sources.js";
 import type { OwnKeyMediaSpend } from "./media-spend.js";
 import type { MediaBilling } from "./media-usage.js";
+import { MEDIA_REFUSALS } from "./media-usage.prompt.js";
 
 export const MEDIA_JOB_KIND = "media_generation_job";
-export const MEDIA_UNAVAILABLE = "Media generation is unavailable.";
+export const MEDIA_UNAVAILABLE = MEDIA_REFUSALS.unavailable;
 export const VIDEO_JOB_UNAVAILABLE = "Video job is unavailable.";
 export const IMAGE_EDITS_UNAVAILABLE = "The image model can't change an attached picture.";
 /** Enough images for a set of options in one turn; videos cost far more. */
@@ -104,6 +105,8 @@ export async function generateMediaFromTool(options: {
   recoverOnly?: boolean;
   /** Pictures for a new image to start from; the first is the one to change. */
   images?: readonly MediaSourceImage[];
+  /** Resolve only for a new submission, after checking for a prior job. */
+  readVideoReference?: (name: string) => Promise<MediaSourceImage | string>;
   provider: MediaGenerationProvider;
   /** Saved with a new job, so later checks rebuild its provider and metering knows who paid. */
   source: MediaSourceRecord;
@@ -145,6 +148,7 @@ export async function generateMediaFromTool(options: {
         typeof args.jobId !== "string" ||
         !args.jobId ||
         args.jobId.length > 200 ||
+        args.referenceImage !== undefined ||
         args.durationSeconds !== undefined ||
         args.prompt !== undefined)
     ) {
@@ -154,6 +158,7 @@ export async function generateMediaFromTool(options: {
     if (!duration.success || (!video && duration.data !== undefined))
       return { error: "Video duration must be a positive whole number of seconds." };
     const durationSeconds = duration.data;
+    let reference: MediaSourceImage | undefined;
     let reservation: ExternalEffect | null = null;
     let polling = false;
     if (video && typeof args.jobId === "string") {
@@ -208,6 +213,13 @@ export async function generateMediaFromTool(options: {
         if (options.recoverOnly) return undefined;
         const input = mediaPromptSchema.safeParse(args);
         if (!input.success) return { error: "A prompt of 1–4000 characters is required." };
+        const referenceName = video ? args.referenceImage : undefined;
+        if (referenceName !== undefined) {
+          if (typeof referenceName !== "string" || !referenceName.trim())
+            return { error: MEDIA_REFUSALS.videoReference };
+          if (options.source.kind !== "connection" || !provider.capabilities.videoImageReference)
+            return { error: MEDIA_REFUSALS.videoReferenceUnsupported };
+        }
         const videoMicros = video ? await provider.quoteVideo?.(durationSeconds) : undefined;
         if (
           video &&
@@ -227,6 +239,12 @@ export async function generateMediaFromTool(options: {
           ? await options.billing.price(kind, images.length, videoMicros)
           : { hold: null };
         if ("error" in priced) return { error: priced.error };
+        if (referenceName !== undefined) {
+          const picture = await options.readVideoReference?.(referenceName);
+          if (!picture) return { error: MEDIA_REFUSALS.videoReferenceUnsupported };
+          if (typeof picture === "string") return { error: picture };
+          reference = picture;
+        }
         // A unique slot makes the per-run cap durable even across concurrent calls/restarts.
         const limit = SUBMISSIONS_PER_RUN[video ? "video" : "image"];
         for (let slot = 0; slot < limit; slot++) {
@@ -313,7 +331,11 @@ export async function generateMediaFromTool(options: {
         ? saved.jobId
           ? await provider.pollVideo(saved.jobId, context)
           : await provider.generateVideo(
-              { ...mediaPromptSchema.parse(args), durationSeconds },
+              {
+                ...mediaPromptSchema.parse(args),
+                durationSeconds,
+                ...(reference && { images: [reference] }),
+              },
               context,
             )
         : {

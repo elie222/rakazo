@@ -16,6 +16,7 @@ import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   STEERING_ATTACHMENT_UNAVAILABLE,
   unavailableImageMarker,
+  videoReferenceFilenames,
 } from "./run-turn-images.prompt.js";
 
 export async function settleSteeringAttachmentLoads<TImage, TFile>(
@@ -374,6 +375,7 @@ export async function claimRunSteering(
     messageId?: string;
     hasImages: boolean;
     computerAvailable?: boolean;
+    videoOffered?: boolean;
     resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
   },
 ): Promise<AgentSteeringMessage[]> {
@@ -406,6 +408,10 @@ export async function claimRunSteering(
             ? textWithoutQuoteComments(item.text, reply?.quotes)
             : undefined,
           filesInstruction,
+          // A resumed answer omits item.text, which normally carries the image names.
+          answerReplyContext !== undefined && !files.length && currentTurn.videoOffered
+            ? videoReferenceFilenames(item.blocks)
+            : undefined,
           unavailableInstruction,
         ]
           .filter(Boolean)

@@ -498,6 +498,12 @@ function formatApprovalDetail(
       "body",
     ]);
     lines.push(...rest.first, ...rest.last);
+  } else if (toolName === "generate_video" && typeof args.referenceImage === "string") {
+    // Keep the filename on its own line before a long prompt can fill the card.
+    const { referenceImage, ...rest } = args;
+    lines.push(`Reference image: ${JSON.stringify(redactSecrets(referenceImage, secrets))}`);
+    const { first, last } = shown(rest);
+    lines.push(...first, ...last);
   } else {
     const { first, last } = shown(args);
     lines.push(...first, ...last);
