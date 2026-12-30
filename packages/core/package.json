@@ -416,6 +416,16 @@
       "development": "./src/node/screen-capability.ts",
       "default": "./src/node/screen-capability.ts"
     },
+    "./async": {
+      "types": "./src/primitives/async.ts",
+      "development": "./src/primitives/async.ts",
+      "default": "./src/primitives/async.ts"
+    },
+    "./http-response": {
+      "types": "./src/primitives/http-response.ts",
+      "development": "./src/primitives/http-response.ts",
+      "default": "./src/primitives/http-response.ts"
+    },
     "./egress": {
       "types": "./src/primitives/egress.ts",
       "development": "./src/primitives/egress.ts",
