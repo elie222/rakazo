@@ -149,6 +149,7 @@ export * from "./messages/restock-notify.js";
 export * from "./messages/text-safety.js";
 export * from "./messages/time-separators.js";
 export * from "./messages/unread-divider.js";
+export * from "./messaging/cross-channel-context.js";
 export * from "./messaging/messaging.prompt.js";
 export * from "./messaging/messaging-commands.js";
 export * from "./messaging/messaging-link-guard.js";
