@@ -7,6 +7,7 @@ import type {
   PaidServiceParam,
   PaidServiceProvider,
 } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { asRecord, readBoundedText } from "../../../integrations/connector-http.js";
@@ -212,7 +213,7 @@ export class TregPaidServiceProvider implements PaidServiceProvider {
   private async catalog(path: string, context: AdapterContext): Promise<unknown> {
     const response = await (this.options.fetch ?? fetch)(`${this.baseUrl}${path}`, {
       headers: { Accept: "application/json" },
-      signal: AbortSignal.any([context.signal, AbortSignal.timeout(20_000)]),
+      signal: deadlineSignal(20_000, context.signal),
       redirect: "error",
     });
     if (response.status === 404) {
@@ -270,7 +271,7 @@ export class TregPaidServiceProvider implements PaidServiceProvider {
         ...(post ? { "Content-Type": "application/json" } : {}),
       },
       body: post ? JSON.stringify(input.body ?? {}) : undefined,
-      signal: AbortSignal.any([context.signal, AbortSignal.timeout(120_000)]),
+      signal: deadlineSignal(120_000, context.signal),
       redirect: "error",
     });
     const { text, truncated } = await readBoundedText(response, ANSWER_MAX_BYTES);

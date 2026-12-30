@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { UserDeviceSummary } from "@rakazo/contracts";
 import { PAIRED_DEVICE_KIND, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -568,7 +569,7 @@ export class UserDevices implements UserDeviceGateway {
     const deadline =
       request.method === "browserEgress"
         ? signal
-        : AbortSignal.any([signal, AbortSignal.timeout(hostComputerDeadlineMs(request))]);
+        : deadlineSignal(hostComputerDeadlineMs(request), signal);
     const target = { deviceId: route.deviceId, userId, connectionId: route.connectionId };
     const frames = this.deps.hub?.holds(target)
       ? this.deps.hub.frames(target, request, deadline)
