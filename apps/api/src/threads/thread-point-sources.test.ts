@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { meetingTranscriptMessage } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { sendThreadMessage } from "./thread-dispatch.js";
@@ -111,5 +112,41 @@ describe("sending what was picked on screen", () => {
       { kind: "point_source", ...cell },
       { kind: "text", text: "stop" },
     ]);
+  });
+});
+
+describe("sending a meeting transcript", () => {
+  it("shows people the recorded words and keeps the saved message wrapped", async () => {
+    const { tx, prisma, target, deps: sendDeps } = deps({ memberUserId: null });
+    Object.assign(prisma, {
+      spaceMember: { findMany: vi.fn(async () => [{ userId: "user-2" }]) },
+      thread: {
+        findFirst: vi.fn(async () => ({ bot: { id: "bot-1", notifyOnFinish: true } })),
+      },
+      user: { findUnique: vi.fn(async () => ({ name: "Sam" })) },
+      threadRead: { findMany: vi.fn(async () => []) },
+    });
+    const publishChatAlert = vi.fn(async () => {});
+    const speech = "R&D ships on Friday";
+
+    await sendThreadMessage(
+      { ...sendDeps, events: { notify: vi.fn(), publishChatAlert } as never },
+      actor,
+      target,
+      { meetingTranscript: speech },
+    );
+
+    expect(tx.message.create.mock.calls[0]?.[0].data.blocks).toEqual([
+      { kind: "text", text: meetingTranscriptMessage(speech) },
+    ]);
+    expect(tx.event.create.mock.calls[0]?.[0].data.payload.blocks).toEqual([
+      { kind: "text", text: speech },
+    ]);
+    await vi.waitFor(() =>
+      expect(publishChatAlert).toHaveBeenCalledWith(
+        "user-2",
+        expect.objectContaining({ body: `Sam: ${speech}` }),
+      ),
+    );
   });
 });

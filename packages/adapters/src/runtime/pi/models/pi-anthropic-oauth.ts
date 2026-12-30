@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { AuthInteraction, OAuthCredential } from "@earendil-works/pi-ai";
-import { readResponseWithin } from "@rakazo/core";
+import { deadlineSignal, readResponseWithin } from "@rakazo/core";
 
 const AUTHORIZE_URL = "https://claude.ai/oauth/authorize";
 const TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
@@ -58,7 +58,7 @@ export function createManualAnthropicOAuthLogin(options: ManualAnthropicOAuthOpt
       throw new Error("OAuth state mismatch.");
     }
 
-    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    const requestSignal = deadlineSignal(30_000, signal);
     const response = await request(TOKEN_URL, {
       method: "POST",
       headers: {

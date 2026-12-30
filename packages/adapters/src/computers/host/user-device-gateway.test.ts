@@ -186,7 +186,7 @@ class FakeSocket extends EventEmitter implements UserDeviceSocket {
   close(code?: number, reason?: string) {
     if (this.closed) return;
     this.closed = { code, reason };
-    this.emit("close");
+    this.emit("close", code, reason !== undefined ? Buffer.from(reason) : undefined);
   }
   ping() {
     this.pings += 1;
@@ -607,7 +607,32 @@ describe("user device gateway in the holding process", () => {
     },
   );
 
-  it("terminates a socket that stopped answering pings", async () => {
+  it("terminates a socket that stopped answering pings and logs the timeout", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(getLogger(), "warn");
+    const db = fakePrisma();
+    db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
+    const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
+    hubs.push(hub);
+    const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
+    const socket = new FakeSocket();
+    const connectionId = await hub.attach(device, socket);
+    const pending = collect(devices.request("user-1", environment, new AbortController().signal));
+    await socket.nextRequest();
+    const settled = expect(pending).rejects.toThrow("Your computer disconnected");
+    await vi.advanceTimersByTimeAsync(110);
+    await settled;
+    expect(socket.closed).toEqual({ code: undefined, reason: undefined });
+    expect(warn).toHaveBeenCalledWith("user device heartbeat timeout", {
+      "device.id": device.id,
+      "connection.id": connectionId,
+      platform: device.platform,
+      durationMs: expect.any(Number),
+      inFlightCount: 1,
+    });
+  });
+
+  it("refreshes liveness on incoming messages so active sockets survive the heartbeat", async () => {
     vi.useFakeTimers();
     const db = fakePrisma();
     db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
@@ -615,8 +640,54 @@ describe("user device gateway in the holding process", () => {
     hubs.push(hub);
     const socket = new FakeSocket();
     await hub.attach(device, socket);
-    await vi.advanceTimersByTimeAsync(110);
-    expect(socket.closed).toEqual({ code: undefined, reason: undefined });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(socket.pings).toBe(1);
+    socket.reply("in-flight", { heartbeat: true });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(socket.closed).toBeUndefined();
+    expect(socket.pings).toBe(2);
+  });
+
+  it("logs close context when a device socket drops and when heartbeat ping fails", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(getLogger(), "warn");
+    const db = fakePrisma();
+    db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
+    const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
+    hubs.push(hub);
+    const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
+
+    const first = new FakeSocket();
+    const firstId = await hub.attach(device, first);
+    const pending = collect(devices.request("user-1", environment, new AbortController().signal));
+    await first.nextRequest();
+    first.close(1006, "network drop\r\nforged line\x1b[31m");
+    await expect(pending).rejects.toThrow("Your computer disconnected");
+    expect(warn).toHaveBeenCalledWith("user device socket closed", {
+      "device.id": device.id,
+      "connection.id": firstId,
+      platform: device.platform,
+      code: 1006,
+      reason: "network drop forged line [31m",
+      durationMs: expect.any(Number),
+      inFlightCount: 1,
+    });
+
+    const second = new FakeSocket();
+    second.ping = () => {
+      throw new Error("ping broken");
+    };
+    const secondId = await hub.attach(device, second);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(second.closed).toEqual({ code: undefined, reason: undefined });
+    expect(warn).toHaveBeenCalledWith("user device heartbeat ping failed", {
+      "device.id": device.id,
+      "connection.id": secondId,
+      platform: device.platform,
+      durationMs: expect.any(Number),
+      inFlightCount: 0,
+      error: expect.any(Error),
+    });
   });
 
   it("closes a socket that errors instead of crashing the process", async () => {

@@ -3,7 +3,7 @@ import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
 import { Link, Text } from "react-email";
 import { emailText, greeting, linkStyle, message, withNodes } from "./email.js";
-import { emailCopy } from "./email-copy/deployment-copy.js";
+import { emailCopy, hasWelcomeServices } from "./email-copy/deployment-copy.js";
 
 const APPS: Readonly<Record<string, string>> = {
   iPhone: IOS_APP_STORE_URL,
@@ -72,20 +72,22 @@ export function welcomeEmail(
           ),
         })}
       </Text>
-      <Text style={{ marginTop: "28px" }}>
-        {withNodes(copy("services"), {
-          services: (
-            <Link href="https://rakazo.com/services/" style={linkStyle}>
-              {copy("servicesLink")}
-            </Link>
-          ),
-          booking: (
-            <Link href="https://calendar.app.google/yU6CZW5B8YPNBEHq8" style={linkStyle}>
-              {copy("bookingLink")}
-            </Link>
-          ),
-        })}
-      </Text>
+      {hasWelcomeServices() ? (
+        <Text style={{ marginTop: "28px" }}>
+          {withNodes(copy("services"), {
+            services: (
+              <Link href="https://rakazo.com/services/" style={linkStyle}>
+                {copy("servicesLink")}
+              </Link>
+            ),
+            booking: (
+              <Link href="https://calendar.app.google/yU6CZW5B8YPNBEHq8" style={linkStyle}>
+                {copy("bookingLink")}
+              </Link>
+            ),
+          })}
+        </Text>
+      ) : null}
       <Text>{copy("closing")}</Text>
       <Text>{copy("signature")}</Text>
     </>,

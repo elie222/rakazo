@@ -7,7 +7,13 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { parseRetryAfter, readBoundedJsonResponse, retry } from "@rakazo/core";
+import {
+  anySignal,
+  deadlineSignal,
+  parseRetryAfter,
+  readBoundedJsonResponse,
+  retry,
+} from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { credentialDigest } from "../../../secrets/credential-digest.js";
 import { matchesSecretRef, SecretChanges } from "../../../secrets/secret-changes.js";
@@ -363,11 +369,10 @@ export class InfisicalSecretStore extends SecretChanges implements SecretStore {
     callerSignal?: AbortSignal,
   ): Promise<RestResult> {
     if (this.closed) throw new SecretStoreUnavailableError();
-    const signal = AbortSignal.any([
-      this.lifetime.signal,
-      ...(callerSignal ? [callerSignal] : []),
-      AbortSignal.timeout(this.options.timeoutMs ?? 15_000),
-    ]);
+    const parent = callerSignal
+      ? anySignal([this.lifetime.signal, callerSignal])
+      : this.lifetime.signal;
+    const signal = deadlineSignal(this.options.timeoutMs ?? 15_000, parent);
     const { sleep } = this.options;
     // The wait the last 429 or 5xx named, if it named one.
     let transient: { retryAfterMs: number | undefined } | undefined;

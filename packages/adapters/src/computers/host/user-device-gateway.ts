@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { UserDeviceSummary } from "@rakazo/contracts";
 import { PAIRED_DEVICE_KIND, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -71,7 +72,7 @@ export interface UserDeviceSocket {
   ping(): void;
   terminate(): void;
   on(event: "message", listener: (data: unknown) => void): unknown;
-  on(event: "close", listener: () => void): unknown;
+  on(event: "close", listener: (code?: number, reason?: Buffer | string) => void): unknown;
   on(event: "pong", listener: () => void): unknown;
   on(event: "error", listener: (error: Error) => void): unknown;
 }
@@ -89,8 +90,15 @@ interface LiveDevice {
   socket: UserDeviceSocket;
   pending: Map<string, FrameQueue>;
   alive: boolean;
+  connectedAt: number;
   /** Settles once this connection's initial DB upsert finishes or is skipped. */
   recorded?: Promise<void>;
+}
+
+function closeReasonText(reason: Buffer | string | undefined): string {
+  const text =
+    typeof reason === "string" ? reason : Buffer.isBuffer(reason) ? reason.toString("utf8") : "";
+  return text.replace(/\p{Cc}+/gu, " ").trim();
 }
 
 /** Why a device was revoked, as the device is told. */
@@ -204,7 +212,14 @@ export class UserDeviceHub {
   /** Registers a connected device socket; a newer socket for the same device replaces the older. */
   async attach(device: AuthenticatedDevice, socket: UserDeviceSocket): Promise<string> {
     const connectionId = randomUUID();
-    const entry: LiveDevice = { device, connectionId, socket, pending: new Map(), alive: true };
+    const entry: LiveDevice = {
+      device,
+      connectionId,
+      socket,
+      pending: new Map(),
+      alive: true,
+      connectedAt: Date.now(),
+    };
     const previous = this.live.get(device.id);
     this.live.set(device.id, entry);
     if (previous) this.drop(previous, DISCONNECTED_MESSAGE, [4000, "Replaced"]);
@@ -223,8 +238,17 @@ export class UserDeviceHub {
       });
       socket.terminate();
     });
-    socket.on("close", () => {
+    socket.on("close", (code, reason) => {
       if (this.live.get(device.id) !== entry) return;
+      getLogger().warn("user device socket closed", {
+        "device.id": device.id,
+        "connection.id": connectionId,
+        platform: device.platform,
+        code,
+        reason: closeReasonText(reason),
+        durationMs: Date.now() - entry.connectedAt,
+        inFlightCount: entry.pending.size,
+      });
       this.drop(entry, DISCONNECTED_MESSAGE);
     });
     const now = new Date();
@@ -327,6 +351,7 @@ export class UserDeviceHub {
   }
 
   private receive(entry: LiveDevice, data: unknown) {
+    entry.alive = true;
     const text = String(data);
     let parsed: unknown;
     try {
@@ -388,13 +413,28 @@ export class UserDeviceHub {
     const entries = [...this.live.values()];
     for (const entry of entries) {
       if (!entry.alive) {
+        getLogger().warn("user device heartbeat timeout", {
+          "device.id": entry.device.id,
+          "connection.id": entry.connectionId,
+          platform: entry.device.platform,
+          durationMs: Date.now() - entry.connectedAt,
+          inFlightCount: entry.pending.size,
+        });
         this.drop(entry, DISCONNECTED_MESSAGE);
         continue;
       }
       entry.alive = false;
       try {
         entry.socket.ping();
-      } catch {
+      } catch (error) {
+        getLogger().warn("user device heartbeat ping failed", {
+          "device.id": entry.device.id,
+          "connection.id": entry.connectionId,
+          platform: entry.device.platform,
+          durationMs: Date.now() - entry.connectedAt,
+          inFlightCount: entry.pending.size,
+          error,
+        });
         this.drop(entry, DISCONNECTED_MESSAGE);
       }
     }
@@ -529,7 +569,7 @@ export class UserDevices implements UserDeviceGateway {
     const deadline =
       request.method === "browserEgress"
         ? signal
-        : AbortSignal.any([signal, AbortSignal.timeout(hostComputerDeadlineMs(request))]);
+        : deadlineSignal(hostComputerDeadlineMs(request), signal);
     const target = { deviceId: route.deviceId, userId, connectionId: route.connectionId };
     const frames = this.deps.hub?.holds(target)
       ? this.deps.hub.frames(target, request, deadline)

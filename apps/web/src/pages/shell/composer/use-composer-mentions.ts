@@ -10,7 +10,7 @@ import {
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -53,6 +53,9 @@ export function useComposerMentions({
   mentionsActive?: boolean;
 }) {
   const { i18n } = useLingui();
+  const [mentionsOpened, setMentionsOpened] = useState(false);
+  const onMentionOpen = useCallback(() => setMentionsOpened(true), []);
+  const mentionsEnabled = mentionsActive || mentionsOpened;
   const loadRoutineMentions = useMemo(
     () =>
       createRoutineMentionBatcher(
@@ -65,7 +68,7 @@ export function useComposerMentions({
     queries: bots.map((bot) => ({
       ...queries.routines.list.queryOptions({ input: { botId: bot.id } }),
       queryFn: ({ signal }: { signal: AbortSignal }) => loadRoutineMentions(bot.id, signal),
-      enabled: mentionsActive,
+      enabled: mentionsEnabled,
     })),
     combine: routineListData,
   });
@@ -122,7 +125,7 @@ export function useComposerMentions({
   const showPeople = inGroup || canMentionTeammates(activeBot);
   const roster = useQuery({
     ...queries.spaces.members.list.queryOptions({ input: { spaceId: spaceId ?? "" } }),
-    enabled: mentionsActive && showPeople && Boolean(spaceId),
+    enabled: mentionsEnabled && showPeople && Boolean(spaceId),
   }).data?.members;
   const people = showPeople && spaceId ? roster : undefined;
   const groupMembers = groups.find((group) => group.id === groupId)?.members;
@@ -151,5 +154,5 @@ export function useComposerMentions({
       mentionRoutines,
     ],
   );
-  return { composerMentionTargets, footerLogos, setFooterLogos };
+  return { composerMentionTargets, footerLogos, setFooterLogos, onMentionOpen };
 }
