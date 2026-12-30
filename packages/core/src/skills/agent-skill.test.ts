@@ -556,6 +556,8 @@ describe("skill prompt helpers", () => {
     ["@garden tools then @garden", ["garden tools", "garden"]],
     ["(@GARDEN TOOLS), @garden tools. @GARDEN", ["garden tools", "garden"]],
     ["Email@garden tools and @gardener", []],
+    ["@garden tools: water @garden!", ["garden tools", "garden"]],
+    ["@garden's shed, @garden’s gate, @garden:8080 and Table1[@garden]", []],
   ])("matches the longest catalog name at each mention in %j", (prompt, expected) => {
     expect(extractRoutineSkillMentions(prompt, ["garden", "garden tools"])).toEqual(expected);
   });
@@ -568,7 +570,7 @@ describe("skill prompt helpers", () => {
     expect(extractRoutineSkillMentions("@garden", [" ", ""])).toEqual([]);
   });
 
-  it.each(["，", "。", "、", "；", "：", "！", "？", "）", "】", "」", "』", "》"])(
+  it.each([..."，。、；：！？）】」』》:;!?]\"'”’"])(
     "loads a Chinese skill before %s without leaving its mention behind",
     (punctuation) => {
       const prompt = `@日报${punctuation}发送结果`;
