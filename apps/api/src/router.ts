@@ -238,6 +238,7 @@ export interface RouterDeps {
     integrationsCatalogUrl?: string;
     pluginShareCardsUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
+    mcpShowStoredSecrets?: boolean;
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
     browserSyncEnabled?: boolean;
@@ -332,6 +333,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     integrationsCatalogUrl: env.integrationsCatalogUrl,
     pluginShareCardsUrl: env.pluginShareCardsUrl,
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+    mcpShowStoredSecrets: env.mcpShowStoredSecrets,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,
     browserSyncEnabled: env.browserSyncEnabled,

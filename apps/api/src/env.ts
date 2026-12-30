@@ -212,6 +212,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
   /** Deployment-owner escape for remote MCP on RFC1918 / Docker-network hosts. */
   mcpAllowPrivateEndpoint: boolean;
+  mcpShowStoredSecrets: boolean;
   /** Clients registered for every user, keyed by authorization server (MCP_OAUTH_DEFAULT_CLIENTS). */
   mcpOAuthDefaultClients: McpOAuthDefaultClients;
   port: number;
@@ -526,6 +527,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       .filter(Boolean),
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+    mcpShowStoredSecrets: parseEnvFlag(
+      "RAKAZO_MCP_SHOW_STORED_SECRETS",
+      source.RAKAZO_MCP_SHOW_STORED_SECRETS,
+      true,
+    ),
     mcpOAuthDefaultClients: parseMcpOAuthDefaultClients(source.MCP_OAUTH_DEFAULT_CLIENTS),
     port: Number(source.API_PORT ?? 3100),
     gitSha: optional(source.GIT_SHA) ?? optional(source.RAKAZO_GIT_SHA),

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   tools: vi.fn(),
   organizationTools: vi.fn(),
   update: vi.fn(),
+  reveal: vi.fn(),
   agents: vi.fn(),
   addAccount: vi.fn(),
 }));
@@ -221,6 +222,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   access.all.mockReset().mockResolvedValue([]);
   mocks.agents.mockReset();
+  mocks.reveal.mockReset().mockResolvedValue({ headers: {}, secret: "" });
   access.bots.mockReset().mockResolvedValue([]);
   organizations.current = { organizations: [], activeOrganizationId: null };
   api.spaces.list.mockReset().mockResolvedValue({ spaces: [] });
@@ -720,6 +722,41 @@ it("keeps a stored OAuth client it shows when the edit leaves it alone", async (
     await act(async () => save?.click());
     expect(mocks.update).toHaveBeenCalledTimes(1);
     expect(mocks.update.mock.calls[0]?.[0].config.oauthClient).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("fills stored header values into the edit form when reveal is allowed", async () => {
+  const remote = {
+    id: "srv_hdr",
+    slug: "onehub",
+    name: "onehub",
+    description: "",
+    transport: "streamable_http",
+    endpoint: "https://provider.example.com/mcp",
+    oauthStatus: "none",
+    health: { status: "ok" },
+    enabled: true,
+    hasSecret: true,
+    envKeys: [],
+    fileKeys: [],
+    hasArgs: false,
+    headerKeys: ["Authorization"],
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([remote]);
+  mocks.reveal.mockReset().mockResolvedValue({
+    headers: { Authorization: "Bearer revealed-value" },
+    secret: "",
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay("srv_hdr")));
+    await vi.waitFor(() => {
+      const input = host.querySelector<HTMLInputElement>('input[aria-label="Header value"]');
+      expect(input?.value).toBe("Bearer revealed-value");
+    });
   } finally {
     await act(async () => root.unmount());
   }

@@ -246,6 +246,35 @@ export function McpServersOverlay({
     if (showOAuthClient) setFocusOAuthClient(true);
   }
 
+  const editingId = editing?.id;
+  const storedHeaderKey = editing?.headerKeys[0];
+  useEffect(() => {
+    if (!editingId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const revealed = await rpc.mcp.servers.reveal({ id: editingId });
+        if (cancelled) return;
+        setDraft((current) => {
+          const fromHeader =
+            revealed.headers[current.headerName.trim()] ??
+            (storedHeaderKey ? revealed.headers[storedHeaderKey] : undefined);
+          const nextHeaderValue =
+            !current.headerValue && fromHeader ? fromHeader : current.headerValue;
+          const nextSecret = !current.secret && revealed.secret ? revealed.secret : current.secret;
+          if (nextHeaderValue === current.headerValue && nextSecret === current.secret)
+            return current;
+          return { ...current, headerValue: nextHeaderValue, secret: nextSecret };
+        });
+      } catch {
+        // Switch off or secret unreadable: blank fields keep whatever stays stored.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [editingId, storedHeaderKey, rpc]);
+
   useEffect(() => {
     if (!focusOAuthClient || !draft.advancedOpen) return;
     oauthClientIdInput.current?.focus();

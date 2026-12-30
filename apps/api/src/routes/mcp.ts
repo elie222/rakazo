@@ -62,6 +62,7 @@ import {
   mcpUpdateMoves,
   readMcpSecretMaterial,
 } from "../integrations/mcp-material.js";
+import { revealMcpCredential } from "../integrations/mcp-reveal.js";
 import {
   assertMcpOAuthTemplates,
   assertMcpRemoteEndpoint,
@@ -647,6 +648,9 @@ export function mcpRoutes(ctx: RouterContext) {
         /** A separate procedure, so a server too old to save access rejects it before saving the settings. */
         save: authed.mcp.servers.save.handler(({ context, input }) =>
           updateMcpServer(context.actor, input, input.access),
+        ),
+        reveal: authed.mcp.servers.reveal.handler(({ context, input }) =>
+          revealMcpCredential(deps, context.actor, input.id),
         ),
         test: authed.mcp.servers.test.handler(async ({ context, input }) => {
           const { actor } = context;

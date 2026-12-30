@@ -953,6 +953,7 @@ describeAuthorization("API authorization and resource isolation", () => {
       ["mcp/servers/save"],
       ["mcp/servers/remove"],
       ["mcp/servers/test"],
+      ["mcp/servers/reveal"],
       ["mcp/servers/tools"],
       ["mcp/servers/organizationTools"],
       ["mcp/servers/agents"],

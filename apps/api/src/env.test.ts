@@ -431,6 +431,14 @@ describe("loadEnv", () => {
       false,
     );
   });
+
+  it("defaults revealing stored MCP credentials to on and parses a strict off switch", () => {
+    expect(loadEnv(base).mcpShowStoredSecrets).toBe(true);
+    expect(loadEnv({ ...base, RAKAZO_MCP_SHOW_STORED_SECRETS: "false" }).mcpShowStoredSecrets).toBe(
+      false,
+    );
+    expect(() => loadEnv({ ...base, RAKAZO_MCP_SHOW_STORED_SECRETS: "yes" })).toThrow();
+  });
 });
 
 describe("MCP_OAUTH_DEFAULT_CLIENTS", () => {
