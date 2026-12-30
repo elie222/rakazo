@@ -22,6 +22,7 @@ import type { Bot, Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
   databaseOutage,
+  lockRows,
   retryWhileDatabaseUnavailable,
   spaceTakesWork,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -467,7 +468,7 @@ export async function requeueInterruptedRun(
 
   if (quotaWait) {
     const result = await deps.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${quotaWait.threadId} FOR UPDATE`;
+      await lockRows(tx, { threads: quotaWait.threadId });
       // A switch before this lock has already tried to wake the still-running turn.
       // A later switch waits for commit and can see the queued quota wait.
       const { bot } = quotaWait;

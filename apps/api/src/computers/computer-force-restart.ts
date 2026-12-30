@@ -24,6 +24,7 @@ import {
   computerServesBot,
   expireComputerExecutionLeases,
   IsolationError,
+  lockRows,
   recordComputerRunEnd,
   runsOnComputer,
 } from "@rakazo/db";
@@ -248,7 +249,7 @@ export async function restartComputer(
     const stopped = await (gone
       ? deps.prisma.$transaction(async (tx) => {
           // Refusals preserve updatedAt, so lock before reading the recovery decision.
-          await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+          await lockRows(tx, { computers: computer.id });
           const latest = await tx.computer.findUnique({ where: { id: computer.id } });
           return tx.computer.updateMany({
             where: ownClaim,

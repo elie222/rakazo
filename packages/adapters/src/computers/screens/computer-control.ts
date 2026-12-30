@@ -2,7 +2,7 @@ import type { AdapterContext, JobPublisher, SandboxProvider } from "@rakazo/adap
 import { computerControlExpireJob, computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import { COMPUTER_CONTROL_LEASE_MS, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { recordComputerRunEnd } from "@rakazo/db";
+import { lockRows, recordComputerRunEnd } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
@@ -86,7 +86,7 @@ export async function revokeScreenControl(
     getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
     const stopped = await deps.prisma.$transaction(async (tx) => {
       // Refusals preserve updatedAt, so lock before reading the recovery decision.
-      await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+      await lockRows(tx, { computers: computer.id });
       const current = await loadComputer(tx, computer.id);
       if (
         !current ||
@@ -145,7 +145,7 @@ async function stopDamagedSandboxForRevoke(
 
   const claimAt = new Date();
   const claim = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+    await lockRows(tx, { computers: computer.id });
     const current = await loadComputer(tx, computer.id);
     if (
       !current ||
