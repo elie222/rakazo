@@ -6,7 +6,7 @@ import { isOwnerRole } from "../billing/billing.js";
 import { businessVisibleWhere } from "../bots/business-chats.js";
 import {
   expireComputerExecutionLeases,
-  restoreBotUnderComputerQuota,
+  restoreArchivedBotInTransaction,
 } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { lockRows } from "../database/row-locks.js";
@@ -766,15 +766,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           });
           for (const { bot } of archived) {
             // The limit is the computer's owner's: a shared Team Computer is the space owner's.
-            if (bot.computer) {
-              await restoreBotUnderComputerQuota(tx, {
-                userId: bot.computer.userId,
-                botId: bot.id,
-                computerId: bot.computer.id,
-              });
-            } else {
-              await tx.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
-            }
+            await restoreArchivedBotInTransaction(tx, bot);
             await assertCanRestoreBot(tx, actor, bot.id);
           }
           await tx.chatGroup.update({ where: { id: groupId }, data: { archivedAt: null } });

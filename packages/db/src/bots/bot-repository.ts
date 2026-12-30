@@ -19,7 +19,6 @@ import {
 } from "@rakazo/contracts";
 import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import { personalOrganizationSlug } from "../account/bootstrap-user.js";
-import { isOwnerRole } from "../billing/billing.js";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
@@ -38,6 +37,7 @@ import {
   mayCreateBots,
   readSpacePolicy,
 } from "../spaces/space-policy.js";
+import { partitionUserSpaceRoles } from "../spaces/space-roles.js";
 import { lockSpaceForContentCreation } from "../spaces/spaces.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
@@ -225,16 +225,13 @@ export function createRepos(
 
   async function listSpaceBotsForSpaces(spaceIds: string[], userId: string): Promise<SpaceBot[]> {
     if (spaceIds.length === 0) return [];
-    const memberships =
-      typeof prisma.spaceMember?.findMany === "function"
-        ? await prisma.spaceMember.findMany({
-            where: { spaceId: { in: spaceIds }, userId },
-            select: { spaceId: true, role: true },
-          })
-        : spaceIds.map((spaceId) => ({ spaceId, role: "member" }));
-    const ownerSpaceIds = memberships.filter((m) => isOwnerRole(m.role)).map((m) => m.spaceId);
+    const { ownerSpaceIds, memberSpaceIds } = await partitionUserSpaceRoles(
+      prisma,
+      spaceIds,
+      userId,
+      "member",
+    );
     const ownerSpaceSet = new Set(ownerSpaceIds);
-    const memberSpaceIds = memberships.filter((m) => !isOwnerRole(m.role)).map((m) => m.spaceId);
     if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
     const where: Prisma.BotWhereInput = {
       archivedAt: null,

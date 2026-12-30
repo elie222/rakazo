@@ -1,4 +1,3 @@
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   githubPayloadEvent,
   githubWorkflowValues,
@@ -8,17 +7,12 @@ import {
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
-import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
-import { readBoundedBytes } from "../http/http-body.js";
 import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
-  deliverWebhookEvent,
-  findInboundRoutines,
-  loadWebhookTarget,
+  handleBotWebhookDelivery,
   parseWebhookPayload,
-  webhookDeliveryResponse,
   webhookMatchText,
 } from "./webhook-inbound.js";
 
@@ -352,80 +346,46 @@ export function mountGithubWebhookRoute(
   secretCache: WebhookSecretCache,
 ) {
   app.post("/api/v1/bots/:botId/github", async (c) => {
-    const unauthorized = () => c.json({ error: "Unauthorized" }, 401);
-
     const signature = c.req.header("x-hub-signature-256");
-    if (!signature || !GITHUB_SIGNATURE.test(signature)) return unauthorized();
 
-    // Reject oversized bodies before target lookup so size limits do not reveal active bots.
-    // The signature covers the bytes GitHub sent, so keep them: decoding first would let a
-    // body that is not valid UTF-8 change between what was signed and what is verified.
-    // It runs before authentication, so it must not allocate from an unauthenticated length.
-    const raw = await readBoundedBytes(c.req.raw, GITHUB_WEBHOOK_MAX_BODY_BYTES, undefined, {
-      preallocateFromContentLength: false,
+    return handleBotWebhookDelivery(c, deps, secretCache, {
+      maxBodyBytes: GITHUB_WEBHOOK_MAX_BODY_BYTES,
+      routineKind: "git",
+      hasCredentials: () => Boolean(signature && GITHUB_SIGNATURE.test(signature)),
+      // The signature covers the bytes GitHub sent, so verify before decoding UTF-8.
+      verify: (expected, raw) => (hasValidGithubSignature(signature, expected, raw) ? true : null),
+      prepare: (raw, candidates) => {
+        const contentType = c.req.header("content-type");
+        // GitHub's default form content type sends the JSON in the `payload` field.
+        const mediaType = contentType?.split(";")[0]?.trim().toLowerCase();
+        const text = new TextDecoder().decode(raw);
+        const body =
+          mediaType === "application/x-www-form-urlencoded"
+            ? (new URLSearchParams(text).get("payload") ?? "")
+            : text;
+        const payload = parseWebhookPayload(body, contentType);
+        const githubEvent =
+          githubPayloadEvent(payload) ?? githubEventName(c.req.header("x-github-event"));
+        // Narrowed before the cap, so routines this event does not start never crowd out one it does.
+        // A form's payload field is already decoded into `body`, so it is read as JSON here.
+        const githubRoutines = storedRoutinesStartedBy(
+          candidates,
+          "git",
+          githubRoutineEvent(payload, webhookMatchText(body, payload)),
+          INBOUND_ROUTINE_MAX,
+        );
+        if (githubRoutines.length === 0) return null;
+
+        return {
+          prompt: formatGithubEventPrompt(githubEvent, payload),
+          routines: githubRoutines,
+          source: "github",
+          // Derived only from the signed body, never unsigned headers, so replays and redeliveries
+          // of the same CI run attempt collapse even with a fresh delivery id or updated timestamp.
+          idempotencyKey: githubDeliveryIdempotencyKey(payload, text),
+          ownerChat: true,
+        };
+      },
     });
-    if (raw === null) {
-      return c.json({ error: "Payload too large" }, 413);
-    }
-
-    let target: Awaited<ReturnType<typeof loadWebhookTarget>>;
-    try {
-      target = await loadWebhookTarget(deps, secretCache, c.req.param("botId"));
-    } catch (error) {
-      if (error instanceof SecretStoreUnavailableError) {
-        return c.json({ error: "Service unavailable" }, 503);
-      }
-      throw error;
-    }
-    if (!target) return unauthorized();
-    if (!hasValidGithubSignature(signature, target.expected, raw)) {
-      return unauthorized();
-    }
-    // A paused Space drops deliveries: accepted, so the sender does not retry them later.
-    if (await spacePaused(deps.prisma, target.bot.spaceId)) {
-      return c.json({ ok: true, ignored: true });
-    }
-
-    const candidates = await findInboundRoutines(deps.prisma, target, { kind: "git" });
-    if (candidates.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
-
-    const contentType = c.req.header("content-type");
-    // GitHub's default form content type sends the JSON in the `payload` field.
-    const mediaType = contentType?.split(";")[0]?.trim().toLowerCase();
-    const text = new TextDecoder().decode(raw);
-    const body =
-      mediaType === "application/x-www-form-urlencoded"
-        ? (new URLSearchParams(text).get("payload") ?? "")
-        : text;
-    const payload = parseWebhookPayload(body, contentType);
-    const githubEvent =
-      githubPayloadEvent(payload) ?? githubEventName(c.req.header("x-github-event"));
-    // Narrowed before the cap, so routines this event does not start never crowd out one it does.
-    // A form's payload field is already decoded into `body`, so it is read as JSON here.
-    const githubRoutines = storedRoutinesStartedBy(
-      candidates,
-      "git",
-      githubRoutineEvent(payload, webhookMatchText(body, payload)),
-      INBOUND_ROUTINE_MAX,
-    );
-    if (githubRoutines.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
-    const eventPrompt = formatGithubEventPrompt(githubEvent, payload);
-
-    return webhookDeliveryResponse(
-      c,
-      deliverWebhookEvent(deps, target, {
-        prompt: eventPrompt,
-        routines: githubRoutines,
-        source: "github",
-        // Derived only from the signed body, never unsigned headers, so replays and redeliveries
-        // of the same CI run attempt collapse even with a fresh delivery id or updated timestamp.
-        idempotencyKey: githubDeliveryIdempotencyKey(payload, text),
-        ownerChat: true,
-      }),
-    );
   });
 }

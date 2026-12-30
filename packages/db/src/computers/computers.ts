@@ -380,6 +380,22 @@ export async function restoreBotUnderComputerQuota(
   throw new Error("Computer quota enforcement requires a Prisma transaction");
 }
 
+/** Unarchives a bot inside an active transaction, enforcing computer quota when it owns one. */
+export async function restoreArchivedBotInTransaction(
+  tx: RestoreTx,
+  bot: { id: string; computer: { id: string; userId: string } | null },
+): Promise<void> {
+  if (bot.computer) {
+    await restoreBotUnderComputerQuota(tx, {
+      userId: bot.computer.userId,
+      botId: bot.id,
+      computerId: bot.computer.id,
+    });
+  } else {
+    await tx.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
+  }
+}
+
 /** Expire leases as fencing tombstones so the next acquire increments fence. */
 export async function expireComputerExecutionLeases(
   prisma: ExecutionLeaseDb,
