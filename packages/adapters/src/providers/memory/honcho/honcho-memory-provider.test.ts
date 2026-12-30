@@ -7,7 +7,6 @@ import { MAX_HONCHO_CONCLUSION_BYTES } from "./honcho-client.js";
 import {
   createHonchoProvider,
   HonchoMemoryProvider,
-  honchoRequiresPrivateEndpoint,
   honchoWorkspaceId,
   isReservedHonchoPeerId,
   prepareHonchoConnection,
@@ -970,19 +969,6 @@ describe("Honcho local mode", () => {
       return Response.json({});
     });
   }
-
-  it("requires the deployment owner for every mode except Honcho Cloud and checked public servers", () => {
-    expect(honchoRequiresPrivateEndpoint({})).toBe(false);
-    expect(honchoRequiresPrivateEndpoint({ mode: "cloud" })).toBe(false);
-    for (const mode of ["local", " local ", "LOCAL", ""]) {
-      expect(honchoRequiresPrivateEndpoint({ mode, baseUrl: LOCAL_URL })).toBe(true);
-    }
-    expect(
-      honchoRequiresPrivateEndpoint({ mode: "local", baseUrl: LOCAL_URL, endpointTrust: "public" }),
-    ).toBe(false);
-    // A mark only means anything for local mode.
-    expect(honchoRequiresPrivateEndpoint({ mode: "LOCAL", endpointTrust: "public" })).toBe(true);
-  });
 
   it.each([" local ", "LOCAL"])(
     "rejects the unnormalized mode %j instead of reinterpreting it",

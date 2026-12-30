@@ -91,6 +91,15 @@ export function localServiceTrust(settings: Record<string, string>): LocalServic
   return settings.endpointTrust === "public" ? "public" : "private";
 }
 
+/**
+ * A self-hosted server needs the operator's private-endpoint setting unless it was checked to be
+ * public. Fails closed: any mode other than an absent one or "cloud" needs it too.
+ */
+export function localServiceRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
+  if (settings.mode === undefined || settings.mode === "cloud") return false;
+  return settings.mode !== "local" || localServiceTrust(settings) === "private";
+}
+
 /** The settings a checked connection saves so later requests keep the same trust. */
 export function localServiceTrustSettings(pin?: LocalServicePin): Record<string, string> {
   return pin?.trust === "public" ? { endpointTrust: "public" } : {};
