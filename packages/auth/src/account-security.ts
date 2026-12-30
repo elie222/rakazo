@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import type { PrismaClient } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
 import type { BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -150,4 +152,44 @@ export async function sessionForAuthHook(ctx: Parameters<typeof getSessionFromCt
     { ...ctx, headers: (await signedBearerHeaders(ctx)) ?? ctx.headers },
     { disableCookieCache: true },
   );
+}
+
+/** Runs every cleanup even when one fails, then reports the first failure. */
+export async function allThenThrow(work: readonly (Promise<unknown> | undefined)[]) {
+  const failed = (await Promise.allSettled(work)).find((outcome) => outcome.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+async function revokeMcpOAuthGrants(
+  prisma: Pick<PrismaClient, "oauthConsent" | "oauthRefreshToken" | "oauthAccessToken">,
+  userId: string,
+) {
+  await prisma.oauthConsent.deleteMany({ where: { userId } });
+  await prisma.oauthRefreshToken.deleteMany({ where: { userId } });
+  await prisma.oauthAccessToken.deleteMany({ where: { userId } });
+}
+
+export function revokeAccountWideGrants(prisma: PrismaClient, userId: string) {
+  return runAsSystem("revoke page apps and MCP OAuth grants with every sign-in", () =>
+    allThenThrow([
+      prisma.pageApp.deleteMany({ where: { userId } }),
+      revokeMcpOAuthGrants(prisma, userId),
+    ]),
+  );
+}
+
+export async function revokeUnprovenCredentials(prisma: PrismaClient, userId: string) {
+  // Auth requests carry a database context, which a batch $transaction([...]) cannot.
+  await prisma.$transaction(async (tx) => {
+    await tx.passkey.deleteMany({ where: { userId } });
+    await tx.account.deleteMany({ where: { userId, providerId: { not: "credential" } } });
+    await tx.messagingIdentity.deleteMany({ where: { userId } });
+    await tx.messagingLinkCode.deleteMany({ where: { userId } });
+    await tx.pageApp.deleteMany({ where: { userId } });
+    await revokeMcpOAuthGrants(tx, userId);
+    await tx.userDevice.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  });
 }
