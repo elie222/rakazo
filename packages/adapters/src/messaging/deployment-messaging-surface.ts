@@ -17,6 +17,7 @@ import type {
   LoadedDeploymentMessaging,
 } from "./deployment-messaging-settings.js";
 import type { MessagingMountContext } from "./messaging-platform-descriptor.js";
+import { shutdownCachedMessagingSurfaces } from "./messaging-platform-descriptor.js";
 
 type CachedProviderSurface = {
   ciphertext: string;
@@ -148,15 +149,12 @@ export class DeploymentMessagingSurface implements MessagingSurface {
 
   async shutdown(): Promise<void> {
     this.stopping = true;
-    const surfaces = [...this.cached.values()].map((entry) => entry.surface);
-    this.cached.clear();
     this.paused.clear();
-    await Promise.all(
-      surfaces.map((surface) =>
-        bestEffort("shut down deployment messaging surface", surface.shutdown()),
-      ),
+    await shutdownCachedMessagingSurfaces(
+      this.cached,
+      "shut down deployment messaging surface",
+      this.fallback,
     );
-    await this.fallback?.shutdown?.();
   }
 
   handleWebhook(provider: string, request: Request): Promise<Response> | null {
