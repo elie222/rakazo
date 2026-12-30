@@ -61,6 +61,31 @@ describe("readRestockPage", () => {
     });
   });
 
+  it("reads the current price from an offer's list of price specifications", () => {
+    // The shape WooCommerce writes, with the regular price listed beside a sale price.
+    const price = (amount: string, priceType?: string) => ({
+      "@type": "UnitPriceSpecification",
+      price: amount,
+      priceCurrency: "USD",
+      ...(priceType ? { priceType } : {}),
+    });
+    const priceOf = (...priceSpecification: unknown[]) =>
+      readRestockPage(
+        ld({
+          "@type": "Product",
+          name: "Trail Shoe",
+          offers: [
+            { "@type": "Offer", priceSpecification, availability: "https://schema.org/InStock" },
+          ],
+        }),
+        "text/html",
+      ).price;
+    const regular = price("199.00", "https://schema.org/ListPrice");
+    expect(priceOf(price("199.00"))).toBe("USD 199.00");
+    expect(priceOf(price("149.00"), regular)).toBe("USD 149.00");
+    expect(priceOf(regular, price("149.00"))).toBe("USD 149.00");
+  });
+
   it("finds a product inside @graph and reads an AggregateOffer's lowest price", () => {
     const page = ld([
       { "@type": "WebSite", name: "Example" },
