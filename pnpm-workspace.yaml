@@ -89,7 +89,7 @@ overrides:
   minimatch@>=7 <11.0.8: 11.0.10
   engine.io@>=6 <6.6.13: 6.6.13
   # Consumers that still use tar 7 streams are patched to use the tar 8 API.
-  tar@>=7 <8.1.5: 8.1.9
+  tar@>=7 <8.2.1: 8.2.1
 
 patchedDependencies:
   "eas-cli@27.5.0": patches/eas-cli@27.5.0.patch
