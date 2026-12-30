@@ -476,7 +476,7 @@ export async function saveConnectionTimeout(
   const credential = await deps.prisma.userModelCredential.findFirst({
     where: { id: input.credentialId, userId: actor.userId },
   });
-  if (!credential) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  if (!credential) throw new ModelConnectionNotFoundError();
   const saved = await updateStoredModelSecret(
     deps.prisma,
     deps.secrets,
@@ -487,7 +487,7 @@ export async function saveConnectionTimeout(
       responseTimeoutMinutes: input.responseTimeoutMinutes ?? undefined,
     }),
   );
-  if (!saved) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  if (!saved) throw new ModelConnectionNotFoundError();
 }
 
 /** Keep settings and their source together so a reconnect cannot overwrite a newer save. */
