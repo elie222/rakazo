@@ -51,6 +51,7 @@ export function useCompatibleModelDiscovery(
   const requestKey = JSON.stringify([resetRevision, draft?.credential?.id, discovery]);
   useEffect(() => {
     modelProbe.reset();
+    setProbeError(null);
     return modelProbe.invalidate;
   }, [modelProbe, requestKey]);
   useTimeout(

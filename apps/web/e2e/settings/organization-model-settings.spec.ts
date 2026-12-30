@@ -62,8 +62,17 @@ test("choose and clear an organization model in settings", async ({ page }, test
   await captureScreenshot(page, testInfo, "organization-model-headers");
   await header.fill("fake-header-value");
   const key = models.getByLabel("API key", { exact: true });
+  await page.route("**/rpc/models/probeOpenAiCompatible", (route) => {
+    expect(route.request().postDataJSON().json.scope).toBe("organization");
+    return route.fulfill({
+      json: { json: { models: ["team/chat"], modelLabels: { "team/chat": "Team Chat" } } },
+    });
+  });
   await key.fill("fake-compatible-key");
+  await chooseOption(models.getByRole("button", { name: "Choose a model" }), "Team Chat");
+  await captureScreenshot(page, testInfo, "organization-model-discovery");
   await url.fill("https://models.example.test/other/v1");
+  await expect(models.getByLabel("Model ID")).toHaveValue("team/chat");
   await expect(header).toHaveCount(0);
   await expect(key).toHaveValue("");
   await key.fill("fake-compatible-key");

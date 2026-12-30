@@ -25,11 +25,13 @@ import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import { SettingsCard, SettingsGroup } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { ModelApiKeyAdvice } from "../model-settings/ModelApiKeyAdvice";
 
@@ -47,8 +49,26 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
   const field = useId();
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const [adding, setAdding] = useState(false);
-  const { draft, compatible, input, shortKey, headerError, update, reset } =
-    useOrganizationModelDraft();
+  const rpc = useSpaceRpc();
+  const {
+    draft,
+    compatible,
+    input,
+    shortKey,
+    headerError,
+    update,
+    reset,
+    probeModels,
+    probeLabels,
+    probing,
+    probeError,
+    discoverModels,
+    showPicker,
+    pickModel,
+  } = useOrganizationModelDraft(
+    (input) => rpc.models.probeOpenAiCompatible(input),
+    (error) => errorText(error, t`Could not list models. Enter a model ID manually.`),
+  );
   const { provider, apiProtocol, headerRows } = draft;
   const save = useSave({
     sensitive: true,
@@ -179,30 +199,6 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                 </>
               ) : null}
               <Field>
-                <FieldLabel htmlFor={`${field}-model`}>{t`Model ID`}</FieldLabel>
-                <Input
-                  id={`${field}-model`}
-                  name="modelId"
-                  maxLength={512}
-                  value={draft.modelId}
-                  disabled={save.pending}
-                  onChange={(event) => update({ modelId: event.target.value })}
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${field}-name`}>{t`Name`}</FieldLabel>
-                <Input
-                  id={`${field}-name`}
-                  name="label"
-                  maxLength={MAX_MODEL_CONNECTION_LABEL}
-                  value={draft.label}
-                  disabled={save.pending}
-                  onChange={(event) => update({ label: event.target.value })}
-                  required
-                />
-              </Field>
-              <Field>
                 <FieldLabel htmlFor={`${field}-key`}>{t`API key`}</FieldLabel>
                 <Input
                   key={`${provider}:${apiProtocol}:${draft.baseUrl}`}
@@ -236,6 +232,70 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                   {t`Check for duplicate or reserved header names and invalid characters.`}
                 </FieldError>
               ) : null}
+              {showPicker ? (
+                <Field className="gap-0">
+                  <FieldLabel htmlFor={`${field}-model`}>{t`Model`}</FieldLabel>
+                  <FoundModelPicker
+                    id={`${field}-model`}
+                    models={probeModels}
+                    labels={probeLabels}
+                    value={draft.modelId}
+                    disabled={save.pending}
+                    otherValue=""
+                    onChange={pickModel}
+                  />
+                </Field>
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor={`${field}-model`}>{t`Model ID`}</FieldLabel>
+                  <Input
+                    id={`${field}-model`}
+                    name="modelId"
+                    maxLength={512}
+                    value={draft.modelId}
+                    disabled={save.pending}
+                    onChange={(event) => update({ modelId: event.target.value, manual: true })}
+                    required
+                  />
+                  {probeModels.length ? (
+                    <Button
+                      type="button"
+                      variant="text"
+                      className="w-fit justify-start"
+                      disabled={save.pending}
+                      onClick={() => update({ modelId: "", manual: false })}
+                    >
+                      {t`Use a found model`}
+                    </Button>
+                  ) : null}
+                  {probing ? <p role="status">{t`Finding…`}</p> : null}
+                  {probeError ? (
+                    <FieldError className="flex flex-wrap items-center gap-2">
+                      {probeError}
+                      <Button
+                        type="button"
+                        variant="text"
+                        disabled={save.pending}
+                        onClick={discoverModels}
+                      >
+                        {t`Try again`}
+                      </Button>
+                    </FieldError>
+                  ) : null}
+                </Field>
+              )}
+              <Field>
+                <FieldLabel htmlFor={`${field}-name`}>{t`Name`}</FieldLabel>
+                <Input
+                  id={`${field}-name`}
+                  name="label"
+                  maxLength={MAX_MODEL_CONNECTION_LABEL}
+                  value={draft.label}
+                  disabled={save.pending}
+                  onChange={(event) => update({ label: event.target.value })}
+                  required
+                />
+              </Field>
               <FormActions>
                 <Button
                   type="button"

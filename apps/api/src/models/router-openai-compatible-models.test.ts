@@ -134,6 +134,40 @@ describe("OpenAI-compatible model probes", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it("lets an organization admin discover models without borrowing personal credentials", async () => {
+    const { deps, client, fetch, findCredentials, load } = fixture();
+    Object.assign(deps.prisma.space, {
+      findUnique: async () => ({ organizationId: "team" }),
+      findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: false } }),
+    });
+    Object.assign(deps.prisma, { member: { findFirst: async () => ({ role: "admin" }) } });
+    const input = { scope: "organization" as const, baseUrl, apiKey: "fake-team-key" };
+    await expect(client.models.probeOpenAiCompatible(input)).resolves.toEqual({
+      models: ["test-model"],
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      new URL(`${baseUrl}/models`),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer fake-team-key" }),
+      }),
+    );
+    expect(findCredentials).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("refuses an organization probe from a member before contacting the server", async () => {
+    const { deps, fetch } = fixture();
+    Object.assign(deps.prisma.space, { findUnique: async () => ({ organizationId: "team" }) });
+    Object.assign(deps.prisma, { member: { findFirst: async () => ({ role: "member" }) } });
+    const response = await probeOverHttp(deps, "models/probeOpenAiCompatible", {
+      scope: "organization",
+      baseUrl,
+      apiKey: "fake-team-key",
+    });
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("tells the member what the server answered when it refuses the probe", async () => {
     const { deps, fetch } = fixture();
     fetch.mockResolvedValue(new Response("no", { status: 401 }));

@@ -17,17 +17,21 @@ import { ChevronDown } from "lucide-react";
 import { useRef, useState } from "react";
 
 export function FoundModelPicker({
+  id,
   models,
   labels: serverLabels,
   value,
   onChange,
   otherValue,
+  disabled,
 }: {
+  id?: string;
   models: readonly string[];
   labels?: Record<string, string>;
   value: string;
   onChange: (value: string) => void;
   otherValue: string;
+  disabled?: boolean;
 }) {
   const { t } = useLingui();
   const manual = t`Other model…`;
@@ -51,8 +55,11 @@ export function FoundModelPicker({
       }}
     >
       <PopoverTrigger
+        id={id}
+        disabled={disabled}
         render={
           <Button
+            type="button"
             variant="outline"
             className="mt-2 h-auto w-full justify-between py-2 text-start whitespace-normal"
           />
@@ -87,13 +94,13 @@ export function FoundModelPicker({
           <CommandList label={t`Model options`}>
             <CommandGroup className="wrap-anywhere">
               {visible.map((id) => (
-                <CommandItem key={id} value={id} onSelect={() => pick(id)}>
+                <CommandItem key={id} value={`model:${id}`} onSelect={() => pick(id)}>
                   {compatibleModelLabel(labels, id)}
                 </CommandItem>
               ))}
             </CommandGroup>
             <CommandGroup className="wrap-anywhere">
-              <CommandItem value={otherValue} onSelect={() => pick(otherValue)}>
+              <CommandItem value="manual" onSelect={() => pick(otherValue)}>
                 {manual}
               </CommandItem>
             </CommandGroup>
