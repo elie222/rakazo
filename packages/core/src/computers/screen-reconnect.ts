@@ -1,5 +1,6 @@
-import { abortableDelay, requestDeadline, withAbort } from "../primitives/async.js";
-import { cancelResponseBody } from "../primitives/http-response.js";
+// Subpath imports resolve under Node's native TS loader when Vite loads apps/web/vite.config.ts.
+import { abortableDelay, requestDeadline, withAbort } from "@rakazo/core/async";
+import { cancelResponseBody } from "@rakazo/core/http-response";
 
 /** How long a dropped screen waits before it loads again by itself. */
 export const SCREEN_RECONNECT_DELAY_MS = 1_000;
