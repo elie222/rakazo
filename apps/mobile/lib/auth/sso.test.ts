@@ -8,12 +8,16 @@ import {
   rotateSessionTokenIfCurrent,
 } from "../api/session";
 import { openInAppAuthSession } from "../platform/browser-auth";
+import { reportMobileError } from "../platform/monitoring";
 import { continueWithSso } from "./sso";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 vi.mock("../platform/browser-auth", () => ({
   openInAppAuthSession: vi.fn(),
+}));
+vi.mock("../platform/monitoring", () => ({
+  reportMobileError: vi.fn(),
 }));
 vi.mock("../api/api", () => ({
   authHeaders: vi.fn(async () => ({ authorization: "Bearer old-session" })),
@@ -117,6 +121,7 @@ it("does not store a session on cancel", async () => {
   vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "cancel" });
   await expect(continueWithSso()).resolves.toBe(false);
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
+  expect(reportMobileError).not.toHaveBeenCalled();
 });
 it.each([
   "https://attacker.example.test/?code=one-time-code",
@@ -126,6 +131,42 @@ it.each([
   vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "success", url });
   await expect(continueWithSso()).rejects.toThrow();
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
+});
+it("reports missing code and exchange failures to mobile monitoring without reporting expected refusals", async () => {
+  vi.mocked(openInAppAuthSession).mockResolvedValueOnce({
+    type: "success",
+    url: "rakazo://sign-in",
+  });
+  await expect(continueWithSso("sign-in", "google")).rejects.toThrow(
+    "Sign-in did not return a session",
+  );
+  expect(reportMobileError).toHaveBeenLastCalledWith(expect.any(Error), "mobile.auth", {
+    stage: "callback",
+    reason: "missing_code",
+    action: "sign-in",
+    provider: "google",
+  });
+
+  vi.mocked(openInAppAuthSession).mockResolvedValueOnce({
+    type: "success",
+    url: "rakazo://sign-in?code=bad-code",
+  });
+  await expect(continueWithSso("sign-in", "google")).rejects.toThrow();
+  expect(reportMobileError).toHaveBeenLastCalledWith(expect.any(Error), "mobile.auth", {
+    stage: "exchange",
+    reason: "exchange_failed",
+    status: "400",
+    action: "sign-in",
+    provider: "google",
+  });
+
+  vi.mocked(reportMobileError).mockClear();
+  vi.mocked(openInAppAuthSession).mockResolvedValueOnce({
+    type: "success",
+    url: "rakazo://sign-in?error=ACCOUNT_DEACTIVATED",
+  });
+  await expect(continueWithSso("sign-in", "google")).rejects.toThrow("This account is deactivated");
+  expect(reportMobileError).not.toHaveBeenCalled();
 });
 it("says when the server refused a deactivated account", async () => {
   vi.mocked(openInAppAuthSession).mockResolvedValue({
