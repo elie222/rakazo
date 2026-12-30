@@ -137,6 +137,13 @@ it("uses the serving server's thinking default when the Space displays a differe
     ...emptyRoutineDraftState(),
     modelKey: "openai-compatible::shared",
   });
-  expect(document.getElementById("routine-thinking")?.textContent).toContain("Default (High)");
+  // The picker appears once the connection queries settle.
+  await act(async () =>
+    vi.waitFor(() =>
+      expect(document.getElementById("routine-thinking")?.textContent ?? "").toContain(
+        "Default (High)",
+      ),
+    ),
+  );
   await act(async () => root.unmount());
 });
