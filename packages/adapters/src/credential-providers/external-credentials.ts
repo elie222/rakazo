@@ -1,13 +1,7 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  createHmac,
-  hkdfSync,
-  randomBytes,
-} from "node:crypto";
+import { createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { PROVIDER_UNREACHABLE } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
+import { openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { getLogger } from "@rakazo/logging";
 import { vaultProvider } from "../providers/credential/configured.js";
@@ -119,10 +113,12 @@ export function sealSaveLogin(
   plaintext: string,
   iv: Buffer = randomBytes(12),
 ): string {
-  const cipher = createCipheriv("aes-256-gcm", requestKey(key, scope.nonce, "ecp1 save"), iv);
-  cipher.setAAD(saveLoginAad(scope));
-  const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, sealed, cipher.getAuthTag()]).toString("base64url");
+  return sealAesGcm(
+    Buffer.from(plaintext, "utf8"),
+    requestKey(key, scope.nonce, "ecp1 save"),
+    saveLoginAad(scope),
+    { layout: "nonce-ciphertext-tag", nonce: iv },
+  ).toString("base64url");
 }
 
 /** Encrypts a payload as a provider does; the client only opens them (and tests seal them). */
@@ -132,26 +128,23 @@ export function sealProviderPayload(
   plaintext: string,
   iv: Buffer = randomBytes(12),
 ): string {
-  const cipher = createCipheriv("aes-256-gcm", requestKey(key, scope.nonce, "ecp1 enc"), iv);
-  cipher.setAAD(payloadAad(scope));
-  const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, sealed, cipher.getAuthTag()]).toString("base64url");
+  return sealAesGcm(
+    Buffer.from(plaintext, "utf8"),
+    requestKey(key, scope.nonce, "ecp1 enc"),
+    payloadAad(scope),
+    { layout: "nonce-ciphertext-tag", nonce: iv },
+  ).toString("base64url");
 }
 
 export function openProviderPayload(key: Buffer, scope: PayloadScope, payload: string): string {
   const bytes = decodeBase64Url(payload);
-  if (!bytes || bytes.length < 12 + 16) throw new Error("bad payload");
-  const decipher = createDecipheriv(
-    "aes-256-gcm",
-    requestKey(key, scope.nonce, "ecp1 enc"),
-    bytes.subarray(0, 12),
-  );
-  decipher.setAAD(payloadAad(scope));
-  decipher.setAuthTag(bytes.subarray(bytes.length - 16));
-  return Buffer.concat([
-    decipher.update(bytes.subarray(12, bytes.length - 16)),
-    decipher.final(),
-  ]).toString("utf8");
+  const plaintext =
+    bytes &&
+    openAesGcm(bytes, requestKey(key, scope.nonce, "ecp1 enc"), payloadAad(scope), {
+      layout: "nonce-ciphertext-tag",
+    });
+  if (!plaintext) throw new Error("bad payload");
+  return plaintext.toString("utf8");
 }
 
 /** What the person pastes into the provider's pair command; shown once, never logged. */
