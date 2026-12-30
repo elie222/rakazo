@@ -44,7 +44,7 @@ import { errorText } from "../../../lib/query/user-error";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
-import { AssistantChatSetting } from "./assistant-chat-setting";
+import { AssistantChatSetting, canConfigureAssistantChat } from "./assistant-chat-setting";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
 import {
@@ -815,11 +815,7 @@ export function BotSettings({
           {/* Stays mounted so an instructions or description draft survives folding it away. */}
           <div id={`${ids}-settings`} hidden={!settingsOpen} className="space-y-6 pt-2">
             <SettingsCard>
-              {settingsOpen &&
-              canEdit &&
-              me?.userId &&
-              bot.ownerId === me.userId &&
-              (bot.conversationMode === "private" || bot.externalChatId) ? (
+              {settingsOpen && canEdit && canConfigureAssistantChat(bot, me) ? (
                 <AssistantChatSetting bot={bot} disabled={saving} onSave={onSave} />
               ) : null}
               {bot.externalChatId ? null : (

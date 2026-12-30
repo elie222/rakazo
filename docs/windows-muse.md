@@ -19,12 +19,15 @@ pnpm 12.18.0 and PostgreSQL 17. Run the API, worker, web app and helper as nativ
 Windows processes. The **This computer** option uses Docker, where loopback points inside the
 container. Use the native development server for this setup.
 
-1. Follow the [source checkout instructions](../README.md#local-development-source-checkout).
-   In the repo root run `pnpm install --frozen-lockfile` and `pnpm db:generate`.
+1. Start with a [source checkout](../README.md#local-development-source-checkout) that
+   includes the Windows helper. To test the draft before merge, fetch
+   `pull/11531/head` from the upstream repository into a new local branch.
+   Run `pnpm install --frozen-lockfile` and `pnpm db:generate` in the repo root.
 2. Use a fresh local development database and a dedicated login for this instance.
    In your secret manager, set `DATABASE_MIGRATION_URL` to the database owner's
    connection string and `DATABASE_URL` to the separate runtime login for the same
-   database. The owner needs to create a branch database and provision the runtime role.
+   database. Use the same loopback host, port and database name without URL query
+   options. The owner needs to create a database and provision the runtime role.
    See [database roles](./self-host-configuration.md#database-roles).
 3. Supply independent random values through the same secret manager for
    `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, `SCREEN_PROXY_SECRET` and
@@ -34,19 +37,22 @@ container. Use the native development server for this setup.
 
 ```powershell
 $env:DATA_DIR = Join-Path $env:LOCALAPPDATA 'Rakazo\MuseDev'
-$env:API_HOST = '127.0.0.1'
-$env:RAKAZO_DEV_HOST = '127.0.0.1'
-$env:SUPERVISOR_HOST = '127.0.0.1'
+$env:RAKAZO_DEV_TAILNET = '0'
 $env:SANDBOX_PROVIDER = 'none'
-$env:MCP_ALLOW_PRIVATE_ENDPOINT = 'true'
-pnpm dev
+pnpm dev --local-assistant-chat
 ```
 
-Keep this instance private and single-user. The private endpoint option applies to
-all MCP connections in this deployment. Do not expose its ports to your network.
-Open the printed web address or use that address in **Existing instance** in the
-desktop app. The development launcher may create a separate database for this branch.
-Use it for testing and back up any data you intend to keep before deleting or merging the branch.
+Keep this instance private and single-user. The launcher binds to loopback and
+enables private endpoints for **all** MCP connections in this instance.
+It creates an empty database for this checkout and keeps it across restarts.
+Use the same checkout, database settings, data directory and encryption key each
+time. Other checkouts start with their own data. Never attach an older worker
+to the assistant database. Older workers can treat direct messages as model input.
+
+Open the printed web address or enter it under **Existing instance** in the
+desktop app. For direct chat alone, choose **Continue without a model** during
+setup. Ask Muse needs a configured model. A normal server can use Ask if it
+allows the helper endpoint. Direct chat requires the Windows launcher option.
 
 ## Pair Beeper
 
@@ -54,7 +60,8 @@ Install [Beeper Desktop for Windows](https://www.beeper.com/download) 4.3.250 or
 newer. [Connect your personal Muse account](https://help.beeper.com/en_US/quick-references/ai-assistants-in-beeper).
 Create two uniquely named side chats in Muse itself, for example **Questions** and
 **Private chat**. If you only want one connection, create one chat. Wait for the
-chats to appear in Beeper. Leave Remote Access off.
+chats to appear in Beeper. Side chats imported from WhatsApp and conversations
+between different people's Muses are read-only in Beeper. Leave Remote Access off.
 
 Enable the [Beeper Desktop API](https://developers.beeper.com/desktop-api/auth/)
 on its default loopback port 23373. Create a local access token that can read
@@ -88,8 +95,11 @@ Clear the clipboard and any clipboard history afterward.
 | Ask Muse  | `http://127.0.0.1:23374/rakazo/assistant/ask`    | `pnpm muse copy ask`    |
 | Muse Chat | `http://127.0.0.1:23374/rakazo/assistant/direct` | `pnpm muse copy direct` |
 
-Keep access limited to this space and exactly one bot per connection. Turn off access
-for all bots and all spaces. Use **Your apps** and **Manage MCP servers** to test each server.
+Choose one bot you own for each server. Check that the form names only your
+personal space. Under **Your apps**, open **Manage MCP servers** to test both.
+If a saved server shows **Fix access**, select it, choose one bot and save.
+Select the connection again in bot settings after a revision change. If you
+used an earlier draft, refresh its tool list and update any tool permissions.
 
 1. Assign **Ask Muse** to a normal bot with a working model. Allow its `ask_assistant`
    tool. Ask that bot to consult Muse with a short, harmless question.
@@ -101,11 +111,13 @@ for all bots and all spaces. Use **Your apps** and **Manage MCP servers** to tes
 
 For every send, check the destination and exact text in the helper, then type
 `yes` to send. Any other answer declines. Rakazo checks access again after approval.
+If the chat name changes, check the new name before approving again.
 For a reply, type `yes` to accept, `no` to wait for a different reply or edit, or
 `cancel` to stop. Beeper may omit the reply link or deliver an answer in stages.
 Accept an unlinked reply only if you can verify it in the selected chat. If Beeper
 omits the delivery status, the helper requires a reply linked to the final message
-ID. If both signals are missing, it times out and blocks a duplicate send.
+ID. If the pending ID never resolves or multiple replies match, check the
+chat in Beeper. The helper can time out without accepting a reply.
 
 ## Stop, retry or disconnect
 
@@ -115,14 +127,19 @@ ID. If both signals are missing, it times out and blocks a duplicate send.
   desktop client connected to this server. Older clients cannot send direct messages.
 - **Stop** cancels the wait. It cannot recall a delivered message. If delivery is
   uncertain, check the selected chat before sending anything new. The helper
-  blocks another send for the same operation, even after a restart.
+  blocks another send for the same operation after dispatch, even after a restart.
+  A new message creates a separate operation and can repeat a delivery.
 - If a chat disappears, check that the account is connected and the chat is writable.
   The other available connection can still run. Press Ctrl+C to stop the helper
   before pairing again. Changing a destination rotates its token. Copy the new
   token into Rakazo and select the changed connection again in bot settings.
 - If the direct connection changes or loses permission, the bot stays disconnected.
   Choose **Use model** explicitly to return to ordinary chat. Direct messages stay
-  visible to you and are excluded from model history and cross-chat retrieval.
+  visible to you. The updated clients exclude them from read-aloud, model history
+  and cross-chat retrieval. Keep the client and server on the same version.
+- Account exports include the transcript. Protect the archive like the original
+  conversation. New exports use version 2 so older readers cannot silently lose
+  the private message marker. The updated importer also reads version 1.
 - To remove access, stop the helper, run `pnpm muse forget ask` or
   `pnpm muse forget direct`, then remove its server in Rakazo.
   Forgetting the last route clears the saved Beeper token. Revoke it in Beeper too.

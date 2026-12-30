@@ -8,6 +8,17 @@ import { useSave } from "../../../lib/query/query";
 
 type AssistantChatPatch = { externalChatId: string | null; externalChatRevision?: number };
 
+export function canConfigureAssistantChat(
+  bot: Bot,
+  me: { userId: string; localAssistantChat?: boolean } | null,
+) {
+  return (
+    me !== null &&
+    me.userId === bot.ownerId &&
+    Boolean(bot.externalChatId || (me.localAssistantChat && bot.conversationMode === "private"))
+  );
+}
+
 export function AssistantChatSetting({
   bot,
   disabled,

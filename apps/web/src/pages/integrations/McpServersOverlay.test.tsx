@@ -1206,7 +1206,7 @@ it.each(["ask", "direct"])("adds a private %s connection in a one-space account"
   const endpoint = `http://127.0.0.1:23374/rakazo/assistant/${mode}`;
   const created = { ...oauthServer(mode), endpoint, allBots: false };
   const personal = { id: spaceId, name: "Personal", isPersonalDefault: true };
-  api.me.mockResolvedValue({ userId: "owner", spaceId });
+  api.me.mockResolvedValue({ userId: "owner", spaceId, localAssistantChat: mode === "direct" });
   api.spaces.list.mockResolvedValue({ spaces: [personal] });
   access.bots.mockResolvedValue([
     { id: "bot_1", name: "Ada", ownerId: "owner", spaceId },
@@ -1262,7 +1262,7 @@ it("repairs a previously saved all-spaces assistant in a one-space account", asy
     availability: { allSpaces: true, spaceIds: [spaceId] },
   } satisfies McpServer;
   const repaired = { ...broken, availability: { allSpaces: false, spaceIds: [spaceId] } };
-  api.me.mockResolvedValue({ userId: "owner", spaceId });
+  api.me.mockResolvedValue({ userId: "owner", spaceId, localAssistantChat: true });
   api.spaces.list.mockResolvedValue({
     spaces: [{ id: spaceId, name: "Personal", isPersonalDefault: true }],
   });

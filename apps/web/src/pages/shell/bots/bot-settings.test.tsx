@@ -38,7 +38,7 @@ vi.mock("../../../lib/query/rpc", () => {
       credentials: vi.fn(async () => []),
       list: vi.fn(async () => []),
     },
-    me: vi.fn(async () => ({ userId: "owner" })),
+    me: vi.fn(async () => ({ userId: "owner", localAssistantChat: true })),
     mcp: {
       servers: { list: vi.fn(async () => [directConnection]) },
       assignments: {

@@ -2,10 +2,12 @@ import { requireAssistantConnection } from "@rakazo/adapters";
 import type { UpdateBotInput } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { botChatMutedFor } from "@rakazo/db";
+import { assertLocalAssistantChat } from "../threads/thread-external-chat.js";
 
-export function externalChatChange(input: UpdateBotInput) {
+export function externalChatChange(input: UpdateBotInput, localAssistantChat: boolean | undefined) {
   if (input.externalChatId === null) return null;
   if (input.externalChatId && input.externalChatRevision !== undefined) {
+    assertLocalAssistantChat(localAssistantChat);
     return {
       id: input.externalChatId,
       revision: input.externalChatRevision,

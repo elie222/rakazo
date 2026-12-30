@@ -168,9 +168,11 @@ export function McpServersOverlay({
   const servers = serversQuery.data ?? [];
   const spaces = useOwnSpaces();
   const spaceCount = spaces.length;
-  const assistant = Boolean(
-    assistantConnectionMode({ transport: draft.transport, endpoint: draft.endpoint.trim() }),
-  );
+  const assistantMode = assistantConnectionMode({
+    transport: draft.transport,
+    endpoint: draft.endpoint.trim(),
+  });
+  const assistant = Boolean(assistantMode);
   const { organizations, activeOrganizationId } = useOrganizations();
   // The organization of the Space this overlay saves to, not the one another tab selected. An
   // overlay that follows the selection, or a shell bound to no Space, acts in the Space the
@@ -180,6 +182,8 @@ export function McpServersOverlay({
     enabled: assistant || typeof boundSpaceId !== "string",
   }).data;
   const actingSpaceId = boundSpaceId ?? me?.spaceId;
+  const directUnavailable = assistantMode === "direct" && me && !me.localAssistantChat;
+  const needsBearer = !editing && draft.auth !== "bearer";
   const assistantSpace = spaces.find(
     (space) => space.id === actingSpaceId && space.isPersonalDefault,
   );
@@ -192,6 +196,8 @@ export function McpServersOverlay({
   );
   const canSaveAssistant =
     assistantSpace &&
+    !directUnavailable &&
+    !needsBearer &&
     !unsupportedAssistant &&
     assignmentsReady &&
     !draft.access.allBots &&
@@ -755,7 +761,17 @@ export function McpServersOverlay({
             editing={editing}
             spacePicker={
               assistant ? (
-                unsupportedAssistant ? (
+                directUnavailable ? (
+                  <Notice tone="warning">
+                    <Trans>
+                      Start Rakazo with local assistant chat enabled to connect this server.
+                    </Trans>
+                  </Notice>
+                ) : needsBearer ? (
+                  <Notice tone="warning">
+                    <Trans>Choose Bearer token to connect this assistant.</Trans>
+                  </Notice>
+                ) : unsupportedAssistant ? (
                   <Notice tone="warning">
                     <Trans>Add a personal server for this assistant.</Trans>
                   </Notice>
