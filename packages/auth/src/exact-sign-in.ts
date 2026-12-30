@@ -1,9 +1,9 @@
-import { randomBytes } from "node:crypto";
 import {
   DESKTOP_SSO_RETURN_URL,
   EXACT_SIGN_IN_CALLBACK_URL,
   MOBILE_SSO_RETURN_URLS,
 } from "@rakazo/contracts";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
@@ -52,7 +52,7 @@ export function exactSignIn(): BetterAuthPlugin {
             const name = ctx.context.authCookies.sessionToken.name;
             const setCookies = headers?.getSetCookie() ?? [];
             if (challenge && setCookies.some((cookie) => cookie.startsWith(`${name}=`))) {
-              const code = randomBytes(32).toString("base64url");
+              const code = mintToken();
               await ctx.context.internalAdapter.createVerificationValue({
                 identifier: `${EXACT_SIGN_IN_CODE_PREFIX}${code}`,
                 value: JSON.stringify({
@@ -77,7 +77,7 @@ export function exactSignIn(): BetterAuthPlugin {
         "/exact-sign-in/start",
         { method: "POST" },
         async (ctx) => {
-          const verifier = randomBytes(32).toString("base64url");
+          const verifier = mintToken();
           return ctx.json({ verifier, challenge: challengeOf(verifier) });
         },
       ),
