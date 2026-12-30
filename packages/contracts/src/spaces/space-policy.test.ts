@@ -42,6 +42,7 @@ describe("member limits", () => {
   const strict = {
     model: { provider: "openrouter", modelId: "model-a" },
     membersCreateBots: false,
+    membersControlTeamComputer: false,
     allowedTools: [],
   };
 
@@ -49,14 +50,23 @@ describe("member limits", () => {
     expect(memberLimits({ ...strict, canEdit: false })).toEqual({
       model: strict.model,
       botsLocked: true,
+      teamComputerLocked: true,
       toolsLimited: true,
     });
+  });
+
+  it("unlock Team Computer control for members only when enabled by the policy", () => {
+    expect(
+      memberLimits({ ...strict, membersControlTeamComputer: true, canEdit: false })
+        .teamComputerLocked,
+    ).toBe(false);
   });
 
   it("hold an owner only to the model", () => {
     expect(memberLimits({ ...strict, canEdit: true })).toEqual({
       model: strict.model,
       botsLocked: false,
+      teamComputerLocked: false,
       toolsLimited: false,
     });
   });
@@ -65,6 +75,7 @@ describe("member limits", () => {
     expect(memberLimits(undefined)).toEqual({
       model: null,
       botsLocked: false,
+      teamComputerLocked: false,
       toolsLimited: false,
     });
   });

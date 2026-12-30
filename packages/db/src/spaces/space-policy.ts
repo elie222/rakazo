@@ -57,6 +57,7 @@ export async function readSpacePolicy(db: PolicyDb, spaceId: string): Promise<Sp
           ? { provider: row.modelProvider, modelId: row.modelId }
           : null,
       membersCreateBots: row.membersCreateBots,
+      membersControlTeamComputer: row.membersControlTeamComputer,
       allowedTools: row.restrictTools ? row.allowedTools : null,
     };
   });
@@ -261,6 +262,16 @@ export async function mayCreateBots(
   return membersCreateBots || isSpaceOwner(db, ref);
 }
 
+/** Whether a Space member may take control of the Space's Team Computer screen. */
+export async function mayControlTeamComputer(
+  db: MemberDb,
+  ref: SpaceRef,
+  policy?: SpacePolicy,
+): Promise<boolean> {
+  const { membersControlTeamComputer } = policy ?? (await readSpacePolicy(db, ref.spaceId));
+  return membersControlTeamComputer || isSpaceOwner(db, ref);
+}
+
 /** Owner only. Saving no limits removes the policy, so the Space is as if it never had one. */
 export async function saveSpacePolicy(
   prisma: Pick<PrismaClient, "spacePolicy" | "spaceMember" | "$transaction">,
@@ -291,6 +302,7 @@ export async function saveSpacePolicy(
         modelProvider: next.model?.provider ?? null,
         modelId: next.model?.modelId ?? null,
         membersCreateBots: next.membersCreateBots,
+        membersControlTeamComputer: next.membersControlTeamComputer,
         restrictTools: next.allowedTools !== null,
         allowedTools: next.allowedTools ?? [],
       };
@@ -309,6 +321,7 @@ export async function saveSpacePolicy(
         modelProvider: next.model?.provider ?? null,
         modelId: next.model?.modelId ?? null,
         membersCreateBots: next.membersCreateBots,
+        membersControlTeamComputer: next.membersControlTeamComputer,
         toolsRestricted: next.allowedTools !== null,
         allowedToolCount: next.allowedTools?.length ?? null,
       },
