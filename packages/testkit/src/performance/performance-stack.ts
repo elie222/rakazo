@@ -3,7 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type { CDPSession } from "@playwright/test";
-import { abortableDelay, cancelResponseBody } from "@rakazo/core";
+import { abortableDelay, cancelResponseBody, errorMessage } from "@rakazo/core";
 import { createPool } from "@rakazo/db";
 import { disposableDatabaseEnv, startPostgres } from "../cli/postgres.js";
 
@@ -137,7 +137,7 @@ export async function waitForUrl(url: string) {
       detail = `HTTP ${response.status}`;
     } catch (error) {
       if (!controller.signal.aborted) {
-        detail = error instanceof Error ? error.message : String(error);
+        detail = errorMessage(error);
       }
     } finally {
       clearTimeout(timer);

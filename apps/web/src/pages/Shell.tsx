@@ -1,5 +1,5 @@
 import type { Bot } from "@rakazo/contracts";
-import { shownBotThreadId } from "@rakazo/core";
+import { filterSkillsForBot, shownBotThreadId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
@@ -678,7 +678,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
     artifactTarget: view.artifactTarget,
     mentionTargets: composerMentionTargets,
-    agentSkills,
+    agentSkills: inGroup ? agentSkills : filterSkillsForBot(agentSkills, active),
     onSlashOpen: refreshAgentSkills,
     onMentionOpen,
     openSettings,

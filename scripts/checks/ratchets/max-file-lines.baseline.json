@@ -1,15 +1,15 @@
 {
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 105,
   "apps/www/src/styles/global.css": 5045,
-  "infra/sandboxes/supervisor/src/routes.ts": 142,
+  "infra/sandboxes/supervisor/src/routes.ts": 129,
   "packages/adapters/src/bots/child-bots.ts": 22,
-  "packages/adapters/src/integrations/installed-connectors.ts": 175,
+  "packages/adapters/src/integrations/installed-connectors.ts": 174,
   "packages/adapters/src/models/model-selection.ts": 323,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 256,
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 13,
   "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 294,
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 226,
-  "packages/auth/src/index.ts": 190,
+  "packages/auth/src/index.ts": 187,
   "packages/core/src/node/desktop-runtime.ts": 192,
   "packages/db/src/threads/events.ts": 28
 }

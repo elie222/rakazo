@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { ConnectionSetupError, parseThinkingLevels } from "@rakazo/contracts";
-import { abortableDelay, deadlineSignal } from "@rakazo/core";
+import { abortableDelay, deadlineSignal, errorMessage } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { cliEnv } from "../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
@@ -86,7 +86,7 @@ export async function probeAcpAgent(
             }
             throw error instanceof ConnectionSetupError
               ? error
-              : new ConnectionSetupError(error instanceof Error ? error.message : String(error));
+              : new ConnectionSetupError(errorMessage(error));
           }),
           agent.exited.then((reason): never => {
             if ((reason as NodeJS.ErrnoException).code === "ENOENT") {
@@ -148,7 +148,7 @@ export async function probeAcpAgent(
     }
   } catch (error) {
     if (error instanceof ConnectionSetupError) throw error;
-    throw new ConnectionSetupError(error instanceof Error ? error.message : String(error));
+    throw new ConnectionSetupError(errorMessage(error));
   } finally {
     stopAgent?.();
     await bestEffort("clean up ACP probe directory", rm(cwd, { recursive: true, force: true }));

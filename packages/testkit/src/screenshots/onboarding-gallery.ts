@@ -20,6 +20,7 @@ import {
   ThirdPartyConnectorEmulator,
 } from "@rakazo/adapters";
 import { EXPERIMENTS } from "@rakazo/contracts";
+import { errorMessage as formatErrorMessage } from "@rakazo/core";
 import { createDb } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { TEST_BILLING_CONFIGURATION } from "../billing-configuration.js";
@@ -352,7 +353,7 @@ async function captureWebWalkthroughVariant(input: {
       await page.getByRole("heading", { name: /Connect a model/i }).waitFor({ timeout: 20_000 });
       await snap(page, "10-connect-model");
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : String(error);
+      errorMessage = formatErrorMessage(error);
       await snap(page, "99-failure-state").catch(() => undefined);
     } finally {
       const video = page.video();
@@ -447,7 +448,7 @@ async function captureIosOnboarding(input: {
       process.env,
     );
   } catch (error) {
-    errorMessage = error instanceof Error ? error.message : String(error);
+    errorMessage = formatErrorMessage(error);
   } finally {
     await recorder.stop();
   }

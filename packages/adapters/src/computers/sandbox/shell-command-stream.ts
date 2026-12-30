@@ -1,7 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 import type { ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
-import { redactedRanges, redactSecrets, withAbort } from "@rakazo/core";
+import { errorMessage, redactedRanges, redactSecrets, withAbort } from "@rakazo/core";
 import { BoundedCommandOutput, COMMAND_OUTPUT_OMITTED } from "@rakazo/core/node/sandbox-command";
 import { automated } from "../../messaging/automated-messages.prompt.js";
 import { shortenPlainText } from "../../runtime/context/context-selection.js";
@@ -306,9 +306,7 @@ export async function observeShellCommand(
       if (error instanceof SandboxCwdMissingError) {
         throw new SandboxCwdMissingError(error.workspace);
       }
-      throw new Error(
-        redactSecrets(error instanceof Error ? error.message : String(error), options.secrets),
-      );
+      throw new Error(redactSecrets(errorMessage(error), options.secrets));
     } finally {
       clearIdle();
       finished = true;

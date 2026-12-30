@@ -14,6 +14,7 @@ import {
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   containsSecret,
+  errorMessage,
   escapeSearchWildcards,
   keysetPage,
   keysetTake,
@@ -198,7 +199,7 @@ function proposedSource(
       const data = args.data as Record<string, unknown>;
       return { ok: true, source: replaceSourceData(current, data, asOf) };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: errorMessage(error) };
     }
   }
   if (!editsGiven(args))

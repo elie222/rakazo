@@ -2,6 +2,7 @@ import type { SpaceChangeKind } from "@rakazo/contracts";
 import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import {
   abortableDelay,
+  createListeners,
   isRetryableError,
   reconnectDelayMs,
   retryDelayMs,
@@ -19,12 +20,12 @@ import { subscribeRosterSignals } from "./api-live";
 import { currentSessionGeneration, subscribeSessionGeneration } from "./session";
 
 // One stream for the whole app, open while any screen holds it.
-const rosterListeners = new Set<() => void>();
+const rosterListeners = createListeners();
 function refreshCapabilities() {
   for (const path of CAPABILITY_READ_PATHS) void refreshRpcQueriesAfterInFlight(path);
 }
 
-const spaceChangeListeners = new Set<(kind: SpaceChangeKind) => void>();
+const spaceChangeListeners = createListeners<SpaceChangeKind>();
 let holders = 0;
 let close: (() => void) | undefined;
 let attempt = 0;
@@ -91,7 +92,7 @@ async function follow(signal: AbortSignal) {
           if (!chatOnly) void refreshRpcQueriesAfterInFlight("spaces/members/list");
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
-          for (const listener of rosterListeners) listener();
+          rosterListeners.emit();
         },
         connection.signal,
         (kind) => {
@@ -163,12 +164,12 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("calendar/range");
           }
           if (kind === "computerUpdates") computerUpdates.signalled();
-          else for (const listener of spaceChangeListeners) listener(kind);
+          else spaceChangeListeners.emit(kind);
         },
         () => {
           if (connection.signal.aborted) return;
           signalSpaceAvailabilityChange();
-          for (const listener of rosterListeners) listener();
+          rosterListeners.emit();
           void refreshOrganizationReads();
           void refreshRpcQueriesAfterInFlight("spaces/members/list");
           refreshCapabilities();
@@ -238,10 +239,7 @@ export function useRosterSignals(read: () => unknown, enabled: boolean): void {
     if (!enabled || !foreground) return;
     const listener = () => void readRef.current();
     listener();
-    rosterListeners.add(listener);
-    return () => {
-      rosterListeners.delete(listener);
-    };
+    return rosterListeners.subscribe(listener);
   }, [enabled, foreground]);
 }
 
@@ -265,10 +263,7 @@ export function useSpaceChanges(
     const listener = (changed: SpaceChangeKind) => {
       if (changed === kind) void onChangeRef.current();
     };
-    spaceChangeListeners.add(listener);
-    return () => {
-      spaceChangeListeners.delete(listener);
-    };
+    return spaceChangeListeners.subscribe(listener);
   }, [kind, enabled]);
   const wasForeground = useRef(foreground);
   useEffect(() => {

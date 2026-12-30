@@ -69,9 +69,7 @@ export async function webSearchWithCredits(
     await settleWebSearch(deps.prisma, key, charged);
   } catch (error) {
     // The reconciler settles the hold.
-    getLogger().error("web_search.settle_failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    getLogger().error("web_search.settle_failed", error);
   }
   return result;
 }

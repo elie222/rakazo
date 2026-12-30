@@ -10,10 +10,12 @@ import { messagingSendJob, messagingSendJobKey, RetryJobLaterError } from "@raka
 import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   accountDeactivated,
+  advisoryLock,
   crossSpaceCommunicationAllowed,
   databaseCapacityBackoffMs,
   databaseOutage,
   isDatabaseUnavailable,
+  messagingOutboundLock,
   runAsSystem,
   spacePaused,
 } from "@rakazo/db";
@@ -406,9 +408,7 @@ export class MessagingOutboundQueue {
           await this.retryLater(row, claimedAt, failure?.retryAfterMs ?? null, own, outcome.error);
           return;
         }
-        getLogger().warn("messaging outbound failed", {
-          reason: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
-        });
+        getLogger().warn("messaging outbound failed", { error: outcome.error });
         await this.settle(row, claimedAt, { kind: "failed" }, outcome.attachmentName);
         continue;
       }
@@ -918,9 +918,8 @@ export class MessagingOutboundQueue {
 }
 
 /**
- * Every writer and sender of one conversation serializes here: on the person's messaging
- * identity or the group's channel row, which the previous release locks too, and on an advisory
- * lock for threads with no such row (team chat). Always in that order.
+ * Every writer and sender of one conversation serializes here: on the messaging identity or
+ * channel row, and on an advisory lock for threads with no such row (team chat), in that order.
  */
 export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane): Promise<Date> {
   if (lane.identityId === null)
@@ -928,9 +927,8 @@ export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane)
   else
     await tx.$queryRaw`SELECT id FROM messaging_identities WHERE id = ${lane.identityId} FOR UPDATE`;
   // Stop receipts must use the same clock as inbound arrivals, even across different hosts.
-  const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"
-    FROM pg_advisory_xact_lock(hashtextextended(${`messaging_outbound:${laneKey(lane)}`}, 0))`;
-  return now;
+  await advisoryLock(tx, messagingOutboundLock(laneKey(lane)));
+  return (await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"`)[0].now;
 }
 
 function laneKey(lane: OutboundLane): string {

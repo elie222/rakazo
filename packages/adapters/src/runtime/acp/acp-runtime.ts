@@ -12,7 +12,7 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
-import { abortableDelay, ClientError, pollUntil } from "@rakazo/core";
+import { abortableDelay, ClientError, errorMessage, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
@@ -173,7 +173,7 @@ export function acpAgentRuntime(
       }
       getLogger().warn("The agent CLI failed; trying the backup model", {
         agent: descriptor.id,
-        error: failure instanceof Error ? failure.message : String(failure),
+        error: failure,
       });
       const model = await request.resolveFallbackModel(
         backup.provider,
@@ -345,9 +345,7 @@ async function runAcpTurn(
         }
         return toolResult(result, finished);
       } catch (error) {
-        return errorResult(
-          sanitizeSensitiveText(error instanceof Error ? error.message : String(error)),
-        );
+        return errorResult(sanitizeSensitiveText(errorMessage(error)));
       } finally {
         toolsRunning -= 1;
         quietSince = Date.now();

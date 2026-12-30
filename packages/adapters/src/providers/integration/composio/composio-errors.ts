@@ -1,3 +1,4 @@
+import { errorMessage } from "@rakazo/core";
 import type { AccessRefusal } from "./composio-refusals.prompt.js";
 import { ACCESS_RECOVERY } from "./composio-refusals.prompt.js";
 
@@ -55,7 +56,7 @@ export function collectLogIds(value: unknown): string[] {
 }
 
 export function isNoAuthToolkitError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return (
     message.includes("ToolkitsIsNoAuth") || message.includes("does not require authentication")
   );
@@ -63,7 +64,7 @@ export function isNoAuthToolkitError(error: unknown): boolean {
 
 /** Composio has no managed OAuth app for the toolkit and the project has no auth config of its own. */
 export function isNoManagedAuthError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return message.includes("ToolRouterV2_NoManagedAuth");
 }
 
@@ -150,7 +151,7 @@ export function withRecoveryHint(message: string): string {
 }
 
 export function sanitizeIntegrationError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return redactConnectorText(message);
 }
 

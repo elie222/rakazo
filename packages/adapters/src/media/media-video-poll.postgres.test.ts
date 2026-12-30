@@ -9,7 +9,6 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -23,7 +22,10 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createModelCreditReconciler } from "../models/credits/model-credit-reconciler.js";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
-import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
+import {
+  FakeMediaGenerationProvider,
+  GENERATED_IMAGE_MAX_BYTES,
+} from "./media-generation-provider.js";
 import { generateMediaFromTool } from "./media-generation-tools.js";
 import type { MediaSourceRecord } from "./media-sources.js";
 import { hostedMediaBilling } from "./media-usage.js";
@@ -294,7 +296,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
   it("posts a generated video larger than the upload limit", async () => {
     const h = await setup();
     const jobId = await h.submit();
-    const bytes = new Uint8Array(ATTACHMENT_MAX_BYTES + 1);
+    const bytes = new Uint8Array(GENERATED_IMAGE_MAX_BYTES + 1);
     vi.spyOn(h.media, "pollVideo").mockImplementation(async (id) => ({
       id,
       status: "completed" as const,

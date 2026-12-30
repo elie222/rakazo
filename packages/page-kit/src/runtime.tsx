@@ -1,4 +1,5 @@
 import type { PageSectionAnchor } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import type { ComponentType } from "react";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -242,12 +243,7 @@ function mount(boot: PageBoot) {
   try {
     Page = loadPage(boot.code);
   } catch (error) {
-    root.render(
-      <ErrorPanel
-        title={boot.errorTitle}
-        message={error instanceof Error ? error.message : String(error)}
-      />,
-    );
+    root.render(<ErrorPanel title={boot.errorTitle} message={errorMessage(error)} />);
     return;
   }
   root.render(

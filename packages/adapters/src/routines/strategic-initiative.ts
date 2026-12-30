@@ -2,11 +2,13 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  advisoryLock,
   isSpaceMember,
   isUniqueViolation,
   lockRows,
   memberHasModelAccess,
   PROACTIVE_PREFIX,
+  primaryBotLock,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -381,7 +383,7 @@ async function queueStrategicInitiativeRun(
       await lockRows(tx, { threads: bot.thread!.id });
       if (personal) {
         // Serialize the allowance with primary-bot changes. Failed and silent runs count too.
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`primary:${bot.userId}`}, 0))::text`;
+        await advisoryLock(tx, primaryBotLock(bot.userId));
       }
       const eligible = await tx.bot.findFirst({
         where: {

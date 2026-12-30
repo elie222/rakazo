@@ -114,7 +114,10 @@ const catalog = Array.from({ length: 11 }, (_, index) => ({
 }));
 
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
-vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/side-insets", () => ({
+  useSideInsets: () => ({}),
+  useSheetPadding: () => ({}),
+}));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 34 }),
   SafeAreaView: ({ children }: { children: ReactNode }) => createElement("div", {}, children),
@@ -674,6 +677,9 @@ vi.mock("../../components/ui/text-only-mark", () => ({
   TextOnlyMark: () => createElement("i", { "data-text-only": true }),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: () => null,
+}));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
     ref,

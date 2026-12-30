@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { KeyProvider } from "@rakazo/adapter-kit";
-import { retry } from "@rakazo/core";
+import { errorMessage, retry } from "@rakazo/core";
 import { resolveContentEncryption } from "@rakazo/core/node/secrets-guard";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { ClientConfig, PoolClient } from "pg";
@@ -291,7 +291,7 @@ export function isTooManyDatabaseConnections(error: unknown): boolean {
     seen.add(current);
     const code = "code" in current ? current.code : undefined;
     if (code === "P2037" || code === "53300") return true;
-    const message = current instanceof Error ? current.message : String(current);
+    const message = errorMessage(current);
     if (isConnectionLimitMessage(message)) return true;
     current = current instanceof Error ? current.cause : undefined;
   }

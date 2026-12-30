@@ -6,7 +6,7 @@ import { computerBrowserPicker } from "@rakazo/i18n/computer-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { Alert, StyleSheet, Text } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
 import { NativeSwitch } from "../../components/native/native-switch";
 import {
@@ -16,10 +16,10 @@ import {
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { SpacePolicyGroup } from "../../components/settings/space-policy-group";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
@@ -161,9 +161,7 @@ export default function SpaceSettings() {
           }}
         />
       ) : shownError ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {shownError}
-        </Text>
+        <ErrorText>{shownError}</ErrorText>
       ) : null}
       <SettingsGroup
         accessibilityLabel={t`Settings for this Space`}
@@ -233,9 +231,7 @@ const SETTING_SCREENS = {
 } as const satisfies Record<SpaceSetting, string>;
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
-    error: { color: tokens.destructive, fontSize: 14 },
   });
 }

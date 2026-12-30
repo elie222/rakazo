@@ -3,6 +3,7 @@ import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
   cancelResponseBody,
   deadlineSignal,
+  errorMessage,
   isUnreachableModelServerError,
   normalizeRunError,
 } from "@rakazo/core";
@@ -105,5 +106,5 @@ function deepestCause(error: unknown): unknown {
 function transportReason(cause: unknown): string {
   const code = (cause as { code?: unknown } | undefined)?.code;
   if (typeof code === "string" && code) return code;
-  return cause instanceof Error ? cause.message : String(cause);
+  return errorMessage(cause);
 }

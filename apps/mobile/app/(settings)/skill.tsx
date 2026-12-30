@@ -8,10 +8,10 @@ import { Alert, Platform, StyleSheet, Text, TextInput } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
@@ -157,9 +157,7 @@ function SkillEditor({ id }: { id?: string }) {
       {unloaded && !loading && error ? (
         <LoadFailure message={error} onRetry={() => void skillQuery.refetch()} />
       ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <ErrorText>{error}</ErrorText>
       ) : null}
       {canDelete ? (
         <NativeActionButton
@@ -187,6 +185,5 @@ function createStyles() {
       lineHeight: 20,
       fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
     },
-    error: { color: mobileTokens().destructive, fontSize: 13 },
   });
 }

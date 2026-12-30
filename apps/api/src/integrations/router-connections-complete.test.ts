@@ -66,7 +66,7 @@ describe("connections.complete", () => {
           updateMany: vi.fn(async () => ({ count: 1 })),
         },
         $executeRaw: vi.fn(),
-        $queryRaw: vi.fn(async () => [{ locked: true }]),
+        $queryRaw: vi.fn(async () => [{ acquired: true }]),
         spacePolicy: { findUnique: async () => null },
       };
       const prisma = {
@@ -180,7 +180,7 @@ describe("connections.complete", () => {
         };
         const tx = {
           $executeRaw: vi.fn().mockResolvedValue(undefined),
-          $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+          $queryRaw: vi.fn().mockResolvedValue([{ acquired: true }]),
           spacePolicy: { findUnique: async () => null },
           connection: {
             findFirst: vi
@@ -255,7 +255,7 @@ describe("connections.complete", () => {
       };
       const connectionReady = vi.fn().mockResolvedValue(true);
       const tx = {
-        $queryRaw: vi.fn().mockResolvedValue([{ locked: false }]),
+        $queryRaw: vi.fn().mockResolvedValue([{ acquired: false }]),
         connection: { findFirst: vi.fn().mockResolvedValue(row) },
       };
       const prisma = {
@@ -360,7 +360,7 @@ describe("connections.complete", () => {
     // re-reads after the update; dispatch on the probe's providerRef and per-space reads.
     const readsBySpace = new Map<string, number>();
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+      $queryRaw: vi.fn().mockResolvedValue([{ acquired: true }]),
       spacePolicy: { findUnique: async () => null },
       connection: {
         findFirst: vi.fn(
@@ -476,7 +476,7 @@ describe("connections.complete", () => {
     const client = {
       connection,
       $executeRaw: vi.fn(async () => undefined),
-      $queryRaw: vi.fn(async () => [{ locked: true }]),
+      $queryRaw: vi.fn(async () => [{ acquired: true }]),
       spacePolicy: { findUnique: async () => null },
     };
     const transaction = { open: false };

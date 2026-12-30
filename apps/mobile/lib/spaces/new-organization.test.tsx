@@ -39,6 +39,7 @@ vi.mock("./organizations", () => ({
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("expo-router", () => ({

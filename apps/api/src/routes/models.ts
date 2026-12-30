@@ -34,7 +34,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
 } from "@rakazo/contracts";
-import { ClientError, clampCatalogThinkingLevel } from "@rakazo/core";
+import { ClientError, clampCatalogThinkingLevel, errorMessage } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   accountPreferencesChangesScope,
@@ -550,7 +550,7 @@ export function modelsRoutes(ctx: RouterContext) {
             // The provider's sign-in service is down or overloaded; the user tries again later.
             if (isTransientModelError(error) || isSignInRetryRequest(error)) {
               getLogger().warn("rpc models/beginOAuth provider unavailable", {
-                reason: error instanceof Error ? error.message : String(error),
+                reason: errorMessage(error),
               });
               markExpectedFailure();
               throw new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, {
