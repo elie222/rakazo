@@ -37,7 +37,7 @@ import {
   readComposerDraft,
   readComposerDraftBindings,
   readComposerRetryNonce,
-  replaceComposerDraft,
+  recoverLeftComposerDraft,
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
@@ -215,7 +215,9 @@ const ComposerBody = memo(function Composer({
     compositionRef.current = next;
     setComposition(next);
     editSelections.current = [];
-    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings, previous);
+    if (!persist) return;
+    writeComposerDraft(draftKey, next.text, undefined, next.bindings, previous);
+    keepSkills(selectedSkills);
   }
   /** False when the words went to this chat's saved draft because it is no longer shown. */
   function appendDictation(text: string): boolean {
@@ -238,6 +240,8 @@ const ComposerBody = memo(function Composer({
     setSlashQuery,
     selectedSkills,
     setSelectedSkills,
+    keepSkills,
+    forgetSentSkills,
     updatePickers,
     updateSlashQuery,
     insertMention,
@@ -258,6 +262,7 @@ const ComposerBody = memo(function Composer({
     activeOptionId,
     pickSlashOption,
   } = useComposerTriggers({
+    draftKey,
     draft,
     mentionBindings,
     selectedMentions,
@@ -530,6 +535,7 @@ const ComposerBody = memo(function Composer({
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) {
         citations.accepted();
+        forgetSentSkills(selectedSkills);
         recordMessageSent();
         return;
       }
@@ -553,17 +559,9 @@ const ComposerBody = memo(function Composer({
       const restored = { text: `${submitted.text} ${words}`, bindings: submitted.bindings };
       if (mountedRef.current && draftKeyRef.current === draftKey) {
         commitComposition(restored);
-        setSelectedSkills(selectedSkills);
         return;
       }
-      // Once the chat was left, a composer reopened for it owns the saved draft; only a draft
-      // still holding just these words, mentions included, is this send's to restore, and the
-      // reopened field follows it. The same spelling bound to a mention there is a newer edit.
-      if (
-        readComposerDraft(draftKey) === words &&
-        JSON.stringify(readComposerDraftBindings(draftKey)) === JSON.stringify(queued.bindings)
-      )
-        replaceComposerDraft(draftKey, restored.text, restored.bindings);
+      recoverLeftComposerDraft(draftKey, queued, restored, selectedSkills);
       return;
     }
     // Restore only an untouched draft, retaining its nonce for an unchanged retry.
