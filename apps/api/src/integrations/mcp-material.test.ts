@@ -10,6 +10,22 @@ const buildMcpUpdateMaterial = (
 ) => buildFromParsed(existing, McpServerConfigInput.parse(input), options);
 
 describe("buildMcpUpdateMaterial", () => {
+  it("keeps a query key on unrelated edits and removes it when cleared", () => {
+    const config = {
+      transport: "streamable_http",
+      slug: "maps",
+      name: "Maps",
+      endpoint: "https://maps.example.test/mcp",
+    };
+    const material = { queryAuth: { name: "key", secret: "fake-key" } };
+    expect(buildMcpUpdateMaterial(material, config)).toEqual({ action: "store", material });
+    for (const change of [{ queryAuth: null }, { clearCredential: true }])
+      expect(buildMcpUpdateMaterial(material, { ...config, ...change })).toEqual({
+        action: "store",
+        material: {},
+      });
+  });
+
   it("keeps the stored blob untouched when the update carries no credential data", () => {
     expect(
       buildMcpUpdateMaterial(

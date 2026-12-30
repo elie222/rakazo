@@ -120,7 +120,21 @@ export function mcpServerTakesAccounts(
   );
 }
 
-type McpServerAccountDraft = {
+type QueryDraft = { queryName?: string; queryValue?: string };
+
+export function mcpQueryEditValid(draft: QueryDraft, stored?: string): boolean {
+  const name = draft.queryName?.trim();
+  return draft.queryValue?.trim() ? Boolean(name) : !name || name === stored;
+}
+
+export function mcpQueryInput(draft: QueryDraft, stored?: string) {
+  const name = draft.queryName?.trim();
+  const secret = draft.queryValue?.trim();
+  if (name && secret) return { name, secret };
+  return stored && !name ? null : undefined;
+}
+
+type McpServerAccountDraft = QueryDraft & {
   name: string;
   headerName: string;
   headerValue: string;
@@ -139,6 +153,7 @@ export function mcpServerAccountInput(
   return {
     id: serverId,
     name: draft.name.trim(),
+    queryAuth: mcpQueryInput(draft),
     headers: mcpServerHeaders({
       storedKeys: [],
       name: draft.headerName,
@@ -159,6 +174,8 @@ export function mcpServerAccountInput(
 
 /** What the edit screen can change on a remote server; secrets start blank and blank keeps them. */
 export type RemoteMcpServerEdit = {
+  queryName: string;
+  queryValue: string;
   name: string;
   endpoint: string;
   token: string;
@@ -177,6 +194,8 @@ export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
     name: server.name,
     endpoint: server.endpoint ?? "",
     token: "",
+    queryName: server.queryParameter ?? "",
+    queryValue: "",
     transport: server.transport === "sse" ? "sse" : "streamable_http",
     headerName: server.headerKeys[0] ?? "Authorization",
     headerValue: "",
@@ -192,6 +211,7 @@ export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
 export function mcpAdvancedInUse(server: McpServer): boolean {
   return (
     server.transport === "sse" ||
+    Boolean(server.queryParameter) ||
     server.headerKeys.length > 0 ||
     server.oauthClientId !== null ||
     server.verbatimResults
@@ -204,6 +224,7 @@ export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerE
     edit.name.trim() !== server.name ||
     edit.endpoint.trim() !== server.endpoint ||
     Boolean(edit.token.trim()) ||
+    mcpQueryInput(edit, server.queryParameter) !== undefined ||
     edit.transport !== server.transport ||
     Boolean(edit.headerValue.trim()) ||
     (stored !== undefined && mcpEditedHeaderName(edit.headerName, edit.headerValue) !== stored) ||
@@ -226,6 +247,7 @@ export function remoteMcpServerUpdate(
     verbatimResults: edit.verbatimResults,
     transport: edit.transport,
     endpoint: edit.endpoint.trim(),
+    queryAuth: mcpQueryInput(edit, server.queryParameter),
     headers: mcpServerHeaders({
       storedKeys: server.headerKeys,
       name: edit.headerName,

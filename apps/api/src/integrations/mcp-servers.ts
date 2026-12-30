@@ -131,6 +131,7 @@ export function mcpServerDto(
   const missingGrant =
     row.transport !== "stdio" &&
     oauth.status !== "connected" &&
+    !oauth.queryParameter &&
     !oauth.hasBearerToken &&
     !oauth.hasRequestHeaders &&
     mcpEndpointRequiresOAuthClient(row.endpoint);
@@ -154,6 +155,7 @@ export function mcpServerDto(
     envKeys,
     fileKeys: keysOf(row.files),
     headerKeys,
+    ...(oauth.queryParameter ? { queryParameter: oauth.queryParameter } : {}),
     installId: row.installId ?? null,
     // A lone OAuth generation marker keeps a secret row without holding a credential.
     hasSecret: row.secretId !== null && oauth.credential,
@@ -247,6 +249,7 @@ export function filterValidMcpServerDtos(dtos: McpServer[]): McpServer[] {
       account.health.code !== MCP_OAUTH_CLIENT_REQUIRED ||
       account.oauthClientId ||
       account.organization ||
+      account.queryParameter ||
       account.headerKeys.length
     )
       continue;
@@ -422,6 +425,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       needsGrant ||
       ((oauth.clientId !== null || oauth.defaultClient) &&
         !material.secret &&
+        !material.queryAuth &&
         Object.keys(material.headers ?? {}).length === 0)
     );
   };
@@ -432,6 +436,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         ? Object.keys(server.headers)
         : [];
     return (
+      !oauth.queryParameter &&
       !oauth.hasBearerToken &&
       oauth.clientId === null &&
       !oauth.defaultClient &&

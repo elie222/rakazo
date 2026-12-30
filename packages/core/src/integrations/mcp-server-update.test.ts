@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   mcpHeaderEditValid,
   mcpOAuthClientInput,
+  mcpQueryEditValid,
+  mcpQueryInput,
   mcpServerHeaders,
   mcpServerTakesAccounts,
   mcpToolAccess,
@@ -11,6 +13,17 @@ import {
 const stored = ["X-Api-Key", "X-Team"];
 const headers = (name: string, value: string) =>
   mcpServerHeaders({ storedKeys: stored, name, value });
+
+it("requires a replacement key to rename a query parameter", () => {
+  const draft = { queryName: "key", queryValue: "" };
+  expect(mcpQueryInput(draft, "key")).toBeUndefined();
+  expect(mcpQueryEditValid(draft, "access_key")).toBe(false);
+  expect(mcpQueryInput({ ...draft, queryValue: "fake-new" }, "access_key")).toEqual({
+    name: "key",
+    secret: "fake-new",
+  });
+  expect(mcpQueryInput({ ...draft, queryName: "" }, "key")).toBeNull();
+});
 
 describe("mcpServerHeaders", () => {
   it("sends stored headers blank to keep them", () => {

@@ -1204,40 +1204,53 @@ it("marks an organization's server and offers its sign-in only to who can manage
   expect(row?.textContent).not.toContain("Reconnect");
 });
 
-it("saves native MCP API key auth as a named encrypted header", async () => {
-  const fallback = state.rpc.getMockImplementation();
-  state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "mcp/servers/create"
-      ? Promise.resolve({ id: "source-key", kind: "mcp", name: "Custom connector" })
-      : fallback?.(proc, args),
-  );
-  await openMcpSource();
-  await act(async () => {
-    [...container.querySelectorAll("button")]
-      .find((button) => button.textContent === "API key")
-      ?.click();
-  });
-  const credential = container.querySelector('input[placeholder="API key"]');
-  expect(credential).not.toBeNull();
-  await act(async () => {
-    if (!(credential instanceof HTMLInputElement)) return;
-    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-    nativeSetter?.call(credential, "demo-secret-not-real");
-    credential.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(async () => {
-    [...container.querySelectorAll("button")]
-      .find((button) => button.textContent === "Verify and add")
-      ?.click();
-  });
-  expect(state.rpc).toHaveBeenCalledWith(
-    "mcp/servers/create",
-    expect.objectContaining({
-      headers: { "x-api-key": "demo-secret-not-real" },
-    }),
-    expect.anything(),
-  );
-});
+it.each([
+  ["API key", { headers: { "x-api-key": "demo-secret-not-real" } }],
+  ["Query parameter", { queryAuth: { name: "key", secret: "demo-secret-not-real" } }],
+] as const)(
+  "saves native MCP %s authentication separately from the URL",
+  async (mode, expected) => {
+    const fallback = state.rpc.getMockImplementation();
+    state.rpc.mockImplementation((proc: string, args: unknown) =>
+      proc === "mcp/servers/create"
+        ? Promise.resolve({ id: "source-key", kind: "mcp", name: "Custom connector" })
+        : fallback?.(proc, args),
+    );
+    await openMcpSource();
+    await act(async () => {
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === mode)
+        ?.click();
+    });
+    const credential = container.querySelector('input[placeholder="API key"]');
+    expect(credential).not.toBeNull();
+    await act(async () => {
+      if (!(credential instanceof HTMLInputElement)) return;
+      const nativeSetter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      const endpoint = container.querySelector('input[placeholder="https://example.com/mcp"]')!;
+      nativeSetter?.call(endpoint, "https://example.test/mcp?region=us");
+      endpoint.dispatchEvent(new Event("input", { bubbles: true }));
+      nativeSetter?.call(credential, "demo-secret-not-real");
+      credential.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Verify and add")
+        ?.click();
+    });
+    expect(state.rpc).toHaveBeenCalledWith(
+      "mcp/servers/create",
+      expect.objectContaining({
+        endpoint: "https://example.test/mcp?region=us",
+        ...expected,
+      }),
+      expect.anything(),
+    );
+  },
+);
 
 it("opens the saved server for client setup when registration is restricted", async () => {
   const fallback = state.rpc.getMockImplementation();

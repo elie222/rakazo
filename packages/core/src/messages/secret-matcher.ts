@@ -318,6 +318,10 @@ export function rangesAcrossBreaks(matcher: SecretMatcher, text: string, breaks:
   for (const [start, end] of matcher.ranges(plain)) {
     ranges.push([displayed(start), displayed(end - 1) + 1]);
   }
+  return mergeRanges(ranges);
+}
+
+function mergeRanges(ranges: Array<[number, number]>) {
   const merged: Array<[number, number]> = [];
   for (const range of ranges.sort((a, b) => a[0] - b[0])) {
     const last = merged.at(-1);
@@ -350,11 +354,39 @@ function coordinateNumber(value: string) {
   );
 }
 
+/** Only fold escapes for URL spellings registered alongside their decoded credential.
+ * Keep literal matches too: an unrelated secret can start inside an escape. */
+function credentialMatcher(values: string[]): SecretMatcher {
+  const literal = createSecretMatcher(values);
+  const candidates = values.filter((value) => /%(?:[A-F][0-9A-F]|[0-9][A-F])/.test(value));
+  if (!candidates.length) return literal;
+  const raw = new Set(values);
+  const encoded = createSecretMatcher(
+    candidates.filter((value) => raw.has(new URLSearchParams(`q=${value}`).get("q")!)),
+  );
+  if (encoded.empty) return literal;
+
+  // Equal-width substitutions preserve both original offsets and streaming lookbehind.
+  const normalize = (text: string) => text.replace(/%[a-fA-F0-9]{2}/g, (hex) => hex.toUpperCase());
+  return {
+    empty: false,
+    test: (text) => literal.test(text) || (text.includes("%") && encoded.test(normalize(text))),
+    ranges(text) {
+      const spans = literal.ranges(text);
+      if (!text.includes("%")) return spans;
+      const normalized = normalize(text);
+      if (normalized === text) return spans;
+      const extra = encoded.ranges(normalized);
+      return extra.length ? mergeRanges(spans.concat(extra)) : spans;
+    },
+  };
+}
+
 export function protectedMatcher(
   values: string[],
   numeric = coordinateValues(values),
 ): SecretMatcher {
-  const literal = createSecretMatcher(values);
+  const literal = credentialMatcher(values);
   if (!numeric.size) return literal;
   function ranges(text: string, checkEncoding = true): Array<[number, number]> {
     const spans = literal.ranges(text);
@@ -395,14 +427,7 @@ export function protectedMatcher(
           spans.push([part.index, part.index + part[0].length]);
       }
     }
-    if (spans.length === count) return spans;
-    const merged: Array<[number, number]> = [];
-    for (const span of spans.sort((a, b) => a[0] - b[0])) {
-      const last = merged.at(-1);
-      if (last && span[0] < last[1]) last[1] = Math.max(last[1], span[1]);
-      else merged.push(span);
-    }
-    return merged;
+    return spans.length === count ? spans : mergeRanges(spans);
   }
   return { empty: false, ranges, test: (text) => ranges(text).length > 0 };
 }

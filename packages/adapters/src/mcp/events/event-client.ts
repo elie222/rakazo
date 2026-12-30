@@ -339,7 +339,7 @@ export class McpEventClient {
       }
     }
     const oauth =
-      !localHttp || this.allowPrivateEndpoint === true
+      !material.queryAuth && (!localHttp || this.allowPrivateEndpoint === true)
         ? await this.oauth.providerFor(server, scope, { material, secretId: secret?.id })
         : undefined;
     const configured = new Headers(material.headers);
@@ -363,7 +363,7 @@ export class McpEventClient {
         allowLocalHttpCredentials: localHttp,
         allowPrivateEndpoint: this.allowPrivateEndpoint,
       },
-      { allowedHeaders: [...configured.keys()] },
+      { allowedHeaders: [...configured.keys()], queryAuth: material.queryAuth },
       this.network,
     );
     const client = new EventProtocol(async (headers, body) => {

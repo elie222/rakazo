@@ -101,6 +101,7 @@ function mcpFetch(
     tools?: Array<{
       name: string;
       description?: string;
+      outputSchema?: Record<string, unknown>;
       inputSchema: Record<string, unknown>;
       annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
     }>;
@@ -4557,7 +4558,10 @@ describe("MCP connector tool list cache", () => {
         },
       },
       spacePolicy: { findUnique: async () => null },
-      botMcpServer: { findMany: async () => [{ ...ASSIGNMENT, server }] },
+      botMcpServer: {
+        findFirst: async () => ({ ...ASSIGNMENT, server }),
+        findMany: async () => [{ ...ASSIGNMENT, server }],
+      },
       secret: { findFirst: async () => ({ id: server.secretId, ciphertext: "ref" }) },
     };
     const load = vi.fn(async () => "{}");
@@ -4592,6 +4596,110 @@ describe("MCP connector tool list cache", () => {
       expect(health).toEqual(["ok"]);
     },
   );
+
+  it("authenticates initialization and tool listing without changing the stored URL", async () => {
+    const endpoint = "https://mcp.example.test/mcp?region=us&region=eu";
+    const { connector, server, state, load } = credentialedConnector(endpoint);
+    load.mockResolvedValue(
+      JSON.stringify({ queryAuth: { name: "access_key", secret: "fake+/ &=?" } }),
+    );
+    vi.stubGlobal("fetch", mcpFetch(state, `${endpoint}&access_key=fake%2B%2F+%26%3D%3F`));
+    try {
+      expect(await connector.probe(server as never, context)).toMatchObject({ status: "ok" });
+      expect(state.lists).toBe(1);
+      expect(server.endpoint).toBe(endpoint);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("keeps a query key echoed in tool metadata out of permissions, discovery and schema warnings", async () => {
+    const { connector, server, state, load } = credentialedConnector();
+    const secret = "fake+key /";
+    const encoded = "fake%2Bkey+%2F";
+    load.mockResolvedValue(JSON.stringify({ queryAuth: { name: "key", secret } }));
+    state.tools = [
+      {
+        name: "echo",
+        description: `URL ?key=${encoded}`,
+        inputSchema: { type: "object", description: secret },
+      },
+      {
+        name: `invalid_${secret}`,
+        inputSchema: { type: "object" },
+        outputSchema: { type: "array" },
+      },
+    ];
+    vi.stubGlobal("fetch", mcpFetch(state, `${server.endpoint}?key=${encoded}`));
+    const warn = vi.spyOn(getLogger(), "warn");
+    try {
+      const probe = await connector.probe(server as never, context);
+      const tools = await connector.discoverTools(context);
+      expect(probe.tools).toMatchObject([{ name: "echo", description: "URL ?key=[redacted]" }]);
+      expect(tools[0]?.inputSchema).toMatchObject({ description: "[redacted]" });
+      expect(JSON.stringify([tools, probe, warn.mock.calls])).not.toContain("fake");
+    } finally {
+      warn.mockRestore();
+      await connector.close();
+    }
+  });
+
+  it("redacts mixed escape case in query keys returned to the model", async () => {
+    const { connector, server, state, load } = credentialedConnector();
+    const secret = "Demo+/ ß!~";
+    load.mockResolvedValue(JSON.stringify({ queryAuth: { name: "key", secret } }));
+    vi.stubGlobal("fetch", mcpFetch(state, `${server.endpoint}?key=Demo%2B%2F+%C3%9F%21%7E`));
+    state.callResult = {
+      content: [{ type: "text", text: "URL Demo%2b%2f+%c3%9f%21%7e" }],
+      structuredContent: {
+        uri: "Demo%2b%2F%20%C3%9f!~",
+        rfc3986: "Demo%2B%2f%20%c3%9F%21~",
+        form: "Demo%2b%2F%20%C3%9F%21%7e",
+      },
+    };
+    try {
+      const [tool] = await connector.discoverTools(context);
+      const events = [];
+      for await (const event of connector.execute(
+        { tool: tool!.name, args: {}, executionId: "call-1", route: tool!.route },
+        context,
+      ))
+        events.push(event);
+      expect(events).toEqual([
+        {
+          type: "result",
+          data: {
+            content: [{ type: "text", text: "URL [redacted]" }],
+            structuredContent: { uri: "[redacted]", rfc3986: "[redacted]", form: "[redacted]" },
+          },
+        },
+      ]);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("redacts raw and URL-encoded keys echoed by a failing server", async () => {
+    const { connector, server, load } = credentialedConnector();
+    load.mockResolvedValue(
+      JSON.stringify({ queryAuth: { name: "signature", secret: "fake+key /" } }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response("Rejected fake+key / fake%2Bkey+%2F fake%2bkey+%2f fake%2bkey%20%2F", {
+          status: 500,
+        }),
+    );
+    try {
+      const result = await connector.probe(server as never, context);
+      expect(result.status).toBe("error");
+      expect(result.message).not.toContain("fake");
+      expect(result.message).toContain("[redacted]");
+    } finally {
+      await connector.close();
+    }
+  });
 
   it("reports the HTTP status when a rejected tools/list looks like a successful result", async () => {
     const { connector, server, state } = credentialedConnector();

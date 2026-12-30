@@ -79,7 +79,8 @@ export async function finishAppOAuth(
   if (!server) throw new AppCardChangedError();
   const summary = await ctx.mcpOAuth.summaryFor(server, actor);
   if (result === "authorization_not_requested") {
-    if (!summary.hasBearerToken && !summary.hasRequestHeaders) return false;
+    if (!summary.hasBearerToken && !summary.hasRequestHeaders && !summary.queryParameter)
+      return false;
   } else if (summary.status !== "connected")
     throw new ClientError("CONFLICT", "Sign in to this account before continuing.");
   await markAppConnected(
@@ -223,6 +224,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         // An account of a disabled server stays off until the user turns it on.
         enabled: server.enabled,
         headers: input.headers,
+        queryAuth: input.queryAuth,
         oauthClient: input.oauthClient,
       });
     const config = accountConfig(parent, input.name ?? "2");
@@ -630,6 +632,7 @@ export function withAccountAddress<Config extends McpServerConfigInput>(
     !URL.canParse(config.endpoint) ||
     new URL(config.endpoint).href !== new URL(existing.endpoint).href;
   const credentials =
+    Boolean(config.queryAuth) ||
     Object.values(config.headers ?? {}).some(Boolean) ||
     ("secret" in config && Boolean(config.secret)) ||
     Boolean(config.oauthClient);

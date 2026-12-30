@@ -11,6 +11,7 @@ import type {
 import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
+  mcpQueryEditValid,
   mcpServerTakesAccounts,
   mcpToolAccess,
   remoteMcpServerChanged,
@@ -110,6 +111,8 @@ function McpServerScreen({ id }: { id: string }) {
     endpoint: "",
     token: "",
     transport: "streamable_http",
+    queryName: "",
+    queryValue: "",
     headerName: "",
     headerValue: "",
     oauthClientId: "",
@@ -182,6 +185,7 @@ function McpServerScreen({ id }: { id: string }) {
     (!remote ||
       (Boolean(draft.endpoint.trim()) &&
         !!server &&
+        mcpQueryEditValid(draft, server.queryParameter) &&
         mcpHeaderEditValid(server.headerKeys, draft.headerName, draft.headerValue)));
 
   useScreenHeader({

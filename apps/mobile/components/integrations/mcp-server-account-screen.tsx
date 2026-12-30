@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { canReuseMcpOAuthClient, mcpServerAccountInput } from "@rakazo/core";
+import { canReuseMcpOAuthClient, mcpQueryEditValid, mcpServerAccountInput } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
@@ -18,6 +18,8 @@ import { McpOAuthClientGroup } from "./mcp-oauth-client-group";
 
 const emptyDraft = {
   name: "",
+  queryName: "",
+  queryValue: "",
   headerName: "",
   headerValue: "",
   oauthClientId: "",
@@ -60,7 +62,7 @@ export function McpServerAccountScreen({ id }: { id: string }) {
     title: server ? t`Add ${server.name} account` : "",
     action: {
       label: t`Add`,
-      disabled: !server || !draft.name.trim(),
+      disabled: !server || !draft.name.trim() || !mcpQueryEditValid(draft),
       busy: add.pending,
       onPress: () => add.run(draft),
     },

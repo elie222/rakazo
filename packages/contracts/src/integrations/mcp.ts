@@ -214,7 +214,7 @@ const McpServerBaseInput = z.object({
   enabled: z.boolean().default(true),
   /** Keep this server's tool results whole instead of cutting them to fit context. Omitted keeps the stored value. */
   verbatimResults: z.boolean().optional(),
-  /** Update-only: drop the stored static credential (secret/env/headers).
+  /** Update-only: drop the stored static credential (secret/env/headers/query).
    * OAuth state survives so a connected server stays connected. */
   clearCredential: z.boolean().optional(),
 });
@@ -280,21 +280,31 @@ const McpStdioOAuthClientInput = z
   .object({ ...McpOAuthClientFields, authorizationServer: McpRemoteEndpointSchema })
   .nullable()
   .optional();
+/** Remote credentials live in the encrypted material. Omit to keep, null to remove. */
+const McpQueryAuthSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9._~-]{1,128}$/),
+  secret: z.string().trim().min(1).max(4096),
+});
+export type McpQueryAuth = z.infer<typeof McpQueryAuthSchema>;
+
 export const McpServerConfigInput = z.discriminatedUnion("transport", [
   McpServerBaseInput.extend({
-    transport: z.literal("streamable_http"),
+    transport: z.enum(["streamable_http", "sse"]),
     endpoint: McpRemoteEndpointSchema,
     headers: McpHeadersSchema.default({}),
+    queryAuth: McpQueryAuthSchema.nullish(),
     secret: z.string().max(16384).optional(),
     oauthClient: McpOAuthClientInput,
-  }),
-  McpServerBaseInput.extend({
-    transport: z.literal("sse"),
-    endpoint: McpRemoteEndpointSchema,
-    headers: McpHeadersSchema.default({}),
-    secret: z.string().max(16384).optional(),
-    oauthClient: McpOAuthClientInput,
-  }),
+  }).refine(
+    (config) =>
+      !config.queryAuth ||
+      !URL.canParse(config.endpoint) ||
+      !new URL(config.endpoint).searchParams.has(config.queryAuth.name),
+    "Remove the authentication parameter from the server URL",
+  ),
   McpServerBaseInput.extend({
     transport: z.literal("stdio"),
     command: z.string().min(1).max(512),
@@ -324,6 +334,7 @@ export const McpServerAccountInput = z.object({
   name: z.string().trim().min(1).max(60),
   /** The account's own headers, e.g. its API key; the parent's are never copied. */
   headers: McpHeadersSchema.default({}),
+  queryAuth: McpQueryAuthSchema.nullish(),
   oauthClient: McpOAuthClientInput,
   /** The parent address the form opened with; refuse to add an account if the server moved. */
   expectedEndpoint: z.string().url().optional(),
@@ -369,6 +380,7 @@ export const McpServerSchema = z.object({
   fileKeys: z.array(z.string()),
   headerKeys: z.array(z.string()),
   hasSecret: z.boolean(),
+  queryParameter: z.string().optional(),
   oauthStatus: z.enum(["none", "connected", "reconnect"]),
   /** The pre-registered OAuth client, when one is configured. Its secret is never returned. */
   oauthClientId: z.string().nullable(),
@@ -404,7 +416,10 @@ export type McpServerConnection =
   | "connected"
   | "not_connected";
 
-type McpServerState = Pick<McpServer, "enabled" | "health" | "oauthClientId" | "oauthStatus">;
+type McpServerState = Pick<
+  McpServer,
+  "enabled" | "health" | "oauthClientId" | "oauthStatus" | "queryParameter"
+>;
 
 /** How the health message of a server whose sign-in Rakazo cannot perform begins. */
 export const MCP_OAUTH_METHOD_UNSUPPORTED =
@@ -436,6 +451,7 @@ export function mcpServerConnection(server: McpServerState): McpServerConnection
 export function mcpServerNeedsSignIn(server: McpServerState): boolean {
   const state = mcpServerConnection(server);
   return (
+    !server.queryParameter &&
     state !== "disabled" &&
     state !== "connected" &&
     server.oauthStatus !== "connected" &&

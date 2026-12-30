@@ -474,6 +474,7 @@ export function McpServersOverlay({
 
   function renderServer(server: McpServer, account = false) {
     const oauth =
+      !server.queryParameter &&
       (server.transport !== "stdio" || server.oauthClientId) &&
       !needsOAuthClient(server) &&
       !mcpServerSignInUnsupported(server);

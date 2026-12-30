@@ -4,6 +4,7 @@ import type {
   OAuthClientInformationMixed,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
+import type { McpQueryAuth } from "@rakazo/contracts";
 import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
 import { defaultClientApplies } from "./mcp-oauth-default-clients.js";
 
@@ -24,6 +25,7 @@ export type OAuthMaterial = {
   /** Credential files for a stdio server: the env variable that receives the file's
    * path, and the content template, which may use `{{oauth.*}}` references. */
   files?: Record<string, string>;
+  queryAuth?: McpQueryAuth | null;
   headers?: Record<string, string>;
   /** A client registered with the authorization server out of band. It is
    * configuration, not SDK state, so it outlives disconnects and replaces
@@ -124,6 +126,7 @@ export type McpOAuthSummary = {
   credential: boolean;
   hasBearerToken: boolean;
   hasRequestHeaders?: boolean;
+  queryParameter?: string;
   /** An operator default client is configured for this server, so no client needs entering. */
   defaultClient: boolean;
 };
@@ -132,6 +135,7 @@ export type McpOAuthSummary = {
 export function hasCredential(material: OAuthMaterial): boolean {
   return Boolean(
     material.secret ||
+      material.queryAuth ||
       material.args?.length ||
       Object.keys(material.env ?? {}).length ||
       Object.keys(material.files ?? {}).length ||
@@ -148,7 +152,7 @@ export function summarize(
 ): McpOAuthSummary {
   const status = material.oauth?.tokens ? "connected" : material.oauth ? "reconnect" : "none";
   return {
-    status,
+    status: material.queryAuth ? "none" : status,
     clientId: material.oauthClient?.client_id ?? null,
     authorizationServer:
       material.oauthClient?.authorization_server ??
@@ -156,6 +160,7 @@ export function summarize(
       null,
     credential: hasCredential(material),
     hasBearerToken: Boolean(material.secret),
+    ...(material.queryAuth ? { queryParameter: material.queryAuth.name } : {}),
     ...(Object.values(material.headers ?? {}).some(Boolean) ? { hasRequestHeaders: true } : {}),
     defaultClient: defaultClientApplies(defaults, material, endpoint),
   };

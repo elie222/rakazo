@@ -19,7 +19,7 @@ import { ConnectionOwnerPicker } from "./connection-owner-picker";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
 import { PluginIcon } from "./plugin-icon";
 
-export type SourceAuth = "none" | "bearer" | "header" | "oauth";
+export type SourceAuth = "none" | "bearer" | "header" | "query" | "oauth";
 export type SourceKind = "mcp" | "api" | "graphql";
 export type SourceOwner = ConnectionOwnerChoice;
 export type AddCustomOption = {
@@ -230,24 +230,37 @@ export function AddCustomForm({
                 { key: "none", label: t`No auth` },
                 { key: "bearer", label: t`Bearer` },
                 { key: "header", label: t`API key` },
-                ...(sourceKind === "mcp" ? [{ key: "oauth", label: t`OAuth` }] : []),
+                ...(sourceKind === "mcp"
+                  ? [
+                      { key: "query", label: t`Query parameter` },
+                      { key: "oauth", label: t`OAuth` },
+                    ]
+                  : []),
               ]}
-              onChange={(key) => setSourceAuth(key as SourceAuth)}
+              onChange={(key) => {
+                if (key === "query" || sourceAuth === "query") {
+                  setAuthHeader(key === "query" ? "key" : "x-api-key");
+                  setCredential("");
+                }
+                setSourceAuth(key as SourceAuth);
+              }}
             />
           ) : null}
-          {!sourcePreset && sourceAuth === "header" ? (
+          {!sourcePreset && (sourceAuth === "header" || sourceAuth === "query") ? (
             <TextInput
               value={authHeader}
               onChangeText={setAuthHeader}
               autoCapitalize="none"
               autoCorrect={false}
-              accessibilityLabel={t`API key header name`}
-              placeholder="x-api-key"
+              accessibilityLabel={
+                sourceAuth === "query" ? t`Query parameter name` : t`API key header name`
+              }
+              placeholder={sourceAuth === "query" ? "key" : "x-api-key"}
               placeholderTextColor={native.tertiaryLabel}
               style={styles.input}
             />
           ) : null}
-          {sourceAuth === "bearer" || sourceAuth === "header" ? (
+          {sourceAuth === "bearer" || sourceAuth === "header" || sourceAuth === "query" ? (
             <TextInput
               value={credential}
               onChangeText={setCredential}
@@ -259,7 +272,7 @@ export function AddCustomForm({
                   ? t`API key`
                   : sourcePreset?.credentialHelpUrl
                     ? t`Personal access token`
-                    : sourceAuth === "header"
+                    : sourceAuth === "header" || sourceAuth === "query"
                       ? t`API key`
                       : t`Bearer token`
               }
@@ -298,6 +311,7 @@ export function AddCustomForm({
                   ? t`Save and sign in`
                   : t`Verify and add`
               }
+              disabled={sourceAuth === "query" && (!credential.trim() || !authHeader.trim())}
               onPress={onAdd}
               prominence="secondary"
             />

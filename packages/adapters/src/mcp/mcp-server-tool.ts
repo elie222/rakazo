@@ -1,4 +1,4 @@
-import type { McpTransport, MessageBlock } from "@rakazo/contracts";
+import type { McpQueryAuth, McpTransport, MessageBlock } from "@rakazo/contracts";
 import { McpRemoteEndpointSchema, McpTransportSchema, spaceToolKey } from "@rakazo/contracts";
 import { deriveMcpSlug } from "@rakazo/core";
 import type { McpServer } from "@rakazo/db";
@@ -72,6 +72,7 @@ export function buildMcpCredentialBlob(parsed: {
   args?: string[];
   env?: Record<string, string>;
   files?: Record<string, string>;
+  queryAuth?: McpQueryAuth | null;
   headers?: Record<string, string>;
   oauthClient?: {
     clientId: string;
@@ -88,6 +89,7 @@ export function buildMcpCredentialBlob(parsed: {
   const client = parsed.oauthClient;
   if (
     !parsed.secret &&
+    !parsed.queryAuth &&
     args.length === 0 &&
     !client &&
     Object.keys(env).length === 0 &&
@@ -98,6 +100,7 @@ export function buildMcpCredentialBlob(parsed: {
   }
   return JSON.stringify({
     secret: parsed.secret,
+    queryAuth: parsed.queryAuth ?? undefined,
     env,
     headers,
     ...(Object.keys(files).length > 0 ? { files } : {}),

@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
-import { canReuseMcpOAuthClient } from "@rakazo/core";
+import { canReuseMcpOAuthClient, mcpQueryEditValid } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -14,7 +14,7 @@ import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { ArrowLeft } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { McpServerDraft } from "./McpServerForm";
-import { McpHeaderFields, McpOAuthClientFields } from "./McpServerForm";
+import { McpHeaderFields, McpOAuthClientFields, McpQueryFields } from "./McpServerForm";
 
 /** Another account of `server`: a name that tells it apart, its own header and the OAuth client it
  * signs in with. */
@@ -45,6 +45,7 @@ export function McpServerAccountForm({
         </FieldTitle>
         <McpHeaderFields draft={draft} update={update} />
       </Field>
+      <McpQueryFields draft={draft} update={update} />
       <McpOAuthClientFields
         draft={draft}
         update={update}
@@ -99,7 +100,7 @@ export function McpServerAccountForm({
       <Button
         type="button"
         className="w-full"
-        disabled={saving || !draft.name.trim()}
+        disabled={saving || !draft.name.trim() || !mcpQueryEditValid(draft)}
         onClick={onSave}
       >
         {saving ? <Trans>Adding…</Trans> : <Trans>Add account</Trans>}

@@ -1,4 +1,4 @@
-import type { McpServerConfigInput } from "@rakazo/contracts";
+import type { McpQueryAuth, McpServerConfigInput } from "@rakazo/contracts";
 
 type McpOAuthClient = {
   client_id: string;
@@ -22,6 +22,7 @@ export type McpSecretMaterial = {
   env?: Record<string, string>;
   /** Credential file templates by the env variable that receives the file's path. */
   files?: Record<string, string>;
+  queryAuth?: McpQueryAuth | null;
   headers?: Record<string, string>;
   oauthClient?: McpOAuthClient;
   oauth?: Record<string, unknown>;
@@ -74,6 +75,7 @@ export function buildMcpUpdateMaterial(
   const { files: storedFiles, args: storedArgs, ...rest } = material;
   if (options.endpointChanged) {
     delete rest.secret;
+    delete rest.queryAuth;
     // A transport switch moves the endpoint too; the old transport's credentials do not apply.
     if (config.transport === "stdio") delete rest.headers;
     else delete rest.env;
@@ -105,6 +107,9 @@ export function buildMcpUpdateMaterial(
       : Object.fromEntries(
           Object.entries(next).map(([name, value]) => [name, value || (stored[name] ?? "")]),
         );
+  const queryAuth = config.transport === "stdio" ? null : config.queryAuth;
+  if (queryAuth === null) delete rest.queryAuth;
+  else if (queryAuth) rest.queryAuth = queryAuth;
   const env = "env" in config ? keepBlank(config.env, material.env) : undefined;
   // A header sent blank keeps its stored value unless the endpoint moved. A header with
   // neither a typed nor a stored value is not a credential, so drop it rather than store "".
@@ -125,6 +130,7 @@ export function buildMcpUpdateMaterial(
   const hasFiles = files !== undefined && Object.keys(files).length > 0;
   const existingHasMaterial = Boolean(
     material.secret ||
+      material.queryAuth ||
       storedArgs?.length ||
       (material.env && Object.keys(material.env).length > 0) ||
       (storedFiles && Object.keys(storedFiles).length > 0) ||
@@ -133,7 +139,8 @@ export function buildMcpUpdateMaterial(
       material.oauth,
   );
   const suppliesMaterial = Boolean(
-    secret ||
+    queryAuth ||
+      secret ||
       args.length > 0 ||
       (env && Object.keys(env).length > 0) ||
       (headers && Object.keys(headers).length > 0) ||

@@ -5,7 +5,6 @@ import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { McpOAuthEnvField } from "@rakazo/contracts";
 import {
-  isLocalhostOrLoopbackIp,
   mcpOAuthEnvReferences,
   resolveMcpOAuthEnv,
   resolveMcpOAuthFileTemplate,
@@ -26,14 +25,13 @@ import {
 } from "../mcp-package-installer.js";
 import type { McpServerHealthUpdate } from "../mcp-server-health.js";
 import { recordMcpServerHealth } from "../mcp-server-health.js";
-import { McpSession, mcpStdioRefusal } from "../mcp-transport.js";
+import { McpSession, mcpStdioRefusal, remoteMcpSettings } from "../mcp-transport.js";
 import type { McpOAuthBroker, OAuthMaterial } from "../oauth/mcp-oauth.js";
 import { McpReauthorizationRequiredError } from "../oauth/mcp-oauth-errors.js";
 import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "../oauth/mcp-oauth-material.js";
 import {
   launchArgSecrets,
   looksLikeSecretValue,
-  mcpBearerHeader,
   oauthMaterialSecrets,
 } from "../oauth/mcp-oauth-secrets.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
@@ -840,34 +838,21 @@ export class McpSessions {
           timeoutMs: this.options.startupTimeoutMs ?? DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
         });
       } else {
-        const url = server.endpoint;
-        if (!url) throw new Error("MCP endpoint is required");
-        const endpoint = new URL(url);
-        const localHttp =
-          endpoint.protocol === "http:" && isLocalhostOrLoopbackIp(endpoint.hostname);
-        const allowPrivateEndpoint = this.options.allowPrivateEndpoint === true;
+        const settings = remoteMcpSettings(
+          server,
+          material,
+          this.options.allowPrivateEndpoint === true,
+        );
         const authProvider =
-          (!localHttp || allowPrivateEndpoint) && this.oauth
+          !material.queryAuth &&
+          (!settings.urlPolicy.allowHttpLocalhost || settings.urlPolicy.allowPrivateEndpoint) &&
+          this.oauth
             ? await this.oauth.providerFor(server, context, loaded, onPersisted)
             : undefined;
-        const staticToken = material.secret ? mcpBearerHeader(material.secret) : undefined;
-        const headers = {
-          ...(material.headers ?? {}),
-          ...(staticToken ? { Authorization: staticToken } : {}),
-        };
         const connect = () => {
           this.assertOpen();
           return session.connectRemote({
-            url,
-            urlPolicy: {
-              allowHttpLocalhost: localHttp,
-              allowLocalHttpCredentials: localHttp,
-              allowPrivateEndpoint,
-            },
-            transport: server.transport === "sse" ? "sse" : "streamable-http",
-            allowLegacySse: server.transport === "sse",
-            headerPolicy: { headers },
-            fallbackToSse: false,
+            ...settings,
             authProvider,
             network: this.options.network,
             signal: context.signal,

@@ -2943,6 +2943,59 @@ describe("MCP OAuth", () => {
       };
     }
 
+    it("checks a saved SSE query key on the stream and message endpoint without OAuth", async () => {
+      const { broker, secrets } = brokerWithMaterial(
+        { queryAuth: { name: "key", secret: "fake+/" } },
+        { transport: "sse", endpoint: "https://mcp.example.test/sse?region=us" },
+      );
+      const requests: string[] = [];
+      let stream: ReadableStreamDefaultController<Uint8Array>;
+      const encode = new TextEncoder();
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const req = new Request(input, init);
+        requests.push(`${req.method} ${logicalHref(input, init)}`);
+        if (req.method === "GET") {
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                stream = controller;
+                stream.enqueue(encode.encode("event: endpoint\ndata: /messages?session=abc\n\n"));
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        const message = await req.json();
+        if (message.method === "initialize") {
+          const reply = {
+            jsonrpc: "2.0",
+            id: message.id,
+            result: {
+              protocolVersion: "2025-11-25",
+              capabilities: {},
+              serverInfo: { name: "demo", version: "1" },
+            },
+          };
+          stream.enqueue(encode.encode(`event: message\ndata: ${JSON.stringify(reply)}\n\n`));
+        }
+        return new Response(null, { status: 202 });
+      });
+      await expect(
+        broker.begin({
+          serverId: "server-1",
+          spaceId: "workspace-1",
+          userId: "user-1",
+          redirectUri: "https://app.example.test/mcp/oauth/callback",
+        }),
+      ).resolves.toEqual({ status: "authorization_not_requested" });
+      expect(requests).toEqual([
+        "GET https://mcp.example.test/sse?region=us&key=fake%2B%2F",
+        "POST https://mcp.example.test/messages?session=abc&key=fake%2B%2F",
+        "POST https://mcp.example.test/messages?session=abc&key=fake%2B%2F",
+      ]);
+      expect(secrets.put).not.toHaveBeenCalled();
+    });
+
     it("authorizes with the configured client instead of registering one", async () => {
       const requested = nonRegisteringAuthServer(() => undefined);
       const { broker, secrets } = brokerWithMaterial({ oauthClient });
