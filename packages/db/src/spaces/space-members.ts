@@ -87,6 +87,88 @@ export async function spaceIsShared(
   return (await db.spaceMember.count({ where: { spaceId }, take: 2 })) > 1;
 }
 
+type SpaceMemberCheckOptions = {
+  /** Require the member's user account not to be deactivated. */
+  activeAccount?: boolean;
+  /** Require the Space not to be paused. */
+  notPaused?: boolean;
+  /** Include Spaces already marked for deletion (`deletingAt != null`). Defaults to false. */
+  includeDeleting?: boolean;
+};
+
+function spaceMemberWhere(
+  ref: SpaceRef,
+  options?: SpaceMemberCheckOptions,
+): Prisma.SpaceMemberWhereUniqueInput {
+  const space: Prisma.SpaceWhereInput = {
+    ...(options?.includeDeleting ? {} : { deletingAt: null }),
+    ...(options?.notPaused ? { pausedAt: null } : {}),
+  };
+  return {
+    spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId },
+    ...(Object.keys(space).length > 0 ? { space } : {}),
+    ...(options?.activeAccount ? { member: { user: { deactivatedAt: null } } } : {}),
+  };
+}
+
+export async function isSpaceMember(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+  options?: SpaceMemberCheckOptions,
+): Promise<boolean> {
+  const membership = await db.spaceMember.findUnique({
+    where: spaceMemberWhere(ref, options),
+    select: { id: true },
+  });
+  return membership !== null;
+}
+
+export async function requireSpaceMember(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+  options?: SpaceMemberCheckOptions,
+): Promise<void> {
+  if (!(await isSpaceMember(db, ref, options))) {
+    throw new ClientError("FORBIDDEN", "Not a member of this Space");
+  }
+}
+
+export async function spaceMemberRole(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+  options?: SpaceMemberCheckOptions,
+): Promise<string | null> {
+  const membership = await db.spaceMember.findUnique({
+    where: spaceMemberWhere(ref, options),
+    select: { role: true },
+  });
+  return membership?.role ?? null;
+}
+
+/**
+ * Whether a background job's person is still in the Space (not being deleted) and its bot is
+ * still unarchived there. Pass `ownBot: true` when the bot must still belong to that user.
+ */
+export async function ownerStillActive(
+  db: Pick<PrismaClient, "spaceMember" | "bot">,
+  ref: SpaceRef & { botId: string },
+  options?: { ownBot?: boolean },
+): Promise<boolean> {
+  const [member, bot] = await Promise.all([
+    isSpaceMember(db, ref),
+    db.bot.findFirst({
+      where: {
+        id: ref.botId,
+        spaceId: ref.spaceId,
+        ...(options?.ownBot ? { userId: ref.userId } : {}),
+        archivedAt: null,
+      },
+      select: { id: true },
+    }),
+  ]);
+  return member && bot !== null;
+}
+
 export async function requireSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
   input: SpaceRef,
@@ -97,12 +179,10 @@ export async function requireSpaceOwner(
 export async function isSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
   ref: SpaceRef,
+  options?: Pick<SpaceMemberCheckOptions, "activeAccount">,
 ): Promise<boolean> {
-  const membership = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId } },
-    select: { role: true },
-  });
-  return Boolean(membership?.role && isOwnerRole(membership.role));
+  const role = await spaceMemberRole(db, ref, { includeDeleting: true, ...options });
+  return Boolean(role && isOwnerRole(role));
 }
 
 export async function listSpaceMembers(

@@ -2088,7 +2088,7 @@ describe("deliverRun to a group", () => {
       ),
     });
     Object.assign(t.prisma, {
-      spaceMember: { findFirst: vi.fn(async () => ({ id: "member-row" })) },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-row", role: "member" })) },
     });
     // Mentioned or not: its answer would stay in that private chat, so nothing wakes.
     groupRun(t.world, [text("m-1", "@Helper found it")]);

@@ -1,7 +1,12 @@
 import { createHmac } from "node:crypto";
+import { ResponseTooLargeError } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { PipedreamTriggersClient } from "./pipedream-trigger.js";
-import { PipedreamTriggerProvider, pipedreamTriggerConfigFromEnv } from "./pipedream-trigger.js";
+import {
+  HttpPipedreamTriggersClient,
+  PipedreamTriggerProvider,
+  pipedreamTriggerConfigFromEnv,
+} from "./pipedream-trigger.js";
 
 const CONFIG = {
   clientId: "pd_cid",
@@ -238,6 +243,30 @@ describe("PipedreamTriggerProvider", () => {
           github: { authProvisionId: "apn_bound" },
         },
       }),
+    );
+  });
+
+  it("honors caller abort signal and caps response body size in HttpPipedreamTriggersClient", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("caller aborted"));
+    const fetchAborted: typeof fetch = vi.fn(async (_url, init) => {
+      init?.signal?.throwIfAborted();
+      return Response.json({ access_token: "tok" });
+    });
+    const abortedClient = new HttpPipedreamTriggersClient(CONFIG, fetchAborted);
+    await expect(abortedClient.listComponents("github", controller.signal)).rejects.toThrow(
+      "caller aborted",
+    );
+
+    const fetchOversized: typeof fetch = vi.fn(async (url) => {
+      if (String(url).endsWith("/v1/oauth/token")) {
+        return Response.json({ access_token: "tok", expires_in: 3600 });
+      }
+      return new Response("x".repeat(1_000_001), { status: 200 });
+    });
+    const cappedClient = new HttpPipedreamTriggersClient(CONFIG, fetchOversized);
+    await expect(cappedClient.listComponents("github")).rejects.toBeInstanceOf(
+      ResponseTooLargeError,
     );
   });
 });

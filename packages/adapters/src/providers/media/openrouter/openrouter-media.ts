@@ -6,7 +6,12 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  deadlineSignal,
+  ResponseTooLargeError,
+  readResponseWithin,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import {
@@ -23,8 +28,12 @@ import {
   validateGeneratedMedia,
   videoDurationSchema,
 } from "../../../media/media-generation-provider.js";
+import {
+  ProviderHttpError,
+  providerHttp,
+  providerHttpJson,
+} from "../../../network/provider-http.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
-import { readBodyCapped } from "../../../web/web-ssrf.js";
 import { openRouterMediaCatalog, VIDEO_SECONDS } from "./openrouter-media-models.js";
 
 const API = "https://openrouter.ai/api/v1";
@@ -205,58 +214,55 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
     return { id, status: "failed" };
   }
   private async request(path: string, context: AdapterContext, body?: unknown): Promise<unknown> {
-    const signal = deadlineSignal(REQUEST_TIMEOUT_MS, context.signal);
-    const response = await this.fetch(path, context, signal, body);
-    return this.read(context, () =>
-      readBodyCapped(response, MAX_JSON_BYTES, signal).then((bytes) =>
-        JSON.parse(new TextDecoder().decode(bytes)),
-      ),
+    context.signal.throwIfAborted();
+    return this.read(
+      context,
+      () =>
+        providerHttpJson({
+          url: `${this.baseUrl}${path}`,
+          method: body ? "POST" : "GET",
+          bearerToken: this.options.apiKey,
+          body,
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          signal: context.signal,
+          maxBytes: MAX_JSON_BYTES,
+          fetch: this.options.fetch,
+        }),
+      body !== undefined,
     );
   }
   /** The finished video's bytes from OpenRouter itself, so the key never leaves its host. */
   private async content(id: string, context: AdapterContext): Promise<Uint8Array> {
-    const signal = deadlineSignal(DOWNLOAD_TIMEOUT_MS, context.signal);
-    const response = await this.fetch(`/videos/${id}/content?index=0`, context, signal);
-    if (response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "video/mp4") {
-      // Not awaited: a cancel that never settles must not hold the error back.
-      void bestEffort("cancel media response", response.body?.cancel());
-      throw new MediaGenerationError("provider_failure");
-    }
-    return this.read(context, () => readBodyCapped(response, GENERATED_VIDEO_MAX_BYTES, signal));
-  }
-  private async fetch(
-    path: string,
-    context: AdapterContext,
-    signal: AbortSignal,
-    body?: unknown,
-  ): Promise<Response> {
     context.signal.throwIfAborted();
+    const signal = deadlineSignal(DOWNLOAD_TIMEOUT_MS, context.signal);
     return this.read(context, async () => {
-      const response = await (this.options.fetch ?? fetch)(`${this.baseUrl}${path}`, {
-        method: body ? "POST" : "GET",
-        headers: {
-          Authorization: `Bearer ${this.options.apiKey}`,
-          ...(body ? { "Content-Type": "application/json" } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
+      const response = await providerHttp({
+        url: `${this.baseUrl}/videos/${id}/content?index=0`,
+        bearerToken: this.options.apiKey,
         signal,
-        redirect: "error",
+        fetch: this.options.fetch,
       });
-      if (!response.ok) {
-        // Not awaited: a cancel that never settles must not hold the error back.
-        void bestEffort("cancel media response", response.body?.cancel());
-        throw mediaHttpError(response.status, body !== undefined);
+      if (
+        response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "video/mp4"
+      ) {
+        cancelResponseBody(response);
+        throw new MediaGenerationError("provider_failure");
       }
-      return response;
+      return readResponseWithin(response, { maxBytes: GENERATED_VIDEO_MAX_BYTES, signal });
     });
   }
   /** Keeps cancellation, and turns every other failure into a sanitized media error. */
-  private async read<T>(context: AdapterContext, work: () => Promise<T>): Promise<T> {
+  private async read<T>(
+    context: AdapterContext,
+    work: () => Promise<T>,
+    submitting = false,
+  ): Promise<T> {
     try {
       return await work();
     } catch (error) {
       context.signal.throwIfAborted();
       if (error instanceof MediaGenerationError) throw error;
+      if (error instanceof ProviderHttpError) throw mediaHttpError(error.status, submitting);
       throw new MediaGenerationError(
         error instanceof ResponseTooLargeError ? "output_limit" : "provider_failure",
       );

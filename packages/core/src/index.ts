@@ -183,7 +183,6 @@ export * from "./primitives/pagination.js";
 export * from "./primitives/query-refresh.js";
 export * from "./primitives/records.js";
 export * from "./primitives/refresh-coalescer.js";
-export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";

@@ -3,6 +3,7 @@ import type { PrismaClient } from "../database/client.js";
 import { retryWhileDatabaseUnavailable } from "../database/database-outage.js";
 import { runAsSystem } from "../database/row-security.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import { isSpaceMember } from "../spaces/space-members.js";
 import type { ThreadEvents } from "../threads/events.js";
 
 export const pageChangesScope = (userId: string) => `pages:${userId}`;
@@ -98,12 +99,7 @@ export async function pageOwnerIsActive(
   db: Pick<Prisma.TransactionClient, "spaceMember">,
   page: { userId: string; spaceId: string },
 ) {
-  return Boolean(
-    await db.spaceMember.findFirst({
-      where: { spaceId: page.spaceId, userId: page.userId, member: { user: activePageAccount } },
-      select: { userId: true },
-    }),
-  );
+  return isSpaceMember(db, page, { activeAccount: true });
 }
 
 export const pageOwnerWhere = ({
