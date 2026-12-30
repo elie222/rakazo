@@ -1,6 +1,6 @@
 {
   "packages/adapters/src/providers/billing/app-store/app-store-billing.ts": 1,
-  "packages/adapters/src/providers/billing/google-play/google-play-billing.ts": 3,
+  "packages/adapters/src/providers/billing/google-play/google-play-billing.ts": 2,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 1,
   "packages/adapters/src/providers/browser/docker/protected-browser-smoke.mjs": 1,
   "packages/adapters/src/providers/computer/boat/boat-client.ts": 1,
@@ -20,7 +20,7 @@
   "packages/adapters/src/providers/voice/fish-audio/fish-audio-voice.ts": 4,
   "packages/adapters/src/providers/voice/google/google-voice.ts": 3,
   "packages/adapters/src/providers/voice/openai/chatgpt-live.ts": 1,
-  "packages/adapters/src/providers/voice/openai/openai-voice.ts": 2,
-  "packages/adapters/src/providers/voice/openrouter/openrouter-voice.ts": 3,
+  "packages/adapters/src/providers/voice/openai/openai-voice.ts": 1,
+  "packages/adapters/src/providers/voice/openrouter/openrouter-voice.ts": 2,
   "packages/adapters/src/providers/voice/xai/xai-voice.ts": 4
 }
