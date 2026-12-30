@@ -30,6 +30,8 @@
     "test": "node --test scripts/pnpm.test.mjs scripts/setup-worktree.test.mjs scripts/verify-web.test.mjs && vitest run",
     "test:compose-smoke": "bash infra/compose/run-smokes.sh",
     "test:integration": "tsx packages/testkit/src/cli/harness.ts --integration",
+    "muse": "node packages/adapters/scripts/muse/cli.mjs",
+    "test:muse": "node --import tsx --test packages/adapters/scripts/muse/*.test.mjs packages/adapters/src/providers/integration/beeper/beeper.test.mjs",
     "test:e2e": "tsx packages/testkit/src/cli/harness.ts --e2e",
     "test:mobile-screenshots": "pnpm --filter @rakazo/db generate && tsx packages/testkit/src/screenshots/mobile-screenshots.ts",
     "ios:screenshots": "pnpm --filter @rakazo/db generate && tsx packages/testkit/src/screenshots/ios-app-screenshots.ts",
