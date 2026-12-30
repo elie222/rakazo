@@ -57,6 +57,7 @@ import {
   modelSettingsDefaults,
   sanitizeModelConnectionError,
 } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import {
   deleteUnreferencedCredentialSecret,
   findNewestUserModelCredential,
@@ -64,10 +65,9 @@ import {
   modelCredentialProviderFilter,
   modelRoleTarget,
   organizationPolicyForSpace,
-  Prisma,
   runAsSystem,
   saveModelPreference,
-  withTransactionRetry,
+  transaction,
   writeModelRole,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -390,10 +390,10 @@ export async function persistModelCredential(
 ) {
   const prepared = await prepareModelCredential(deps, actor, input, codexCatalog);
   throwIfAborted(input.signal);
-  const cred = await withTransactionRetry(() =>
-    deps.prisma.$transaction((tx) => writeModelCredential(tx, actor, input, prepared), {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    }),
+  const cred = await transaction(
+    deps.prisma,
+    (tx) => writeModelCredential(tx, actor, input, prepared),
+    { serializable: true },
   );
   (deps.providerCatalog ?? providerCatalogCache).invalidate(canonicalPiProviderId(input.provider));
   // The connection is the account's, so the routines it held are released in every Space.
