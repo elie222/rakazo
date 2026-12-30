@@ -1312,7 +1312,9 @@ it("registers an OAuth MCP server and starts the existing browser callback flow"
     { serverId: "oauth-server", client: "mobile" },
     expect.anything(),
   );
-  expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize");
+  await vi.waitFor(() =>
+    expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize"),
+  );
 
   const row = () => container.querySelector('[data-testid="registered-mcp-server"]');
   expect(row()?.textContent).toBe("TTestNot connectedConnect");
@@ -1824,7 +1826,9 @@ it("auto-searches the public catalog when nothing matches locally, and signs in 
     { name: "Tracker", endpoint: "https://mcp.tracker.example/mcp", client: "mobile" },
     expect.anything(),
   );
-  expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize");
+  await vi.waitFor(() =>
+    expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize"),
+  );
   expect(state.rpc).not.toHaveBeenCalledWith(
     "mcp/oauth/complete",
     expect.anything(),
