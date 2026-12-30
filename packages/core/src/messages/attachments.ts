@@ -176,7 +176,9 @@ export function promptTextForAttachments(
         ? `${note}\n[voice note transcript: ${artifact.transcript}]`
         : note;
     });
-  return [caption, ...notes].filter(Boolean).join("\n\n") || "See attached files.";
+  const prompt = [caption, ...notes].filter(Boolean).join("\n\n");
+  // A send that only quotes a message has neither words nor files of its own.
+  return prompt || (artifacts.length ? "See attached files." : "");
 }
 
 const TOOL_STEP_NOTE_MAX_CHARS = 300;

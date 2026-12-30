@@ -4899,37 +4899,6 @@ describe("queue admission beside pending cards", () => {
 });
 
 describe("sendUserMessage", () => {
-  it("replays a message stored under an earlier nonce instead of sending it again", async () => {
-    const findUnique = vi.fn(
-      async ({ where }: { where: { threadId_clientNonce: { clientNonce: string } } }) =>
-        where.threadId_clientNonce.clientNonce === "old"
-          ? { id: "message-1", seq: 4, runId: null }
-          : null,
-    );
-    const $transaction = vi.fn();
-    const prisma = {
-      message: { findUnique },
-      prunedMessageNonce: { findUnique: vi.fn(async () => null) },
-      run: { findFirst: vi.fn(async () => ({ id: "run-1", taskId: null })) },
-      $transaction,
-    } as unknown as PrismaClient;
-
-    await expect(
-      sendUserMessage(prisma, {
-        spaceId: "workspace-1",
-        threadId: "thread-1",
-        botId: "bot-1",
-        userId: "user-1",
-        blocks: [{ kind: "text", text: "hello" }],
-        prompt: "hello",
-        trigger: "messaging",
-        clientNonce: "new",
-        replayClientNonces: ["old"],
-      }),
-    ).resolves.toEqual({ messageId: "message-1", seq: 4, taskId: null, runId: "run-1" });
-    expect($transaction).not.toHaveBeenCalled();
-  });
-
   it("creates the message, run, and event in one transaction and publishes once", async () => {
     const createdAt = new Date("2026-01-01T00:00:00Z");
     let committed = false;

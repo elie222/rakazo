@@ -1,12 +1,21 @@
 import type { RunStatus, RunTrigger, ThreadMessage } from "@rakazo/contracts";
 
+export const LIVE_HELPER_PREFIX = "subagent:";
+export const HELPER_LABELS = {
+  running: "Running",
+  stopped: "Stopped",
+  failed: "Failed",
+  done: "Completed",
+} as const;
+
 /** Only persisted running cards identify independent background helpers. */
 export function isRunningHelperCard(
   message: Pick<ThreadMessage, "id" | "blocks"> | null | undefined,
 ) {
   return (
     !!message &&
-    !message.id.startsWith("subagent:") &&
+    !message.id.startsWith(LIVE_HELPER_PREFIX) &&
+    !message.id.startsWith("progress:") &&
     message.blocks.some((block) => block.kind === "subagent" && block.status === "running")
   );
 }

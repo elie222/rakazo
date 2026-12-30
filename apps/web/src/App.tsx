@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { LinkFavicons } from "@rakazo/chat-ui/web";
-import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
+import type { LinkFavicons } from "@rakazo/chat-ui/web-context";
+import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web-context";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
@@ -19,7 +19,6 @@ import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "r
 import { LoadingState } from "./components/ai/primitives";
 import { SubscriptionGate } from "./components/billing/SubscriptionGate";
 import { AiDataConsentPrompt } from "./components/call/AiDataConsentPrompt";
-import { CallLayout } from "./components/call/CallLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
@@ -46,7 +45,8 @@ import { syncLogOutFailure } from "./lib/auth/sign-out";
 import { releaseSsoAutoStart } from "./lib/auth/sso-auto-start";
 import { completeSsoCallback, SSO_CALLBACK_PATH } from "./lib/auth/sso-flow";
 import { syncWebLogoAvatarIdentity } from "./lib/bots/logo-avatar-activity";
-import { syncCallIdentity } from "./lib/calls/call-session";
+import { syncCallIdentity } from "./lib/calls/call-runtime-hooks";
+import { claimComposerDrafts } from "./lib/composer/composer-draft";
 import { analyticsSurface } from "./lib/platform/desktop";
 import { identifyMonitoringUser } from "./lib/platform/monitoring";
 import { markAfterPaint, markOnce } from "./lib/platform/performance";
@@ -57,9 +57,13 @@ import { QueryUserProvider, setQueryUser, useSpaceQueries } from "./lib/query/qu
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
-import { ShellPage } from "./pages/Shell";
 import { AppRailLayout } from "./pages/shell/app-rail";
 import { readShellOverlay, shellOverlayAnalyticsScreen } from "./pages/shell/shell-overlay-url";
+
+const ShellPage = lazyComponent(() => import("./pages/Shell").then((module) => module.ShellPage));
+const CallLayout = lazyComponent(() =>
+  import("./components/call/CallLayout").then((module) => module.CallLayout),
+);
 
 const IntegrationSetupPage = lazyComponent(() =>
   import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
@@ -286,6 +290,8 @@ function SessionApp() {
   }
 
   const user = session.data?.user;
+  // During render, because a composer below reads its draft before any effect here runs.
+  if (user) claimComposerDrafts(user.id);
   return (
     <QueryUserProvider value={user?.id ?? null}>
       <AiDataConsentPrompt key={user?.id ?? "anonymous"} />

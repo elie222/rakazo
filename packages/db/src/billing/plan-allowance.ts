@@ -106,7 +106,7 @@ function addUtcMonths(start: Date, months: number): Date {
 /**
  * The current monthly allowance window for a paid unified subscription. Monthly subscriptions use
  * their billing period directly; yearly subscriptions roll over on the subscription's monthly
- * anniversary (matching sandbox-allowance.ts).
+ * anniversary.
  */
 export function unifiedPlanAllowanceWindow(
   periodStart: Date,

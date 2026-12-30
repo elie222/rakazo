@@ -5,6 +5,7 @@ import type { NativeStackNavigationProp } from "expo-router";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import type { ReactElement } from "react";
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -262,7 +263,7 @@ export default function SearchSheet() {
       </View>
       <FlatList
         data={rows}
-        keyExtractor={(row) => row.key}
+        keyExtractor={searchRowKey}
         automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
@@ -286,44 +287,72 @@ export default function SearchSheet() {
           ) : undefined
         }
         renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={[item.title, item.label, item.preview].filter(Boolean).join(", ")}
-            onPress={() => void open(item)}
-            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-          >
-            {item.group ? (
-              <GroupAvatar members={item.group.members} size={54} />
-            ) : item.bot ? (
-              <BotAvatar
-                identity={item.bot.id}
-                color={item.bot.color || botColors[3]}
-                avatarSet={item.bot.avatarSet}
-                status={item.bot.status}
-              />
-            ) : (
-              <View style={styles.neutralAvatar}>
-                <NativeSymbol {...kindIcons[item.kind]} color={tokens.mutedForeground} size={24} />
-              </View>
-            )}
-            <View style={styles.body}>
-              <View style={styles.rowTop}>
-                <Text numberOfLines={1} style={styles.name}>
-                  {item.title}
-                </Text>
-                <Text style={styles.time}>{item.label}</Text>
-              </View>
-              {/* Two lines, so the matched words fit after the text before them. */}
-              <Text numberOfLines={2} style={styles.preview}>
-                {highlightSearchPreview(item.preview, query, styles.previewMatch)}
-              </Text>
-            </View>
-          </Pressable>
+          <SearchResultRow
+            item={item}
+            query={query}
+            styles={styles}
+            mutedForeground={tokens.mutedForeground}
+            onOpen={open}
+          />
         )}
       />
     </View>
   );
 }
+
+function searchRowKey(row: SearchSheetRow) {
+  return row.key;
+}
+
+const SearchResultRow = memo(function SearchResultRow({
+  item,
+  query,
+  styles,
+  mutedForeground,
+  onOpen,
+}: {
+  item: SearchSheetRow;
+  query: string;
+  styles: ReturnType<typeof createStyles>;
+  mutedForeground: string;
+  onOpen: (row: SearchSheetRow) => Promise<void>;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[item.title, item.label, item.preview].filter(Boolean).join(", ")}
+      onPress={() => void onOpen(item)}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      {item.group ? (
+        <GroupAvatar members={item.group.members} size={54} />
+      ) : item.bot ? (
+        <BotAvatar
+          identity={item.bot.id}
+          color={item.bot.color || botColors[3]}
+          avatarSet={item.bot.avatarSet}
+          status={item.bot.status}
+        />
+      ) : (
+        <View style={styles.neutralAvatar}>
+          <NativeSymbol {...kindIcons[item.kind]} color={mutedForeground} size={24} />
+        </View>
+      )}
+      <View style={styles.body}>
+        <View style={styles.rowTop}>
+          <Text numberOfLines={1} style={styles.name}>
+            {item.title}
+          </Text>
+          <Text style={styles.time}>{item.label}</Text>
+        </View>
+        {/* Two lines, so the matched words fit after the text before them. */}
+        <Text numberOfLines={2} style={styles.preview}>
+          {highlightSearchPreview(item.preview, query, styles.previewMatch)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+});
 
 function createStyles() {
   const tokens = mobileTokens();

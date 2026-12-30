@@ -1,7 +1,7 @@
 import type { BrowserEgressConsentProof } from "@rakazo/contracts";
 import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import WebSocket, { createWebSocketStream } from "ws";
 import {
   BrowserEgressRefusedError,
@@ -173,16 +173,25 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     ws.on("unexpected-response", (request, response) => {
       request.destroy();
       ws.terminate();
-      if (response.statusCode === 401)
+      if (response.statusCode === 401) {
         revoked(
           userDeviceRevokeReason.safeParse(response.headers[USER_DEVICE_REVOKED_HEADER]).data,
         );
+        return;
+      }
+      getLogger().warn("user device client unexpected response", {
+        statusCode: response.statusCode,
+      });
     });
     ws.on("open", () => {
       openedAt = Date.now();
       // A silent network drop otherwise leaves the device looking connected for hours.
       ping = setInterval(() => {
         if (!alive) {
+          getLogger().warn("user device client ping timeout", {
+            durationMs: Date.now() - openedAt,
+            inFlightCount: calls.size,
+          });
           ws.terminate();
           return;
         }
@@ -191,14 +200,31 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       }, PING_INTERVAL_MS);
       ping.unref();
     });
+    ws.on("ping", () => {
+      alive = true;
+    });
     ws.on("pong", () => {
       alive = true;
     });
-    ws.on("error", () => {
+    ws.on("error", (error) => {
       /* "close" follows and reconnects. */
+      getLogger().warn("user device client socket error", { error });
     });
-    ws.on("close", () => {
+    ws.on("close", (code, reason) => {
       clearInterval(ping);
+      const inFlightCount = calls.size;
+      const durationMs = openedAt ? Date.now() - openedAt : 0;
+      if (!stopped) {
+        getLogger().warn("user device client socket closed", {
+          code,
+          reason: reason
+            .toString("utf8")
+            .replace(/\p{Cc}+/gu, " ")
+            .trim(),
+          durationMs,
+          inFlightCount,
+        });
+      }
       // A lost response is never retried, so in-flight work stops with the connection.
       for (const { call } of calls.values()) call.abort();
       calls.clear();
@@ -206,7 +232,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
         socket = undefined;
         refuseWaiting = undefined;
       }
-      if (openedAt && Date.now() - openedAt >= PING_INTERVAL_MS) attempt = 0;
+      if (openedAt && durationMs >= PING_INTERVAL_MS) attempt = 0;
       scheduleReconnect();
     });
     ws.on("message", (data, isBinary) => {

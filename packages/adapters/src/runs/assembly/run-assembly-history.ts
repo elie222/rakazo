@@ -4,6 +4,7 @@ import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
   isApprovalAskBlock,
+  isCallClientNonce,
   sliceWellFormed,
   userTurnMessageForRun,
 } from "@rakazo/core";
@@ -14,6 +15,7 @@ import {
   readMessageBlocks,
   storedMessageBlocks,
 } from "@rakazo/db";
+import { liveMemory, ownerMemoryTurn } from "../../memory/live-memory.js";
 import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -30,6 +32,7 @@ import {
   loadSpacePeople,
   loadThreadSpeakers,
   neutralizeSpeakerLabels,
+  personSpeaker,
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
@@ -376,26 +379,49 @@ export async function loadTurnContext(
     Boolean(parts.records.conversationThread.groupId) &&
     run.trigger === "user" &&
     run.groupReplyOptional;
-  const allowSilentPeerMessage = botMessageAllowsSilence(
-    peerMessage?.intent,
-    peerMessage?.repliesToRequest,
-  );
+  // A teammate's update — a result, status or FYI — may always end without a reply. What it
+  // said stays in the peer exchange, so a silent bot must not turn that text into an
+  // owner-facing chat message. Requests and questions still need an answer.
+  const allowSilentPeerMessage = botMessageAllowsSilence(peerMessage?.intent);
   const allowSilentEmptyRun =
     allowSilentPeerMessage ||
     messagingChannelRun ||
     runAllowsSilentEmpty(run.trigger) ||
     (Boolean(parts.records.conversationThread.groupId) && run.trigger === "follow_up");
-  const emptyResponseText = peerMessage
-    ? peerMessage.intent === "result" ||
-      peerMessage.intent === "status" ||
-      peerMessage.intent === "question" ||
-      peerMessage.repliesToRequest
-      ? `Update from ${peerMessage.fromBotName}: ${peerMessage.text}`
-      : DELEGATED_EMPTY_NOTICE
-    : undefined;
+  // Never repeat another bot's message in the owner's chat; a request or question that has to
+  // return an answer gets a neutral notice instead of the peer's body.
+  const emptyResponseText = peerMessage ? DELEGATED_EMPTY_NOTICE : undefined;
   const capabilities = semanticMemory?.describe().capabilities;
   const recallsEachRun = capabilities?.recallEachRun === true;
   const compacted = thread.historyCompactedUpToSeq != null;
+  // Start the current request's check alongside normal recall without delaying the model.
+  const nativeLive = !semanticMemory && !savedContextHidden;
+  const eligible =
+    (semanticMemory?.live || nativeLive) &&
+    threadContext.includeSemanticRecall &&
+    !parts.records.storedTurnCheckpoint &&
+    !messagingChannelRun &&
+    !parts.records.unverifiedSenderRun &&
+    !parts.records.privateMemberUserId &&
+    !isCallClientNonce(parts.records.sourceMessage?.clientNonce) &&
+    deps.runtime.describe().capabilities.liveMemory;
+  const observer =
+    eligible && semanticMemory?.live
+      ? liveMemory(
+          {
+            deps,
+            run,
+            bot,
+            thread,
+            context,
+            secrets: hold.secrets,
+            memory: { semantic: semanticMemory },
+          },
+          currentTurnMessage,
+          parts.thread.speakers ? personSpeaker(parts.thread.people, run.userId) : undefined,
+        )
+      : undefined;
+  hold.closeLiveMemory = observer?.close;
   const recallPromise =
     threadContext.includeSemanticRecall &&
     semanticMemory &&
@@ -521,6 +547,9 @@ export async function loadTurnContext(
     routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,
+    liveMemory: observer,
+    useNativeLiveMemory:
+      eligible && nativeLive && ownerMemoryTurn({ run, bot, thread }, currentTurnMessage),
   };
 }
 

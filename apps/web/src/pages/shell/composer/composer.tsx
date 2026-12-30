@@ -119,6 +119,7 @@ const ComposerBody = memo(function Composer({
   onClearReply,
   mentionTargets,
   agentSkills,
+  onMentionOpen,
   onSlashOpen,
   onSlashAction,
   hiddenSlashActions,
@@ -164,6 +165,7 @@ const ComposerBody = memo(function Composer({
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
   agentSkills?: AgentSkillCatalogEntry[];
+  onMentionOpen?: () => void;
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   hiddenSlashActions?: readonly SlashActionId[];
@@ -265,6 +267,7 @@ const ComposerBody = memo(function Composer({
     pendingCaret,
     markEdited,
     commitComposition,
+    onMentionOpen,
     onSlashOpen,
     onSlashAction,
     hiddenSlashActions,

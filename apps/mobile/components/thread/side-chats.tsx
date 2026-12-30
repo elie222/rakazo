@@ -16,6 +16,7 @@ export function useSideChats(botId: string | undefined, messages: readonly { id:
   const messageId = messages.findLast(isDurableMessage)?.id;
   const { data } = useScreenQuery(rpcQuery("threads/sideChats", { botId: botId ?? "" }), {
     enabled: Boolean(botId),
+    focusStaleTime: 30_000,
   });
   const receipts = useMemo(() => {
     const rows = new Map<string, React.ReactNode[]>();

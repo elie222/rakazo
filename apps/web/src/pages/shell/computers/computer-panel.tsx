@@ -31,12 +31,16 @@ type ComputerPanelProps = {
   onOpenComputerSettings?: () => void;
   onOpen: () => void;
   onComputerRestarted?: () => Promise<void>;
+  cleaningUpBackup?: boolean;
+  onCleanUpBackup?: (prompt: string) => void;
   cleaningUpDisk?: boolean;
   onCleanUpDisk?: () => void;
   onDismissDiskWarning?: () => void;
 };
 
 export function ComputerPanel({
+  cleaningUpBackup,
+  onCleanUpBackup,
   cleaningUpDisk,
   onCleanUpDisk,
   onDismissDiskWarning,
@@ -52,6 +56,7 @@ export function ComputerPanel({
       {backup && (
         <div
           role="status"
+          data-testid="computer-backup-warning"
           className="mt-2 flex items-start gap-2 rounded-[14px] border border-warning/40 px-3 py-2 text-body"
         >
           <HardDrive
@@ -62,10 +67,21 @@ export function ComputerPanel({
           />
           <Disclosure
             summary={backup.summary}
-            className="min-w-0"
-            contentClassName="pt-1 text-muted-foreground"
+            className="min-w-0 flex-1"
+            summaryClassName="w-full justify-between"
+            contentClassName="space-y-2 pt-1.5 text-muted-foreground"
           >
-            {backup.start}
+            <p>{backup.start}</p>
+            {onCleanUpBackup && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={cleaningUpBackup}
+                onClick={() => onCleanUpBackup(backup.prompt)}
+              >
+                <Trans>Ask bot to clean up</Trans>
+              </Button>
+            )}
           </Disclosure>
         </div>
       )}
@@ -114,7 +130,14 @@ function ComputerPreview({
   onOpenComputerSettings,
   onOpen,
   onComputerRestarted,
-}: Omit<ComputerPanelProps, "cleaningUpDisk" | "onCleanUpDisk" | "onDismissDiskWarning">) {
+}: Omit<
+  ComputerPanelProps,
+  | "cleaningUpBackup"
+  | "onCleanUpBackup"
+  | "cleaningUpDisk"
+  | "onCleanUpDisk"
+  | "onDismissDiskWarning"
+>) {
   const showRestartMenu =
     Boolean(onComputerRestarted) &&
     !computerScreenError &&

@@ -413,7 +413,8 @@ export function inferScript(
   // The site is not in the message, so the owner did not name it and the call asks.
   const paidRequest = /paid request card(?: on (\w+))?/.exec(lower);
   if (paidRequest) {
-    const url = `https://api.${paidRequest[1] ?? "example"}.test/quote`;
+    // Exercise site approval offline. The HTTP client rejects this port before DNS resolution.
+    const url = `https://api.${paidRequest[1] ?? "example"}.test:8443/quote`;
     return [
       {
         assistant: "i will call that paid api.",
@@ -839,7 +840,7 @@ function fleetCall(prompt: string): { name: string; args: Record<string, unknown
     [kind.toLowerCase() === "group" ? "group_name" : "bot_name"]: clean(name),
   });
   const listed = /\blist the bots you manage(?: with bot\s+([A-Za-z0-9_-]+))?/i.exec(prompt);
-  if (listed) return { name: "list_fleet", args: listed[1] ? { bot_id: listed[1] } : {} };
+  if (listed) return { name: "list_bots", args: listed[1] ? { bot_id: listed[1] } : {} };
   const created = /create a group named\s+([^\n<&]+?)\s+with\s+([^\n<&]+)/i.exec(prompt);
   if (created) {
     const names = clean(created[2]!)

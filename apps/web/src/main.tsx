@@ -1,5 +1,6 @@
 import "./zod-config";
 import "./monitoring-bootstrap";
+import { useLingui } from "@lingui/react/macro";
 import { rememberSignupAttribution } from "@rakazo/core/signup-attribution";
 import { BotAvatarActivityProvider, Toaster, TooltipProvider } from "@rakazo/ui-web";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -11,7 +12,7 @@ import { DesktopUpdatesProvider } from "./components/DesktopUpdates";
 import { I18nBootstrap } from "./components/I18nBootstrap";
 import { captureReferral } from "./lib/billing/referral";
 import { webLogoAvatarActivity } from "./lib/bots/logo-avatar-activity";
-import { voiceWorkInProgress } from "./lib/calls/call-activity";
+import { voiceWorkInProgress } from "./lib/calls/call-runtime-hooks";
 import { applyUiDirection } from "./lib/locale/apply-ui-direction";
 import { resolveUiLocale } from "./lib/locale/ui-locale";
 import { clientUpdates } from "./lib/platform/client-update";
@@ -56,7 +57,7 @@ function ClientUpdateOnNavigate() {
 function SignupAttributionOnNavigate() {
   const { pathname, search } = useLocation();
   useLayoutEffect(() => {
-    rememberSignupAttribution(window);
+    void rememberSignupAttribution(window);
   }, [pathname, search]);
   return null;
 }
@@ -64,6 +65,12 @@ function SignupAttributionOnNavigate() {
 function AppearanceSync() {
   useEffect(() => watchSystemAppearance(), []);
   return null;
+}
+
+/** The toast library names its region in English unless told otherwise. */
+function LocalizedToaster() {
+  const { t } = useLingui();
+  return <Toaster containerAriaLabel={t`Notifications`} />;
 }
 
 createRoot(document.getElementById("root")!, { onCaughtError: reportCaughtReactError }).render(
@@ -87,7 +94,7 @@ createRoot(document.getElementById("root")!, { onCaughtError: reportCaughtReactE
                 <App />
               </BotAvatarActivityProvider>
             </TooltipProvider>
-            <Toaster />
+            <LocalizedToaster />
           </DesktopUpdatesProvider>
         </QueryClientProvider>
       </BrowserRouter>

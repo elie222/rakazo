@@ -32,9 +32,9 @@ export const areas = [
         name: "Run Rakazo on this computer",
         web: [],
         mobile: [],
-        exact: [],
-        status: "missing",
-        gap: "Electron can start and manage a Rakazo server on the Mac. Exact for Mac can connect to an existing server.",
+        exact: ["src/auth/sign-in.contract", "logic/auth/local-host.ts"],
+        status: "partial",
+        gap: "Exact for Mac can host, register and stop a local server with the packaged companion. Docker migration and computer control still require Electron.",
       },
       {
         id: "phone-server-pairing",
@@ -507,7 +507,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "MCP event triggers and per-trigger conditions can be edited. The Email trigger can claim the bot's address in the editor. The editor accepts a password or emailed code to confirm identity. Mac and iPhone can confirm with a fresh sign-in and then retry the original action. The Exact browser build still uses Rakazo web for that confirmation.",
+        gap: "App, Space and MCP events can trigger routines. Nested app settings and saved app conditions are preserved but cannot be edited directly. The Email trigger can claim the bot's address in the editor. The editor accepts a password or emailed code to confirm identity. Mac and iPhone can confirm with a fresh sign-in and then retry the original action. The Exact browser build still uses Rakazo web for that confirmation.",
       },
       {
         id: "routine-runs",
@@ -570,7 +570,7 @@ export const areas = [
           "src/inbox/list-fields.contract",
         ],
         status: "partial",
-        gap: "Create lists, configure fields, and manage records in Workspace. Relations and history still require the web app.",
+        gap: "Lists support search and board columns. Calendar view and editing links between records still require the web app.",
       },
       {
         id: "dashboard",
@@ -723,8 +723,9 @@ export const areas = [
         name: "Live settings",
         web: ["settings:live"],
         mobile: [],
-        exact: [],
-        status: "missing",
+        exact: ["src/settings/point-ask.contract", "src/thread/point-ask.contract"],
+        status: "partial",
+        gap: "Exact for Mac offers a shortcut, a menu bar button and a region preview in private bot chats. Live window sharing and hands-free control still require Electron.",
       },
       {
         id: "send-feedback",

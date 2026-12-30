@@ -7,6 +7,7 @@ import {
   extractLinksFromText,
   matchesSearchQuery,
   snippetAroundMatch,
+  visibleTranscriptBlock,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -430,7 +431,7 @@ export async function querySpaceSearch(
   for (const scope of scopes) {
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
-        pushMessageHits(storedMessageBlocks(row), {
+        pushMessageHits(storedMessageBlocks(row).map(visibleTranscriptBlock), {
           botId: row.botId,
           botName: row.botName,
           groupId: row.groupId,

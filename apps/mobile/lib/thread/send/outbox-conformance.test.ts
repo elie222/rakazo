@@ -206,6 +206,21 @@ function checkState(current: OutboxState<Attempt>, state: Step["state"]) {
     assert.equal(a.afterSeq === undefined ? -1 : a.afterSeq + 1, field(row, "afterSeq"));
   }
   assert.equal(visible.length + echoes.length, state.visible);
+  const identified = messages.map((message) => ({
+    ...message,
+    clientNonce: String(field(state.echoNonces, message.seq + 1)),
+  }));
+  const unmatched = unmatchedSends(
+    identified,
+    current.attempts,
+    undefined,
+    (a) => a.payload.displayText,
+  );
+  for (const attempt of current.attempts) {
+    if (attempt.state !== "pending") continue;
+    const echoed = identified.some((message) => message.clientNonce === attempt.clientNonce);
+    assert.equal(unmatched.includes(attempt), !echoed);
+  }
 }
 
 it("matches every bounded outbox transition", async () => {

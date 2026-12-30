@@ -46,7 +46,7 @@ export function CallWindow({
         showCloseButton={false}
         {...attributes}
         className={cn(
-          "max-w-none translate-none gap-0 rounded-none p-0 ring-0 sm:max-w-none",
+          "max-h-none max-w-none translate-none gap-0 overflow-visible rounded-none p-0 ring-0 sm:max-w-none",
           className,
         )}
       >

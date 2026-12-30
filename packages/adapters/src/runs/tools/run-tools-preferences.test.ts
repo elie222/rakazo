@@ -136,8 +136,8 @@ describe("update_preferences", () => {
     });
   });
 
-  it("saves the timezone and the email preference in one write", async () => {
-    const { users, userUpdate, call } = fakeAccount();
+  it("saves the timezone and other preferences in one write and signals once", async () => {
+    const { users, userUpdate, call, publishSpaceChange } = fakeAccount();
     await expect(
       call({ timezone: "Europe/Berlin", marketingEmails: false, composerModelPicker: true }),
     ).resolves.toMatchObject({
@@ -154,6 +154,7 @@ describe("update_preferences", () => {
         composerModelPicker: true,
       },
     });
+    expect(publishSpaceChange.mock.calls).toEqual([["preferences:starter", "preferences"]]);
     expect(users.other).toEqual({ timezone: "UTC", marketingEmailOptOutAt: null });
   });
 
@@ -246,12 +247,13 @@ describe("update_preferences", () => {
     expect(publishSpaceChange).not.toHaveBeenCalled();
   });
 
-  it("applies a change the owner approved", async () => {
-    const { users, call } = fakeAccount(true, "update_preferences");
+  it("signals the owner's apps when they approve changing only the timezone", async () => {
+    const { users, call, publishSpaceChange } = fakeAccount(true, "update_preferences");
     await expect(call({ timezone: "Asia/Tokyo" })).resolves.toMatchObject({
       timezone: "Asia/Tokyo",
     });
     expect(users.starter.timezone).toBe("Asia/Tokyo");
+    expect(publishSpaceChange.mock.calls).toEqual([["preferences:starter", "preferences"]]);
   });
 
   it("is offered only on runs the account owner started, routines and their own chat app included", () => {

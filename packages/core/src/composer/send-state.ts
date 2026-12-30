@@ -56,7 +56,7 @@ export function isLiveMessage(message: { id: string }) {
 
 /** Reserve exact receipts first. A text match can hide a bubble before its receipt,
  * but must never remove a send from durable storage or hide a failed retry. */
-export function unmatchedSends<T extends SendState & { afterSeq?: number }>(
+export function unmatchedSends<T extends SendState & { afterSeq?: number; clientNonce?: string }>(
   messages: readonly LiveThreadMessage[],
   sends: readonly T[],
   meId: string | undefined,
@@ -79,12 +79,24 @@ export function unmatchedSends<T extends SendState & { afterSeq?: number }>(
   );
   return sends.filter((send) => {
     if (send.state === "accepted") return !confirmed.has(send);
+    if (send.state !== "pending") return true;
+    if (
+      send.clientNonce &&
+      claim((message) => message.role === "user" && message.clientNonce === send.clientNonce)
+    )
+      return false;
     const after = send.afterSeq;
-    if (send.state !== "pending" || after === undefined) return true;
+    if (after === undefined) return true;
     const text = textOf(send);
-    if (text === undefined) return true;
+    // A failed send may have reached the server before its receipt was lost.
+    if (
+      text === undefined ||
+      sends.some((other) => other.state === "failed" && textOf(other) === text)
+    )
+      return true;
     return !claim(
       (message) =>
+        message.clientNonce === undefined &&
         message.seq !== undefined &&
         message.seq > after &&
         message.role === "user" &&
