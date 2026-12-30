@@ -362,10 +362,17 @@ describe("Stripe billing HTTP boundary", () => {
     const { wire, provider } = setup();
     const { customerId } = await provider.createCustomer(owner);
     await provider.createCheckout({ customerId, seats: 1, trialDays: 7, ...urls });
-    wire.completeCheckout(customerId, undefined, "fp_card_1");
+    wire.completeCheckout(customerId, undefined, "fp_card_1", {
+      brand: "Visa",
+      funding: "Prepaid",
+      country: "gb",
+    });
     await expect(provider.getCustomerSubscription(customerId)).resolves.toMatchObject({
       status: "trialing",
       cardFingerprint: "fp_card_1",
+      cardBrand: "visa",
+      cardFunding: "prepaid",
+      cardCountry: "GB",
     });
     await provider.grantBalanceCredit(customerId, 1000, "referral_1");
     await provider.grantBalanceCredit(customerId, 1000, "referral_1");

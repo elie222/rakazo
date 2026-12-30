@@ -355,6 +355,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         experiments,
         partnerProgram,
         scheduleLifecycleEmail,
+        blockedTrialCards: env.billingBlockedTrialCards,
         onCreditsAdded: (organizationId) =>
           resumeCreditPausedRoutines({ prisma, events, jobs }, organizationId).then(
             () => undefined,

@@ -11,6 +11,7 @@ import {
 } from "@rakazo/adapters";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { findModelCredential, findModelCredentialById } from "@rakazo/db";
+import { enforceModelProbeRateLimit } from "../auth/shared-rate-limit.js";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
   ModelConnectionNotFoundError,
@@ -26,6 +27,11 @@ export function compatibleModelRoutes({ deps, authed }: RouterContext) {
     probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
       async ({ context, input }) => {
         await requirePersonalModels(deps, context.actor);
+        await enforceModelProbeRateLimit(
+          deps.prisma,
+          context.actor.userId,
+          "models/probeOpenAiCompatible",
+        );
         assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
         const preset = compatibleEndpointPreset(input.baseUrl);
         let apiKey = input.apiKey;
@@ -103,6 +109,11 @@ export function compatibleModelRoutes({ deps, authed }: RouterContext) {
     ),
     testCompatibleModel: authed.models.testCompatibleModel.handler(async ({ context, input }) => {
       await requirePersonalModels(deps, context.actor);
+      await enforceModelProbeRateLimit(
+        deps.prisma,
+        context.actor.userId,
+        "models/testCompatibleModel",
+      );
       assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
       const credential = await findModelCredentialById(
         deps.prisma,

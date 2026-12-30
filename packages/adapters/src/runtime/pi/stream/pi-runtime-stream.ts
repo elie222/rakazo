@@ -9,6 +9,7 @@ import type {
   ModelsSimpleStreamOptions,
   ProviderHeaders,
 } from "@earendil-works/pi-ai";
+import { getCurrentTools } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
@@ -30,6 +31,7 @@ import {
   operatorMaxTokens,
   resolveCompletionMaxTokens,
 } from "../pi-runtime-limits.js";
+import { parseDsmlToolCalls } from "./pi-dsml-tool-calls.js";
 
 /** Stable OpenCode affinity id for a bot conversation (and optional nested agent). */
 export function conversationSessionId(threadId: string, botId: string, agentId?: string): string {
@@ -375,7 +377,9 @@ export function reliableModelStream(
     const stream = runStream
       ? runStream(preparedOptions)
       : models.streamSimple(model, context, preparedOptions);
-    return watchdog.wrap(stream);
+    const guarded = watchdog.wrap(stream);
+    const tools = context.tools?.length ? context.tools : getCurrentTools(context.messages);
+    return tools.length > 0 ? parseDsmlToolCalls(guarded, tools) : guarded;
   } catch (error) {
     watchdog.dispose();
     throw error;

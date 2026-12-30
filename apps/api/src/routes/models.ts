@@ -54,6 +54,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
+import { enforceModelProbeRateLimit } from "../auth/shared-rate-limit.js";
 import {
   assertCompatibleDefaultChange,
   disconnectedModelChoices,
@@ -325,6 +326,7 @@ export function modelsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       connect: authed.models.connect.handler(async ({ context, input }) => {
+        await enforceModelProbeRateLimit(deps.prisma, context.actor.userId, "models/connect");
         const { record } = await startModelConnect(deps, context.actor, "api_key", input.provider, {
           surface: input.surface,
           appVersion: input.appVersion,

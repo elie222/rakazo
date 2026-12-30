@@ -68,6 +68,8 @@ import { activateByokPlan } from "./activate-byok-plan.js";
 import { notifyCreditsAdded, refreshOrganizationCredits } from "./billing-credits-refresh.js";
 import * as err from "./billing-errors.js";
 import type { BillingService } from "./billing-service.js";
+import type { BlockedTrialCardRule } from "./blocked-trial-cards.js";
+import { loadAllowedSubscription } from "./blocked-trial-cards.js";
 import { createByokPlanChanger } from "./byok-plan-changes.js";
 import {
   byokTierOffers,
@@ -119,6 +121,7 @@ export function createBillingService(deps: {
   experiments?: Experiments;
   partnerProgram?: PartnerProgram;
   scheduleLifecycleEmail?: ScheduleLifecycleEmail;
+  blockedTrialCards?: readonly BlockedTrialCardRule[];
   onCreditsAdded?: (organizationId: string) => Promise<void> | void;
 }): BillingService {
   const { prisma, provider } = deps;
@@ -180,20 +183,15 @@ export function createBillingService(deps: {
     await bestEffort("seat count after a billing change", reconcileSeats({ customerId }));
   }
 
+  const asSystemClient = <T>(work: () => Promise<T>) =>
+    runWithLogContext({ "client.os": undefined, "client.app_version": undefined }, work);
+  const pull = (customerId: string) => asSystemClient(() => pullSnapshot(customerId));
   const { reconcileSeats, drainSeatUpdates } = createSeatReconciliation(
     prisma,
     provider,
     pull,
     deps.seatBackups,
   );
-
-  // A member refreshing the provider snapshot need not be the owner who made the purchase.
-  function asSystemClient<T>(work: () => Promise<T>): Promise<T> {
-    return runWithLogContext({ "client.os": undefined, "client.app_version": undefined }, work);
-  }
-  function pull(customerId: string): Promise<void> {
-    return asSystemClient(() => pullSnapshot(customerId));
-  }
 
   async function pullSnapshot(customerId: string): Promise<void> {
     const account = modelCredits
@@ -227,7 +225,7 @@ export function createBillingService(deps: {
     }
     if (account?.storePurchaseToken) return;
     const result = await syncBillingSnapshot(prisma, customerId, () =>
-      provider.getCustomerSubscription(customerId),
+      loadAllowedSubscription(provider, customerId, deps.blockedTrialCards),
     );
     if (!result) {
       getLogger().warn("billing sync for unknown customer", { "billing.customer_id": customerId });
