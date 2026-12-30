@@ -1,12 +1,5 @@
 import type { SkillDirectoryEntry } from "@rakazo/contracts";
-import {
-  ClientError,
-  cancelResponseBody,
-  deadlineSignal,
-  isRecord,
-  ResponseTooLargeError,
-  readResponseTextWithin,
-} from "@rakazo/core";
+import { ClientError, fetchDirectorySearchJson, isRecord } from "@rakazo/core";
 
 const SKILLS_DIRECTORY_URL = "https://skills.sh/api/search";
 const RESPONSE_LIMIT = 512_000;
@@ -32,34 +25,14 @@ export async function searchSkillDirectory(input: {
   searchUrl.searchParams.set("q", query);
   searchUrl.searchParams.set("limit", String(SEARCH_LIMIT));
 
-  let response: Response;
-  try {
-    response = await (input.fetch ?? globalThis.fetch)(searchUrl, {
-      headers: { accept: "application/json" },
-      redirect: "manual",
-      signal: deadlineSignal(5_000, input.signal),
-    });
-  } catch (error) {
-    if (input.signal.aborted) throw error;
-    throw new SkillDirectoryUnavailableError(undefined, { cause: error });
-  }
-  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
-    cancelResponseBody(response);
-    throw new SkillDirectoryUnavailableError("Skill directory redirects are not allowed");
-  }
-  if (!response.ok) {
-    cancelResponseBody(response);
-    throw new SkillDirectoryUnavailableError(`Skill directory returned HTTP ${response.status}`);
-  }
-  const body = await readBoundedBody(response, input.signal);
-  let payload: unknown;
-  try {
-    payload = JSON.parse(body);
-  } catch (error) {
-    throw new SkillDirectoryUnavailableError("Skill directory returned an invalid response", {
-      cause: error,
-    });
-  }
+  const payload = await fetchDirectorySearchJson({
+    url: searchUrl,
+    signal: input.signal,
+    fetch: input.fetch,
+    maxBytes: RESPONSE_LIMIT,
+    label: "Skill directory",
+    unavailableError: (message, options) => new SkillDirectoryUnavailableError(message, options),
+  });
   if (!isRecord(payload) || !Array.isArray(payload.skills)) {
     throw new SkillDirectoryUnavailableError("Skill directory returned an invalid response");
   }
@@ -73,22 +46,6 @@ export async function searchSkillDirectory(input: {
     if (!existing || entry.installs > existing.installs) byRepo.set(key, entry);
   }
   return [...byRepo.values()].slice(0, SEARCH_LIMIT);
-}
-
-async function readBoundedBody(response: Response, signal: AbortSignal): Promise<string> {
-  try {
-    return await readResponseTextWithin(response, {
-      maxBytes: RESPONSE_LIMIT,
-      tooLargeMessage: "Skill directory response is too large",
-      signal,
-    });
-  } catch (error) {
-    if (error instanceof ResponseTooLargeError) {
-      throw new SkillDirectoryUnavailableError(error.message);
-    }
-    if (error instanceof SkillDirectoryUnavailableError || signal.aborted) throw error;
-    throw new SkillDirectoryUnavailableError(undefined, { cause: error });
-  }
 }
 
 function normalizeEntry(value: unknown): SkillDirectoryEntry | null {
