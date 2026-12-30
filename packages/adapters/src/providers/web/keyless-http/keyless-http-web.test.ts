@@ -71,23 +71,56 @@ describe("keyless HTTP web provider", () => {
     await expect(provider.search({ query: "challenge anomaly" }, ctx)).resolves.toEqual([]);
     expect(fallback.lastSearch).toBeUndefined();
   });
-  it.each(["Text/Plain; charset=utf-8", "text/markdown"])(
-    "preserves literal %s content through the fetch tool",
+  it.each([
+    "Text/Plain; charset=utf-8",
+    "text/markdown",
+    "text/csv; charset=utf-8",
+    "text/tab-separated-values",
+    "text/css",
+    "text/javascript",
+    "application/javascript",
+    "text/x-python",
+    "application/x-ndjson",
+    "application/x-sh",
+    "application/yaml",
+    "text/yaml",
+    "application/openapi+yaml",
+    "application/toml",
+  ])("preserves literal %s content through the fetch tool", async (contentType) => {
+    const body = "Use <project-root>/src &amp; keep  spacing\n  indented\nempty\t\tcolumn\n";
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(body, { headers: { "content-type": contentType } }),
+      resolveHostname: publicResolver,
+    });
+
+    await expect(
+      webFetchFromTool(provider, ctx, { url: "https://example.test/doc" }),
+    ).resolves.toEqual({
+      url: "https://example.test/doc",
+      title: "Untitled",
+      text: body,
+      truncated: false,
+    });
+  });
+
+  it.each(["application/xml", "Text/XML; charset=utf-8"])(
+    "preserves %s that is not a feed",
     async (contentType) => {
-      const body = "Use <project-root>/src &amp; keep  spacing\n  indented\n";
+      const body = `<?xml version="1.0"?>
+<urlset>
+  <url>
+    <loc>https://example.test/a</loc>
+    <priority>0.8</priority>
+  </url>
+</urlset>
+`;
       const provider = new KeylessHttpWebProvider({
         fetch: async () => new Response(body, { headers: { "content-type": contentType } }),
         resolveHostname: publicResolver,
       });
-
       await expect(
-        webFetchFromTool(provider, ctx, { url: "https://example.test/doc" }),
-      ).resolves.toEqual({
-        url: "https://example.test/doc",
-        title: "Untitled",
-        text: body,
-        truncated: false,
-      });
+        webFetchFromTool(provider, ctx, { url: "https://example.test/sitemap.xml" }),
+      ).resolves.toMatchObject({ title: "Untitled", text: body });
     },
   );
 
@@ -218,6 +251,9 @@ describe("keyless HTTP web provider", () => {
       "application/jsonp",
       "application/problem+json-extra",
       "text/html; profile=application/json",
+      "application/xhtml+xml",
+      "image/svg+xml",
+      "text/x-server-parsed-html",
     ]) {
       const provider = new KeylessHttpWebProvider({
         fetch: async () =>
