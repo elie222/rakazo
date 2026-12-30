@@ -11,7 +11,8 @@ import {
 import type { Actor, McpServerConfigInput, RpcInput } from "@rakazo/contracts";
 import { MCP_OAUTH_REDIRECT_MISMATCH } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+import type { Prisma   recordSecurityEvent,
+} from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
@@ -649,9 +650,20 @@ export function mcpRoutes(ctx: RouterContext) {
         save: authed.mcp.servers.save.handler(({ context, input }) =>
           updateMcpServer(context.actor, input, input.access),
         ),
-        reveal: authed.mcp.servers.reveal.handler(({ context, input }) =>
-          revealMcpCredential(deps, context.actor, input.id),
-        ),
+        reveal: authed.mcp.servers.reveal.handler(async ({ context, input }) => {
+          const revealed = await revealMcpCredential(deps, context.actor, input.id);
+          await recordSecurityEvent({
+            type: "credential.revealed",
+            userId: context.actor.userId,
+            spaceId: context.actor.spaceId,
+            metadata: {
+              procedure: "mcp.servers.reveal",
+              kind: "mcp_server",
+              mcpServerId: input.id,
+            },
+          });
+          return revealed;
+        }),
         test: authed.mcp.servers.test.handler(async ({ context, input }) => {
           const { actor } = context;
           const scopeFor = (organizationId: string | null) => ({
