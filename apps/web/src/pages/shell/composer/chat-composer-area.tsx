@@ -60,6 +60,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   artifactTarget,
   mentionTargets,
   agentSkills,
+  onMentionOpen,
   onSlashOpen,
   openSettings,
   openChatSettings,
@@ -92,6 +93,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   artifactTarget: ArtifactTarget;
   mentionTargets: ComposerProps["mentionTargets"];
   agentSkills: AgentSkillCatalogEntry[];
+  onMentionOpen?: () => void;
   onSlashOpen: () => void;
   openSettings: (
     section: SettingsSection,
@@ -360,6 +362,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
         onClearReply={composer.clearReply}
         mentionTargets={mentionTargets}
         agentSkills={agentSkills}
+        onMentionOpen={onMentionOpen}
         onSlashOpen={onSlashOpen}
         hiddenSlashActions={!startSideChat ? GROUP_HIDDEN_SLASH_ACTIONS : undefined}
         onSlashAction={handleSlashAction}

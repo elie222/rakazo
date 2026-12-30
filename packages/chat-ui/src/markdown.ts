@@ -9,6 +9,8 @@ import {
 } from "@rakazo/core/user-markdown";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import type { LinkFavicons } from "./markdown-context";
+import { LinkFaviconsContext } from "./markdown-context";
 
 export {
   chatGfm,
@@ -16,6 +18,8 @@ export {
   plainTextLinkParts,
   sanitizeMarkdownUrl,
 } from "@rakazo/core/user-markdown";
+export type { LinkFavicons } from "./markdown-context";
+export { LinkFaviconsContext, RemoteImagesContext } from "./markdown-context";
 
 export type ChatMarkdownProps = {
   children: string;
@@ -318,9 +322,6 @@ export function remoteMarkdownImage(url: string): { href: string; host: string }
   }
 }
 
-/** Whether remote markdown images load without a tap. Apps provide the reader's device setting. */
-export const RemoteImagesContext = createContext(false);
-
 // Images the reader chose to load stay loaded for the session, even after a bubble remounts.
 const loadedRemoteImages = new Set<string>();
 
@@ -345,21 +346,6 @@ export function markRemoteImageLoaded(href: string): void {
 export function linkFaviconOrigin(href: string): string | undefined {
   return httpUrl(href)?.origin;
 }
-
-/**
- * Where link icons come from. Apps load them through the Rakazo API, which fetches and caches
- * them, so a device never contacts the linked site or an icon service. `globe` is the native
- * fallback glyph; web draws its own.
- */
-export type LinkFavicons = {
-  /** Cache scope for the API serving these answers. */
-  endpoint?: string;
-  /** `retry` means the server was too busy to look, not that the site has no icon. */
-  load(origin: string): Promise<{ icon: string | null; retry?: boolean }>;
-  globe?: ReactNode;
-};
-
-export const LinkFaviconsContext = createContext<LinkFavicons | null>(null);
 
 /** True while a reply streams: a half-written autolink host must not be looked up. */
 export const LinkFaviconsPausedContext = createContext(false);

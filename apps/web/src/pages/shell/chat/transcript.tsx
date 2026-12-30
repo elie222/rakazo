@@ -274,15 +274,7 @@ export const Transcript = memo(function Transcript({
   const committedMentions = useRef(new Map<string, ChildBotBlock[]>());
   const mentionView = useMemo(() => {
     const view = projectBotMentions(messages);
-    for (const [id, mentions] of view.mentions) {
-      const previous = committedMentions.current.get(id);
-      if (
-        previous?.length === mentions.length &&
-        mentions.every((block, index) => block === previous[index])
-      ) {
-        view.mentions.set(id, previous);
-      }
-    }
+    reuseUnchangedLists(view.mentions, committedMentions.current);
     return view;
   }, [messages]);
   const committedPages = useRef<ReturnType<typeof projectPageCards> | null>(null);
@@ -290,18 +282,16 @@ export const Transcript = memo(function Transcript({
     const view = projectPageCards(mentionView.visibleMessages);
     const committed = committedPages.current;
     if (!committed) return view;
-    for (const [id, pages] of view.pages) {
-      const previous = committed.pages.get(id);
-      if (
-        previous?.length === pages.length &&
-        pages.every((block, index) => block === previous[index])
-      ) {
-        view.pages.set(id, previous);
-      }
-    }
+    reuseUnchangedLists(view.pages, committed.pages);
     if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
     return view;
   }, [mentionView]);
+  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
+  const reactionView = useMemo(() => {
+    const view = projectMessageReactions(pageView.visibleMessages);
+    stabilizeReactionMaps(view.reactions, committedReactions.current);
+    return view;
+  }, [pageView]);
   // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
   // callback that would rerender every memoized message.
   const foldViews = useRef({ mentionView, pageView });
@@ -309,7 +299,8 @@ export const Transcript = memo(function Transcript({
     foldViews.current = { mentionView, pageView };
     committedMentions.current = mentionView.mentions;
     committedPages.current = pageView;
-  }, [mentionView, pageView]);
+    committedReactions.current = reactionView.reactions;
+  }, [mentionView, pageView, reactionView]);
   const jumpToMessage = useCallback(
     (messageId: string) => {
       const views = foldViews.current;
@@ -318,15 +309,6 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
-  const reactionView = useMemo(() => {
-    const view = projectMessageReactions(pageView.visibleMessages);
-    stabilizeReactionMaps(view.reactions, committedReactions.current);
-    return view;
-  }, [pageView]);
-  useLayoutEffect(() => {
-    committedReactions.current = reactionView.reactions;
-  }, [reactionView]);
   const pointPanel = use(PointPanelContext);
   const { separateAnswers, items, exchanges, separatorIds, unreadDividerId } = useTranscriptRows({
     visibleMessages: reactionView.visibleMessages,
@@ -358,6 +340,27 @@ export const Transcript = memo(function Transcript({
         );
     return showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   }, [items, exchanges, pointPanel, showTail]);
+  const progressKeys = useRef(new Map<string, string>());
+  const rowKey = (message: ThreadMessage, index: number) => {
+    const base = helperRowKey(message);
+    const runId = message.runId;
+    if (base !== message.id || !runId || message.role !== "bot") return base;
+    const progressId = `progress:${runId}`;
+    const owner = progressKeys.current.get(runId);
+    if (message.id === progressId) {
+      if (owner === undefined) progressKeys.current.set(runId, "");
+      return owner ? `live:${progressId}` : progressId;
+    }
+    if (owner === message.id) return progressId;
+    if (owner !== "" || messageById.has(progressId)) return base;
+    for (let j = index + 1; j < shownItems.length; j += 1) {
+      const later = shownItems[j];
+      const m = later?.kind === "message" ? later.message : null;
+      if (m?.role === "bot" && m.runId === runId) return base;
+    }
+    progressKeys.current.set(runId, message.id);
+    return progressId;
+  };
   const continuedSenderIds = useMemo(
     () =>
       continuedSenderMessageIds(
@@ -806,22 +809,17 @@ export const Transcript = memo(function Transcript({
               {t`Load earlier messages`}
             </Button>
           ) : null}
-          {shownItems.map((item) => {
+          {shownItems.map((item, index) => {
             if (item.kind === "voiceChat") {
+              const first = item.messages[0];
+              const hasSep = Boolean(first && separatorIds.has(first.id));
               return (
                 <div key={item.key}>
-                  {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
-                    <TimeSeparator
-                      createdAt={item.messages[0].createdAt}
-                      locale={i18n.locale || "en"}
-                    />
+                  {hasSep && first ? (
+                    <TimeSeparator createdAt={first.createdAt} locale={i18n.locale || "en"} />
                   ) : null}
                   {voiceChatHoldsMessage(item, unreadDividerId) ? (
-                    <UnreadDivider
-                      afterSeparator={Boolean(
-                        item.messages[0] && separatorIds.has(item.messages[0].id),
-                      )}
-                    />
+                    <UnreadDivider afterSeparator={hasSep} />
                   ) : null}
                   <LazyVoiceChatCard
                     group={item}
@@ -838,7 +836,7 @@ export const Transcript = memo(function Transcript({
             const own = isOwnMessage(message, meId);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
-              <Fragment key={helperRowKey(message)}>
+              <Fragment key={rowKey(message, index)}>
                 {separatorIds.has(message.id) ? (
                   <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
                 ) : null}
@@ -989,4 +987,13 @@ export const Transcript = memo(function Transcript({
 
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
+}
+
+function reuseUnchangedLists<T>(next: Map<string, T[]>, previous?: Map<string, T[]>) {
+  if (!previous) return;
+  for (const [id, list] of next) {
+    const prior = previous.get(id);
+    if (prior?.length === list.length && list.every((item, i) => item === prior[i]))
+      next.set(id, prior);
+  }
 }

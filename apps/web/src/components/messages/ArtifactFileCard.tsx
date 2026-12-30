@@ -35,8 +35,12 @@ import { BuiCard } from "../ai/primitives";
 import { SpeechRateButton } from "../call/SpeechRateButton";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
-import { PdfViewer } from "./PdfViewer";
-import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
+
+const PdfViewer = lazyComponent(() => import("./PdfViewer").then((module) => module.PdfViewer));
+
+const SandboxedHtmlViewer = lazyComponent(() =>
+  import("./SandboxedHtmlViewer").then((module) => module.SandboxedHtmlViewer),
+);
 
 const TextArtifactPreview = lazyComponent(() =>
   import("./TextArtifactPreview").then((module) => module.TextArtifactPreview),
@@ -317,9 +321,13 @@ function FilePreview({
             {state.message}
           </Notice>
         ) : kind === "html" && state.text !== undefined ? (
-          <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
+          <Suspense fallback={loadingPreview}>
+            <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
+          </Suspense>
         ) : kind === "pdf" ? (
-          <PdfViewer bytes={state.bytes} title={name} />
+          <Suspense fallback={loadingPreview}>
+            <PdfViewer bytes={state.bytes} title={name} />
+          </Suspense>
         ) : state.text !== undefined && kind === "text" ? (
           <Suspense fallback={loadingPreview}>
             <TextArtifactPreview text={state.text} name={name} />
