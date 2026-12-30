@@ -108,7 +108,7 @@ describeMessaging("messaging surface journeys", () => {
       dataDir,
       sandboxProvider: "fake",
       agentRuntime: "scripted",
-      // These journeys exercise the Poke-style open line; the linking journey
+      // These journeys exercise the open signup line; the linking journey
       // below covers the default (linking-only) posture explicitly.
       messagingOpenSignup: true,
       messaging,

@@ -44,6 +44,10 @@ The 1,000-line limit is stricter. Keep the `max-file-lines.mjs` rule name and it
 
 `no-unreferenced-exports.test.mjs` fails when an export in `apps/*` or `packages/*` is named in no other tracked file: delete the code, or drop `export` when only its own file uses it. Its baseline lists today's leftovers as `path:name`; the check also fails on a line that is already fixed, so run `node scripts/checks/no-unreferenced-exports.mjs --tighten` after a cleanup to drop it. Tightening never adds lines; adding one is a hand edit that review will see.
 
+## Duplicate comments
+
+`no-duplicate-comments.test.mjs` scans production `.ts`/`.tsx`/`.js`/`.mjs` files (skipping tests, generated files, lint directives and license headers) and fails when a normalized comment sentence of 5 or more words appears in 3 or more files beyond its baseline count. Extract the shared primitive or check instead of repeating the note; run `node scripts/checks/no-duplicate-comments.mjs --tighten` after removing copies to lower the baseline.
+
 ## Compatibility shims
 
 Code kept only so the previous release keeps working during a deploy carries `compat-shim(after vX.Y.Z)` in a comment, naming the latest release in `CHANGELOG.md` when it was added. The shim ships in the next release; once a second one follows, nothing running needs it, and `compat-shims.test.mjs` fails until it is removed. That failure usually lands on the release pull request, which removes the shims it names. Migrations are not scanned: an applied migration never changes, so a shim it creates is removed by a later migration, with the marker on the code that still relies on it.
