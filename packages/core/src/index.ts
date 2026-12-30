@@ -108,6 +108,7 @@ export * from "./deployment/self-update.js";
 export * from "./devices/serve-native-requests.js";
 export * from "./devices/user-device-client.js";
 export * from "./integrations/app-connect.js";
+export * from "./integrations/app-connect-pause.js";
 export * from "./integrations/cloud-agent.js";
 export * from "./integrations/connected-apps.js";
 export * from "./integrations/connection-catalog.js";
