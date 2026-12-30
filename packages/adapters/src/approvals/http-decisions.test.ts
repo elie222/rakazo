@@ -1,7 +1,7 @@
 import type { AdapterContext, DecisionRequest } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { estimateTextTokens } from "../runtime/context/context-selection.js";
-import { HttpDecisionProvider } from "./http-decisions.js";
+import { HttpDecisionProvider, normalizeSystemOneEndpoint } from "./http-decisions.js";
 
 const context: AdapterContext = {
   operationId: "review",
@@ -376,4 +376,32 @@ it("releases an observer intent when cancellation happens before dispatch", asyn
   ).rejects.toMatchObject({ kind: "unavailable" });
   expect(fetchMock).not.toHaveBeenCalled();
   expect(afterCall).toHaveBeenCalledWith("intent", null);
+});
+
+it("normalizes and validates TypeSafe-compatible SystemOne endpoints", async () => {
+  expect(normalizeSystemOneEndpoint("https://decision.example.com/v1/")).toBe(
+    "https://decision.example.com/v1/systemone",
+  );
+  expect(normalizeSystemOneEndpoint("https://decision.example.com/v1/systemone")).toBe(
+    "https://decision.example.com/v1/systemone",
+  );
+  expect(normalizeSystemOneEndpoint("http://127.0.0.1:8080/v1")).toBe(
+    "http://127.0.0.1:8080/v1/systemone",
+  );
+  expect(() => normalizeSystemOneEndpoint("http://example.com/v1")).toThrow();
+  expect(() => normalizeSystemOneEndpoint("https://user:pass@example.com/v1")).toThrow();
+  expect(() => normalizeSystemOneEndpoint("not a url")).toThrow();
+
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response());
+  await new HttpDecisionProvider("typesafe", {
+    apiKey: "fake-key",
+    endpoint: "https://decision.example.com/v1",
+    fetch: fetchMock,
+  }).decide({ ...request, model: "jev-1.16.0" }, context);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "https://decision.example.com/v1/systemone",
+    expect.objectContaining({
+      body: JSON.stringify({ ...request, model: "jev-1.16.0" }),
+    }),
+  );
 });
