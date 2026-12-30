@@ -297,11 +297,12 @@ describe("HTTP watch.track editing and noisy-watch self-healing", () => {
       endsAt: null,
     };
 
+    const target = { threadId: "thread-1", botId: routine.botId };
     fetch.mockImplementationOnce(async () => new Response('{"updated_at":"t2","incidents":[]}'));
     const third = await tickRoutineWatch(
       fullDeps,
       { ...baseRoutine, watchState: { ...baseline.state, consecutiveChanges: 2 } },
-      now,
+      target,
       now,
     );
     expect(third.run).toBe(true);
@@ -321,7 +322,7 @@ describe("HTTP watch.track editing and noisy-watch self-healing", () => {
         watch: { kind: "http", url: "https://example.com/status", track: ["id"] },
         watchState: { ...baseline.state, consecutiveChanges: 4 },
       },
-      now,
+      target,
       now,
     );
     expect(tracked.run).toBe(true);
