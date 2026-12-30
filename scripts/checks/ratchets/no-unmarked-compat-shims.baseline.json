@@ -7,7 +7,7 @@
   "packages/adapters/src/computers/computer-lifecycle.ts": 2,
   "packages/adapters/src/meetings/meeting-service.ts": 1,
   "packages/adapters/src/messaging/messaging-delivery.ts": 1,
-  "packages/adapters/src/messaging/messaging-outbound-queue.ts": 8,
+  "packages/adapters/src/messaging/messaging-outbound-queue.ts": 7,
   "packages/adapters/src/messaging/team-chat/team-chat.ts": 3,
   "packages/adapters/src/phone-calls/phone-call-service.ts": 1,
   "packages/adapters/src/providers/computer/local-vm/apple-container-sandbox.ts": 1,

@@ -1,6 +1,12 @@
 import type { Prisma } from "@rakazo/db";
-import { lockRows, mcpServerIn, serverSecretIn, serverSecretOwner } from "@rakazo/db";
-import { advisoryLock } from "../../locks/advisory-lock.js";
+import {
+  advisoryLock,
+  lockRows,
+  mcpOAuthMaterialLock,
+  mcpServerIn,
+  serverSecretIn,
+  serverSecretOwner,
+} from "@rakazo/db";
 import { McpCredentialRefusedError } from "./mcp-oauth-provider.js";
 
 type ActorRef = { spaceId: string; userId: string };
@@ -14,7 +20,7 @@ export function lockMcpOAuthMaterial(
   tx: Prisma.TransactionClient,
   serverId: string,
 ): Promise<unknown> {
-  return advisoryLock(tx, "mcp-oauth-material", serverId);
+  return advisoryLock(tx, mcpOAuthMaterialLock(serverId));
 }
 
 export async function snapshotMaterial(

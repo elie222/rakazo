@@ -48,6 +48,7 @@ export * from "./bots/teaching-recordings.js";
 export { botEventsVisibleWhere } from "./bots/viewer-threads.js";
 export * from "./computers/computer-runs.js";
 export * from "./computers/computers.js";
+export * from "./database/advisory-locks.js";
 export * from "./database/client.js";
 export * from "./database/database-access.js";
 export * from "./database/database-outage.js";

@@ -4,8 +4,8 @@ import { memberComputerCleanupJob } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, computerQuotaLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 
@@ -319,9 +319,7 @@ async function lockUserForComputerQuota(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   userId: string,
 ): Promise<void> {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 1))::text AS "lock"
-  `);
+  await advisoryLock(tx, computerQuotaLock(userId));
 }
 
 /**

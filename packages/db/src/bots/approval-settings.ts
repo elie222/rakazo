@@ -14,8 +14,8 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import * as z from "zod";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, approvalAccountLock, approvalRuleLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
 import { lockRows } from "../database/row-locks.js";
 import { storedText } from "../database/text-sanitization.js";
@@ -212,9 +212,7 @@ export async function lockApprovalRule(
   const owner =
     target === "account" ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${value}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, approvalRuleLock(owner, rule.matchKind, value));
 }
 
 /**
@@ -226,9 +224,7 @@ export async function lockAccountApprovals(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   scope: Scope,
 ) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-account:${scope.userId}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, approvalAccountLock(scope.userId));
 }
 
 /**
