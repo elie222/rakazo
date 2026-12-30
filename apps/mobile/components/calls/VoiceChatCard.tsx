@@ -1,6 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
+import type { CallClock } from "@rakazo/chat-ui/hooks";
+import { useVoiceChatDuration } from "@rakazo/chat-ui/hooks";
 import type { VoiceChatGroup } from "@rakazo/core";
-import { speechFromBlocks, voiceChatDuration, voiceChatSummary } from "@rakazo/core";
+import { speechFromBlocks, voiceChatSummary } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { Fragment, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -16,11 +18,13 @@ function clock(seconds: number): string {
 /** One call's exchange, collapsed to a card; expanding it shows the transcript. */
 export function VoiceChatCard({
   group,
+  callClock,
   selectedIds = null,
   onToggleSelection,
   onStartSelection,
 }: {
   group: VoiceChatGroup<MobileMessage>;
+  callClock: CallClock;
   /** The messages chosen to copy together; null while not choosing. */
   selectedIds?: ReadonlySet<string> | null;
   onToggleSelection?: (message: MobileMessage) => void;
@@ -34,11 +38,17 @@ export function VoiceChatCard({
     group.messages.some((message) => selectedIds?.has(message.id)),
   );
   const summary = voiceChatSummary(group);
+  const title = t`Voice chat`;
+  const duration = clock(useVoiceChatDuration(group, callClock));
   return (
     <View style={[styles.card, { backgroundColor: native.fill }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={open ? t`Hide transcript` : t`Show transcript`}
+        accessibilityLabel={
+          open
+            ? t`Hide transcript: ${title}, ${duration}`
+            : t`Show transcript: ${title}, ${duration}`
+        }
         accessibilityState={{ expanded: open }}
         onPress={() => {
           // Turns that are no longer shown must not stay chosen for the copy.
@@ -52,10 +62,8 @@ export function VoiceChatCard({
         style={styles.header}
       >
         <NativeSymbol ios="waveform" android="pulse-outline" size={16} color={tokens.foreground} />
-        <Text style={[styles.title, { color: tokens.foreground }]}>{t`Voice chat`}</Text>
-        <Text style={[styles.duration, { color: tokens.mutedForeground }]}>
-          {clock(voiceChatDuration(group))}
-        </Text>
+        <Text style={[styles.title, { color: tokens.foreground }]}>{title}</Text>
+        <Text style={[styles.duration, { color: tokens.mutedForeground }]}>{duration}</Text>
         <View style={styles.chevron}>
           <NativeSymbol
             ios={open ? "chevron.up" : "chevron.down"}

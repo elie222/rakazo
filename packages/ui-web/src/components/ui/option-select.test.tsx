@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";

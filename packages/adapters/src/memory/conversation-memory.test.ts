@@ -207,12 +207,14 @@ function harness(
     defaultScope?: "isolated" | "shared";
     /** The thread was deleted. */
     threadGone?: boolean;
+    memberCount?: number;
   } = {},
 ) {
-  const generations = options.generations ?? [3, 3];
+  const generations = [...(options.generations ?? [3])];
   const messages = options.messages ?? directMessages;
   const provider = memoryProvider();
   const prisma = {
+    event: { findFirst: vi.fn(async (): Promise<{ id: string } | null> => ({ id: "clear" })) },
     run: {
       findUnique: vi.fn(async () => ({
         id: "run-1",
@@ -221,6 +223,7 @@ function harness(
         threadId: "thread-1",
         userId: "user-1",
         sourceMessageId: options.sourceMessageId ?? "message-1",
+        createdAt: at(1),
       })),
     },
     thread: {
@@ -231,7 +234,8 @@ function harness(
               botId: options.groupId ? null : "bot-1",
               spaceId: "space-1",
               groupId: options.groupId ?? null,
-              historyCompactionGeneration: generations.shift() ?? 3,
+              historyCompactionGeneration:
+                generations.length > 1 ? generations.shift()! : generations[0]!,
             },
       ),
     },
@@ -263,6 +267,7 @@ function harness(
         return [bea].filter((bot) => where.id.in.includes(bot.id));
       }),
     },
+    spaceMember: { count: vi.fn(async () => options.memberCount ?? 1) },
     user: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         where.id.in.includes("user-2") ? [{ id: "user-2", name: "Sam" }] : [],
@@ -322,6 +327,94 @@ const fromBea = () =>
   });
 
 describe("retainRunConversation", () => {
+  it("retains a message this bot sent another bot as its own words", async () => {
+    const { deps, provider } = harness({
+      messages: [
+        message({ id: "message-1", seq: 1, role: "user" }, "Tell Bea a secret."),
+        message({
+          id: "r-2",
+          seq: 2,
+          role: "bot",
+          botId: "bot-1",
+          runId: "run-1",
+          blocks: [
+            {
+              kind: "bot_message_sent",
+              toBotId: "bot-2",
+              toBotName: "Bea",
+              text: "The 14th step only appears on the way down.",
+              intent: "fyi",
+            },
+          ],
+        }),
+        message({ id: "r-3", seq: 3, role: "bot", botId: "bot-1", runId: "run-1" }, "Sent."),
+      ],
+    });
+    await retainRunConversation(deps, "run-1");
+    expect(provider.retainConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turns: [
+          turn("user", "Tell Bea a secret.", 1),
+          turn("assistant", "[to Bea] The 14th step only appears on the way down.\n\nSent.", 3),
+        ],
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("retains a quiet peer reply without treating the tool's working note as conversation", async () => {
+    const { deps, provider } = harness({
+      sourceMessageId: "inbound-1",
+      messages: [
+        message({
+          id: "inbound-1",
+          seq: 1,
+          role: "user",
+          blocks: [
+            {
+              kind: "bot_message_received",
+              fromBotId: "bot-2",
+              fromBotName: "Bea",
+              text: "The calendar has been synced.",
+              intent: "status",
+            },
+          ],
+        }),
+        message({
+          id: "r-2",
+          seq: 2,
+          role: "bot",
+          botId: "bot-1",
+          runId: "run-1",
+          blocks: [
+            {
+              kind: "steps",
+              peerInline: true,
+              peerReply: "The Friday appointment is still missing.",
+              steps: [
+                {
+                  label: "Calendar",
+                  count: 1,
+                  note: "Checked the calendar.\n\nThe Friday appointment is still missing.",
+                },
+              ],
+            },
+          ],
+        }),
+      ],
+    });
+    await retainRunConversation(deps, "run-1");
+    expect(provider.retainConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turns: [
+          turn("user", "The calendar has been synced.", 1, "Bea"),
+          turn("assistant", "The Friday appointment is still missing.", 2),
+        ],
+      }),
+      expect.anything(),
+    );
+  });
+
   it.each([
     ["large messages", 40, '"\\😀'.repeat(4_000)],
     ["many messages", 400, "A short message."],
@@ -363,7 +456,7 @@ describe("retainRunConversation", () => {
       }
     },
   );
-  it.each([undefined, "", "   "])(
+  it.each([undefined, "   "])(
     "refuses to submit without a connection identity: %j",
     async (identity) => {
       const { deps, provider } = harness();
@@ -624,6 +717,27 @@ describe("retainRunConversation", () => {
     } as never);
     await retainRunConversation(deps, "run-1");
     expect(provider.retainConversation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["direct chat", {}],
+    ["group chat", { groupId: "group-1" }],
+  ])("names the only speaker of a %s turn in a shared Space", async (_case, chat) => {
+    const { deps, provider } = harness({
+      ...chat,
+      memberCount: 2,
+      messages: directMessages.filter((said) => said.id !== "steer-1"),
+    });
+    await retainRunConversation(deps, "run-1");
+    expect(provider.retainConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turns: [
+          turn("user", "I'm moving to Lisbon.", 1, "Sam"),
+          turn("assistant", "Which month?\n\nNoted.", 6),
+        ],
+      }),
+      expect.any(Object),
+    );
   });
 
   it("attributes source and steering messages to their own authors", async () => {
@@ -892,6 +1006,56 @@ describe("retainRunConversation", () => {
     const guard = deps.jobs.enqueue.mock.calls[0]![0];
     if (guard.name !== "memory.retain-turn") throw new Error("Wrong cleanup job");
     expect(guard.payload.pending).toMatchObject({ unconfirmed: true });
+    expect(deps.jobs.cancel).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pruned chat’s pending turn in its original session and stops when connection, storage or scope changes", async () => {
+    const { deps, provider, prisma } = harness({ generations: [4] });
+    prisma.event.findFirst.mockResolvedValue(null);
+    const target = {
+      connectionIdentity: "connection-1",
+      scope: "isolated" as const,
+      storage: "session" as const,
+      generation: 3,
+    };
+    Object.assign(provider, { conversationStorage: "session" });
+    const configured = { provider, defaultScope: target.scope };
+    deps.memoryProviders.resolve.mockResolvedValue(configured);
+    provider.retainConversation.mockResolvedValueOnce({
+      ok: false,
+      error: "expired",
+      accountRefused: true,
+    });
+    await expect(retainRunConversation(deps, "run-1", [], target)).resolves.toEqual({});
+    const replacement = {
+      ...configured,
+      provider: { ...provider, connectionIdentity: "replacement" },
+    };
+    deps.memoryProviders.resolve.mockResolvedValue(replacement);
+    await retainRunConversation(deps, "run-1", [], target);
+    deps.memoryProviders.resolve.mockResolvedValue(configured);
+    await retainRunConversation(deps, "run-1", [], { ...target, storage: "turn" });
+    await retainRunConversation(deps, "run-1", [], { ...target, scope: "shared" });
+    expect(provider.retainConversation).toHaveBeenCalledOnce();
+    await retainRunConversation(deps, "run-1", [], target);
+    expect(provider.retainConversation).toHaveBeenCalledTimes(2);
+    expect(provider.retainConversation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ generation: 3 }),
+      expect.anything(),
+    );
+    expect(provider.purgeHistory).not.toHaveBeenCalled();
+    expect(JSON.stringify(deps.jobs.enqueue.mock.calls)).not.toContain("Lisbon");
+  });
+
+  it("ends without a retry when the provider refuses the account", async () => {
+    const { deps, provider } = harness();
+    provider.retainConversation.mockResolvedValueOnce({
+      ok: false,
+      error: "memory request failed: 402",
+      accountRefused: true,
+    });
+    await expect(retainRunConversation(deps, "run-1")).resolves.toEqual({});
+    // An earlier attempt may have stored the turn, so its cleanup guard stays.
     expect(deps.jobs.cancel).not.toHaveBeenCalled();
   });
 });

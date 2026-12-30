@@ -8,12 +8,36 @@ import * as z from "zod";
 /** App-owned paths a link must not frame. */
 const RESERVED_PREFIXES = ["/app", "/api", "/rpc", "/novnc", "/health"];
 
+const BASE = "http://rakazo.invalid";
+
+/**
+ * The ways a proxy may route the path: as written (lower-cased), and percent-decoded and
+ * resolved again, so `/API`, `/%61pi`, `/x/..%2fapi` and `/api/%2f..` each count as `/api`.
+ * Undefined when the encoding is malformed or decodes to a protocol-relative or backslash path.
+ */
+function routedPathnames(pathname: string): string[] | undefined {
+  try {
+    // Re-encode ordinary spaces so valid `%20` segments stay path data while other whitespace remains rejected.
+    const decodedRaw = decodeURIComponent(pathname).toLowerCase().replaceAll(" ", "%20");
+    if (!decodedRaw.startsWith("/") || decodedRaw.startsWith("//") || /[\\\s]/.test(decodedRaw)) {
+      return undefined;
+    }
+    const decoded = new URL(decodedRaw, BASE);
+    if (decoded.origin !== BASE) return undefined;
+    return [pathname.toLowerCase(), decoded.pathname, decoded.pathname.replace(/\/{2,}/g, "/")];
+  } catch {
+    return undefined;
+  }
+}
+
 function isSameOriginPath(path: string) {
   if (!path.startsWith("/") || path.startsWith("//") || /[\\\s]/.test(path)) return false;
-  const url = new URL(path, "http://rakazo.invalid");
-  if (url.origin !== "http://rakazo.invalid") return false;
-  return !RESERVED_PREFIXES.some(
-    (prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+  const url = new URL(path, BASE);
+  if (url.origin !== BASE) return false;
+  const pathnames = routedPathnames(url.pathname);
+  if (pathnames === undefined) return false;
+  return !pathnames.some((pathname) =>
+    RESERVED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)),
   );
 }
 

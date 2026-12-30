@@ -5,6 +5,7 @@ import { sealTo } from "@rakazo/core/node/sealed-box";
 import { bestEffort } from "@rakazo/logging";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { warnJsonColumnOnce } from "../database/json-column.js";
+import { lockRows } from "../database/row-locks.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { appendEventInTransaction } from "./events.js";
@@ -41,8 +42,7 @@ function withoutBox(block: MessageBlock): MessageBlock {
 type QuestionRef = { spaceId: string; threadId: string; messageId: string };
 
 async function lockedQuestion(tx: Prisma.TransactionClient, ref: QuestionRef) {
-  // Thread row first, as every answer and run write takes it.
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${ref.threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: ref.threadId });
   const message = await tx.message.findFirst({
     where: { id: ref.messageId, threadId: ref.threadId, role: "bot", runId: { not: null } },
     select: { id: true, blocks: true, botId: true, runId: true },

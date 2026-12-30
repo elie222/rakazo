@@ -6,7 +6,11 @@ import { getLogger } from "@rakazo/logging";
 export type { IncomingCallNotification as IncomingCallPush } from "@rakazo/adapter-kit";
 
 export interface VoipPushProvider {
-  send(token: string, call: IncomingCallPush): Promise<"sent" | "invalid" | "unavailable">;
+  send(
+    token: string,
+    call: IncomingCallPush,
+    appId?: string,
+  ): Promise<"sent" | "invalid" | "unavailable">;
 }
 
 export type ApnsVoipConfig = {
@@ -15,6 +19,7 @@ export type ApnsVoipConfig = {
   privateKey: string;
   environment: "sandbox" | "production";
   bundleId: string;
+  additionalBundleIds?: readonly string[];
 };
 
 export type ApnsTransport = (
@@ -61,10 +66,17 @@ const apnsTransport: ApnsTransport = (origin, headers, body) =>
     request.end(body);
   });
 
+/** Replies that blame the token, but also come back for every token when the environment or bundle is wrong. */
+const TOKEN_REJECTIONS = new Set(["BadDeviceToken", "DeviceTokenNotForTopic"]);
+/** How long a delivered push vouches for this client's environment and bundle. */
+const CONFIRMED_SETUP_MS = 24 * 60 * 60 * 1000;
+
 /** Signs and sends one APNs request; each push type adds its own topic and payload. */
 export class ApnsClient {
   private readonly key;
   private jwt?: { value: string; issuedAt: number };
+  /** Each accepted topic proves its own bundle is reachable in this environment. */
+  private readonly deliveredAt = new Map<string, number>();
   constructor(
     readonly config: ApnsVoipConfig,
     private readonly transport: ApnsTransport = apnsTransport,
@@ -97,7 +109,9 @@ export class ApnsClient {
       topic: string;
       pushType: string;
       priority: 5 | 10;
-      expiration: number;
+      expiration?: number;
+      /** A newer push with the same id replaces the one still on screen. */
+      collapseId?: string;
       body: unknown;
     },
     failureEvent: string,
@@ -114,16 +128,32 @@ export class ApnsClient {
           "apns-topic": request.topic,
           "apns-push-type": request.pushType,
           "apns-priority": String(request.priority),
-          "apns-expiration": String(request.expiration),
+          ...(request.expiration === undefined
+            ? {}
+            : { "apns-expiration": String(request.expiration) }),
+          ...(request.collapseId === undefined ? {} : { "apns-collapse-id": request.collapseId }),
           "content-type": "application/json",
         },
         JSON.stringify(request.body),
       );
       if (reply.status === 410 || reply.reason === "Unregistered") return "invalid";
-      if (reply.status === 200) return "sent";
-      // BadDeviceToken also means a sandbox/production mismatch, so it never drops the token.
-      getLogger().warn(failureEvent, { status: reply.status, reason: reply.reason });
-      return "unavailable";
+      if (reply.status === 200) {
+        this.deliveredAt.set(request.topic, Date.now());
+        return "sent";
+      }
+      // A sandbox/production or bundle mismatch rejects every token the same way, so a token is
+      // only dropped once another push from this client got through, e.g. an App Store build's
+      // token registered with a server that sends for a development build.
+      const deliveredAt = this.deliveredAt.get(request.topic);
+      const confirmed = deliveredAt !== undefined && Date.now() - deliveredAt < CONFIRMED_SETUP_MS;
+      const rejected =
+        confirmed && reply.reason !== undefined && TOKEN_REJECTIONS.has(reply.reason);
+      getLogger().warn(failureEvent, {
+        status: reply.status,
+        reason: reply.reason,
+        ...(rejected ? { dropped: true } : {}),
+      });
+      return rejected ? "invalid" : "unavailable";
     } catch (error) {
       getLogger().warn(failureEvent, { error });
       return "unavailable";
@@ -136,13 +166,22 @@ export class ApnsVoipProvider implements VoipPushProvider {
   constructor(config: ApnsVoipConfig, transport?: ApnsTransport) {
     this.client = new ApnsClient(config, transport);
   }
-  async send(token: string, call: IncomingCallPush): Promise<"sent" | "invalid" | "unavailable"> {
-    const expiration = Math.floor(Date.parse(call.expiresAt) / 1000);
-    if (!(expiration > Date.now() / 1000)) return "unavailable";
+  async send(
+    token: string,
+    call: IncomingCallPush,
+    appId?: string,
+  ): Promise<"sent" | "invalid" | "unavailable"> {
+    const { bundleId, additionalBundleIds } = this.client.config;
+    if (appId && appId !== bundleId && !additionalBundleIds?.includes(appId)) return "unavailable";
+    const expiresAt = Date.parse(call.expiresAt);
+    const now = Date.now();
+    const expiration = Math.floor(expiresAt / 1000);
+    if (!(expiration > now / 1000)) return "unavailable";
+    const botName = call.botName.slice(0, 100);
     return this.client.send(
       token,
       {
-        topic: `${this.client.config.bundleId}.voip`,
+        topic: `${appId ?? bundleId}.voip`,
         pushType: "voip",
         priority: 10,
         expiration,
@@ -150,8 +189,17 @@ export class ApnsVoipProvider implements VoipPushProvider {
           aps: {},
           callId: call.callId,
           botId: call.botId,
-          botName: call.botName.slice(0, 100),
+          botName,
           expiresAt: call.expiresAt,
+          ...(appId && {
+            "exact-call": {
+              id: call.callId,
+              handle: call.botId,
+              displayName: botName,
+              expiry: expiresAt - now,
+              data: { spaceId: call.spaceId, expiresAt: call.expiresAt },
+            },
+          }),
         },
       },
       "call.voip_push_failed",

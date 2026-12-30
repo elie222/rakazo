@@ -12,6 +12,7 @@ import type {
 } from "./thread-snapshot-events.js";
 import {
   activeThreadRuns,
+  groupRunHeadline,
   mergeThreadSnapshot,
   reduceThreadSnapshot,
 } from "./thread-snapshot-events.js";
@@ -433,6 +434,57 @@ describe("mergeThreadSnapshot properties", () => {
         expect(ids).toEqual([...new Set(ids)]);
       }),
       { seed: 42, numRuns: 100 },
+    );
+  });
+});
+
+describe("group headline and late-wait properties", () => {
+  it("never resurrects a failed run or drifts from groupRunHeadline on out-of-order wait events", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.oneof(runStarted, runWaiting, runEnded), { minLength: 1, maxLength: 20 }),
+        (events) => {
+          let state: LiveThreadSnapshot | null = {
+            threadId: "thread-1",
+            groupId: "group-1",
+            olderCursor: null,
+            messages: [],
+            run: null,
+            activeRuns: [],
+          };
+          for (const [index, raw] of events.entries()) {
+            const event: ThreadSnapshotEvent = {
+              ...raw,
+              threadId: "thread-1",
+              seq: index + 1,
+              createdAt: new Date(1_760_000_000_000 + index * 1000).toISOString(),
+            };
+            const prev = state;
+            state = reduceThreadSnapshot(state, event);
+            if (!state?.activeRuns) continue;
+            const isWait =
+              event.type === "run.waiting_input" || event.type === "computer.takeover.requested";
+            if (isWait && event.runId && prev) {
+              const wasTerminalInRun =
+                prev.run?.id === event.runId && !isActive(prev.run.status as RunStatus);
+              const wasLatestTerminal =
+                prev.latestTerminal?.id === event.runId &&
+                !prev.activeRuns?.some((candidate) => candidate.id === event.runId);
+              if (wasTerminalInRun || wasLatestTerminal) {
+                expect(state.activeRuns.some((candidate) => candidate.id === event.runId)).toBe(
+                  false,
+                );
+                if (wasTerminalInRun) {
+                  expect(state.run?.status).toBe(prev.run?.status);
+                }
+              }
+            }
+            const failure = state.run?.status === "failed" ? state.run : null;
+            expect(state.run).toEqual(groupRunHeadline(state.activeRuns, failure));
+          }
+        },
+      ),
+      { seed: 20261215, numRuns: 150 },
     );
   });
 });

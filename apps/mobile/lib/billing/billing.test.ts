@@ -1,9 +1,9 @@
 import type { BillingStatus } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
+  checkoutRoute,
   currentPlan,
   ownKeyOffer,
-  ownKeySubscriptionCents,
   planEndsAt,
   purchaseCompleted,
   subscribedPlan,
@@ -31,6 +31,13 @@ function status(overrides: Partial<BillingStatus> = {}): BillingStatus {
     ...overrides,
   };
 }
+
+it("prefers native checkout for Standard and always sends credit plans to the web", () => {
+  expect(checkoutRoute("byok", true)).toBe("store");
+  expect(checkoutRoute("byok", false)).toBe("web");
+  expect(checkoutRoute("credits", true)).toBe("web");
+  expect(checkoutRoute("credits", false)).toBe("web");
+});
 
 describe("own-key offer", () => {
   it("leads with the trial until it has been used", () => {
@@ -100,10 +107,9 @@ describe("purchase completed", () => {
 });
 
 describe("subscribed plan", () => {
-  it("marks a live own-key plan and shows the price it was bought at", () => {
+  it("marks a live own-key plan", () => {
     const own = status({ access: true, funding: "byok", state: "active", byokPriceCents: 1000 });
     expect(subscribedPlan(own)).toBe("byok");
-    expect(ownKeySubscriptionCents(own)).toBe(1000);
   });
 
   it("does not treat a lapsed monthly credit plan with a balance left as current", () => {
@@ -116,9 +122,5 @@ describe("subscribed plan", () => {
     });
     expect(subscribedPlan(lapsed)).toBeNull();
     expect(subscribedPlan({ ...lapsed, state: "active" })).toBe("credits");
-  });
-
-  it("shows no own-key price for a subscription that is not on the own-key plan", () => {
-    expect(ownKeySubscriptionCents(status({ access: true, state: "active" }))).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { count } from "./ratchets/no-local-async-test-helpers.mjs";
+import { count } from "./ratchets/tests/no-local-async-test-helpers.mjs";
 
 const lines = (text) => count(text).map((hit) => hit.line);
 

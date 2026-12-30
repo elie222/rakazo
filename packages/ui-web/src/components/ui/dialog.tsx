@@ -4,7 +4,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Button } from "@rakazo/ui-web/components/ui/button";
 import { useKitLabels } from "@rakazo/ui-web/components/ui/kit-labels";
 
-import { cn } from "@rakazo/ui-web/lib/utils";
+import { cn, stateClassName } from "@rakazo/ui-web/lib/utils";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { XIcon } from "lucide-react";
@@ -32,7 +32,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
-      className={cn(
+      className={stateClassName(
         "fixed inset-0 isolate z-50 bg-overlay duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards",
         className,
       )}
@@ -42,19 +42,23 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
 }
 
 // Larger sizes are full overlays: a fixed-size panel whose children lay out and scroll
-// their own panes.
-const largeDialog = "flex max-h-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0";
+// their own panes. The width cap holds at every breakpoint, so a narrow or zoomed window
+// never pushes the panel (and its close button) off-screen. With a mouse or
+// trackpad the height cap also keeps the panel below the macOS app's window controls.
+const largeDialog =
+  "flex max-h-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[calc(100%-2rem)]";
 
 const dialogContentVariants = cva(
   "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-dialog p-6 text-body text-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
   {
     variants: {
       size: {
-        default: "",
-        md: `${largeDialog} w-[600px] sm:max-w-[600px]`,
-        lg: `${largeDialog} h-[680px] w-[760px] sm:max-w-[760px]`,
-        xl: `${largeDialog} h-[680px] w-[920px] sm:max-w-[920px]`,
-        "2xl": `${largeDialog} h-[760px] w-[1080px] sm:max-w-[1080px]`,
+        // Taller than the window, the panel scrolls, so its first and last controls stay reachable.
+        default: "max-h-[calc(100%-2rem)] overflow-y-auto",
+        md: `${largeDialog} w-[600px]`,
+        lg: `${largeDialog} h-[680px] w-[760px]`,
+        xl: `${largeDialog} h-[680px] w-[920px]`,
+        "2xl": `${largeDialog} h-[760px] w-[1080px]`,
       },
     },
     defaultVariants: { size: "default" },
@@ -79,7 +83,7 @@ function DialogContent({
       <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
-        className={cn(dialogContentVariants({ size }), className)}
+        className={stateClassName(dialogContentVariants({ size }), className)}
         {...props}
       >
         {children}
@@ -138,7 +142,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-heading3 font-medium", className)}
+      className={stateClassName("text-heading3 font-medium", className)}
       {...props}
     />
   );
@@ -148,7 +152,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn(
+      className={stateClassName(
         "text-body text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
         className,
       )}

@@ -7,15 +7,22 @@ import type {
   ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { canonicalPiProviderId, usableModelId } from "@rakazo/contracts";
+import {
+  canonicalPiProviderId,
+  DEFAULT_MODEL_CONTEXT_WINDOW,
+  DEFAULT_THINKING_LEVEL,
+  usableModelId,
+} from "@rakazo/contracts";
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
+import { withCyberAccessProgram } from "../../models/endpoints/daybreak.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
+import type { turnMedia } from "../../models/endpoints/turn-media.js";
+import { piBuiltinModels } from "./models/pi-builtin-models.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./models/pi-credentials.js";
 import {
-  liveModelSibling,
+  resolveLiveModelSibling,
   withLiveImageInput,
   withModelCapabilities,
 } from "./models/pi-live-model.js";
@@ -28,6 +35,7 @@ import {
   registerOpenAiCompatibleRuntime,
 } from "./models/pi-openai-compatible-provider.js";
 import {
+  effectiveContextWindow,
   operatorMaxTokens,
   REASONING_MODEL_MAX_TOKENS,
   resolveCompletionMaxTokens,
@@ -40,7 +48,7 @@ import { scopedRuntimeModels } from "./pi-runtime-scope.js";
 let catalogModelsCache: Models | undefined;
 export function createRuntimeModels(): MutableModels {
   return registerOpenAiCompatibleCatalog(
-    registerLocalProvider(applyPiModelCompatibility(builtinModels())),
+    registerLocalProvider(applyPiModelCompatibility(piBuiltinModels())),
   );
 }
 function catalogModels(): Models {
@@ -52,19 +60,18 @@ function catalogModels(): Models {
 // that to reasoning.effort "none", which 400s on endpoints that mandate
 // reasoning (e.g. google/gemini-3.7-flash). Keep a real level when model.reasoning
 // is set; plain models stay off.
-const REASONING_MODEL_THINKING_LEVEL: ModelThinkingLevel = "medium";
 export function thinkingLevelFor(
   model: Model<Api>,
   preferred?: ModelThinkingLevel | null,
 ): ModelThinkingLevel {
   if (!model.reasoning) return "off";
   if (preferred) return clampThinkingLevel(model, preferred);
-  return clampThinkingLevel(model, REASONING_MODEL_THINKING_LEVEL);
+  return clampThinkingLevel(model, DEFAULT_THINKING_LEVEL);
 }
 
 function configuredOpenRouterModel(
   id: string,
-  contextWindow = 16_384,
+  contextWindow = DEFAULT_MODEL_CONTEXT_WINDOW,
 ): Model<"openai-completions"> {
   // A configured model can be newer than Pi's static catalog. Enable reasoning:
   // unknown OpenRouter endpoints often mandate it and reject effort "none".
@@ -87,6 +94,8 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
   modelId: string;
   models: Models;
   model: Model<Api> | undefined;
+  /** True when `model.maxTokens` came from a bundled or same-family card rather than an inferred default. */
+  hasCardCeiling: boolean;
   apiKey: string | undefined;
   /** Live credential store; OAuth refreshes swap the credential mid-run. */
   credentials: PiRuntimeCredentialStore | undefined;
@@ -103,6 +112,7 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
   const models = modelsForRequest({ model: modelConfig }, provider, credentials);
   let model = models.getModel(provider, modelId);
   const listed = model !== undefined;
+  let hasCardCeiling = listed;
   if (
     provider === "openrouter" &&
     !model &&
@@ -113,7 +123,13 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
     model = configuredOpenRouterModel(modelId, modelConfig.contextWindow);
   }
   // Saved generic limits and deployment defaults take precedence over inferred siblings.
-  model ??= liveModelSibling(models, provider, modelId);
+  if (!model) {
+    const inferred = resolveLiveModelSibling(models, provider, modelId);
+    if (inferred) {
+      model = inferred.model;
+      hasCardCeiling = inferred.sameFamily;
+    }
+  }
   if (model && (modelConfig.contextWindow !== undefined || modelConfig.maxTokens !== undefined)) {
     model = {
       ...model,
@@ -139,7 +155,8 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
         (provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined));
   if (model) model = withVertexRouting(model, modelConfig);
   if (model) model = withDataRetention(model, modelConfig);
-  return { provider, modelId, models, model, apiKey, credentials };
+  if (model) model = withCyberAccessProgram(model, modelConfig);
+  return { provider, modelId, models, model, hasCardCeiling, apiKey, credentials };
 }
 
 function credentialStoreForRequest(
@@ -166,7 +183,7 @@ export function modelsForRequest(
   const store = credentials ?? credentialStoreForRequest(request, provider);
   if (store) {
     return registerOpenAiCompatibleCatalog(
-      registerLocalProvider(applyPiModelCompatibility(builtinModels({ credentials: store }))),
+      registerLocalProvider(applyPiModelCompatibility(piBuiltinModels({ credentials: store }))),
     );
   }
   if (
@@ -175,7 +192,7 @@ export function modelsForRequest(
     request.model.id.trim()
   ) {
     const models = registerOpenAiCompatibleCatalog(
-      registerLocalProvider(applyPiModelCompatibility(builtinModels())),
+      registerLocalProvider(applyPiModelCompatibility(piBuiltinModels())),
     );
     return registerOpenAiCompatibleRuntime(models, {
       modelId: request.model.id,
@@ -184,15 +201,22 @@ export function modelsForRequest(
       headers: request.model.headers,
       allowPrivate: request.model.allowPrivateEndpoint,
       reasoning: request.model.reasoning,
+      thinkingLevels: request.model.thinkingLevels,
       acceptsImages: request.model.acceptsImages,
       maxTokens: request.model.maxTokens,
       contextWindow: request.model.contextWindow,
+      cost: request.model.cost,
     });
   }
   return scopedRuntimeModels() ?? catalogModels();
 }
 
-export function modelForCompletion(model: Model<Api>, configuredMaxTokens?: number): Model<Api> {
+export function modelForCompletion(
+  model: Model<Api>,
+  configuredMaxTokens?: number,
+  contextBudgetTokens?: number,
+): Model<Api> {
+  const contextWindow = effectiveContextWindow(model.contextWindow, contextBudgetTokens);
   const maxTokens = resolveCompletionMaxTokens(
     model.maxTokens,
     configuredMaxTokens,
@@ -201,11 +225,13 @@ export function modelForCompletion(model: Model<Api>, configuredMaxTokens?: numb
     undefined,
     operatorMaxTokens(model),
   );
-  if (maxTokens === model.maxTokens) return model;
-  return { ...model, maxTokens };
+  if (maxTokens === model.maxTokens && contextWindow === model.contextWindow) return model;
+  return { ...model, maxTokens, contextWindow };
 }
 
 export interface RuntimeModelTarget {
+  /** Only the selected target and its budget-adjusted retries may send the attachment. */
+  media?: ReturnType<typeof turnMedia>;
   config: AgentRunRequest["model"];
   models: Models;
   model: Model<Api>;
@@ -213,6 +239,19 @@ export interface RuntimeModelTarget {
   cardMaxTokens?: number;
   apiKey?: string;
   credentials?: PiRuntimeCredentialStore;
+}
+
+/**
+ * Whether a resolved target takes images. Resolution already applied the rule of
+ * modelAcceptsImageInput to `model.input`: the catalog decides for models it knows, and a model's
+ * setting decides otherwise. An OpenAI-compatible connection's setting also always wins.
+ */
+export function targetAcceptsImages(target: Pick<RuntimeModelTarget, "config" | "model">): boolean {
+  return (
+    target.model.input.includes("image") &&
+    (target.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
+      target.config.acceptsImages !== false)
+  );
 }
 
 /** A provider request ceiling applies only to this run, never to saved connection settings. */
@@ -228,11 +267,14 @@ export function resizeRuntimeTarget(
 }
 
 /**
- * An OpenAI-compatible model's card carries the default, not the endpoint's ceiling, which
- * is unknown unless the connection sets one; then only the input reserve bounds a raise.
+ * An OpenAI-compatible model or an unlisted model without a same-family card carries
+ * an inferred default rather than the endpoint's ceiling, which is unknown unless the
+ * connection sets one; then only the input reserve (and any provider cap) bounds a raise.
  */
-export function cardOutputCeiling(model: Model<Api>): number | undefined {
-  return model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : model.maxTokens;
+export function cardOutputCeiling(model: Model<Api>, hasCardCeiling = true): number | undefined {
+  return !hasCardCeiling || model.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+    ? undefined
+    : model.maxTokens;
 }
 
 export function withOutputBudget(
@@ -250,14 +292,27 @@ export function withOutputBudget(
 const UNSUPPORTED_REASONING_EFFORT =
   /\b(?:unsupported|invalid) reasoning[ _]effort\b|\breasoning[ _]effort\b[^.;:\n]{0,30}?\b(?:not supported|unsupported|invalid)\b/i;
 
+/**
+ * "must be" lists choices only when an effort name follows it, unlike "must be omitted".
+ * llama.cpp chat templates say "supported levels: low, high, xhigh" in a body without `param`.
+ */
 const REASONING_EFFORT_CHOICES =
-  /\breasoning_effort\b[\s\S]{0,120}?\b(?:one of|supported values)\b\s*(?:are|:)?\s*([^.}"]*)/i;
+  /\breasoning_effort\b[\s\S]{0,120}?\b(?:one of|supported (?:values|levels)|must be(?=\s*:?\s*['"[]?(?:none|minimal|low|medium|high|xhigh|max)\b))\b\s*(?:are|:)?\s*([^.}"]*)/i;
 
 /** Responses-style errors name the parameter in a `param` field after the message instead. */
 const REASONING_EFFORT_PARAM = /"param"\s*:\s*"reasoning[._]effort"/;
 const EFFORT_CHOICES = /\b(?:one of|supported values)\b\s*(?:are|:)?\s*([^.}"]*)/i;
 
-function reasoningEffortChoices(message: string): string | undefined {
+// Some gateways name only the rejected level, in plain text or a JSON error message.
+const VALID_THINKING_LEVELS =
+  /(?:^|\b400:? |"message"\s*:\s*")level \\?"(?:none|minimal|low|medium|high|xhigh|max)\\?" not supported, valid levels: (\w+(?:, \w+)*)(?=[".\r\n]|\\[rn]|$)/i;
+
+function reasoningEffortChoices(model: Model<Api>, message: string): string | undefined {
+  if (model.reasoning && model.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+    const levels = message.match(VALID_THINKING_LEVELS);
+    if (levels && (REASONING_EFFORT_PARAM.test(message) || !/"param"\s*:\s*"[^"]+"/.test(message)))
+      return levels[1];
+  }
   return (
     message.match(REASONING_EFFORT_CHOICES)?.[1] ||
     (REASONING_EFFORT_PARAM.test(message) ? message.match(EFFORT_CHOICES)?.[1] : undefined)
@@ -274,11 +329,15 @@ export function acceptedReasoningEfforts(
   model: Model<Api>,
   errorMessage: string | undefined,
 ): ThinkingLevelMap | undefined {
-  const listed = reasoningEffortChoices(errorMessage ?? "")
+  const listed = reasoningEffortChoices(model, errorMessage ?? "")
     ?.toLowerCase()
     .match(/\w+/g);
   const current = model.thinkingLevelMap ?? {};
   if (!listed) {
+    // An explicit rejection of the field itself leaves only a request without effort.
+    if (/\breasoning_effort`? is not supported with this model\b/i.test(errorMessage ?? "")) {
+      return { minimal: null, low: null, medium: null, high: null, xhigh: null, max: null };
+    }
     // Some gateways refuse an effort without naming the accepted ones ("Unsupported reasoning
     // effort"). The off value is the one a model most often lacks, so off then sends no effort.
     return typeof current.off === "string" && UNSUPPORTED_REASONING_EFFORT.test(errorMessage ?? "")
@@ -292,7 +351,7 @@ export function acceptedReasoningEfforts(
     levels[level] = effort !== null && accepted.has(effort) ? effort : null;
   }
   if (Object.values(levels).every((effort) => effort === null)) return undefined;
-  if (typeof current.off === "string" && accepted.has(current.off)) levels.off = current.off;
+  if (current.off === null || (current.off && accepted.has(current.off))) levels.off = current.off;
   return levels;
 }
 

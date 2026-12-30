@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Packs the API, worker, web server and migrations into one archive that runs on plain Node, or
-// on Electron's binary with ELECTRON_RUN_AS_NODE=1, for hosts that run Rakazo without containers.
+// in the desktop app's Electron utility processes, for hosts that run Rakazo without containers.
 // Usage: build-server-bundle.mjs <out-dir> [download-base-url]
 // Needs `pnpm db:generate` and `pnpm --filter @rakazo/web build` first. Writes
 // rakazo-server-<platform>-<arch>-<version>.tar.xz and server-bundle.json { url, sha256, size,
@@ -38,8 +38,8 @@ const ENTRYPOINTS = {
   web: ["apps/web/server/standalone-server.ts", "apps/web/dist-server/index.js"],
   migrate: ["apps/api/src/cli/migrate-database.ts", "apps/api/dist/cli/migrate-database.js"],
 };
-// Their production dependencies are what the bundled code may load at runtime, for example the
-// page runtime build, mermaid, and the Prisma CLI that applies migrations.
+// Their production dependencies are what the bundled code may load at runtime, for example
+// mermaid and the Prisma CLI that applies migrations.
 const SERVER_WORKSPACES = ["apps/api", "apps/worker"];
 // Read from disk at runtime, outside any package: the computer image's page-browser scripts.
 const EXTRA_PATHS = ["infra/sandboxes/computer"];
@@ -123,7 +123,6 @@ function addPackage(packageDir) {
   }
 }
 
-/** The package folder a resolved file belongs to. */
 function packageOf(file) {
   const parts = path.relative(store, file).split(path.sep);
   const nameLength = parts[2]?.startsWith("@") ? 2 : 1;

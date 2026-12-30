@@ -1,11 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerStatus } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+import { computerRepairAction, computerRepairBlocked } from "@rakazo/contracts";
 import { useState } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { ComputerRestartButton } from "./ComputerRestartButton";
 
 type Action = "recover" | "reset";
 
@@ -17,9 +18,11 @@ export function ComputerMaintenanceActions({
   botId,
   computer,
   onChanged,
+  onRestarted,
 }: {
   botId: string;
   computer: ComputerStatus | null;
+  onRestarted: () => Promise<void>;
   onChanged: () => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -45,51 +48,39 @@ export function ComputerMaintenanceActions({
   )
     return null;
 
-  const busy = Boolean(computer.busyBotName);
-  const action: Action = computer.canUpdate ? "recover" : "reset";
+  const restoreDisabled = computerRepairBlocked(computer) || pending;
+  const action: Action = computerRepairAction(computer);
 
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={busy || pending}
-        onClick={() => {
-          repair.reset();
-          setConfirming(true);
-        }}
-      >
-        {action === "recover" ? <Trans>Recover computer</Trans> : <Trans>Reset computer</Trans>}
-      </Button>
+      <ComputerRestartButton
+        botId={botId}
+        computer={computer}
+        onChanged={onRestarted}
+        variant="menu"
+        restore={
+          action === "reset" && computer.canControl === false
+            ? undefined
+            : {
+                disabled: restoreDisabled,
+                onClick: () => {
+                  repair.reset();
+                  setConfirming(true);
+                },
+              }
+        }
+      />
       <ConfirmDialog
         open={confirming}
         onCancel={() => setConfirming(false)}
-        title={
-          action === "recover" ? <Trans>Recover computer?</Trans> : <Trans>Reset computer?</Trans>
-        }
+        title={<Trans>Restore last save?</Trans>}
         description={
-          action === "recover" ? (
-            <Trans>Recovery restores the last saved workspace. Unsaved work may be lost.</Trans>
-          ) : (
-            <Trans>Restore the last saved workspace. Unsaved work on the computer is lost.</Trans>
-          )
+          <Trans>The computer goes back to its last saved workspace. Unsaved work is lost.</Trans>
         }
         error={repair.error ? errorText(repair.error, t`Could not update computer`) : null}
-        confirmDisabled={pending}
+        confirmDisabled={restoreDisabled}
         onConfirm={() => repair.run(action)}
-        confirmLabel={
-          action === "recover" ? (
-            pending ? (
-              <Trans>Recovering…</Trans>
-            ) : (
-              <Trans>Recover computer</Trans>
-            )
-          ) : pending ? (
-            <Trans>Resetting…</Trans>
-          ) : (
-            <Trans>Reset</Trans>
-          )
-        }
+        confirmLabel={pending ? <Trans>Restoring…</Trans> : <Trans>Restore</Trans>}
       />
     </>
   );

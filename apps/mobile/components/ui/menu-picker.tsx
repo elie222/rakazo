@@ -81,7 +81,7 @@ function destructive(choices: readonly MenuPickerChoice[], disabled: boolean) {
     .map((choice) => ({
       id: `choice:${choice.key}`,
       title: choice.label,
-      attributes: { disabled, destructive: true },
+      attributes: { disabled: disabled || choice.disabled, destructive: true },
     }));
   return actions.length
     ? [{ id: "destructive", title: "", displayInline: true, subactions: actions }]
@@ -100,6 +100,8 @@ export function MenuPicker({
   label,
   choices,
   value,
+  placeholder,
+  menuTitle,
   onChange,
   onPress,
   divider = false,
@@ -110,6 +112,8 @@ export function MenuPicker({
   label: string;
   choices: readonly MenuPickerChoice[];
   value: string;
+  placeholder?: string;
+  menuTitle?: string;
   onChange: (key: string) => void;
   onPress?: () => void;
   divider?: boolean;
@@ -120,7 +124,8 @@ export function MenuPicker({
   const styles = useThemedStyles(createStyles);
   const tokens = useMobileTokens();
   const rowStyle = [styles.row, plain && { paddingHorizontal: 0, minHeight: 44 }];
-  const current = choices.find((choice) => choice.key === value)?.label ?? choices[0]?.label ?? "";
+  const current =
+    choices.find((choice) => choice.key === value)?.label ?? placeholder ?? choices[0]?.label ?? "";
   const row = {
     accessibilityLabel: label,
     accessibilityRole: "button",
@@ -160,6 +165,7 @@ export function MenuPicker({
     return (
       <Pressable
         {...row}
+        disabled={disabled}
         onPress={onPress}
         style={({ pressed }) => [rowStyle, divider && styles.divider, pressed && styles.pressed]}
       >
@@ -171,7 +177,7 @@ export function MenuPicker({
     <MenuPickerMenu
       choices={choices}
       disabled={disabled}
-      label={label}
+      label={menuTitle ?? label}
       onChange={onChange}
       value={value}
     >
@@ -197,6 +203,7 @@ function createStyles() {
       borderTopColor: native.separator,
     },
     label: {
+      flexShrink: 1,
       color: native.label,
       fontSize: 16,
     },

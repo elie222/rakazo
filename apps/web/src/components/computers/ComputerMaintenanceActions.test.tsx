@@ -1,19 +1,19 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ComputerStatus, ComputerUpdate } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { ComputerMaintenanceActions } from "./ComputerMaintenanceActions";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
-vi.mock("@rakazo/ui-web", () => ({
-  Button: (props: ComponentProps<"button">) => <button {...props} />,
+vi.mock("./ComputerRestartButton", () => ({
+  ComputerRestartButton: ({ restore }: { restore: ComponentProps<"button"> }) => (
+    <button type="button" {...restore}>
+      Restore last save
+    </button>
+  ),
 }));
 vi.mock("../ConfirmDialog", () => ({
   ConfirmDialog: (props: {
@@ -56,7 +56,12 @@ const status = (botId: string, extra: Partial<ComputerStatus> = {}) =>
 const render = (status: ComputerStatus, onChanged: () => Promise<void> = async () => {}) =>
   act(() =>
     root.render(
-      <ComputerMaintenanceActions botId="bot-settings" computer={status} onChanged={onChanged} />,
+      <ComputerMaintenanceActions
+        onRestarted={onChanged}
+        botId="bot-settings"
+        computer={status}
+        onChanged={onChanged}
+      />,
     ),
   );
 const labels = () => [...host.querySelectorAll("button")].map((button) => button.textContent);
@@ -67,12 +72,12 @@ const click = (label: string) =>
 
 it("offers Recover for a computer that can update in place", async () => {
   await render(status("bot-settings"));
-  expect(labels()).toEqual(["Recover computer"]);
+  expect(labels()).toEqual(["Restore last save"]);
 });
 
 it("offers Reset for a computer that cannot update in place", async () => {
   await render(status("bot-settings", { canUpdate: false }));
-  expect(labels()).toEqual(["Reset computer"]);
+  expect(labels()).toEqual(["Restore last save"]);
 });
 
 it("offers nothing while the computer is booting", async () => {
@@ -92,7 +97,7 @@ it("recovers once, holding the controls until the computer is read again", async
   computer.recover.mockReturnValueOnce(recovered.promise);
   const onChanged = vi.fn(async () => {});
   await render(status("bot-settings"), onChanged);
-  await click("Recover computer");
+  await click("Restore last save");
   await act(async () => {
     const confirm = [...host.querySelectorAll("button")].find((b) => b.textContent === "Confirm");
     confirm?.click();
@@ -110,7 +115,7 @@ it("recovers once, holding the controls until the computer is read again", async
 it("opens the progress of the recovery it starts", async () => {
   computer.recover.mockResolvedValueOnce(recovery);
   await render(status("bot-settings"));
-  await click("Recover computer");
+  await click("Restore last save");
   await click("Confirm");
   expect(computerUpdates.getSnapshot()).toMatchObject({
     updates: [recovery],
@@ -121,9 +126,22 @@ it("opens the progress of the recovery it starts", async () => {
 it("keeps the confirmation open with the reason when the reset fails", async () => {
   computer.reset.mockRejectedValueOnce(new Error("Computer is busy"));
   await render(status("bot-settings", { canUpdate: false }));
-  await click("Reset computer");
+  await click("Restore last save");
   await click("Confirm");
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Computer is busy");
+  expect(host.querySelector<HTMLButtonElement>('[data-testid="confirm"] button')?.disabled).toBe(
+    false,
+  );
+});
+
+it("blocks confirmation when the computer becomes busy after opening restore", async () => {
+  computer.recover.mockClear();
+  await render(status("bot-settings", { state: "error" }));
+  await click("Restore last save");
+  await render(status("bot-settings", { state: "error", repairBlocked: true }));
+  await click("Confirm");
+  expect(computer.recover).not.toHaveBeenCalled();
+  await render(status("bot-settings", { state: "error", repairBlocked: false }));
   expect(host.querySelector<HTMLButtonElement>('[data-testid="confirm"] button')?.disabled).toBe(
     false,
   );

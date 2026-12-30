@@ -1,3 +1,5 @@
+import { decodeHtmlEntities } from "@rakazo/contracts";
+
 const PAYLOAD_MARK = "\uE000";
 /**
  * A preview collapses to one line. Cap the source so a huge reply cannot
@@ -68,6 +70,11 @@ export function plainTextFromMarkdown(
     .replace(/(\*\*)(?=\S)(.*?\S)\1/g, "$2")
     .replace(/(\*)(?=\S)([^*\n]*[^*\s])\1/g, "$2")
     .replace(/~~(.*?)~~/g, "$1");
+  // Entities decode last, outside stashed code, so `&amp;` in code stays literal.
+  // A decoded private-use mark becomes a literal-mark payload, never a token.
+  text = text.replace(/[^\uE000]+/g, (part) =>
+    decodeHtmlEntities(part).replaceAll(PAYLOAD_MARK, markToken),
+  );
   return restore(text).replace(/\s+/g, " ").trim();
 }
 
@@ -90,8 +97,8 @@ function stripLineMarker(line: string): string {
   const stripped = line
     .replace(/^\s{0,3}#{1,6}\s+/, "")
     .replace(/^\s*>\s?/, "")
-    .replace(/^\s*[-*+]\s+/, "")
-    .replace(/^\s*\d+[.)]\s+/, "");
+    .replace(/^\s*[-*+]\s+(?:\[[ xX]\](?:\s+|$))?/, "")
+    .replace(/^\s*\d+[.)]\s+(?:\[[ xX]\](?:\s+|$))?/, "");
   return /^\s*[-*_]{3,}\s*$/.test(stripped) ? "" : stripped;
 }
 
@@ -214,6 +221,12 @@ function stripUnderscoreEmphasis(text: string): string {
 /** Strip Markdown first so truncation cannot land inside a marker. */
 export function truncatedPlainText(markdown: string, maxChars: number): string {
   return truncatePlainText(plainTextFromMarkdown(markdown), maxChars);
+}
+
+/** A chat's last message as the first words of one plain line, for a chat list row. */
+export function previewSnippet(markdown: string, maxWords = 12): string {
+  const words = plainTextFromMarkdown(markdown).split(/\s+/).filter(Boolean);
+  return words.slice(0, maxWords).join(" ");
 }
 
 /** Keep UTF-16 offsets while avoiding cuts inside a surrogate pair. */
@@ -413,19 +426,32 @@ function findInlineCodeClose(text: string, from: number, n: number): number {
 }
 
 function takeLinks(text: string): string {
-  const closeBracket = closerAt(text, "[", "]");
-  const closeParen = closerAt(text, "(", ")");
+  return takeLinksRange(text, closerAt(text, "[", "]"), closerAt(text, "(", ")"), 0, text.length);
+}
+
+function takeLinksRange(
+  text: string,
+  closeBracket: Array<number | undefined>,
+  closeParen: Array<number | undefined>,
+  start: number,
+  end: number,
+): string {
   let out = "";
-  let i = 0;
-  while (i < text.length) {
-    const image = text.startsWith("![", i);
+  let i = start;
+  while (i < end) {
+    const image = text[i] === "!" && i + 1 < end && text[i + 1] === "[";
     if (image || text[i] === "[") {
       const open = image ? i + 1 : i;
       const labelEnd = closeBracket[open];
-      if (labelEnd !== undefined && text[labelEnd + 1] === "(") {
+      if (
+        labelEnd !== undefined &&
+        labelEnd < end &&
+        labelEnd + 1 < end &&
+        text[labelEnd + 1] === "("
+      ) {
         const destEnd = closeParen[labelEnd + 1];
-        if (destEnd !== undefined) {
-          out += text.slice(open + 1, labelEnd);
+        if (destEnd !== undefined && destEnd < end) {
+          out += takeLinksRange(text, closeBracket, closeParen, open + 1, labelEnd);
           i = destEnd + 1;
           continue;
         }

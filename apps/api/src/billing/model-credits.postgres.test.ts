@@ -1,11 +1,17 @@
 import { BillingPaymentNotCompletedError } from "@rakazo/adapter-kit";
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, billingAccountForOrganization, createDb } from "@rakazo/db";
+import {
+  asSystem,
+  billingAccountForOrganization,
+  billingConfiguration,
+  createDb,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
+
+const PLANS = billingConfiguration()!.plans;
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 dbTests("model credit billing service", () => {
@@ -79,8 +85,16 @@ dbTests("model credit billing service", () => {
     await expect(service.status(actor)).resolves.toMatchObject({
       access: false,
       funding: null,
-      byokPriceCents: BYOK_TIERS.standard.monthlyPriceCents,
+      byokPriceCents: PLANS.standard.monthlyPriceCents,
       byokFreeUntil: null,
+    });
+  });
+  it("offers no more than $100 before the organization has paid", async () => {
+    await expect(
+      service.purchaseCredits(actor, { amountCents: 20000, monthly: false }),
+    ).rejects.toMatchObject({ code: "CREDIT_AMOUNT_NOT_OFFERED" });
+    await expect(service.status(actor)).resolves.toMatchObject({
+      creditAmounts: [2000, 5000, 10000],
     });
   });
   it("does not grant credits for checkout creation, grants a paid monthly invoice once", async () => {
@@ -96,6 +110,7 @@ dbTests("model credit billing service", () => {
       monthlyAmountCents: 2000,
       state: "active",
       trialAvailable: false,
+      creditAmounts: [2000, 5000, 10000, 20000],
     });
   });
   it("adds one-time topups without adding a second subscription", async () => {
@@ -115,6 +130,13 @@ dbTests("model credit billing service", () => {
       balanceUsd: 70,
       monthlyAmountCents: 5000,
     });
+  });
+  it("refuses a change quoted before the monthly amount was upgraded", async () => {
+    await expect(service.setMonthlyCredits(actor, 10000, 2000)).rejects.toMatchObject({
+      kind: "CONFLICT",
+      message: "Your monthly credits changed. Check the current amount and try again.",
+    });
+    await expect(service.status(actor)).resolves.toMatchObject({ monthlyAmountCents: 5000 });
   });
   it("applies a lower monthly allocation at renewal without removing existing credits", async () => {
     await service.setMonthlyCredits(actor, 2000);
@@ -169,13 +191,12 @@ dbTests("model credit billing service", () => {
     });
     await expect(service.status(actor)).resolves.toMatchObject({ state: "canceled" });
   });
-  it("answers payment required when the card is not charged for an upgrade", async () => {
+  it("propagates payment required when the card is not charged for an upgrade", async () => {
     vi.spyOn(provider, "setMonthlyCredits").mockRejectedValueOnce(
       new BillingPaymentNotCompletedError(),
     );
-    await expect(service.setMonthlyCredits(actor, 5000)).rejects.toMatchObject({
-      code: "PAYMENT_REQUIRED",
-      status: 402,
-    });
+    await expect(service.setMonthlyCredits(actor, 5000)).rejects.toBeInstanceOf(
+      BillingPaymentNotCompletedError,
+    );
   });
 });

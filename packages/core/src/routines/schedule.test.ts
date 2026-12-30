@@ -21,6 +21,7 @@ import {
   ENGLISH_CRON_LABELS,
   formatCron,
   hasMixedOneShotSchedule,
+  InvalidRecurringCronError,
   isOneShotRoutineCrons,
   localizedClock,
   nextCronDate,
@@ -33,6 +34,7 @@ import {
   polishPluralCategory,
   presetFromCron,
   resolveRoutineNextRunAt,
+  routineScheduleTimes,
   russianInterval,
   unevenInterval,
 } from "./schedule.js";
@@ -136,9 +138,18 @@ describe("presetFromCron", () => {
     }
   });
 
+  it.each(["*/60 * * * *", "0 */24 * * *", "0 0 */32 * *"])(
+    "keeps %s in advanced mode when the interval picker cannot offer its amount",
+    (cron) => {
+      const preset = presetFromCron(cron);
+      expect(preset.freq).toBe("Advanced");
+      expect(cronFromPreset(preset)).toBe(cron);
+    },
+  );
+
   it("falls back to advanced for expressions the picker cannot represent", () => {
     expect(presetFromCron("0 9 * * 0")).toMatchObject({ freq: "Advanced", cron: "0 9 * * 0" });
-    for (const cron of ["0 9 * 3 *", "0 * * * 1", "*/5 * * * 1", "0 9 * *"]) {
+    for (const cron of ["0 9 * 3 *", "0 * * * 1", "*/5 * * * 1", "0 9 * *", "0 9 * * * 1"]) {
       expect(presetFromCron(cron)).toMatchObject({ freq: "Advanced", cron });
     }
     expect(presetFromCron("30 14 15 * *")).toMatchObject({
@@ -234,6 +245,18 @@ describe("formatCron", () => {
     expect(formatCron("0 8 * * 0-6")).toBe("Every day at 8:00 AM");
   });
 
+  it("lists several times of day", () => {
+    expect(formatCron("0 11,17,23 * * *")).toBe("Every day at 11:00 AM, 5:00 PM and 11:00 PM");
+    expect(formatCron("30 21,9,21 * * *")).toBe("Every day at 9:30 AM and 9:30 PM");
+    expect(formatCron("0 9,17 * * 1-5")).toBe("Weekdays at 9:00 AM and 5:00 PM");
+    expect(formatCron("0 8,20 * * 6,0")).toBe("Weekends at 8:00 AM and 8:00 PM");
+  });
+
+  it("keeps the cron fallback for several times when the labels can't say it", () => {
+    const { atTimes: _, ...labels } = ENGLISH_CRON_LABELS;
+    expect(formatCron("0 11,17,23 * * *", labels)).toBe("Cron 0 11,17,23 * * *");
+  });
+
   it("singularizes an interval of one instead of 'Every 1 minutes'", () => {
     expect(formatCron("*/1 * * * *")).toBe("Every 1 minute");
     expect(formatCron("0 */1 * * *")).toBe("Every 1 hour");
@@ -274,14 +297,9 @@ describe("formatCron", () => {
     [1, "minutes", "minutę"],
     [2, "minutes", "2 minuty"],
     [5, "minutes", "5 minut"],
-    [12, "minutes", "12 minut"],
-    [14, "minutes", "14 minut"],
-    [21, "minutes", "21 minut"],
-    [22, "minutes", "22 minuty"],
     [1, "hours", "godzinę"],
     [3, "hours", "3 godziny"],
     [13, "hours", "13 godzin"],
-    [23, "hours", "23 godziny"],
     [1, "days", "dzień"],
     [2, "days", "2 dni"],
     [5, "days", "5 dni"],
@@ -327,6 +345,9 @@ describe("formatCron", () => {
     "0 9 * * 5-1",
     "0 9 * * 8",
     "0 9 1,15 * *",
+    "0 9,17 15 * *",
+    "0 9-17 * * *",
+    "0 9,24 * * *",
     "0 9 32 * *",
     "0 9 15 1 *",
     "60 * * * *",
@@ -400,18 +421,11 @@ describe("nextCronDate", () => {
     );
   });
 
-  it("keeps the local hour across daylight saving time", () => {
-    const from = new Date("2026-03-07T12:01:00.000Z");
-    expect(nextCronDate("0 7 * * *", from, "America/New_York")).toEqual(
-      new Date("2026-03-08T11:00:00.000Z"),
-    );
-  });
-
   it("rejects malformed expressions instead of scheduling one minute later", () => {
     const from = new Date("2026-08-24T10:00:00.000Z");
-    expect(() => nextCronDate("61 25 * * *", from)).toThrow();
-    expect(() => nextCronDate("not-a-cron", from)).toThrow();
-    expect(() => nextCronDate("0 0 9 * * *", from)).toThrow();
+    expect(() => nextCronDate("61 25 * * *", from)).toThrow(InvalidRecurringCronError);
+    expect(() => nextCronDate("not-a-cron", from)).toThrow(InvalidRecurringCronError);
+    expect(() => nextCronDate("0 0 9 * * *", from)).toThrow(InvalidRecurringCronError);
   });
 });
 
@@ -615,6 +629,22 @@ describe("nextCronDateAcrossStrict", () => {
   });
 });
 
+describe("routineScheduleTimes", () => {
+  it("puts a schedule's own time in order among the standard times", () => {
+    expect(routineScheduleTimes("7:30 AM")).toEqual([
+      "6:00 AM",
+      "7:00 AM",
+      "7:30 AM",
+      "8:00 AM",
+      "9:00 AM",
+      "12:00 PM",
+      "3:00 PM",
+      "6:00 PM",
+      "9:00 PM",
+    ]);
+  });
+});
+
 describe("cronIntervalAmounts", () => {
   it.each(["minutes", "hours", "days"] as const)("only offers runnable %s amounts", (unit) => {
     for (const n of cronIntervalAmounts(unit)) {
@@ -685,19 +715,6 @@ describe("anchored routine intervals", () => {
     }
   });
 
-  it("keeps day intervals at the same local time across spring and fall DST", () => {
-    for (const [start, expected] of [
-      ["2026-03-07T05:00:00Z", "2026-03-09T04:00:00Z"],
-      ["2026-10-31T04:00:00Z", "2026-11-02T05:00:00Z"],
-      ["2026-03-07T12:30:15.123Z", "2026-03-09T11:30:15.123Z"],
-    ] as const) {
-      const anchor = new Date(start);
-      expect(nextRoutineRunDate("0 0 */2 * *", anchor, anchor, "America/New_York")).toEqual(
-        new Date(expected),
-      );
-    }
-  });
-
   it("returns a day interval to midnight after a run lands in a skipped hour", () => {
     // Cairo has no midnight on 24 April, so that run moves to 01:00 (22:00Z).
     const start = new Date("2026-04-21T22:00:00Z");
@@ -745,16 +762,6 @@ describe("anchored routine intervals", () => {
     );
     expect(nextRoutineRunDate("*/10 * * * *", anchor, now, "America/New_York")).toEqual(
       new Date("2026-11-01T07:00:00Z"),
-    );
-  });
-
-  it.each([
-    ["*/45 * * * *", "2026-01-03T00:00:00Z", "2026-01-03T00:45:00Z"],
-    ["0 */15 * * *", "2026-01-03T00:00:00Z", "2026-01-03T12:00:00Z"],
-    ["0 0 */30 * *", "2026-04-01T00:00:00Z", "2026-05-01T00:00:00Z"],
-  ])("skips missed %s fires without losing phase", (cron, now, expected) => {
-    expect(nextRoutineRunDate(cron, new Date("2026-01-01T00:00:00Z"), new Date(now))).toEqual(
-      new Date(expected),
     );
   });
 

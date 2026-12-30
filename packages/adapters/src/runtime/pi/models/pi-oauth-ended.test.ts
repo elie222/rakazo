@@ -3,7 +3,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelSignInError, PiOAuthLogins } from "./pi-oauth.js";
 import type { PiOAuthEnded } from "./pi-oauth-ended.js";
-import { pendingSignInOfRow, signInFailure } from "./pi-oauth-ended.js";
+import { pendingSignInOfRow, signInFailure, signInFailureText } from "./pi-oauth-ended.js";
 
 const credential: OAuthCredential = {
   type: "oauth",
@@ -69,6 +69,7 @@ describe("sign-ins that end without connecting", () => {
       },
     ]);
     expect(await logins.pendingSignIn(started.loginId, member)).toBeUndefined();
+    expect(await logins.complete(started.loginId, member)).not.toHaveProperty("measure");
   });
 
   it("reports a sign-in nobody finished in time as timed out", async () => {
@@ -81,17 +82,42 @@ describe("sign-ins that end without connecting", () => {
     expect(ended.map((end) => end.reason)).toEqual(["timed_out"]);
   });
 
-  it("reports the earlier sign-in as cancelled when the person starts again", async () => {
+  it("reports the earlier sign-in as replaced when the person starts again", async () => {
     const { begin, ended } = deviceCode();
     await begin();
     await begin();
 
-    expect(ended.map((end) => end.reason)).toEqual(["cancelled"]);
+    expect(ended.map((end) => end.reason)).toEqual(["replaced"]);
+  });
+
+  it("reports the reason the app gave for stopping, and cancelled when it gave none", async () => {
+    const { logins, begin, ended } = deviceCode();
+    const replaced = await begin("github-copilot");
+    await logins.cancel(replaced.loginId, member, "replaced");
+    const older = await begin("xai");
+    await logins.cancel(older.loginId, member);
+
+    expect(ended.map((end) => [end.provider, end.reason])).toEqual([
+      ["github-copilot", "replaced"],
+      ["xai", "cancelled"],
+    ]);
+  });
+
+  it("reports a device-code sign-in the app left as left once its code runs out", async () => {
+    vi.useFakeTimers();
+    const { logins, begin, ended } = deviceCode();
+    const started = await begin();
+    await logins.cancel(started.loginId, member, "left");
+    expect(ended).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(ended.map((end) => end.reason)).toEqual(["left"]);
   });
 
   it("reports what the provider refused as a class, never its words", async () => {
-    const { begin, answer, ended } = deviceCode();
-    await begin();
+    const { logins, begin, answer, ended } = deviceCode();
+    const started = await begin();
 
     answer.reject(
       new Error("Provider authorization failed: access_denied for person@example.test"),
@@ -100,6 +126,10 @@ describe("sign-ins that end without connecting", () => {
 
     expect(ended[0]).toMatchObject({ reason: "provider_refused", errorClass: "denied" });
     expect(JSON.stringify(ended)).not.toContain("person@example.test");
+    expect(await logins.complete(started.loginId, member)).toMatchObject({
+      status: "error",
+      measure,
+    });
   });
 
   it("reports a sign-in the provider accepted and the save refused", async () => {
@@ -167,6 +197,7 @@ describe("pendingSignInOfRow", () => {
     ciphertext: "sealed",
     surface: "ios",
     connectNumber: 3,
+    leftAt: null,
     createdAt: new Date(0),
   };
 
@@ -181,5 +212,30 @@ describe("pendingSignInOfRow", () => {
     expect(
       pendingSignInOfRow({ ...row, ciphertext: null, surface: null, connectNumber: null }),
     ).toEqual({ userId: "u", provider: "anthropic", mode: "device-code", startedAt: new Date(0) });
+  });
+});
+
+describe("signInFailureText", () => {
+  it.each([
+    [
+      "Device sign-in poll failed (status 400, access_denied).",
+      "Sign-in was declined. Start again.",
+    ],
+    [
+      "Device sign-in poll failed (status 503).",
+      "Sign-in is unavailable right now. Try again in a minute.",
+    ],
+    [
+      "Device sign-in poll could not reach the provider.",
+      "Sign-in is unavailable right now. Try again in a minute.",
+    ],
+    ["The provider said the device code expired", "This code expired. Start again."],
+    ["Token request timed out", "Sign-in failed. Start again."],
+    [
+      "Device sign-in token exchange failed (status 400, request_failed).",
+      "Sign-in is unavailable right now. Try again in a minute.",
+    ],
+  ])("shows fixed text for %s", (message, text) => {
+    expect(signInFailureText(signInFailure(message))).toBe(text);
   });
 });

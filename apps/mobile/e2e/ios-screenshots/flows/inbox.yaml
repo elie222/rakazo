@@ -21,7 +21,7 @@ name: Inbox
 - takeScreenshot: 02-swipe-actions
 - tapOn: "Activity"
 - extendedWaitUntil:
-    visible: ".*Recent.*"
+    visible: ".*Needs attention.*|.*Unread.*|.*Recent.*"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000

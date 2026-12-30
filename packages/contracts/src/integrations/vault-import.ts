@@ -8,8 +8,11 @@ import {
   VaultItemTitle,
 } from "../bots/bot-secrets.js";
 import { settingsScopeInput } from "../settings-scope.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 
 export const VAULT_IMPORT_FILE_LIMIT = 5_000_000;
+/** The most logins one import request sends; a larger file goes in several. */
+export const VAULT_IMPORT_BATCH_LIMIT = 100;
 
 /** One login read from an export file on the person's device. The file itself never leaves it. */
 export const VaultImportRow = z.strictObject({
@@ -21,7 +24,7 @@ export const VaultImportRow = z.strictObject({
 export type VaultImportRow = z.infer<typeof VaultImportRow>;
 
 export const VaultImportInput = settingsScopeInput.extend({
-  rows: z.array(VaultImportRow).min(1).max(VAULT_ITEM_LIMIT),
+  rows: z.array(VaultImportRow).min(1).max(VAULT_IMPORT_BATCH_LIMIT),
 });
 export type VaultImportInput = z.infer<typeof VaultImportInput>;
 
@@ -42,7 +45,7 @@ export const VaultImportResult = z.strictObject({
   /** Each sent row that wasn't saved, by its place in the rows sent. */
   notSaved: z
     .array(z.strictObject({ index: count, reason: VaultImportReason }))
-    .max(VAULT_ITEM_LIMIT),
+    .max(VAULT_IMPORT_BATCH_LIMIT),
 });
 export type VaultImportResult = z.infer<typeof VaultImportResult>;
 
@@ -50,10 +53,49 @@ export function noneSkipped(): VaultImportSkipped {
   return { notHttps: 0, noPassword: 0, duplicate: 0, invalid: 0, limit: 0 };
 }
 
+/**
+ * Sends `rows` through `send` a batch at a time, so no one request runs long, and answers as one
+ * request for all of them would: each row not saved by its place in `rows`. Once the Vault is
+ * full the rest are counted as not fitting without sending them.
+ */
+export async function sendVaultImport(
+  rows: readonly VaultImportRow[],
+  send: (rows: VaultImportRow[]) => Promise<VaultImportResult>,
+): Promise<VaultImportResult> {
+  const merged: VaultImportResult = { added: 0, skipped: noneSkipped(), notSaved: [] };
+  for (let offset = 0; offset < rows.length; offset += VAULT_IMPORT_BATCH_LIMIT) {
+    if (merged.skipped.limit > 0) {
+      for (let index = offset; index < rows.length; index++) {
+        merged.skipped.limit++;
+        merged.notSaved.push({ index, reason: "limit" });
+      }
+      break;
+    }
+    const result = await send(rows.slice(offset, offset + VAULT_IMPORT_BATCH_LIMIT));
+    merged.added += result.added;
+    for (const reason of VaultImportReason.options)
+      merged.skipped[reason] += result.skipped[reason];
+    for (const { index, reason } of result.notSaved)
+      merged.notSaved.push({ index: offset + index, reason });
+  }
+  return merged;
+}
+
 // Common column names, compared without case, spaces or punctuation.
 const COLUMNS = {
-  title: ["name", "title", "account", "accountname", "itemname"],
-  url: ["url", "uri", "loginuri", "loginurl", "website", "websiteurl", "site", "web", "hostname"],
+  title: ["name", "title", "account", "accountname", "itemname", "label"],
+  url: [
+    "url",
+    "uri",
+    "loginuri",
+    "loginurl",
+    "website",
+    "websiteurl",
+    "site",
+    "web",
+    "hostname",
+    "domain",
+  ],
   // Several may be present: each row uses the first that isn't empty.
   username: [
     "username",
@@ -65,7 +107,7 @@ const COLUMNS = {
     "email",
     "emailaddress",
   ],
-  password: ["password", "loginpassword", "pass"],
+  password: ["password", "loginpassword", "pass", "pwd"],
 } as const;
 type Column = keyof typeof COLUMNS;
 
@@ -244,8 +286,8 @@ export function vaultImportOrigin(cell: string): string | undefined {
   for (const site of cell.split(/[,\r\n]+/).map((part) => part.trim())) {
     const bare = !site.includes("://");
     const url = bare ? `https://${site}` : site;
-    if (!URL.canParse(url)) continue;
-    const parsed = new URL(url);
+    const parsed = tryParseUrl(url);
+    if (!parsed) continue;
     parsed.hostname = parsed.hostname.replace(/\.$/, "");
     // URL parsing reads "3.14" as the address 3.0.0.14, so a number needs all four parts as written.
     let written: string;

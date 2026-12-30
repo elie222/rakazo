@@ -6,6 +6,10 @@ import { MCP_IMAGE_ATTACHED, MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.
 
 type ToolResultImage = Extract<AgentToolResultContent, { type: "image" }>;
 
+/** Inline MCP tool result images stay within the 10 MiB model-image cap. */
+const MCP_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export const MCP_IMAGE_MAX_BASE64_LENGTH = Math.ceil(MCP_IMAGE_MAX_BYTES / 3) * 4;
+
 /**
  * MCP tools return pictures as `{ type: "image", data, mimeType }` content parts. Serialized into
  * the result text, the base64 is unreadable to the model and the text limit cuts it apart. This
@@ -16,17 +20,22 @@ export function liftMcpResultImages(result: unknown): {
   result: unknown;
   images: ToolResultImage[];
 } {
-  const record = result as { content?: unknown } | null;
-  if (!Array.isArray(record?.content) || !record.content.some(isImagePart))
-    return { result, images: [] };
   const images: ToolResultImage[] = [];
-  const content = record.content.map((part) => {
-    if (!isImagePart(part)) return part;
-    const image = toolResultImage(part.data);
+  const mapped = mapMcpResultImageData(result, (data) => {
+    const image = toolResultImage(data);
     if (image) images.push(image);
-    return { ...part, data: image ? MCP_IMAGE_ATTACHED : MCP_IMAGE_NOT_ATTACHED };
+    return image ? MCP_IMAGE_ATTACHED : MCP_IMAGE_NOT_ATTACHED;
   });
-  return { result: { ...record, content }, images };
+  return { result: mapped, images };
+}
+
+export function mapMcpResultImageData(result: unknown, mapData: (data: string) => string): unknown {
+  const record = result as { content?: unknown } | null;
+  if (!Array.isArray(record?.content) || !record.content.some(isImagePart)) return result;
+  const content = record.content.map((part) =>
+    isImagePart(part) ? { ...part, data: mapData(part.data) } : part,
+  );
+  return { ...record, content };
 }
 
 function isImagePart(part: unknown): part is { type: "image"; data: string } {
@@ -38,11 +47,11 @@ function isImagePart(part: unknown): part is { type: "image"; data: string } {
  * The bytes decide the format, not the server's label. Malformed base64 is dropped here because a
  * provider rejects the whole request for it, which would fail every later turn that carries it.
  */
-function toolResultImage(data: string): ToolResultImage | undefined {
+export function toolResultImage(data: string): ToolResultImage | undefined {
   const base64 = data.trim();
   let bytes: Uint8Array;
   try {
-    bytes = decodeAttachmentBase64(base64);
+    bytes = decodeAttachmentBase64(base64, MCP_IMAGE_MAX_BYTES);
   } catch (error) {
     if (error instanceof AttachmentValidationError) return undefined;
     throw error;

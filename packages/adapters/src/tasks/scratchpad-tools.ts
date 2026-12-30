@@ -47,6 +47,8 @@ export async function listScratchpadItems(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     status?: ScratchpadStatus;
     includeDone?: boolean;
   },
@@ -60,6 +62,7 @@ export async function listScratchpadItems(
     where: {
       spaceId: input.spaceId,
       botId: input.botId,
+      memberUserId: input.memberUserId ?? null,
       ...statusFilter,
     },
     orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
@@ -72,6 +75,8 @@ export async function addScratchpadItemFromTool(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     userId: string;
     title: string;
     status?: string;
@@ -99,6 +104,7 @@ export async function addScratchpadItemFromTool(
       spaceId: input.spaceId,
       botId: input.botId,
       userId: input.userId,
+      memberUserId: input.memberUserId ?? null,
       title,
       status,
       notes,
@@ -107,9 +113,17 @@ export async function addScratchpadItemFromTool(
   return { item: mapScratchpadItem(row) };
 }
 
-/** Items are the bot's, shared by every member of its space. */
-function scratchpadItemScope(input: { spaceId: string; botId: string }, id: string) {
-  return { id, spaceId: input.spaceId, botId: input.botId };
+/** Items are the bot's, shared by every member of its space, except a private chat's own. */
+function scratchpadItemScope(
+  input: { spaceId: string; botId: string; memberUserId?: string | null },
+  id: string,
+) {
+  return {
+    id,
+    spaceId: input.spaceId,
+    botId: input.botId,
+    memberUserId: input.memberUserId ?? null,
+  };
 }
 
 export async function updateScratchpadItemFromTool(
@@ -117,6 +131,8 @@ export async function updateScratchpadItemFromTool(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     userId: string;
     itemId: string;
     title?: string;
@@ -132,7 +148,7 @@ export async function updateScratchpadItemFromTool(
   });
   if (!existing) return { error: "Scratchpad item not found." };
 
-  const data: { title?: string; status?: string; notes?: string } = {};
+  const data: { title?: string; status?: string; notes?: string; userCompletedAt?: null } = {};
   if (input.title !== undefined) {
     const title = input.title.trim();
     if (!title) return { error: "title cannot be empty." };
@@ -145,6 +161,7 @@ export async function updateScratchpadItemFromTool(
       return { error: "status must be open, parked, or done." };
     }
     data.status = input.status;
+    if (input.status !== "done") data.userCompletedAt = null;
   }
   if (input.notes !== undefined) {
     const notes = input.notes.trim();
@@ -165,26 +182,13 @@ export async function updateScratchpadItemFromTool(
   return { item: mapScratchpadItem(row) };
 }
 
-export async function completeScratchpadItemFromTool(
-  deps: ScratchpadToolDeps,
-  input: {
-    spaceId: string;
-    botId: string;
-    userId: string;
-    itemId: string;
-  },
-) {
-  return updateScratchpadItemFromTool(deps, {
-    ...input,
-    status: "done",
-  });
-}
-
 export async function removeScratchpadItemFromTool(
   deps: ScratchpadToolDeps,
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     userId: string;
     itemId: string;
   },
@@ -209,12 +213,15 @@ export async function listScratchpadItemsFromTool(
   input: {
     spaceId: string;
     botId: string;
+    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
+    memberUserId?: string | null;
     includeDone?: boolean;
   },
 ) {
   const items = await listScratchpadItems(deps, {
     spaceId: input.spaceId,
     botId: input.botId,
+    memberUserId: input.memberUserId,
     includeDone: input.includeDone,
   });
   return { items };

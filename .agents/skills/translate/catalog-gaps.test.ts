@@ -1,8 +1,14 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { applyTranslations, findMismatches, listGaps, translationsOf } from "./catalog-gaps.ts";
+import {
+  applyTranslations,
+  catalogLocales,
+  findMismatches,
+  listGaps,
+  translationsOf,
+} from "./catalog-gaps.ts";
 
 const LOCALES = fileURLToPath(new URL("../../../packages/i18n/locales", import.meta.url));
 
@@ -37,6 +43,13 @@ msgstr "**Heute**\\n"
 msgid "**Inbox**\\n"
 "- {count} new"
 msgstr ""
+`;
+
+const sourceTranslations = translationsOf(po);
+const explicitSource = `#. js-lingui-explicit-id
+msgctxt "billing"
+msgid "example-id"
+msgstr "Trial ends {day}"
 `;
 
 describe("catalog gaps", () => {
@@ -83,12 +96,14 @@ describe("catalog gaps", () => {
       'msgid "**Inbox**\\n"\n"- {count} new"\nmsgstr "**Posteingang**\\n"\n"- {count} neu"',
     );
     expect(filled).toContain('msgstr "**Heute**\\n"\n"- {count} neu"');
-    expect(findMismatches(filled)).toEqual([]);
-    expect(findMismatches(filled.replace('"- {count} neu"', '"- neu"'))).toHaveLength(1);
+    expect(findMismatches(filled, sourceTranslations)).toEqual([]);
+    expect(
+      findMismatches(filled.replace('"- {count} neu"', '"- neu"'), sourceTranslations),
+    ).toHaveLength(1);
   });
 
   it("writes every real translation back exactly as Lingui formats it", () => {
-    for (const locale of readdirSync(LOCALES)) {
+    for (const locale of catalogLocales(LOCALES)) {
       const catalog = readFileSync(join(LOCALES, locale, "messages.po"), "utf8");
       const blanked = catalog
         .split("\n\n")
@@ -106,14 +121,52 @@ describe("catalog gaps", () => {
         "{count, plural, one {# Datei} other {# Dateien}}",
       "Open <0>{name}</0>": "{name} öffnen",
     });
-    expect(findMismatches(filled)).toHaveLength(2);
+    expect(findMismatches(filled, sourceTranslations)).toHaveLength(2);
     const { po: noCount } = applyTranslations(po, {
       "{0, plural, one {# file} other {# files}}": "{0, plural, one {eine Datei} other {Dateien}}",
     });
-    expect(findMismatches(noCount)).toHaveLength(1);
+    expect(findMismatches(noCount, sourceTranslations)).toHaveLength(1);
     const { po: good } = applyTranslations(po, {
       "{0, plural, one {# file} other {# files}}": "{0, plural, one {# Datei} other {# Dateien}}",
     });
-    expect(findMismatches(good)).toEqual([]);
+    expect(findMismatches(good, sourceTranslations)).toEqual([]);
+  });
+
+  it("given the English catalog, skips translations that break a placeholder", () => {
+    const {
+      po: filled,
+      filled: count,
+      rejected,
+    } = applyTranslations(
+      po,
+      {
+        "Open <0>{name}</0>": "{name} öffnen",
+        "verb\u0004Run": "Ausführen",
+      },
+      sourceTranslations,
+    );
+    expect([count, rejected]).toEqual([1, 1]);
+    expect(filled).toContain('msgid "Open <0>{name}</0>"\nmsgstr ""');
+  });
+
+  it("lists an explicit id's English text from the English catalog", () => {
+    const blank = explicitSource.replace("Trial ends {day}", "");
+    expect(listGaps(blank, translationsOf(explicitSource))[0]?.english).toBe("Trial ends {day}");
+  });
+
+  it("checks an explicit id against the English source text", () => {
+    const translated = explicitSource.replace("Trial ends {day}", "Testphase endet am {day}");
+    expect(findMismatches(translated, translationsOf(explicitSource))).toEqual([]);
+  });
+
+  it("flags a missing placeholder in an explicit-id translation", () => {
+    const translated = explicitSource.replace("Trial ends {day}", "Testphase endet");
+    expect(findMismatches(translated, translationsOf(explicitSource))).toHaveLength(1);
+  });
+
+  it("reports an explicit id missing from the English catalog", () => {
+    expect(findMismatches(explicitSource, sourceTranslations)).toEqual([
+      '"explicit-id:billing\\u0004example-id" has no source text in the English catalog',
+    ]);
   });
 });

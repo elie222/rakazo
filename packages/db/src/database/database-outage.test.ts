@@ -1,8 +1,16 @@
+import { randomBytes } from "node:crypto";
+import type { PrismaPg } from "@prisma/adapter-pg";
+import { deferred } from "@rakazo/core/test-async";
 import type { LogEvent } from "@rakazo/logging";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isDatabaseUnavailable } from "./client.js";
+import { encryptText } from "../encryption/content-crypto.js";
+import { withContentEncryption } from "../encryption/content-encryption.js";
+import type { SpaceKeyRecord, SpaceKeyStore } from "../encryption/content-keys.js";
+import { ContentKeyRing, LocalKeyProvider } from "../encryption/content-keys.js";
+import { isDatabaseUnavailable, PrismaClient, withAdapterQuerySuccess } from "./client.js";
 import { DatabaseOutage, retryWhileDatabaseUnavailable } from "./database-outage.js";
+import { runAsTenant, withRowLevelSecurity } from "./row-security.js";
 
 /** Prisma's error for a write during a failover, as its pg driver adapter reports it. */
 function readOnlyPrismaError() {
@@ -38,6 +46,13 @@ describe("isDatabaseUnavailable", () => {
     ],
     ["a pool checkout timeout", new Error("timeout exceeded when trying to connect")],
     ["too many clients", new Error("sorry, too many clients already")],
+    [
+      "a connection limit among failed attempts",
+      new AggregateError([
+        new Error("attempt failed"),
+        new Error("sorry, too many clients already"),
+      ]),
+    ],
     ["a query on a connection that died", new Error("Query read timeout")],
     ["a dropped connection", new Error("Connection terminated unexpectedly")],
     [
@@ -94,6 +109,16 @@ describe("DatabaseOutage", () => {
   });
 
   const logged = () => events.map((event) => `${event.level}:${event.message}`);
+
+  it("forgets a query that preceded a failure on the same clock tick", () => {
+    const outage = new DatabaseOutage(now);
+    outage.querySucceeded();
+    outage.failed(readOnlyPrismaError(), "test");
+    outage.succeeded();
+    expect(outage.recentlySucceeded(1_000)).toBe(false);
+    outage.querySucceeded();
+    expect(outage.recentlySucceeded(1_000)).toBe(true);
+  });
 
   it("logs an outage once when it starts and once when it ends, however often work fails", () => {
     const outage = new DatabaseOutage(now);
@@ -221,6 +246,28 @@ describe("retryWhileDatabaseUnavailable", () => {
     expect({ waits, events }).toEqual({ waits: [], events: [] });
   });
 
+  it("does not start a retry when the backoff consumes the remaining wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const { work, calls } = failingTimes(1);
+      await expect(
+        retryWhileDatabaseUnavailable(work, {
+          source: "test",
+          outage: new DatabaseOutage(),
+          waitMs: 100,
+          sleep: async (ms) => {
+            waits.push(ms);
+            vi.advanceTimersByTime(ms);
+          },
+        }),
+      ).rejects.toThrow("25006");
+      expect(waits).toEqual([100]);
+      expect(calls()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("gives up once the wait is spent or the process is stopping", async () => {
     const outage = new DatabaseOutage();
     await expect(
@@ -254,5 +301,132 @@ describe("retryWhileDatabaseUnavailable", () => {
       }),
     ).rejects.toThrow("25006");
     expect(work).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("withAdapterQuerySuccess", () => {
+  it("records query success before async decryption so a mid-decrypt outage is not cleared", async () => {
+    let monoClock = 1_000;
+    const outage = new DatabaseOutage(
+      () => monoClock,
+      () => monoClock,
+    );
+    const localProvider = new LocalKeyProvider([{ id: "m1", key: randomBytes(32) }]);
+    const rawKey = randomBytes(32);
+    const wrapped = await localProvider.wrap(rawKey, { spaceId: "space-1", version: 1 });
+    const record: SpaceKeyRecord = {
+      id: "key-1",
+      spaceId: "space-1",
+      version: 1,
+      ...wrapped,
+    };
+    const ciphertext = encryptText(
+      { id: "key-1", spaceId: "space-1", version: 1, key: rawKey },
+      { table: "memory_documents", column: "content", rowId: "doc-1", owner: "user-1" },
+      "secret note",
+    );
+
+    const unwrapStarted = deferred<void>();
+    const releaseUnwrap = deferred<void>();
+    const unwrap = localProvider.unwrap.bind(localProvider);
+    const keyProvider = {
+      activeKeyId: localProvider.activeKeyId,
+      describe: localProvider.describe.bind(localProvider),
+      wrap: localProvider.wrap.bind(localProvider),
+      async unwrap(...args: Parameters<typeof unwrap>): ReturnType<typeof unwrap> {
+        unwrapStarted.resolve();
+        await releaseUnwrap.promise;
+        return unwrap(...args);
+      },
+    };
+    const keyStore: SpaceKeyStore = {
+      forSpace: async () => [record],
+      byId: async (id) => (id === record.id ? record : undefined),
+      insert: async () => record,
+      rowContext: async () => ({ spaceId: "space-1", owner: "user-1" }),
+      sampleByMasterKey: async () => [],
+    };
+    const ring = new ContentKeyRing(keyProvider, keyStore);
+
+    const queryable = {
+      provider: "postgres" as const,
+      adapterName: "test-adapter",
+      async queryRaw() {
+        return {
+          columnNames: ["id", "spaceId", "userId", "content"],
+          // ColumnTypeEnum.Text === 7
+          columnTypes: [7, 7, 7, 7],
+          rows: [["doc-1", "space-1", "user-1", ciphertext]],
+        };
+      },
+      async executeRaw() {
+        return 1;
+      },
+      async startTransaction() {
+        return {
+          ...queryable,
+          options: { usePhantomQuery: false },
+          commit: async () => undefined,
+          rollback: async () => undefined,
+        };
+      },
+      async dispose() {},
+    };
+    const factory = withAdapterQuerySuccess(
+      {
+        provider: "postgres" as const,
+        adapterName: "test-adapter",
+        async connect() {
+          return queryable;
+        },
+      } as unknown as PrismaPg,
+      () => outage.querySucceeded(),
+    );
+
+    // Unscoped adapter queries (such as readiness probes) do not refresh freshness.
+    const connected = await factory.connect();
+    await connected.queryRaw({ sql: "SELECT 1", args: [], argTypes: [] });
+    expect(outage.recentlySucceeded(10_000)).toBe(false);
+
+    // Scoped rewritten findUnique records query success at the SQL boundary, before unwrap resolves.
+    const prisma = withRowLevelSecurity(
+      withContentEncryption(new PrismaClient({ adapter: factory }), ring),
+    );
+    const pendingRead = runAsTenant({ spaceId: "space-1", userId: "user-1" }, () =>
+      prisma.memoryDocument.findUnique({
+        where: { id: "doc-1" },
+        select: { id: true, spaceId: true, content: true },
+      }),
+    );
+
+    await Promise.race([
+      unwrapStarted.promise,
+      pendingRead.then((value) => {
+        throw new Error(`Expected unwrap to run before read resolved: ${JSON.stringify(value)}`);
+      }),
+    ]);
+    expect(outage.recentlySucceeded(10_000)).toBe(true);
+
+    monoClock += 100;
+    outage.failed(readOnlyPrismaError(), "test");
+    expect(outage.unavailable).toBe(true);
+    expect(outage.recentlySucceeded(10_000)).toBe(false);
+
+    monoClock += 100;
+    releaseUnwrap.resolve();
+    const doc = await pendingRead;
+    expect(doc).toEqual({ id: "doc-1", spaceId: "space-1", content: "secret note" });
+    expect(outage.unavailable).toBe(true);
+    expect(outage.recentlySucceeded(10_000)).toBe(false);
+
+    // A later scoped read while Postgres is still read-only does not clear the active outage or
+    // re-enable the readiness freshness shortcut.
+    monoClock += 100;
+    await runAsTenant({ spaceId: "space-1", userId: "user-1" }, () =>
+      connected.queryRaw({ sql: "SELECT 1", args: [], argTypes: [] }),
+    );
+    expect(outage.unavailable).toBe(true);
+    expect(outage.recentlySucceeded(10_000)).toBe(false);
+    expect(outage.ready(30_000, 120_000)).toBe(false);
   });
 });

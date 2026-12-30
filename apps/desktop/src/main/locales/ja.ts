@@ -4,9 +4,29 @@ export const JA_MESSAGES: Record<string, string> = {
   "Computer Access…": "コンピュータへのアクセス…",
   "Revoke Local Computer Access": "ローカルコンピュータへのアクセスを取り消す",
   "Change Rakazo Server…": "Rakazoサーバを変更…",
+  "Switch Server": "サーバを切り替え",
+  "Open Server in New Window": "サーバーを新しいウィンドウで開く",
+  "Add Server…": "サーバを追加…",
   "Hide {name}": "{name}を非表示",
   "Hide Others": "ほかを非表示",
   "Show All": "すべてを表示",
+  "Menu bar chat": "メニューバーでチャット",
+  "Show message previews in menu bar": "メニューバーにメッセージのプレビューを表示",
+  Expand: "展開",
+  "No messages yet": "まだメッセージはありません",
+  Reply: "返信",
+  "Loading…": "読み込み中…",
+  "Load more": "さらに読み込む",
+  Unread: "未読",
+  "Working…": "処理中…",
+  "Could not send the message": "メッセージを送信できませんでした",
+  "Couldn't load conversation": "会話を読み込めませんでした",
+  "Quick Ask": "すぐに質問",
+  "Open Rakazo": "Rakazoを開く",
+  "Recent Bots": "最近のボット",
+  "{name}, unread": "{name}、未読",
+  "1 unread chat": "未読のチャットが1件",
+  "{count} unread chats": "未読のチャットが{count}件",
   "Quit {name}": "{name}を終了",
   "Quit and Stop Bots": "終了してボットを停止",
   File: "ファイル",
@@ -17,6 +37,7 @@ export const JA_MESSAGES: Record<string, string> = {
   Redo: "やり直す",
   Cut: "カット",
   Copy: "コピー",
+  "Copy Link Address": "リンクアドレスをコピー",
   Paste: "ペースト",
   "Paste and Match Style": "ペーストしてスタイルを合わせる",
   Delete: "削除",
@@ -38,6 +59,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "アップデートを確認中…",
   "Downloading Update…": "アップデートをダウンロード中…",
   "Restart to Update…": "再起動してアップデート…",
+  "Installing Update…": "アップデートをインストール中…",
   "Downloading Rakazo {version}…": "Rakazo {version}をダウンロード中…",
   "Rakazo {version} is ready to install.": "Rakazo {version}をインストールする準備ができました。",
   Restart: "再起動",
@@ -61,14 +83,39 @@ export const JA_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "アップデートを完了できませんでした。しばらくしてからもう一度お試しください。",
   "Could not reach the update server.": "アップデートサーバに接続できませんでした。",
+  "Let your voice provider read and control {app} while you talk?":
+    "会話中に音声サービスの提供元が {app} の内容を読み取り、操作することを許可しますか？",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "音声とウィンドウ内のテキストが提供元に送信されます。アプリのウィンドウ全体の画像も提供元に表示される場合があります。",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "このセッション中、音声プロバイダーが {app} をはじめ、切り替え先のアプリを読み取って操作することを許可しますか？",
+  "Live control": "ライブ操作",
+  "Click the app you want to control by voice.": "音声で操作したいアプリをクリックしてください。",
+  "your voice provider": "音声サービスの提供元",
+  "Allow {provider} to control apps when you start Live?":
+    "ライブ操作の開始時に、{provider} にアプリの操作を許可しますか？",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} には指示がテキストで送信されます。提供元はアプリの内容を読み取って操作でき、ウィンドウの画像も確認できます。ローカル文字起こしをオフにしない限り、音声はこのMacの外に送信されません。この許可は「ライブ操作」の設定で取り消せます。",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} には音声が送信されます。提供元は、ライブ操作で開くよう指示したアプリの内容を読み取って操作でき、ウィンドウの画像も確認できます。この許可は「ライブ操作」の設定で取り消せます。",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "ライブ操作は {app} から始まり、他のアプリにも切り替えられます。{provider} には音声、ウィンドウ内のテキスト、アプリのウィンドウの画像が送信されます。この許可は、このデバイスで次回以降にライブ操作を使うときにも適用されます。この許可は「ライブ操作」の設定で取り消せます。",
+  "Allow hands-free Live on this device": "このデバイスでハンズフリーのライブ操作を許可",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "ハンズフリーのライブ操作では、確認なしでアプリの切り替え、クリック、空欄への入力ができます。周囲の声や誤解を招く画面表示によって操作が実行されることがあります。",
+  "Allow and start Live": "許可してライブ操作を開始",
+  "Start live control": "ライブ操作を開始",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",
+  "Let a bot browse through this computer?":
+    "ボットがこのコンピュータを経由してウェブを閲覧することを許可しますか？",
+  "Approved sites": "許可済みのサイト",
   Cancel: "キャンセル",
   Allow: "許可",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host}のボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。アクセスは設定で取り消せます。",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "このローカルインスタンスのボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。アクセスはアプリのメニューから取り消せます。",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "このローカルインスタンスのボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。設定でオフにできます。",
   "Local computer access requires an app-managed local instance.":
     "ローカルコンピュータへのアクセスには、アプリが管理するローカルインスタンスが必要です。",
   "Local server is unavailable": "ローカルサーバを利用できません",
@@ -100,6 +147,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Almost ready…": "まもなく完了…",
   "Rakazo is ready.": "Rakazoの準備ができました。",
   "{size} downloaded": "{size}ダウンロード済み",
+  "{done} of {total}": "{done} / {total}",
   "Connecting…": "接続しています…",
   "Checking…": "確認しています…",
   "Rakazo answered at {url}.": "Rakazoが{url}で応答しました。",
@@ -134,8 +182,6 @@ export const JA_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "そのアドレスに接続できませんでした。",
   "A connection attempt is already running.": "接続の試行がすでに進行中です。",
   "Could not open that server. {detail}": "そのサーバを開けませんでした。{detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "保存したサーバに再接続できませんでした。{detail}",
   "The server page did not become ready.": "サーバのページが準備完了になりませんでした。",
   "Page failed to load.": "ページを読み込めませんでした。",
   "Renderer stopped ({reason}).": "レンダラが停止しました（{reason}）。",
@@ -178,6 +224,8 @@ export const JA_MESSAGES: Record<string, string> = {
     "Rakazoのサービスが起動しませんでした。下の出力を確認してから再試行してください。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "スタックは起動しましたが、Webアプリが応答しませんでした。再試行して、下の出力を確認してください。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "デスクトップアプリのローカルスタックの .env ファイルが読み取り可能で、サイズが 4 MiB 以下であることを確認してから、再試行してください。",
   "Could not prepare the local stack. Retry.":
     "ローカルスタックを準備できませんでした。再試行してください。",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -240,4 +288,66 @@ export const JA_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Rakazoを再起動",
   "Not Now": "今はしない",
   "Restart Rakazo to finish setup": "Rakazoを再起動して設定を完了",
+  // Page apps
+  "Keep on Top": "常に手前に表示",
+  "Open in Rakazo": "Rakazoで開く",
+  "Uninstall…": "アンインストール…",
+  "Uninstall {name}?": "{name}をアンインストールしますか？",
+  Uninstall: "アンインストール",
+  "Allow {name} to ask its bot?": "{name}にボットへの質問を許可しますか？",
+  "Allow {name} to show notifications?": "{name}に通知の表示を許可しますか？",
+  "{name} was removed.": "{name}は削除されました。",
+  "Move to Trash": "ゴミ箱に入れる",
+  "Can't read this part of the screen.": "画面のこの部分は読み取れません。",
+  "Click something to ask about it, or drag to select an area.":
+    "質問したい項目をクリックするか、ドラッグして範囲を選択してください。",
+  "Drag the app into the list and turn it on.": "アプリをリストにドラッグしてオンにしてください。",
+  "Return to Rakazo": "Rakazo に戻る",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "「指して質問」は他のアプリで使えます。Rakazo のウインドウを横に移動してください。",
+  "Can't tell which window is on top here.": "ここでどのウインドウが最前面か判断できません。",
+  "Password fields can't be picked.": "パスワード欄は選択できません。",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "このデスクトップでは選択できません。選択せずに質問するには Enter キーを押してください。",
+  "Point and Ask": "指して質問",
+  "Region of {app}": "{app} の領域",
+  Screen: "画面",
+  "Screen region": "画面の領域",
+  "This looks like a password or key, so it can't be picked.":
+    "パスワードまたはキーのようなので選択できません。",
+  "This window is private, so it can't be picked.": "このウインドウは非公開のため選択できません。",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "領域を選択するには、システム設定 > プライバシーとセキュリティ > 画面収録 で Rakazo を許可してください。",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "選択するには、システム設定 > プライバシーとセキュリティ > アクセシビリティ で Rakazo を許可してください。",
+  "Turn on accessibility support to pick.":
+    "選択するには、アクセシビリティのサポートをオンにしてください。",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloudに接続できません",
+  "Can’t reach {host}": "{host}に接続できません",
+  "Reconnecting…": "再接続しています…",
+  "Switch server": "サーバーを切り替え",
+  "Let bots on {host} use Calendar?": "{host} のボットにカレンダーの使用を許可しますか？",
+  "They can read your events and add new ones.":
+    "イベントの読み取りと新しいイベントの追加ができます。",
+  "Let bots on {host} use Reminders?": "{host} のボットにリマインダーの使用を許可しますか？",
+  "They can read your reminders, add new ones and mark them done.":
+    "リマインダーの読み取り、追加、完了済みへの変更ができます。",
+  "Let bots on {host} use Notes?": "{host} のボットにメモの使用を許可しますか？",
+  "They can read your notes and create new ones.": "メモの読み取りと新しいメモの作成ができます。",
+  "Let bots on {host} use Messages?": "{host} のボットにメッセージの使用を許可しますか？",
+  "They can read your texts. You approve each text before it is sent.":
+    "メッセージを読み取れます。送信は毎回あなたが承認します。",
+  "Let bots on {host} use Contacts?": "{host} のボットに連絡先の使用を許可しますか？",
+  "They can search your contacts.": "連絡先を検索できます。",
+  "Let bots on {host} use Mail?": "{host} のボットにメールの使用を許可しますか？",
+  "They can search and read your email and save drafts.":
+    "メールの検索と読み取り、下書きの保存ができます。",
+  "Let bots on {host} see this Mac’s location?":
+    "{host} のボットにこの Mac の位置情報の表示を許可しますか？",
+  "They can see where this Mac is.": "この Mac がどこにあるかを確認できます。",
+  "You can revoke access from the app menu.": "アクセスはアプリメニューから取り消せます。",
+  "Send this text to {recipient}?": "このメッセージを {recipient} に送信しますか？",
+  "From a bot on {host}": "{host} のボットから",
+  Send: "送信",
+  "Revoke Mac App Access": "Mac アプリへのアクセスを取り消す",
 };

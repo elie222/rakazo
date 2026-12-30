@@ -1,8 +1,10 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { billingDateLabel, formatBillingPrice } from "@rakazo/i18n/billing";
 import { Button, SectionHeading, Skeleton } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ModelCreditsSettings } from "../../components/billing/ModelCredits";
-import { billingDateLabel, formatBillingPrice } from "../../lib/billing/billing";
+import { Notice } from "../../components/Notice";
+import { SettingsCard } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 
@@ -17,11 +19,18 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
     queryFn: () => client.billing.status(),
   });
   const status = statusRead.data;
+  const credentialsRead = useQuery({
+    ...queries.models.credentials.queryOptions(),
+    queryFn: () => client.models.credentials(),
+    enabled: status?.funding === "byok" && !status.planUsage,
+  });
+  const hasOwnModel = credentialsRead.data ? credentialsRead.data.length > 0 : undefined;
   const error = statusRead.isError && !status;
   // Desktop opens the URL in the system browser and this page stays, so the button comes back.
   const portal = useSave({
     save: (_, rpc) => rpc.billing.portal(),
     onSaved: ({ url }) => window.location.assign(url),
+    failed: t`Could not open billing`,
   });
 
   const stateLabel = status
@@ -45,18 +54,18 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
     return (
       <ModelCreditsSettings
         status={status}
+        hasOwnModel={hasOwnModel}
         refresh={async () => {
           await statusRead.refetch({ throwOnError: true });
           await queryClient.invalidateQueries({
             queryKey: queries.billing.computerUsage.queryKey(),
           });
         }}
-        client={client}
       />
     );
 
   return (
-    <div data-testid="billing-settings" className="rounded-xl border border-border px-4 py-4">
+    <SettingsCard data-testid="billing-settings">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           {status ? (
@@ -89,11 +98,11 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
           </Button>
         ) : null}
       </div>
-      {portal.error || error ? (
-        <p role="alert" className="mt-3 text-body text-destructive">
-          {portal.error ? t`Could not open billing` : t`Could not load billing`}
-        </p>
+      {error ? (
+        <Notice tone="error" className="mt-3">
+          {t`Could not load billing`}
+        </Notice>
       ) : null}
-    </div>
+    </SettingsCard>
   );
 }

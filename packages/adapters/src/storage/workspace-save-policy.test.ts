@@ -16,6 +16,7 @@ describe("home save exclusions", () => {
     ".cache",
     ".npm",
     ".pnpm-store",
+    ".local/share/pnpm/store",
     ".yarn/cache",
     "node_modules",
     ".venv",
@@ -28,6 +29,14 @@ describe("home save exclusions", () => {
       expect(shouldSkipPortableWorkspaceFile(`${prefix}${name}/huge/data`)).toBe(true);
       expect(shouldSkipPortableWorkspaceFile(`${prefix}${name}`)).toBe(false);
     }
+  });
+
+  it("prunes go/pkg/mod only at the home root", () => {
+    expect(shouldSkipPortableWorkspaceFile("go/pkg/mod", true)).toBe(true);
+    expect(shouldSkipPortableWorkspaceFile("go/pkg/mod/example.com/m@v1.0.0/go.mod")).toBe(true);
+    expect(shouldSkipPortableWorkspaceFile("go/pkg/mod")).toBe(false);
+    expect(shouldSkipPortableWorkspaceFile("project/go/pkg/mod", true)).toBe(false);
+    expect(shouldSkipPortableWorkspaceFile("project/go/pkg/mod/file.go")).toBe(false);
   });
 
   it.each(["core", "core.123", "debug.log", "nested/output.log"])(
@@ -67,6 +76,20 @@ describe("home save exclusions", () => {
       false,
     );
   });
+
+  it.each([
+    ["Default/Local Storage/leveldb/000003.log", false],
+    ["Default/IndexedDB/https_example.com_0.indexeddb.leveldb/000012.log", false],
+    ["Default/Service Worker/Database/000003.log", false],
+    ["Default/Service Worker/CacheStorage/index/000003.log", true],
+    ["chrome_debug.log", true],
+  ])("treats a browser's %s as a skipped log: %s", (name, skipped) => {
+    expect(shouldSkipPortableWorkspaceFile(`.browser-profiles/chromium/${name}`)).toBe(skipped);
+  });
+
+  it("still excludes numbered logs outside browser profiles", () => {
+    expect(shouldSkipPortableWorkspaceFile("project/000003.log")).toBe(true);
+  });
 });
 
 const findVersion = spawnSync("find", ["--version"], { encoding: "utf8" });
@@ -87,11 +110,13 @@ describe.skipIf(findVersion.status !== 0 || !findVersion.stdout.includes("GNU"))
         const home = path.join(scratch, "home with 'quotes'");
         const kept = [
           "notes.txt",
+          "café/notes.txt",
           "nested/with space/new\nline.txt",
           "packages/core/notes.txt",
           "debug.log/notes.txt",
           ".yarn/patches/fix.patch",
           ".browser-profiles/chromium/Default/Cookies",
+          ".browser-profiles/chromium/Default/Local Storage/leveldb/000003.log",
           "project/Cache/data",
           "untagged/CACHEDIR.TAG",
           "untagged/data",
@@ -104,12 +129,15 @@ describe.skipIf(findVersion.status !== 0 || !findVersion.stdout.includes("GNU"))
           "project/.yarn/cache",
           ".browser-profiles/chromium/Default/Code Cache",
           "rust/target",
+          "café/cache",
           "odd [dir]*?/target",
         ];
         const excluded = [
           ...pruned.map((dir) => `${dir}/unvisited/data`),
           "nested/debug.log",
+          "nested/000003.log",
           "nested/core.123",
+          ".browser-profiles/chromium/chrome_debug.log",
           ".browser-profiles/chromium/SingletonLock",
         ];
         for (const name of [...kept, ...excluded]) {
@@ -117,7 +145,7 @@ describe.skipIf(findVersion.status !== 0 || !findVersion.stdout.includes("GNU"))
           await mkdir(path.dirname(target), { recursive: true });
           await writeFile(target, name === "CACHEDIR.TAG" ? CACHE_TAG : "data", { mode: 0o600 });
         }
-        for (const dir of ["rust/target", "odd [dir]*?/target"]) {
+        for (const dir of ["rust/target", "café/cache", "odd [dir]*?/target"]) {
           await writeFile(path.join(home, dir, "CACHEDIR.TAG"), CACHE_TAG);
         }
         // The signature counts only at the start of the tag, as the in-process walkers read it.

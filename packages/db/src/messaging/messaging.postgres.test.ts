@@ -2,7 +2,11 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem } from "../database/row-security.js";
-import { issueMessagingLinkCode, provisionMessagingIdentity } from "./messaging.js";
+import {
+  issueMessagingLinkCode,
+  provisionMessagingIdentity,
+  redeemMessagingLinkCode,
+} from "./messaging.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -105,6 +109,22 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
     expect(pref).toBeTruthy();
   });
 
+  it("does not recreate a messaging Space during account teardown", async () => {
+    const from = "+15550001234";
+    const { userId, spaceId } = await provision(from);
+    const system = asSystem(prisma);
+    try {
+      await system.user.update({ where: { id: userId }, data: { accountTeardownStarted: true } });
+      await system.messagingIdentity.deleteMany({ where: { userId } });
+      await system.organization.delete({ where: { id: spaceId } });
+
+      await expect(provision(from)).rejects.toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
+      expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
+    } finally {
+      await system.user.delete({ where: { id: userId } });
+    }
+  });
+
   it("does not let a texter claim deployment ownership", async () => {
     const settings = await asSystem(prisma).deploymentSettings.findUnique({
       where: { id: "default" },
@@ -189,6 +209,47 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
       });
       await asSystem(prisma).organization.deleteMany({ where: { id: first.spaceId } });
       await asSystem(prisma).user.deleteMany({ where: { id: first.userId } });
+    }
+  });
+
+  it("holds one code per address when codes arrive from it concurrently", async () => {
+    const owners = [await provision("+15550004444"), await provision("+15550005555")];
+    const fresh = `+1555${Date.now() % 10_000_000}`;
+    try {
+      const codes = await Promise.all(
+        owners.map(({ userId, spaceId, botId }) =>
+          issueMessagingLinkCode(prisma, { userId, spaceId, botId }),
+        ),
+      );
+      for (let round = 0; round < 5; round += 1) {
+        const held = await runAsSystem("messaging inbound", () =>
+          Promise.all(
+            codes.map(({ code }) =>
+              redeemMessagingLinkCode(prisma, {
+                code,
+                provider,
+                address: fresh,
+                dmThreadId: null,
+              }),
+            ),
+          ),
+        );
+        expect(held).toEqual(["held", "held"]);
+        await expect(
+          asSystem(prisma).messagingLinkCode.count({
+            where: { pendingProvider: provider, pendingAddress: fresh },
+          }),
+        ).resolves.toBe(1);
+      }
+    } finally {
+      await asSystem(prisma).messagingLinkCode.deleteMany({
+        where: { userId: { in: owners.map((owner) => owner.userId) } },
+      });
+      for (const owner of owners) {
+        await asSystem(prisma).messagingIdentity.deleteMany({ where: { userId: owner.userId } });
+        await asSystem(prisma).organization.deleteMany({ where: { id: owner.spaceId } });
+        await asSystem(prisma).user.deleteMany({ where: { id: owner.userId } });
+      }
     }
   });
 

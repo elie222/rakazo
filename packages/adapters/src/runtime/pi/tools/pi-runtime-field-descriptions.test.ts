@@ -136,3 +136,25 @@ describe("string enums keep their allowed values in a plain enum", () => {
     }
   });
 });
+
+it("names the invalid product field when Pi validates show_products", () => {
+  const showProducts = builtinAgentTools.find((tool) => tool.name === "show_products");
+  expect(() =>
+    validate(showProducts!, {
+      items: [
+        { title: "Kettle", images: ["https://images.example.test/photo.png"] },
+        { price: "$3" },
+      ],
+    }),
+  ).toThrow("items.1.title: missing");
+});
+
+describe("remember operations", () => {
+  const remember = builtinAgentTools.find((tool) => tool.name === "remember")!;
+
+  it("names the missing content of a replace in the validation error", () => {
+    expect(() =>
+      validate(remember, { operations: [{ action: "replace", old_text: "Lives in Paris" }] }),
+    ).toThrow(/operations\.0\.content/);
+  });
+});

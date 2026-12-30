@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { lightTokens } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
@@ -12,6 +12,7 @@ import { ComposerReplyPreview } from "./composer-reply-preview";
 
 vi.mock("../../lib/artifacts/artifact-open", () => ({ imageArtifactUri: vi.fn() }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => lightTokens }));
+vi.mock("../../lib/native/native", () => ({ useMobileTokens: () => lightTokens }));
 vi.mock("../native/native-symbol", () => ({
   NativeSymbol: ({ ios, color, size }: { ios: string; color: string; size: number }) =>
     createElement("i", { "data-symbol": ios, "data-color": color, "data-size": size }),
@@ -39,12 +40,14 @@ vi.mock("react-native", () => ({
     onPress,
     accessibilityRole,
     selectable,
+    numberOfLines,
     style,
   }: {
     children?: ReactNode;
     onPress?: () => void;
     accessibilityRole?: string;
     selectable?: boolean;
+    numberOfLines?: number;
     style?: { color?: string };
   }) =>
     createElement(
@@ -53,6 +56,7 @@ vi.mock("react-native", () => ({
         onClick: onPress,
         role: accessibilityRole,
         "data-selectable": selectable,
+        "data-number-of-lines": numberOfLines,
         "data-color": style?.color,
       },
       children,
@@ -79,15 +83,15 @@ it("reads a nonselectable date heading", () => {
   // A timestamp separator is tertiary text.
   expect(container.firstElementChild?.getAttribute("data-color")).toBe(lightTokens.faintForeground);
 });
-it("navigates to the authoritative reply target and hides subsequent lines", () => {
-  const onJump = vi.fn();
+it("opens the reply chain and hides subsequent lines", () => {
+  const onViewReplies = vi.fn();
   act(() =>
     root.render(
       <ReplyLine
         targetId="parent"
         preview={{ role: "bot", text: "First\nSecond" }}
         author="Helper"
-        onJump={onJump}
+        onViewReplies={onViewReplies}
       />,
     ),
   );
@@ -99,18 +103,35 @@ it("navigates to the authoritative reply target and hides subsequent lines", () 
   expect(symbol.getAttribute("data-size")).toBe("12");
   expect(container.firstElementChild?.getAttribute("role")).toBe("button");
   act(() => (container.firstElementChild as HTMLElement).click());
-  expect(onJump).toHaveBeenCalledWith("parent");
+  expect(onViewReplies).toHaveBeenCalledOnce();
 });
 it("exposes deleted targets as static text", () => {
-  const onJump = vi.fn();
+  const onViewReplies = vi.fn();
   act(() =>
-    root.render(<ReplyLine quote="Old text" preview={null} author="Helper" onJump={onJump} />),
+    root.render(
+      <ReplyLine quote="Old text" preview={null} author="Helper" onViewReplies={onViewReplies} />,
+    ),
   );
   expect(container.textContent).toBe("Original message unavailable");
   expect(container.querySelector("i")).toBeNull();
   expect(container.firstElementChild?.getAttribute("role")).toBe("text");
   act(() => (container.firstElementChild as HTMLElement).click());
-  expect(onJump).not.toHaveBeenCalled();
+  expect(onViewReplies).not.toHaveBeenCalled();
+});
+
+it("keeps the composer reply author on one line without shortening its text", () => {
+  const author = "The Coordinating Teammate for Product Research and Daily Release Planning";
+  const quote = "Selected excerpt";
+  act(() =>
+    root.render(<ComposerReplyPreview author={author} quote={quote} text="Full original reply" />),
+  );
+  const lines = [...container.querySelectorAll("span")];
+  expect(
+    lines.map((line) => [line.textContent, line.getAttribute("data-number-of-lines")]),
+  ).toEqual([
+    [author, "1"],
+    [quote, "1"],
+  ]);
 });
 
 const photo = { kind: "image" as const, artifactId: "photo", mimeType: "image/png", name: "" };

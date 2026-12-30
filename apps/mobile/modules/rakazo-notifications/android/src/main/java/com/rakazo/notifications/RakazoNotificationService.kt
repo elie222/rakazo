@@ -19,7 +19,6 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
@@ -267,18 +266,15 @@ class RakazoNotificationService : Service() {
 
   private fun post(run: RunRecord, copy: NotificationCopy) {
     if (!run.notificationsEnabled || isOpenThread(run)) return
+    // A push can arrive alongside this status fallback. Only the server push can play sound.
     val notification = builder(copy.channel)
+      .withoutSound()
       .setSmallIcon(R.drawable.ic_rakazo_notification)
       .setContentTitle(copy.title)
       .setContentText(copy.body)
       .setStyle(Notification.BigTextStyle().bigText(copy.body))
       .setContentIntent(openApp(run))
-      .addExtras(Bundle().apply {
-        if (run.status == "completed") putString(EXTRA_RUN_ID, run.runId)
-        putString("rakazo.spaceId", run.spaceId)
-        putString("rakazo.botId", run.botId)
-        putString("rakazo.threadId", run.threadId)
-      })
+      .addExtras(notificationExtras(run))
       .setAutoCancel(true)
       .setCategory(Notification.CATEGORY_MESSAGE)
       .build()
@@ -474,6 +470,10 @@ private fun attentionCopy(context: Context, run: RunRecord): NotificationCopy = 
     Channels.ATTENTION,
   )
 }
+
+/** A child in a summary-only group stays silent even on a channel that allows sound. */
+internal fun Notification.Builder.withoutSound(): Notification.Builder =
+  setGroup("rakazo.silent").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
 
 internal object Channels {
   const val LIVE = "rakazo_live"

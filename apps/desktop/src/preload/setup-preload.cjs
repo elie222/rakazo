@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("rakazoSetup", {
   platform: process.platform,
+  // A Snap's confinement keeps the app away from the host's Docker.
+  thisComputer: process.env.SNAP === undefined,
   // Read before the page runs, so its first paint is already in the app's language.
   locale: ipcRenderer.sendSync("desktop.setup.locale") ?? { lang: "en", dir: "ltr", messages: {} },
   state: () => ipcRenderer.invoke("desktop.setup.state"),

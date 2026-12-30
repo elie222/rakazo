@@ -53,7 +53,7 @@ describe.skipIf(!enabled)("unfinished broad history search", () => {
             type: "tool",
             id: "broad-history",
             name: "search_history",
-            arguments: { query: "Aurora", ...filters },
+            arguments: { query: "Aurora", limit: 5, ...filters },
           },
         },
         {
@@ -88,7 +88,12 @@ describe.skipIf(!enabled)("unfinished broad history search", () => {
               query: "extraction",
               messages: [],
               coverage: { scope: "requested_query_and_range", status: "exhausted" },
-              nextSearch: null,
+            });
+            expect(result.nextSearch).toEqual({
+              query: "extraction",
+              scope: "my_chats",
+              limit: 8,
+              ...normalizedFilters,
             });
             const broad = request.messages
               .filter((row) => row.role === "tool")

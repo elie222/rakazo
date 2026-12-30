@@ -1,5 +1,6 @@
+import { deferred } from "@rakazo/core/test-async";
 import { Pool } from "pg";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraphileJobPublisher } from "./wakeup.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -156,6 +157,197 @@ describePostgres("Graphile named-queue order (PostgreSQL contract)", () => {
     } finally {
       await testPool().query("delete from graphile_worker._private_jobs where key = any($1)", [
         jobs.map((queued) => queued.replaceKey),
+      ]);
+      await publisher.close();
+    }
+  });
+
+  it("serializes overlapping cancel+release and follower enqueue+release transactions without deadlocking", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const queueName = `contract:lock-order:${process.pid}-${Date.now()}`;
+    const hour = 60 * 60 * 1000;
+    const base = Date.now() + hour;
+    const job = (name: string, runAt: number, follower: boolean) => ({
+      name: "messaging.inbound_settle" as const,
+      payload: {
+        provider: "contract",
+        handle: `${queueName}:${name}`,
+        identityId: "contract",
+        spaceId: "contract",
+        botId: "contract",
+        receivedAt: 0,
+        text: "",
+        attachments: [],
+        ...(follower ? { follower: true } : {}),
+      },
+      availableAt: new Date(runAt),
+      replaceKey: `${queueName}:${name}`,
+      queueName,
+      maxAttempts: 3,
+    });
+    const keys = [
+      `${queueName}:leader-1`,
+      `${queueName}:follower-1`,
+      `${queueName}:leader-2`,
+      `${queueName}:follower-2`,
+      `${queueName}:leader-3`,
+    ];
+    const runAt = async (key: string) =>
+      (
+        await testPool().query<{ run_at: Date }>(
+          "select run_at from graphile_worker._private_jobs where key = $1",
+          [key],
+        )
+      ).rows[0]?.run_at.getTime();
+    const blockedOn = (holderPid: number) =>
+      testPool()
+        .query<{ pid: number }>(
+          "select pid from pg_stat_activity where wait_event_type = 'Lock' and pg_blocking_pids(pid) @> array[$1::int]",
+          [holderPid],
+        )
+        .then(({ rows }) => rows.map((row) => row.pid));
+    const runTx = async (
+      work: (
+        tx: { $executeRawUnsafe: (query: string, ...values: unknown[]) => Promise<unknown> },
+        pid: number,
+      ) => Promise<void>,
+    ) => {
+      const client = await testPool().connect();
+      try {
+        await client.query("begin");
+        const { rows } = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
+        const tx = {
+          $executeRawUnsafe: (query: string, ...values: unknown[]) => client.query(query, values),
+        };
+        await work(tx, rows[0]!.pid);
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+    };
+
+    const releases: Array<() => void> = [];
+    const pending: Array<Promise<unknown>> = [];
+    const track = <T>(op: Promise<T>): Promise<T> => {
+      pending.push(
+        op.then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+      return op;
+    };
+
+    try {
+      // Case 1: leader cancels and releases first, paused before commit while follower hands off.
+      await publisher.enqueue(job("leader-1", base, false));
+      await publisher.enqueue(job("follower-1", base + 10, false));
+      await testPool().query(
+        "update graphile_worker._private_job_queues set locked_at = now(), locked_by = 'contract' where queue_name = $1",
+        [queueName],
+      );
+      const leader1Paused = deferred<number>();
+      const allowLeader1Commit = deferred();
+      releases.push(() => allowLeader1Commit.resolve());
+      const before1 = Date.now();
+      const txLeader1 = track(
+        runTx(async (tx, pid) => {
+          await publisher.lockQueueIn(tx, queueName);
+          await publisher.cancelIn(tx, keys[0]!);
+          await publisher.releaseFollowersIn(tx, queueName, keys[0]);
+          leader1Paused.resolve(pid);
+          await allowLeader1Commit.promise;
+        }),
+      );
+      const leader1Pid = await leader1Paused.promise;
+      const txFollower1 = track(
+        runTx(async (tx) => {
+          await publisher.lockQueueIn(tx, queueName);
+          await publisher.enqueueIn(tx, job("follower-1", base + 1, true));
+          await publisher.releaseFollowersIn(tx, queueName);
+        }),
+      );
+      await vi.waitFor(async () => expect(await blockedOn(leader1Pid)).not.toEqual([]), {
+        interval: 25,
+        timeout: 5_000,
+      });
+      allowLeader1Commit.resolve();
+      await Promise.all([txLeader1, txFollower1]);
+      expect(await runAt(keys[0]!)).toBeUndefined();
+      const due1 = await runAt(keys[1]!);
+      expect(due1).toBeGreaterThanOrEqual(before1 - 1_000);
+      expect(due1).toBeLessThanOrEqual(Date.now());
+      await publisher.cancel(keys[1]!);
+
+      // Case 2: follower replaces an already-committed follower row and pauses before commit while
+      // leader cancels and releases; locking before mutations prevents both the race and deadlock.
+      await publisher.enqueue(job("leader-2", base, false));
+      await publisher.enqueue(job("follower-2", base + 2, true));
+      const follower2Paused = deferred<number>();
+      const allowFollower2Commit = deferred();
+      releases.push(() => allowFollower2Commit.resolve());
+      const before2 = Date.now();
+      const txFollower2 = track(
+        runTx(async (tx, pid) => {
+          await publisher.lockQueueIn(tx, queueName);
+          await publisher.enqueueIn(tx, job("follower-2", base + 1, true));
+          await publisher.releaseFollowersIn(tx, queueName);
+          follower2Paused.resolve(pid);
+          await allowFollower2Commit.promise;
+        }),
+      );
+      const follower2Pid = await follower2Paused.promise;
+      const txLeader2 = track(
+        runTx(async (tx) => {
+          await publisher.lockQueueIn(tx, queueName);
+          await publisher.cancelIn(tx, keys[2]!);
+          await publisher.releaseFollowersIn(tx, queueName, keys[2]);
+        }),
+      );
+      await vi.waitFor(async () => expect(await blockedOn(follower2Pid)).not.toEqual([]), {
+        interval: 25,
+        timeout: 5_000,
+      });
+      allowFollower2Commit.resolve();
+      await Promise.all([txFollower2, txLeader2]);
+      expect(await runAt(keys[2]!)).toBeUndefined();
+      const due2 = await runAt(keys[3]!);
+      expect(due2).toBeGreaterThanOrEqual(before2 - 1_000);
+      expect(due2).toBeLessThanOrEqual(Date.now());
+      await publisher.cancel(keys[3]!);
+
+      // Case 3: releaseFollowersIn alone (as in settleInboundMessage) acquires the same lock.
+      await publisher.enqueue(job("leader-3", base, false));
+      const holderPaused = deferred<number>();
+      const allowHolderCommit = deferred();
+      releases.push(() => allowHolderCommit.resolve());
+      const txHolder = track(
+        runTx(async (tx, pid) => {
+          await publisher.lockQueueIn(tx, queueName);
+          holderPaused.resolve(pid);
+          await allowHolderCommit.promise;
+        }),
+      );
+      const holderPid = await holderPaused.promise;
+      const txReleaseOnly = track(
+        runTx(async (tx) => {
+          await publisher.releaseFollowersIn(tx, queueName, keys[4]);
+        }),
+      );
+      await vi.waitFor(async () => expect(await blockedOn(holderPid)).not.toEqual([]), {
+        interval: 25,
+        timeout: 5_000,
+      });
+      allowHolderCommit.resolve();
+      await Promise.all([txHolder, txReleaseOnly]);
+    } finally {
+      for (const release of releases) release();
+      await Promise.allSettled(pending);
+      await testPool().query("delete from graphile_worker._private_jobs where key = any($1)", [
+        keys,
       ]);
       await publisher.close();
     }

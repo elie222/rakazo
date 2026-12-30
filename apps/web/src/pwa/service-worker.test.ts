@@ -82,6 +82,18 @@ afterEach(() => {
 });
 
 describe("service worker", () => {
+  it.each(["/instance-theme.css", "/assets/app.js"])(
+    "serves %s online when cache storage is unavailable",
+    async (path) => {
+      const sw = setup();
+      sw.scope.caches.open = async () => {
+        throw new Error("Storage unavailable");
+      };
+      network = async () => new Response("online");
+      expect(await (await sw.fetch(path))!.text()).toBe("online");
+    },
+  );
+
   it("never handles live data, auth callbacks or the screen proxy", async () => {
     network = vi.fn(async () => new Response("live"));
     const sw = setup();
@@ -142,15 +154,40 @@ describe("service worker", () => {
     expect(await (await sw.fetch("/instance-theme.css"))!.text()).toBe("theme from last build");
   });
 
-  it("caches lazy assets as they load, but not an HTML fallback", async () => {
+  it("falls back to the previous version's shell for an offline navigation after an update", async () => {
+    network = async () => {
+      throw new TypeError("offline");
+    };
+    const sw = setup();
+    const previous = await sw.scope.caches.open("rakazo-shell-20261022100000");
+    await previous.put("/", new Response("shell from last build"));
+    expect(await (await sw.fetch("/t/123", "navigate"))!.text()).toBe("shell from last build");
+  });
+
+  it.each([
+    ["text/html", "text/javascript"],
+    ["Text/HTML; charset=utf-8", "text/javascript"],
+    ["text/html", 'application/javascript; note="text/html"'],
+  ])("skips %s fallbacks and caches %s assets", async (html, script) => {
     network = async (request) =>
       request.url.endsWith("missing.js")
-        ? new Response("<html>", { headers: { "content-type": "text/html" } })
-        : new Response("chunk", { headers: { "content-type": "text/javascript" } });
+        ? new Response("<html>", { headers: { "content-type": html } })
+        : new Response("chunk", { headers: { "content-type": script } });
     const sw = setup();
     await sw.fetch("/assets/lazy.js");
     await sw.fetch("/assets/missing.js");
     expect([...sw.stores.get(CACHE)!.entries.keys()]).toEqual([`${ORIGIN}/assets/lazy.js`]);
+  });
+
+  it("retries a script cached as HTML by an older worker", async () => {
+    const sw = setup();
+    const previous = await sw.scope.caches.open("rakazo-shell-previous");
+    await previous.put(
+      "/assets/lazy.js",
+      new Response("shell", { headers: { "Content-Type": "Text/HTML" } }),
+    );
+    network = async () => new Response("script");
+    expect(await (await sw.fetch("/assets/lazy.js"))!.text()).toBe("script");
   });
 
   it("keeps only the current and newest previous shell caches on activate", async () => {

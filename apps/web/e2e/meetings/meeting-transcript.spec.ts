@@ -14,10 +14,6 @@ async function expectSameHeight(input: Locator, button: Locator) {
 test("a bot joins a meeting and saves its transcript as an artifact", async ({
   page,
 }, testInfo) => {
-  test.skip(
-    process.env.MEETING_PROVIDER?.trim() !== "emulator",
-    "This flow requires MEETING_PROVIDER=emulator to exercise the offline meeting adapter.",
-  );
   await signup(page, `meeting-${Date.now()}@rakazo.test`, "password12", "Meeting Tester");
   await completeOnboarding(page);
   const chat = page.url();
@@ -48,6 +44,9 @@ test("a bot joins a meeting and saves its transcript as an artifact", async ({
   await expect(transcript.getByText(launchDecision, { exact: true })).toBeVisible();
   await expect(transcript.getByText("Sam Chen", { exact: true })).toBeVisible();
   await expect(transcript.getByText("I will check the final copy.", { exact: true })).toBeVisible();
+  await expect(
+    transcript.getByText("Attended by Alex Rivera, Sam Chen, and Jordan Lee", { exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "meeting-transcript");
 
   await page.keyboard.press("Escape");

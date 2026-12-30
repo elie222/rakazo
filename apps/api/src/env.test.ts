@@ -2,7 +2,8 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { afterEach, describe, expect, it } from "vitest";
 import { loadEnv, parseExtraAuthOrigins, withEnvOverrides } from "./env.js";
 
 const base = {
@@ -11,10 +12,39 @@ const base = {
 };
 
 describe("loadEnv", () => {
-  it("defaults the attachment count to four and accepts configured bounds", () => {
-    expect(loadEnv(base).maxAttachmentsPerMessage).toBe(4);
-    expect(loadEnv({ ...base, MAX_ATTACHMENTS_PER_MESSAGE: " " }).maxAttachmentsPerMessage).toBe(4);
-    for (const count of [1, 8, 100]) {
+  it("allows first-account setup when signups are disabled with 0", () => {
+    expect(
+      loadEnv({ ...base, RAKAZO_FIRST_ACCOUNT_SETUP: "true", SIGNUPS_ENABLED: "0" })
+        .firstAccountSetup,
+    ).toBe(true);
+  });
+
+  it("reads a private desktop forwarding origin independently of the API bind address", () => {
+    expect(loadEnv(base).userDeviceForwardOrigin).toBeUndefined();
+    expect(
+      loadEnv({
+        ...base,
+        API_HOST: "127.0.0.1",
+        USER_DEVICE_FORWARD_ORIGIN: " http://100.64.0.10:3100/ ",
+      }),
+    ).toMatchObject({
+      apiHost: "127.0.0.1",
+      userDeviceForwardOrigin: "http://100.64.0.10:3100",
+    });
+  });
+
+  it("rejects a desktop forwarding URL with credentials", () => {
+    expect(() =>
+      loadEnv({ ...base, USER_DEVICE_FORWARD_ORIGIN: "http://peer:secret@api.internal:3100" }),
+    ).toThrow("USER_DEVICE_FORWARD_ORIGIN");
+  });
+
+  it("defaults the attachment count to ten and accepts configured bounds", () => {
+    expect(loadEnv(base).maxAttachmentsPerMessage).toBe(10);
+    expect(loadEnv({ ...base, MAX_ATTACHMENTS_PER_MESSAGE: " " }).maxAttachmentsPerMessage).toBe(
+      10,
+    );
+    for (const count of [1, 4, 8, 100]) {
       expect(
         loadEnv({ ...base, MAX_ATTACHMENTS_PER_MESSAGE: ` ${count} ` }).maxAttachmentsPerMessage,
       ).toBe(count);
@@ -26,9 +56,77 @@ describe("loadEnv", () => {
     );
   });
 
-  it("keeps calls off unless explicitly enabled", () => {
-    expect(loadEnv(base).phoneCallsEnabled).toBe(false);
-    for (const value of ["false", "1", ""]) {
+  it("defaults API key count and request rate and accepts configured positive integers", () => {
+    expect(loadEnv(base)).toMatchObject({
+      maxApiKeysPerAccount: 50,
+      apiKeyRequestsPerMinute: 60,
+    });
+    expect(
+      loadEnv({
+        ...base,
+        MAX_API_KEYS_PER_ACCOUNT: "   ",
+        API_KEY_REQUESTS_PER_MINUTE: "",
+      }),
+    ).toMatchObject({
+      maxApiKeysPerAccount: 50,
+      apiKeyRequestsPerMinute: 60,
+    });
+    for (const value of [1, 10, 240, 2_147_483_647]) {
+      expect(
+        loadEnv({
+          ...base,
+          MAX_API_KEYS_PER_ACCOUNT: ` ${value} `,
+          API_KEY_REQUESTS_PER_MINUTE: ` ${value} `,
+        }),
+      ).toMatchObject({
+        maxApiKeysPerAccount: value,
+        apiKeyRequestsPerMinute: value,
+      });
+    }
+  });
+
+  it.each(["0", "-5", "1.5", "1e2", "abc", "2147483648"])(
+    "rejects invalid API key limits %s",
+    (value) => {
+      expect(() => loadEnv({ ...base, MAX_API_KEYS_PER_ACCOUNT: value })).toThrow(
+        "MAX_API_KEYS_PER_ACCOUNT",
+      );
+      expect(() => loadEnv({ ...base, API_KEY_REQUESTS_PER_MINUTE: value })).toThrow(
+        "API_KEY_REQUESTS_PER_MINUTE",
+      );
+    },
+  );
+
+  it("reads credit codes case-insensitively, with an optional account limit", () => {
+    expect(
+      loadEnv({ ...base, CREDIT_CODES: "gift-code:10, LAUNCH2027:2.50:100" }).creditCodes,
+    ).toEqual(
+      new Map([
+        ["GIFT-CODE", { code: "GIFT-CODE", creditCents: 1000, maxClaims: null }],
+        ["LAUNCH2027", { code: "LAUNCH2027", creditCents: 250, maxClaims: 100 }],
+      ]),
+    );
+  });
+  it.each(["SHORT:10", "GIFT-CODE:0", "GIFT-CODE:10:0", "GIFT-CODE:10,gift-code:5"])(
+    "rejects credit codes %s",
+    (value) => {
+      expect(() => loadEnv({ ...base, CREDIT_CODES: value })).toThrow("CREDIT_CODES");
+    },
+  );
+
+  it("accepts an inbound email domain with an internationalized ending", () => {
+    const secret = "fake-inbound-email-secret-0000000000";
+    const source = {
+      ...base,
+      INBOUND_EMAIL_DOMAIN: "Bots.Example.XN--P1AI",
+      INBOUND_EMAIL_SECRET: secret,
+    };
+    expect(loadEnv(source).inboundEmail).toEqual({ domain: "bots.example.xn--p1ai", secret });
+  });
+
+  it("enables calls by default and honors explicit opt-out", () => {
+    expect(loadEnv(base).phoneCallsEnabled).toBe(true);
+    for (const value of ["false", "FALSE", "0", "off", "no"]) {
       expect(loadEnv({ ...base, PHONE_CALLS_ENABLED: value }).phoneCallsEnabled).toBe(false);
     }
     expect(loadEnv({ ...base, PHONE_CALLS_ENABLED: "true" }).phoneCallsEnabled).toBe(true);
@@ -41,9 +139,9 @@ describe("loadEnv", () => {
     }
   });
 
-  it("defaults uploads to 10 MiB and parses a configured limit", () => {
-    expect(loadEnv(base).maxUploadSizeBytes).toBe(10 * 1024 * 1024);
-    expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: "" }).maxUploadSizeBytes).toBe(10 * 1024 * 1024);
+  it("defaults uploads to 250 MiB and parses a configured limit", () => {
+    expect(loadEnv(base).maxUploadSizeBytes).toBe(250 * 1024 * 1024);
+    expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: "" }).maxUploadSizeBytes).toBe(250 * 1024 * 1024);
     expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: " 25 " }).maxUploadSizeBytes).toBe(
       25 * 1024 * 1024,
     );
@@ -52,13 +150,13 @@ describe("loadEnv", () => {
   it.each(["0", "1e3", "9007199254740991"])("rejects invalid upload limit %s", (value) => {
     expect(() => loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: value })).toThrow("MAX_UPLOAD_SIZE_MB");
   });
-  it("keeps the 5 GiB computer save limit unless configured", () => {
+  it("keeps the 20 GiB computer save limit unless configured", () => {
     expect(loadEnv(base).workspaceSaveLimits).toEqual({
-      maxBytes: 5 * 1024 ** 3,
+      maxBytes: 20 * 1024 ** 3,
       maxFiles: 1_000_000,
     });
-    expect(loadEnv({ ...base, WORKSPACE_SAVE_MAX_GB: "20" }).workspaceSaveLimits.maxBytes).toBe(
-      20 * 1024 ** 3,
+    expect(loadEnv({ ...base, WORKSPACE_SAVE_MAX_GB: "40" }).workspaceSaveLimits.maxBytes).toBe(
+      40 * 1024 ** 3,
     );
   });
 
@@ -68,12 +166,6 @@ describe("loadEnv", () => {
     );
   });
 
-  it("keeps the ticket board off unless explicitly enabled", () => {
-    expect(loadEnv(base).deploymentLabs).toEqual([]);
-    for (const value of ["false", "1", ""])
-      expect(loadEnv({ ...base, TICKET_BOARD_ENABLED: value }).deploymentLabs).toEqual([]);
-    expect(loadEnv({ ...base, TICKET_BOARD_ENABLED: "true" }).deploymentLabs).toEqual(["board"]);
-  });
   it("loads operator menu links and refuses to start on a bad value", () => {
     expect(loadEnv(base).navLinks).toEqual([]);
     expect(
@@ -287,6 +379,11 @@ describe("loadEnv", () => {
     );
   });
 
+  it("keeps push previews on unless they are turned off", () => {
+    expect(loadEnv(base).pushPreviewsEnabled).toBe(true);
+    expect(loadEnv({ ...base, PUSH_PREVIEWS_ENABLED: "false" }).pushPreviewsEnabled).toBe(false);
+  });
+
   it("loads SMTP configuration and keeps the email emulator out of production", () => {
     expect(
       loadEnv({
@@ -336,6 +433,46 @@ describe("loadEnv", () => {
   });
 });
 
+describe("MCP_OAUTH_DEFAULT_CLIENTS", () => {
+  const client = {
+    client_id: "fake-client",
+    client_secret: "fake-secret",
+    scope: "read",
+    servers: ["https://mcp.example.test"],
+  };
+
+  it("is off unless set", () => {
+    expect(loadEnv(base).mcpOAuthDefaultClients).toEqual({});
+    expect(loadEnv({ ...base, MCP_OAUTH_DEFAULT_CLIENTS: " " }).mcpOAuthDefaultClients).toEqual({});
+  });
+
+  it("reads a client per issuer, normalizing the issuer", () => {
+    const env = loadEnv({
+      ...base,
+      MCP_OAUTH_DEFAULT_CLIENTS: JSON.stringify({ "https://issuer.example": client }),
+    });
+
+    expect(env.mcpOAuthDefaultClients).toEqual({ "https://issuer.example/": client });
+  });
+
+  it.each([
+    ["malformed JSON", "{oops"],
+    ["an http issuer", JSON.stringify({ "http://issuer.example/": client })],
+    [
+      "a client with no servers",
+      JSON.stringify({ "https://issuer.example/": { client_id: "fake-client" } }),
+    ],
+    [
+      "a missing client_id",
+      JSON.stringify({ "https://issuer.example/": { servers: client.servers } }),
+    ],
+  ])("refuses %s at startup", (_name, value) => {
+    expect(() => loadEnv({ ...base, MCP_OAUTH_DEFAULT_CLIENTS: value })).toThrow(
+      /^MCP_OAUTH_DEFAULT_CLIENTS /,
+    );
+  });
+});
+
 describe("OIDC environment", () => {
   const oidc = {
     OIDC_ISSUER: "https://identity.example.test",
@@ -357,6 +494,51 @@ describe("OIDC environment", () => {
       );
     },
   );
+  it("reads fixed authorization parameters", () => {
+    expect(
+      loadEnv({
+        ...base,
+        ...oidc,
+        OIDC_AUTHORIZATION_PARAMS: "domain_hint=example.test&constructor=x",
+      }).oidc?.authorizationParams,
+    ).toEqual({ domain_hint: "example.test", constructor: "x" });
+  });
+  it.each(["state=fixed", "Redirect_URI=https://attacker.example.test", "=value"])(
+    "refuses authorization parameter %s, which the sign-in flow owns",
+    (value) => {
+      expect(() => loadEnv({ ...base, ...oidc, OIDC_AUTHORIZATION_PARAMS: value })).toThrow(
+        /OIDC_AUTHORIZATION_PARAMS cannot set/,
+      );
+    },
+  );
+  it("refuses an authorization parameter set twice", () => {
+    expect(() =>
+      loadEnv({ ...base, ...oidc, OIDC_AUTHORIZATION_PARAMS: "prompt=select_account&prompt=none" }),
+    ).toThrow("OIDC_AUTHORIZATION_PARAMS sets prompt twice");
+  });
+  it("accepts an explicitly configured discovery host", () => {
+    const discoveryUrl = "https://metadata.example.test/client/.well-known/openid-configuration";
+    expect(loadEnv({ ...base, ...oidc, OIDC_DISCOVERY_URL: discoveryUrl }).oidc?.discoveryUrl).toBe(
+      discoveryUrl,
+    );
+    expect(loadEnv({ ...base, ...oidc }).oidc?.discoveryUrl).toBeUndefined();
+  });
+  it.each(["http://identity.example.test/discovery", "identity.example.test/discovery"])(
+    "reports invalid discovery %s as a configuration error",
+    (discoveryUrl) => {
+      expect(() => loadEnv({ ...base, ...oidc, OIDC_DISCOVERY_URL: discoveryUrl })).toThrow(
+        "OIDC_DISCOVERY_URL must be an HTTPS URL",
+      );
+    },
+  );
+  it("refuses a discovery document without OIDC credentials", () => {
+    expect(() =>
+      loadEnv({
+        ...base,
+        OIDC_DISCOVERY_URL: "https://identity.example.test/.well-known/openid-configuration",
+      }),
+    ).toThrow("OIDC_DISCOVERY_URL requires OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET");
+  });
   it("guards password-only lockout without contacting discovery", () => {
     expect(() => loadEnv({ ...base, AUTH_PASSWORD_ENABLED: "false" })).toThrow(/requires OIDC/);
     expect(loadEnv({ ...base, ...oidc, AUTH_PASSWORD_ENABLED: "false" }).passwordAuth).toBe(false);
@@ -370,6 +552,13 @@ describe("OIDC environment", () => {
       "AUTH_BREACHED_PASSWORD_CHECK_ENABLED must be true or false",
     );
   });
+  it("refuses an Auto Review confidence floor it can't read at startup", () => {
+    expect(() => loadEnv({ ...base, RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE: "90" })).toThrow(
+      "RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE must be a number from 0 to 1",
+    );
+    expect(() => loadEnv({ ...base, RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE: "0.9" })).not.toThrow();
+    expect(() => loadEnv({ ...base, RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE: "" })).not.toThrow();
+  });
   it("refuses a SIGNUPS_ENABLED value it can't read", () => {
     for (const value of ["false", "FALSE", " true ", "0", "1", ""]) {
       expect(loadEnv({ ...base, SIGNUPS_ENABLED: value }).signupsEnabled).toBe(value);
@@ -379,6 +568,42 @@ describe("OIDC environment", () => {
         "SIGNUPS_ENABLED must be true or false",
       );
     }
+  });
+  it("refuses a RAKAZO_LIVE_MODEL_CATALOG value it can't read at startup", () => {
+    for (const value of ["off", "false", "0", "no", "on", ""]) {
+      expect(() => loadEnv({ ...base, RAKAZO_LIVE_MODEL_CATALOG: value })).not.toThrow();
+    }
+    expect(() => loadEnv({ ...base, RAKAZO_LIVE_MODEL_CATALOG: "disabled" })).toThrow(
+      "RAKAZO_LIVE_MODEL_CATALOG must be on or off",
+    );
+  });
+  it("reads USER_DEVICES_ENABLED strictly and refuses a value it can't read", () => {
+    expect(loadEnv(base).userDevicesEnabled).toBe(true);
+    for (const value of ["", "  ", "true", "TRUE", "1"]) {
+      expect(loadEnv({ ...base, USER_DEVICES_ENABLED: value }).userDevicesEnabled).toBe(true);
+    }
+    for (const value of ["false", "FALSE", "False", " false ", "0"]) {
+      expect(loadEnv({ ...base, USER_DEVICES_ENABLED: value }).userDevicesEnabled).toBe(false);
+    }
+    for (const value of ["no", "off", "flase"]) {
+      expect(() => loadEnv({ ...base, USER_DEVICES_ENABLED: value })).toThrow(
+        "USER_DEVICES_ENABLED must be true or false",
+      );
+    }
+  });
+  it("reads the public plugin registries unless they are turned off", () => {
+    expect(loadEnv(base).pluginRegistriesEnabled).toBe(true);
+    expect(loadEnv({ ...base, PLUGIN_REGISTRIES_ENABLED: "false" }).pluginRegistriesEnabled).toBe(
+      false,
+    );
+  });
+  it("refuses a RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC value it can't read", () => {
+    for (const value of ["", "0", "false", "1", "TRUE"]) {
+      expect(() => loadEnv({ ...base, RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC: value })).not.toThrow();
+    }
+    expect(() => loadEnv({ ...base, RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC: "no" })).toThrow(
+      "RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC must be true or false",
+    );
   });
   it("defaults to SSO with no policy bypass", () => {
     expect(loadEnv({ ...base, ...oidc }).oidc).toMatchObject({
@@ -428,6 +653,37 @@ describe("social sign-in environment", () => {
         }),
       ],
     });
+  });
+
+  it("allows Google alone without passwords and refuses to disable the last provider", () => {
+    const google = {
+      ...base,
+      AUTH_PASSWORD_ENABLED: "false",
+      GOOGLE_CLIENT_ID: "c",
+      GOOGLE_CLIENT_SECRET: "s",
+    };
+    expect(loadEnv(google)).toMatchObject({
+      passwordAuth: false,
+      social: { providers: [{ id: "google" }] },
+    });
+    expect(() => loadEnv({ ...google, AUTH_SOCIAL_ENABLED: "false" })).toThrow(/requires OIDC/);
+  });
+
+  it("requires an explicit opt-in to add social providers to SSO-only servers", () => {
+    const server = {
+      ...base,
+      ...apple,
+      GOOGLE_CLIENT_ID: "c",
+      GOOGLE_CLIENT_SECRET: "s",
+      OIDC_ISSUER: "https://identity.example.test",
+      OIDC_CLIENT_ID: "client",
+      OIDC_CLIENT_SECRET: "secret",
+      AUTH_PASSWORD_ENABLED: "false",
+    };
+    expect(loadEnv(server).social).toBeUndefined();
+    expect(
+      loadEnv({ ...server, AUTH_SOCIAL_ENABLED: "true" }).social?.providers.map((p) => p.id),
+    ).toEqual(["google", "apple"]);
   });
 
   it("reads the Apple private key from a file", () => {
@@ -532,6 +788,19 @@ describe("web origin", () => {
 });
 
 describe("directory provisioning environment", () => {
+  it("requires a single explicit enrollment target and a configured identity source", () => {
+    const config = { ...base, SCIM_BEARER_TOKEN: "a".repeat(32) };
+    expect(loadEnv(config).enrollmentOrganizationId).toBeUndefined();
+    expect(
+      loadEnv({ ...config, AUTH_ENROLLMENT_ORGANIZATION_ID: " org-1 " }).enrollmentOrganizationId,
+    ).toBe("org-1");
+    expect(() => loadEnv({ ...base, AUTH_ENROLLMENT_ORGANIZATION_ID: "org-1" })).toThrow(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID",
+    );
+    expect(() => loadEnv({ ...config, AUTH_ENROLLMENT_ORGANIZATION_ID: "one,two" })).toThrow(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID",
+    );
+  });
   it("stays off without a token and keeps a long one", () => {
     expect(loadEnv(base).scimBearerToken).toBeUndefined();
     expect(loadEnv({ ...base, SCIM_BEARER_TOKEN: " " }).scimBearerToken).toBeUndefined();
@@ -571,5 +840,26 @@ describe("RAKAZO_EXTRA_AUTH_ORIGINS", () => {
         "http://example.com,ftp://host,rakazo://,not a url,https://host/path,https://u:p@host,*",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("SANDBOX_COMMAND_TIMEOUT_MS", () => {
+  afterEach(() => {
+    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+  });
+
+  it("warns at startup when the value is above the maximum", () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    loadEnv({ ...base, SANDBOX_COMMAND_TIMEOUT_MS: "7200000" });
+    expect(sink.events).toHaveLength(1);
+    expect(sink.events[0]).toMatchObject({ level: "warn", maximumMs: 3_600_000 });
+  });
+
+  it.each([undefined, "300000", "3600000", "0", "invalid"])("stays quiet for %s", (value) => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    loadEnv({ ...base, SANDBOX_COMMAND_TIMEOUT_MS: value });
+    expect(sink.events).toEqual([]);
   });
 });

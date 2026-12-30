@@ -2,12 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { socialPresentation } from "../../../../packages/auth/src/social-presentation";
 import { LAST_SIGN_IN_COOKIE } from "../../../../packages/contracts/src/account/auth";
-import {
-  captureScreenshot,
-  completeOnboarding,
-  openUserSettings,
-  signup,
-} from "../helpers/helpers";
+import { captureScreenshot, signup } from "../helpers/helpers";
 
 const passwordOnly = {
   passwordAuth: true,
@@ -31,6 +26,38 @@ async function mockSignedOut(page: Page, providers: typeof both | []) {
     route.fulfill({ json: { ...passwordOnly, providers } }),
   );
 }
+
+test("desktop can cancel browser sign-in and start again", async ({ page }, testInfo) => {
+  await mockSignedOut(page, both);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "rakazoDesktop", {
+      value: {
+        platform: "win32",
+        nativeWindowFrame: true,
+        sso: {
+          prepare: async () => ({ nonce: crypto.randomUUID(), challenge: "example" }),
+          onComplete: () => () => {},
+          open: async () => {},
+          cancel: async () => {},
+        },
+      },
+    });
+  });
+  await page.route("**/api/auth/sign-in/social", (route) => {
+    return route.fulfill({ json: { url: "https://identity.example.test/authorize" } });
+  });
+  await page.goto("/sign-in");
+  const google = page.getByRole("button", { name: "Continue with Google" });
+  const start = () =>
+    Promise.all([page.waitForRequest("**/api/auth/sign-in/social"), google.click()]);
+  await start();
+  await expect(google).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Continue with email" })).toBeEnabled();
+  await captureScreenshot(page, testInfo, "desktop-browser-sign-in");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(google).toBeEnabled();
+  await start();
+});
 
 test("sign-in offers Google and Apple before email", async ({ page }, testInfo) => {
   await mockSignedOut(page, both);
@@ -257,48 +284,6 @@ test("provider-only sign-in keeps both provider actions as buttons", async ({ pa
   }
   await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "sign-in-provider-only");
-});
-
-test("linked social accounts use a supported deletion confirmation method", async ({
-  page,
-}, testInfo) => {
-  await signup(
-    page,
-    `social-confirmation-${Date.now()}@rakazo.test`,
-    "password12",
-    "Confirmation QA",
-  );
-  await completeOnboarding(page);
-  await page.route("**/api/auth/capabilities", (route) =>
-    route.fulfill({ json: { ...passwordOnly, providers: both } }),
-  );
-  await page.route("**/api/auth/account-security", (route) =>
-    route.fulfill({
-      json: {
-        hasPassword: false,
-        freshOidcAuth: false,
-        ssoLinked: false,
-        sso: null,
-        emailDeletion: true,
-        linkedProviderIds: ["google", "apple"],
-        // An older in-flight server must not restore unsupported confirmation choices.
-        reauthenticationProviders: both,
-      },
-    }),
-  );
-  const settings = await openUserSettings(page);
-  await settings.getByTestId("delete-account").click();
-  await expect(
-    settings.getByRole("button", { name: "Send deletion code", exact: true }),
-  ).toBeVisible();
-  await expect(settings.getByRole("button", { name: "Sign in again", exact: true })).toHaveCount(0);
-  await expect(
-    settings.getByRole("button", { name: "Continue with Google", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    settings.getByRole("button", { name: "Continue with Apple", exact: true }),
-  ).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "social-account-deletion-confirmation");
 });
 
 test("provider errors stay centered below a contained stack", async ({ page }, testInfo) => {

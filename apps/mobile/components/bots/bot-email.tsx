@@ -7,13 +7,20 @@ import { writeSaved } from "@rakazo/core/query";
 import * as Clipboard from "expo-clipboard";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
-import { Text } from "react-native";
+import { Alert } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { native, useMobileTokens } from "../../lib/native/native";
-import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { native } from "../../lib/native/native";
+import {
+  accountRpcQuery,
+  queryClient,
+  refreshRpcQueries,
+  rpcQuery,
+  useSave,
+} from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
+import { ErrorText } from "../ui/error-text";
 
 const COPY_CONFIRMATION_MS = 1500;
 
@@ -59,7 +66,6 @@ export function useBotEmailRows({
   email: BotEmail;
 }): ReactElement[] {
   const { t } = useLingui();
-  const tokens = useMobileTokens();
   const [name, setName] = useState(() => suggestedEmailName(botName));
   const [edited, setEdited] = useState(false);
   // The bot's real name can arrive after the screen opens; follow it until the owner types.
@@ -78,10 +84,21 @@ export function useBotEmailRows({
           prior ? { ...prior, address: claimed.address } : null,
         );
       }
+      void refreshRpcQueries("mail/mailboxes");
       return claimed;
     },
     onSaved: (claimed) => email.setAddress(claimed.address),
   });
+  const [recipient, setRecipient] = useState("");
+  const change = useSave({
+    save: (input: { address: string; allow: boolean }, send) =>
+      send("bots/setEmailRecipient", { botId, ...input }),
+    onSaved: () => {
+      setRecipient("");
+      void refreshRpcQueries("bots/emailAddress");
+    },
+  });
+  const recipients = email.address?.allowedRecipients;
   const claimError =
     problem ?? (claiming.error ? errorText(claiming.error, t`That address isn't available`) : null);
   const [copied, setCopied] = useState<object | null>(null);
@@ -113,7 +130,7 @@ export function useBotEmailRows({
       <SettingsRow
         key="address"
         accessibilityRole="button"
-        accessibilityLabel={t`Copy ${address}`}
+        accessibilityLabel={copied ? t`Copied` : t`Copy ${address}`}
         title={address}
         trailing={
           <NativeSymbol
@@ -129,6 +146,57 @@ export function useBotEmailRows({
           })
         }
       />,
+      ...(recipients
+        ? [
+            ...recipients.map((item) => (
+              <SettingsRow
+                key={item}
+                title={item}
+                detail={t`Allowed recipient`}
+                accessibilityRole="button"
+                dimmed={change.pending}
+                onPress={() =>
+                  Alert.alert(t`Remove recipient?`, item, [
+                    { text: t`Cancel`, style: "cancel" },
+                    {
+                      text: t`Remove`,
+                      style: "destructive",
+                      onPress: () => change.run({ address: item, allow: false }),
+                    },
+                  ])
+                }
+              />
+            )),
+            <SettingsInputRow
+              key="recipient"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              accessibilityLabel={t`Recipient email`}
+              placeholder={t`Recipient email`}
+              value={recipient}
+              onChangeText={setRecipient}
+            />,
+            <SettingsRow
+              key="allow"
+              title={t`Allow recipient`}
+              accessibilityRole="button"
+              tinted
+              dimmed={!recipient.trim() || change.pending}
+              onPress={() => {
+                if (recipient.trim() && !change.pending)
+                  change.run({ address: recipient.trim(), allow: true });
+              }}
+            />,
+            ...(change.error
+              ? [
+                  <ErrorText key="recipientError" style={{ padding: 16 }}>
+                    {errorText(change.error, t`Could not update email recipients`)}
+                  </ErrorText>,
+                ]
+              : []),
+          ]
+        : []),
     ];
   }
   return [
@@ -157,13 +225,9 @@ export function useBotEmailRows({
     />,
     ...(claimError
       ? [
-          <Text
-            key="error"
-            accessibilityRole="alert"
-            style={{ color: tokens.destructive, fontSize: 15, padding: 16 }}
-          >
+          <ErrorText key="error" style={{ padding: 16 }}>
             {claimError}
-          </Text>,
+          </ErrorText>,
         ]
       : []),
   ];
@@ -185,7 +249,9 @@ export function BotEmailAddressesGroup() {
         <SettingsRow
           key={row.botId}
           accessibilityRole="button"
-          accessibilityLabel={t`Copy ${ph({ address: row.address })}`}
+          accessibilityLabel={
+            copied?.address === row.address ? t`Copied` : t`Copy ${ph({ address: row.address })}`
+          }
           title={row.botName}
           detail={row.address}
           trailing={

@@ -3,35 +3,56 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
+    "./voice-settings": "./src/settings/voice-settings.ts",
+    "./model-fields": "./src/settings/model-fields.ts",
+    "./organization-model": "./src/settings/organization-model.ts",
+    "./scoped-save": "./src/use-scoped-save.ts",
+    "./model-sign-in": "./src/use-model-sign-in.ts",
+    "./settings": "./src/settings.ts",
     "./hooks": "./src/hooks.ts",
+    "./image-markup": "./src/use-image-markup.ts",
+    "./in-person-meeting": "./src/in-person-meeting.ts",
     "./mermaid": "./src/mermaid.ts",
     "./model-discovery": "./src/use-compatible-model-discovery.ts",
     "./native": "./src/markdown.native.tsx",
-    "./web": "./src/markdown.web.tsx"
+    "./tool-question": "./src/use-tool-question.ts",
+    "./page-comment": "./src/use-page-comment.ts",
+    "./page-state": "./src/page-state.ts",
+    "./product-art": "./src/product-art/index.ts",
+    "./reply-swipe": "./src/reply-swipe.ts",
+    "./text-direction": "./src/text-direction.ts",
+    "./user-markdown": "./src/user-markdown.ts",
+    "./web": "./src/markdown.web.tsx",
+    "./web-context": "./src/web-context.ts"
   },
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json",
+    "check": "tsrs --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. packages/chat-ui/src"
   },
   "dependencies": {
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
+    "@rakazo/logging": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "@rakazo/ui-web": "workspace:*",
-    "linkify-it": "5.0.2",
+    "katex": "0.19.1",
     "mermaid": "11.17.2",
     "prism-react-renderer": "2.4.1",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1",
+    "remark-breaks": "4.0.0",
+    "remark-math": "6.0.0",
     "remark-parse": "11.0.0",
     "unified": "11.0.5"
   },
   "peerDependencies": {
+    "@ronradtke/react-native-markdown-display": "9.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-native": ">=0.79",
-    "@ronradtke/react-native-markdown-display": "9.0.3",
     "react-native-enriched-markdown": "1.2.0"
   },
   "peerDependenciesMeta": {
@@ -49,14 +70,16 @@
     }
   },
   "devDependencies": {
-    "@types/react": "19.3.0",
+    "@ronradtke/react-native-markdown-display": "9.0.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "mdast-util-from-markdown": "2.1.0",
+    "micromark-util-types": "2.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
+    "react-native-enriched-markdown": "1.2.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.0",
-    "@ronradtke/react-native-markdown-display": "9.0.3",
-    "react-native-enriched-markdown": "1.2.0"
+    "vitest": "5.1.2"
   }
 }

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { passkeyOfferDismissedKey } from "@rakazo/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -10,11 +10,9 @@ import type * as Passkeys from "../../lib/auth/passkeys";
 import { passkeysChanged, usePasskeysSupported } from "../../lib/auth/passkeys";
 import { PasskeyOffer } from "./PasskeyOffer";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
+  toast: { error: toastError },
   Button: ({
     variant: _variant,
     size: _size,
@@ -139,7 +137,7 @@ it("keeps the offer without an error when the user closes the dialog", async () 
   );
   await act(async () => add?.click());
   expect(offer()).not.toBeNull();
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toastError).not.toHaveBeenCalled();
 });
 
 it("closes when a passkey is added elsewhere on the page", async () => {

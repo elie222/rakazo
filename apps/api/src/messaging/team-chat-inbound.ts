@@ -4,7 +4,10 @@ import { toTeamChatInbound } from "@rakazo/adapters";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
-import { teamChatSenderCanWakeMessageRoutines, wakeMessageRoutines } from "./messaging-inbound.js";
+import {
+  teamChatSenderCanWakeMessageRoutines,
+  wakeMessageRoutines,
+} from "./messaging-routine-wakes.js";
 import type { TeamChatBridge } from "./team-chat-bridge.js";
 
 /**
@@ -20,6 +23,10 @@ export function createTeamChatInboundHandler(
   teamChat: Pick<TeamChat, "routeToAgent" | "drop">,
 ) {
   return async (bridge: TeamChatBridge, event: Parameters<typeof wakeMessageRoutines>[2]) => {
+    if (await bridge.paused()) {
+      getLogger().info("messaging inbound dropped", { reason: "space paused" });
+      return;
+    }
     const mapped = toTeamChatInbound(event);
     if (!mapped) {
       await inbound(event);
@@ -37,6 +44,9 @@ export function createTeamChatInboundHandler(
         // Must match the bridge's ExternalConversation provider and wake nonce.
         deliveryProvider: bridge.providerId,
         externalMessageId: target.externalMessageId,
+        ...(target.files
+          ? { artifacts: target.files.artifacts, unavailable: target.files.unavailable }
+          : {}),
       });
     } catch (error) {
       // A Space being deleted takes no message: accepted and dropped, with no agent fallback, so

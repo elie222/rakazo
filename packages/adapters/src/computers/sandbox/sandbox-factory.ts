@@ -15,8 +15,10 @@ export async function createSandboxProvider(
     throw new Error(`Unknown SANDBOX_PROVIDER "${kind}". Use ${knownSandboxKinds.join(" | ")}.`);
   }
   const provider = computerProviders[kind];
+  const signedIn = opts.accessToken ? provider.settings?.signIn?.credential : undefined;
   const missing = envBindings(provider).find(
-    ([option, binding]) => binding.required && !(opts[option] as string | undefined)?.trim(),
+    ([option, binding]) =>
+      binding.required && option !== signedIn && !(opts[option] as string | undefined)?.trim(),
   );
   if (missing) {
     return new NoneSandboxProvider(

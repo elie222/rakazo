@@ -2,12 +2,14 @@ import { once } from "node:events";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
+import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
@@ -32,6 +34,7 @@ describe("user device client", () => {
   let serverUrl: string;
   let upgrades: IncomingMessage[];
   let reject401: boolean;
+  let rejectStatus: number | undefined;
   let refusedBecause: string | undefined;
   let client: UserDeviceClient | undefined;
   let revoked: ReturnType<typeof vi.fn<(reason?: string) => void>>;
@@ -41,12 +44,17 @@ describe("user device client", () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "rakazo-device-test-")));
     upgrades = [];
     reject401 = false;
+    rejectStatus = undefined;
     refusedBecause = undefined;
     revoked = vi.fn<(reason?: string) => void>();
     http = createServer();
     wss = new WebSocketServer({ noServer: true });
     http.on("upgrade", (request, socket, head) => {
       upgrades.push(request);
+      if (rejectStatus !== undefined) {
+        socket.end(`HTTP/1.1 ${rejectStatus} Error\r\nContent-Length: 0\r\n\r\n`);
+        return;
+      }
       if (
         reject401 ||
         request.url !== USER_DEVICE_CONNECT_PATH ||
@@ -67,6 +75,7 @@ describe("user device client", () => {
   afterEach(async () => {
     client?.close();
     client = undefined;
+    vi.restoreAllMocks();
     for (const ws of wss.clients) ws.terminate();
     sockets.length = 0;
     wss.close();
@@ -107,6 +116,27 @@ describe("user device client", () => {
     expect(upgrades).toHaveLength(0);
   });
 
+  it("answers older servers when a screen action has an incomplete target", async () => {
+    start();
+    const ws = await connection();
+    const received = frames(ws);
+    for (const action of [{ kind: "click" }, { kind: "scroll", direction: "down", y: 0 }]) {
+      ws.send(
+        JSON.stringify({
+          type: "request",
+          id: action.kind,
+          request: { method: "screenAct", botId: "bot", app: "Notes", actions: [action] },
+        }),
+      );
+    }
+    await until(() => received.length === 2);
+    for (const id of ["click", "scroll"]) {
+      expect(received.find((message) => message.id === id)?.frame).toEqual({
+        error: expect.stringContaining(`actions.0: ${id} needs`),
+      });
+    }
+  });
+
   it("authenticates outbound and streams request frames back by id", async () => {
     start();
     const ws = await connection();
@@ -133,6 +163,64 @@ describe("user device client", () => {
       .map((frame) => frame.frame.value);
     expect(values).toContainEqual({ type: "stdout", data: "hi" });
     expect(values.at(-1)).toMatchObject({ type: "exit", code: 0 });
+  });
+
+  it("checks desktop approval while all browser tunnel slots are occupied", async () => {
+    const release = deferred<undefined>();
+    const grant = {
+      approvedHosts: ["www.example.com"],
+      consent: { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" },
+    };
+    client = startUserDeviceClient({
+      serverUrl,
+      token,
+      root,
+      onRevoked: revoked,
+      authorize: async () => false,
+      browserEgress: async (botId, hosts) =>
+        botId === "busy-bot"
+          ? release.promise
+          : { hosts: new Set(hosts), signal: new AbortController().signal },
+    });
+    try {
+      const ws = await connection();
+      const received = frames(ws);
+      for (let index = 0; index <= 32; index++) {
+        ws.send(
+          JSON.stringify({
+            type: "request",
+            id: `tunnel-${index}`,
+            request: {
+              ...grant,
+              method: "browserEgress",
+              botId: "busy-bot",
+              host: "www.example.com",
+              ticket: "test-ticket",
+            },
+          }),
+        );
+      }
+      await until(() =>
+        received.some((frame) => frame.id === "tunnel-32" && "error" in frame.frame),
+      );
+      expect(received.find((frame) => frame.id === "tunnel-32")?.frame.error).toBe(
+        "Local computer is busy. Try again shortly.",
+      );
+
+      ws.send(
+        JSON.stringify({
+          type: "request",
+          id: "status",
+          request: { ...grant, method: "browserEgressStatus", botId: "next-bot" },
+        }),
+      );
+      await until(() => received.some((frame) => frame.id === "status"));
+      expect(received.find((frame) => frame.id === "status")?.frame).toEqual({
+        value: grant.approvedHosts,
+      });
+    } finally {
+      release.resolve(undefined);
+    }
   });
 
   it("stops a cancelled command without answering for it, and keeps serving", async () => {
@@ -199,7 +287,10 @@ describe("user device client", () => {
     expect(received[0]).toEqual({
       type: "frame",
       id: "a",
-      frame: { error: "Not allowed on this computer" },
+      frame: {
+        error:
+          'Not allowed on this computer. In the desktop app, open Settings → Computers and turn on "Let bots use this computer".',
+      },
     });
 
     ws.send(
@@ -254,12 +345,13 @@ describe("user device client", () => {
         request: { method: "provision", botId: "bot" },
       }),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await until(() => answer !== undefined);
     client!.cancelAll();
     await until(() => received.some((frame) => frame.id === "long" && "error" in frame.frame));
     await until(() => received.some((frame) => frame.id === "wait"));
     expect(received.find((frame) => frame.id === "wait")?.frame).toEqual({
-      error: "Not allowed on this computer",
+      error:
+        'Not allowed on this computer. In the desktop app, open Settings → Computers and turn on "Let bots use this computer".',
     });
     answer?.resolve(true);
     ask = false;
@@ -297,13 +389,23 @@ describe("user device client", () => {
   });
 
   it("stops for good when the server revokes the device", async () => {
-    start();
+    const close = vi.fn(async () => {});
+    client = startUserDeviceClient({
+      serverUrl,
+      token,
+      root,
+      onRevoked: revoked,
+      authorize: async () => true,
+      screen: { observe: vi.fn(), act: vi.fn(), close },
+    });
     const ws = await connection();
     ws.send(JSON.stringify({ type: "revoked" }));
     await once(ws, "close");
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(revoked).toHaveBeenCalledTimes(1);
     expect(revoked).toHaveBeenCalledWith(undefined);
+    client.close();
+    expect(close).toHaveBeenCalledOnce();
     expect(upgrades).toHaveLength(1);
   });
 
@@ -371,4 +473,157 @@ describe("user device client", () => {
       vi.useRealTimers();
     }
   });
+
+  it("logs close context with in-flight count and non-401 unexpected responses", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    start();
+    const ws = await connection();
+    const received = frames(ws);
+    ws.send(
+      JSON.stringify({ type: "request", id: "p", request: { method: "provision", botId: "bot" } }),
+    );
+    await until(() => received.some((frame) => frame.id === "p" && "done" in frame.frame));
+    ws.send(
+      JSON.stringify({
+        type: "request",
+        id: "long",
+        request: {
+          method: "execute",
+          botId: "bot",
+          command: {
+            env: nodeEnv,
+            argv: [process.execPath, "-e", "console.log('started'); setInterval(() => {}, 1000)"],
+          },
+        },
+      }),
+    );
+    await until(() =>
+      received.some(
+        (frame) =>
+          frame.id === "long" && (frame.frame.value as { type?: string })?.type === "stdout",
+      ),
+    );
+    rejectStatus = 503;
+    ws.close(1012, "Server\r\nrestarting");
+    await until(() =>
+      warn.mock.calls.some(([message]) => message === "user device client socket closed"),
+    );
+    expect(warn).toHaveBeenCalledWith("user device client socket closed", {
+      code: 1012,
+      reason: "Server restarting",
+      durationMs: expect.any(Number),
+      inFlightCount: 1,
+    });
+    await until(() =>
+      warn.mock.calls.some(([message]) => message === "user device client unexpected response"),
+    );
+    expect(warn).toHaveBeenCalledWith("user device client unexpected response", {
+      statusCode: 503,
+    });
+    expect(revoked).not.toHaveBeenCalled();
+  });
+
+  it("logs socket errors when the server is unreachable", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+    start();
+    await until(() =>
+      warn.mock.calls.some(([message]) => message === "user device client socket error"),
+    );
+    expect(warn).toHaveBeenCalledWith("user device client socket error", {
+      error: expect.any(Error),
+    });
+  });
+
+  it("refreshes liveness on incoming ping and logs ping timeouts when silent", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    const silentServer = createServer();
+    const silentWss = new WebSocketServer({ noServer: true, autoPong: false });
+    const silentSockets: WebSocket[] = [];
+    silentServer.on("upgrade", (request, socket, head) => {
+      silentWss.handleUpgrade(request, socket, head, (ws) => {
+        silentSockets.push(ws);
+        silentWss.emit("connection", ws);
+      });
+    });
+    await new Promise<void>((resolve) => silentServer.listen(0, "127.0.0.1", resolve));
+    serverUrl = `http://127.0.0.1:${(silentServer.address() as AddressInfo).port}`;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      start();
+      while (silentSockets.length < 1) await once(silentWss, "connection");
+      const first = silentSockets[0]!;
+      // Wait for a pong from the client so its "open" handler has registered the ping interval.
+      const ready = once(first, "pong");
+      first.ping();
+      await ready;
+
+      const pingReceived = once(first, "ping");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await pingReceived;
+
+      // Incoming server ping refreshes client liveness even without a pong to the client's ping.
+      const pingPong = once(first, "pong");
+      first.ping();
+      await pingPong;
+      const secondPing = once(first, "ping");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await secondPing;
+      expect(silentSockets).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalledWith("user device client ping timeout", expect.anything());
+
+      // Without any pong, ping, or message, the next interval terminates and logs.
+      await vi.advanceTimersByTimeAsync(30_000);
+      await until(() =>
+        warn.mock.calls.some(([message]) => message === "user device client ping timeout"),
+      );
+      expect(warn).toHaveBeenCalledWith("user device client ping timeout", {
+        durationMs: expect.any(Number),
+        inFlightCount: 0,
+      });
+      while (silentSockets.length < 2) await once(silentWss, "connection");
+    } finally {
+      vi.useRealTimers();
+      client?.close();
+      client = undefined;
+      for (const ws of silentWss.clients) ws.terminate();
+      silentWss.close();
+      silentServer.closeAllConnections();
+      await new Promise<void>((resolve) => silentServer.close(() => resolve()));
+    }
+  });
+});
+
+it("authenticates the device WebSocket upgrade through the configured proxy", () => {
+  const stop = new Error("Captured upgrade before connecting");
+  const request = vi.spyOn(https, "request").mockImplementation(() => {
+    throw stop;
+  });
+  const serverUrl = "https://server.example";
+  const serverHeaders = vi.fn(() => ({ "x-access-token": "test-only" }));
+  try {
+    expect(() =>
+      startUserDeviceClient({
+        serverUrl,
+        serverHeaders,
+        token,
+        root: tmpdir(),
+        authorize: async () => false,
+        onRevoked: () => undefined,
+      }),
+    ).toThrow(stop);
+    expect(serverHeaders).toHaveBeenCalledWith(
+      new URL(USER_DEVICE_CONNECT_PATH, "wss://server.example").href,
+    );
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "x-access-token": "test-only",
+          authorization: `Bearer ${token}`,
+        }),
+      }),
+    );
+  } finally {
+    request.mockRestore();
+  }
 });

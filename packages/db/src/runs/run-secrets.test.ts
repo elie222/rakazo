@@ -1,3 +1,4 @@
+import { TAKEOVER_COMPUTER_PENDING_STATE, takeoverComputerSettledState } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { clearEndedRunState } from "./run-secrets.js";
@@ -46,14 +47,18 @@ describe("clearEndedRunState", () => {
     });
   });
 
-  it("denies only effects behind an unanswered approval card", async () => {
+  it("denies only effects behind an unanswered approval card and settles open cards", async () => {
     const prisma = {
       externalEffect: { deleteMany: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
       message: {
         findMany: vi.fn(async () => [
-          { blocks: [{ kind: "text", text: "Sending now" }, card("effect-open", "pending")] },
-          { blocks: [card("effect-answered", "answered")] },
+          {
+            id: "msg-open",
+            blocks: [{ kind: "text", text: "Sending now" }, card("effect-open", "pending")],
+          },
+          { id: "msg-answered", blocks: [card("effect-answered", "answered")] },
         ]),
+        update: vi.fn(async () => ({})),
       },
       run: { findMany: vi.fn(async () => []) },
       secret: { deleteMany: vi.fn() },
@@ -62,8 +67,27 @@ describe("clearEndedRunState", () => {
     // An effect with no card may belong to a tool that is still running; it keeps its status.
     expect(prisma.externalEffect.updateMany).toHaveBeenCalledOnce();
     expect(prisma.externalEffect.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["effect-open"] }, runId: { in: ["run-1"] }, status: "intended" },
+      where: {
+        id: { in: ["effect-open"] },
+        runId: { in: ["run-1"] },
+        status: { in: ["intended"] },
+      },
       data: { status: "denied" },
+    });
+    expect(prisma.message.update).toHaveBeenCalledOnce();
+    expect(prisma.message.update).toHaveBeenCalledWith({
+      where: { id: "msg-open" },
+      data: {
+        blocks: [
+          { kind: "text", text: "Sending now" },
+          {
+            ...card("effect-open", "pending"),
+            status: "answered",
+            answer: "deny",
+            expired: true,
+          },
+        ],
+      },
     });
   });
 
@@ -77,14 +101,55 @@ describe("clearEndedRunState", () => {
             blocks: [card("effect-open", "pending"), { kind: "block_from_an_earlier_release" }],
           },
         ]),
+        update: vi.fn(async () => ({})),
       },
       run: { findMany: vi.fn(async () => []) },
       secret: { deleteMany: vi.fn() },
     };
     await clearEndedRunState(prisma as unknown as PrismaClient, ["run-1"]);
     expect(prisma.externalEffect.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["effect-open"] }, runId: { in: ["run-1"] }, status: "intended" },
+      where: {
+        id: { in: ["effect-open"] },
+        runId: { in: ["run-1"] },
+        status: { in: ["intended"] },
+      },
       data: { status: "denied" },
+    });
+  });
+
+  it("settles pending computer takeover cards when a run is cancelled", async () => {
+    const prisma = {
+      externalEffect: { deleteMany: vi.fn(), updateMany: vi.fn() },
+      message: {
+        findMany: vi.fn(async () => [
+          {
+            id: "msg-takeover",
+            blocks: [
+              {
+                kind: "computer",
+                state: TAKEOVER_COMPUTER_PENDING_STATE,
+                text: "Sign in to continue",
+              },
+            ],
+          },
+        ]),
+        update: vi.fn(async () => ({})),
+      },
+      run: { findMany: vi.fn(async () => []) },
+      secret: { deleteMany: vi.fn() },
+    };
+    await clearEndedRunState(prisma as unknown as PrismaClient, ["run-1"]);
+    expect(prisma.message.update).toHaveBeenCalledWith({
+      where: { id: "msg-takeover" },
+      data: {
+        blocks: [
+          {
+            kind: "computer",
+            state: takeoverComputerSettledState("expired"),
+            text: "Sign in to continue",
+          },
+        ],
+      },
     });
   });
 

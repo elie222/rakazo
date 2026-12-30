@@ -1,5 +1,6 @@
 import type { MeetingJoinRequest, MeetingProvider } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { serializeError } from "@rakazo/logging";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
 import { RecallMeetingProvider } from "../providers/meeting/recall/recall-meeting.js";
 import {
@@ -23,7 +24,10 @@ const input: MeetingJoinRequest = {
 };
 const signal = new AbortController().signal;
 
-function real(emulator = new RecallMeetingEmulator(), prefix: "webhook" | "svix" = "webhook") {
+function real(
+  emulator: Pick<RecallMeetingEmulator, "fetch"> = new RecallMeetingEmulator(),
+  prefix: "webhook" | "svix" = "webhook",
+) {
   return new RecallMeetingProvider({
     origin: "https://us-east-1.recall.ai",
     apiKey: "fake-key",
@@ -54,6 +58,19 @@ describe.each<{ name: string; create(): MeetingProvider }>([
       externalId: joined.externalId,
     });
     await provider.leave(joined.externalId, signal);
+  });
+
+  it("names who attended, someone who never spoke included, and leaves out the bot", async () => {
+    const provider = create();
+    expect(provider.describe().capabilities.attendees).toBe(true);
+    const { attendees, complete } = (await provider.downloadAttendees!(RECORDING_ID, signal, {
+      selfName: input.botName,
+    }))!;
+    expect(complete).toBe(true);
+    expect(attendees.map(({ name }) => name)).toEqual(["Alex Rivera", "Sam Chen", "Jordan Lee"]);
+    expect(attendees.find(({ name }) => name === "Jordan Lee")?.intervals).toEqual([
+      { joinedMs: 312_000, leftMs: 1_140_000 },
+    ]);
   });
 });
 
@@ -90,6 +107,54 @@ describe("Recall transcripts and delivery over the wire emulator", () => {
     ).toHaveLength(1);
   });
 
+  it("keeps a rejoin as two stays and reads only what attendance needs", async () => {
+    const emulator = new RecallMeetingEmulator();
+    const { attendees } = (await real(emulator).downloadAttendees(RECORDING_ID, signal, {
+      selfName: input.botName,
+    }))!;
+    expect(attendees.slice(0, 2)).toEqual([
+      { name: "Alex Rivera", host: true, intervals: [{ joinedMs: 0 }] },
+      {
+        name: "Sam Chen",
+        intervals: [{ joinedMs: 400, leftMs: 600_000 }, { joinedMs: 640_250 }],
+      },
+    ]);
+  });
+
+  it("reports a partial list rather than inventing a name", async () => {
+    const emulator = new RecallMeetingEmulator();
+    emulator.participants.push({ id: 104, name: null, is_host: false });
+    expect(await real(emulator).downloadAttendees(RECORDING_ID, signal)).toMatchObject({
+      complete: false,
+    });
+  });
+
+  describe("while the provider is still preparing attendance", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("waits for it, since the recording is deleted right after", async () => {
+      vi.useFakeTimers();
+      const emulator = new RecallMeetingEmulator();
+      emulator.participantEventsStatus = "processing";
+      const read = real(emulator).downloadAttendees(RECORDING_ID, signal);
+      await vi.advanceTimersByTimeAsync(2_000);
+      emulator.participantEventsStatus = "done";
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect((await read)?.attendees.map(({ name }) => name)).toContain("Jordan Lee");
+    });
+
+    it("gives up as unknown rather than as nobody attending", async () => {
+      vi.useFakeTimers();
+      const emulator = new RecallMeetingEmulator();
+      emulator.participantEventsStatus = "processing";
+      const read = real(emulator).downloadAttendees(RECORDING_ID, signal);
+      await vi.advanceTimersByTimeAsync(32_000);
+      await expect(read).resolves.toBeNull();
+    });
+  });
+
   it.each(["webhook", "svix"] as const)(
     "verifies %s signatures and translates transcript events",
     (prefix) => {
@@ -117,6 +182,63 @@ describe("Recall transcripts and delivery over the wire emulator", () => {
     },
   );
 
+  it.each([
+    ["bot_kicked_from_waiting_room"],
+    ["timeout_exceeded_waiting_room"],
+    ["call_ended_by_platform_waiting_room_timeout"],
+  ])("reports a waiting-room call end (%s) as an admission failure", (subCode) => {
+    const provider = real();
+    const delivery = signedMeetingEvent({
+      event: "bot.call_ended",
+      data: {
+        data: { updated_at: "2026-11-19T19:30:00.000Z", sub_code: subCode },
+        bot: { id: BOT_ID, metadata: { meetingSessionId: input.sessionId } },
+      },
+    });
+    expect(provider.verifyWebhook(delivery.raw, delivery.headers)).toEqual({
+      sessionId: input.sessionId,
+      externalId: BOT_ID,
+      occurredAt: new Date("2026-11-19T19:30:00.000Z"),
+      status: "failed",
+      error: "admission",
+    });
+  });
+
+  it.each([[undefined], ["call_ended_by_host"]])(
+    "keeps an ordinary call end (%s) as processing",
+    (subCode) => {
+      const provider = real();
+      const delivery = signedMeetingEvent({
+        event: "bot.call_ended",
+        data: {
+          data: { updated_at: "2026-11-19T19:30:00.000Z", sub_code: subCode },
+          bot: { id: BOT_ID, metadata: { meetingSessionId: input.sessionId } },
+        },
+      });
+      const observation = provider.verifyWebhook(delivery.raw, delivery.headers);
+      expect(observation).toMatchObject({ externalId: BOT_ID, status: "processing" });
+      expect(observation).not.toHaveProperty("error");
+    },
+  );
+
+  it("reports a fatal waiting-room exit as an admission failure", () => {
+    const provider = real();
+    const delivery = signedMeetingEvent({
+      event: "bot.fatal",
+      data: {
+        data: {
+          updated_at: "2026-11-19T19:30:00.000Z",
+          sub_code: "waiting_room_timeout",
+        },
+        bot: { id: BOT_ID, metadata: { meetingSessionId: input.sessionId } },
+      },
+    });
+    expect(provider.verifyWebhook(delivery.raw, delivery.headers)).toMatchObject({
+      status: "failed",
+      error: "admission",
+    });
+  });
+
   it("exposes an unambiguous capacity rejection and retry delay", async () => {
     const emulator = new RecallMeetingEmulator();
     emulator.joinStatus = 507;
@@ -124,6 +246,85 @@ describe("Recall transcripts and delivery over the wire emulator", () => {
       retryAfterMs: 30_000,
     });
   });
+});
+
+describe("Recall leave refusals", () => {
+  function providerWithLeaveRefusal(code?: string) {
+    const calls: string[] = [];
+    const provider = real({
+      fetch: async (url, init) => {
+        calls.push(`${init?.method} ${new URL(String(url)).pathname}`);
+        if (init?.method === "POST") {
+          return code
+            ? Response.json({ code, detail: "fake-provider-detail" }, { status: 400 })
+            : new Response(null, { status: 400 });
+        }
+        return Response.json({
+          id: BOT_ID,
+          status_changes: [{ code: "in_call_recording", created_at: "2026-11-19T19:30:00.000Z" }],
+        });
+      },
+    });
+    return { provider, calls };
+  }
+
+  it("accepts a completed-bot refusal before the bot lookup reflects the shutdown", async () => {
+    const { provider, calls } = providerWithLeaveRefusal("cannot_command_completed_bot");
+    await expect(provider.leave(BOT_ID, signal)).resolves.toBeUndefined();
+    expect(calls).toEqual([`POST /api/v1/bot/${BOT_ID}/leave_call/`, `GET /api/v1/bot/${BOT_ID}/`]);
+  });
+
+  it.each([
+    ["media_expired", "ended"],
+    ["analysis_done", "ended"],
+    ["recording_done", "processing"],
+  ] as const)(
+    "treats Recall terminal status %s as %s instead of throwing on leave refusal",
+    async (recallCode, expectedStatus) => {
+      const provider = new RecallMeetingProvider({
+        origin: "https://us-west-2.recall.ai",
+        apiKey: "fake-api-key",
+        verification: { secret: "whsec_fake", prefix: "webhook" },
+        fetch: async (_url, init) => {
+          if (init?.method === "POST") {
+            return Response.json(
+              { code: "cannot_command_unstarted_bot", detail: "fake-provider-detail" },
+              { status: 400 },
+            );
+          }
+          return Response.json({
+            id: BOT_ID,
+            status_changes: [{ code: recallCode, created_at: "2026-11-19T19:30:00.000Z" }],
+          });
+        },
+      });
+      await expect(provider.leave(BOT_ID, signal)).resolves.toMatchObject({
+        externalId: BOT_ID,
+        status: expectedStatus,
+      });
+    },
+  );
+
+  it.each([
+    ["cannot_command_unstarted_bot", "unstarted_bot"],
+    ["fake-provider-code", "other_code"],
+    [undefined, "unreadable_invalid_or_missing"],
+  ])(
+    "reports only the safe classification and rechecked status for a leave refusal (%s)",
+    async (code, classification) => {
+      const { provider } = providerWithLeaveRefusal(code);
+      await expect(provider.leave(BOT_ID, signal).catch(serializeError)).resolves.toEqual({
+        name: "Error",
+        message: "Meeting provider could not remove participant (HTTP 400)",
+        stack: expect.any(String),
+        cause: {
+          name: "Error",
+          message: `Meeting leave refusal: ${classification} (follow-up status: joined)`,
+          stack: expect.any(String),
+        },
+      });
+    },
+  );
 });
 
 it("validates common links and preserves Zoom's opaque passcode", () => {
@@ -167,6 +368,19 @@ it("sends a Teams meeting link and its passcode to the provider", async () => {
   });
 });
 
+it("accepts 16-digit Teams meeting IDs", () => {
+  expect(
+    parseMeetingUrl("https://teams.microsoft.com/meet/1234567890123456?p=fakePasscode"),
+  ).toEqual({
+    platform: "microsoft_teams",
+    url: "https://teams.microsoft.com/meet/1234567890123456?p=fakePasscode",
+    key: "1234567890123456",
+  });
+  expect(() => parseMeetingUrl("https://teams.microsoft.com/meet/123456789012345678901")).toThrow(
+    "Enter a valid Zoom, Google Meet, or Microsoft Teams link.",
+  );
+});
+
 it("preserves Teams meeting context and rejects look-alike or non-meeting links", () => {
   const path = "/l/meetup-join/19%3Ameeting_Fake%2Bthread%40thread.v2/0";
   const context = "%7B%22Tid%22%3A%22fake-tenant%22%7D";
@@ -197,7 +411,7 @@ it.each([
   {
     voice: true,
     notice:
-      "Rakazo is capturing audio to create a meeting transcript. It also processes speech in real time with AI services and may reply aloud when addressed by name.",
+      "Rakazo is capturing audio to create a meeting transcript. If enabled, it also processes speech in real time with AI services and may reply aloud when addressed by name.",
   },
 ])("discloses whether the branded camera has live voice ($voice)", async ({ voice, notice }) => {
   const emulator = new RecallMeetingEmulator();

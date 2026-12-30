@@ -23,7 +23,6 @@ import {
   isPlaceholderReply,
   NO_RESPONSE,
   stripNoResponseReply,
-  stripStrayNoResponse,
 } from "../assembly/silent-reply.js";
 import { handoffEndedTurn } from "../lifecycle/run-fail.js";
 import { mayOpenModelStream } from "../lifecycle/run-lifecycle.js";
@@ -216,6 +215,22 @@ describe("completionMarksUnread", () => {
     expect(segments).toEqual([]);
     expect(text).toBe("");
     expect(completionMarksUnread("routine", text)).toBe(false);
+  });
+
+  it("lets a webhook delivery finish silently, like a routine", () => {
+    expect(runAllowsSilentEmpty("webhook")).toBe(true);
+    const silent = stripNoResponseReply(NO_RESPONSE, [{ kind: "text", text: NO_RESPONSE }]);
+    const segments = completionMessageSegments(silent.blocks, {
+      allowSilentEmpty: runAllowsSilentEmpty("webhook"),
+    });
+    const blocks = finalBlocksAfterMidTurnProgress(segments, runAllowsSilentEmpty("webhook"));
+    expect(blocks).toEqual([]);
+    expect(
+      completionMarksUnread("webhook", completionNotificationBody(silent.assembled, blocks)),
+    ).toBe(false);
+    expect(completionMarksUnread("webhook", "Approval needed")).toBe(true);
+    expect(runReplyGuidance("webhook")).toBe(ROUTINE_SILENT_REPLY_GUIDANCE);
+    expect(runPromotesMidTurnNarration("webhook")).toBe(false);
   });
 
   it("allows reaction silence without a bubble, fallback, or unread", () => {
@@ -629,7 +644,6 @@ describe("runReplyMode", () => {
   it("gives each mode its own guidance", () => {
     expect(runReplyGuidance("user", "chat")).toBe(longWorkProgressGuidance());
     expect(runReplyGuidance("user", "messages")).toBe(messagesModeReplyGuidance());
-    expect(messagesModeReplyGuidance()).toContain("private and never shown");
     expect(messagesModeReplyGuidance()).toContain("message_user");
   });
 });
@@ -648,31 +662,6 @@ describe("subagentMarksUnread", () => {
     expect(subagentMarksUnread("bot_message", "completed")).toBe(false);
     expect(subagentMarksUnread("bot_message", "failed")).toBe(true);
     expect(subagentMarksUnread("bot_message", "completed", true)).toBe(true);
-  });
-});
-
-describe("stripStrayNoResponse for runs that must reply", () => {
-  it.each([
-    ["Done.\n\nNO_RESPONSE", "Done."],
-    ["Done.NO_RESPONSENO_RESPONSE", "Done."],
-    ["NO_RESPONSE Done.", "Done."],
-  ])("drops edge sentinels from %j", (text, prose) => {
-    expect(stripStrayNoResponse(text, [{ kind: "text", text }])).toEqual({
-      assembled: prose,
-      blocks: [{ kind: "text", text: prose }],
-    });
-  });
-
-  it.each([
-    [NO_RESPONSE],
-    [`  ${NO_RESPONSE}NO_RESPONSE  `],
-    ["first NO_RESPONSE last"],
-    ["reportNO_RESPONSE"],
-    ["NO_RESPONSE_POLICY is on."],
-    [""],
-  ])("leaves %j unchanged", (text) => {
-    const blocks = text ? [{ kind: "text" as const, text }] : [];
-    expect(stripStrayNoResponse(text, blocks)).toEqual({ assembled: text, blocks });
   });
 });
 

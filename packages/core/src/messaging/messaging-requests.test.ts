@@ -50,6 +50,8 @@ const connections = [
 
 it("names the caller's agent on each request waiting for an answer", () => {
   const requests = messagingRequests({ status, channels, connections });
+  expect(requests.joinedChannels).toEqual([channels[1]]);
+  expect(requests.otherConnections).toEqual([connections[1]]);
   expect(requests.invites.map(({ channel, agent }) => [channel.id, agent])).toEqual([
     ["cm-1", "Chief"],
   ]);

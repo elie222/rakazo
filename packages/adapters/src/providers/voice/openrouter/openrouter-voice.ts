@@ -14,12 +14,11 @@ import type {
 import { deadlineSignal } from "@rakazo/core";
 import { parsePcmContentType, pcmToWav } from "../../../voice/pcm-wav.js";
 import {
+  postVoiceTranscription,
   readVoiceAudio,
   readVoiceJson,
-  speechUploadName,
   verifyVoiceHttpGet,
   voiceErrorDetail,
-  voiceLanguageHint,
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
@@ -30,6 +29,12 @@ const PROVIDER = "OpenRouter";
 const TTS_MODEL = "mistralai/voxtral-mini-tts-2603";
 const STT_MODEL = "openai/whisper-large-v3";
 const MAX_LISTED_MODELS = 500;
+/** Checked to report billed seconds; token-priced models such as gpt-4o-transcribe report tokens. */
+const SECONDS_BILLED_STT = new Set([
+  "x-ai/grok-stt-2.0",
+  "openai/whisper-large-v3",
+  "mistralai/voxtral-mini-transcribe",
+]);
 const FORMAT_REFUSAL = /\b(?:mp3|mpeg|pcm|format)\b/i;
 
 type SpeechModel = VoiceModelInfo & { voices: string[] };
@@ -158,24 +163,14 @@ export class OpenRouterVoiceProvider implements VoiceProvider {
     request: VoiceTranscribeRequest,
     context: AdapterContext,
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }> {
-    const form = new FormData();
     const model = request.model || STT_MODEL;
-    form.set("model", model);
-    const language = voiceLanguageHint(request.language);
-    if (language?.length === 2) form.set("language", language);
-    form.set(
-      "file",
-      new Blob([new Uint8Array(request.audio)], { type: request.mimeType || "audio/webm" }),
-      speechUploadName(request.mimeType),
-    );
-    const res = await fetch(`${API}/audio/transcriptions`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${request.apiKey}` },
-      body: form,
-      signal: deadlineSignal(60_000, request.signal ?? context.signal),
+    const { res, body } = await postVoiceTranscription({
+      url: `${API}/audio/transcriptions`,
+      provider: PROVIDER,
+      model,
+      request,
+      context,
     });
-    const body = await readVoiceJson(res, { requireValid: res.ok });
-    if (!res.ok) throw modelRequestError(res.status, "transcribing", body);
     const result = body as { text?: unknown; usage?: { seconds?: unknown } } | null;
     const seconds = result?.usage?.seconds;
     const providerRequestId = res.headers.get("x-generation-id") ?? undefined;
@@ -190,12 +185,15 @@ export class OpenRouterVoiceProvider implements VoiceProvider {
 }
 
 export const openRouterVoice: VoiceProviderDefinition = {
+  transcriptionUsageUnit: (model) => (SECONDS_BILLED_STT.has(model) ? "seconds" : undefined),
+  modelScopedVoices: true,
   catalog: {
     name: "OpenRouter",
     description: "Speech and transcription from many providers, with one key.",
     transcribe: true,
     speechModel: true,
     speechModels: true,
+    defaultSpeechModel: TTS_MODEL,
     freeformVoice: true,
     modelConnection: true,
   },

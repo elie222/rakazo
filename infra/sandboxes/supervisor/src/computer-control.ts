@@ -2,6 +2,7 @@ import { readBoundedJsonResponse } from "@rakazo/core";
 import type Docker from "dockerode";
 import type { z } from "zod";
 import {
+  containerNetworkName,
   publishedLoopbackControlHostPort,
   resolveComputerControlEndpoint,
 } from "./computer-spec.js";
@@ -23,7 +24,7 @@ export function computerControlEndpoint(info: Docker.ContainerInspectInfo) {
     : undefined;
   return resolveComputerControlEndpoint({
     token,
-    networkMode: info.HostConfig.NetworkMode,
+    networkMode: containerNetworkName(info),
     networks: info.NetworkSettings?.Networks,
     publishedHostPort,
     requirePublishedHostPort: controlViaLoopback,

@@ -22,6 +22,13 @@ const fake = vi.hoisted(() => ({
     threadId: "imessage:any;-;+15550001111",
     raw: {},
   })),
+  resolveSpace: vi.fn(async () => ({
+    getMembers: async () => [
+      { id: "+15550001111", address: "+15550001111" },
+      { id: "+15550003333", address: "+15550003333" },
+    ],
+    getDisplayName: async () => "Family",
+  })),
 }));
 
 vi.mock("@photon-ai/chat-adapter-imessage", () => ({
@@ -34,6 +41,7 @@ vi.mock("@photon-ai/chat-adapter-imessage", () => ({
       userName: "imessage",
       initialize: fake.initialize,
       postMessage: fake.postMessage,
+      resolveSpace: fake.resolveSpace,
       startGatewayListener: async (
         options: WebhookOptions,
         durationMs: number,
@@ -121,6 +129,66 @@ describe("LazyPhotonAdapter", () => {
     await adapter.stopPolling();
   });
 
+  it("lets the bot download files that arrive on the stream", async () => {
+    const adapter = new LazyPhotonAdapter({ ...credentials, pollInboundMessages: true });
+    const real = new Chat({
+      userName: "rakazo",
+      adapters: { imessage: adapter },
+      state: createMemoryState(),
+      concurrency: "concurrent",
+    });
+    const received: Message[] = [];
+    real.onDirectMessage(async (_thread, message) => {
+      received.push(message);
+    });
+    await real.initialize();
+    const threadId = "imessage:any;-;+15550001111";
+    const photo = Buffer.from("photo-bytes");
+    const memo = Buffer.from("memo-bytes");
+    // A Spectrum stream message: a reply wrapping a photo and a voice memo.
+    const raw = {
+      content: {
+        type: "reply",
+        content: {
+          type: "group",
+          items: [
+            {
+              content: {
+                type: "attachment",
+                name: "photo.jpg",
+                mimeType: "image/jpeg",
+                size: photo.length,
+                read: async () => photo,
+              },
+            },
+            { content: { type: "voice", mimeType: "audio/x-m4a", read: async () => memo } },
+          ],
+        },
+      },
+    };
+    // The metadata-only message Photon's adapter builds from it.
+    const message = new Message({
+      id: "msg-files",
+      threadId,
+      text: "",
+      formatted: parseMarkdown(""),
+      author: { userId: "+15550001111", userName: "", fullName: "", isBot: false, isMe: false },
+      metadata: { dateSent: new Date(), edited: false },
+      attachments: [
+        { type: "image", name: "photo.jpg", mimeType: "image/jpeg", size: photo.length },
+        { type: "audio", name: "voice", mimeType: "audio/x-m4a", size: 0 },
+      ],
+      raw,
+    });
+    await fake.chat!.processMessage(adapter, threadId, message, fake.listens[0]!.options);
+    const [image, voice] = received[0]!.attachments;
+    expect(await image!.fetchData!()).toEqual(photo);
+    expect(image!.size).toBe(photo.length);
+    expect(await voice!.fetchData!()).toEqual(memo);
+    expect(voice!.size).toBeUndefined();
+    await adapter.stopPolling();
+  });
+
   it("keeps stream failures from becoming unhandled rejections", async () => {
     const adapter = new LazyPhotonAdapter({ ...credentials, pollInboundMessages: true });
     await adapter.initialize(chat);
@@ -147,6 +215,20 @@ describe("LazyPhotonAdapter", () => {
     expect(adapter.isDM("imessage:any;-;+15550001111")).toBe(true);
     expect(adapter.isDM("imessage:any;+;chat123~+15550002222")).toBe(false);
     expect(fake.created).toEqual([]);
+  });
+
+  it("fetches group participants and display name for group threads, skipping DMs", async () => {
+    const adapter = new LazyPhotonAdapter({ ...credentials, pollInboundMessages: false });
+    expect(await adapter.fetchGroupInfo("imessage:any;-;+15550001111")).toBeNull();
+    expect(fake.created).toEqual([]);
+
+    const info = await adapter.fetchGroupInfo("imessage:any;+;chat123~+15550002222");
+    expect(info).toMatchObject({
+      channelName: "Family",
+      participants: ["+15550001111", "+15550003333"],
+    });
+    expect(info?.rosterAt).toBeInstanceOf(Date);
+    expect(fake.resolveSpace).toHaveBeenCalledWith("imessage:any;+;chat123~+15550002222");
   });
 });
 

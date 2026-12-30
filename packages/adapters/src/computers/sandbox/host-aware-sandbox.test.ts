@@ -9,7 +9,7 @@ import { DockerSandboxProvider } from "../../providers/computer/docker/docker-sa
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
 import { HostComputerSandbox } from "../host/host-computer-sandbox.js";
 import { ComputerBrowserProvider } from "../screens/computer-browser.js";
-import { createRunSandbox, HostAwareSandbox, sandboxKindForBot } from "./host-aware-sandbox.js";
+import { createRunSandbox, HostAwareSandbox } from "./host-aware-sandbox.js";
 
 const ctx = {
   operationId: "1",
@@ -224,13 +224,6 @@ describe("host-aware sandbox", () => {
     }
   });
 
-  it("only switches docker deployments onto this Mac", () => {
-    expect(sandboxKindForBot("docker", "this-mac")).toBe("desktop");
-    expect(sandboxKindForBot("docker", "docker")).toBe("docker");
-    expect(sandboxKindForBot("e2b", "this-mac")).toBe("e2b");
-    expect(sandboxKindForBot("fake", "this-mac")).toBe("fake");
-  });
-
   it("forwards pageBrowser to the routed provider", async () => {
     const isolated: SandboxProvider = new FakeSandboxProvider();
     const calls: unknown[] = [];
@@ -267,6 +260,9 @@ it("starts even when the saved computer settings cannot be read", async () => {
     } as unknown as PrismaClient,
     secrets: {
       load: async () => {
+        throw new Error("secret store unavailable");
+      },
+      put: async () => {
         throw new Error("secret store unavailable");
       },
       onChange: () => () => {},

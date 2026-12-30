@@ -5,13 +5,6 @@ name: Workspace
     file: ../subflows/sign-in.yaml
     env:
       RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
-- openLink: "rakazo:///board"
-- extendedWaitUntil:
-    visible: ".*Draft the launch announcement.*"
-    timeout: 15000
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: 01-board
 - openLink: "rakazo:///approvals"
 - extendedWaitUntil:
     visible: ".*example.com.*"
@@ -33,7 +26,7 @@ name: Workspace
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 03-vault
-- tapOn: "Help desk"
+- tapOn: ".*Help desk.*"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 04-vault-item
@@ -59,13 +52,20 @@ name: Workspace
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 08-archived-bots
-- openLink: "rakazo:///space?spaceId=${RAKAZO_SCREENSHOT_TEAM_SPACE_ID}"
+- openLink: "rakazo:///spaces"
 - extendedWaitUntil:
-    visible: ".*Customize.*"
+    visible: "New private space"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: 09-space-settings
+- takeScreenshot: 09-spaces
+- openLink: "rakazo:///space?spaceId=${RAKAZO_SCREENSHOT_TEAM_SPACE_ID}"
+- extendedWaitUntil:
+    visible: "Settings for this Space"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 09b-space-settings
 - openLink: "rakazo:///space-members?spaceId=${RAKAZO_SCREENSHOT_TEAM_SPACE_ID}"
 - extendedWaitUntil:
     visible: "Owner"

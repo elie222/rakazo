@@ -45,14 +45,49 @@ const events: Partial<ProductEvent>[] = live
       },
       { type: "run.completed" },
     ];
-const snapshot = reduceThreadEvents(events);
+const quota = new URLSearchParams(location.search).get("quota");
+const quotaEvents: Partial<ProductEvent>[] = [
+  {
+    type: "thread.message.created",
+    payload: {
+      messageId: "user-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "Summarize my upcoming appointments." }],
+    },
+  },
+  { type: "run.started", payload: { trigger: "user" } },
+  {
+    type: "thread.progress",
+    payload: {
+      text: "You have three appointments next week. Your first appointment is on Monday morning.",
+      streaming: true,
+    },
+  },
+  {
+    type: "thread.progress",
+    payload: {
+      text: "Waiting for model usage limit",
+      activity: true,
+      quotaRetryAt: Date.now() + 60 * 60 * 1000,
+    },
+  },
+];
+
+if (quota === "resumed") {
+  quotaEvents.push({
+    type: "run.started",
+    payload: { trigger: "user" },
+  });
+}
+
+const snapshot = reduceThreadEvents(quota ? quotaEvents : events);
 
 void bootstrapI18n("en").then(() => {
   createRoot(document.getElementById("root")!).render(
     <I18nProvider i18n={i18n}>
       <FixtureTranscript
         messages={snapshot.messages}
-        running={snapshot.run?.status === "running"}
+        running={Boolean(quota) || snapshot.run?.status === "running"}
         showToolActivity={false}
       />
     </I18nProvider>,

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { finishRoutineHandover, listVaultItems } from "@rakazo/adapters";
+import { FakeSandboxProvider, listVaultItems } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -20,7 +20,9 @@ import {
   recordAuditEvent,
   runAsTenant,
 } from "@rakazo/db";
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mountBotAvatarFiles, rosterAvatarFile } from "../bots/bot-avatar-file.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -116,6 +118,8 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     return new URL(created.json.url as string).pathname.split("/").at(-1)!;
   }
 
+  const departing = () => ({ prisma, jobs: { enqueueManyIn: vi.fn(async () => undefined) } });
+
   function inSpace(actor: Actor, spaceId: string): Actor {
     return { ...actor, spaceId };
   }
@@ -127,8 +131,9 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     installAuditEventStore(prisma);
     const deps = {
       prisma,
+      sandbox: new FakeSandboxProvider(),
       billing: { syncSeats },
-      jobs: { cancel: cancelJob, enqueue: enqueueJob },
+      jobs: { cancel: cancelJob, enqueue: enqueueJob, enqueueManyIn: vi.fn(async () => undefined) },
       events: { ...createThreadEvents(prisma), notify },
       env: {
         agentRuntime: "scripted",
@@ -154,6 +159,47 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     await system.user.deleteMany({ where: { id: { in: users } } });
     await prisma.$disconnect();
     await db.pool.end();
+  });
+
+  it("serves a cached bot avatar only while the requester still belongs to its Space", async () => {
+    const owner = await person("avatar-owner");
+    const spaceId = await sharedSpace(owner, "Avatar Space");
+    const color = "data:image/png;base64,iVBORw0KGgo=";
+    const bot = await system.bot.create({
+      data: { userId: owner.id, spaceId, name: "Portrait", color },
+    });
+    const url = rosterAvatarFile(spaceId, bot.id, color);
+    const app = new Hono();
+    mountBotAvatarFiles(app, prisma, async () => owner.id);
+    const image = await app.request(url);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(image.headers.get("cache-control")).toBe("private, no-cache");
+    expect(Buffer.from(await image.arrayBuffer()).toString("base64")).toBe("iVBORw0KGgo=");
+
+    const cached = { headers: { "if-none-match": `"other", W/${image.headers.get("etag")}` } };
+    expect((await app.request(url, cached)).status).toBe(304);
+    await system.spaceMember.deleteMany({ where: { spaceId, userId: owner.id } });
+    expect((await app.request(url, cached)).status).toBe(404);
+  });
+
+  it("refuses to revalidate a cached bot avatar in a paused Space", async () => {
+    const owner = await person("paused-avatar-owner");
+    const spaceId = await sharedSpace(owner, "Paused Avatar Space");
+    const color = "data:image/png;base64,iVBORw0KGgo=";
+    const bot = await system.bot.create({
+      data: { userId: owner.id, spaceId, name: "Portrait", color },
+    });
+    const url = rosterAvatarFile(spaceId, bot.id, color);
+    const app = new Hono();
+    mountBotAvatarFiles(app, prisma, async () => owner.id);
+    const image = await app.request(url);
+    expect(image.status).toBe(200);
+
+    await system.space.update({ where: { id: spaceId }, data: { pausedAt: new Date() } });
+    const response = await app.request(url, { headers: { "if-none-match": "*" } });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("joins a shared space through a single-use link", async () => {
@@ -199,6 +245,18 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         },
       }),
     ).resolves.toMatchObject({ role: "guest" });
+    const inbox = await call(invitee.actor, "spaces/list", { inbox: true });
+    expect(inbox.json.spaces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: invitee.spaceId,
+          inboxOrganizationId: invitee.organizationId,
+        }),
+      ]),
+    );
+    const guest = (inbox.json.spaces as { id: string }[]).find((space) => space.id === home);
+    expect(guest).toBeDefined();
+    expect(guest).not.toHaveProperty("inboxOrganizationId");
     // Joining one Space never opens the owner's personal default Space.
     await expect(
       system.spaceMember.findUnique({
@@ -361,7 +419,14 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         userId: invitee.id,
         name: "Groceries",
         prompt: "List groceries",
-        crons: ["0 9 * * 1"],
+        computerPromptHash: "invitee-approved",
+        crons: [],
+        watch: {
+          kind: "tool",
+          tool: "list_items",
+          installId: "invitee-install",
+          args: { list: "groceries" },
+        },
         watchState: { fingerprint: "invitee-account" },
         accountFailures: 3,
       },
@@ -448,14 +513,30 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     await expect(
       system.chatGroup.findUniqueOrThrow({ where: { id: group.id } }),
     ).resolves.toMatchObject({ userId: owner.id, sectionId: movedSection.id });
-    await expect(
-      system.routine.findUniqueOrThrow({ where: { id: routine.id } }),
-    ).resolves.toMatchObject({
+    const transferred = await system.routine.findUniqueOrThrow({ where: { id: routine.id } });
+    expect(transferred).toMatchObject({
       userId: owner.id,
+      // The member approved it for their own computer, not the owner's.
+      computerPromptHash: null,
       active: false,
       nextRunAt: null,
       watchState: null,
       accountFailures: 0,
+    });
+    const resume = (tool?: string) =>
+      call(inSpace(owner.actor, home), "routines/update", {
+        routineId: routine.id,
+        active: true,
+        ...(tool ? { watch: { kind: "tool", tool, args: {} } } : {}),
+      });
+    expect((await resume()).status).toBe(400);
+    expect((await resume("list_items")).status).toBe(400);
+    expect((await resume("list_orders")).status).toBe(200);
+    expect(transferred.watch).toEqual({
+      routeKey: "transferred",
+      kind: "tool",
+      tool: "list_items",
+      args: { list: "groceries" },
     });
     await expect(
       system.botSection.findUnique({ where: { id: mergedSection.id } }),
@@ -547,15 +628,12 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       data: { spaceId: home, botId: bot.id, userId: owner.id },
     });
     async function runAs(userId: string, status: string) {
-      const task = await system.task.create({
-        data: { spaceId: home, botId: bot.id, threadId: thread.id, userId, prompt: "Hi", status },
-      });
       return system.run.create({
         data: {
           spaceId: home,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "Hi",
           userId,
           status,
           trigger: "user",
@@ -581,7 +659,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         leaseOwner: null,
       });
       await expect(
-        system.task.findUniqueOrThrow({ where: { id: run.taskId } }),
+        system.run.findUniqueOrThrow({ where: { taskId: run.taskId } }),
       ).resolves.toMatchObject({ status: "cancelled" });
       expect(cancelJob).toHaveBeenCalledWith(expect.stringContaining(run.id));
     }
@@ -608,22 +686,13 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const thread = await system.thread.create({
       data: { spaceId: home, botId: bot.id, userId: owner.id },
     });
-    const task = await system.task.create({
-      data: {
-        spaceId: home,
-        botId: bot.id,
-        threadId: thread.id,
-        userId: busy.id,
-        prompt: "Hi",
-        status: "running",
-      },
-    });
+
     const running = await system.run.create({
       data: {
         spaceId: home,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Hi",
         userId: busy.id,
         status: "running",
         trigger: "user",
@@ -687,12 +756,14 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const spaces = listed.json.spaces as Array<Record<string, unknown>>;
     expect(spaces.find((space) => space.id === invitee.spaceId)).toMatchObject({
       shared: false,
+      inHomeOrganization: true,
       isDefault: true,
       canRename: true,
     });
     expect(spaces.find((space) => space.id === home)).toMatchObject({
       name: "Home",
       shared: true,
+      inHomeOrganization: false,
       isDefault: false,
       canRename: false,
       canDelete: false,
@@ -737,7 +808,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
 
     // An account that is active again (reactivated while it was leaving) stays.
     await expect(
-      leaveInvitedSpaces(prisma, invitee.id, async () => undefined, { deactivated: true }),
+      leaveInvitedSpaces(departing(), invitee.id, async () => undefined, { deactivated: true }),
     ).resolves.toEqual([]);
     expect(await system.spaceMember.count({ where: { spaceId: home, userId: invitee.id } })).toBe(
       1,
@@ -747,16 +818,18 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     await expect(personalOrganizationIds(prisma, invitee.id)).resolves.toEqual([
       invitee.organizationId,
     ]);
-    await expect(leaveInvitedSpaces(prisma, invitee.id, async () => undefined)).resolves.toEqual([
-      expect.objectContaining({ spaceId: home }),
-    ]);
+    await expect(
+      leaveInvitedSpaces(departing(), invitee.id, async () => undefined),
+    ).resolves.toEqual([expect.objectContaining({ spaceId: home })]);
     await expect(system.bot.findUniqueOrThrow({ where: { id: bot.id } })).resolves.toMatchObject({
       userId: owner.id,
     });
 
     const other = await person("other");
     await call(other.actor, "spaces/invites/accept", { token: await invite(owner, home) });
-    await expect(leaveInvitedSpaces(prisma, owner.id, async () => undefined)).resolves.toEqual([]);
+    await expect(leaveInvitedSpaces(departing(), owner.id, async () => undefined)).resolves.toEqual(
+      [],
+    );
     const ownedOrganizationIds = await personalOrganizationIds(prisma, owner.id);
     expect(ownedOrganizationIds).toEqual([owner.organizationId]);
     await system.organization.deleteMany({ where: { id: { in: ownedOrganizationIds } } });
@@ -782,7 +855,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       data: { spaceId: home, userId: coOwner.id, name: "Planner", color: "test" },
     });
 
-    const departures = await leaveInvitedSpaces(prisma, coOwner.id, async () => undefined);
+    const departures = await leaveInvitedSpaces(departing(), coOwner.id, async () => undefined);
 
     await expect(personalOrganizationIds(prisma, coOwner.id)).resolves.not.toContain(
       owner.organizationId,
@@ -921,9 +994,20 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       botId: bot.id,
     });
     expect(ownerStatus.json).not.toHaveProperty("controlledByOther");
+    // A member may not drive a Team Computer at all; a Space owner still can't take it while
+    // another person holds it.
     await expect(call(asInvitee, "computer/takeover", { botId: bot.id })).resolves.toMatchObject({
-      status: 409,
+      status: 403,
     });
+    const coOwner = await person("co-owner");
+    await call(coOwner.actor, "spaces/invites/accept", { token: await invite(owner, home) });
+    await system.spaceMember.updateMany({
+      where: { spaceId: home, userId: coOwner.id },
+      data: { role: "owner" },
+    });
+    await expect(
+      call(inSpace(coOwner.actor, home), "computer/takeover", { botId: bot.id }),
+    ).resolves.toMatchObject({ status: 409 });
     // Handing back a screen someone else holds changes nothing.
     await expect(call(asInvitee, "computer/release", { botId: bot.id })).resolves.toMatchObject({
       status: 200,
@@ -965,22 +1049,13 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const thread = await system.thread.create({
       data: { spaceId: home, botId: bot.id, userId: owner.id },
     });
-    const task = await system.task.create({
-      data: {
-        spaceId: home,
-        botId: bot.id,
-        threadId: thread.id,
-        userId: owner.id,
-        prompt: "Shop",
-        status: "running",
-      },
-    });
+
     await system.run.create({
       data: {
         spaceId: home,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Shop",
         userId: owner.id,
         status: "running",
         trigger: "user",
@@ -1009,22 +1084,12 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const helperThread = await system.thread.create({
       data: { spaceId: home, helperBotId: otherBot.id, userId: invitee.id },
     });
-    const helperTask = await system.task.create({
-      data: {
-        spaceId: home,
-        botId: otherBot.id,
-        threadId: helperThread.id,
-        userId: invitee.id,
-        prompt: "Compare menus",
-        status: "running",
-      },
-    });
     const ownHelper = await system.run.create({
       data: {
         spaceId: home,
         botId: otherBot.id,
         threadId: helperThread.id,
-        taskId: helperTask.id,
+        prompt: "Compare menus",
         userId: invitee.id,
         status: "running",
         trigger: "helper",
@@ -1059,72 +1124,6 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     await expect(
       system.computer.findUniqueOrThrow({ where: { id: computer.id } }),
     ).resolves.toMatchObject({ controlHolder: "none", controlUserId: null, controlLeaseId: null });
-  });
-
-  it("runs a taken-over routine's queued occurrence with the new owner's accounts", async () => {
-    const owner = await person("owner");
-    const invitee = await person("invitee");
-    const home = await sharedSpace(owner, "Home");
-    await call(invitee.actor, "spaces/invites/accept", { token: await invite(owner, home) });
-    const bot = await system.bot.create({
-      data: { spaceId: home, userId: owner.id, name: "Shopper", color: "test" },
-    });
-    const thread = await system.thread.create({
-      data: { spaceId: home, botId: bot.id, userId: owner.id },
-    });
-    const routine = await system.routine.create({
-      data: {
-        spaceId: home,
-        botId: bot.id,
-        userId: invitee.id,
-        name: "Groceries",
-        prompt: "List groceries",
-        crons: ["0 9 * * 1"],
-      },
-    });
-    const queued = async (status: string) => {
-      const task = await system.task.create({
-        data: {
-          spaceId: home,
-          botId: bot.id,
-          threadId: thread.id,
-          userId: invitee.id,
-          prompt: "Go",
-          status,
-        },
-      });
-      return system.run.create({
-        data: {
-          spaceId: home,
-          botId: bot.id,
-          threadId: thread.id,
-          taskId: task.id,
-          userId: invitee.id,
-          routineId: routine.id,
-          status,
-          trigger: "routine",
-        },
-      });
-    };
-    const waiting = await queued("queued");
-    const started = await queued("running");
-    // The owner edits it, which makes it theirs, and then the queued occurrence follows.
-    await system.routine.update({ where: { id: routine.id }, data: { userId: owner.id } });
-
-    await runAsTenant({ spaceId: home, userId: owner.id }, () =>
-      finishRoutineHandover(
-        { prisma, jobs: { enqueue: enqueueJob, cancel: cancelJob } as never },
-        { id: routine.id, previousUserId: invitee.id, userId: owner.id },
-      ),
-    );
-
-    await expect(
-      system.run.findUniqueOrThrow({ where: { id: waiting.id }, include: { task: true } }),
-    ).resolves.toMatchObject({ userId: owner.id, task: { userId: owner.id } });
-    // One already under way finishes as the person who started it.
-    await expect(
-      system.run.findUniqueOrThrow({ where: { id: started.id } }),
-    ).resolves.toMatchObject({ userId: invitee.id });
   });
 
   it("frees a removed member's screen held from before holders were recorded", async () => {
@@ -1533,7 +1532,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const before = await call(inSpace(leaver.actor, shared), "bots/create", { name: "Planner" });
     expect(before.status).toBe(200);
 
-    await leaveInvitedSpaces(prisma, leaver.id, async () => undefined);
+    await leaveInvitedSpaces(departing(), leaver.id, async () => undefined);
     await expect(
       system.spaceMember.findUnique({
         where: { spaceId_userId: { spaceId: shared, userId: teammate.id } },
@@ -1610,7 +1609,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
          EXECUTE FUNCTION space_departure_test_fail()`,
       );
       try {
-        await expect(leaveInvitedSpaces(prisma, leaver.id, onDeparture)).rejects.toThrow(
+        await expect(leaveInvitedSpaces(departing(), leaver.id, onDeparture)).rejects.toThrow(
           "injected failure",
         );
       } finally {
@@ -1623,7 +1622,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       }
     }
 
-    const departures = await leaveInvitedSpaces(prisma, leaver.id, onDeparture);
+    const departures = await leaveInvitedSpaces(departing(), leaver.id, onDeparture);
 
     const left = !coOwner;
     // Both also joined the organization's default Space, which they leave either way.

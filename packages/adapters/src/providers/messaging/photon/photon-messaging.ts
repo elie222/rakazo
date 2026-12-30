@@ -1,8 +1,23 @@
-import { getLogger } from "@rakazo/logging";
+import type { MessagingCapabilities } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
+import {
+  IMESSAGE_BASE_CAPABILITIES,
+  imessageTransport,
+} from "../../../messaging/imessage-platform.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
-import { defineMessagingPlatform } from "../../../messaging/messaging-platform-descriptor.js";
+import {
+  defineMessagingPlatform,
+  mountNamedPlatforms,
+  readNamedEnvEntries,
+  stringField,
+} from "../../../messaging/messaging-platform-descriptor.js";
 import { LazyPhotonAdapter } from "./lazy-adapter.js";
+
+const PHOTON_CAPABILITIES = {
+  ...IMESSAGE_BASE_CAPABILITIES,
+  files: true,
+} as const satisfies MessagingCapabilities;
 
 /**
  * iMessage through Photon (Spectrum Cloud). Without a webhook secret the
@@ -32,21 +47,15 @@ export const photonMessaging = defineMessagingPlatform({
   },
   named(env, options) {
     // Two providers on one project would both consume its single stream.
-    const projectIds = new Set<string>();
-    if (options.defaultMounted && env.photonProjectId) projectIds.add(env.photonProjectId);
-    const platforms: MessagingPlatform[] = [];
-    for (const project of env.photonProjects ?? []) {
-      const provider = `photon-${project.name}`;
-      if (projectIds.has(project.projectId)) {
-        getLogger().warn("skipping Photon project that reuses another provider's project", {
-          provider,
-        });
-        continue;
-      }
-      projectIds.add(project.projectId);
-      platforms.push(photonPlatform(provider, project, options));
-    }
-    return platforms;
+    return mountNamedPlatforms({
+      prefix: "photon",
+      defaultMounted: options.defaultMounted,
+      defaultKey: env.photonProjectId,
+      entries: env.photonProjects,
+      keyOf: (project) => project.projectId,
+      duplicateWarning: "skipping Photon project that reuses another provider's project",
+      mount: (provider, project) => photonPlatform(provider, project, options),
+    });
   },
 });
 
@@ -71,18 +80,16 @@ const PHOTON_NAMED_PROJECT = /^PHOTON_PROJECT_ID_([A-Z0-9]+)$/;
 export function photonProjectsFromEnv(
   env: Record<string, string | undefined>,
 ): PhotonProjectCredentials[] {
-  const projects: PhotonProjectCredentials[] = [];
-  for (const [key, value] of Object.entries(env)) {
-    const suffix = PHOTON_NAMED_PROJECT.exec(key)?.[1];
-    if (!suffix) continue;
-    const projectId = value?.trim();
-    const projectSecret = env[`PHOTON_PROJECT_SECRET_${suffix}`]?.trim();
-    if (!projectId || !projectSecret) continue;
-    const webhookSecret = env[`PHOTON_WEBHOOK_SECRET_${suffix}`]?.trim() || undefined;
-    projects.push({ name: suffix.toLowerCase(), projectId, projectSecret, webhookSecret });
-  }
-  projects.sort((a, b) => a.name.localeCompare(b.name));
-  return projects;
+  return readNamedEnvEntries<PhotonProjectCredentials>(
+    env,
+    PHOTON_NAMED_PROJECT,
+    (suffix, projectId) => {
+      const projectSecret = env[`PHOTON_PROJECT_SECRET_${suffix}`]?.trim();
+      if (!projectSecret) return undefined;
+      const webhookSecret = env[`PHOTON_WEBHOOK_SECRET_${suffix}`]?.trim() || undefined;
+      return { projectId, projectSecret, webhookSecret };
+    },
+  );
 }
 
 function photonPlatform(
@@ -90,15 +97,42 @@ function photonPlatform(
   project: PhotonProjectCredentials,
   options: MessagingMountContext,
 ): MessagingPlatform {
+  const adapter = new LazyPhotonAdapter({
+    projectId: project.projectId,
+    projectSecret: project.projectSecret,
+    webhookSecret: project.webhookSecret,
+    pollInboundMessages: options.pollInboundMessages ?? false,
+  });
   return {
     provider,
     adapterName: "imessage",
-    capabilities: { direct: true, groups: false, receipt: "typing" },
-    adapter: new LazyPhotonAdapter({
-      projectId: project.projectId,
-      projectSecret: project.projectSecret,
-      webhookSecret: project.webhookSecret,
-      pollInboundMessages: options.pollInboundMessages ?? false,
-    }),
+    outbound: { markdown: true },
+    capabilities: PHOTON_CAPABILITIES,
+    adapter,
+    channelName: photonGroupName,
+    fetchGroupInfo: (threadId) => adapter.fetchGroupInfo(threadId),
+    transport: photonTransport,
+    sentAt: photonSentAt,
   };
+}
+
+function photonGroupName(raw: unknown): string | null {
+  const space = asRecord(asRecord(raw)?.space);
+  if (!space) return null;
+  return stringField(space, "displayName") ?? stringField(space, "name") ?? null;
+}
+
+function photonTransport(raw: unknown): string | null {
+  const sender = asRecord(asRecord(raw)?.sender);
+  return imessageTransport(sender?.service);
+}
+
+function photonSentAt(raw: unknown): Date | null {
+  const timestamp = asRecord(raw)?.timestamp;
+  if (timestamp instanceof Date) {
+    return Number.isNaN(timestamp.getTime()) ? null : timestamp;
+  }
+  if (typeof timestamp !== "string" || !timestamp) return null;
+  const parsed = new Date(timestamp);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }

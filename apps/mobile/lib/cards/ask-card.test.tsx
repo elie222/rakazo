@@ -1,6 +1,6 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { CSSProperties, ReactNode } from "react";
@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskActions } from "../../components/cards/AskActions";
 import type { MobileMessage } from "../api/mobile-types";
 import { messageRowLayout } from "../messages/message-row-layout";
+import { ThreadColumnLayoutContext } from "../thread/scroll/thread-column";
 import { answerThreadMessage } from "../thread/thread-answer";
 
 vi.mock("../native/haptics", () => ({
@@ -24,6 +25,7 @@ type SheetProps = {
   onClose: () => void;
   loginFields: readonly string[] | undefined;
   onSave: (fields: LoginFieldInput[], remember: boolean) => Promise<void>;
+  onDismiss?: () => Promise<void>;
 };
 let sheet: SheetProps;
 type EditorProps = {
@@ -48,12 +50,14 @@ vi.mock("react-native", async () => {
       children,
       onPress,
       disabled,
+      accessibilityRole,
       accessibilityState,
     }: {
       children?: ReactNode;
       onPress?: () => void;
       disabled?: boolean;
-      accessibilityState?: { selected?: boolean };
+      accessibilityRole?: string;
+      accessibilityState?: { selected?: boolean; checked?: boolean };
     }) =>
       createElement(
         "button",
@@ -61,12 +65,15 @@ vi.mock("react-native", async () => {
           type: "button",
           onClick: onPress,
           disabled,
+          role: accessibilityRole,
+          "aria-checked": accessibilityState?.checked,
           "data-row": "true",
           "data-selected": accessibilityState?.selected?.toString(),
         },
         children,
       ),
-    StyleSheet: { create: <T,>(styles: T) => styles },
+    StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     View: ({ children, style }: { children?: ReactNode; style?: unknown }) =>
       createElement("div", { style: flatten(style) }, children),
     Text: ({
@@ -225,7 +232,7 @@ it("keeps an answered question without repeating the user's reply or leaving ans
   expect(container.querySelector("button")).toBeNull();
 });
 
-it("caps a secret card's title at two lines and leaves question titles whole", async () => {
+it("shows the full login request and site on the card", async () => {
   const login = await render({
     input: "secret",
     purpose: "password",
@@ -236,14 +243,25 @@ it("caps a secret card's title at two lines and leaves question titles whole", a
     },
   });
   expect(login.textContent).toBe(longTitle);
-  expect(login.dataset.lines).toBe("2");
-  expect(container.textContent).toContain("login.example.test");
+  expect(login.dataset.lines).toBeUndefined();
+  expect(state("login.example.test")?.dataset).toBeDefined();
+  expect(state("login.example.test")?.dataset.lines).toBeUndefined();
   expect(container.textContent).not.toContain("https://");
   expect(container.querySelector("input")).toBeNull();
-  expect(container.querySelector("button")?.textContent).toBe("Add");
+  expect(container.querySelector("button")?.textContent).toBe("Continue");
+});
 
-  expect((await render({ input: "secret", purpose: "otp" })).dataset.lines).toBe("2");
-  expect((await render({})).dataset.lines).toBeUndefined();
+it("shows the full request on an inline credential card", async () => {
+  const text =
+    "Repository access token for example/project (needs permission to read issues, edit files, and open pull requests)";
+  const title = await render({
+    text,
+    input: "secret",
+    purpose: "api_key",
+    credential: { name: "repo-token", origin: "", auth: { type: "command" } },
+  });
+  expect(title.textContent).toBe(text);
+  expect(title.dataset.lines).toBeUndefined();
 });
 
 const loginAsk = {
@@ -399,7 +417,7 @@ for (const [type, destination] of [
     );
     expect(container.textContent).toContain(destination);
     expect(container.querySelector("input")).toBeNull();
-    await act(async () => button("Add").click());
+    await act(async () => button("Continue").click());
     expect(editor).toMatchObject({ kind: type, ask: true, title: longTitle });
 
     await act(async () => editor.onSave({ value: '{"city":"Paris"}' }));
@@ -422,9 +440,7 @@ it("dismisses an inline secret card without sending a value", async () => {
   const onAnswer = vi.fn(async () => undefined);
   const onDismiss = vi.fn(async () => undefined);
   await render({ input: "secret", purpose: "otp" }, onAnswer, onDismiss);
-  expect(buttons()).toEqual(["Save", "Dismiss"]);
-  expect(button("Save").dataset.prominence).toBe("primary");
-  expect(button("Dismiss").dataset.prominence).toBe("secondary");
+  expect(buttons()).toEqual(["Dismiss", "Save"]);
 
   await act(async () => button("Dismiss").click());
 
@@ -472,28 +488,24 @@ it("leaves ordinary question answers to the composer", async () => {
   expect(container.querySelector("input")).toBeNull();
 });
 
-it("dismisses a login card directly without opening the sheet", async () => {
+it("keeps Dismiss out of a login card and offers it in the sheet", async () => {
   const onAnswer = vi.fn(async () => undefined);
   const onDismiss = vi.fn(async () => undefined);
   await render(loginAsk, onAnswer, onDismiss);
-  expect(buttons()).toEqual(["Add", "Dismiss"]);
-  expect(button("Add").dataset.prominence).toBe("secondary");
-  expect(button("Dismiss").dataset.prominence).toBe("plain");
-  await act(async () => button("Dismiss").click());
+  expect(buttons()).toEqual(["Continue"]);
+  await act(async () => button("Continue").click());
+  await act(async () => sheet.onDismiss!());
   expect(onDismiss).toHaveBeenCalledTimes(1);
   expect(onAnswer).not.toHaveBeenCalled();
   expect(container.textContent).toContain("Dismissed");
-  expect(container.querySelector("[data-sheet]")).toBeNull();
   expect(buttons()).toEqual([]);
 });
 
 it("lets the card's buttons wrap instead of overflowing at large text sizes", async () => {
-  for (const ask of [{ input: "secret", purpose: "otp" }, loginAsk]) {
-    await render(ask);
-    const row = button("Dismiss").parentElement!;
-    expect(row.style.flexDirection).toBe("row");
-    expect(row.style.flexWrap).toBe("wrap");
-  }
+  await render({ input: "secret", purpose: "otp" });
+  const row = button("Dismiss").parentElement!;
+  expect(row.style.flexDirection).toBe("row");
+  expect(row.style.flexWrap).toBe("wrap");
 });
 
 for (const input of ["secret", "login"]) {
@@ -526,30 +538,24 @@ for (const input of ["secret", "login"]) {
       ),
     );
     const labels = [...container.querySelectorAll("button")].map((button) => button.textContent);
-    expect(labels.includes("Dismiss")).toBe(canDismiss);
-    // A login is filled in only by the run's user; see the credential card test below.
+    // A login is filled in only by the run's user, and dismissed from its sheet; see the
+    // credential card test below.
     if (input === "login") {
-      expect(labels.includes("Add")).toBe(canDismiss);
+      expect(labels.includes("Dismiss")).toBe(false);
+      expect(labels.includes("Continue")).toBe(canDismiss);
       return;
     }
-    const primary = button("Save");
-    expect(primary.style.flex).toBe("1 1 0%");
-    expect(primary.dataset.fill).toBe("true");
-    if (canDismiss) expect(button("Dismiss").style.flex).toBe(primary.style.flex);
+    expect(labels.includes("Dismiss")).toBe(canDismiss);
     expect(labels.includes("Save")).toBe(true);
   });
 }
 
-it("stretches secret inputs and equal actions, enabling Save only with input", async () => {
+it("stretches the secret field and enables Save only with input", async () => {
   await render({ input: "secret", purpose: "otp" });
   expect(container.firstElementChild?.getAttribute("style")).toContain("width: 100%");
   const input = container.querySelector("input")!;
   expect(input.style.alignSelf).toBe("stretch");
   expect(button("Save").disabled).toBe(true);
-  for (const label of ["Save", "Dismiss"]) {
-    expect(button(label).style.flex).toBe("1 1 0%");
-    expect(button(label).dataset.fill).toBe("true");
-  }
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
       input,
@@ -558,7 +564,6 @@ it("stretches secret inputs and equal actions, enabling Save only with input", a
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   expect(button("Save").disabled).toBe(false);
-  expect(button("Save").dataset.prominence).toBe("primary");
 });
 
 it("fills the message column only for secret asks, including answered and login asks", async () => {
@@ -577,7 +582,26 @@ it("fills the message column only for secret asks, including answered and login 
     false,
   );
   await render({});
-  expect((container.firstElementChild as HTMLElement).style.width).toBe("90%");
+  expect((container.firstElementChild as HTMLElement).style.width).toBe("315px");
+
+  // Inside a thread narrowed by a right-side rail or split pane, thread-sized cards match the column.
+  await act(async () =>
+    root.render(
+      <ThreadColumnLayoutContext.Provider
+        value={{ columnWidth: 382, insets: { left: 0, right: 84 } }}
+      >
+        <AskBlock
+          ask={{ kind: "ask", text: longTitle, status: "pending" } as Ask}
+          canAnswer
+          canDismiss
+          onAnswer={async () => undefined}
+          onDismiss={async () => undefined}
+          actionProps={{}}
+        />
+      </ThreadColumnLayoutContext.Provider>,
+    ),
+  );
+  expect((container.firstElementChild as HTMLElement).style.width).toBe("307px");
 });
 
 it("uses the full column for wide asks and reserves only the visible avatar gutter", () => {
@@ -632,22 +656,49 @@ it("uses the full column for wide asks and reserves only the visible avatar gutt
     expect(card.menuMaxWidth).toBe(324);
     expect(card.menuFullWidth).toBe(true);
   }
-  const allow = [
-    { id: "allow", label: "Allow" },
-    { id: "deny", label: "Deny" },
-  ];
-  for (const ask of [
-    { approvalEffectId: "approval-1" },
-    { instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" } },
-  ]) {
-    const layout = messageRowLayout(
-      [{ kind: "ask", text: "Allow?", status: "pending", actions: allow, ...ask }],
-      { inGroup: false, columnWidth: 400 },
-    );
-    expect(layout.menuFullWidth).toBe(false);
-    expect(layout.width).toBeUndefined();
-  }
 });
+
+it("keeps inline instruction edits sized to their content", () => {
+  const layout = messageRowLayout(
+    [
+      {
+        kind: "ask",
+        text: "Update instructions?",
+        status: "pending",
+        approvalEffectId: "approval-1",
+        actions: [
+          { id: "allow", label: "Apply" },
+          { id: "deny", label: "Dismiss" },
+        ],
+        instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" },
+      },
+    ],
+    { inGroup: false, columnWidth: 400 },
+  );
+  expect(layout.menuFullWidth).toBe(false);
+  expect(layout.width).toBeUndefined();
+});
+
+it.each([false, true])(
+  "sizes pending approvals for stacked actions (always option: %s)",
+  (always) => {
+    const actions = [
+      { id: "allow", label: "Allow" },
+      ...(always ? [{ id: "always", label: "Always allow this tool" }] : []),
+      { id: "deny", label: "Deny" },
+    ];
+    const ask = { kind: "ask" as const, text: "Allow?", approvalEffectId: "approval-1", actions };
+    const column = { inGroup: false, columnWidth: 400 };
+    expect(messageRowLayout([{ ...ask, status: "pending" }], column)).toMatchObject({
+      width: "90%",
+      menuFullWidth: true,
+      menuMaxWidth: 324,
+    });
+    expect(
+      messageRowLayout([{ ...ask, status: "answered", answer: "deny" }], column).menuFullWidth,
+    ).toBe(false);
+  },
+);
 
 it.each([
   [
@@ -685,7 +736,7 @@ it.each([
   },
 );
 
-it("stacks option rows in a non-wrapping full-width column and keeps approvals in a wrapping row", async () => {
+it("stacks option rows and approvals in a non-wrapping full-width column", async () => {
   const actions = [
     { id: "choice-1", label: "Plan a trip" },
     { id: "choice-2", label: "Write something" },
@@ -698,17 +749,16 @@ it("stacks option rows in a non-wrapping full-width column and keeps approvals i
     );
     const buttons = [...container.querySelectorAll("button")];
     const row = buttons[0]!.parentElement!;
-    // Question options are full-width rows; approvals stay native buttons sized to their label.
     expect(buttons.map((b) => b.getAttribute(approval ? "data-fill" : "data-row"))).toEqual(
-      approval ? ["false", "false"] : ["true", "true"],
+      approval ? ["true", "true"] : ["true", "true", "true"],
     );
-    expect(row.style.flexDirection).toBe(approval ? "row" : "column");
-    expect(row.style.flexWrap).toBe(approval ? "wrap" : "nowrap");
+    expect(row.style.flexDirection).toBe("column");
+    expect(row.style.flexWrap).toBe("nowrap");
   }
 });
 
 it.each([undefined, "pending", "answered"] as const)(
-  "only widens option questions while their buttons are displayed (status: %s)",
+  "widens option questions, answered ones included (status: %s)",
   (status) => {
     const layout = messageRowLayout(
       [
@@ -721,12 +771,13 @@ it.each([undefined, "pending", "answered"] as const)(
       ],
       { inGroup: false, columnWidth: 400 },
     );
-    expect(layout.width).toBe(status === "answered" ? undefined : "90%");
-    expect(layout.menuFullWidth).toBe(status !== "answered");
+    expect(layout.width).toBe("90%");
+    expect(layout.menuFullWidth).toBe(true);
   },
 );
 
-it("keeps pending approvals primary without adding a selection state", async () => {
+it("submits each approval choice with Allow once as the only primary action", async () => {
+  const onAnswer = vi.fn(async (_answer: CardAnswer["answer"]) => undefined);
   await act(async () =>
     root.render(
       <AskActions
@@ -736,20 +787,66 @@ it("keeps pending approvals primary without adding a selection state", async () 
           { id: "always", label: "Always allow" },
           { id: "deny", label: "Deny" },
         ]}
-        onAnswer={async () => undefined}
+        onAnswer={onAnswer}
       />,
     ),
   );
   const actions = [...container.querySelectorAll("button")];
+  for (const action of actions) await act(async () => action.click());
+  expect(onAnswer.mock.calls).toEqual([["allow"], ["always"], ["deny"]]);
   expect(actions.map((button) => button.getAttribute("data-prominence"))).toEqual([
     "primary",
-    "primary",
+    "secondary",
     "secondary",
   ]);
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
 });
 
-it("only marks question options selected after an answer exists", async () => {
+it("lets people toggle several answers before sending once", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await act(async () =>
+    root.render(
+      <AskActions
+        approval={false}
+        multiple
+        actions={[
+          { id: "a", label: "First" },
+          { id: "b", label: "Second" },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  const buttons = container.querySelectorAll("button");
+  for (const index of [0, 1]) await act(async () => buttons[index]!.click());
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => buttons[2]!.click());
+  expect(buttons[3]!.disabled).toBe(true);
+  await act(async () => buttons[2]!.click());
+  await act(async () => buttons[3]!.click());
+  expect(onAnswer.mock.calls).toEqual([[{ selectedIds: ["a", "b"] }]]);
+
+  // A plain-string answer on a multi-select card renders without a letter badge.
+  await act(async () =>
+    root.render(
+      <AskActions
+        approval={false}
+        multiple
+        actions={[
+          { id: "a", label: "First" },
+          { id: "b", label: "Second" },
+        ]}
+        selectedAnswer="Custom reply"
+        disabled
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  expect(container.textContent).toBe("Custom reply");
+});
+
+it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {
   const actions = [
     { id: "first", label: "First" },
     { id: "second", label: "Second" },
@@ -769,6 +866,6 @@ it("only marks question options selected after an answer exists", async () => {
       [...container.querySelectorAll("button")].map((button) =>
         button.getAttribute("data-selected"),
       ),
-    ).toEqual(selectedAnswer ? ["true", "false"] : [null, null]);
+    ).toEqual(selectedAnswer ? ["true"] : [null, null, null]);
   }
 });

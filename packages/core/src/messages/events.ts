@@ -7,9 +7,30 @@ import type {
 } from "@rakazo/contracts";
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
-import { sliceWellFormed } from "../primitives/utf8.js";
-import { modelFallbackFailure, parseModelFallbackFailure } from "../runs/run-error.js";
+import { asRecord } from "../primitives/records.js";
+import { sliceWellFormed } from "../primitives/slice-well-formed.js";
+import {
+  isPausedModelEndpoint,
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
+  modelFallbackFailure,
+  normalizeRunError,
+  parseModelFallbackFailure,
+  providerRejection,
+} from "../runs/run-error.js";
+import { clearQuotaWaitActivity } from "./live-activity.js";
 import { payloadAuthor } from "./message-replies.js";
+import { isMidTurnCardMessage } from "./message-text.js";
+import type { SecretMatcher } from "./secret-matcher.js";
+import { coordinateValues, protectedMatcher, rangesAcrossBreaks } from "./secret-matcher.js";
+
+export {
+  clearQuotaWaitActivity,
+  isComposingProgress,
+  liveActivityLine,
+  liveMessageComposing,
+  MODEL_RETRY_ACTIVITY,
+} from "./live-activity.js";
 
 export function projectMessages(
   events: Array<{
@@ -69,13 +90,13 @@ export function projectMessages(
         if (block?.kind === "subagent") liveSubagents.set(block.agentId, message);
       }
     }
-    const payload = asRecord(event.payload);
+    const payload = asRecord(event.payload) ?? {};
     const createdAt =
       typeof event.createdAt === "string" ? event.createdAt : event.createdAt.toISOString();
     if (event.type === "thread.message.created") {
-      clearLive(event);
       const role = (payload.role as ThreadMessage["role"]) ?? "bot";
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
+      if (!isMidTurnCardMessage(blocks)) clearLive(event);
       for (const block of blocks) {
         if (block.kind === "subagent") {
           durableSubagents.add(block.agentId);
@@ -105,9 +126,20 @@ export function projectMessages(
       }
       continue;
     }
+    if (event.type === "run.started") {
+      if (event.runId) {
+        const id = progressMessageId(event);
+        const live = liveById.get(id);
+        if (live) {
+          live.blocks = clearQuotaWaitActivity(live.blocks);
+          if (live.blocks.length === 0) liveById.delete(id);
+        }
+      }
+      continue;
+    }
     if (event.type === "thread.progress") {
       const live = liveProjection(event, createdAt);
-      live.blocks = reduceLiveMessageBlocks(live.blocks, { type: "progress", payload });
+      live.blocks = applyLiveUpdate(live.blocks, { type: "progress", payload });
       live.meta = {
         ...live.meta,
         seq: event.seq,
@@ -119,7 +151,7 @@ export function projectMessages(
     if (event.type === "agent.tool.called") {
       if (!showsAsLiveStep(payload.name)) continue;
       const live = liveProjection(event, createdAt);
-      live.blocks = reduceLiveMessageBlocks(live.blocks, {
+      live.blocks = applyLiveUpdate(live.blocks, {
         type: "tool",
         name: String(payload.name ?? ""),
       });
@@ -208,7 +240,7 @@ export function settleRunSubagents<T extends { runId?: string; blocks: readonly 
     if (message.runId !== runId) return message;
     let settled = false;
     const blocks = message.blocks.map((value) => {
-      const block = asRecord(value);
+      const block = asRecord(value) ?? {};
       if (block.kind !== "subagent" || block.status !== "running") return value;
       settled = true;
       return { ...block, status: "failed", result: "stopped" };
@@ -281,6 +313,34 @@ export function withLiveStreamingProgress<
 
 const RUN_FAILURE_ERROR_MAX = 300;
 
+/** Active readers re-read the snapshot after lifecycle signals that can change the chat. */
+export function needsThreadSnapshotAfterEvent(event: {
+  type: string;
+  payload?: Record<string, unknown>;
+}): boolean {
+  return (
+    isRunTerminalEvent(event) ||
+    event.type === "run.waiting_input" ||
+    // Without the saved message sequence a live post cannot advance the reader's position.
+    (event.type === "thread.message.created" && typeof event.payload?.seq !== "number") ||
+    // A delivered video clears any pending-video skeleton tracked on the snapshot.
+    (event.type === "thread.message.created" && hasVideoFileBlock(event.payload?.blocks)) ||
+    (event.type === "thread.meta" && event.payload?.retryQueued === true)
+  );
+}
+
+function hasVideoFileBlock(blocks: unknown): boolean {
+  if (!Array.isArray(blocks)) return false;
+  return blocks.some(
+    (block) =>
+      typeof block === "object" &&
+      block !== null &&
+      (block as { kind?: unknown }).kind === "file" &&
+      typeof (block as { mimeType?: unknown }).mimeType === "string" &&
+      (block as { mimeType: string }).mimeType.toLowerCase().startsWith("video/"),
+  );
+}
+
 /** Reason a run failed, clamped for display, or null when there is no usable error to show. */
 export function runFailureError(event: {
   type: string;
@@ -304,9 +364,21 @@ export function runFailureError(event: {
 // A provider can fail with a stack or a whole response body; the run record keeps the full
 // text while the UI shows a bounded first line.
 function clampRunFailure(message: string): string {
-  return message.length > RUN_FAILURE_ERROR_MAX
-    ? `${sliceWellFormed(message, RUN_FAILURE_ERROR_MAX)}…`
-    : message;
+  if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
+  const { status, providerMessage, kind, retryMayHelp } = normalizeRunError(message);
+  if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
+  if (kind === "context" && providerRejection(message).requestLimit === "output")
+    return MODEL_CONTEXT_TOO_SMALL_ERROR;
+  // Truncated JSON cannot be parsed again. Keep the status that drives model recovery.
+  const keepStatus = status === 413 || (retryMayHelp && kind !== "output");
+  const diagnostic =
+    keepStatus && status !== undefined && !message.startsWith(`${status}:`)
+      ? `${status}: ${message}`
+      : message;
+  const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
+  return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
+    ? MODEL_REQUIRED_CONTEXT_ERROR
+    : excerpt;
 }
 
 export type LiveMessageUpdate =
@@ -317,86 +389,98 @@ export function reduceLiveMessageBlocks(
   current: readonly MessageBlock[],
   update: LiveMessageUpdate,
 ): MessageBlock[] {
-  // A reset drops the text streamed so far (it will not be in the reply) and keeps the steps,
-  // including tools still waiting on that text to finish its sentence.
-  let blocks = current;
-  if (update.type === "progress" && update.payload?.reset === true) {
-    const waiting = current.at(-1)?.kind === "progress" ? current.at(-1) : undefined;
-    blocks = current.filter((block) => block.kind !== "text" && block.kind !== "progress");
-    for (const name of waiting?.kind === "progress" ? (waiting.pendingToolNames ?? []) : []) {
-      blocks = appendToolCallSegment(blocks, name);
+  return applyLiveUpdate([...current], update, false);
+}
+
+// Replay owns its blocks and nested steps. The live reducer shares steps with earlier snapshots.
+function applyLiveUpdate(
+  blocks: MessageBlock[],
+  update: LiveMessageUpdate,
+  ownsSteps = true,
+): MessageBlock[] {
+  // A status may sit above a sentence still being written. Resume that sentence on
+  // the next update, keeping its shown flag and any steps waiting for punctuation.
+  const status = blocks.at(-1);
+  const overlay = status?.kind === "progress" && status.activity ? blocks.pop() : undefined;
+  const last = blocks.at(-1);
+  const tail = last?.kind === "progress" ? last : undefined;
+  if (tail) blocks.pop();
+  if (update.type === "progress" && typeof update.payload?.thinkingDelta === "string") {
+    const delta = update.payload.thinkingDelta;
+    if (delta) {
+      const prior = blocks.at(-1);
+      if (prior?.kind === "thinking") blocks.pop();
+      blocks.push({
+        kind: "thinking",
+        text: prior?.kind === "thinking" ? prior.text + delta : delta,
+      });
+    }
+    if (tail) blocks.push(tail);
+    if (overlay) blocks.push(overlay);
+    return blocks;
+  }
+
+  // A reset discards narration but releases any tools waiting on it.
+  const reset = update.type === "progress" && update.payload?.reset === true;
+  if (reset) {
+    blocks = blocks.filter((block) => block.kind !== "text" && block.kind !== "progress");
+    if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
+  }
+  // A live status is a standalone line. It never includes or replaces earlier reply text.
+  if (update.type === "progress" && update.payload?.activity === true && !reset) {
+    if (tail && !tail.activity && (!tail.pendingToolNames?.length || !endsSentence(tail.text))) {
+      blocks.push(tail);
+    } else {
+      if (tail && !tail.activity) pushText(blocks, tail.text);
+      if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
+    }
+    const text = progressMessageText(update.payload);
+    if (text)
+      blocks.push({
+        kind: "progress",
+        text,
+        activity: true,
+        ...(update.payload.modelRetry === true ? { modelRetry: true as const } : {}),
+        ...(typeof update.payload.quotaRetryAt === "number" &&
+        Number.isSafeInteger(update.payload.quotaRetryAt) &&
+        update.payload.quotaRetryAt > 0 &&
+        update.payload.quotaRetryAt <= 8_640_000_000_000_000
+          ? { quotaRetryAt: update.payload.quotaRetryAt }
+          : {}),
+      });
+    return blocks;
+  }
+  const previous = reset ? undefined : tail;
+  let tailText = previous?.text ?? "";
+  if (update.type === "progress") {
+    if (typeof update.payload?.delta === "string") {
+      tailText += update.payload.delta;
+    } else {
+      // Only full replacements include the text already flushed before tool steps.
+      let flushed = 0;
+      for (const block of blocks) {
+        if (block.kind === "text" || block.kind === "progress") flushed += block.text.length;
+      }
+      tailText = progressMessageText(update.payload).slice(flushed);
     }
   }
-  const tail = blocks.at(-1);
-  const segments = tail?.kind === "progress" ? blocks.slice(0, -1) : blocks;
-  const priorText = liveMessageText(blocks);
-  const flushedLength =
-    tail?.kind === "progress" ? priorText.length - tail.text.length : priorText.length;
-  const tailText =
-    update.type === "progress"
-      ? progressMessageText(update.payload, priorText).slice(flushedLength)
-      : tail?.kind === "progress"
-        ? tail.text
-        : "";
-  const pendingToolNames = [
-    ...(tail?.kind === "progress" ? (tail.pendingToolNames ?? []) : []),
-    ...(update.type === "tool" ? [update.name] : []),
-  ];
-  const activity =
-    update.type === "progress"
-      ? update.payload?.activity === true
-      : tail?.kind === "progress" && tail.activity === true;
-  const shown =
-    update.type === "progress"
-      ? update.payload?.shown === true
-      : tail?.kind === "progress" && tail.shown === true;
-
-  if (pendingToolNames.length > 0 && endsSentence(tailText)) {
-    let next = activity ? [...segments] : appendTextSegment(segments, tailText);
-    for (const name of pendingToolNames) next = appendToolCallSegment(next, name);
-    return next;
-  }
-  if (!tailText) return [...segments];
-  return [
-    ...segments,
-    {
+  const pendingToolNames = [...(previous?.pendingToolNames ?? [])];
+  if (update.type === "tool") pendingToolNames.push(update.name);
+  const flags = update.type === "progress" ? update.payload : previous;
+  if (pendingToolNames.length && endsSentence(tailText)) {
+    if (flags?.activity !== true) pushText(blocks, tailText);
+    pushTools(blocks, pendingToolNames, ownsSteps);
+  } else if (tailText) {
+    blocks.push({
       kind: "progress",
       text: tailText,
-      ...(activity ? { activity: true as const } : {}),
-      ...(shown ? { shown: true as const } : {}),
-      ...(pendingToolNames.length > 0 ? { pendingToolNames } : {}),
-    },
-  ];
-}
-
-function liveMessageText(blocks: readonly MessageBlock[]): string {
-  return blocks
-    .filter((block) => block.kind === "text" || block.kind === "progress")
-    .map((block) => block.text)
-    .join("");
-}
-
-/**
- * Whether a live message is writing reply text right now: its newest block is the bot's
- * own narration, with no tool waiting to run. Tool status lines don't count.
- */
-export function liveMessageComposing(blocks: readonly MessageBlock[]): boolean {
-  const tail = blocks.at(-1);
-  return (
-    tail?.kind === "progress" &&
-    !tail.activity &&
-    !tail.pendingToolNames?.length &&
-    tail.text.trim().length > 0
-  );
-}
-
-/** The tool status line the newest live message is showing ("Searching the web: …"), if any. */
-export function liveActivityLine(
-  messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
-): string | undefined {
-  const live = messages.findLast((message) => message.id.startsWith("progress:"));
-  const tail = live?.blocks.at(-1);
-  return (tail?.kind === "progress" && tail.activity && tail.text.trim()) || undefined;
+      ...(flags?.activity === true ? { activity: true as const } : {}),
+      ...(flags?.shown === true ? { shown: true as const } : {}),
+      ...(pendingToolNames.length ? { pendingToolNames } : {}),
+    });
+  }
+  if (overlay && update.type === "tool") blocks.push(overlay);
+  return blocks;
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";
@@ -414,6 +498,7 @@ export function withToolStepOutcomes(
     outcome: ToolStepOutcome | undefined;
     /** The tool the call ran, and what it kept, when the call shows as its own step. */
     tool?: string;
+    viaCodeMode?: true;
     call?: ToolStepCall;
   }[],
 ): MessageBlock[] {
@@ -444,6 +529,9 @@ export function withToolStepOutcomes(
         own.every((call) => call.tool === tool);
       steps.push({
         ...rest,
+        ...(own.some((call) => call.viaCodeMode || call.call?.viaCodeMode)
+          ? { viaCodeMode: true as const }
+          : {}),
         ...(replayable ? { tool, calls: kept } : {}),
         ...(Object.keys(outcomes).length > 0 ? { outcomes } : {}),
       });
@@ -500,12 +588,16 @@ export function withToolHistory(
 }
 
 export function appendToolStep(steps: readonly ToolStep[], toolName: string): ToolStep[] {
+  const next = [...steps];
+  pushStep(next, toolName);
+  return next;
+}
+
+function pushStep(steps: ToolStep[], toolName: string) {
   const label = humanizeToolName(toolName);
   const last = steps.at(-1);
-  if (last && last.label === label) {
-    return [...steps.slice(0, -1), { ...last, count: last.count + 1 }];
-  }
-  return [...steps, { label, count: 1 }];
+  if (last?.label === label) steps[steps.length - 1] = { ...last, count: last.count + 1 };
+  else steps.push({ label, count: 1 });
 }
 
 /** Puts a note on the newest step, splitting it off a run of the same step so it stays in order. */
@@ -582,25 +674,36 @@ export function endsSentence(text: string): boolean {
 }
 
 export function appendTextSegment(segments: readonly MessageBlock[], text: string): MessageBlock[] {
-  if (!text) return [...segments];
+  const next = [...segments];
+  pushText(next, text);
+  return next;
+}
+
+function pushText(segments: MessageBlock[], text: string) {
+  if (!text) return;
   const last = segments.at(-1);
   if (last?.kind === "text") {
-    return [...segments.slice(0, -1), { kind: "text", text: last.text + text }];
+    segments.pop();
+    text = last.text + text;
   }
-  return [...segments, { kind: "text", text }];
+  segments.push({ kind: "text", text });
 }
 
 export function appendToolCallSegment(
   segments: readonly MessageBlock[],
   toolName: string,
 ): MessageBlock[] {
+  const next = [...segments];
+  pushTools(next, [toolName], false);
+  return next;
+}
+
+function pushTools(segments: MessageBlock[], names: readonly string[], ownsSteps: boolean) {
   const last = segments.at(-1);
-  const priorSteps = last?.kind === "steps" ? last.steps : [];
-  const steps = appendToolStep(priorSteps, toolName);
-  if (last?.kind === "steps") {
-    return [...segments.slice(0, -1), { kind: "steps", steps }];
-  }
-  return [...segments, { kind: "steps", steps }];
+  const steps = last?.kind === "steps" ? (ownsSteps ? last.steps : [...last.steps]) : [];
+  for (const name of names) pushStep(steps, name);
+  if (last?.kind === "steps") segments.pop();
+  segments.push({ kind: "steps", steps });
 }
 
 export function humanizeToolName(name: string): string {
@@ -649,8 +752,17 @@ export function subagentBlockFromPayload(
   );
 }
 
+/** What redaction writes in place of a secret. */
+export const REDACTED_MARKER = "[redacted]";
+
 /** Shorter lines, or lines with spaces such as a key's BEGIN header, also appear in ordinary text. */
 const MIN_SECRET_LINE_LENGTH = 16;
+
+/** Protect both literal forms. Only degree values get coordinate equivalence, even after copying a run's secrets. */
+export function locationSecrets(...values: string[]) {
+  const degrees = new Set(values.flatMap((value) => [value, value.replace(/^-/, "")]));
+  return [...degrees].flatMap((value) => [value, `${value}°`]);
+}
 
 /**
  * The values to hide for `secrets`: each value, and each long unspaced line of a multi-line value
@@ -671,45 +783,42 @@ function protectedValues(secrets: Iterable<string>): string[] {
   return [...values];
 }
 
+/** The matcher for `secrets` and the values it was built from, for each array asked about. */
+const matchers = new WeakMap<object, { from: string[]; matcher: SecretMatcher }>();
+
+/**
+ * One matcher per secrets array, rebuilt whenever the array's values differ from those it was
+ * built from: a run's list grows as values are added, and a stale matcher would miss one. Held
+ * weakly, so it goes with the array. Other iterables build a new one each time.
+ */
+function matcherFor(secrets: Iterable<string>): SecretMatcher {
+  if (!Array.isArray(secrets)) return protectedMatcher(protectedValues(secrets));
+  const cached = matchers.get(secrets);
+  if (
+    cached &&
+    cached.from.length === secrets.length &&
+    cached.from.every((value, index) => value === secrets[index])
+  )
+    return cached.matcher;
+  const matcher = protectedMatcher(protectedValues(secrets));
+  matchers.set(secrets, { from: [...secrets], matcher });
+  return matcher;
+}
+
 /**
  * The stretches protected values cover in `value`, in order, as [start, end). Matches that
  * overlap make one stretch, so a shorter value inside or across a longer one can't cut it and
  * leave the rest readable; matches that only touch stay separate.
  */
 export function redactedRanges(value: string, secrets: Iterable<string>): Array<[number, number]> {
-  // Count matches starting and ending at each offset rather than listing every match, so a value
-  // that repeats or overlaps itself across a long text costs no more than two counters per offset.
-  let starts: Int32Array | undefined;
-  let ends: Int32Array | undefined;
-  for (const secret of protectedValues(secrets)) {
-    for (let at = value.indexOf(secret); at !== -1; at = value.indexOf(secret, at + 1)) {
-      starts ??= new Int32Array(value.length + 1);
-      ends ??= new Int32Array(value.length + 1);
-      starts[at] = starts[at]! + 1;
-      ends[at + secret.length] = ends[at + secret.length]! + 1;
-    }
-  }
-  if (!starts || !ends) return [];
-  const ranges: Array<[number, number]> = [];
-  let open = 0;
-  let start = 0;
-  for (let offset = 0; offset <= value.length; offset += 1) {
-    const ending = ends[offset]!;
-    const starting = starts[offset]!;
-    if (ending === 0 && starting === 0) continue;
-    open -= ending;
-    if (ending > 0 && open === 0) ranges.push([start, offset]);
-    if (starting > 0 && open === 0) start = offset;
-    open += starting;
-  }
-  return ranges;
+  return matcherFor(secrets).ranges(value);
 }
 
 export function redactSecrets(value: string, secrets: readonly string[]): string {
   let output = "";
   let offset = 0;
   for (const [start, end] of redactedRanges(value, secrets)) {
-    output += `${value.slice(offset, start)}[redacted]`;
+    output += `${value.slice(offset, start)}${REDACTED_MARKER}`;
     offset = end;
   }
   return output + value.slice(offset);
@@ -722,27 +831,26 @@ export function redactSecretsAfter(before: string, text: string, secrets: string
   let offset = before.length;
   for (const [start, end] of redactedRanges(value, secrets)) {
     if (end <= offset) continue;
-    output += `${value.slice(offset, Math.max(start, offset))}[redacted]`;
+    output += `${value.slice(offset, Math.max(start, offset))}${REDACTED_MARKER}`;
     offset = end;
   }
   return output + value.slice(offset);
 }
 
 export function containsSecret(value: unknown, secrets: string[]): boolean {
-  const active = protectedValues(secrets);
-  if (active.length === 0) return false;
+  const matcher = matcherFor(secrets);
+  if (matcher.empty) return false;
   const serialized = JSON.stringify(value);
   if (serialized === undefined) return false;
   const pending: unknown[] = [JSON.parse(serialized)];
   while (pending.length > 0) {
     const current = pending.pop();
     if (typeof current === "string") {
-      if (active.some((secret) => current.includes(secret))) return true;
+      if (matcher.test(current)) return true;
       continue;
     }
     if (current === null || typeof current === "number" || typeof current === "boolean") {
-      const primitive = String(current);
-      if (active.some((secret) => primitive.includes(secret))) return true;
+      if (matcher.test(String(current))) return true;
       continue;
     }
     if (Array.isArray(current)) {
@@ -751,7 +859,7 @@ export function containsSecret(value: unknown, secrets: string[]): boolean {
     }
     if (current && typeof current === "object") {
       for (const [key, nested] of Object.entries(current)) {
-        if (active.some((secret) => key.includes(secret))) return true;
+        if (matcher.test(key)) return true;
         pending.push(nested);
       }
     }
@@ -788,13 +896,15 @@ export function sanitizeJsonValue<T>(value: T): T {
   if (Array.isArray(value)) return value.map((item) => sanitizeJsonValue(item)) as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    const used = new Map<string, number>();
+    const assigned = new Set<string>();
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-      let safeKey = sanitizeUtf16ForJson(key);
-      const seen = used.get(safeKey) ?? 0;
-      used.set(safeKey, seen + 1);
+      const baseKey = sanitizeUtf16ForJson(key);
+      let safeKey = baseKey;
       // Deterministic collision handling when sanitizing collapses distinct keys.
-      if (seen > 0) safeKey = `${safeKey}#${seen + 1}`;
+      for (let suffix = 2; assigned.has(safeKey); suffix += 1) {
+        safeKey = `${baseKey}#${suffix}`;
+      }
+      assigned.add(safeKey);
       // An own property, so a parsed "__proto__" key stays data instead of setting the prototype.
       Object.defineProperty(out, safeKey, {
         value: sanitizeJsonValue(nested),
@@ -808,11 +918,26 @@ export function sanitizeJsonValue<T>(value: T): T {
   return value;
 }
 
+/** Stored replies keep the blank lines between turns, even when adjacent text blocks coalesce.
+ * Check both representations so formatting can't split a secret or complete a multiline one. */
+export function replySecretRanges(text: string, secrets: string[]) {
+  const matcher = matcherFor(secrets);
+  if (matcher.empty || !text.includes("\n\n")) return matcher.ranges(text);
+  const breaks = Array.from(text.matchAll(/(?<=\S)\n\n(?=\S)/g), (match) => match.index);
+  return rangesAcrossBreaks(matcher, text, breaks);
+}
+
 export function createStreamingRedactor(secrets: string[]) {
   const values = protectedValues(secrets);
-  const maxLength = Math.max(0, ...values.map((value) => value.length));
+  const numeric = coordinateValues(values);
+  const matcher = protectedMatcher(values, numeric);
+  // Angles and encoded coordinates have no fixed maximum length. Only release
+  // those streams at finish, when a subsequent chunk cannot extend a match.
+  const holdUntilFinish = numeric.size > 0;
+  const maxLength = values.reduce((longest, value) => Math.max(longest, value.length), 0);
   let buffer = "";
   let covered = 0;
+  let breaks: number[] = [];
 
   const drain = (final: boolean) => {
     let output: string;
@@ -823,30 +948,37 @@ export function createStreamingRedactor(secrets: string[]) {
       // A match a later chunk completes starts in the last maxLength - 1 units, so text before
       // that is final. A stretch reaching past it is shown now and its rest kept as `covered`: a
       // later match starting inside it extends the same placeholder, so nothing is held for long.
-      const cut = final ? buffer.length : Math.max(0, buffer.length - maxLength + 1);
+      let cut = final ? buffer.length : Math.max(0, buffer.length - maxLength + 1);
+      // Keep the last maxLength - 1 model characters, excluding inserted blank lines.
+      for (let i = breaks.length - 1; i >= 0 && breaks[i]! + 2 > cut; i--) {
+        cut = Math.max(0, cut - 2);
+      }
       let offset = covered;
       output = "";
-      for (const [start, end] of redactedRanges(buffer, values)) {
+      for (const [start, end] of rangesAcrossBreaks(matcher, buffer, breaks)) {
         if (start >= cut) break;
-        if (start >= offset) output += `${buffer.slice(offset, start)}[redacted]`;
+        if (start >= offset) output += `${buffer.slice(offset, start)}${REDACTED_MARKER}`;
         offset = Math.max(offset, end);
       }
       output += buffer.slice(Math.min(offset, cut), cut);
       covered = Math.max(0, offset - cut);
       buffer = buffer.slice(cut);
+      if (breaks.length) breaks = breaks.filter((at) => at >= cut).map((at) => at - cut);
     }
     // No-secret path emits the whole buffer; hold a trailing high until the next chunk.
     if (!final && endsWithHighSurrogate(output)) {
       buffer = output.slice(-1) + buffer;
+      if (breaks.length) breaks = breaks.map((at) => at + 1);
       output = output.slice(0, -1);
     }
     return sanitizeUtf16ForJson(output);
   };
 
   return {
-    push(chunk: string) {
-      buffer += chunk;
-      return drain(false);
+    push(chunk: string, separator = "") {
+      if (separator === "\n\n" && values.length) breaks.push(buffer.length);
+      buffer += separator + chunk;
+      return holdUntilFinish ? "" : drain(false);
     },
     finish() {
       return drain(true);
@@ -859,10 +991,4 @@ export function createStreamingRedactor(secrets: string[]) {
       covered = buffer.length;
     },
   };
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

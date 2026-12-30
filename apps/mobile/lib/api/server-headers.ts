@@ -4,6 +4,7 @@ import * as SecureStore from "expo-secure-store";
 const SERVER_HEADERS_KEY = "rakazo.server_headers";
 
 let saved: { apiBase: string; headers: Record<string, string> } | null = null;
+let generation = 0;
 
 /** Headers configured for this server; none for any other origin. */
 export function serverHeaders(apiBase: string): Record<string, string> {
@@ -20,12 +21,14 @@ export function serverHeadersForUrl(url: string, apiBase: string): Record<string
 }
 
 export async function loadServerHeaders(apiBase: string): Promise<void> {
+  const current = ++generation;
   let stored: string | null = null;
   try {
     stored = await SecureStore.getItemAsync(SERVER_HEADERS_KEY);
   } catch {
     // SecureStore is unavailable in some test / web hosts.
   }
+  if (current !== generation) return;
   saved = null;
   if (!stored) return;
   try {
@@ -45,13 +48,14 @@ export async function saveServerHeaders(
   const parsed = parseServerHeaders(headers);
   if (parsed === null) return false;
   headers = parsed;
+  const current = ++generation;
   try {
     if (Object.keys(headers).length === 0) {
       await SecureStore.deleteItemAsync(SERVER_HEADERS_KEY);
-      saved = null;
+      if (current === generation) saved = null;
     } else {
       await SecureStore.setItemAsync(SERVER_HEADERS_KEY, JSON.stringify({ apiBase, headers }));
-      saved = { apiBase, headers };
+      if (current === generation) saved = { apiBase, headers };
     }
     return true;
   } catch {

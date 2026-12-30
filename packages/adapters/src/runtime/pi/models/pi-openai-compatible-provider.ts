@@ -13,7 +13,7 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { ModelApiProtocol } from "@rakazo/contracts";
+import type { ModelApiProtocol, ThinkingLevel } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   DEFAULT_MODEL_CONTEXT_WINDOW,
@@ -23,10 +23,24 @@ import {
   isLinkLocalAddress,
   isNonPublicAddress,
   MODEL_KEY_REJECTED_ERROR,
+  modelOutputLeavesInputRoom,
   parseModelHeaders,
+  ThinkingLevelSchema,
+  withModelDefaults,
 } from "@rakazo/contracts";
+import {
+  deadlineSignal,
+  isAbortError,
+  modelNameContainsSecret,
+  ResponseTooLargeError,
+  readBoundedJsonResponse,
+} from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
+import { CODEX_CLIENT_VERSION } from "../../../models/endpoints/codex-model-fields.js";
+import type { ListedModelDetails } from "../../../models/endpoints/listed-model-details.js";
+import { listedModelDetails } from "../../../models/endpoints/listed-model-details.js";
 import type { OpenAiCompatibleUrlPolicy } from "../../../models/endpoints/openai-compatible-url.js";
 import {
   assertAllowedOpenAiCompatibleRequestUrl,
@@ -39,17 +53,28 @@ import {
   PRIVATE_MODEL_ENDPOINT_MESSAGE,
 } from "../../../models/endpoints/openai-compatible-url.js";
 import { declaredVisionModelIds, inputModalities } from "../../../models/model-modalities.js";
+import { releaseTransportWithBody } from "../../../network/local-service-endpoint.js";
 import type { ResolvedAddress, ResolveHostname } from "../../../network/network-address.js";
 import { createAddressCheckedLookup } from "../../../network/network-address.js";
-import { createCheckedProxyDispatcher } from "../../../network/proxy-dispatcher.js";
+import {
+  ADDRESS_ATTEMPT_TIMEOUT_MS,
+  captureProxySettings,
+  createCheckedProxyDispatcher,
+} from "../../../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../../../network/undici-fetch.js";
 import {
   MODEL_CONNECT_TIMEOUT_MS,
   MODEL_STREAM_AGENT_TIMEOUTS,
   modelConnectTimeoutMs,
+  REASONING_MODEL_MAX_TOKENS,
 } from "../pi-runtime-limits.js";
 import { splitLeadingThinkBlock } from "../stream/pi-think-tags.js";
 import { guardToolCallNames } from "../tools/pi-tool-call-guard.js";
+import {
+  compatibleTransportTls,
+  GATEWAY_KEEP_ALIVE,
+  withCompatibleTransport,
+} from "./pi-compatible-transport-pool.js";
 import { REASONING_THINKING_LEVELS } from "./pi-local-provider.js";
 
 export { OPENAI_COMPATIBLE_PROVIDER_ID };
@@ -67,7 +92,7 @@ export function openAiCompatibleVisionModelIds(): ReadonlySet<string> {
 /** Custom endpoints can be aggregators; keep their discovery bounded below pinned catalogs. */
 const MAX_MODELS_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_MODEL_IDS = 4_000;
-/** Pinned catalogs (OpenRouter is ~1 MiB). Custom server URLs stay on the tight caps. */
+/** Pinned catalogs and hosted presets (OpenRouter is ~1 MiB). Custom URLs keep the tight caps. */
 const CATALOG_MAX_MODELS_RESPONSE_BYTES = 8 * 1024 * 1024;
 const CATALOG_MAX_MODEL_IDS = 8_000;
 const MAX_MODEL_ID_LENGTH = 256;
@@ -89,9 +114,17 @@ export function openAiCompatibleModel(
   baseUrl: string,
   reasoning = false,
   acceptsImages = false,
-  maxTokens = DEFAULT_MODEL_MAX_TOKENS,
+  // A thinking model spends its output on thinking too, so it gets the wider default.
+  maxTokens = reasoning ? REASONING_MODEL_MAX_TOKENS : DEFAULT_MODEL_MAX_TOKENS,
   contextWindow = DEFAULT_MODEL_CONTEXT_WINDOW,
   apiProtocol: ModelApiProtocol = "chat-completions",
+  thinkingLevels?: ThinkingLevel[],
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number } = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+  },
 ): Model<"openai-completions" | "openai-responses" | "anthropic-messages"> {
   return {
     id,
@@ -114,19 +147,39 @@ export function openAiCompatibleModel(
             // `store: false` is already the default, and Google's endpoint rejects the field.
             supportsStore: false,
             supportsDeveloperRole: false,
+            // Responses can make optional fields required when `strict` is omitted.
+            // Let Pi send `strict: false` unless the tool opts into constrained sampling.
+            ...(apiProtocol === "responses" ? { supportsStrictMode: true } : {}),
             supportsReasoningEffort: reasoning,
             thinkingFormat: "openai",
           },
-          thinkingLevelMap: reasoning ? { ...REASONING_THINKING_LEVELS } : { off: "none" },
+          thinkingLevelMap: !reasoning
+            ? { off: "none" }
+            : thinkingLevels?.length
+              ? Object.fromEntries(
+                  ThinkingLevelSchema.options.map((level) => [
+                    level,
+                    thinkingLevels.includes(level) ? (level === "off" ? "none" : level) : null,
+                  ]),
+                )
+              : { ...REASONING_THINKING_LEVELS },
         }),
     input: inputModalities(acceptsImages),
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cost,
     contextWindow,
     maxTokens,
   };
 }
 
 let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
+
+export function compatibleMessagesModel(id: string) {
+  anthropicCatalog ??= builtinModels();
+  const model = anthropicCatalog.getModel("anthropic", id) as
+    | Model<"anthropic-messages">
+    | undefined;
+  return model?.api === "anthropic-messages" ? model : undefined;
+}
 
 /**
  * The built-in Anthropic catalog's thinking settings for the same model id, if any. Only the
@@ -136,11 +189,8 @@ let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
 function anthropicCatalogThinking(
   id: string,
 ): Pick<Model<"anthropic-messages">, "compat" | "thinkingLevelMap"> {
-  anthropicCatalog ??= builtinModels();
-  const known = anthropicCatalog.getModel("anthropic", id) as
-    | Model<"anthropic-messages">
-    | undefined;
-  if (known?.api !== "anthropic-messages") return {};
+  const known = compatibleMessagesModel(id);
+  if (!known) return {};
   return {
     ...(known.compat?.forceAdaptiveThinking ? { compat: { forceAdaptiveThinking: true } } : {}),
     ...(known.thinkingLevelMap ? { thinkingLevelMap: known.thinkingLevelMap } : {}),
@@ -298,27 +348,10 @@ export function createOpenAiCompatibleFetch(
     }
     const hostname = url.hostname.replace(/^\[|\]$/g, "");
     const responseTimeouts = opts?.modelStream ? MODEL_STREAM_AGENT_TIMEOUTS : undefined;
-    // Local model servers stay on the direct route; public endpoints honor HTTP(S)_PROXY.
-    const dispatcher: Dispatcher = isPrivateOpenAiCompatibleHostname(hostname)
-      ? new Agent({
-          ...responseTimeouts,
-          connect: {
-            timeout: modelConnectTimeoutMs(),
-            ...(ipVersion(hostname) === 0
-              ? { lookup: createOpenAiCompatibleLookup(url, resolve, opts) }
-              : {}),
-          },
-        })
-      : createCheckedProxyDispatcher(
-          resolve,
-          openAiCompatibleAddressCheck(url, opts),
-          modelConnectTimeoutMs(),
-          responseTimeouts,
-        );
-    // Node's fetch rejects this package Agent. Use its matching fetch;
-    // a caller-supplied fetch stays in charge.
+    const direct = isPrivateOpenAiCompatibleHostname(hostname);
+    const connectTimeout = modelConnectTimeoutMs();
     const transport = fetchPairedWithDispatcher(baseFetch);
-    try {
+    const send = async (dispatcher: Dispatcher) => {
       const requestInit = await requestInitFor(input, init);
       let headers = requestInit.headers;
       if (customHeaders !== undefined && Object.keys(customHeaders).length > 0) {
@@ -326,15 +359,70 @@ export function createOpenAiCompatibleFetch(
         for (const [name, value] of Object.entries(customHeaders)) merged.set(name, value);
         headers = merged;
       }
-      const response = await transport(url, {
+      return transport(url, {
         ...requestInit,
         headers,
         redirect: "error",
         dispatcher,
       } as RequestInit & { dispatcher: Dispatcher });
-      return await closeDispatcherWithResponse(response, dispatcher);
+    };
+
+    const proxy = direct ? undefined : captureProxySettings();
+    const createDispatcher = (
+      tlsPolicy?: ReturnType<typeof compatibleTransportTls>,
+    ): Dispatcher => {
+      const tls = tlsPolicy && {
+        rejectUnauthorized: tlsPolicy.rejectUnauthorized,
+        ...(tlsPolicy.certificates && { ca: [...tlsPolicy.certificates] }),
+      };
+      if (proxy) {
+        return createCheckedProxyDispatcher(
+          resolve,
+          openAiCompatibleAddressCheck(url, opts),
+          connectTimeout,
+          responseTimeouts,
+          tls && {
+            proxy,
+            tls,
+            servername: ipVersion(hostname) === 0 ? hostname : undefined,
+            keepAlive: GATEWAY_KEEP_ALIVE,
+          },
+        );
+      }
+      return new Agent({
+        ...responseTimeouts,
+        ...(tls && GATEWAY_KEEP_ALIVE),
+        connect: {
+          timeout: connectTimeout,
+          ...tls,
+          autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_TIMEOUT_MS,
+          ...(ipVersion(hostname) === 0
+            ? { lookup: createOpenAiCompatibleLookup(url, resolve, opts) }
+            : {}),
+        },
+      });
+    };
+
+    if (transport === dispatcherFetch) {
+      const tls = compatibleTransportTls();
+      const signal =
+        init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
+      return withCompatibleTransport(
+        resolve,
+        [url.origin, opts?.allowPrivate === true, opts?.modelStream === true, connectTimeout],
+        proxy,
+        () => createDispatcher(tls),
+        send,
+        signal,
+      );
+    }
+
+    const dispatcher = createDispatcher();
+    try {
+      const response = await send(dispatcher);
+      return releaseTransportWithBody(response, () => dispatcher.close());
     } catch (error) {
-      await dispatcher.destroy().catch(() => undefined);
+      await bestEffort("destroy compatible gateway transport", dispatcher.destroy());
       throw error;
     }
   };
@@ -355,51 +443,6 @@ async function requestInitFor(input: RequestInfo | URL, init?: RequestInit): Pro
     body,
     signal: request.signal,
   };
-}
-
-async function closeDispatcherWithResponse(
-  response: Response,
-  dispatcher: Dispatcher,
-): Promise<Response> {
-  if (!response.body) {
-    await dispatcher.close();
-    return response;
-  }
-  const reader = response.body.getReader();
-  let closed = false;
-  const close = async () => {
-    if (closed) return;
-    closed = true;
-    await dispatcher.close().catch(() => undefined);
-  };
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const result = await reader.read();
-        if (result.done) {
-          controller.close();
-          await close();
-        } else {
-          controller.enqueue(result.value);
-        }
-      } catch (error) {
-        controller.error(error);
-        await close();
-      }
-    },
-    async cancel(reason) {
-      try {
-        await reader.cancel(reason);
-      } finally {
-        await close();
-      }
-    },
-  });
-  return new Response(body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
 }
 
 /** Always-visible catalog provider with a placeholder model entry. */
@@ -439,9 +482,11 @@ export function registerOpenAiCompatibleRuntime(
     apiProtocol?: ModelApiProtocol;
     headers?: Record<string, string>;
     reasoning?: boolean;
+    thinkingLevels?: ThinkingLevel[];
     acceptsImages?: boolean;
     maxTokens?: number;
     contextWindow?: number;
+    cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
     /** Explicit operator authorization for private endpoints. */
     allowPrivate?: boolean;
   },
@@ -460,6 +505,8 @@ export function registerOpenAiCompatibleRuntime(
           opts.maxTokens,
           opts.contextWindow,
           opts.apiProtocol,
+          opts.thinkingLevels,
+          opts.cost,
         ),
       ],
       { allowPrivate: opts.allowPrivate, headers: opts.headers },
@@ -501,8 +548,8 @@ export function prepareOpenAiCompatibleConnect(
 
 export type OpenAiCompatibleModelsResponse = {
   object?: string;
-  data?: Array<{ id?: string }>;
-  models?: Array<{ id?: string }>;
+  data?: Array<{ id?: string; metadata?: { tags?: unknown } }>;
+  models?: Array<{ id?: string; slug?: string; visibility?: string; supported_in_api?: boolean }>;
   has_more?: boolean;
   last_id?: string | null;
 };
@@ -510,12 +557,21 @@ export type OpenAiCompatibleModelsResponse = {
 /** Shared suffix: /models probe is optional when the user already knows a model id. */
 const OPENAI_COMPAT_PROBE_HAND_FILL_HINT = "You can still Connect with an explicit model id.";
 
-/** Extracts model ids; valid JSON can still be null or lack a list, which gets the actionable missing-list error. */
+/** DeepInfra lists every model it hosts (image, speech, embedding, ...) and tags chat models. */
+function isTaggedNonChatModel(entry: { id?: string; metadata?: { tags?: unknown } }): boolean {
+  const tags = entry?.metadata?.tags;
+  return Array.isArray(tags) && tags.length > 0 && !tags.includes("chat");
+}
+
 function probeModelIds(
   body: OpenAiCompatibleModelsResponse,
-  opts?: { catalogProbe?: boolean },
+  opts: OpenAiCompatibleListOptions & {
+    chatOnly: boolean;
+    containsSecret: (name: string) => boolean;
+  },
+  details?: Record<string, ListedModelDetails>,
 ): string[] {
-  const { maxModelIds } = modelsProbeLimits(opts?.catalogProbe);
+  const { maxModelIds } = modelsProbeLimits(opts.catalogProbe);
   const entries = Array.isArray(body?.data)
     ? body.data
     : Array.isArray(body?.models)
@@ -529,57 +585,62 @@ function probeModelIds(
   const ids: string[] = [];
   for (const entry of entries) {
     const id = typeof entry?.id === "string" ? entry.id.trim() : "";
-    if (!id) continue;
+    if (!id || (opts.chatOnly && isTaggedNonChatModel(entry))) continue;
     if (id.length > MAX_MODEL_ID_LENGTH || ids.length >= maxModelIds) {
       throw new ConnectionSetupError("Model server returned too many or overly long model ids");
     }
     ids.push(id);
+    if (details || opts.onLabel) {
+      const listed = listedModelDetails(entry, opts.containsSecret);
+      if (listed.displayName) opts.onLabel?.(id, listed.displayName);
+      // An empty entry distinguishes an unnamed model from one omitted by a partial list.
+      if (details) details[id] = { ...details[id], ...listed };
+    }
   }
   return ids;
 }
 
-async function readBoundedJson(
+export async function readBoundedJson(
   response: Response,
   opts?: { catalogProbe?: boolean },
 ): Promise<OpenAiCompatibleModelsResponse> {
   const { maxBytes } = modelsProbeLimits(opts?.catalogProbe);
-  const declaredSize = Number(response.headers.get("content-length") ?? 0);
-  if (declaredSize > maxBytes) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new ConnectionSetupError(
-      `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-    );
-  }
   if (!response.body) {
-    throw new ConnectionSetupError(
-      `Model server returned an empty response. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
-    );
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    bytes += value.byteLength;
-    if (bytes > maxBytes) {
-      await reader.cancel().catch(() => undefined);
+    const declaredSize = Number(response.headers.get("content-length") ?? 0);
+    if (declaredSize > maxBytes) {
       throw new ConnectionSetupError(
         `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
       );
     }
-    text += decoder.decode(value, { stream: true });
-  }
-  text += decoder.decode();
-  try {
-    return JSON.parse(text) as OpenAiCompatibleModelsResponse;
-  } catch {
     throw new ConnectionSetupError(
-      `Model server returned invalid JSON. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      `Model server returned an empty response. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
     );
   }
+  try {
+    return await readBoundedJsonResponse<OpenAiCompatibleModelsResponse>(response, maxBytes);
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError) {
+      throw new ConnectionSetupError(
+        `Model server response is too large. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      );
+    }
+    if (error instanceof SyntaxError) {
+      throw new ConnectionSetupError(
+        `Model server returned invalid JSON. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
+      );
+    }
+    throw error;
+  }
 }
+
+/**
+ * Hosted services whose model list answers without a key, by host: an authenticated endpoint on
+ * the same host that refuses a missing or bad key.
+ */
+const KEY_CHECK_URLS: Record<string, string> = {
+  "ollama.com": "https://ollama.com/api/balance",
+  "api.deepinfra.com": "https://api.deepinfra.com/v1/me",
+};
 
 /** Some compatible servers expose their model list without authenticating. */
 export async function verifyOpenAiCompatibleApiKey(
@@ -587,18 +648,16 @@ export async function verifyOpenAiCompatibleApiKey(
   fetchImpl?: typeof fetch,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (new URL(input.baseUrl).hostname !== "ollama.com") return;
+  const checkUrl = KEY_CHECK_URLS[new URL(input.baseUrl).hostname];
+  if (!checkUrl) return;
   if (!input.apiKey?.trim()) throw new ConnectionSetupError(MODEL_KEY_REJECTED_ERROR);
   const safeFetch = createOpenAiCompatibleFetch(fetchImpl);
   let response: Response;
   try {
-    response = await safeFetch("https://ollama.com/api/balance", {
+    response = await safeFetch(checkUrl, {
       headers: { Authorization: `Bearer ${input.apiKey.trim()}` },
       redirect: "error",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-        ...(signal ? [signal] : []),
-      ]),
+      signal: deadlineSignal(MODEL_CONNECT_TIMEOUT_MS, signal),
     });
   } catch {
     throw new ConnectionSetupError("Could not verify the API key. Try again.");
@@ -638,16 +697,55 @@ function overTransport<T>(call: Promise<T>): Promise<T> {
   });
 }
 
+type OpenAiCompatibleListInput = {
+  baseUrl: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+  apiProtocol?: ModelApiProtocol;
+  listedModels?: Record<string, ListedModelDetails>;
+};
+type OpenAiCompatibleListOptions = OpenAiCompatibleUrlPolicy & {
+  catalogProbe?: boolean;
+  onLabel?: (id: string, name: string) => void;
+};
+
 export async function probeOpenAiCompatibleModels(
-  input: {
-    baseUrl: string;
-    apiKey?: string;
-    headers?: Record<string, string>;
-    apiProtocol?: ModelApiProtocol;
-  },
+  input: OpenAiCompatibleListInput,
   fetchImpl?: typeof fetch,
   signal?: AbortSignal,
-  opts?: OpenAiCompatibleUrlPolicy & { catalogProbe?: boolean },
+  opts?: OpenAiCompatibleListOptions,
+): Promise<string[]> {
+  return listOpenAiCompatibleModels(input, fetchImpl, signal, opts);
+}
+
+/**
+ * What the server's model list says about each returned model. For a connection
+ * being saved, whose key was already checked.
+ */
+export async function probeOpenAiCompatibleModelDetails(
+  input: OpenAiCompatibleListInput,
+  fetchImpl?: typeof fetch,
+  signal?: AbortSignal,
+  opts?: OpenAiCompatibleListOptions,
+): Promise<Record<string, ListedModelDetails>> {
+  const details: Record<string, ListedModelDetails> = Object.create(null);
+  await listOpenAiCompatibleModels(input, fetchImpl, signal, opts, details);
+  // A later row or page can increase the context window for the same model.
+  for (const model of Object.values(details)) {
+    if (!modelOutputLeavesInputRoom(model.maxTokens, model.contextWindow)) delete model.maxTokens;
+    // A model can reason internally without accepting any named effort.
+    if (model.thinkingLevels?.length === 0) model.reasoning = false;
+    else if (!model.reasoning) delete model.thinkingLevels;
+  }
+  return details;
+}
+
+async function listOpenAiCompatibleModels(
+  input: OpenAiCompatibleListInput,
+  fetchImpl?: typeof fetch,
+  signal?: AbortSignal,
+  opts?: OpenAiCompatibleListOptions,
+  details?: Record<string, ListedModelDetails>,
 ): Promise<string[]> {
   const baseUrl = assertAllowedOpenAiCompatibleUrl(input.baseUrl, opts);
   assertHttpsForKeyedOpenAiCompatibleUrl(
@@ -655,7 +753,7 @@ export async function probeOpenAiCompatibleModels(
     input.apiKey,
     Object.keys(input.headers ?? {}).length > 0,
   );
-  await verifyOpenAiCompatibleApiKey(input, fetchImpl, signal);
+  if (!details) await verifyOpenAiCompatibleApiKey(input, fetchImpl, signal);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5_000);
   const merged = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -673,11 +771,16 @@ export async function probeOpenAiCompatibleModels(
       ...opts,
       headers: input.headers,
     });
+    const containsSecret = modelNameContainsSecret([
+      input.apiKey ?? "",
+      headers.Authorization ?? "",
+      ...Object.values(input.headers ?? {}),
+    ]);
     const modelsUrl = new URL("models", `${baseUrl.href}/`);
     const ids: string[] = [];
     const cursors = new Set<string>();
     const { maxModelIds } = modelsProbeLimits(opts?.catalogProbe);
-    while (true) {
+    const readPage = async () => {
       merged.throwIfAborted();
       const response = await overTransport(
         safeFetch(modelsUrl.href, { headers, redirect: "error", signal: merged }),
@@ -694,12 +797,51 @@ export async function probeOpenAiCompatibleModels(
           `Model server returned ${response.status}. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
         );
       }
-      const body = await overTransport(readBoundedJson(response, opts));
-      const pageIds = probeModelIds(body, opts);
+      return overTransport(readBoundedJson(response, opts));
+    };
+    while (true) {
+      const body = await readPage();
+      const pageIds = probeModelIds(
+        body,
+        { ...opts, containsSecret, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
+        details,
+      );
       if (ids.length + pageIds.length > maxModelIds) {
         throw new ConnectionSetupError("Model server returned too many or overly long model ids");
       }
       ids.push(...pageIds);
+      // Some Responses servers expose capabilities only on a versioned list. Never probe it while typing.
+      if (
+        details &&
+        input.apiProtocol === "responses" &&
+        !opts?.catalogProbe &&
+        Array.isArray(body.data) &&
+        Object.values(details).some(
+          (model) =>
+            !model.contextWindow ||
+            model.images === undefined ||
+            (model.reasoning !== false && !model.thinkingLevels?.length),
+        )
+      ) {
+        modelsUrl.searchParams.set("client_version", CODEX_CLIENT_VERSION);
+        const extra = await bestEffort("read versioned model capabilities", readPage(), merged);
+        signal?.throwIfAborted();
+        if (Array.isArray(extra?.models) && extra.models.length <= maxModelIds) {
+          for (const entry of extra.models) {
+            if (entry?.visibility !== "list" || entry.supported_in_api !== true) continue;
+            const slug = entry.slug;
+            if (typeof slug !== "string" || !Object.hasOwn(details, slug)) continue;
+            details[slug] = withModelDefaults(
+              listedModelDetails(entry, containsSecret),
+              details[slug]!,
+            );
+          }
+        } else if (extra === undefined && input.listedModels) {
+          for (const [id, model] of Object.entries(details)) {
+            details[id] = withModelDefaults(input.listedModels[id], model);
+          }
+        }
+      }
       if (input.apiProtocol !== "anthropic-messages" || body.has_more !== true) return ids;
       const cursor = typeof body.last_id === "string" ? body.last_id : "";
       if (
@@ -719,12 +861,7 @@ export async function probeOpenAiCompatibleModels(
       modelsUrl.searchParams.set("after_id", cursor);
     }
   } catch (error) {
-    const aborted =
-      (error instanceof Error && error.name === "AbortError") ||
-      (typeof DOMException !== "undefined" &&
-        error instanceof DOMException &&
-        error.name === "AbortError");
-    if (aborted) {
+    if (isAbortError(error)) {
       // Caller-cancelled probes keep the original AbortError; the 5s probe budget gets a hint.
       if (signal?.aborted) throw error;
       throw new ConnectionSetupError(

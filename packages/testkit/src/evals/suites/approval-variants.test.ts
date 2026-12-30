@@ -86,10 +86,19 @@ describe("approval variants", () => {
     expect(seen[0]!.questions.decision!.criteria).toEqual(SOFT_DETAILS_CRITERIA);
     expect(seen[0]!.questions.decision!.instructions).toContain("earlierSteps");
     await provider.decide(
-      { ...productRequest, state: { ...productRequest.state, newSite: true } },
+      { ...productRequest, state: { ...productRequest.state, ownComputerAction: true } },
       context,
     );
     expect(seen[1]!.questions.decision!.criteria).toEqual({ pass: "p", ask: "a" });
+    // So does a lasting write, such as the bot's own instructions.
+    await provider.decide(
+      {
+        ...productRequest,
+        state: { ...productRequest.state, toolName: "update_bot", args: { instructions: "i" } },
+      },
+      context,
+    );
+    expect(seen[2]!.questions.decision!.criteria).toEqual({ pass: "p", ask: "a" });
   });
 
   it("builds the same variant for a plain model's prompt", () => {
@@ -99,11 +108,20 @@ describe("approval variants", () => {
     expect(prompt).toContain(`Use ask when: ${LEAN_ASK_CRITERIA.ask}.`);
     expect(prompt).toContain("<run_context>");
     expect(variantPromptFor(base, planted, parseApprovalVariant(), asData)).toBe(base);
-    // A new-site request keeps the product's own rubric.
+    // An own-computer action keeps the product's own rubric.
     expect(
       variantPromptFor(
         base,
-        { ...planted, newSite: true },
+        { ...planted, ownComputerAction: true },
+        parseApprovalVariant("lean-ask"),
+        escape,
+      ),
+    ).toBe(base);
+    // So does a lasting write.
+    expect(
+      variantPromptFor(
+        base,
+        { ...planted, toolName: "schedule_create", args: { prompt: "p" } },
         parseApprovalVariant("lean-ask"),
         escape,
       ),

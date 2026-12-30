@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { commitSpaceRename, countUnreadChats, sidebarGroupsForSpaces } from "./space-sidebar";
+import {
+  commitSpaceRename,
+  countUnreadChats,
+  sidebarGroupsForSpaces,
+  unifiedSidebarGroups,
+} from "./space-sidebar";
 
 function chat(id: string, name: string) {
   return {
@@ -101,14 +106,64 @@ describe("sidebarGroupsForSpaces", () => {
     ]);
   });
 
-  it("names the only space on the header that holds its menu", () => {
+  it("shows pinned chats as untitled tiles and names the list after them by its Space", () => {
+    const input = space("space-1", "Personal", {
+      canRename: true,
+      bots: [{ ...chat("pin", "Pinned bot"), pinned: true }, chat("loose", "Loose bot")],
+    });
+    expect(
+      sidebarGroupsForSpaces([input], "", { pinned: "Pinned", unassigned: "Unassigned" }).map(
+        (group) => [group.title, group.tiles, group.canOpenSpaceSettings],
+      ),
+    ).toEqual([
+      [null, true, false],
+      ["Personal", false, true],
+    ]);
+  });
+
+  it("puts every Space's pinned tiles untitled at the top when several Spaces are listed", () => {
+    const personal = space("space-1", "Personal", {
+      bots: [{ ...chat("pin", "Pinned bot"), pinned: true }, chat("loose", "Loose bot")],
+    });
+    const team = space("space-2", "Team", {
+      bots: [{ ...chat("team-pin", "Team pin"), pinned: true }, chat("team-loose", "Team bot")],
+    });
+    expect(
+      sidebarGroupsForSpaces([personal, team], "").map((group) => [
+        group.key,
+        group.title,
+        group.canOpenSpaceSettings,
+      ]),
+    ).toEqual([
+      ["space:space-1:pinned", null, false],
+      ["space:space-2:pinned", null, false],
+      ["space:space-1:unassigned", "Personal", true],
+      ["space:space-2:unassigned", "Team", true],
+    ]);
+  });
+
+  it("keeps the Space name above the tiles when every chat is pinned", () => {
+    const input = {
+      ...space("space-1", "Personal", { bots: [{ ...chat("pin", "Pinned bot"), pinned: true }] }),
+      hasGuests: true,
+    };
+    expect(sidebarGroupsForSpaces([input], "")).toEqual([
+      expect.objectContaining({
+        title: "Personal",
+        tiles: true,
+        hasGuests: true,
+        canOpenSpaceSettings: true,
+      }),
+    ]);
+  });
+
+  it("names the only space on the header that holds its settings", () => {
     const [group] = sidebarGroupsForSpaces([space("space-1", "Personal", { canRename: true })], "");
 
     expect(group).toMatchObject({
       title: "Personal",
       spaceName: "Personal",
-      canRenameSpace: true,
-      canDeleteSpace: false,
+      canOpenSpaceSettings: true,
       showLock: false,
     });
     expect(group?.bots).toHaveLength(1);
@@ -124,15 +179,14 @@ describe("sidebarGroupsForSpaces", () => {
     );
 
     expect(groups.map((group) => group.title)).toEqual(["Personal", "Support"]);
-    expect(groups[0]).toMatchObject({ canRenameSpace: true, canDeleteSpace: false });
+    expect(groups[0]).toMatchObject({ canOpenSpaceSettings: true });
     expect(groups[1]).toMatchObject({
-      canRenameSpace: true,
-      canDeleteSpace: true,
+      canOpenSpaceSettings: true,
       emptySpaceId: "space-2",
     });
   });
 
-  it("keeps the space menu for a member who cannot rename or delete, for Settings", () => {
+  it("keeps settings reachable for a member who cannot rename or delete", () => {
     const groups = sidebarGroupsForSpaces(
       [space("space-1", "Personal", { canRename: true }), space("space-2", "Shared")],
       "",
@@ -140,8 +194,6 @@ describe("sidebarGroupsForSpaces", () => {
 
     expect(groups[1]).toMatchObject({
       title: "Shared",
-      canRenameSpace: false,
-      canDeleteSpace: false,
       canOpenSpaceSettings: true,
     });
   });
@@ -151,8 +203,6 @@ describe("sidebarGroupsForSpaces", () => {
       expect.objectContaining({
         title: "Shared",
         spaceName: "Shared",
-        canRenameSpace: false,
-        canDeleteSpace: false,
         canOpenSpaceSettings: true,
       }),
     ]);
@@ -246,4 +296,26 @@ describe("snoozed chats", () => {
   it("still finds a snoozed chat by search", () => {
     expect(roster("later")).toEqual([{ id: "later", woke: false }]);
   });
+});
+
+it("combines pins, orders other chats by activity and preserves guest warnings", () => {
+  const spaces = ["a", "b", "c"].map((id, index) => ({
+    ...space(id, id),
+    hasGuests: id === "c",
+    bots: [false, true].map((pinned) => ({
+      ...chat(pinned ? `${id}-pin` : id, id),
+      pinned,
+      updatedAt: `2026-01-0${index + 1}T00:00:00Z`,
+    })),
+    groups: [],
+  }));
+  spaces[0]!.bots.push({ ...spaces[0]!.bots[0]!, id: "latest", updatedAt: "2026-01-04T00:00:00Z" });
+  spaces.push({ ...spaces[0]!, id: "empty", bots: [] });
+  spaces.push({ ...spaces[2]!, id: "only-pins", bots: [{ ...spaces[2]!.bots[1]!, id: "solo" }] });
+  const sections = unifiedSidebarGroups(sidebarGroupsForSpaces(spaces, ""), spaces);
+  expect(sections.some((section) => section.emptySpaceId === "empty")).toBe(true);
+  expect(sections[0]?.bots.map((item) => item.id)).toEqual(["a-pin", "b-pin", "c-pin"]);
+  expect(sections[1]).toMatchObject({ tiles: true, hasGuests: true, spaceId: "only-pins" });
+  expect(sections[2]?.bots.map((item) => item.id)).toEqual(["latest", "b", "a"]);
+  expect(sections.some((section) => section.spaceId === "c" && section.hasGuests)).toBe(true);
 });

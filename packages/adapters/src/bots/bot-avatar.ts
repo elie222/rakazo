@@ -1,5 +1,12 @@
+import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { BOT_AVATAR_VALUE_MAX_LENGTH, isBotAvatarValue } from "@rakazo/contracts";
+import {
+  BOT_AVATAR_VALUE_MAX_LENGTH,
+  isAttachmentImageMimeType,
+  isBotAvatarValue,
+} from "@rakazo/contracts";
+import { artifactVisibilityFilters } from "@rakazo/db";
+import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
 export const BOT_AVATAR_ENCODE_SIZE = 256;
 
@@ -72,4 +79,30 @@ export async function resolveUpdateBotAvatar(input: {
   }
 
   return { error: "missing" };
+}
+
+/** Reads an image artifact of the space as bytes, or null when it is missing or not an image. */
+export function spaceImageLoader(
+  deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
+  spaceId: string,
+  context: AdapterContext,
+  userId?: string,
+) {
+  return async (id: string) => {
+    if (!deps.artifacts) return null;
+    const actorUserId = userId ?? context.userId;
+    const visibility = actorUserId
+      ? await artifactVisibilityFilters(deps.prisma, { spaceId, userId: actorUserId })
+      : [];
+    const row = await deps.prisma.artifact.findFirst({
+      where: { id, spaceId, ...(visibility.length ? { AND: visibility } : {}) },
+      select: { mimeType: true, storageKey: true },
+    });
+    if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
+    try {
+      return await deps.artifacts.get(row.storageKey, context);
+    } catch {
+      return null;
+    }
+  };
 }

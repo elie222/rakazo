@@ -1,23 +1,12 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MessageHoverActions } from "./message-hover-actions";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce(
-        (text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`,
-        "",
-      ),
-  }),
-}));
 
 const message: ThreadMessage = {
   id: "m1",
@@ -49,6 +38,7 @@ function stubExecCommand(capture: (active: Element | null) => boolean) {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -69,6 +59,32 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   Reflect.deleteProperty(document, "execCommand");
+  Reflect.deleteProperty(navigator, "clipboard");
+});
+
+it("lets a chart-only reply open and cancel page creation from More", async () => {
+  act(() =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MessageHoverActions
+          message={{ ...message, blocks: [{ kind: "chart", name: "sales", spec: {}, data: [] }] }}
+          pageTarget={{ botId: "bot" }}
+          side="start"
+          onReply={vi.fn()}
+          onMarkUnread={vi.fn()}
+          onReact={vi.fn<() => Promise<void>>()}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  await click(menuItem("Share as page"));
+  const dialog = document.querySelector('[role="alertdialog"]');
+  expect(dialog).not.toBeNull();
+  await click(
+    [...dialog!.querySelectorAll("button")].find((button) => button.textContent === "Cancel"),
+  );
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
 it("reports a copied message separately and keeps the same More button usable", async () => {
@@ -95,6 +111,21 @@ it("reports a copied message separately and keeps the same More button usable", 
   await click(trigger);
   expect(trigger?.getAttribute("aria-expanded")).toBe("true");
   expect(menuItem("Copy")).toBeDefined();
+});
+
+it("copies the message id without showing it", async () => {
+  let copiedText = "";
+  stubExecCommand((active) => {
+    copiedText = active instanceof HTMLTextAreaElement ? active.value : "";
+    return true;
+  });
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  await click(trigger);
+  await click(menuItem("Copy id"));
+
+  expect(copiedText).toBe("m1");
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Copied");
+  expect(container.textContent).not.toContain("m1");
 });
 
 it("offers the message for manual copying when copying fails", async () => {
@@ -166,4 +197,82 @@ it("drops the copied confirmation when the message changes before it ends", asyn
   expect(trigger?.querySelector(".lucide-check")).toBeNull();
   expect(container.querySelector('[role="status"]')).toBe(status);
   expect(status?.textContent).toBe("");
+});
+
+it("names the action group after the message so each message's buttons are told apart", () => {
+  const group = container.querySelector('[role="group"]');
+  expect(group?.getAttribute("aria-label")).toMatch(/^Message actions, \S/);
+  expect(group?.querySelector('button[aria-label="Reply"]')).not.toBeNull();
+
+  const other = document.createElement("div");
+  document.body.appendChild(other);
+  const otherRoot = createRoot(other);
+  act(() =>
+    otherRoot.render(
+      <MessageHoverActions
+        message={{ ...message, id: "m2", createdAt: "2020-01-02T15:04:00.000Z" }}
+        side="start"
+        speakerName="Ada"
+        onReply={vi.fn()}
+        onMarkUnread={vi.fn()}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+      />,
+    ),
+  );
+  const otherLabel = other.querySelector('[role="group"]')?.getAttribute("aria-label");
+  expect(otherLabel).toContain("Ada");
+  expect(otherLabel).not.toBe(group?.getAttribute("aria-label"));
+  act(() => otherRoot.unmount());
+  other.remove();
+});
+
+it.each([undefined, "Ada"])("omits a missing time from the action label for %s", (speakerName) => {
+  act(() =>
+    root.render(
+      <MessageHoverActions
+        message={{ ...message, createdAt: "invalid" }}
+        side="start"
+        speakerName={speakerName}
+        onReply={vi.fn()}
+        onMarkUnread={vi.fn()}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+      />,
+    ),
+  );
+  expect(container.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe(
+    speakerName ? "Message actions, Ada" : "Message actions",
+  );
+});
+
+it("mounts reaction emoji buttons only when the reactions popover opens", async () => {
+  const onReact = vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>(
+    async () => undefined,
+  );
+  act(() =>
+    root.render(
+      <MessageHoverActions
+        message={message}
+        side="start"
+        onReply={vi.fn()}
+        onMarkUnread={vi.fn()}
+        onReact={onReact}
+      />,
+    ),
+  );
+
+  const findThumbsUp = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.getAttribute("aria-label") === "👍",
+    );
+
+  expect(findThumbsUp()).toBeUndefined();
+
+  const reactTrigger = document.querySelector<HTMLButtonElement>('button[aria-label="React"]');
+  await click(reactTrigger);
+  const thumbsUp = findThumbsUp();
+  expect(thumbsUp).toBeDefined();
+
+  await click(thumbsUp);
+  expect(onReact).toHaveBeenCalledWith(message, "👍");
+  expect(findThumbsUp()).toBeUndefined();
 });

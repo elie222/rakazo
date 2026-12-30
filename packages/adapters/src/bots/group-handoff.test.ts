@@ -1,3 +1,4 @@
+import { BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -15,7 +16,7 @@ function harness(
   sourceBlocks: unknown,
   existing?: { id?: string; sourceRuns: { id: string; botId: string }[] },
 ) {
-  const runCreate = vi.fn(async () => ({ id: "run-b" }));
+  const runCreate = vi.fn(async (_args: { data: { prompt: string } }) => ({ id: "run-b" }));
   const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1" }));
   const tx = {
     $executeRaw: vi.fn(async () => 0),
@@ -50,7 +51,6 @@ function harness(
         args.select.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 2 },
       ),
     },
-    task: { create: vi.fn(async (_args: unknown) => ({ id: "task-b" })) },
     event: {
       findFirst: vi.fn(async () => ({ seq: 1 })),
       create: vi.fn(async () => ({ seq: 1 })),
@@ -185,8 +185,8 @@ describe("group handoff ownership", () => {
     expect(deps.jobs.enqueue).toHaveBeenCalledOnce();
   });
 
-  it("caps a coordinator and worker handing a stage back and forth", async () => {
-    const { deps, runCreate } = harness([
+  it("lets a coordinator and worker keep handing a stage back past six handoffs", async () => {
+    const { deps, messageCreate, runCreate } = harness([
       { kind: "handoff", fromBotId: "bot-b", toBotId: "bot-a", text: "Revise again", hop: 6 },
     ]);
 
@@ -195,22 +195,32 @@ describe("group handoff ownership", () => {
         bot_id: "bot-b",
         message: "Revised",
       }),
-    ).resolves.toEqual({
-      error:
-        "group handoff limit reached for this chain; finish the current stage in the shared thread instead",
-    });
-    expect(runCreate).not.toHaveBeenCalled();
+    ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
+    expect(messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blocks: [expect.objectContaining({ kind: "handoff", toBotId: "bot-b", hop: 7 })],
+        }),
+      }),
+    );
+    expect(runCreate).toHaveBeenCalledOnce();
   });
 
-  it("caps longer multi-agent handoff chains", async () => {
+  it("stops a runaway handoff chain at the safety ceiling", async () => {
     const { deps, runCreate } = harness([
-      { kind: "handoff", fromBotId: "bot-b", toBotId: "bot-a", text: "Stage six", hop: 6 },
+      {
+        kind: "handoff",
+        fromBotId: "bot-b",
+        toBotId: "bot-a",
+        text: "Revise again",
+        hop: BOT_MESSAGE_MAX_HOPS,
+      },
     ]);
 
     await expect(
       handoffToGroupBot(deps as never, run, "group-1", {
-        bot_id: "bot-c",
-        message: "Stage seven",
+        bot_id: "bot-b",
+        message: "Revised",
       }),
     ).resolves.toEqual({
       error:
@@ -265,6 +275,20 @@ describe("explicit group destinations", () => {
     return h;
   }
 
+  it.each([
+    ["## Budget check", "@bot-b\n\n## Budget check"],
+    ["1. Review the plan", "@bot-b\n\n1. Review the plan"],
+    ["#1 priority: review the plan", "@bot-b #1 priority: review the plan"],
+  ])("names the recipient without breaking opening Markdown (%s)", async (message, text) => {
+    const h = privateTurn();
+    await handoffToGroupBot(h.deps as never, run, "group-1", { bot_id: "bot-b", message });
+    expect(h.messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ blocks: [expect.objectContaining({ text })] }),
+      }),
+    );
+  });
+
   it("posts only the supplied task in the selected group and queues its next stage there", async () => {
     const h = privateTurn();
     const result = await handoffToGroupBot(h.deps as never, run, "group-1", {
@@ -283,7 +307,7 @@ describe("explicit group destinations", () => {
               kind: "handoff",
               fromBotId: "bot-a",
               toBotId: "bot-b",
-              text: "Review the public plan",
+              text: "@bot-b Review the public plan",
               hop: 1,
             },
           ],
@@ -300,7 +324,7 @@ describe("explicit group destinations", () => {
         }),
       }),
     );
-    expect(h.tx.task.create).toHaveBeenCalledWith(
+    expect(h.tx.run.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           threadId: "group-thread",
@@ -362,7 +386,7 @@ describe("explicit group destinations", () => {
     },
   );
 
-  it("keeps the chain limit when a direct conversation continues in a group", async () => {
+  it("carries the chain's hop on when a direct conversation continues in a group", async () => {
     const h = privateTurn();
     h.tx.run.findFirst.mockResolvedValue({
       id: run.id,
@@ -386,8 +410,15 @@ describe("explicit group destinations", () => {
         bot_id: "bot-b",
         message: "Continue",
       }),
-    ).resolves.toHaveProperty("error");
-    expect(h.runCreate).not.toHaveBeenCalled();
+    ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
+    expect(h.messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blocks: [expect.objectContaining({ kind: "handoff", hop: 7 })],
+        }),
+      }),
+    );
+    expect(h.runCreate).toHaveBeenCalledOnce();
   });
 
   it("delivers distinct calls to the same group and replays only the matching call", async () => {
@@ -429,11 +460,10 @@ describe("explicit group destinations", () => {
       "group-handoff:effect-1",
       "group-handoff:effect-2",
     ]);
-    expect(
-      h.tx.task.create.mock.calls.map(
-        ([args]) => (args as { data: { prompt: string } }).data.prompt,
-      ),
-    ).toEqual(["Review the plan", "Check the sources"]);
+    expect(h.tx.run.create.mock.calls.map(([args]) => args.data.prompt)).toEqual([
+      "Review the plan",
+      "Check the sources",
+    ]);
   });
 
   it("does not start group work after the source run stops", async () => {
@@ -476,7 +506,9 @@ describe("explicit group destinations", () => {
       }),
     ).resolves.toMatchObject({ error: "group is no longer available" });
     expect(h.messageCreate).not.toHaveBeenCalled();
-    expect(h.tx.$queryRaw.mock.calls[0]?.slice(1)).toEqual(["group-1", run.spaceId]);
+    expect(h.tx.$queryRaw.mock.calls[0]).toEqual(
+      expect.arrayContaining([["group-1"], expect.objectContaining({ values: [run.spaceId] })]),
+    );
   });
 
   it("requires both bots to be active members of the destination", async () => {

@@ -1,8 +1,8 @@
 # Hosted Telegram operator runbook
 
-Status: implemented and tested offline; hosted delivery is **not verified**. Keep the
-self-hosted-only marketing restriction until the acceptance steps below pass on the hosted
-deployment. This runbook does not authorize production changes.
+Status: hosted delivery verified. Linking with a code and a bot reply work on the hosted
+deployment. Re-run the acceptance steps below after changing the bot, token or ingress. This
+runbook does not authorize production changes.
 
 ## Ownership and configuration
 
@@ -168,4 +168,4 @@ backup jobs. Telegram sends have no provider idempotency key: a process crash af
 accepts a send but before its handle is persisted can produce a duplicate reply. Do not claim
 exactly-once external delivery. Blocking the bot is a permanent send refusal; customers must
 unblock it before expecting replies. Long replies are split using the existing formatting-aware
-limits. No production Telegram calls were made for this implementation.
+limits.

@@ -5,7 +5,7 @@
 # and always runs this file from origin/main. The deploy user needs passwordless sudo for Docker.
 #
 # CI publishes the app image for a main commit before it deploys that commit, so this pulls
-# <RAKAZO_DEPLOY_IMAGE>:sha-<commit> instead of building on the host that serves traffic. It builds
+# a commit-specific tag instead of building on the host that serves traffic. It builds
 # the checkout instead when the pull fails or times out, or when no image repository is configured.
 set -Eeuo pipefail
 
@@ -17,16 +17,23 @@ fi
 APP_DIR="${RAKAZO_DEPLOY_DIR:-/srv/rakazo}"
 [[ "${APP_DIR}" == /* ]] || { echo "RAKAZO_DEPLOY_DIR must be an absolute path" >&2; exit 1; }
 COMPOSE_FILE="infra/compose/docker-compose.prod.yml"
-# CI allows 140 minutes: 5m pull + 15m fallback build + 5m start + ~1m of health retries + 8m
-# rollback, which only pulls or builds when the previous image is gone, + up to 50m (the worker's
-# stop_grace_period) twice: for a worker an earlier deploy left draining, then for this one's. The
-# replaced API's few minutes of draining run alongside the worker's.
+# CI allows 140 minutes: 5m pull + 15m fallback build + up to 50m (the worker's stop_grace_period)
+# for a worker an earlier deploy left draining + the waits between replicas, which end by
+# REPLICA_WAITS_UNTIL (70m) + about a minute to start each new container + ~1m of health retries +
+# 8m rollback, which only pulls or builds when the previous image is gone, + up to 50m for this
+# deploy's last replaced worker. The last replaced API's few minutes of draining run alongside it.
 PULL_TIMEOUT="${RAKAZO_DEPLOY_PULL_TIMEOUT:-5m}"
 BUILD_TIMEOUT="${RAKAZO_DEPLOY_BUILD_TIMEOUT:-15m}"
 UP_TIMEOUT="${RAKAZO_DEPLOY_UP_TIMEOUT:-5m}"
 ROLLBACK_TIMEOUT="${RAKAZO_DEPLOY_ROLLBACK_TIMEOUT:-8m}"
-# Longer than a replaced API takes to stop: its HTTP drain, RUN_DRAIN_MS, then handing back.
-API_DRAIN_TIMEOUT=6m
+# Allow ordinary turns to finish and hand back. A final backup may use the worker wait too.
+API_DRAIN_TIMEOUT=360
+# Before it starts the next new API or worker, a deploy waits up to API_DRAIN_TIMEOUT or this many
+# seconds for the one it replaced to exit, so the host runs at most one extra of each.
+WORKER_EXIT_WAIT=900
+# Those waits end this many seconds into a deploy, however long the earlier steps took, which leaves
+# CI's 140 minutes room for the containers still to start, the last worker's drain and a rollback.
+REPLICA_WAITS_UNTIL=$((70 * 60))
 # Free disk a deploy needs before it pulls or builds.
 MIN_FREE_GB="${RAKAZO_DEPLOY_MIN_FREE_GB:-5}"
 BUILD_CACHE_GB="${RAKAZO_DEPLOY_BUILD_CACHE_GB:-8}"
@@ -35,7 +42,7 @@ BUILD_CACHE_GB="${RAKAZO_DEPLOY_BUILD_CACHE_GB:-8}"
 
 cd "${APP_DIR}"
 # Where CI publishes the app image. Unset: the GHCR app image of the GitHub repository the checkout
-# tracks, which is where publish-server-image.yml pushes. Empty: always build on the host.
+# tracks, where both image workflows publish. Empty: always build on the host.
 if [[ -z "${RAKAZO_DEPLOY_IMAGE+set}" ]]; then
   RAKAZO_DEPLOY_IMAGE=""
   origin_url="$(git config --get remote.origin.url || true)"
@@ -44,8 +51,22 @@ if [[ -z "${RAKAZO_DEPLOY_IMAGE+set}" ]]; then
     RAKAZO_DEPLOY_IMAGE="ghcr.io/${repository}/app"
   fi
 fi
+# The last value .env gives NAME, read as Compose reads it: without surrounding quotes, a trailing
+# comment or a Windows line ending.
+setting() {
+  local value
+  value="$(sed -n "s/^$1=//p" .env | tail -n 1)"
+  value="${value%$'\r'}"
+  case "${value}" in
+    \"*) value="${value#\"}"; value="${value%%\"*}" ;;
+    \'*) value="${value#\'}"; value="${value%%\'*}" ;;
+    *) value="${value%%[[:space:]]#*}"; value="${value%"${value##*[![:space:]]}"}" ;;
+  esac
+  printf '%s' "${value}"
+}
+
 if [[ -z "${RAKAZO_HEALTH_URL:-}" ]]; then
-  host="$(sed -n 's/^RAKAZO_HOST=//p' .env | tail -n 1)"
+  host="$(setting RAKAZO_HOST)"
   [[ -n "${host}" ]] || { echo "Set RAKAZO_HOST in .env or RAKAZO_HEALTH_URL" >&2; exit 1; }
   RAKAZO_HEALTH_URL="https://${host}/health"
 fi
@@ -53,7 +74,7 @@ fi
 # How many API and worker containers to run, the same .env settings Compose reads.
 replicas() {
   local count
-  count="$(sed -n "s/^$1=//p" .env | tail -n 1)"
+  count="$(setting "$1")"
   echo "${count:-1}"
 }
 API_REPLICAS="$(replicas RAKAZO_API_REPLICAS)"
@@ -87,15 +108,30 @@ compose_app_image() {
 use_revision_image() {
   local revision="$1" limit="$2" published
   if [[ -n "${RAKAZO_DEPLOY_IMAGE}" ]]; then
-    published="${RAKAZO_DEPLOY_IMAGE}:sha-${revision}"
-    if timeout --kill-after=30s "${PULL_TIMEOUT}" sudo docker pull --quiet "${published}" >/dev/null; then
+    local multi="${RAKAZO_DEPLOY_IMAGE}:sha-${revision}"
+    local -a images=("${multi}")
+    # Launcher rollouts and their rollbacks can target commits with only a cloud tag.
+    if [[ -n "${RAKAZO_DEPLOY_REVISION:-}" && "$(uname -m)" == x86_64 ]]; then
+      images=("${RAKAZO_DEPLOY_IMAGE}:cloud-amd64-${revision}" "${multi}")
+    fi
+    # The child shell tries both tags under one pull deadline.
+    # shellcheck disable=SC2016
+    if published="$(timeout --kill-after=30s "${PULL_TIMEOUT}" bash -c '
+      for image in "$@"; do
+        if sudo docker pull --quiet "$image" >/dev/null; then
+          echo "$image"
+          exit 0
+        fi
+      done
+      exit 1
+    ' pull "${images[@]}")"; then
       sudo docker tag "${published}" "${app_image}"
-      # Drop the sha- tag; the image stays as the app image, so these tags never pile up.
+      # Drop the commit tag; the image stays as the app image, so these tags never pile up.
       sudo docker rmi "${published}" >/dev/null || true
       echo "Using the published image ${published}."
       return 0
     fi
-    echo "::warning::Could not pull ${published}; building ${revision} on this host instead." >&2
+    echo "::warning::Could not pull ${images[*]}; building ${revision} on this host instead, with the default email copy." >&2
   fi
   compose "${limit}" build --build-arg "GIT_SHA=${revision}"
 }
@@ -103,15 +139,16 @@ use_revision_image() {
 # Waits for a container's own health check, or for it to run when its revision has none (a
 # rollback can restore one). A container that fails is removed so the containers it was meant to
 # replace keep serving.
+health_format='{{.RestartCount}} {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}}'
 container_healthy() {
   local container="$1" state="" deadline=$((SECONDS + 300))
   while ((SECONDS < deadline)); do
     # A container that exits keeps its last health status, so check that it still runs.
     state="$(sudo docker inspect --format \
-      '{{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' "${container}")"
+      "$health_format" "${container}")"
     case "${state}" in
-      "running healthy" | running) return 0 ;;
-      "running starting" | created*) ;;
+      "0 running healthy" | "0 running") return 0 ;;
+      "0 running starting" | "0 created"*) ;;
       *) break ;;
     esac
     sleep "${RAKAZO_DEPLOY_HEALTH_INTERVAL:-1}"
@@ -121,16 +158,55 @@ container_healthy() {
   return 1
 }
 
-# Starts the given number of new containers of a service beside the running ones and waits for
-# their health checks.
-start_beside() {
-  local service="$1" running="$2" count="$3" new container
-  compose "${UP_TIMEOUT}" up -d --no-deps --no-recreate \
-    --scale "${service}=$(($(wc -w <<<"${running}") + count))" "${service}"
-  new="$(compose 1m ps --all --quiet "${service}" | grep -vxF "${running}")"
-  for container in ${new}; do
-    container_healthy "${container}"
+# The containers of a service, without the one-off ones `compose run` starts: an operator's export
+# or admin command must not be counted as a replica, waited on or stopped by a deploy.
+service_ids() {
+  compose 1m ps --all --no-trunc --format '{{.ID}} {{.Label "com.docker.compose.oneoff"}}' "$1" |
+    awk '$2 != "True" { print $1 }'
+}
+
+# Starts one more container of a service beside all of its others, draining ones included, and
+# waits for its health check. Compose would start a drained container that has exited, and remove
+# the newest ones if the count fell short, so it only creates the new one here.
+start_one() {
+  local service="$1" all new
+  all="$(service_ids "${service}")"
+  compose "${UP_TIMEOUT}" up -d --no-deps --no-recreate --no-start \
+    --scale "${service}=$(($(wc -w <<<"${all}") + 1))" "${service}"
+  new="$(service_ids "${service}" | grep -vxF "${all}")"
+  if ! timeout --kill-after=30s "${UP_TIMEOUT}" sudo docker start "${new}" >/dev/null; then
+    sudo docker rm --force "${new}" >/dev/null || true
+    return 1
+  fi
+  container_healthy "${new}"
+}
+
+# Waits up to the given number of seconds for a retired container to exit. One still draining
+# past that finishes beside the next replacement.
+wait_for_exit() {
+  local limit
+  limit=$((REPLICA_WAITS_UNTIL - SECONDS))
+  ((limit < $2)) || limit="$2"
+  if ((limit <= 0)) || ! timeout "${limit}" sudo docker wait "$1" >/dev/null; then
+    echo "::warning::Could not see replaced container $1 exit in time; starting the next one beside it." >&2
+  fi
+}
+
+# Replaces the given API or worker containers one at a time: each new one starts beside the rest,
+# the old one it replaces retires once it is healthy, and the next starts once that one has exited,
+# so the host runs at most one container beyond the configured count.
+replace_one_by_one() {
+  local service="$1" count="$2" exit_wait="$4" old i
+  # shellcheck disable=SC2206 # one container ID per word
+  old=($3)
+  for ((i = 0; i < count; i++)); do
+    start_one "${service}"
+    ((i < ${#old[@]})) || continue
+    "retire_${service}" "${old[i]}"
+    if ((i + 1 < count)); then wait_for_exit "${old[i]}" "${exit_wait}"; fi
   done
+  # Fewer replicas than before: the rest retire too.
+  for ((; i < ${#old[@]}; i++)); do "retire_${service}" "${old[i]}"; done
 }
 
 # A replaced worker is not stopped like the web container. It stops claiming jobs and finishes the
@@ -143,7 +219,7 @@ start_beside() {
 # (still finishing, or exited and not yet removed).
 service_containers() {
   local ids
-  ids="$(compose 1m ps --all --quiet "$1")"
+  ids="$(service_ids "$1")"
   [[ -n "${ids}" ]] || return 0
   # shellcheck disable=SC2086 # one container ID per word
   sudo docker inspect --format '{{.Id}} {{.HostConfig.RestartPolicy.Name}} {{.State.Running}}' ${ids} |
@@ -155,8 +231,8 @@ service_containers() {
 
 # Waits for draining containers to exit and removes them, the worker's and then the API's unless
 # one service is named. docker stop gives a worker the rest of its stop_grace_period before it
-# kills one. An API hands back what is still running at RUN_DRAIN_MS and exits by itself; one still
-# there after API_DRAIN_TIMEOUT is stopped as before.
+# kills one. An API can finish a final backup while the worker drains. After API_DRAIN_TIMEOUT
+# the ordinary stop signal ends even that backup and hands the run back.
 finish_draining() {
   local workers="" apis=""
   [[ "${1:-worker}" != worker ]] || workers="$(service_containers worker draining)"
@@ -207,6 +283,10 @@ retire_api() {
   done
 }
 
+retire_worker() {
+  drain_containers "$1" SIGTERM
+}
+
 replace_worker() {
   local live
   live="$(service_containers worker live)"
@@ -223,15 +303,14 @@ replace_worker() {
   if [[ -z "${live}" ]]; then
     compose "${UP_TIMEOUT}" up -d --no-deps --wait worker
   else
-    start_beside worker "${live}" "${WORKER_REPLICAS}"
-    drain_containers "${live}" SIGTERM
+    replace_one_by_one worker "${WORKER_REPLICAS}" "${live}" "${WORKER_EXIT_WAIT}"
   fi
 }
 
-# Replaces the API, web and worker without a gap: new containers start beside the running
-# ones, and the old ones stop only once those pass their health checks. Caddy dials whichever container
+# Replaces the API, web and worker without a gap: each new container starts beside the running
+# ones, and the old one it replaces stops only once it passes its health check. Caddy dials whichever container
 # answers, so requests keep flowing through a deploy. The old API and worker end the turns they
-# were executing or, past RUN_DRAIN_MS, hand them back. Every other service is then reconciled
+# were executing or hand them back at their deadlines. Every other service is then reconciled
 # normally; the replaced containers already match the new configuration and stay as they are.
 # Compose leaves the API and worker alone there, since it would stop a draining one.
 roll_out() {
@@ -253,17 +332,16 @@ roll_out() {
       draining="$(service_containers api draining)"
       [[ -z "${draining}" ]] || stop_containers "${draining}"
     fi
-    old="$(compose 1m ps --all --quiet "${service}")"
+    old="$(service_ids "${service}")"
     if [[ -z "${old}" ]]; then
       # The migration run already started the database; do not rerun it through dependencies.
       compose "${UP_TIMEOUT}" up -d --no-deps --wait "${service}"
       continue
     fi
     if [[ "${service}" == api ]]; then
-      start_beside api "${old}" "${API_REPLICAS}"
-      retire_api "${old}"
+      replace_one_by_one api "${API_REPLICAS}" "${old}" "${API_DRAIN_TIMEOUT}"
     else
-      start_beside "${service}" "${old}" 1
+      start_one "${service}"
       stop_containers "${old}"
     fi
   done
@@ -335,7 +413,7 @@ if [[ -n "${api_container}" ]]; then
   previous_app_image="$(sudo docker inspect --format '{{.Image}}' "${api_container}" 2>/dev/null || true)"
 fi
 
-rollback() {
+restore_revision() {
   trap - ERR
   echo "Deployment failed; restoring the previous revision ${previous_revision}." >&2
   git reset --hard "${previous_revision}"
@@ -347,6 +425,10 @@ rollback() {
   else
     use_revision_image "${previous_revision}" "${ROLLBACK_TIMEOUT}"
   fi
+}
+
+rollback() {
+  restore_revision
   roll_out
   apply_caddyfile "${target_revision}" "${previous_revision}"
   finish_draining || echo "Could not remove the replaced worker; the next deploy will." >&2
@@ -404,11 +486,42 @@ fi
 app_image="$(compose_app_image)"
 [[ -n "${app_image}" ]] || { echo "Could not find the api image in ${COMPOSE_FILE}." >&2; false; }
 use_revision_image "${target_revision}" "${BUILD_TIMEOUT}"
+# Probe the actual unpacked image before migrations or replacing any containers.
+if ! timeout 30s sudo docker run --rm --network none --ulimit core=0 --entrypoint bash "${app_image}" \
+  infra/compose/check-native-addons.sh; then
+  # Nothing has been replaced. Restore the checkout and image tag without restarting live services.
+  restore_revision
+  exit 1
+fi
 # A worker still draining from a deploy that stopped early runs code older than the previous
 # release, which these migrations need not support.
 finish_draining
 roll_out
 apply_caddyfile "${previous_revision}" "${target_revision}"
+
+# Public health can come from a replica still running the previous release.
+# Keep rollback armed through two minutes of local traffic. RestartCount catches
+# crashes even when Docker recovered between samples.
+verify_rollout() {
+  local service ids states state sample
+  local -a candidates=()
+  for service in api web worker; do
+    ids="$(service_containers "$service" live)"
+    [[ -n "$ids" ]] || { echo "No live $service container" >&2; return 1; }
+    while read -r id; do candidates+=("$id"); done <<<"$ids"
+  done
+  for ((sample = 0; sample < 12; sample++)); do
+    sleep "${RAKAZO_DEPLOY_HEALTH_INTERVAL:-10}"
+    states="$(sudo docker container inspect --format "$health_format" "${candidates[@]}")"
+    while IFS= read -r state; do
+      case "$state" in
+        "0 running healthy" | "0 running") ;;
+        *) echo "Replacement restarted or lost health: $state" >&2; return 1 ;;
+      esac
+    done <<<"$states"
+  done
+}
+verify_rollout
 
 for _ in {1..30}; do
   if healthy; then

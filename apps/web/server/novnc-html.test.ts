@@ -71,6 +71,14 @@ describe("noVNC storage shim gate", () => {
     expect(control).not.toContain("noVNC_control_bar_anchor");
   });
 
+  it("adds the clipboard bridge only to the interactive stock viewer", () => {
+    const stock = '<head><script type="module" src="app/ui.js"></script></head>';
+    const bridge = 'import UI from "./app/ui.js"';
+    expect(injectNovncStorageShim(stock)).toContain(bridge);
+    expect(injectNovncStorageShim(stock, { viewOnly: true })).not.toContain(bridge);
+    expect(injectNovncStorageShim("<head></head>")).not.toContain(bridge);
+  });
+
   function runShim() {
     const script = injectNovncStorageShim("<head>").match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
     const listeners: ((event: unknown) => void)[] = [];
@@ -452,6 +460,14 @@ describe("noVNC frame state report", () => {
       mutate: () => observer?.(),
     };
   }
+
+  it("coalesces input without sending keys or pointer positions to either client", () => {
+    const p = page({ nativeApp: true });
+    p.windowListeners.keydown?.({ key: "x" });
+    p.windowListeners.pointerdown?.({ x: 20, y: 10 });
+    expect(p.posted.slice(1)).toEqual([{ rakazoScreen: "input" }]);
+    expect(p.nativePosted.slice(1)).toEqual([JSON.stringify({ rakazoScreen: "input" })]);
+  });
 
   it("posts loading at once, then follows noVNC's connection classes", () => {
     const p = page();

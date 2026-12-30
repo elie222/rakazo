@@ -1,5 +1,6 @@
 import { simpleCommand } from "../screens/linux-desktop.test-support.js";
 import { encodeTarEntry } from "./exec-computer.js";
+import { findEntryRecord } from "./workspace-shell.test-support.js";
 
 export type ExecOutput = { stdout?: string | Buffer; stderr?: string | Buffer; code?: number };
 
@@ -43,7 +44,12 @@ export function execComputerShell() {
         const relative = name.slice(directory.length + 1);
         if (!command.includes("-maxdepth")) stdout += `${relative}\0`;
         else if (!relative.includes("/"))
-          stdout += `${relative}\0f\0${file.content.length}\0${file.executable ? "700" : "600"}\0`;
+          stdout += findEntryRecord(
+            "f",
+            file.content.length,
+            file.executable ? "700" : "600",
+            relative,
+          );
       }
       return { stdout };
     }

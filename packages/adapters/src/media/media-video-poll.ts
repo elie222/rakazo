@@ -1,17 +1,25 @@
 import type {
   AdapterContext,
   ArtifactStore,
+  GeneratedMedia,
   JobPublisher,
-  MediaGenerationProvider,
 } from "@rakazo/adapter-kit";
 import { mediaPollJob } from "@rakazo/adapter-kit";
+import type { MediaJobStatus } from "@rakazo/core";
+import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { lockRows, ownerStillActive, releaseMediaHold, settleMediaHold } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { mediaVideoWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
+import { GENERATED_VIDEO_MAX_BYTES } from "./media-generation-provider.js";
 import { generateMediaFromTool, MEDIA_JOB_KIND } from "./media-generation-tools.js";
+import type { MediaSourceDeps } from "./media-sources.js";
+import { mediaVideoProviderForSource, readMediaJobSource } from "./media-sources.js";
+import type { OwnKeyMediaSpend } from "./media-spend.js";
+import { recordOwnKeyMediaSpend } from "./media-spend.js";
 
 /** A short video takes minutes; one still unfinished after this is reported as failed. */
 export const MEDIA_POLL_DEADLINE_MS = 60 * 60_000;
@@ -21,17 +29,18 @@ const ABANDONED_POLL_LOCK_MS = 10 * 60_000;
 const ERROR_GRACE_MS = 15 * 60_000;
 /** Longer than the widest poll interval, so a job left this long lost its scheduled poll. */
 const STALLED_MS = 10 * 60_000;
-const PENDING_STATUSES = ["media_pending", "media_polling"];
+const PENDING_STATUSES: MediaJobStatus[] = ["media_pending", "media_polling"];
+/** A submission still in flight holds its price this long, so a crashed turn frees it. */
+const SUBMISSION_HOLD_MS = 10 * 60_000;
 /** Images share the job kind but finish within their turn; only videos are polled. */
 const VIDEO_JOB = { kind: MEDIA_JOB_KIND, request: { path: ["tool"], equals: "generate_video" } };
 
-export interface MediaVideoDeps {
+export interface MediaVideoDeps extends MediaSourceDeps {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  events: Pick<ThreadEvents, "notify">;
+  events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
   artifacts?: ArtifactStore;
   maxUploadSizeBytes?: number;
-  mediaGeneration?: MediaGenerationProvider;
 }
 
 type MediaRun = { id: string; threadId: string; botId: string; userId: string; spaceId: string };
@@ -73,15 +82,22 @@ export function mediaDelivery(
 ) {
   return {
     attach: (
-      output: { bytes: Uint8Array },
+      output: GeneratedMedia,
       fileName: string,
-      job: { id: string; result: { provider: string; jobId?: string } },
+      job: {
+        id: string;
+        result: { provider: string; jobId?: string };
+        hold?: { costMicros: number };
+        spend?: OwnKeyMediaSpend;
+      },
     ) =>
       attachWorkspaceFileToThread(
         {
           prisma: deps.prisma,
           artifacts: deps.artifacts,
-          maxUploadSizeBytes: deps.maxUploadSizeBytes,
+          maxUploadSizeBytes:
+            output.mimeType === "video/mp4" ? GENERATED_VIDEO_MAX_BYTES : deps.maxUploadSizeBytes,
+          events: deps.events,
         },
         {
           spaceId: run.spaceId,
@@ -105,6 +121,8 @@ export function mediaDelivery(
               },
             });
             if (!checkpointed.count) throw new Error("Media attachment was already checkpointed");
+            if (job.hold) await settleMediaHold(tx, job.id, job.hold.costMicros);
+            if (job.spend) await recordOwnKeyMediaSpend(tx, run, job.id, job.spend);
           },
         },
       ),
@@ -117,7 +135,7 @@ export function mediaDelivery(
         // Commit completion with the message so a restarted poll cannot post twice, and a job
         // closed meanwhile is never posted.
         const claimed = await tx.externalEffect.updateMany({
-          where: { id: jobId, status: "media_polling" },
+          where: { id: jobId, status: mediaJobStatusSources("media_completed") },
           data: {
             status: "media_completed",
             result: { provider: options.providerId, artifactId },
@@ -149,33 +167,22 @@ class MediaRecipientGone extends Error {}
 
 /**
  * Whether the chat that asked can still receive the video: its bot and owner remain and it was
- * not cleared since. In a transaction, the thread row is locked first, as clearing a chat does.
+ * not cleared since.
  */
 async function recipientRemains(
   db: Prisma.TransactionClient,
   run: MediaRun,
   threadGeneration: number | undefined,
 ): Promise<boolean> {
-  const thread = await db.thread.updateMany({
+  const thread = await db.thread.count({
     where: {
       id: run.threadId,
       spaceId: run.spaceId,
       ...(threadGeneration === undefined ? {} : { historyCompactionGeneration: threadGeneration }),
     },
-    data: { nextEventSeq: { increment: 0 } },
   });
-  if (!thread.count) return false;
-  const [member, bot] = await Promise.all([
-    db.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-      select: { id: true },
-    }),
-    db.bot.findFirst({
-      where: { id: run.botId, spaceId: run.spaceId, archivedAt: null },
-      select: { id: true },
-    }),
-  ]);
-  return Boolean(member && bot);
+  if (!thread) return false;
+  return ownerStillActive(db, run);
 }
 
 /**
@@ -183,9 +190,8 @@ async function recipientRemains(
  * failed or expired one is marked failed; either way the bot gets one turn to follow up.
  */
 export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: string }) {
-  const provider = deps.mediaGeneration;
   const artifacts = deps.artifacts;
-  if (!provider?.capabilities.video || !artifacts) return;
+  if (!artifacts) return;
   const job = await deps.prisma.externalEffect.findFirst({
     where: { id: payload.jobId, ...VIDEO_JOB, status: { in: PENDING_STATUSES } },
     select: {
@@ -206,6 +212,12 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
   });
   if (!job) return;
   const { thread, ...run } = job.run;
+  const source = readMediaJobSource(job);
+  const provider = source && (await mediaVideoProviderForSource(deps, run, source));
+  // A hosted job waits for the deployment to offer video again; one whose connection is gone
+  // or whose source is unreadable can never finish, so it is reported failed below.
+  const lost = !provider?.capabilities.video;
+  if (lost && source?.kind === "hosted") return;
   const saved = (job.request as { threadGeneration?: unknown }).threadGeneration;
   const threadGeneration = typeof saved === "number" ? saved : undefined;
   const expired = Date.now() - job.createdAt.getTime() >= MEDIA_POLL_DEADLINE_MS;
@@ -216,14 +228,18 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     (threadGeneration === undefined && expired) ||
     !(await recipientRemains(deps.prisma, run, threadGeneration))
   ) {
-    await deps.prisma.externalEffect.updateMany({
-      where: { id: job.id, status: { in: PENDING_STATUSES } },
-      data: { status: "media_failed" },
+    await deps.prisma.$transaction(async (tx) => {
+      const closed = await tx.externalEffect.updateMany({
+        where: { id: job.id, status: { in: PENDING_STATUSES } },
+        data: { status: "media_failed" },
+      });
+      if (closed.count) await releaseMediaHold(tx, job.id);
     });
     return;
   }
   let wakeRunId: string | null = null;
   const onSettled = async (tx: Prisma.TransactionClient, status: Settled) => {
+    await lockRows(tx, { threads: run.threadId });
     if (!(await recipientRemains(tx, run, threadGeneration))) {
       // Undo the post; the next check finds the recipient gone and closes the job.
       if (status === "completed") throw new MediaRecipientGone();
@@ -231,6 +247,33 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     }
     wakeRunId = await queueWake(tx, job.id, run, status === "completed");
   };
+  // Only a released or abandoned claim is taken, so a check still in flight decides instead.
+  const fail = () =>
+    deps.prisma.$transaction(async (tx) => {
+      const failed = await tx.externalEffect.updateMany({
+        where: {
+          id: job.id,
+          OR: [
+            { status: "media_pending" },
+            {
+              status: "media_polling",
+              updatedAt: { lt: new Date(Date.now() - ABANDONED_POLL_LOCK_MS) },
+            },
+          ],
+        },
+        data: { status: "media_failed" },
+      });
+      if (failed.count) {
+        await onSettled(tx, "failed");
+        await releaseMediaHold(tx, job.id);
+      }
+      return failed.count > 0;
+    });
+  if (!source || !provider || lost) {
+    if (!(await fail())) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
+    if (wakeRunId) await wakeRun(deps.jobs, wakeRunId);
+    return;
+  }
   const operationId = `media.poll:${job.id}`;
   const context: AdapterContext = {
     operationId,
@@ -246,6 +289,7 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     executionId: operationId,
     recoverOnly: true,
     provider,
+    source,
     prisma: deps.prisma,
     context,
     run,
@@ -264,27 +308,9 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     !settled &&
     expired &&
     (!unanswered || Date.now() - job.createdAt.getTime() >= MEDIA_POLL_DEADLINE_MS + ERROR_GRACE_MS)
-  ) {
-    // Still unfinished after the final check: report it failed. Only a released or abandoned
-    // claim is taken, so a check still in flight decides instead.
-    settled = await deps.prisma.$transaction(async (tx) => {
-      const failed = await tx.externalEffect.updateMany({
-        where: {
-          id: job.id,
-          OR: [
-            { status: "media_pending" },
-            {
-              status: "media_polling",
-              updatedAt: { lt: new Date(Date.now() - ABANDONED_POLL_LOCK_MS) },
-            },
-          ],
-        },
-        data: { status: "media_failed" },
-      });
-      if (failed.count) await onSettled(tx, "failed");
-      return failed.count > 0;
-    });
-  }
+  )
+    // Still unfinished after the final check: report it failed.
+    settled = await fail();
   // Still running, briefly locked by another check, or a provider error: try again later.
   if (!settled) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
   if (wakeRunId) await wakeRun(deps.jobs, wakeRunId);
@@ -303,23 +329,13 @@ async function queueWake(
     select: { id: true },
   });
   if (prior) return null;
-  const task = await tx.task.create({
-    data: {
-      spaceId: run.spaceId,
-      botId: run.botId,
-      threadId: run.threadId,
-      userId: run.userId,
-      prompt: mediaVideoWakePrompt(jobId, completed),
-      status: "queued",
-    },
-  });
   const wake = await tx.run.create({
     data: {
       spaceId: run.spaceId,
       botId: run.botId,
       threadId: run.threadId,
       userId: run.userId,
-      taskId: task.id,
+      prompt: mediaVideoWakePrompt(jobId, completed),
       status: "queued",
       trigger: "media",
       clientNonce,
@@ -335,7 +351,10 @@ async function queueWake(
 export async function reconcileMediaVideos(
   deps: Pick<MediaVideoDeps, "prisma" | "jobs" | "mediaGeneration">,
 ) {
-  if (!deps.mediaGeneration?.capabilities.video) return;
+  // Without hosted video only a connection's jobs can progress; hosted ones wait, unpolled.
+  const madeBy = deps.mediaGeneration?.capabilities.video
+    ? {}
+    : { AND: [{ request: { path: ["mediaSource", "kind"], equals: "connection" } }] };
   const now = Date.now();
   const pageSize = 100;
   let after: string | undefined;
@@ -343,6 +362,7 @@ export async function reconcileMediaVideos(
     const page = await deps.prisma.externalEffect.findMany({
       where: {
         ...VIDEO_JOB,
+        ...madeBy,
         status: { in: PENDING_STATUSES },
         updatedAt: { lt: new Date(now - STALLED_MS) },
       },
@@ -367,4 +387,44 @@ export async function reconcileMediaVideos(
     if (page.length < pageSize) return;
     after = page.at(-1)?.id;
   }
+}
+
+/**
+ * Settles the credit hold of a media job that stopped without settling it, or says when to look
+ * again. A job with stored output is charged its held price; one that ended without output, or
+ * outlived its submission or poll deadline, is released, and is still charged if it finishes later.
+ */
+export async function reconcileMediaHold(
+  prisma: PrismaClient,
+  jobId: string,
+  now = new Date(),
+): Promise<Date | null> {
+  const job = await prisma.externalEffect.findUnique({
+    where: { id: jobId },
+    select: { status: true, createdAt: true, request: true, result: true },
+  });
+  const stored = Boolean(
+    job &&
+      (job.status === "media_completed" ||
+        (job.result as { artifactId?: unknown } | null)?.artifactId),
+  );
+  if (
+    job &&
+    !stored &&
+    (job.status === "media_submitting" || PENDING_STATUSES.includes(job.status as MediaJobStatus))
+  ) {
+    const until =
+      job.createdAt.getTime() +
+      (job.status === "media_submitting"
+        ? SUBMISSION_HOLD_MS
+        : MEDIA_POLL_DEADLINE_MS + ERROR_GRACE_MS);
+    if (until > now.getTime()) return new Date(until);
+  }
+  const heldMicros = (job?.request as { heldMicros?: unknown } | undefined)?.heldMicros;
+  await prisma.$transaction((tx) =>
+    stored && typeof heldMicros === "number"
+      ? settleMediaHold(tx, jobId, heldMicros, true)
+      : releaseMediaHold(tx, jobId),
+  );
+  return null;
 }

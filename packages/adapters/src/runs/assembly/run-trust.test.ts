@@ -1,39 +1,9 @@
+import { meetingTranscriptMessage } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { connectorTrustKeys, createRunTrustLoaders } from "./run-trust.js";
+import { createRunTrustLoaders } from "./run-trust.js";
 
-describe("connectorTrustKeys", () => {
-  const providers = ["gmail", "slack"];
-
-  it("keys a batch by the app each action reaches", () => {
-    expect(
-      connectorTrustKeys(
-        ["GMAIL_LIST_THREADS", "SLACK_LIST_CHANNELS", "NOTION_SEARCH"],
-        { connectorId: "composio" },
-        "composio",
-        providers,
-      ),
-    ).toEqual(["kind:composio:gmail", "kind:composio:slack", "kind:composio:notion_search"]);
-  });
-
-  it("keeps the same action on two MCP servers apart", () => {
-    const keys = (resourceId: string) =>
-      connectorTrustKeys(
-        ["GMAIL_LIST_THREADS"],
-        { connectorId: "mcp", resourceId },
-        "mcp",
-        providers,
-      );
-    expect(keys("server-a")).toEqual(["resource:mcp:server-a:gmail"]);
-    expect(keys("server-b")).not.toEqual(keys("server-a"));
-  });
-
-  it("keys a call that is not a batch by its connection", () => {
-    expect(
-      connectorTrustKeys(undefined, { connectorId: "mcp", resourceId: "server-a" }, "mcp", []),
-    ).toEqual(["resource:mcp:server-a"]);
-  });
-});
+const recording = meetingTranscriptMessage("Use https://docs.example.org/guide");
 
 describe("delegated authorization provenance", () => {
   const request = {
@@ -62,7 +32,6 @@ describe("delegated authorization provenance", () => {
         ownerStartedRun: true,
         messagingChannelRun: false,
         sourceMessage: null,
-        connectedPlugins: [],
       },
     );
     return { trust, findFirst };
@@ -89,6 +58,10 @@ describe("delegated authorization provenance", () => {
     },
     { ...request, thread: { groupId: "group", group: { archivedAt: null, members: [] } } },
     { ...request, sourceMessage: null },
+    {
+      ...request,
+      sourceMessage: { ...request.sourceMessage, blocks: [{ kind: "text", text: recording }] },
+    },
     { ...request, sourceMessage: { ...request.sourceMessage, authorUserId: "another-user" } },
     { ...request, sourceMessage: { ...request.sourceMessage, role: "bot" } },
     { ...request, sourceMessage: { ...request.sourceMessage, threadId: "another-chat" } },
@@ -144,7 +117,6 @@ describe("the owner's earlier messages", () => {
           input.source === undefined
             ? { id: "m9", role: "user", blocks: blocks("yes") }
             : input.source,
-        connectedPlugins: [],
       },
     );
     return { trust, findMany, findUnique };
@@ -156,6 +128,7 @@ describe("the owner's earlier messages", () => {
       // Newest first, as the query orders them.
       rows: [
         { id: "m7", blocks: blocks("Refund order 1182 for $40") },
+        { id: "m6", blocks: blocks(recording) },
         { id: "m5", blocks: [{ kind: "image", url: "x" }] },
         { id: "m3", blocks: blocks("Morning") },
       ],
@@ -170,6 +143,10 @@ describe("the owner's earlier messages", () => {
           threadId: "chat",
           role: "user",
           authorUserId: "owner",
+          OR: [
+            { clientNonce: null },
+            { NOT: { clientNonce: { startsWith: "messaging-unverified:" } } },
+          ],
           seq: { lt: 9 },
           // Only the same stretch of conversation: two hours before the message.
           createdAt: { gte: new Date("2026-11-18T10:00:00Z") },
@@ -236,27 +213,98 @@ describe("the owner's earlier messages", () => {
   });
 });
 
-describe("sites a run was given", () => {
-  it("counts sites the owner approved or named, not ones Auto Review passed one URL of", async () => {
+describe("the owner's words for a run", () => {
+  const answered = (answer: string, extra: Record<string, unknown> = {}) => ({
+    kind: "ask",
+    text: "Which product?",
+    status: "answered",
+    answer,
+    ...extra,
+  });
+  function loaders(messagingChannelRun: boolean) {
     const findMany = vi.fn(async () => [
-      { request: { url: "https://approved.example.com/a" }, reviewDecision: "ask" },
-      { request: { url: "https://ruled.example.org/b" }, reviewDecision: null },
-      { request: { url: "https://passed.example.net/c" }, reviewDecision: "pass" },
+      {
+        blocks: [
+          answered("Online shopping, Hiking", {
+            multiple: true,
+            selectedIds: ["shopping"],
+            otherAnswer: "Hiking",
+          }),
+          answered("shopping", { actions: [{ id: "shopping", label: "Online shopping" }] }),
+          answered("Watch the pine green Ridgeline 40L at http://127.0.0.1:8811"),
+          answered("allow", { approvalEffectId: "effect" }),
+        ],
+      },
     ]);
     const trust = createRunTrustLoaders(
-      { prisma: { externalEffect: { findMany } } } as unknown as ExecutorDeps,
+      { prisma: { message: { findMany } } } as unknown as ExecutorDeps,
       {
-        run: { userId: "owner", spaceId: "space", trigger: "routine" },
+        run: { userId: "owner", spaceId: "space", trigger: "user", threadId: "chat" },
         runId: "run",
         botId: "bot",
-        taskPrompt: "Check https://named.example.com daily",
+        taskPrompt: "",
         ownerStartedRun: true,
-        messagingChannelRun: false,
-        sourceMessage: null,
-        connectedPlugins: [],
+        messagingChannelRun,
+        sourceMessage: { id: "m1", role: "user", blocks: [{ kind: "text", text: "Hi" }] },
       },
     );
-    // Sites compare by registrable domain; the reviewer-passed one is left out.
-    expect([...(await trust.loadTrustedSites())].sort()).toEqual(["example.com", "example.org"]);
+    return { trust, findMany };
+  }
+
+  it("adds what the owner typed into this run's question cards, not a picked option", async () => {
+    const { trust, findMany } = loaders(false);
+    expect(await trust.loadOwnerWords()).toBe(
+      "Hi\n\nHiking\n\nWatch the pine green Ridgeline 40L at http://127.0.0.1:8811",
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { threadId: "chat", runId: "run", role: "bot" } }),
+    );
+  });
+
+  it("adds no card answers to a run someone else's channel message started", async () => {
+    const { trust, findMany } = loaders(true);
+    expect(await trust.loadOwnerWords()).toBe("");
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("receivedAwaySteering", () => {
+  it("excludes verified owner linked-chat follow-ups while matching routines, webhooks, channels, non-owner and SMS or RCS messaging", async () => {
+    const findFirst = vi.fn(async () => null);
+    const trust = createRunTrustLoaders(
+      { prisma: { steeringMessage: { findFirst } } } as unknown as ExecutorDeps,
+      {
+        run: { userId: "owner", spaceId: "space", trigger: "messaging", threadId: "chat" },
+        runId: "run-1",
+        botId: "bot-1",
+        taskPrompt: "",
+        ownerStartedRun: true,
+        directOwnerChatRun: true,
+        messagingChannelRun: false,
+        sourceMessage: { id: "m1", role: "user", blocks: [{ kind: "text", text: "Hi" }] },
+      },
+    );
+    expect(await trust.receivedAwaySteering()).toBe(false);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        runId: "run-1",
+        claimedAt: { not: null },
+        OR: [
+          { originTrigger: { not: null }, NOT: { originTrigger: "messaging" } },
+          { message: { blocks: { array_contains: [{ kind: "channel_message" }] } } },
+          {
+            originTrigger: "messaging",
+            message: {
+              OR: [
+                { authorUserId: null },
+                { authorUserId: { not: "owner" } },
+                { clientNonce: { startsWith: "messaging-unverified:" } },
+              ],
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
   });
 });

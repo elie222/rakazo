@@ -1,26 +1,30 @@
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
-import { getArtifactById } from "../artifacts/artifacts";
 
-vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
+vi.mock("../settings/ai-consent", () => ({
+  promptAiConsent: vi.fn(),
+  promptPageRevisionConsent: vi.fn(),
+}));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 import type { RpcInput } from "@rakazo/contracts";
-import { isServerUnreachable } from "@rakazo/core";
+import { isServerUnreachable, MAX_RPC_RESPONSE_BYTES } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listUserDevices, removeUserDevice } from "../account/user-devices";
+import { artifactContentRead } from "../artifacts/artifact-detail-read";
 import { changePassword } from "../auth/api-auth.js";
 import { resumeLiveNotifications } from "../notifications/live-notifications.js";
-import { promptAiConsent } from "../settings/ai-consent";
+import { queryClient } from "../query/query";
+import { promptAiConsent, promptPageRevisionConsent } from "../settings/ai-consent";
 import type { UnsentDisk } from "../thread/send/thread-feedback.js";
 import { configureUnsentSends } from "../thread/send/thread-feedback.js";
 import {
   captureApiRequestContext,
+  configureClientBuild,
   fetchAuthenticatedAccountJson,
   fetchMobileJson,
   isServerReachable,
-  MAX_MOBILE_RPC_RESPONSE_BYTES,
   rpc,
   selectedSpaceId,
   setCachedApiBase,
@@ -34,11 +38,6 @@ import type { MobileModelCredential } from "./mobile-types.js";
 import { saveServerHeaders } from "./server-headers";
 import { restoreSessionToken, saveSessionToken } from "./session.js";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -274,7 +273,7 @@ describe("mobile API requests", () => {
       }),
     );
 
-    const result = getArtifactById("artifact-1").then(
+    const result = queryClient.fetchQuery(artifactContentRead("artifact-1")).then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
     );
@@ -291,7 +290,7 @@ describe("mobile API requests", () => {
       vi.fn(async () => new Response(new ReadableStream({ cancel }))),
     );
 
-    const pending = getArtifactById("artifact-1");
+    const pending = queryClient.fetchQuery({ ...artifactContentRead("artifact-1"), staleTime: 0 });
     const rejection = expect(pending).rejects.toThrow("Request timed out");
     await vi.advanceTimersByTimeAsync(119_999);
     expect(cancel).not.toHaveBeenCalled();
@@ -564,6 +563,54 @@ describe("mobile API requests", () => {
     ]);
   });
 
+  it("asks for the Page revision recipient before sending, and blocks when declined", async () => {
+    const recipient = {
+      key: "page-model",
+      name: "Example AI",
+      use: "model",
+      detail: "",
+      allowed: false,
+    };
+    const calls: { path: string; input: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const path = new URL(String(url)).pathname;
+        calls.push({ path, input: JSON.parse(String(init?.body)).json });
+        return jsonResponse({
+          json: path.endsWith("/status")
+            ? { scope: "page-scope", version: "test-version", recipients: [recipient] }
+            : { ok: true },
+        });
+      }),
+    );
+    const input = { pageId: "page-a", commentId: "comment-a" };
+    vi.mocked(promptPageRevisionConsent).mockResolvedValueOnce(false);
+    await expect(rpc("pageReviews/askRevision", input)).rejects.toThrow("AI data sharing");
+    const status = {
+      path: "/rpc/aiConsent/status",
+      input: { pageId: input.pageId, uses: ["model"] },
+    };
+    expect(calls).toEqual([status]);
+    calls.length = 0;
+
+    vi.mocked(promptPageRevisionConsent).mockResolvedValueOnce(true);
+    await expect(rpc("pageReviews/askRevision", input)).resolves.toEqual({ ok: true });
+    expect(calls).toEqual([
+      status,
+      {
+        path: "/rpc/aiConsent/allow",
+        input: {
+          pageId: input.pageId,
+          scope: "page-scope",
+          version: "test-version",
+          keys: ["page-model"],
+        },
+      },
+      { path: "/rpc/pageReviews/askRevision", input },
+    ]);
+  });
+
   it.each([true, false])("explains the mobile upgrade requirement with JSON=%s", async (json) => {
     const fetchMock = vi.fn(async () =>
       json
@@ -630,6 +677,46 @@ describe("mobile API requests", () => {
       "/rpc/threads/send",
     ]);
     expect(promptAiConsent).toHaveBeenLastCalledWith(recipient, "https://example.com/privacy");
+  });
+
+  it("does not prompt or grant if a Page closes during disclosure lookup", async () => {
+    vi.mocked(promptAiConsent).mockClear();
+    const waiting = deferred<Response>();
+    const started = deferred<void>();
+    const fetchMock = vi.fn(async () => {
+      started.resolve();
+      return waiting.promise;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const page = new AbortController();
+    const run = rpc(
+      "routines/runFromPage",
+      {
+        pageId: "page-a",
+        routineId: "restored-key",
+        version: 1,
+        revision: "a".repeat(64),
+        clientNonce: "b9e039de-ddfc-4f96-90d1-18de7b4620c8",
+      },
+      { signal: page.signal },
+    );
+    const done = expect(run).rejects.toThrow();
+    await started.promise;
+    page.abort();
+    waiting.resolve(
+      jsonResponse({
+        json: {
+          scope: "page",
+          version: "test-version",
+          recipients: [
+            { key: "provider", name: "Example AI", use: "model", detail: "", allowed: false },
+          ],
+        },
+      }),
+    );
+    await done;
+    expect(promptAiConsent).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("coalesces concurrent mobile consent checks before sending each request once", async () => {
@@ -719,7 +806,7 @@ describe("mobile API requests", () => {
       vi.fn(async () =>
         jsonResponse(
           { json: { ok: true } },
-          { headers: { "content-length": String(MAX_MOBILE_RPC_RESPONSE_BYTES + 1) } },
+          { headers: { "content-length": String(MAX_RPC_RESPONSE_BYTES + 1) } },
         ),
       ),
     );
@@ -949,6 +1036,71 @@ describe("mobile API requests", () => {
     expect(clear).not.toHaveBeenCalled();
   });
 
+  it("probes a removed chat Space without replaying the chat or clearing a newer selection", async () => {
+    const store = new Map([
+      ["rakazo.session_token", "session-token"],
+      ["rakazo.space_id", "space-removed"],
+    ]);
+    mockSecureStore(store);
+    await loadApiBase();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"))
+      .mockResolvedValueOnce(rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"))
+      .mockResolvedValueOnce(jsonResponse({ json: { spaces: [] } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const stale = await captureApiRequestContext();
+    await selectSpace("space-other");
+    await selectSpace("space-removed");
+    const read = (requestContext: typeof stale) =>
+      rpc("threads/get", { botId: "bot" }, { requestContext });
+    await expect(read(stale)).rejects.toThrow("Unauthorized");
+    expect(selectedSpaceId()).toBe("space-removed");
+    await expect(read(await captureApiRequestContext())).rejects.toThrow("Unauthorized");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2]![0]).toContain("/rpc/spaces/list");
+    expect(fetchMock.mock.calls[2]![1].headers["x-rakazo-space-id"]).toBeUndefined();
+    expect(selectedSpaceId()).toBeNull();
+    expect(store.has("rakazo.space_id")).toBe(false);
+    expect(store.get("rakazo.session_token")).toBe("session-token");
+  });
+
+  it("rejects an expired session and recovers a stale Space for a pinned me read", async () => {
+    const store = new Map([
+      ["rakazo.session_token", "session-token"],
+      ["rakazo.space_id", "space-removed"],
+    ]);
+    mockSecureStore(store);
+    await loadApiBase();
+    const rejected = vi.fn();
+    const unsubscribe = subscribeSessionRejected(rejected);
+    try {
+      const staleSpaceFetch = vi
+        .fn()
+        .mockResolvedValueOnce(rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"))
+        .mockResolvedValueOnce(jsonResponse({ json: { billingEnabled: true } }));
+      vi.stubGlobal("fetch", staleSpaceFetch);
+      await expect(
+        rpc("me", {}, { requestContext: await captureApiRequestContext() }),
+      ).resolves.toEqual({ billingEnabled: true });
+      expect(selectedSpaceId()).toBeNull();
+      expect(store.has("rakazo.space_id")).toBe(false);
+      expect(rejected).not.toHaveBeenCalled();
+
+      const deadSessionFetch = vi
+        .fn()
+        .mockResolvedValueOnce(rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"));
+      vi.stubGlobal("fetch", deadSessionFetch);
+      await expect(
+        rpc("me", {}, { requestContext: await captureApiRequestContext() }),
+      ).rejects.toThrow("Unauthorized");
+      expect(rejected).toHaveBeenCalledOnce();
+      expect(store.has("rakazo.session_token")).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("checks Space access before treating a 401 as a rejected session", async () => {
     const store = new Map<string, string>([
       ["rakazo.session_token", "session-token"],
@@ -1150,5 +1302,25 @@ describe("mobile API requests", () => {
     expect(fetchMock.mock.calls[0]![1].headers["x-rakazo-space-id"]).toBe("space-support");
     expect(String(fetchMock.mock.calls[1]![0])).toContain("/rpc/spaces/list");
     expect(fetchMock.mock.calls[1]![1].headers["x-rakazo-space-id"]).toBeUndefined();
+  });
+
+  it("cleans up the request when building auth headers fails", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    const failure = new Error("build headers unavailable");
+    configureClientBuild({
+      headers: () => {
+        throw failure;
+      },
+      onUpdateRequired: vi.fn(),
+    });
+    try {
+      await expect(rpc("bots/list", {}, { signal: controller.signal })).rejects.toBe(failure);
+      expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      configureClientBuild({ headers: () => ({}), onUpdateRequired: vi.fn() });
+    }
   });
 });

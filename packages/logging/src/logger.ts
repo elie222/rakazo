@@ -43,14 +43,6 @@ class LoggerImpl implements Logger {
   }
 
   error(message: string, errorOrBindings?: unknown, bindings?: LogBindings): void {
-    if (errorOrBindings === undefined) {
-      this.emit("error", message);
-      return;
-    }
-    if (isPlainBindings(errorOrBindings)) {
-      this.emit("error", message, { ...errorOrBindings, ...bindings });
-      return;
-    }
     this.emit("error", message, bindings, errorOrBindings);
   }
 
@@ -74,19 +66,29 @@ class LoggerImpl implements Logger {
   async flush(options?: { timeoutMs?: number }): Promise<void> {
     const timeoutMs = options?.timeoutMs ?? DEFAULT_FLUSH_MS;
     const flushing = Promise.all(this.sinks.map((sink) => guardedFlush(sink.flush?.bind(sink))));
-    await Promise.race([
-      flushing,
-      new Promise<void>((resolve) => {
-        setTimeout(resolve, timeoutMs).unref?.();
-      }),
-    ]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        flushing,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   private emit(level: EmitLevel, message: string, bindings?: LogBindings, error?: unknown): void {
     if (LOG_LEVELS[level] < LOG_LEVELS[this.level]) return;
     // A binding that throws while it is read loses only its own line, never the caller's work.
     try {
-      this.write(level, message, bindings, error);
+      if (isPlainBindings(error)) {
+        this.write(level, message, { ...error, ...bindings });
+      } else {
+        this.write(level, message, bindings, error);
+      }
     } catch (failure) {
       reportDroppedLine(failure);
     }

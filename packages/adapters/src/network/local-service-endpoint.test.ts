@@ -1,5 +1,5 @@
 import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryProviderPrivateEndpointRequiredError } from "../providers/memory/serenity/serenity-memory-provider.js";
 import type { LocalServiceConnection } from "./local-service-endpoint.js";
@@ -7,6 +7,7 @@ import {
   classifyLocalServiceSettings,
   fetchLocalService,
   LocalServiceHost,
+  localServiceRequiresPrivateEndpoint,
   pinLocalServiceHost,
 } from "./local-service-endpoint.js";
 import type { ResolvedAddress } from "./network-address.js";
@@ -56,9 +57,45 @@ describe("private memory DNS deadlines", () => {
       { address: "10.0.0.2", family: 4 },
     ]);
   });
+
+  it("clears a failed pin attempt when the awaiting caller already aborted", async () => {
+    const firstAttempt = deferred<ResolvedAddress[]>();
+    const resolveHostname = vi
+      .fn<() => Promise<ResolvedAddress[]>>()
+      .mockReturnValueOnce(firstAttempt.promise)
+      .mockResolvedValueOnce([{ address: "10.0.0.2", family: 4 }]);
+    const host = new LocalServiceHost(baseUrl, "private", resolveHostname);
+    const cancelled = new AbortController();
+    const first = host.block(cancelled.signal);
+    cancelled.abort(new Error("caller stopped"));
+    expect(await first).toBe("caller stopped");
+    firstAttempt.reject(new Error("temporary DNS failure"));
+    await flush();
+    expect(await host.block()).toBeNull();
+    expect(resolveHostname).toHaveBeenCalledTimes(2);
+    expect(host.withPin<LocalServiceConnection>({ baseUrl }).pinnedAddresses).toEqual([
+      { address: "10.0.0.2", family: 4 },
+    ]);
+  });
 });
 
 describe("self-hosted trust by resolved address", () => {
+  it("needs the private-endpoint setting for every mode except cloud and checked public servers", () => {
+    const baseUrl = "http://memory.internal:8000";
+    expect(localServiceRequiresPrivateEndpoint({})).toBe(false);
+    expect(localServiceRequiresPrivateEndpoint({ mode: "cloud" })).toBe(false);
+    for (const mode of ["local", " local ", "LOCAL", ""]) {
+      expect(localServiceRequiresPrivateEndpoint({ mode, baseUrl })).toBe(true);
+    }
+    expect(
+      localServiceRequiresPrivateEndpoint({ mode: "local", baseUrl, endpointTrust: "public" }),
+    ).toBe(false);
+    // A mark only means anything for local mode.
+    expect(localServiceRequiresPrivateEndpoint({ mode: "LOCAL", endpointTrust: "public" })).toBe(
+      true,
+    );
+  });
+
   it("reaches a public HTTPS server without the private-endpoint setting, pinned", async () => {
     await expect(
       pinLocalServiceHost(publicUrl, { resolveHostname: answers("203.0.113.10") }),

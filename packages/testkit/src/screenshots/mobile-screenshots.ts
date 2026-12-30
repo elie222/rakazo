@@ -13,12 +13,13 @@ import {
   PipedreamConnector,
   ThirdPartyConnectorEmulator,
 } from "@rakazo/adapters";
-import { callRequestClientNonce } from "@rakazo/core";
+import { callRequestClientNonce, errorMessage } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createThreadMessage } from "@rakazo/db";
 import { disposableDatabaseEnv } from "../cli/postgres.js";
 import { runProcess } from "../cli/process.js";
 import { sessionCookieHeader } from "../index.js";
+import { ensureMcpServer } from "./mcp-server-fixture.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const REPORT_DIR = path.join(ROOT, "test-report", "mobile-screenshots");
@@ -418,6 +419,23 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     blocks: [{ kind: "text", text: "The fixture workspace is ready." }],
   });
   await createThreadMessage(prisma, {
+    threadId: botThread.id,
+    role: "bot",
+    botId: researcher.id,
+    blocks: [
+      {
+        kind: "text",
+        text: [
+          "| Step | Owner | Status |",
+          "| --- | --- | ---: |",
+          "| Quotes | Dana | Done |",
+          "| Changelog | Sam | In review |",
+          "| Announcement draft for the launch | Writer | Waiting |",
+        ].join("\n"),
+      },
+    ],
+  });
+  await createThreadMessage(prisma, {
     threadId: groupThread.id,
     role: "user",
     blocks: [{ kind: "text", text: "Coordinate the fixture launch plan." }],
@@ -429,23 +447,13 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     blocks: [{ kind: "text", text: "The fixture launch plan is ready." }],
   });
 
-  const task = await prisma.task.create({
-    data: {
-      spaceId: botThread.spaceId,
-      userId: botThread.userId,
-      botId: researcher.id,
-      threadId: botThread.id,
-      prompt: "Prepare the fixture workspace",
-      status: "completed",
-    },
-  });
   const run = await prisma.run.create({
     data: {
       spaceId: botThread.spaceId,
       userId: botThread.userId,
       botId: researcher.id,
       threadId: botThread.id,
-      taskId: task.id,
+      prompt: "Prepare the fixture workspace",
       status: "completed",
       trigger: "user",
       modelProvider: "scripted",
@@ -476,7 +484,7 @@ async function seedFixture(app: App, prisma: PrismaClient) {
       userId: botThread.userId,
       botId: researcher.id,
       threadId: botThread.id,
-      taskId: task.id,
+      prompt: "Prepare the fixture workspace",
       status: "completed",
       trigger: "bot_message",
       modelProvider: "scripted",
@@ -506,6 +514,11 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     runId: peerRun.id,
     markUnread: false,
     blocks: [{ kind: "text", text: "Update from Writer: The fixture launch note is drafted." }],
+  });
+  await ensureMcpServer(prisma, {
+    spaceId: botThread.spaceId,
+    userId: botThread.userId,
+    botIds: [researcher.id, writer.id],
   });
 
   return {
@@ -556,7 +569,7 @@ async function waitForHealth(url: string, timeoutMs: number) {
       if (response.ok) return;
       lastError = `HTTP ${response.status}`;
     } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
+      lastError = errorMessage(error);
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }

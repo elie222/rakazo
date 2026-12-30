@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -34,11 +34,11 @@ vi.mock("../api/session", () => ({
 vi.mock("../notifications/live-notifications", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
 }));
-vi.mock("expo-secure-store", () => ({ setItemAsync: vi.fn() }));
 vi.mock("../i18n/ui-direction", () => ({ applyMobileUiDirection: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../components/native/native-symbol", () => ({
@@ -74,7 +74,6 @@ vi.mock("react-native", () => {
   };
 });
 
-/** What every write carries: the server, session and space its save was started in. */
 const pinned = {
   requestContext: {
     apiBase: "https://rakazo.test",

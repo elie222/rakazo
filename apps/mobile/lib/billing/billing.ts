@@ -1,9 +1,19 @@
 import type { BillingStatus } from "@rakazo/contracts";
-import { MOBILE_BILLING_CALLBACK_URL } from "@rakazo/contracts";
+import {
+  APP_STORE_SUBSCRIPTIONS_URL,
+  GOOGLE_PLAY_SUBSCRIPTIONS_URL,
+  MOBILE_BILLING_CALLBACK_URL,
+} from "@rakazo/contracts";
+import { subscriptionLive } from "@rakazo/core";
 import { Linking } from "react-native";
+import { openInAppAuthSession } from "../platform/browser-auth";
 import type { SaveSend } from "../query/query";
 
 export type Plan = "byok" | "credits";
+
+export function checkoutRoute(plan: Plan, hasStoreOffer: boolean): "store" | "web" {
+  return plan === "byok" && hasStoreOffer ? "store" : "web";
+}
 
 /** What the own-key plan's button does: a first trial, a paid checkout, or no payment at all. */
 export function ownKeyOffer(status: BillingStatus): "trial" | "subscribe" | "free" {
@@ -24,31 +34,14 @@ export function currentPlan(status: BillingStatus): Plan | null {
   return status.funding === "byok" ? "byok" : status.funding === "credits" ? "credits" : null;
 }
 
-/** Subscription states that still bill: access now, or resumed from the billing portal. */
-const LIVE_STATES: BillingStatus["state"][] = [
-  "trialing",
-  "active",
-  "past_due",
-  "unpaid",
-  "paused",
-];
-
 /** The plan the organization is on, as shown when changing plans; a free period is no plan yet. */
 export function subscribedPlan(status: BillingStatus): Plan | null {
   if (status.byokFreeUntil) return null;
   const plan = currentPlan(status);
   // Credits bought once, or left from a lapsed monthly plan, are a balance, not a plan to keep.
   if (plan === "credits")
-    return status.monthlyAmountCents && LIVE_STATES.includes(status.state) ? plan : null;
+    return status.monthlyAmountCents && subscriptionLive(status.state) ? plan : null;
   return plan;
-}
-
-/** What an own-key subscriber pays each month, which stays at the price they subscribed at. */
-export function ownKeySubscriptionCents(status: BillingStatus): number | null {
-  if (status.funding !== "byok" || !status.byokPriceCents || status.byokFreeUntil) return null;
-  return !status.monthlyAmountCents && LIVE_STATES.includes(status.state)
-    ? status.byokPriceCents
-    : null;
 }
 
 /**
@@ -82,14 +75,21 @@ export function isPaywallShown() {
  * provider returns to the app, then reads the result straight from the provider so the
  * app does not wait on the webhook.
  */
-export async function openBillingPage(url: string, send: SaveSend): Promise<BillingStatus> {
-  // Defer the native module so billing still opens (in Safari) on older binaries.
-  const browser = await import("expo-web-browser").catch(() => null);
-  // Ephemeral, so iOS opens checkout without asking to "sign in" with the payment site first.
-  if (browser)
-    await browser.openAuthSessionAsync(url, MOBILE_BILLING_CALLBACK_URL, {
-      preferEphemeralSession: true,
-    });
-  else await Linking.openURL(url);
+export async function openBillingPage(
+  url: string,
+  send: SaveSend,
+  storeManaged = false,
+): Promise<BillingStatus> {
+  const storePage =
+    url === APP_STORE_SUBSCRIPTIONS_URL || url.startsWith(`${GOOGLE_PLAY_SUBSCRIPTIONS_URL}?`);
+  // If a store plan expired while opening its manager, refresh instead of opening a web portal.
+  if (storePage || storeManaged) {
+    if (storePage) await Linking.openURL(url);
+    return send("billing/refresh", undefined);
+  }
+  await openInAppAuthSession(url, MOBILE_BILLING_CALLBACK_URL, {
+    ephemeral: true,
+    fallbackToExternal: true,
+  });
   return send("billing/refresh", undefined);
 }

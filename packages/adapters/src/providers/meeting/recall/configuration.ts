@@ -1,6 +1,9 @@
 import { RecallMeetingProvider, verifyRecallSignature } from "./recall-meeting.js";
 
-export async function configuredRecallMeeting(source: NodeJS.ProcessEnv) {
+export async function configuredRecallMeeting(
+  source: NodeJS.ProcessEnv,
+  useIntegratedCalendar: boolean,
+) {
   const apiKey = source.MEETING_API_KEY?.trim();
   const secret = source.MEETING_WEBHOOK_SECRET?.trim();
   const region = source.MEETING_REGION?.trim();
@@ -16,6 +19,11 @@ export async function configuredRecallMeeting(source: NodeJS.ProcessEnv) {
   }
   const origin = `https://${region}.recall.ai`;
   const meeting = new RecallMeetingProvider({ origin, apiKey, verification: { secret, prefix } });
+
+  if (!useIntegratedCalendar) {
+    const { RecallScheduledBots } = await import("./recall-scheduled-bots.js");
+    return { meeting, scheduledBots: new RecallScheduledBots({ origin, apiKey, meeting }) };
+  }
 
   const oauthClientId = source.MEETING_CALENDAR_CLIENT_ID?.trim();
   const oauthClientSecret = source.MEETING_CALENDAR_CLIENT_SECRET?.trim();

@@ -9,17 +9,17 @@ test("a bot template previews what it adds, then creates a bot with a paused rou
   await signup(page, `templates-${Date.now()}@rakazo.test`, "password12", "Template Test");
   await completeOnboarding(page);
 
-  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
-  await page
-    .getByRole("dialog", { name: "Integrations", exact: true })
-    .getByTestId("open-bot-templates")
-    .click();
+  await page.getByTestId("user-menu-trigger").click();
+  await page.getByRole("button", { name: "Bot templates", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Bot templates", exact: true });
   const cards = dialog.getByTestId("bot-template-card");
   await expect(cards).toHaveCount(4);
   const briefing = dialog.getByRole("button", { name: "Morning briefing", exact: true });
   await expect(briefing).toHaveAccessibleDescription("Your day at a glance, every weekday morning");
   await expect(briefing.getByText("Needs you", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close bot templates", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(briefing).toBeFocused();
   await captureScreenshot(page, testInfo, "bot-templates");
 
   await briefing.click();

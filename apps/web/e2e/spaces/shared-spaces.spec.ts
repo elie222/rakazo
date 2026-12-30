@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { deferred } from "@rakazo/core/test-async";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openUserSettings,
+  rpc,
+  signup,
+} from "../helpers/helpers";
 
 async function openBotInSpace(page: Page, spaceId: string, botId: string, name: string) {
   await page.evaluate((id) => localStorage.setItem("rakazo:space-id", id), spaceId);
@@ -31,8 +38,7 @@ test("an owner invites someone by link and both see the space's members", async 
   await ownerPage.reload();
 
   const ownerSidebar = ownerPage.locator("aside").first();
-  await ownerSidebar.getByRole("button", { name: "Actions for Home" }).click();
-  await ownerPage.getByRole("menuitem", { name: "Settings" }).click();
+  await ownerSidebar.getByRole("button", { name: "Settings for Home" }).press("Enter");
   const ownerSettings = ownerPage.getByTestId("user-settings");
   await expect(ownerSettings).toHaveAttribute("data-settings-section", "space");
   await expect(ownerSettings.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
@@ -42,9 +48,34 @@ test("an owner invites someone by link and both see the space's members", async 
   await ownerSettings.getByRole("button", { name: "Invite" }).click();
   await ownerPage.getByRole("menuitem", { name: "Copy invite link" }).click();
   await expect(ownerPage.getByText("Invite link copied")).toBeVisible();
-  const inviteUrl = await ownerPage.evaluate(() => navigator.clipboard.readText());
-  expect(inviteUrl).toMatch(/\/invite\//);
+  const readClipboard = () => ownerPage.evaluate(() => navigator.clipboard.readText());
+  const cancelledInviteUrl = await readClipboard();
   await captureScreenshot(ownerPage, testInfo, "space-members-owner");
+
+  const finishCancel = deferred();
+  const cancelInvites = "**/rpc/spaces/invites/cancel";
+  await ownerPage.route(
+    cancelInvites,
+    async (route) => {
+      await finishCancel.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const copyInvite = ownerPage.getByRole("menuitem", { name: "Copy invite link" });
+  try {
+    await ownerSettings.getByRole("button", { name: "More", exact: true }).click();
+    await ownerPage.getByRole("menuitem", { name: "Cancel open invites" }).click();
+    await ownerSettings.getByRole("button", { name: "Invite" }).click();
+    await expect(copyInvite).toBeDisabled();
+    await captureScreenshot(ownerPage, testInfo, "space-invite-cancellation-pending");
+  } finally {
+    finishCancel.resolve();
+  }
+  await copyInvite.click();
+  await expect.poll(readClipboard).not.toBe(cancelledInviteUrl);
+  const inviteUrl = await readClipboard();
+  expect(inviteUrl).toMatch(/\/invite\//);
 
   // A signed-out invitee signs in first and comes back to the invite.
   const invitePath = new URL(inviteUrl).pathname;
@@ -62,8 +93,7 @@ test("an owner invites someone by link and both see the space's members", async 
 
   const inviteeSidebar = inviteePage.locator("aside").first();
   await expect(inviteeSidebar.getByText("Home", { exact: true })).toBeVisible();
-  await inviteeSidebar.getByRole("button", { name: "Actions for Home" }).click();
-  await inviteePage.getByRole("menuitem", { name: "Settings" }).click();
+  await inviteeSidebar.getByRole("button", { name: "Settings for Home" }).press("Enter");
   const inviteeSettings = inviteePage.getByTestId("user-settings");
   await expect(inviteeSettings.getByText("Ada Owner")).toBeVisible();
   await expect(inviteeSettings.getByText("Bob Invitee")).toBeVisible();
@@ -113,10 +143,10 @@ test("an owner invites someone by link and both see the space's members", async 
   await openBotInSpace(inviteePage, home.id, bot.id, "Family");
   await expect(familyRow(inviteePage)).not.toHaveAttribute("data-roster-unread", "true");
   await send(inviteePage, "Make it vegetarian please");
-  await expect(inviteePage.getByText("Ada Owner", { exact: true })).toBeVisible();
+  await expect(inviteePage.getByTestId("transcript").getByText("Ada Owner")).toBeVisible();
   await captureScreenshot(inviteePage, testInfo, "shared-thread-invitee");
   await ownerPage.reload();
-  await expect(ownerPage.getByText("Bob Invitee", { exact: true })).toBeVisible();
+  await expect(ownerPage.getByTestId("transcript").getByText("Bob Invitee")).toBeVisible();
   // The Space with someone from outside is marked in the sidebar, for screen readers too.
   const homeHeading = ownerPage
     .locator("aside")
@@ -125,6 +155,17 @@ test("an owner invites someone by link and both see the space's members", async 
   await expect(homeHeading.locator("svg.lucide-globe")).toBeVisible();
   await captureScreenshot(ownerPage, testInfo, "shared-thread-owner");
 
+  const familyComposer = ownerPage.getByRole("combobox", { name: "Message Family" });
+  await familyComposer.fill("@bo");
+  const teammate = ownerPage.getByRole("option", { name: "@Bob Invitee", exact: true });
+  await expect(teammate).toBeVisible();
+  await captureScreenshot(ownerPage, testInfo, "shared-bot-person-picker");
+  await teammate.click();
+  await familyComposer.pressSequentially("can you bring drinks?");
+  const familySent = ownerPage.waitForResponse("**/rpc/threads/send");
+  await familyComposer.press("Enter");
+  expect(await (await familySent).json()).toMatchObject({ json: { runIds: [] } });
+
   // A group in the shared space: each bot's reply is named and in its own color.
   const group = await post<{ id: string }>("groups/create", {
     name: "Household",
@@ -132,6 +173,20 @@ test("an owner invites someone by link and both see the space's members", async 
   });
   await inviteePage.evaluate((id) => localStorage.setItem("rakazo:space-id", id), home.id);
   await inviteePage.goto(`/app/g/${group.id}`);
+  const composer = inviteePage.getByRole("combobox", { name: "Message Household" });
+  await composer.fill("@");
+  const person = inviteePage.getByRole("option", { name: "@Ada Owner", exact: true });
+  await expect(person).toBeVisible();
+  await captureScreenshot(inviteePage, testInfo, "shared-group-person-picker");
+  await person.click();
+  await composer.pressSequentially("can you bring bread?");
+  const sent = inviteePage.waitForResponse("**/rpc/threads/send");
+  await composer.press("Enter");
+  expect(await (await sent).json()).toMatchObject({ json: { runIds: [] } });
+  await ownerPage.goto(`/app/g/${group.id}`);
+  await expect(
+    ownerPage.getByTestId("message-user-bubble").filter({ hasText: "can you bring bread?" }),
+  ).toBeVisible();
   await send(inviteePage, "@everyone what should we cook tonight?");
   await expect(inviteePage.getByTestId("message-bot-bubble")).toHaveCount(2, { timeout: 30_000 });
   await expect(inviteePage.getByText("Planner", { exact: true }).last()).toBeVisible();
@@ -148,6 +203,12 @@ test("an owner invites someone by link and both see the space's members", async 
     inviteePage.getByRole("heading", { name: "This invite link is no longer valid." }),
   ).toBeVisible();
   await captureScreenshot(inviteePage, testInfo, "space-invite-invalid");
+
+  const organization = await openUserSettings(ownerPage, "organization");
+  await organization.getByRole("button", { name: /^Members/ }).click();
+  const guest = organization.getByRole("listitem").filter({ hasText: "Bob Invitee" });
+  await expect(guest.getByText("Guest", { exact: true })).toBeVisible();
+  await captureScreenshot(ownerPage, testInfo, "org-guest-list");
 
   await owner.close();
   await invitee.close();

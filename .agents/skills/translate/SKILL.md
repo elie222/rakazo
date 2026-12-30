@@ -1,9 +1,11 @@
 ---
 name: translate
-description: Fill untranslated strings in the shared web and mobile translation catalogs (`packages/i18n/locales/*/messages.po`) and open or update the translation pull request. Use when asked to translate the app, fill translation gaps, or update the "Update translation catalogs" pull request, and on the scheduled translation run.
+description: Fill untranslated strings in the shared web and mobile translation catalogs (`packages/i18n/locales/*/messages.po`) and open or update the translation pull request. Use when asked to translate the app, fill translation gaps, or update the "Update translation catalogs" pull request by hand.
 ---
 
 # Translate the catalogs
+
+The `Translation catalogs` workflow translates new strings after every push to main and merges its pull request itself; translate by hand only when it could not, such as when its Claude token is missing or expired.
 
 `catalog-gaps.ts`, next to this file, finds and fills empty entries without touching anything else. Run it from the repo root.
 
@@ -22,11 +24,7 @@ Run `node .agents/skills/translate/catalog-gaps.ts check`. If it exits 0, push w
 
 For each locale with gaps, `node .agents/skills/translate/catalog-gaps.ts list <locale>` prints the empty entries with their source files and placeholder notes. With several locales, fan out one subagent per locale (pair the small ones).
 
-- Read the catalog's existing translations first and match their terms, tone and formality. Keep "Rakazo" and other names as they are.
-- Keep every placeholder (`{name}`, `{0}`), numbered tag (`<0>…</0>`, `<1/>`) and plural `#`. In `plural`/`select` messages keep the structure and variable, translate only the branch text, and use the language's own plural categories (Russian one/few/many/other, Hebrew one/two/other, Japanese, Korean and Chinese only other).
-- Short labels stay short. Read the source file when the meaning is unclear. Use the source text for code, URLs and example values.
-
-Write translations as JSON objects `{ "<key>": "<translation>" }`, about 120 per file, using the exact `key` from `list`. Apply each file with `node .agents/skills/translate/catalog-gaps.ts apply <locale> <file.json>`; it only fills entries that are still empty.
+Translate by the rules in `.github/prompts/translate-catalog.md`, the prompt the workflow uses. Write translations as JSON objects `{ "<key>": "<translation>" }`, about 120 per file, using the exact `key` from `list`. Apply each file with `node .agents/skills/translate/catalog-gaps.ts apply <locale> <file.json>`; it only fills entries that are still empty and skips any translation whose placeholders do not match.
 
 ## 3. Verify
 

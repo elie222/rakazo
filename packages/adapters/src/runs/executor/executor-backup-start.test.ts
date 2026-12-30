@@ -1,25 +1,22 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { withModelRoles } from "../../models/model-roles.test-support.js";
 import { serializeModelSecret } from "../../models/model-secret.js";
 import { OAUTH_RECONNECT_REQUIRED_ERROR } from "../../runtime/pi/models/pi-oauth.js";
 import { promptVersion } from "../assembly/prompt-version.js";
 import { isTerminalModelSetupError } from "../turn/run-model.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-  renewComputerExecutionLease: async () => true,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen"],
+    renewComputerExecutionLease: async () => true,
+  }),
+);
 
 const USER_ID = "user-1";
 const PRIMARY = { provider: "openai-codex", modelId: "gpt-6-luna" };
@@ -71,10 +68,12 @@ async function runTurn({
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
+  delayVersion = false,
 }: {
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
+  delayVersion?: boolean;
 }) {
   if (creditPrimary)
     vi.stubEnv(
@@ -100,6 +99,7 @@ async function runTurn({
     spaceId: "space-1",
     userId: USER_ID,
     status: "queued",
+    createdAt: new Date(),
     trigger: "user",
     leaseFence: 0,
   };
@@ -150,9 +150,12 @@ async function runTurn({
       update: vi.fn(async () => null),
     },
   };
+  const gate = deferred();
   let request: AgentRunRequest | undefined;
   const runtimeRun = vi.fn(async function* (next: AgentRunRequest) {
     request = next;
+    next.onResponseStage?.("model_request");
+    gate.resolve();
     yield { type: "done" as const, text: "Done" };
   });
   const prisma = withModelRoles(
@@ -172,13 +175,16 @@ async function runTurn({
         }),
       },
       run: {
-        findUnique: vi.fn(async () => run),
-        findUniqueOrThrow: vi.fn(async () => run),
+        findUnique: vi.fn(async () => ({ ...run })),
+        findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+          args?.select?.prompt ? { id: "task-1", prompt: "hello" } : { ...run },
+        ),
         findFirst: vi.fn(async () => ({
           bot: { notifyOnFinish: false },
           thread: { groupId: null },
         })),
         updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          if (delayVersion && data.promptVersion) await gate.promise;
           Object.assign(run, data);
           return { count: 1 };
         }),
@@ -214,12 +220,15 @@ async function runTurn({
           nextMessageSeq: 2,
         })),
       },
+      steeringMessage: {
+        findMany: vi.fn(async () => []),
+      },
       message: {
         findMany: vi.fn(async () => []),
         findUnique: vi.fn(async () => null),
         findFirst: vi.fn(async () => null),
       },
-      task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
+
       computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
       connection: { findMany: vi.fn(async () => []) },
       userModelPreference: {
@@ -256,18 +265,26 @@ async function runTurn({
       space: {
         findUnique: vi.fn(async () => ({ organizationId: "organization-1" })),
         findFirst: vi.fn(async () => ({
-          organization: { modelCredits: { mode: "credits", balanceMicros: 1_000_000n } },
+          organizationId: "organization-1",
+          organization: {
+            allowPersonalPlugins: true,
+            members: [{ id: "member-1" }],
+            modelCredits: { mode: "credits", balanceMicros: 1_000_000n },
+          },
         })),
       },
       member: { findUnique: vi.fn(async () => ({ role: "owner" })) },
       billingAccount: { findUnique: vi.fn(async () => null) },
       modelCreditAccount: {
         upsert: vi.fn(async () => ({ mode: "credits", balanceMicros: 1_000_000n })),
+        findUnique: vi.fn(async () => ({ mode: "credits" })),
       },
+      modelCreditLot: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       taughtSkill: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
       agentSkill: { findMany: vi.fn(async () => []) },
-      scratchpadItem: { findMany: vi.fn(async () => []) },
+      $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
       userActionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionAutoReviewPreference: { findUnique: vi.fn(async () => null) },
@@ -294,34 +311,31 @@ async function runTurn({
   // The run's lease runs in a transaction too.
   Object.assign(tx, {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     run: prisma.run,
   });
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
-  const executor = createRunExecutor({
-    prisma,
-    billingEnabled: creditPrimary,
-    secretStore: {
-      load: vi.fn(async (_ciphertext: string, secretId: string) => plaintexts[secretId]),
-      put: vi.fn(async () => ({ ciphertext: "sealed-marker" })),
-      delete: vi.fn(async () => undefined),
-    },
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: false } }),
-      listFiles: vi.fn(async () => []),
-      readFile: vi.fn().mockRejectedValue(new Error("missing")),
-      exportWorkspace: vi.fn(async function* () {
-        yield* [];
-      }),
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: { append: vi.fn(async () => undefined), finalizeRun },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      prisma,
+      billingEnabled: creditPrimary,
+      secretStore: {
+        load: vi.fn(async (_ciphertext: string, secretId: string) => plaintexts[secretId]),
+        put: vi.fn(async () => ({ ciphertext: "sealed-marker" })),
+        delete: vi.fn(async () => undefined),
+      },
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: false } }),
+        listFiles: vi.fn(async () => []),
+        readFile: vi.fn().mockRejectedValue(new Error("missing")),
+        exportWorkspace: vi.fn(async function* () {
+          yield* [];
+        }),
+      },
+      events: { append: vi.fn(async () => undefined), finalizeRun },
+    }),
+  );
   await executor.continueRun("run-1", "worker-1");
   return {
     request,
@@ -338,21 +352,79 @@ describe("a main model that cannot start runs on the member's backup", () => {
     vi.unstubAllEnvs();
   });
 
+  it("starts inference before the optional version write finishes", async () => {
+    const { run, request } = await runTurn({ primaryConnected: false, delayVersion: true });
+    expect(request).toBeDefined();
+    expect(run).toMatchObject({ promptVersion: promptVersion() });
+  });
+
+  it("correlates setup and the initial model request on the same attempt", async () => {
+    const original = getLogger();
+    const sink = createTestSink();
+    vi.stubEnv("GIT_SHA", "test-revision");
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await runTurn({ primaryConnected: false });
+      const identity = {
+        "run.id": "run-1",
+        "run.attempt_id": "attempt-1",
+        "run.revision": "test-revision",
+        "run.process_age_ms": expect.any(Number),
+        "run.resumed": false,
+      };
+      expect(sink.events.find((e) => e.message === "run.assembly_timing")).toMatchObject(identity);
+      expect(sink.events.find((e) => e.message === "run.response_timing")).toMatchObject({
+        ...identity,
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        "run.send_to_model_ms": expect.any(Number),
+        "run.attempt_to_model_ms": expect.any(Number),
+      });
+      expect(
+        sink.events.find((e) => e.message === "model.primary_unavailable.backup_used"),
+      ).toMatchObject({
+        runId: "run-1",
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        reason: "no_primary_model",
+      });
+    } finally {
+      installLogger(original);
+    }
+  });
+
   it("starts on the explicit personal backup when its credit primary's operator key is missing", async () => {
-    const { request, run, operatorLookup, finalizeRun } = await runTurn({
-      primaryConnected: false,
-      creditPrimary: true,
-    });
-    expect(operatorLookup).toHaveBeenCalledWith({ where: { id: "missing-operator-key" } });
-    expect(request?.model).toMatchObject({
-      provider: BACKUP.provider,
-      id: BACKUP.modelId,
-      apiKey: "fake-backup-key",
-      connectionId: connection(BACKUP.provider, "secret-backup").id,
-    });
-    expect(request?.model.callObserver).toBeUndefined();
-    expect(run).toMatchObject({ modelProvider: BACKUP.provider, modelId: BACKUP.modelId });
-    expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+    const original = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const { request, run, operatorLookup, finalizeRun } = await runTurn({
+        primaryConnected: false,
+        creditPrimary: true,
+      });
+      expect(operatorLookup).toHaveBeenCalledWith({ where: { id: "missing-operator-key" } });
+      expect(request?.model).toMatchObject({
+        provider: BACKUP.provider,
+        id: BACKUP.modelId,
+        apiKey: "fake-backup-key",
+        connectionId: connection(BACKUP.provider, "secret-backup").id,
+      });
+      expect(request?.model.callObserver).toBeUndefined();
+      expect(run).toMatchObject({ modelProvider: BACKUP.provider, modelId: BACKUP.modelId });
+      expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+      expect(
+        sink.events.find((e) => e.message === "model.primary_unavailable.backup_used"),
+      ).toMatchObject({
+        runId: "run-1",
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        "primary_model.provider": BACKUP.provider,
+        "primary_model.id": BACKUP.modelId,
+        reason: "credit_connection_unavailable",
+      });
+    } finally {
+      installLogger(original);
+    }
   });
   it("keeps secret-store outages retryable rather than treating them as broken model choices", () => {
     expect(isTerminalModelSetupError(new SecretStoreUnavailableError(503, "fake-outage"))).toBe(

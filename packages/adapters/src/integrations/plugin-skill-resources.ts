@@ -82,9 +82,14 @@ export function referencedSkillResources(body: string, siblings: readonly string
   const explicitlyNamed = new Set(
     siblings.filter((path) => tokens.has(path) || tokens.has(encodeURI(path))),
   );
+  const referencesScripts = [...explicitlyNamed].some((path) => path.startsWith("scripts/"));
 
   return siblings.filter((path) => {
     const first = path.split("/")[0] ?? "";
-    return explicitlyNamed.has(path) || mentionedDirectories.has(first);
+    return (
+      explicitlyNamed.has(path) ||
+      mentionedDirectories.has(first) ||
+      (referencesScripts && first === "scripts" && isAgentSkillResourcePath(path))
+    );
   });
 }

@@ -8,6 +8,7 @@ import type {
   TeamChatSendRequest,
   TeamChatSendResult,
 } from "@rakazo/adapter-kit";
+import { sanitizeMessagingLabel } from "@rakazo/core";
 
 /** Map a Chat SDK inbound message into a team-chat event, or null if empty. */
 export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInboundMessage | null {
@@ -22,6 +23,7 @@ export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInbou
 
   return {
     eventId: event.handle,
+    ...(event.editId ? { editId: event.editId } : {}),
     workspaceId: event.workspaceId ?? event.provider,
     kind,
     conversationKey: event.conversationKey ?? event.threadId,
@@ -44,6 +46,29 @@ export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInbou
 function looksLikeMention(content: string, channelName: string | null): boolean {
   if (channelName == null && !content.includes("@")) return false;
   return /(^|\s)@[\w.-]+/.test(content);
+}
+
+/** Telegram Business thread ids take the form `<provider>:biz:<connectionId>:<chatId>`. */
+export function isTelegramBusinessConversation(conversationId: string): boolean {
+  const parts = conversationId.split(":");
+  return parts.length === 4 && parts[1] === "biz";
+}
+
+/**
+ * Server-trusted recipient label for a Telegram Business draft card: combines the sanitized
+ * display name (whitespace collapsed for single-token `OutgoingDraftValues`) with the immutable
+ * chat id so neither the model nor a spoofed display name can misrepresent the destination.
+ */
+export function businessChatRecipient(conversation: {
+  displayName?: string | null;
+  externalKey: string;
+}): string {
+  const id = conversation.externalKey.trim().replace(/\s+/g, "_") || "contact";
+  const label = conversation.displayName
+    ? sanitizeMessagingLabel(conversation.displayName).replace(/\s+/g, "_")
+    : "";
+  if (!label || label === id) return id.slice(0, 254);
+  return `${label}(${id})`.slice(0, 254);
 }
 
 /**

@@ -1,19 +1,27 @@
 import { describe, expect, it } from "vitest";
+import { listSearch } from "../primitives/list-search.js";
 import {
   botsWithOwnModel,
   canUseCompatibleModelAsDefault,
   chatModelChoices,
   clampCatalogThinkingLevel,
+  collapseOlderModels,
+  collapseVendorSections,
   compatibleModelRows,
+  compatibleModelSearchText,
   connectedModelChoices,
   connectionForModelChoice,
   credentialForModel,
   filterModelChoices,
   groupModelChoices,
+  latestModelChoices,
+  newestModelsFirst,
   pickCatalogModelId,
   popularModelProvidersFirst,
   resolveSelectableModelId,
   savedCompatibleModelIds,
+  spaceModelChoices,
+  spacePolicySettings,
   toggleEnabledModelId,
 } from "./model-providers.js";
 
@@ -258,6 +266,121 @@ describe("connected model choices", () => {
     ]);
   });
 
+  it("labels custom models by name while keeping their selection keys and ids", () => {
+    const choices = connectedModelChoices(
+      [
+        {
+          provider: "openai-compatible",
+          label: "Local server",
+          modelId: "alpha",
+          enabledModelIds: ["alpha", "beta"],
+          modelLabels: { alpha: "Fast Chat" },
+        },
+      ],
+      [],
+    );
+    expect(choices).toMatchObject([
+      {
+        key: "openai-compatible::alpha",
+        modelId: "alpha",
+        modelLabel: "Fast Chat",
+        label: "Fast Chat (Local server)",
+      },
+      { key: "openai-compatible::beta", modelId: "beta", modelLabel: "beta" },
+    ]);
+  });
+
+  it("finds a server title using the spaces shown in the picker", () => {
+    const labels = { alpha: "Local   Chat" };
+    const choices = connectedModelChoices(
+      [{ provider: "openai-compatible", label: "Server", modelId: "alpha", modelLabels: labels }],
+      [],
+    );
+    expect(filterModelChoices(choices, "Local Chat").map((choice) => choice.modelId)).toEqual([
+      "alpha",
+    ]);
+    expect(
+      listSearch(["alpha"], "Local Chat", { text: (id) => compatibleModelSearchText(labels, id) })
+        .visible,
+    ).toEqual(["alpha"]);
+  });
+
+  it("reserves folded connection names when numbering duplicate headings", () => {
+    const servers = ["Lab", "Lab", "Lab, 2", "Lab (3)", "Lab, 3"].map((label, i) => ({
+      id: String(i),
+      label,
+      provider: "openai-compatible",
+      enabledModelIds: [String(i)],
+      modelLabels: { [i]: "Chat" },
+    }));
+    const choices = connectedModelChoices(servers, []);
+    expect(new Set(choices.map((choice) => choice.label)).size).toBe(servers.length);
+  });
+
+  it("uses the enabled server for routines even when the Space still pins another one", () => {
+    const provider = "openai-compatible";
+    const servers = [
+      {
+        id: "main",
+        provider,
+        label: "Main",
+        preferenceRank: 0,
+        modelId: "shared",
+        preferenceModelId: "other",
+        enabledModelIds: ["shared", "other"],
+        displayOnlyModelId: "shared",
+      },
+      {
+        id: "active",
+        provider,
+        label: "Active",
+        enabledModelIds: ["shared"],
+        modelLabels: { shared: "Fast" },
+      },
+    ];
+    const choice = { provider, modelId: "shared" };
+    const inactive = servers.slice(0, 1);
+    expect(connectionForModelChoice(inactive, choice)).toBeUndefined();
+    expect(connectedModelChoices(inactive, []).map((row) => row.modelId)).toEqual(["other"]);
+    expect(connectionForModelChoice(servers, choice)?.id).toBe("active");
+    expect(connectionForModelChoice(servers, { ...choice, credentialId: "main" })?.id).toBe("main");
+    expect(connectedModelChoices(servers, []).find((row) => row.modelId === "shared")?.label).toBe(
+      "Fast (Active)",
+    );
+  });
+
+  it("distinguishes same-named routine choices without pinning a connection", () => {
+    const credentials = ["alpha", "beta"].map((id) => ({
+      id: `server-${id}`,
+      provider: "openai-compatible",
+      label: "Local",
+      enabledModelIds: [id],
+      modelLabels: { [id]: "Chat" },
+    }));
+    const choices = connectedModelChoices(credentials, []);
+    expect(choices).toMatchObject([
+      { key: "openai-compatible::alpha", label: "Chat (Local)", providerLabel: "Local" },
+      { key: "openai-compatible::beta", label: "Chat (Local, 2)", providerLabel: "Local (2)" },
+    ]);
+    expect(choices.every((choice) => !choice.credentialId)).toBe(true);
+  });
+
+  it("uses the serving connection's name and preserves colons in server labels", () => {
+    const credentials = ["Other", "Fast Chat: Preview"].map((name, index) => ({
+      id: String(index),
+      label: `Server ${index}`,
+      provider: "openai-compatible",
+      enabledModelIds: ["shared"],
+      preferenceRank: 1 - index,
+      modelLabels: { shared: name },
+    }));
+    const choices = connectedModelChoices(credentials, []);
+    expect(choices).toMatchObject([
+      { modelLabel: "Fast Chat: Preview", providerLabel: "Server 1" },
+    ]);
+    expect(groupModelChoices(choices, "")[0]?.data[0]?.title).toBe("Fast Chat: Preview");
+  });
+
   it("offers one choice per enabled model id on a compatible connection", () => {
     const choices = connectedModelChoices(
       [
@@ -383,9 +506,8 @@ describe("chat model choices", () => {
     },
   ];
 
-  it("puts the space default first, then a saved model no connection offers, then the rest", () => {
-    expect(chatModelChoices(connected, "openai::retired-model", "Space default")).toEqual([
-      { key: "", label: "Space default" },
+  it("puts a model in use that no connection offers first, then the rest", () => {
+    expect(chatModelChoices(connected, "openai::retired-model")).toEqual([
       {
         key: "openai::retired-model",
         label: "retired-model",
@@ -394,25 +516,12 @@ describe("chat model choices", () => {
       },
       ...connected,
     ]);
-    expect(chatModelChoices(connected, connected[1]!.key, "Space default")).toEqual([
-      { key: "", label: "Space default" },
-      ...connected,
-    ]);
-  });
-
-  it("marks the space default with its model's image support", () => {
-    expect(chatModelChoices(connected, "", "Space default", false)[0]).toEqual({
-      key: "",
-      label: "Space default",
-      images: false,
-    });
-    expect(chatModelChoices(connected, "", "Space default")[0]?.images).toBeUndefined();
+    expect(chatModelChoices(connected, connected[1]!.key)).toEqual(connected);
   });
 
   it("matches the label, model id, or provider, ignoring case", () => {
-    const choices = chatModelChoices(connected, "", "Space default (Claude Sonnet)");
+    const choices = chatModelChoices(connected, "");
     expect(filterModelChoices(choices, "  SONNET ").map((choice) => choice.key)).toEqual([
-      "",
       "openrouter::anthropic/claude-sonnet",
     ]);
     expect(filterModelChoices(choices, "openai/").map((choice) => choice.key)).toEqual([
@@ -497,7 +606,407 @@ it("offers Azure catalog models for a credential saved with the old provider id"
   expect(pickCatalogModelId(catalog, "azure-openai-responses", "gpt-4o")).toBe("gpt-4o");
 });
 
+describe("groupModelChoices order", () => {
+  const entry = (id: string) => ({
+    provider: "zai",
+    providerName: "Z.AI",
+    id,
+    label: id.toUpperCase(),
+  });
+
+  it("lists a provider's newest models first", () => {
+    const connected = connectedModelChoices(
+      [{ provider: "zai", label: "Z.AI" }],
+      [entry("glm-4.5"), entry("glm-5"), entry("glm-4.6")],
+    );
+    const sections = groupModelChoices(chatModelChoices(connected, ""), "");
+    expect(sections[0]?.data.map((choice) => choice.modelId)).toEqual([
+      "glm-5",
+      "glm-4.6",
+      "glm-4.5",
+    ]);
+  });
+
+  it("preserves catalog order when the credential declares it", () => {
+    const catalog = [entry("glm-4.5"), entry("glm-5"), entry("glm-4.6")];
+    const connected = connectedModelChoices(
+      [{ provider: "zai", label: "Local", modelId: "glm-5", preserveModelOrder: true }],
+      catalog,
+    );
+    expect(groupModelChoices(connected, "")[0]?.data.map((choice) => choice.modelId)).toEqual([
+      "glm-4.5",
+      "glm-5",
+      "glm-4.6",
+    ]);
+  });
+
+  it("keeps a compatible endpoint's models in the order they were enabled", () => {
+    const connected = connectedModelChoices(
+      [
+        {
+          provider: "custom-endpoint",
+          preserveModelOrder: true,
+          label: "Local",
+          enabledModelIds: ["model-1", "model-3", "model-2"],
+        },
+      ],
+      [],
+    );
+    expect(groupModelChoices(connected, "")[0]?.data.map((choice) => choice.modelId)).toEqual([
+      "model-1",
+      "model-3",
+      "model-2",
+    ]);
+  });
+});
+
+describe("latestModelChoices", () => {
+  const connected = connectedModelChoices(
+    [{ provider: "openrouter", label: "OpenRouter" }],
+    [
+      "anthropic/claude-sonnet-4.5",
+      "anthropic/claude-opus-4.5",
+      "anthropic/claude-sonnet-5.5",
+      "anthropic/claude-sonnet-4-5-20250929",
+      "anthropic/claude-sonnet-latest",
+      "anthropic/claude-opus-5.5",
+      "anthropic/claude-haiku-5.5",
+    ].map((id) => ({ provider: "openrouter", providerName: "OpenRouter", id, label: id })),
+  );
+  const section = groupModelChoices(connected, "")[0]!.data;
+  const ids = (choices: readonly { modelId?: string }[]) => choices.map((c) => c.modelId);
+
+  it("keeps the newest model of each family and puts the rest behind it", () => {
+    const { latest, older } = latestModelChoices(section, "");
+    expect(ids(latest)).toEqual([
+      "anthropic/claude-sonnet-5.5",
+      "anthropic/claude-opus-5.5",
+      "anthropic/claude-haiku-5.5",
+    ]);
+    expect(ids(older)).toEqual([
+      "anthropic/claude-sonnet-4.5",
+      "anthropic/claude-opus-4.5",
+      "anthropic/claude-sonnet-4-5-20250929",
+      "anthropic/claude-sonnet-latest",
+    ]);
+  });
+
+  it("finds the family behind dates with separators or before a release tag", () => {
+    const connected = connectedModelChoices(
+      [{ provider: "openai", label: "OpenAI" }],
+      ["gpt-5", "gpt-4-1106-preview", "gpt-4o", "gpt-4o-2024-08-06"].map((id) => ({
+        provider: "openai",
+        providerName: "OpenAI",
+        id,
+        label: id,
+      })),
+    );
+    const { latest } = latestModelChoices(groupModelChoices(connected, "")[0]!.data, "");
+    expect(ids(latest)).toEqual(["gpt-5", "gpt-4o"]);
+  });
+
+  it("keeps each size of one release", () => {
+    const sizes = ["gpt-oss-120b", "gpt-oss-20b"].map((modelId) => ({
+      key: `openai::${modelId}`,
+      label: modelId,
+      provider: "openai",
+      providerLabel: "OpenAI",
+      modelId,
+    }));
+    expect(ids(latestModelChoices(sizes, "").latest)).toEqual(["gpt-oss-120b", "gpt-oss-20b"]);
+  });
+
+  it("keeps each decimal size of one release", () => {
+    const sizes = [
+      "qwen2.5:0.5b",
+      "qwen2.5:1.5b",
+      "Qwen2.5-0.5B-Instruct",
+      "Qwen2.5-1.5B-Instruct",
+    ];
+    const choices = sizes.map((modelId) => ({
+      key: `local::${modelId}`,
+      label: modelId,
+      provider: "local",
+      providerLabel: "Local",
+      modelId,
+    }));
+    expect(ids(latestModelChoices(choices, "").latest)).toEqual(sizes);
+  });
+
+  it("keeps the newest snapshot of one version whatever the order", () => {
+    const snapshots = ["gpt-4o-2024-08-06", "gpt-4o-2024-11-20", "gpt-4.1"].map((modelId) => ({
+      key: `openai::${modelId}`,
+      label: modelId,
+      provider: "openai",
+      providerLabel: "OpenAI",
+      modelId,
+    }));
+    expect(ids(latestModelChoices(snapshots, "").latest)).toEqual(["gpt-4o-2024-11-20", "gpt-4.1"]);
+  });
+
+  it("reads month and day numbers as a snapshot's date, not its version", () => {
+    const snapshots = [
+      "gemini-2.5-pro-preview-05-06",
+      "gemini-2.5-pro",
+      "command-r-08-2024",
+      "command-r",
+    ].map((modelId) => ({
+      key: `vendor::${modelId}`,
+      label: modelId,
+      provider: "vendor",
+      providerLabel: "Vendor",
+      modelId,
+    }));
+    expect(ids(latestModelChoices(snapshots, "").latest)).toEqual(["gemini-2.5-pro", "command-r"]);
+  });
+
+  it("keeps models that differ by vendor path or local tag", () => {
+    const models = [
+      "vendor-a/chat-5",
+      "vendor-b/chat-5",
+      "llama3.1:8b-instruct-q8_0",
+      "llama3.1:8b-instruct-q4_0",
+    ];
+    const choices = models.map((modelId) => ({
+      key: `local::${modelId}`,
+      label: modelId,
+      provider: "local",
+      providerLabel: "Local",
+      modelId,
+    }));
+    expect(ids(latestModelChoices(choices, "").latest)).toEqual(models);
+  });
+
+  const vendorModels = (modelIds: string[]) =>
+    modelIds.map((modelId) => ({
+      key: `vendor::${modelId}`,
+      label: modelId,
+      provider: "vendor",
+      providerLabel: "Vendor",
+      modelId,
+    }));
+
+  it("orders month-year snapshots by year", () => {
+    const models = vendorModels(["command-r-12-2023", "command-r-08-2024"]);
+    expect(ids(latestModelChoices(models, "").latest)).toEqual(["command-r-08-2024"]);
+  });
+
+  it("keeps a stable alias over its preview and snapshots", () => {
+    const models = vendorModels([
+      "gemini-2.0-flash-exp",
+      "gemini-2.0-flash-001",
+      "gemini-2.0-flash",
+    ]);
+    expect(ids(latestModelChoices(models, "").latest)).toEqual(["gemini-2.0-flash"]);
+  });
+
+  it("reads the version before a full date", () => {
+    const models = vendorModels([
+      "gpt-4.1",
+      "gpt-5-2025-08-07",
+      "o1-preview-2024-09-12",
+      "o1-2024-12-17",
+    ]);
+    expect(ids(latestModelChoices(models, "").latest)).toEqual([
+      "gpt-5-2025-08-07",
+      "o1-2024-12-17",
+    ]);
+  });
+
+  it("keeps an older selected model in view", () => {
+    const { latest } = latestModelChoices(section, "openrouter::anthropic/claude-opus-4.5");
+    expect(ids(latest)).toContain("anthropic/claude-opus-4.5");
+  });
+
+  it("collapses tilde auto-update aliases, routing tags, experimental, and specialized variants", () => {
+    const noisy = vendorModels([
+      "anthropic/claude-haiku-5.5",
+      "anthropic/claude-opus-5.5",
+      "~anthropic/claude-haiku-latest",
+      "~anthropic/claude-opus-latest",
+      "google/gemma-4-26b-a4b-it",
+      "google/gemma-4-26b-a4b-it:free",
+      "deepseek/deepseek-v4.1-flash",
+      "deepseek/deepseek-v4-flash-vision-exp",
+      "openai/gpt-6.2-astra",
+      "openai/gpt-6.2-astra-healthcare",
+    ]);
+    const { latest, older } = latestModelChoices(noisy, "", { limit: 10 });
+    expect(ids(latest)).toEqual([
+      "anthropic/claude-haiku-5.5",
+      "anthropic/claude-opus-5.5",
+      "google/gemma-4-26b-a4b-it",
+      "deepseek/deepseek-v4.1-flash",
+      "openai/gpt-6.2-astra",
+    ]);
+    expect(ids(older)).toContain("~anthropic/claude-haiku-latest");
+    expect(ids(older)).toContain("google/gemma-4-26b-a4b-it:free");
+    expect(ids(older)).toContain("deepseek/deepseek-v4-flash-vision-exp");
+    expect(ids(older)).toContain("openai/gpt-6.2-astra-healthcare");
+  });
+
+  it("caps each section at four models while keeping the selected model visible", () => {
+    const many = vendorModels([
+      "openai/gpt-6.2-astra",
+      "openai/gpt-6.2-sol",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-6-luna",
+      "openai/gpt-5.5",
+      "openai/gpt-5.4-mini",
+    ]);
+    const { latest, older } = latestModelChoices(many, "vendor::openai/gpt-5.4-mini");
+    expect(ids(latest)).toEqual([
+      "openai/gpt-6.2-astra",
+      "openai/gpt-6.2-sol",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-5.4-mini",
+    ]);
+    expect(ids(older)).toEqual(["openai/gpt-6-luna", "openai/gpt-5.5"]);
+  });
+
+  it("ignores parameter sizes and snapshot dates when sorting newest models first", () => {
+    const sorted = newestModelsFirst(
+      [
+        "openai/gpt-oss-120b",
+        "mistralai/mistral-small-2603",
+        "deep-research-max-preview-04-2026",
+        "openai/gpt-6.2-astra",
+        "google/gemini-4-argon",
+      ].map((id) => ({ id })),
+    );
+    expect(sorted.map((entry) => entry.id)).toEqual([
+      "openai/gpt-6.2-astra",
+      "google/gemini-4-argon",
+      "openai/gpt-oss-120b",
+      "mistralai/mistral-small-2603",
+      "deep-research-max-preview-04-2026",
+    ]);
+  });
+});
+
+describe("collapseVendorSections", () => {
+  it("keeps featured makers up front, holds long-tail aggregator vendors, and preserves direct providers", () => {
+    const section = (provider: string, heading: string, modelId: string) => ({
+      key: `provider:${heading}`,
+      heading,
+      data: [
+        {
+          key: `${provider}::${modelId}`,
+          label: `${heading} ${modelId}`,
+          provider,
+          providerLabel: provider,
+          modelId,
+        },
+      ],
+    });
+    const sections = [
+      section("anthropic", "Anthropic", "claude-opus-5-5"),
+      section("openrouter", "AionLabs (OpenRouter)", "aion/aion-1"),
+      section("openrouter", "Elorian (OpenRouter)", "elorian/elo-1"),
+      section("openrouter", "Anthropic (OpenRouter)", "anthropic/claude-opus-5.5"),
+      section("openrouter", "OpenAI (OpenRouter)", "openai/gpt-6.2-astra"),
+      section("openrouter", "Google (OpenRouter)", "google/gemini-4-argon"),
+      section("openrouter", "DeepSeek (OpenRouter)", "deepseek/deepseek-v4.1-flash"),
+      section("openrouter", "MoonshotAI (OpenRouter)", "moonshotai/kimi-k3.1-pro"),
+      section("openrouter", "SpaceXSI (OpenRouter)", "x-ai/grok-4.20"),
+      section("openrouter", "xAI (OpenRouter)", "~x-ai/grok-latest"),
+      section("openrouter", "RadixArk (OpenRouter)", "radixark/daisyrose-27b"),
+    ];
+    const collapsed = collapseVendorSections(sections, "openrouter::radixark/daisyrose-27b", false);
+    expect(collapsed.collapsed).toBe(true);
+    expect(collapsed.sections.map((s) => s.heading)).toEqual([
+      "Anthropic",
+      "Anthropic (OpenRouter)",
+      "OpenAI (OpenRouter)",
+      "Google (OpenRouter)",
+      "DeepSeek (OpenRouter)",
+      "SpaceXSI (OpenRouter)",
+      "MoonshotAI (OpenRouter)",
+      "RadixArk (OpenRouter)",
+    ]);
+    const expanded = collapseVendorSections(sections, "", true);
+    expect(expanded.collapsed).toBe(false);
+    expect(expanded.sections).toHaveLength(sections.length);
+  });
+});
+
+describe("groupModelChoices under a shared heading", () => {
+  it("sorts another provider's models while a compatible endpoint keeps its order", () => {
+    const choices = [
+      {
+        key: "a",
+        label: "x",
+        provider: "custom-endpoint",
+        preserveModelOrder: true,
+        modelId: "model-1",
+        providerLabel: "Shared",
+        modelLabel: "model-1",
+      },
+      {
+        key: "b",
+        label: "x",
+        provider: "custom-endpoint",
+        preserveModelOrder: true,
+        modelId: "model-3",
+        providerLabel: "Shared",
+        modelLabel: "model-3",
+      },
+      {
+        key: "c",
+        label: "x",
+        provider: "zai",
+        modelId: "glm-4.5",
+        providerLabel: "Shared",
+        modelLabel: "glm-4.5",
+      },
+      {
+        key: "d",
+        label: "x",
+        provider: "zai",
+        modelId: "glm-5",
+        providerLabel: "Shared",
+        modelLabel: "glm-5",
+      },
+      {
+        key: "e",
+        label: "x",
+        provider: "custom-endpoint",
+        preserveModelOrder: true,
+        modelId: "model-2",
+        providerLabel: "Shared",
+        modelLabel: "model-2",
+      },
+    ];
+    expect(groupModelChoices(choices, "")[0]?.data.map((choice) => choice.modelId)).toEqual([
+      "glm-5",
+      "glm-4.5",
+      "model-1",
+      "model-3",
+      "model-2",
+    ]);
+  });
+});
+
 describe("groupModelChoices", () => {
+  it("keeps same-named servers visible when they offer the same release", () => {
+    const rows = connectedModelChoices(
+      ["east", "west"].map((id) => ({
+        id,
+        provider: "openai-compatible",
+        label: "Local",
+        enabledModelIds: ["chat-4"],
+      })),
+      [],
+      { byConnection: true },
+    );
+    const sections = collapseOlderModels(groupModelChoices(rows, ""), "", new Set());
+    expect(sections.flatMap((section) => section.data.map((row) => row.credentialId))).toEqual([
+      "east",
+      "west",
+    ]);
+    expect(new Set(sections.map((section) => section.heading)).size).toBe(2);
+  });
+
   const connected = connectedModelChoices(
     [{ provider: "openrouter", label: "OpenRouter" }],
     [
@@ -521,16 +1030,16 @@ describe("groupModelChoices", () => {
       },
     ],
   );
-  const choices = chatModelChoices(connected, "retired::saved", "Space default");
+  const choices = chatModelChoices(connected, "retired::saved");
 
-  it("keeps default and disconnected choices first and groups catalog vendor names", () => {
+  it("keeps a disconnected choice first and groups catalog vendor names", () => {
     const sections = groupModelChoices(choices, "");
     expect(sections.map((section) => section.heading)).toEqual([
       undefined,
       "Anthropic (OpenRouter)",
       "Google (OpenRouter)",
     ]);
-    expect(sections[0]?.data.map((choice) => choice.key)).toEqual(["", "retired::saved"]);
+    expect(sections[0]?.data.map((choice) => choice.key)).toEqual(["retired::saved"]);
     expect(sections[1]?.data.map((choice) => choice.title)).toEqual([
       "Claude Opus",
       "Claude Sonnet",
@@ -565,12 +1074,96 @@ it("offers managed models without a personal key and hides unconnected providers
   expect(connectedModelChoices([{ provider: "hosted", label: "Hosted" }], catalog)).toHaveLength(2);
 });
 
+it("locks a Space only to managed models, starting on the owner's default when it is one", () => {
+  const catalog = [
+    { provider: "hosted", id: "small", label: "Small", managed: true },
+    { provider: "hosted", id: "large", label: "Large", managed: true },
+    { provider: "own", id: "personal", label: "Personal" },
+  ];
+  const lock = (preferred: { provider: string; modelId: string }) =>
+    spaceModelChoices(catalog, "", preferred);
+  expect(lock({ provider: "hosted", modelId: "large" })).toEqual({
+    choices: [
+      expect.objectContaining({ key: "hosted::small" }),
+      expect.objectContaining({ key: "hosted::large" }),
+    ],
+    first: { provider: "hosted", modelId: "large" },
+  });
+  // A default only the owner's own connection runs would fail every member's run.
+  expect(lock({ provider: "own", modelId: "personal" }).first).toEqual({
+    provider: "hosted",
+    modelId: "small",
+  });
+});
+
+it("shows a Space's policies to its owner once shared or limited, and saves whole policies", () => {
+  const view = {
+    model: null,
+    membersCreateBots: true,
+    allowedTools: null,
+    canEdit: true,
+    tools: [
+      { key: "app:github", kind: "app" as const, name: "GitHub" },
+      { key: "mcp:notes", kind: "mcp" as const, name: "Notes" },
+    ],
+  };
+  const settings = (overrides: object, members: number) =>
+    spacePolicySettings({ ...view, ...overrides }, members, [], undefined);
+  expect(settings({}, 1)).toBeNull();
+  expect(settings({ canEdit: false, membersCreateBots: false }, 2)).toBeNull();
+  expect(settings({ membersCreateBots: false }, 1)?.policy).toEqual({
+    model: null,
+    membersCreateBots: false,
+    allowedTools: null,
+  });
+
+  const shared = settings({}, 2)!;
+  // Limiting starts from every tool listed, so nothing in use stops at once.
+  expect(shared.limitTools(true).allowedTools).toEqual(["app:github", "mcp:notes"]);
+  expect(shared.change({ membersCreateBots: false })).toEqual({
+    model: null,
+    membersCreateBots: false,
+    allowedTools: null,
+  });
+
+  const limited = settings({ allowedTools: ["app:github"] }, 2)!;
+  expect(limited.toolAllowed("app:github")).toBe(true);
+  expect(limited.allowTool("mcp:notes", true).allowedTools).toEqual(["app:github", "mcp:notes"]);
+  // Turning an already-allowed tool back on keeps one entry, not two.
+  expect(limited.allowTool("app:github", true).allowedTools).toEqual(["app:github"]);
+  expect(limited.allowTool("app:github", false).allowedTools).toEqual([]);
+  expect(limited.limitTools(false).allowedTools).toBeNull();
+});
+
 describe("connectionForModelChoice", () => {
   const connections = [
     { id: "newest", provider: "zai", label: "Newest" },
     { id: "preferred", provider: "zai", label: "Preferred", preferenceRank: 0, modelId: "glm-5.3" },
     { id: "matching", provider: "zai", label: "Matching", preferenceRank: 1, modelId: "glm-flash" },
   ];
+
+  it.each(["openai", "openai-compatible"])(
+    "uses the saved preference over the displayed Space main for %s",
+    (provider) => {
+      const common = { provider, enabledModelIds: ["shared"], label: "Server" };
+      const servers = [
+        { ...common, id: "main", modelId: "shared", preferenceModelId: "other", preferenceRank: 1 },
+        { ...common, id: "first", modelId: "fast", preferenceRank: 0 },
+      ];
+      expect(connectionForModelChoice(servers, { provider, modelId: "shared" })?.id).toBe("first");
+      expect(connectionForModelChoice(servers, { provider, modelId: "other" })?.id).toBe("main");
+    },
+  );
+
+  it("uses connection order for unranked servers even when an older one displays the Space main", () => {
+    const provider = "openai-compatible";
+    const common = { provider, enabledModelIds: ["shared"], label: "Server" };
+    const servers = [
+      { ...common, id: "new" },
+      { ...common, id: "old", isDefault: true, modelId: "main", preferenceModelId: null },
+    ];
+    expect(connectionForModelChoice(servers, { provider, modelId: "shared" })?.id).toBe("new");
+  });
 
   it("picks the connection runs would use for an unpinned row", () => {
     const pick = (modelId: string, credentialId?: string) =>
@@ -579,4 +1172,93 @@ describe("connectionForModelChoice", () => {
     expect(pick("glm-other")).toBe("preferred");
     expect(pick("glm-flash", "newest")).toBe("newest");
   });
+
+  it("prefers provider preference over isDefault for OpenAI-compatible rows and falls back to enabled models", () => {
+    const compatible = [
+      {
+        id: "main",
+        provider: "openai-compatible",
+        label: "Main",
+        isDefault: true,
+        preferenceRank: 1,
+        modelId: "main-model",
+        enabledModelIds: ["main-model", "shared-model", "main-only"],
+      },
+      {
+        id: "preferred",
+        provider: "openai-compatible",
+        label: "Preferred",
+        isDefault: false,
+        preferenceRank: 0,
+        modelId: "preferred-model",
+        enabledModelIds: ["preferred-model", "shared-model"],
+      },
+    ];
+    const pick = (modelId: string, credentialId?: string) =>
+      connectionForModelChoice(compatible, {
+        provider: "openai-compatible",
+        modelId,
+        credentialId,
+      })?.id;
+    expect(pick("shared-model")).toBe("preferred");
+    expect(pick("main-only")).toBe("main");
+    expect(pick("shared-model", "main")).toBe("main");
+  });
+});
+
+it("keeps a custom server distinct from a built-in heading even after filtering", () => {
+  const choices = connectedModelChoices(
+    [
+      {
+        id: "server",
+        provider: "openai-compatible",
+        label: "OpenAI",
+        enabledModelIds: ["private-id"],
+        modelLabels: { "private-id": "Chat" },
+      },
+      { id: "builtin", provider: "openai", label: "Work" },
+    ],
+    [{ provider: "openai", providerName: "OpenAI", id: "chat", label: "Chat" }],
+  );
+  const groups = groupModelChoices(choices, "");
+  expect(groups.map((g) => [g.heading, g.data.map((c) => c.key)])).toEqual([
+    ["OpenAI (2)", ["openai-compatible::private-id"]],
+    ["OpenAI", ["openai::chat"]],
+  ]);
+  expect(groupModelChoices(choices, "private-id")[0]?.heading).toBe("OpenAI (2)");
+});
+
+it.each([true, false])(
+  "routes large compatible catalogs in one pass (byConnection=%s)",
+  (byConnection) => {
+    const provider = "openai-compatible";
+    let reads = 0;
+    const servers = Array.from({ length: 5 }, (_, index) => {
+      const ids = Array.from({ length: 100 }, (_, i) => `model-${index}-${i}`);
+      return {
+        provider,
+        id: String(index),
+        label: `Server ${index}`,
+        preferenceRank: 4 - index,
+        get enabledModelIds() {
+          reads++;
+          return ids;
+        },
+      };
+    });
+    const rows = connectedModelChoices(servers, [], { byConnection });
+    expect(rows).toHaveLength(500);
+    expect(rows[100]).toMatchObject({ modelId: "model-1-0", providerLabel: "Server 1" });
+    expect(rows.every((row) => !row.credentialId)).toBe(true);
+    expect(reads).toBeLessThan(100);
+  },
+);
+
+it("keeps a saved preference outside a legacy default's explicit list", () => {
+  const provider = "openai-compatible";
+  const servers = [
+    { provider, label: "Default", isDefault: true, modelId: "main", enabledModelIds: ["main"] },
+    { provider, label: "Saved", modelId: "other", preferenceModelId: "saved" },
+  ];
+  expect(connectionForModelChoice(servers, { provider, modelId: "saved" })).toBe(servers[1]);
 });

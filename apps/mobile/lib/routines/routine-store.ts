@@ -1,4 +1,5 @@
 import type { Routine, RpcInput } from "@rakazo/contracts";
+import { abortableDelay, errorCode } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import type { QueryFunction } from "@tanstack/react-query";
 import { hashKey, useQuery } from "@tanstack/react-query";
@@ -8,6 +9,9 @@ import { captureApiRequestContext, rpc } from "../api/api";
 import { useSpaceChanges } from "../api/roster-signals";
 import { queryClient, rpcQuery } from "../query/query";
 import { createQueuedSave } from "../query/queued-save";
+import { WebhookKeyForbiddenError } from "./routine-draft";
+
+export { WebhookKeyForbiddenError };
 
 /** A failed list read is tried once more after this long before it counts as failed. */
 export const ROUTINES_RETRY_MS = 1_000;
@@ -31,7 +35,8 @@ function routinesQuery(botId: string) {
       return await read.queryFn(context);
     } catch (error) {
       if (context.signal.aborted) throw error;
-      await new Promise((resolve) => setTimeout(resolve, ROUTINES_RETRY_MS));
+      await abortableDelay(ROUTINES_RETRY_MS, context.signal);
+      if (context.signal.aborted) throw error;
       return read.queryFn(context);
     }
   };
@@ -43,6 +48,10 @@ function oldestFirst(rows: Routine[]): Routine[] {
   return [...rows].sort(
     (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id),
   );
+}
+
+function rememberPendingRead(botId: string, queryKey: readonly unknown[]) {
+  if (queryClient.isFetching({ queryKey, exact: true })) skippedReads.set(hashKey(queryKey), botId);
 }
 
 function countWrite(scope: string, change: 1 | -1) {
@@ -94,6 +103,7 @@ export function setRoutineActive(
   toggleErrors.set(id, onError);
   let toggle = saving.has(id) ? toggles.get(id) : undefined;
   if (!toggle) {
+    rememberPendingRead(botId, queryKey);
     // The server, account and space of the tap, not of whenever the save gets to run.
     const requestContext = captureApiRequestContext();
     requestContext.catch(() => undefined);
@@ -103,7 +113,7 @@ export function setRoutineActive(
         (rows ?? []).map((row) => (row.id === routine.id ? change(row) : row)),
       );
     toggle = createQueuedSave(routine.active, {
-      onChange: (value) => void patch((row) => ({ ...row, active: value, scheduleDelayed: false })),
+      onChange: (value) => void patch((row) => ({ ...row, active: value })),
       save: async (value) => {
         const context = await requestContext;
         // Signed out or switched since the tap: that list is gone, so nothing is sent.
@@ -136,20 +146,33 @@ export function setRoutineActive(
   toggle.update(active);
 }
 
-/** Creates or edits a routine; the list shows the server's copy once it answers. */
+/**
+ * Creates or edits a routine; the list shows the server's copy once it answers. A routine gaining
+ * a webhook first gets the bot's key, which the server keeps if the bot already has one.
+ */
 export async function saveBotRoutine(
   botId: string,
   request: { create: RpcInput<"routines/create"> } | { update: RpcInput<"routines/update"> },
+  options: { addsWebhook?: boolean } = {},
 ): Promise<Routine> {
   const { queryKey } = routinesQuery(botId);
   const scope = hashKey(queryKey);
   const requestContext = captureApiRequestContext();
   requestContext.catch(() => undefined);
+  rememberPendingRead(botId, queryKey);
   countWrite(scope, 1);
   try {
     await queryClient.cancelQueries({ queryKey, exact: true });
     const context = await requestContext;
     if (hashKey(routinesQuery(botId).queryKey) !== scope) throw new Error("Space changed");
+    if (options.addsWebhook) {
+      await rpc("bots/ensureWebhookSecret", { botId }, { requestContext: context }).catch(
+        (cause) => {
+          if (errorCode(cause) === "FORBIDDEN") throw new WebhookKeyForbiddenError(cause);
+          throw cause;
+        },
+      );
+    }
     const saved =
       "create" in request
         ? await rpc("routines/create", request.create, { requestContext: context })
@@ -175,6 +198,7 @@ export async function removeBotRoutine(botId: string, routineId: string): Promis
   // The server, account and space of the confirmation, as for a switch save.
   const requestContext = captureApiRequestContext();
   requestContext.catch(() => undefined);
+  rememberPendingRead(botId, queryKey);
   countWrite(scope, 1);
   try {
     await queryClient.cancelQueries({ queryKey, exact: true });

@@ -4,7 +4,9 @@ import { Button, Input } from "@rakazo/ui-web";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { findTextRanges, sameStart } from "./chat-find";
+import { useEventListener } from "../../../lib/use-event-listener";
+import { isComposingKey } from "../shell-shortcuts";
+import { findTextRanges, openHandoff, sameStart } from "./chat-find";
 
 const MATCHES = "rk-find";
 const CURRENT = "rk-find-current";
@@ -17,6 +19,7 @@ const REFRESH_MS = 250;
 function reveal(range: Range) {
   const scroller = range.startContainer.parentElement?.closest('[data-testid="transcript"]');
   if (!scroller) return;
+  openHandoff(range);
   for (let box = range.startContainer.parentElement; box; box = box.parentElement) {
     const match = range.getBoundingClientRect();
     const view = box.getBoundingClientRect();
@@ -75,10 +78,13 @@ export function ChatFindBar({
       const next = findTextRanges(transcript, query);
       setFound((previous) => {
         const selected = previous.ranges[previous.index];
-        const kept = selected ? next.findIndex((range) => sameStart(range, selected)) : -1;
+        const kept =
+          selected && !selected.collapsed
+            ? next.findIndex((range) => sameStart(range, selected))
+            : -1;
         return {
           ranges: next,
-          index: kept === -1 ? Math.min(previous.index, next.length - 1) : kept,
+          index: kept === -1 ? Math.min(previous.index, Math.max(0, next.length - 1)) : kept,
         };
       });
     },
@@ -133,18 +139,19 @@ export function ChatFindBar({
     if (range) reveal(range);
   }
 
+  // On window, bubbling, so a menu or dialog that consumes Escape first keeps the bar open, and
+  // the key closes it from anywhere in the chat, not only from inside the bar. Escape first
+  // cancels a half-typed IME word; only a plain Escape closes the bar.
+  useEventListener(window, "keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
+    event.preventDefault();
+    onClose();
+  });
+
   return (
     <search
       className="flex items-center gap-1 rounded-xl border border-border bg-popover p-1 shadow-md"
       data-testid="chat-find"
-      onKeyDown={(event) => {
-        // Escape first cancels a half-typed IME word; only a plain Escape closes the bar.
-        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) {
-          return;
-        }
-        event.preventDefault();
-        onClose();
-      }}
     >
       <Input
         ref={inputRef}
@@ -155,7 +162,7 @@ export function ChatFindBar({
         autoFocus
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          if (event.key === "Enter" && !isComposingKey(event.nativeEvent)) {
             event.preventDefault();
             step(event.shiftKey ? -1 : 1);
           }
@@ -167,7 +174,7 @@ export function ChatFindBar({
           className="shrink-0 px-1 text-label tabular-nums text-muted-foreground"
           aria-live="polite"
         >
-          {current + 1}/{ranges.length}
+          {ranges.length === 0 ? t`No matches` : `${current + 1}/${ranges.length}`}
         </span>
       ) : null}
       <Button

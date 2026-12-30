@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ThreadScrollState } from "@rakazo/core";
 import { appendNewerThreadPage, leaveThreadWindow, openThreadWindow } from "@rakazo/core";
@@ -12,7 +12,7 @@ import type { PinnedThreadWindow } from "./thread-window";
 import { showLatestThread } from "./thread-window";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
-vi.mock("../integrations/integrations-cache", () => ({ isIntegrationsScopeCurrent: () => true }));
+vi.mock("../api/verified-scope", () => ({ isVerifiedScopeCurrent: () => true }));
 vi.mock("../inbox/saved-chats", () => ({ liveSavedChatsScope: async () => ({}) }));
 
 function page(seqs: number[]) {

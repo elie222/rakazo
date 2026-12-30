@@ -56,6 +56,18 @@ describe("a bot pin a copy or a restored record carries", () => {
     ).toEqual({ modelProvider: "anthropic", modelId: "claude-haiku-5-5", thinkingLevel: "high" });
   });
 
+  it("keeps the connection the model runs on", () => {
+    delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
+    expect(
+      carriedBotModelPin({
+        modelProvider: "anthropic",
+        modelId: "claude-haiku-5-5",
+        modelCredentialId: "subscription",
+        thinkingLevel: null,
+      }),
+    ).toMatchObject({ modelCredentialId: "subscription" });
+  });
+
   it("drops a refused provider and model but keeps the thinking level", () => {
     process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "openrouter";
     expect(

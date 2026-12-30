@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+export const BOT_EMAIL_SEND_RECIPIENTS_MAX = 10;
+
 /** Preserve mailbox casing; only the domain is case-insensitive. */
 export const BotEmailRecipientSchema = z.email().transform((address) => {
   const at = address.lastIndexOf("@");
@@ -92,6 +94,7 @@ export function parseBotEmailName(
 export const BotEmailAddressSchema = z
   .object({
     domain: z.string(),
+    allowedRecipients: z.array(BotEmailRecipientSchema).optional(),
     /** Null until the owner claims a name. */
     address: z.string().nullable(),
   })
@@ -110,7 +113,7 @@ export type BotEmailAddresses = z.infer<typeof BotEmailAddressesSchema>;
 /**
  * A first address suggestion from a bot's name, such as "research-helper". ASCII only: many mail
  * servers still refuse non-ASCII addresses. Empty when nothing in the name can be kept or what
- * is left is reserved.
+ * is left is reserved or too short to claim.
  */
 export function suggestedEmailName(botName: string): string {
   const name = botName
@@ -121,5 +124,6 @@ export function suggestedEmailName(botName: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 64)
     .replace(/-+$/, "");
-  return isReservedBotEmailName(name) ? "" : name;
+  // The schema owns every rule (length, reserved names), so a suggestion is always claimable.
+  return BotEmailNameSchema.safeParse(name).success ? name : "";
 }

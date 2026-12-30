@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SearchSheet from "../../app/search";
 import { selectSpace } from "../api/api-server";
 import type { InboxSpace } from "../inbox/inbox-spaces";
-import { searchKindLabel } from "./search-sheet";
+import type * as Search from "./search";
 
 const state = vi.hoisted(() => ({
   search: vi.fn(),
@@ -25,7 +25,12 @@ const state = vi.hoisted(() => ({
   apiBase: "https://example.test",
   dismiss: vi.fn(),
   alert: vi.fn(),
-  platform: { OS: "ios" },
+  announce: vi.fn(),
+  platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; android?: T; default?: T }) =>
+      (state.platform.OS === "ios" ? values.ios : values.android) ?? values.default,
+  },
 }));
 const bot = {
   id: "bot-a",
@@ -84,9 +89,17 @@ vi.mock("../api/api", () => ({
   spaceSelectionSeq: () => state.selectionSeq,
   selectedSpaceId: () => state.spaceId,
   currentApiBase: () => state.apiBase,
+  captureApiRequestContext: async () => ({ apiBase: state.apiBase, headers: {} }),
+  rpc: async () => ({ organizations: [] }),
 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => state.generation }));
-vi.mock("./search", () => ({ querySpaceSearch: state.search }));
+vi.mock("../api/session", () => ({
+  currentSessionGeneration: () => state.generation,
+  currentSessionAccountGeneration: () => state.generation,
+}));
+vi.mock("./search", async (importOriginal) => ({
+  ...(await importOriginal<typeof Search>()),
+  querySpaceSearch: state.search,
+}));
 vi.mock("./search-inbox", () => ({
   getSearchInbox: () => spaces,
   subscribeSearchInbox: () => () => {},
@@ -97,6 +110,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("react-native-keyboard-controller", () => ({
@@ -125,6 +139,7 @@ vi.mock("../../components/native/glass-icon-button", () => ({
   ),
 }));
 vi.mock("react-native", () => ({
+  AccessibilityInfo: { announceForAccessibility: state.announce },
   Platform: state.platform,
   Alert: { alert: state.alert },
   StyleSheet: { create: (styles: unknown) => styles },
@@ -290,11 +305,62 @@ it("ignores stale server responses and restores chats when cleared", async () =>
   await type("second");
   await act(async () => vi.advanceTimersByTime(200));
   expect(container.textContent).toContain("No results");
+  expect(state.announce).toHaveBeenCalledExactlyOnceWith("No results");
   await act(async () => held.resolve([message]));
   expect(row("Found note, Message")).toBeNull();
   await type("");
   expect(row("Scout, Bot")).not.toBeNull();
 });
+it("announces No results once when a finished query has no rows", async () => {
+  await type("nothing");
+  await act(async () => vi.advanceTimersByTime(200));
+  expect(container.textContent).toContain("No results");
+  expect(state.announce).toHaveBeenCalledExactlyOnceWith("No results");
+});
+
+it("says nothing while the query is still searching", async () => {
+  const held = deferred<(typeof message)[]>();
+  state.search.mockImplementationOnce(() => held.promise);
+  await type("nothing");
+  await act(async () => vi.advanceTimersByTime(200));
+  expect(container.textContent).toContain("Searching…");
+  expect(state.announce).not.toHaveBeenCalled();
+  await act(async () => held.resolve([]));
+  expect(state.announce).toHaveBeenCalledExactlyOnceWith("No results");
+});
+
+it("does not announce a failed search, which has its own alert", async () => {
+  state.search.mockRejectedValueOnce(new Error("Search is unavailable right now"));
+  await type("nothing");
+  await act(async () => vi.advanceTimersByTime(200));
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "Search is unavailable right now",
+  );
+  expect(state.announce).not.toHaveBeenCalled();
+});
+
+it("does not announce when the query is cleared mid-search", async () => {
+  const held = deferred<(typeof message)[]>();
+  state.search.mockImplementationOnce(() => held.promise);
+  await type("nothing");
+  await act(async () => vi.advanceTimersByTime(200));
+  await type("");
+  await act(async () => held.resolve([]));
+  expect(container.textContent).not.toContain("No results");
+  expect(state.announce).not.toHaveBeenCalled();
+});
+
+it("does not announce a query typed after clearing until its own search finishes", async () => {
+  await type("nothing");
+  await act(async () => vi.advanceTimersByTime(200));
+  await type("");
+  await type("nothing else");
+  expect(state.announce).toHaveBeenCalledOnce();
+  await act(async () => vi.advanceTimersByTime(200));
+  expect(state.announce).toHaveBeenCalledTimes(2);
+  expect(state.announce).toHaveBeenLastCalledWith("No results");
+});
+
 it("says the search failed instead of no results, ignoring superseded and cleared requests", async () => {
   const pending: {
     resolve: (hits: (typeof message)[]) => void;
@@ -325,6 +391,7 @@ it("says the search failed instead of no results, ignoring superseded and cleare
   expect(state.search).toHaveBeenLastCalledWith("first", expect.any(AbortSignal));
   await act(async () => pending[1]!.resolve([]));
   expect(container.textContent).toBe("CloseNo results");
+  expect(state.announce).toHaveBeenCalledExactlyOnceWith("No results");
 
   await search("Scout");
   expect(container.textContent).not.toContain("Search is unavailable right now");
@@ -349,16 +416,6 @@ it("says the search failed instead of no results, ignoring superseded and cleare
   expect(container.textContent).not.toContain("Search is unavailable right now");
   expect(state.search).toHaveBeenCalledTimes(6);
 });
-it.each([
-  ["conversation", "Bot"],
-  ["message", "Message"],
-  ["file", "File"],
-  ["link", "Link"],
-  ["routine", "Routine"],
-] as const)("labels %s hits", (kind, label) => {
-  expect(searchKindLabel({ ...message, kind })).toBe(label);
-});
-
 it("retries focus after the sheet attaches and keeps the native search keyboard options", () => {
   const field = container.querySelector("input")!;
   const focus = vi.spyOn(field, "focus");
@@ -408,7 +465,6 @@ it.each(["space switch", "keyboard dismiss"] as const)(
     }
     const focus = vi.spyOn(container.querySelector("input")!, "focus");
     await act(async () => row("Team, Group").click());
-    // A second tap must not start another attempt while the first is pending.
     await act(async () => row("Scout, Bot").click());
     expect(state.selectSpace).toHaveBeenCalledOnce();
     await act(async () =>
@@ -474,6 +530,23 @@ it.each(["space switch", "keyboard dismiss"])(
     expect(state.persistedSpaceId).toBe("space-a");
   },
 );
+
+it("keeps a reopened tap when the cancelled tap restores its space during lookup", async () => {
+  const keyboard = deferred();
+  state.dismiss.mockReturnValueOnce(keyboard.promise);
+  await act(async () => row("Team, Group").click());
+  expect(state.dismiss).toHaveBeenCalledOnce();
+  act(() => state.transitionStart?.({ data: { closing: true } }));
+  act(() => state.transitionStart?.({ data: { closing: false } }));
+  await act(async () => {
+    row("Scout, Bot").click();
+    keyboard.resolve();
+  });
+  expect(state.replace).toHaveBeenCalledWith({
+    pathname: "/thread",
+    params: { botId: "bot-a", name: "Scout" },
+  });
+});
 
 it("opens results again after an abandoned dismissal gesture", async () => {
   act(() => state.transitionStart?.({ data: { closing: true } }));
@@ -590,3 +663,44 @@ it.each(["session", "server", "selection"])(
     expect(state.selectSpace).toHaveBeenCalledOnce();
   },
 );
+
+it("drops a server hit missing from the inbox when another space wins during dismissal", async () => {
+  state.search.mockResolvedValue([{ ...message, botId: "bot-outside-roster" }]);
+  await type("matching");
+  await act(async () => vi.advanceTimersByTime(200));
+  const held = deferred();
+  state.dismiss.mockReturnValueOnce(held.promise);
+  await act(async () => row("Found note, Message").click());
+  expect(state.dismiss).toHaveBeenCalledOnce();
+  await act(async () => {
+    await selectSpace("space-b");
+    held.resolve();
+  });
+  expect(state.replace).not.toHaveBeenCalled();
+});
+
+it("returns to the original space when a reopened tap supersedes a pending restoration and closes", async () => {
+  const first = deferred();
+  const second = deferred();
+  const restoration = deferred<boolean>();
+  state.dismiss.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  await act(async () => row("Team, Group").click());
+  act(() => state.transitionStart?.({ data: { closing: true } }));
+  act(() => state.transitionStart?.({ data: { closing: false } }));
+
+  // Storage cleanup delays the first restoration before it can update the selected space.
+  state.selectSpace.mockReturnValueOnce(restoration.promise);
+  await act(async () => {
+    row("Scout, Bot").click();
+    first.resolve();
+  });
+  expect(state.dismiss).toHaveBeenCalledTimes(2);
+  act(() => state.transitionStart?.({ data: { closing: true } }));
+  await act(async () => {
+    second.resolve();
+    restoration.resolve(false);
+  });
+  expect(state.replace).not.toHaveBeenCalled();
+  expect(state.spaceId).toBe("space-a");
+  expect(state.persistedSpaceId).toBe("space-a");
+});

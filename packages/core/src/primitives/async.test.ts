@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { abortableDelay, anySignal, deadlineSignal, requestDeadline, withAbort } from "./async.js";
+import {
+  abortableDelay,
+  anySignal,
+  createLatestGate,
+  deadlineSignal,
+  mapConcurrent,
+  requestDeadline,
+  withAbort,
+} from "./async.js";
+import { deferred, flush } from "./async.test-support.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -120,6 +129,28 @@ describe("requestDeadline", () => {
     expect((deadline.signal.reason as Error).message).toBe("Too slow.");
   });
 
+  it("avoids scheduling a timer when parent is already aborted and cleans up on abort/timeout", () => {
+    vi.useFakeTimers();
+    const already = new AbortController();
+    already.abort("done");
+    const preAborted = requestDeadline(5_000, "Too slow.", already.signal);
+    expect(preAborted.signal.reason).toBe("done");
+    expect(vi.getTimerCount()).toBe(0);
+
+    const parent = new AbortController();
+    const remove = vi.spyOn(parent.signal, "removeEventListener");
+    requestDeadline(1_000, "Too slow.", parent.signal);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(1_000);
+    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+
+    const parent2 = new AbortController();
+    requestDeadline(5_000, "Too slow.", parent2.signal);
+    expect(vi.getTimerCount()).toBe(1);
+    parent2.abort("cancel");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("follows the parent's abort and stops both after dispose", () => {
     vi.useFakeTimers();
     const parent = new AbortController();
@@ -139,5 +170,60 @@ describe("requestDeadline", () => {
     const parent = new AbortController();
     parent.abort("gone");
     expect(requestDeadline(1_000, "Too slow.", parent.signal).signal.reason).toBe("gone");
+  });
+});
+
+describe("mapConcurrent", () => {
+  it("runs at most `limit` calls at once and keeps the items' order", async () => {
+    const pending = Array.from({ length: 5 }, () => deferred<string>());
+    const started: number[] = [];
+    const done = mapConcurrent([0, 1, 2, 3, 4], 2, (item) => {
+      started.push(item);
+      return pending[item]!.promise;
+    });
+    await flush();
+    expect(started).toEqual([0, 1]);
+    pending[1]!.resolve("b");
+    await flush();
+    expect(started).toEqual([0, 1, 2]);
+    pending[2]!.resolve("c");
+    pending[0]!.resolve("a");
+    await flush();
+    expect(started).toEqual([0, 1, 2, 3, 4]);
+    pending[4]!.resolve("e");
+    pending[3]!.resolve("d");
+    await expect(done).resolves.toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("resolves an empty list without calling", async () => {
+    const fn = vi.fn();
+    await expect(mapConcurrent([], 4, fn)).resolves.toEqual([]);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("rejects with the first failure and starts nothing after it", async () => {
+    const first = deferred<number>();
+    const started: number[] = [];
+    const done = mapConcurrent([0, 1, 2, 3], 2, (item) => {
+      started.push(item);
+      return item === 1 ? Promise.reject(new Error("locked")) : first.promise;
+    });
+    await expect(done).rejects.toThrow("locked");
+    first.resolve(0);
+    await flush();
+    expect(started).toEqual([0, 1]);
+  });
+});
+
+describe("createLatestGate", () => {
+  it("keeps only the newest attempt current and invalidates on demand", () => {
+    const gate = createLatestGate();
+    const first = gate.begin();
+    expect(first()).toBe(true);
+    const second = gate.begin();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+    gate.invalidate();
+    expect(second()).toBe(false);
   });
 });

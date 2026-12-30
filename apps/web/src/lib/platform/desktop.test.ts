@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RakazoDesktop, RakazoDesktopOAuthCallback } from "./desktop.js";
 import {
-  DARWIN_WINDOW_CONTROLS_WIDTH_PX,
   desktopOAuthCode,
   oauthStateOf,
   onDesktopOAuthCallback,
@@ -36,25 +35,24 @@ function desktop(platform: string): RakazoDesktop {
 }
 
 describe("window chrome", () => {
-  it("does not paint fake traffic lights in the browser", () => {
-    expect(windowChromeKind(undefined)).toBe("spacer");
+  it("reserves no window chrome in the browser", () => {
+    expect(windowChromeKind(undefined)).toBe("none");
   });
 
   it("leaves macOS traffic lights to Electron", () => {
     expect(windowChromeKind(desktop("darwin"))).toBe("darwin");
   });
 
-  it("leaves the native Windows frame to Electron when advertised", () => {
-    expect(windowChromeKind({ ...desktop("win32"), nativeWindowFrame: true })).toBe("spacer");
-  });
+  it.each(["win32", "linux"])(
+    "leaves the native %s frame to Electron when advertised",
+    (platform) => {
+      expect(windowChromeKind({ ...desktop(platform), nativeWindowFrame: true })).toBe("none");
+    },
+  );
 
-  it("keeps controls for older frameless Windows clients and Linux", () => {
+  it("keeps controls for older frameless Windows and Linux clients", () => {
     expect(windowChromeKind(desktop("win32"))).toBe("controls");
     expect(windowChromeKind(desktop("linux"))).toBe("controls");
-  });
-
-  it("reserves the macOS traffic-light strip width beside inset controls", () => {
-    expect(DARWIN_WINDOW_CONTROLS_WIDTH_PX).toBe(72);
   });
 });
 

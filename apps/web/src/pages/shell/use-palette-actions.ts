@@ -1,5 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
+import type { Me } from "@rakazo/contracts";
 import {
+  FolderPlus,
+  Import,
   Keyboard,
   LayoutTemplate,
   Lock,
@@ -11,44 +14,70 @@ import {
   Sun,
   Users,
 } from "lucide-react";
+import { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
+import { desktopBridge } from "../../lib/platform/desktop";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
-import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
+import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
+import { useMemberLimits } from "../../lib/spaces/space-policy";
 import { useSettingsNavItems } from "../settings/settings-nav";
 import type { CommandPaletteAction } from "./command-palette";
 import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
 
 /** What the command menu offers: create, connect, settings sections, and appearance. */
 export function usePaletteActions({
-  settingsAvailable,
+  me,
+  messagingEnabled,
   onNewBot,
   onNewGroup,
+  onNewSection,
   onNewSpace,
   onShortcuts,
   setOverlay,
   openSettings,
 }: {
-  settingsAvailable: Parameters<typeof useSettingsNavItems>[0];
+  me: Me | null | undefined;
+  messagingEnabled: boolean;
   onNewBot: () => void;
   onNewGroup: () => void;
+  onNewSection: () => void;
   onNewSpace: () => void;
   onShortcuts: () => void;
   setOverlay: (overlay: ShellOverlay) => void;
   openSettings: (section: SettingsSection) => void;
 }): CommandPaletteAction[] {
   const { t } = useLingui();
-  const settingsNavItems = useSettingsNavItems(settingsAvailable);
+  const { navItems } = useSettingsNavItems({
+    messaging: messagingEnabled,
+    wallet: Boolean(me?.paymentWalletProvider),
+    computer: me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider),
+    billing: me?.billingEnabled === true,
+    updates: Boolean(desktopBridge()?.update),
+    labs: Boolean(me?.labsAvailable.length),
+  });
+  // The sidebar disables the same choice where only the Space's owner can create bots.
+  const { botsLocked } = useMemberLimits();
   return [
-    {
-      id: "new-bot",
-      label: t`New bot`,
-      icon: Plus,
-      onSelect: onNewBot,
-    },
+    ...(botsLocked
+      ? []
+      : [
+          {
+            id: "new-bot",
+            label: t`New bot`,
+            icon: Plus,
+            onSelect: onNewBot,
+          },
+        ]),
     {
       id: "new-group",
       label: t`New group chat`,
       icon: Users,
       onSelect: onNewGroup,
+    },
+    {
+      id: "new-section",
+      label: t`New section`,
+      icon: FolderPlus,
+      onSelect: onNewSection,
     },
     {
       id: "new-space",
@@ -69,6 +98,12 @@ export function usePaletteActions({
       onSelect: () => setOverlay({ kind: "templates" }),
     },
     {
+      id: "import-agent",
+      label: t`Import an agent`,
+      icon: Import,
+      onSelect: () => setOverlay({ kind: "import" }),
+    },
+    {
       id: "keyboard-shortcuts",
       label: t`Keyboard shortcuts`,
       icon: Keyboard,
@@ -80,9 +115,10 @@ export function usePaletteActions({
       icon: ScrollText,
       onSelect: () => setOverlay({ kind: "skills" }),
     },
-    ...settingsNavItems.map(({ id, label, icon }) => ({
+    ...navItems.map(({ id, label, icon, keywords }) => ({
       id: `settings-${id}`,
       label: t`Settings: ${label}`,
+      keywords,
       icon,
       onSelect: () => openSettings(id),
     })),
@@ -96,8 +132,8 @@ export function usePaletteActions({
       id: `appearance-${value}`,
       label: t`Appearance: ${label}`,
       icon,
-      checked: getUiAppearancePreference() === value,
-      onSelect: () => setUiAppearance(value),
+      checked: uiAppearancePreference.get() === value,
+      onSelect: () => uiAppearancePreference.set(value),
     })),
   ];
 }

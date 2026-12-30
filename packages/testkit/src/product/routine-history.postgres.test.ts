@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RoutineHistory } from "@rakazo/contracts";
@@ -9,10 +9,6 @@ import { asSystem } from "../system-db.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeHistory = hasDb ? describe : describe.skip;
 
@@ -21,9 +17,10 @@ describeHistory("routines.history late starts", () => {
   let prisma: PrismaClient;
   let stop: () => Promise<void>;
   const stamp = Date.now();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-routine-history-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-routine-history-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -37,7 +34,11 @@ describeHistory("routines.history late starts", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("returns the due time a late run recorded, unchanged by later schedule edits", async () => {
@@ -60,23 +61,13 @@ describeHistory("routines.history late starts", () => {
     });
     const thread = await prisma.thread.findUniqueOrThrow({ where: { botId: bot.id } });
     const seed = async (clientNonce: string, lateSince: Date | null, startedAt: Date) => {
-      const task = await prisma.task.create({
-        data: {
-          spaceId: thread.spaceId,
-          userId: thread.userId,
-          botId: bot.id,
-          threadId: thread.id,
-          prompt: "Send the morning brief",
-          status: "completed",
-        },
-      });
       return prisma.run.create({
         data: {
           spaceId: thread.spaceId,
           userId: thread.userId,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "Send the morning brief",
           status: "completed",
           trigger: "routine",
           routineId: routine.id,

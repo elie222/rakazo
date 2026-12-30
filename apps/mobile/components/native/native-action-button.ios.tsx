@@ -5,14 +5,17 @@ import {
   accessibilityLabel as accessibilityName,
   accessibilityRemoveTraits,
   buttonStyle,
+  contentShape,
   controlSize,
   disabled as disable,
+  dynamicTypeSize,
   font,
   foregroundStyle,
   frame,
   labelStyle,
   padding,
   progressViewStyle,
+  shapes,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { StyleSheet, View } from "react-native";
@@ -48,8 +51,15 @@ export function NativeActionButton({
   const role = prominence === "destructive" ? "destructive" : "default";
   // The prominent styles draw a white label, which disappears on the light dark-mode primary.
   const filled = !inactive && effectiveProminence === "primary";
-  const ownLabel = stretches || filled || variant !== undefined;
-  const measuredWidth = StyleSheet.flatten(style)?.width;
+  const flatStyle = StyleSheet.flatten(style);
+  const measuredWidth = flatStyle?.width;
+  const minWidth = typeof flatStyle?.minWidth === "number" ? flatStyle.minWidth : undefined;
+  const minHeight = typeof flatStyle?.minHeight === "number" ? flatStyle.minHeight : undefined;
+  // Intrinsic Host containers align smaller SwiftUI children to the top-left when Yoga enforces a
+  // larger minWidth/minHeight (e.g. a 44pt icon button). Mirror the min size into SwiftUI so the
+  // icon centers and the full area is tappable.
+  const hasMinSize = !stretches && (minWidth !== undefined || minHeight !== undefined);
+  const ownLabel = stretches || filled || variant !== undefined || hasMinSize;
   const labelModifiers = variant
     ? [
         font({ textStyle: "callout", weight: "medium" }),
@@ -67,6 +77,15 @@ export function NativeActionButton({
       ]
     : [
         ...(stretches ? [frame({ maxWidth: Infinity, ...(small ? { minHeight: 16 } : {}) })] : []),
+        ...(hasMinSize
+          ? [
+              frame({
+                ...(minWidth !== undefined ? { minWidth } : {}),
+                ...(minHeight !== undefined ? { minHeight } : {}),
+              }),
+              contentShape(shapes.rectangle()),
+            ]
+          : []),
         ...(filled ? [foregroundStyle(tokens.primaryForeground)] : []),
       ];
   // Destructive buttons use the prominent style, which fills with the tint under a white
@@ -76,7 +95,7 @@ export function NativeActionButton({
       ? variant
         ? tokens.destructive
         : tokens.destructiveFill
-      : effectiveProminence === "primary"
+      : effectiveProminence === "primary" && !inactive
         ? tokens.primary
         : undefined;
   const button = (
@@ -100,7 +119,15 @@ export function NativeActionButton({
         role={role}
         modifiers={[
           ...(accessibilityActions?.length ? [accessibilityHidden(true)] : []),
-          buttonStyle(variant ? "plain" : swiftStyle(effectiveProminence)),
+          // Match capTextScaling()'s xxxLarge ceiling so SwiftUI buttons stay proportional to RN text at AX sizes.
+          dynamicTypeSize({ max: "xxxLarge" }),
+          buttonStyle(
+            variant
+              ? "plain"
+              : inactive && effectiveProminence === "primary"
+                ? swiftStyle("secondary")
+                : swiftStyle(effectiveProminence),
+          ),
           controlSize(
             small ? "small" : stretches ? "large" : prominence === "quiet" ? "small" : "regular",
           ),

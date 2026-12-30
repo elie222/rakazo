@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { BotSchema, BotSectionSchema } from "../bots/bot.js";
+import { BotSectionSchema, ListedBotSchema } from "../bots/bot.js";
 import { MemoryScopeSchema } from "../bots/bot-memory.js";
 import { Id } from "../ids.js";
 import { ExternalConversationSchema } from "../threads/external-conversations.js";
@@ -11,7 +11,7 @@ import { PersonSchema } from "./person.js";
  * Bots are included so clients can keep every space visible without granting
  * those bots access to the currently active space.
  */
-export const SpaceBotSchema = BotSchema.pick({
+const SpaceBotSchema = ListedBotSchema.pick({
   id: true,
   spaceId: true,
   name: true,
@@ -19,6 +19,7 @@ export const SpaceBotSchema = BotSchema.pick({
   color: true,
   avatarSet: true,
   notifyOnFinish: true,
+  muted: true,
   pinned: true,
   sectionId: true,
   unread: true,
@@ -29,6 +30,11 @@ export const SpaceBotSchema = BotSchema.pick({
   threadStatus: true,
   runErrorId: true,
   updatedAt: true,
+  conversationMode: true,
+  access: true,
+  canEdit: true,
+  canManageAccess: true,
+  isPrimary: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -42,13 +48,19 @@ export const SpaceGroupSchema = GroupSchema.pick({
   preview: true,
   unread: true,
   snoozedUntil: true,
+  muted: true,
+  canDelete: true,
   updatedAt: true,
 });
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
 
 export const SpaceSchema = z.object({
+  paused: z.boolean().optional(),
   id: Id,
   name: z.string(),
+  /** Member organization for an inbox Space, even without display labels. Omitted for guests. */
+  inboxOrganizationId: Id.optional(),
+  inboxOrganization: z.object({ id: Id, name: z.string() }).optional(),
   isDefault: z.boolean(),
   /** True when the space has any bot or group, including archived. */
   hasContent: z.boolean(),
@@ -60,6 +72,8 @@ export const SpaceSchema = z.object({
   shared: z.boolean().optional(),
   /** True when someone from outside the Space's organization belongs to it. */
   hasGuests: z.boolean().optional(),
+  /** A guest Space can appear in this inbox but switch to another inbox when selected. */
+  inHomeOrganization: z.boolean().optional(),
   /** Every bot deleting the space removes, archived and other members' included. */
   botCount: z.number().int().nonnegative().optional(),
   bots: z.array(SpaceBotSchema),
@@ -89,6 +103,8 @@ export const SpaceMembersSchema = z.object({
   addable: z.array(PersonSchema).optional(),
   /** For the owner: the Space's organization, which anyone invited from outside does not join. */
   organizationName: z.string().optional(),
+  /** A non-default Space owner can stop enrollment. Starting it also requires organization management. */
+  enrollOrganizationMembers: z.boolean().optional(),
 });
 export type SpaceMembers = z.infer<typeof SpaceMembersSchema>;
 
@@ -110,9 +126,10 @@ export type SpaceInvitePreview = z.infer<typeof SpaceInvitePreviewSchema>;
 
 export const SpaceNavigationSchema = z.object({
   current: z.object({
+    paused: z.boolean().optional(),
     id: Id,
     name: z.string(),
-    bots: z.array(BotSchema),
+    bots: z.array(ListedBotSchema),
     groups: z.array(GroupSchema),
     externalConversations: z.array(ExternalConversationSchema),
     botSections: z.array(BotSectionSchema),
@@ -132,6 +149,7 @@ export const SpaceMemoryConfigSchema = z.object({
   settings: z.record(z.string(), z.string()),
   defaultMemoryScope: MemoryScopeSchema,
   updatedAt: z.string(),
+  connectionVersion: z.string().optional(),
   /** One line naming the connection, written by the provider. Absent from older servers. */
   connectionLabel: z.string().optional(),
 });
@@ -140,10 +158,40 @@ export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 /** What a Space change signal tells apps to read again; each is a `notifications.subscribe` frame. */
 export const SpaceChangeKind = z.enum([
   "computerUpdates",
+  "browserRouting",
+  "browserSync",
+  "capabilities",
+  "deploymentModel",
+  "botTemplates",
   "runs",
   "routines",
   "meetings",
   "artifacts",
+  "board",
   "meetingCalendar",
+  "pages",
+  "pins",
+  "collections",
+  "mail",
+  "nativeCalendar",
+  "preferences",
+  "memory",
+  "messagePins",
+  "cart",
+  "integrations",
+  "integrationInventory",
+  "vault",
+  /** Work is waiting for one of the user's paired phones. */
+  "deviceWork",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
+
+/** RPC reads affected by a capabilities signal on every client. */
+export const CAPABILITY_READ_PATHS = [
+  "capabilities/list",
+  "agentSkills/list",
+  "agentSkills/get",
+  "mcp/servers/list",
+  "mcp/servers/spaceAccess",
+  "spacePolicy/get",
+] as const;

@@ -35,8 +35,11 @@ const COMPUTER_CACHE_LIMIT = 20;
 const OWN_CONTROL_EVENT_MS = 10_000;
 
 type CachedComputer = { computer: ComputerStatus | null; screenUrl: string | null };
-/** A screen URL beside what the server said of its sign-in, so the two never drift apart. */
-type Screen = Pick<ComputerScreenResult, "url" | "singleUseSignIn">;
+/**
+ * A screen URL beside what the server said of its sign-in, so the two never drift apart, and the
+ * bot it was read for.
+ */
+type Screen = Pick<ComputerScreenResult, "url" | "singleUseSignIn"> & { botId?: string };
 
 /** The computer shown beside the chat or full screen, and its screen. */
 export function useComputerState({
@@ -79,16 +82,24 @@ export function useComputerState({
   );
   const ownAnswers = useRef(new Map<string, number>());
   const [screen, setScreen] = useState<Screen>({ url: null });
-  const screenUrl = screen.url;
   const screenRef = useRef(screen);
   // A caller holding only a URL shows a cached screen or none; the shown URL keeps its sign-in.
-  const setScreenUrl = useCallback(
-    (url: string | null) => setScreen((current) => (current.url === url ? current : { url })),
-    [],
-  );
+  // No URL leaves the owner as it was.
+  const setScreenUrl = useCallback((url: string | null, botId?: string) => {
+    setScreen((current) => {
+      const owner = botId ?? current.botId;
+      if (current.url !== url) return { url, botId: owner };
+      return current.botId === owner ? current : { ...current, botId: owner };
+    });
+  }, []);
   const [screenUrlLoadedBotId, setScreenUrlLoadedBotId] = useState<string | null>(null);
   const [computerOpen, setComputerOpen] = useState(false);
   const [computerBotId, setComputerBotId] = useState<string | undefined>();
+  // Switching bots renders once before the new bot's screen is set, and the opened computer's bot
+  // follows the chat only after that render. A frame that mounts on the previous bot's screen can
+  // stay on it, so the panel draws only the chat's own bot and the full view only the bot it opened.
+  const frameBotId = computerOpen ? (computerBotId ?? activeId) : activeId;
+  const screenUrl = screen.botId === frameBotId ? screen.url : null;
   const computerOpenRef = useRef(false);
   const computerBotIdRef = useRef<string | undefined>(undefined);
   const [computerViewport, setComputerViewport] = useState<{
@@ -115,7 +126,10 @@ export function useComputerState({
       screenLoadError || (computerError && !computerErrorFromScreen),
     );
   });
+  const inputLease = useRef<string | undefined>(undefined);
   const screenFrameReported = useRef(false);
+  // Set when a restart replaces the mounted frame; its unmount must not trigger a read of its own.
+  const replacingScreen = useRef(false);
   // A screen that drops after connecting loads again by itself now and then, through the proxy's
   // full check, by remounting its frame.
   // Each bot's screen has its own allowance.
@@ -130,7 +144,6 @@ export function useComputerState({
   const [shownScreen, setShownScreen] = useState<{ botId?: string; url: string | null }>({
     url: null,
   });
-  const frameBotId = computerBotId ?? activeId;
   if (shownScreen.url !== screenUrl || shownScreen.botId !== frameBotId) {
     const before = embeddableScreenUrl(shownScreen.url);
     const after = embeddableScreenUrl(screenUrl);
@@ -179,7 +192,7 @@ export function useComputerState({
     const url = embeddableScreenUrl(screenUrl);
     if (!isProxiedScreenUrl(url)) return;
     let cancelled = false;
-    void probeScreen(url, t`Could not connect to the computer screen`).then((error) => {
+    void probeScreen(url, t`Screen not connected`).then((error) => {
       if (!cancelled && error && !screenFrameReported.current) setScreenLoadError(error);
     });
     return () => {
@@ -190,8 +203,7 @@ export function useComputerState({
   const screenLoad = useMemo(() => ({}), [screenFrame, screenUrl]);
   useTimeout(
     () => {
-      if (!screenFrameReported.current)
-        setScreenLoadError(t`Could not connect to the computer screen`);
+      if (!screenFrameReported.current) setScreenLoadError(t`Screen not connected`);
     },
     screenFrame && isProxiedScreenUrl(embeddableScreenUrl(screenUrl))
       ? SCREEN_FRAME_LOAD_TIMEOUT_MS
@@ -200,7 +212,7 @@ export function useComputerState({
   );
   useEffect(() => {
     if (!screenFrame) return;
-    const fallback = t`Could not connect to the computer screen`;
+    const fallback = t`Screen not connected`;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
     let readDeadline: ReturnType<typeof setTimeout> | undefined;
     // One reconnect at a time: while its screen read or page wait is still on its way,
@@ -220,6 +232,10 @@ export function useComputerState({
     const stopped = new AbortController();
     const onMessage = (event: MessageEvent) => {
       if (event.source !== screenFrame.contentWindow) return;
+      if (event.data?.rakazoScreen === "input") {
+        inputLease.current = computerRef.current?.controlLeaseId;
+        return;
+      }
       const message = screenFrameMessage(event.data);
       if (!message) return;
       if (message.rakazoScreen !== "loading" && message.rakazoScreen !== "connecting") {
@@ -365,10 +381,12 @@ export function useComputerState({
   }, [screenFrame, screenUrl]);
   useEffect(() => {
     // Each single-use frame is keyed by its URL, so it loads exactly one sign-in.
+    replacingScreen.current = false;
     const { url: frameUrl, singleUseSignIn } = screenRef.current;
     if (!screenFrame || !frameUrl || !singleUseSignIn) return;
     liveSingleUseUrl.current = frameUrl;
     return () => {
+      if (replacingScreen.current) return;
       if (liveSingleUseUrl.current === frameUrl) liveSingleUseUrl.current = null;
       // A frame replaced by a fresh sign-in leaves that one alone.
       if (screenRef.current.url !== frameUrl) return;
@@ -431,10 +449,10 @@ export function useComputerState({
     setComputerErrorFromScreen(false);
     const cached = computerCacheRef.current.get(botId);
     if (cached) {
-      setScreenUrl(cached.screenUrl);
+      setScreenUrl(cached.screenUrl, botId);
       commitComputer(cached.computer);
     } else {
-      setScreenUrl(null);
+      setScreenUrl(null, botId);
     }
   }
 
@@ -465,8 +483,8 @@ export function useComputerState({
                 current.singleUseSignIn?.screen === answer.singleUseSignIn.screen))
           )
             return current;
-          if (current.url === answer.url) return current;
-          return { url: answer.url, singleUseSignIn: answer.singleUseSignIn };
+          if (current.url === answer.url && current.botId === id) return current;
+          return { url: answer.url, singleUseSignIn: answer.singleUseSignIn, botId: id };
         });
         // A screen read replaces only its own error; a failed boot keeps its error and Retry.
         if (answer.error || computerErrorFromScreenRef.current) {
@@ -476,7 +494,7 @@ export function useComputerState({
         // A cached single-use URL could only sign in with a spent code.
         cacheComputerFor(id, { screenUrl: answer.singleUseSignIn ? null : answer.url });
       },
-      fallbackError: t`Could not connect to the computer screen`,
+      fallbackError: t`Screen not connected`,
     });
   }
 
@@ -562,9 +580,27 @@ export function useComputerState({
     screenReconnects.current.for(computerBotIdRef.current ?? "").reset();
   }
 
+  /**
+   * Force restart replaces the shown bot's screen and drops pending reads of the old one, so a
+   * fresh frame loads even when the server names the same URL or screen. Another bot's is untouched.
+   */
+  function restartComputerScreen(botId: string) {
+    cacheComputerFor(botId, { screenUrl: null });
+    if (computerBotIdRef.current !== botId) return;
+    if (computerRef.current && computerRef.current.botId !== botId) return;
+    if (screenRef.current.botId && screenRef.current.botId !== botId) return;
+    screenRequest.current += 1;
+    liveSingleUseUrl.current = null;
+    replacingScreen.current = true;
+    setHeldScreen(null);
+    setScreenFrameKey((key) => key + 1);
+    setScreenUrl(null, botId);
+  }
+
   return {
     computer,
     computerRef,
+    inputLease,
     commitComputer,
     computerCacheRef,
     cacheComputerFor,
@@ -598,6 +634,7 @@ export function useComputerState({
     setScreenLoadError,
     screenAwaitsRetry,
     resetScreenReconnect,
+    restartComputerScreen,
     computerVisible,
     refreshComputerScreen,
     ownControlLease,

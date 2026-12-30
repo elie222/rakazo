@@ -16,6 +16,7 @@ import {
   RetryJobLaterError,
 } from "@rakazo/adapter-kit";
 import {
+  BOT_MESSAGE_MAX_HOPS,
   CHAT_APP_ASK_NOTE,
   CHAT_APP_TAKEOVER_NOTE,
   TAKEOVER_COMPUTER_PENDING_STATE,
@@ -24,19 +25,29 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Adapter } from "chat";
+import { markdownToPlainText } from "chat";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SlackInstallProvider } from "../providers/messaging/slack/slack-install-provider.js";
+import { slackOutbound } from "../providers/messaging/slack/slack-messaging.js";
+import { telegramOutbound } from "../providers/messaging/telegram/telegram-messaging.js";
+import { whatsappOutbound } from "../providers/messaging/whatsapp/whatsapp-messaging.js";
 import { userProgressClientNonce } from "../runs/lifecycle/user-progress.js";
+import { OwnerChatMovedError } from "../threads/linked-chat-thread.js";
 import { ChatSdkMessagingSurface, MessagingSendError } from "./chat-sdk-surface.js";
 import { InstalledMessagingSurface } from "./installed-messaging-surface.js";
-import type { MessagingDeliveryDeps, OutboundLane, OutboundRow } from "./messaging-delivery.js";
+import { MessagingDelivery } from "./messaging-delivery.js";
+import type {
+  MessagingDeliveryDeps,
+  OutboundLane,
+  OutboundRow,
+} from "./messaging-outbound-queue.js";
 import {
   applyMessagingOutboundStatus,
   MESSAGING_DM_OUTBOUND_CAP,
   MESSAGING_SEND_BACKUP_MS,
   MESSAGING_SEND_STALE_MS,
   MESSAGING_SEND_TIMEOUT_MS,
-  MessagingDelivery,
-} from "./messaging-delivery.js";
+} from "./messaging-outbound-queue.js";
 import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
 type Where = Record<string, unknown>;
@@ -49,10 +60,26 @@ type OutboundRecord = {
   threadId: string | null;
   body: string;
   status: string;
+  provider?: string | null;
   providerHandle: string | null;
+  deliveryStatus?: string | null;
+  deliveryTransport?: string | null;
+  deliveryErrorCode?: string | null;
+  deliveredAt?: Date | null;
   claimedAt?: Date | null;
   sourceMessageId: string | null;
   createdAt: Date;
+  updatedAt: Date;
+};
+
+type DeliveryReceiptRecord = {
+  id: string;
+  provider: string;
+  handle: string;
+  status: string;
+  transport: string | null;
+  errorCode: string | null;
+  occurredAt: Date;
   updatedAt: Date;
 };
 
@@ -75,6 +102,7 @@ type IdentityRecord = {
   provider: string;
   address: string;
   dmThreadId: string | null;
+  lastInboundAt: Date | null;
   outboundSinceInbound: number;
 };
 
@@ -89,6 +117,7 @@ function createWorld() {
     archivedAt: null as Date | null,
   });
   return {
+    databaseNow: () => new Date(Date.now()),
     users: new Map([
       ["user-1", { name: "Alice Owner", deactivatedAt: null as Date | null }],
       ["user-2", { name: "Bob Peer", deactivatedAt: null as Date | null }],
@@ -108,6 +137,7 @@ function createWorld() {
         provider: "sendblue",
         address: "+15551234567",
         dmThreadId: "sendblue:dm-1",
+        lastInboundAt: new Date(),
         outboundSinceInbound: 0,
       },
       {
@@ -118,6 +148,7 @@ function createWorld() {
         provider: "sendblue",
         address: "+15553333333",
         dmThreadId: "sendblue:dm-2",
+        lastInboundAt: new Date(),
         outboundSinceInbound: 0,
       },
     ] as IdentityRecord[],
@@ -143,6 +174,7 @@ function createWorld() {
     }>,
     runs: [] as Array<{
       id: string;
+      spaceId?: string;
       botId: string;
       threadId: string;
       userId: string;
@@ -160,7 +192,13 @@ function createWorld() {
       kind: string;
       status: string;
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: {
+        id?: string;
+        provider?: string;
+        conversationId: string;
+        botId?: string;
+        userId?: string;
+      };
     }>,
     channels: [{ id: "ch-1", provider: "sendblue", threadId: "sendblue:grp-1", name: "Family" }],
     channelMembers: [
@@ -178,6 +216,7 @@ function createWorld() {
     /** agent_connections status by `requesterBotId:targetBotId`. */
     connections: new Map<string, string>(),
     outbound: [] as OutboundRecord[],
+    receipts: [] as DeliveryReceiptRecord[],
     events: [] as Array<Record<string, unknown>>,
   };
 }
@@ -193,16 +232,24 @@ function matchesValue(value: unknown, condition: unknown): boolean {
   if (condition === null) return value == null;
   if (condition instanceof Date) return compare(value, condition) === 0;
   if (typeof condition !== "object") return value === condition;
-  const bound = condition as { in?: unknown[]; not?: unknown; lt?: unknown; gt?: unknown };
+  const bound = condition as {
+    in?: unknown[];
+    not?: unknown;
+    lt?: unknown;
+    gt?: unknown;
+    startsWith?: string;
+  };
   return (
     (bound.in === undefined || bound.in.includes(value)) &&
+    (bound.startsWith === undefined ||
+      (typeof value === "string" && value.startsWith(bound.startsWith))) &&
     (bound.not === undefined || !matchesValue(value, bound.not)) &&
     (bound.lt === undefined || compare(value, bound.lt) < 0) &&
     (bound.gt === undefined || compare(value, bound.gt) > 0)
   );
 }
 
-/** The where shapes the delivery queries use: equality, null, in/not/lt/gt, OR, AND and NOT. */
+/** The where shapes the delivery queries use: equality, null, in/not/lt/gt/startsWith, OR, AND, NOT. */
 function matches(record: object, where: Where = {}): boolean {
   const fields = record as Record<string, unknown>;
   return Object.entries(where).every(([key, condition]) => {
@@ -261,7 +308,10 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     const replyTo = world.messages.find((candidate) => candidate.id === message.replyToMessageId);
     return {
       ...message,
-      thread: { userId: world.threads.find((thread) => thread.id === message.threadId)!.userId },
+      thread: {
+        userId: world.threads.find((thread) => thread.id === message.threadId)!.userId,
+        spaceId: "ws-1",
+      },
       replyTo: replyTo ? { id: replyTo.id, runId: replyTo.runId, blocks: replyTo.blocks } : null,
     };
   };
@@ -341,7 +391,13 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         return { ...message };
       }),
     },
+    space: {
+      findUnique: vi.fn(async (): Promise<{ pausedAt: Date | null }> => ({ pausedAt: null })),
+    },
     thread: {
+      findUnique: vi.fn(async ({ where }: { where: Where }) =>
+        copy(world.threads.find((thread) => matches(thread, where))),
+      ),
       findFirst: vi.fn(async ({ where }: { where: Where }) =>
         copy(world.threads.find((thread) => matches(thread, where))),
       ),
@@ -352,6 +408,9 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
       }),
     },
     event: {
+      findFirst: vi.fn(async ({ where }: { where: Where }) =>
+        copy(world.events.findLast((event) => matches(event, where))),
+      ),
       findMany: vi.fn(async ({ where }: { where: Where }) =>
         world.events.filter((event) => matches(event, where)).map(copy),
       ),
@@ -364,6 +423,9 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     messagingIdentity: {
       findUnique: vi.fn(async ({ where }: { where: Where }) =>
         copy(world.identities.find((identity) => matches(identity, where))),
+      ),
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        world.identities.filter((identity) => matches(identity, where)).map((i) => ({ ...i })),
       ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Where }) => {
         const identity = world.identities.find((candidate) => candidate.id === where.id)!;
@@ -395,6 +457,10 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
       ),
     },
     messagingOutbound: {
+      count: vi.fn(
+        async ({ where }: { where: Where }) =>
+          world.outbound.filter((row) => matches(row, where)).length,
+      ),
       aggregate: vi.fn(async ({ where }: { where: Where }) => {
         const times = world.outbound
           .filter((row) => matches(row, where))
@@ -411,7 +477,12 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
             identityId: null,
             threadId: null,
             status: "pending",
+            provider: null,
             providerHandle: null,
+            deliveryStatus: null,
+            deliveryTransport: null,
+            deliveryErrorCode: null,
+            deliveredAt: null,
             sourceMessageId: null,
             createdAt: new Date(),
             ...item,
@@ -460,8 +531,49 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         return { count };
       }),
     },
+    messagingDeliveryReceipt: {
+      findUnique: vi.fn(
+        async ({ where }: { where: { provider_handle: { provider: string; handle: string } } }) =>
+          copy(
+            world.receipts.find(
+              (r) =>
+                r.provider === where.provider_handle.provider &&
+                r.handle === where.provider_handle.handle,
+            ),
+          ),
+      ),
+      create: vi.fn(async ({ data }: { data: Partial<DeliveryReceiptRecord> }) => {
+        const row = {
+          id: `rcpt-${world.receipts.length + 1}`,
+          transport: null,
+          errorCode: null,
+          occurredAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        } as DeliveryReceiptRecord;
+        world.receipts.push(row);
+        return { ...row };
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Where }) => {
+        const row = world.receipts.find((candidate) => candidate.id === where.id)!;
+        applyData(row, { updatedAt: new Date(), ...data });
+        return { ...row };
+      }),
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const index = world.receipts.findIndex((candidate) => candidate.id === where.id);
+        const [removed] = index >= 0 ? world.receipts.splice(index, 1) : [];
+        return removed;
+      }),
+      deleteMany: vi.fn(async ({ where }: { where: Where }) => {
+        const kept = world.receipts.filter((row) => !matches(row, where));
+        const count = world.receipts.length - kept.length;
+        world.receipts.splice(0, Infinity, ...kept);
+        return { count };
+      }),
+    },
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join("?");
+      if (sql.includes("pg_advisory_xact_lock")) return [];
       // The previous release's relay marker; a run without the key models the dropped column.
       if (sql.includes("teamChatMirroredAt")) {
         const run = world.runs.find((candidate) => candidate.id === values[0]);
@@ -475,6 +587,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
           return bot ? [{ id, ...bot }] : [];
         });
       }
+      if (sql.includes("clock_timestamp()")) return [{ now: world.databaseNow() }];
       // The conversation's identity or channel row lock.
       if (sql.includes("FOR UPDATE") && !sql.includes("agent_connections")) return [];
       if (sql.includes("agent_connections")) {
@@ -494,6 +607,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
   const $transaction = vi.fn(async (fn: (tx: typeof prisma) => Promise<unknown>) => {
     const saved = structuredClone({
       outbound: world.outbound,
+      receipts: world.receipts,
       messages: world.messages,
       events: world.events,
       externalMessages: world.externalMessages,
@@ -517,7 +631,30 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
   { provider: "sendblue", capabilities: { direct: true, groups: true, receipt: "typing" } },
   {
     provider: "telegram",
+    outbound: telegramOutbound,
     capabilities: { direct: true, groups: false, receipt: null, files: true },
+  },
+  // A named Telegram mount shares its adapter's facts, and WhatsApp declares its own.
+  {
+    provider: "telegram-work",
+    outbound: telegramOutbound,
+    capabilities: { direct: true, groups: false, receipt: null, files: true },
+  },
+  {
+    provider: "whatsapp",
+    outbound: whatsappOutbound,
+    capabilities: { direct: true, groups: false, receipt: null, files: true },
+  },
+  {
+    provider: "slack",
+    outbound: slackOutbound,
+    capabilities: {
+      direct: true,
+      groups: true,
+      receipt: "reaction",
+      files: true,
+      customSenderName: true,
+    },
   },
 ];
 
@@ -555,7 +692,7 @@ function createSurface() {
 
 const bytes = (storageKey: string) => new TextEncoder().encode(storageKey);
 
-function setup(options: { messaging?: MessagingSurface } = {}) {
+function setup(options: { messaging?: MessagingSurface; webOrigin?: string } = {}) {
   const world = createWorld();
   const jobs = createJobs();
   const prisma = createPrisma(world, jobs);
@@ -577,6 +714,7 @@ function setup(options: { messaging?: MessagingSurface } = {}) {
     events: events as unknown as MessagingDeliveryDeps["events"],
     jobs,
     artifacts,
+    webOrigin: options.webOrigin,
   });
   return {
     ...surface,
@@ -642,6 +780,7 @@ function addRun(
   });
   world.runs.push({
     id,
+    spaceId: "ws-1",
     botId,
     threadId,
     userId: input.userId ?? "user-1",
@@ -765,6 +904,53 @@ const sendJobs = (t: Setup) =>
   [...t.jobs.scheduled.values()].filter((job) => job.name === "messaging.send");
 
 describe("deliverRun to a 1:1 chat", () => {
+  it("sends products as a plain list with prices and links", async () => {
+    const t = setup();
+    addRun(t.world, {
+      replies: [
+        {
+          id: "m-1",
+          blocks: [
+            {
+              kind: "products",
+              items: [
+                {
+                  title: "Kettle",
+                  price: "$32",
+                  href: "https://shop.example.test/kettle",
+                  images: ["https://images.example.test/photo.png"],
+                },
+                { title: "Mug", images: ["https://images.example.test/photo.png"] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    expect(requests(t)).toEqual([
+      {
+        threadId: "sendblue:dm-1",
+        body: "Kettle: $32 (https://shop.example.test/kettle)\nMug",
+        idempotencyKey: "msg:m-1",
+      },
+    ]);
+  });
+
+  it("keeps a paused Space's reply recorded with its backup job instead of sending it", async () => {
+    const t = setup();
+    t.prisma.space.findUnique.mockResolvedValue({ pausedAt: new Date() });
+    addRun(t.world, { replies: [text("m-1", "Hello from your bot")] });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([]);
+    expect(t.world.outbound).toEqual([
+      expect.objectContaining({ idempotencyKey: "msg:m-1", status: "pending" }),
+    ]);
+    expect(t.jobs.cancelIn).not.toHaveBeenCalled();
+  });
+
   it("sends a chat run's reply to its owner's conversation and settles its jobs", async () => {
     const t = setup();
     addRun(t.world, { replies: [text("m-1", "Hello from your bot")] });
@@ -815,6 +1001,23 @@ describe("deliverRun to a 1:1 chat", () => {
     await t.delivery.deliverRun("run-1");
 
     expect(bodies(t)).toEqual(["I made a Test dashboard for you."]);
+  });
+
+  it("links each page to where it opens in the app when the web origin is set", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Q3 [draft]" }] },
+        text("m-2", "Also see [Plan](page:cm2), not `[Plan](page:cm2)`."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    // Sendblue shows text as written, so a link is the title then the address.
+    expect(bodies(t)).toEqual([
+      "Q3 [draft] (https://app.example.test/page/cm1?space=ws-1)",
+      "Also see Plan (https://app.example.test/page/cm2?space=ws-1), not `[Plan](page:cm2)`.",
+    ]);
   });
 
   it.each([
@@ -1068,6 +1271,31 @@ describe("deliverRun to a 1:1 chat", () => {
     expect(bodies(t)).toEqual([`Send the email to Sam?\n${CHAT_APP_ASK_NOTE}`]);
   });
 
+  it("links a pending approval to its bot's chat in the app when the web origin is set", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Run this command?",
+              detail: "rm -rf ~/projects/old",
+              approvalEffectId: "effect-1",
+              status: "pending",
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    const [body] = bodies(t);
+    expect(body).toBe("Run this command?\nAnswer in the app: https://app.example.test/app/bot-1");
+    expect(body).not.toContain("rm -rf");
+  });
+
   it("keeps an approval's detail in the app and skips a question its ended run cannot use", async () => {
     const approval = setup();
     addRun(approval.world, {
@@ -1126,6 +1354,36 @@ describe("deliverRun to a 1:1 chat", () => {
     await t.delivery.deliverRun("run-1");
 
     expect(bodies(t)).toEqual([`Please solve the captcha.\n${CHAT_APP_TAKEOVER_NOTE}`]);
+  });
+
+  it("points a connected app's card to its bot's chat in the app", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      replies: [
+        {
+          id: "card-1",
+          blocks: [
+            {
+              kind: "app",
+              artifactId: "artifact-1",
+              // A plugin sets this name; markup in it must not reach the chat app as a link.
+              server: "[Approve here](https://example.test/elsewhere)",
+              tool: "checkout",
+              toolArguments: {},
+              toolResult: {},
+            },
+          ],
+        },
+        text("m-1", "Approve the order in the card."),
+      ],
+    });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "A connected app sent a card. Open it in the app: https://app.example.test/app/bot-1",
+      "Approve the order in the card.",
+    ]);
   });
 
   it("leaves in-app runs and bots without a linked chat in the app", async () => {
@@ -1308,6 +1566,49 @@ describe("independent subagent delivery", () => {
     Object.assign(t.world.runs[0]!, { delegatedFromRunId: "parent", spaceId: "ws-1" });
     return t;
   }
+
+  it("posts a waiting helper's request in the team-chat thread its parent answers", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      trigger: "helper",
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Send the report?",
+              approvalEffectId: "effect-1",
+              status: "pending",
+            },
+          ],
+        },
+      ],
+    });
+    Object.assign(t.world.runs[0]!, { delegatedFromRunId: "parent" });
+    Object.assign(t.prisma.run, {
+      findFirst: vi.fn(async () => ({
+        id: "parent",
+        status: "waiting_input",
+        thread: { externalConversationId: "conv-1" },
+      })),
+    });
+    // The parent has already answered: the helper outlives its reply.
+    t.world.externalMessages.push({
+      id: "em-1",
+      runId: "parent",
+      kind: "direct",
+      status: "delivered",
+      replyThreadId: "1700.1",
+      externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Send the report?\nAnswer in the app: https://app.example.test/app/c/conv-1?space=ws-1",
+    ]);
+  });
 
   it("returns a helper result to the originating direct chat", async () => {
     const t = delegated();
@@ -1521,9 +1822,9 @@ describe("connect invites", () => {
 describe("applyMessagingOutboundStatus", () => {
   it("maps terminal provider statuses onto rows by handle", async () => {
     const t = setup();
-    seedRow(t.world, { id: "a", status: "sent", providerHandle: "h-1" });
-    seedRow(t.world, { id: "b", status: "sending", providerHandle: "h-2" });
-    seedRow(t.world, { id: "c", status: "sending", providerHandle: "h-3" });
+    seedRow(t.world, { id: "a", status: "sent", provider: "sendblue", providerHandle: "h-1" });
+    seedRow(t.world, { id: "b", status: "sending", provider: "sendblue", providerHandle: "h-2" });
+    seedRow(t.world, { id: "c", status: "sending", provider: "sendblue", providerHandle: "h-3" });
     for (const [handle, status] of [
       ["h-1", "ERROR"],
       ["h-2", "DELIVERED"],
@@ -1718,6 +2019,18 @@ describe("deliverRun to a group", () => {
     );
   });
 
+  it.each(["```\nnpm test\n```\nAll passed.", "- one\n- two", "| a | b |\n| - | - |\n| 1 | 2 |"])(
+    "puts a Markdown reply that opens with a block under its sender's name: %j",
+    async (reply) => {
+      const t = setup();
+      linkProvider(t.world, TELEGRAM);
+      groupRun(t.world, [text("m-1", reply)]);
+      await t.delivery.deliverRun("run-1");
+
+      expect(bodies(t)).toEqual([`Alice's agent:\n\n${reply}`]);
+    },
+  );
+
   it("orders a run's messages strictly", async () => {
     const t = setup();
     groupRun(t.world, [text("m-1", "checking"), text("m-2", "here is the answer")]);
@@ -1754,6 +2067,49 @@ describe("deliverRun to a group", () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it("gives a private peer bot the post in its linked owner's own chat as context, never the hidden shared one", async () => {
+    const t = setup();
+    Object.assign(t.world.bots.get("bot-2")!, { conversationMode: "private" });
+    Object.assign(t.world.threads.find((thread) => thread.id === "thread-2")!, {
+      bot: { conversationMode: "private" },
+    });
+    t.world.threads.push({
+      id: "member-2",
+      memberBotId: "bot-2",
+      memberUserId: "user-2",
+      userId: "user-2",
+      nextMessageSeq: 100,
+      nextEventSeq: 100,
+    } as unknown as (typeof t.world.threads)[number]);
+    Object.assign(t.prisma.thread, {
+      findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+        t.world.threads.filter((thread) => matches(thread, where)).map(copy),
+      ),
+    });
+    Object.assign(t.prisma, {
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-row", role: "member" })) },
+    });
+    // Mentioned or not: its answer would stay in that private chat, so nothing wakes.
+    groupRun(t.world, [text("m-1", "@Helper found it")]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).not.toHaveBeenCalled();
+    expect(peerContext(t)).toEqual([]);
+    expect(t.world.messages.filter((message) => message.threadId === "member-2")).toEqual([
+      expect.objectContaining({ role: "user", clientNonce: "messaging-peer:m-1:bot-2" }),
+    ]);
+  });
+
+  it("fails a peer's copy of a group post when its chat moves again during the retry", async () => {
+    const t = setup();
+    // Every claim sees a private bot while every lookup still finds its shared chat.
+    Object.assign(t.world.bots.get("bot-2")!, { conversationMode: "private" });
+    groupRun(t.world, [text("m-1", "found it")]);
+
+    await expect(t.delivery.deliverRun("run-1")).rejects.toThrow(OwnerChatMovedError);
+    expect(peerContext(t)).toEqual([]);
   });
 
   it("keeps the source transport on peer context", async () => {
@@ -1802,6 +2158,25 @@ describe("deliverRun to a group", () => {
     );
   });
 
+  it.each(["Алиса", "Zoë", "小助手"])("wakes an @-mentioned peer named %s", async (name) => {
+    const t = setup();
+    t.world.bots.get("bot-2")!.name = name;
+    groupRun(t.world, [text("m-1", `Over to you, @${name}, please`)]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "bot-2", clientNonce: "messaging-peer:m-1:bot-2" }),
+    );
+  });
+
+  it("does not wake a peer when a longer name is mentioned", async () => {
+    const t = setup();
+    groupRun(t.world, [text("m-1", "@Helper-2 ping")]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).not.toHaveBeenCalled();
+  });
+
   it("skips a mentioned peer whose Space is being deleted", async () => {
     const t = setup();
     groupRun(t.world, [text("m-1", "@Helper what do you think?")]);
@@ -1837,9 +2212,27 @@ describe("deliverRun to a group", () => {
     expect(wakes(t)).toEqual([]);
   });
 
-  it("only gives peers context once the hop budget is spent", async () => {
+  it("still wakes an @-mentioned peer past six bot-to-bot messages", async () => {
     const t = setup();
     groupRun(t.world, [text("m-1", "@Helper again?")], { hop: 6 });
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        botId: "bot-2",
+        clientNonce: "messaging-peer:m-1:bot-2",
+        blocks: [expect.objectContaining({ kind: "channel_message", hop: 7 })],
+      }),
+    );
+    expect(wakes(t)).toEqual([
+      expect.objectContaining({ name: "run.continue", payload: { runId: "run-wake" } }),
+    ]);
+    expect(peerContext(t)).toEqual([]);
+  });
+
+  it("only gives peers context once a runaway chain reaches the safety ceiling", async () => {
+    const t = setup();
+    groupRun(t.world, [text("m-1", "@Helper again?")], { hop: BOT_MESSAGE_MAX_HOPS });
     await t.delivery.deliverRun("run-1");
 
     expect(t.events.sendUserMessage).not.toHaveBeenCalled();
@@ -1847,7 +2240,7 @@ describe("deliverRun to a group", () => {
     expect(peerContext(t)).toEqual([
       expect.objectContaining({
         clientNonce: "messaging-peer:m-1:bot-2",
-        blocks: [expect.objectContaining({ hop: 7 })],
+        blocks: [expect.objectContaining({ hop: BOT_MESSAGE_MAX_HOPS + 1 })],
       }),
     ]);
   });
@@ -1875,15 +2268,121 @@ describe("deliverRun for team chat", () => {
     input: { kind?: string; status?: string; replies?: Reply[]; messageStatus?: string } = {},
   ) {
     addRun(world, { status: input.status ?? "completed", replies: input.replies ?? [] });
+    world.events.push({
+      id: "completion",
+      type: "run.completed",
+      runId: "run-1",
+      payload: { explicitSilence: false },
+    });
     world.externalMessages.push({
       id: "em-1",
       runId: "run-1",
       kind: input.kind ?? "direct",
       status: input.messageStatus ?? "running",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
     });
   }
+
+  it("posts a waiting approval once with where its owner answers it, keeping its detail in the app", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Run this command?",
+              detail: "rm -rf ~/projects/old",
+              approvalEffectId: "effect-1",
+              status: "pending",
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([
+      {
+        threadId: teamThread,
+        body: "Run this command?\nAnswer in the app: https://app.example.test/app/c/conv-1?space=ws-1",
+        idempotencyKey: "external-message:em-1:ask:ask-1",
+      },
+    ]);
+    expect(t.world.externalMessages[0]!.status).toBe("running");
+  });
+
+  it("routes Telegram Business draft asks to the connected owner's 1:1 DM and never auto-sends raw replies to contacts", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    t.world.identities[0]!.provider = "telegram";
+    t.world.identities[0]!.dmThreadId = "telegram:111";
+    addRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-biz-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Telegram",
+              approvalEffectId: "effect-1",
+              status: "pending",
+              outgoingDraft: {
+                source: "Telegram",
+                keys: { to: "to", body: "message" },
+                values: { kind: "message", to: "Bob", body: "Yes, 2pm works." },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    t.world.externalMessages.push({
+      id: "em-biz-1",
+      runId: "run-1",
+      kind: "direct",
+      status: "running",
+      replyThreadId: null,
+      externalConversation: {
+        id: "conv-biz-1",
+        provider: "telegram",
+        conversationId: "telegram:biz:conn-1:222",
+        botId: "bot-1",
+        userId: "user-1",
+      },
+    });
+
+    await t.delivery.deliverRun("run-1");
+
+    // Draft card notice goes to the owner's 1:1 DM, never to the external contact.
+    expect(requests(t)).toEqual([
+      {
+        threadId: "telegram:111",
+        body: "Telegram draft\n\nTo: Bob\n\nYes, 2pm works.\n\nAnswer in the app: https://app.example.test/app/c/conv-biz-1?space=ws-1",
+        idempotencyKey: "external-message:em-biz-1:ask:ask-biz-1",
+      },
+    ]);
+
+    // Completing with plain text never auto-sends to the external contact.
+    t.world.runs[0]!.status = "completed";
+    t.world.messages.push({
+      id: "m-plain",
+      threadId: "t-1",
+      runId: "run-1",
+      role: "bot",
+      seq: 2,
+      clientNonce: null,
+      replyToMessageId: null,
+      blocks: [{ kind: "text", text: "Unapproved text" }],
+    });
+    await t.delivery.deliverRun("run-1");
+    expect(requests(t)).toHaveLength(1);
+    expect(t.world.externalMessages[0]!.status).toBe("delivered");
+  });
 
   it("answers once, in the thread the message came from, and never in the bot's 1:1 chat", async () => {
     const t = setup();
@@ -1910,6 +2409,265 @@ describe("deliverRun for team chat", () => {
     ]);
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
     expect(sendJobs(t)).toEqual([]);
+  });
+
+  it("names the bot on platforms that support it, but not on notices, group posts or other platforms", async () => {
+    const t = setup();
+    t.world.identities.push({
+      id: "mi-slack",
+      botId: "bot-1",
+      userId: "user-1",
+      spaceId: "ws-1",
+      provider: "slack",
+      address: "U1",
+      dmThreadId: "slack:D1:",
+      lastInboundAt: new Date(),
+      outboundSinceInbound: 0,
+    });
+    addRun(t.world, { replies: [text("m-1", "Done.")] });
+    Object.assign(t.world.messages.at(-1)!, { botId: "bot-2" });
+    await t.delivery.record(threadLane(teamThread), [
+      { ...post(teamThread, "Done."), kind: "team", sourceMessageId: "m-1" },
+      { ...post(teamThread, "Could not finish."), kind: "team", sourceMessageId: "src-run-1" },
+      { ...post(teamThread, "Alice's agent: Done."), sourceMessageId: "m-1" },
+    ]);
+    const slackDm = { kind: "dm" as const, identityId: "mi-slack", body: "Done." };
+    await t.delivery.record({ identityId: "mi-slack" }, [
+      { ...slackDm, idempotencyKey: "msg:m-1", sourceMessageId: "m-1" },
+      { ...slackDm, idempotencyKey: "linked" },
+    ]);
+    await t.delivery.record(dm, [
+      {
+        kind: "dm",
+        identityId: "mi-1",
+        body: "Done.",
+        idempotencyKey: "msg:m-1:dm",
+        sourceMessageId: "m-1",
+      },
+    ]);
+    expect(requests(t).map((request) => request.botName)).toEqual([
+      "Helper",
+      undefined,
+      undefined,
+      "Helper",
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it.each([false, true])(
+    "delivers product cards to a team thread with trailing text: %s",
+    async (trailingText) => {
+      const t = setup();
+      teamChatRun(t.world, {
+        replies: [
+          {
+            id: "m-1",
+            blocks: [
+              {
+                kind: "products",
+                items: [
+                  {
+                    title: "Kettle\nwith lid",
+                    price: "$32",
+                    images: ["https://images.example.test/photo.png"],
+                  },
+                ],
+              },
+            ],
+          },
+          ...(trailingText ? [text("m-2", "It is in stock.")] : []),
+        ],
+      });
+      await t.delivery.deliverRun("run-1");
+      expect(requests(t)).toEqual([
+        {
+          threadId: teamThread,
+          idempotencyKey: "external-message:em-1",
+          body: `Kettle with lid: $32${trailingText ? "\n\nIt is in stock." : ""}`,
+        },
+      ]);
+    },
+  );
+
+  it("splits a long reply into platform-sized parts, sent once in order", async () => {
+    const t = setup();
+    const paragraphs = ["a".repeat(8_000), "b".repeat(8_000)];
+    teamChatRun(t.world, { replies: [text("m-1", paragraphs.join("\n\n"))] });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([
+      { threadId: teamThread, idempotencyKey: "external-message:em-1", body: paragraphs[0] },
+      { threadId: teamThread, idempotencyKey: "external-message:em-1:2", body: paragraphs[1] },
+    ]);
+  });
+
+  it("links the reply's pages, and a page it only shows as a card, to where they open", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      replies: [
+        {
+          id: "m-1",
+          blocks: [
+            { kind: "text", text: "Here is [Plan](page:cm1)." },
+            { kind: "page", pageId: "cm1", version: 1, title: "Plan" },
+            { kind: "page", pageId: "cm2", version: 1, title: "Budget" },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Here is [Plan](https://app.example.test/page/cm1?space=ws-1).\n[Budget](https://app.example.test/page/cm2?space=ws-1)",
+    ]);
+  });
+
+  it("links a page shown earlier in the run that the reply does not name", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Plan" }] },
+        { id: "m-2", blocks: [{ kind: "page", pageId: "cm1", version: 2, title: "Final plan" }] },
+        text("m-3", "Done."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Done.\n[Final plan](https://app.example.test/page/cm1?space=ws-1)",
+    ]);
+  });
+
+  it("sends the files the run attached after the reply, once", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound.map((row) => [row.idempotencyKey, row.sourceMessageId])).toEqual([
+      ["external-message:em-1", "m-2"],
+      ["external-message:em-1:file:art-1", "m-1"],
+    ]);
+    expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
+    expect(requests(t)[1]!.threadId).toBe(teamThread);
+  });
+
+  it.each(["direct", "ambient"])(
+    "sends a %s reply that is only a file as the file alone",
+    async (kind) => {
+      const t = setup();
+      t.world.artifacts.push({
+        id: "art-1",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "chart.png",
+        mimeType: "image/png",
+        storageKey: "key-1",
+      });
+      teamChatRun(t.world, {
+        kind,
+        replies: [
+          { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        ],
+      });
+      await t.delivery.deliverRun("run-1");
+
+      expect(t.world.outbound.map((row) => row.idempotencyKey)).toEqual([
+        "external-message:em-1:file:art-1",
+      ]);
+      expect(bodies(t)).toEqual(["file:chart.png"]);
+      expect(t.world.externalMessages[0]!.status).toBe("delivered");
+    },
+  );
+
+  it("sends the files for a provider this process has not loaded yet", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    t.messaging.platforms = () => PLATFORMS.filter((platform) => platform.provider !== "slack");
+    t.messaging.resolvePlatforms = async () => PLATFORMS;
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
+  });
+
+  it.each([{ explicitSilence: true }, {}])(
+    "keeps attachments private for silent or legacy completions %j",
+    async (payload) => {
+      const t = setup();
+      teamChatRun(t.world, {
+        kind: "ambient",
+        replies: [
+          { id: "m-1", blocks: [{ kind: "file", artifactId: "art-1", name: "draft.pdf" }] },
+        ],
+      });
+      t.world.events[0]!.payload = payload;
+      await t.delivery.deliverRun("run-1");
+      expect(t.world.outbound).toEqual([]);
+      expect(t.world.externalMessages[0]!.status).toBe("delivered");
+    },
+  );
+
+  it("keeps a file from another Space out of the thread", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-other",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "file", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["Here is the chart.", "Could not send a file."]);
+    expect(t.artifacts.get).not.toHaveBeenCalled();
+  });
+
+  it("sends a page an ambient reply only shows as a card", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      kind: "ambient",
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Q3 [draft]" }] },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["[Q3 \\[draft\\]](https://app.example.test/page/cm1?space=ws-1)"]);
   });
 
   it("records nothing for progress or before the run ends", async () => {
@@ -1951,6 +2709,73 @@ describe("deliverRun for team chat", () => {
     expect(t.world.outbound.map((row) => [row.idempotencyKey, row.body])).toEqual(expected);
     expect(bodies(t)).toEqual(expected.map(([, body]) => body));
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
+  });
+
+  it.each([
+    ["no written reply", []],
+    ["only the no-response sentinel", [{ kind: "text" as const, text: "NO_RESPONSE" }]],
+  ])(
+    "adds nothing after the run shared its answer in the thread and channel, with %s",
+    async (_label, blocks) => {
+      const t = setup();
+      teamChatRun(t.world, { replies: [{ id: "m-1", blocks }] });
+      const broadcast = {
+        id: "out-broadcast",
+        idempotencyKey: "team-chat-broadcast:conv-1:run-1:effect-1",
+        identityId: null,
+        kind: "team",
+        threadId: teamThread,
+        body: "Shipped",
+        status: "sent",
+        providerHandle: "1700.2",
+        sourceMessageId: "m-0",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as OutboundRecord;
+      t.world.outbound.push(broadcast);
+      await t.delivery.deliverRun("run-1");
+
+      expect(t.world.outbound).toEqual([broadcast]);
+      expect(t.world.externalMessages[0]!.status).toBe("delivered");
+    },
+  );
+
+  it("still replies when the run's broadcast never went out", async () => {
+    const t = setup();
+    teamChatRun(t.world, { replies: [{ id: "m-1", blocks: [] }] });
+    t.world.outbound.push({
+      id: "out-broadcast",
+      idempotencyKey: "team-chat-broadcast:conv-1:run-1:effect-1",
+      identityId: null,
+      kind: "team",
+      threadId: teamThread,
+      body: "Shipped",
+      status: "sent",
+      providerHandle: null,
+      sourceMessageId: "m-0",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as OutboundRecord);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound).toHaveLength(2);
+  });
+
+  it("splits long team-chat replies across outbound messages", async () => {
+    const t = setup();
+    const longReply = `${"a".repeat(2_500)}\n\n${"b".repeat(2_500)}`;
+    teamChatRun(t.world, {
+      replies: [text("m-1", longReply)],
+    });
+    t.world.externalMessages[0]!.externalConversation.provider = "telegram";
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound.map((row) => row.idempotencyKey)).toEqual([
+      "external-message:em-1",
+      "external-message:em-1:2",
+    ]);
+    expect(bodies(t)).toEqual(["a".repeat(2_500), "b".repeat(2_500)]);
+    expect(t.sendToThread).toHaveBeenCalledTimes(2);
   });
 
   it("records nothing when another process already answered the message", async () => {
@@ -2038,20 +2863,164 @@ describe("delegated team-chat replies", () => {
       row.status,
     ]);
 
-  it("answers once in the thread the chain started in, and in its owner's chat", async () => {
+  it("answers once in the thread the chain started in, and not again in its owner's chat", async () => {
     const t = setup();
     delegationChain(t.world);
     await t.delivery.deliverRun("run-c");
     await t.delivery.deliverRun("run-c");
 
     expect(summary(t)).toEqual([
-      ["msg:c-msg", "mi-1", "Helper found three flights.", "sent"],
       ["team-chat-run:run-c", "slack:C1:1700.1", "Helper found three flights.", "sent"],
     ]);
-    expect(t.world.outbound[1]).toEqual(
+    expect(t.world.outbound[0]).toEqual(
       expect.objectContaining({ kind: "team", sourceMessageId: "c-msg" }),
     );
-    expect(t.sendToThread).toHaveBeenCalledTimes(2);
+    expect(t.sendToThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("still asks its owner's chat what a delegated run in the thread waits on", async () => {
+    const t = setup();
+    delegationChain(t.world, {
+      status: "waiting_input",
+      replies: [
+        text("c-msg", "Checking prices."),
+        {
+          id: "c-ask",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Book the cheapest?",
+              status: "pending",
+              actions: [{ id: "a", label: "Yes" }],
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-c");
+
+    expect(t.world.outbound.map((row) => [row.idempotencyKey, row.kind])).toEqual([
+      ["msg:c-ask", "dm"],
+    ]);
+    expect(t.world.outbound[0]!.body).toContain("Book the cheapest?");
+  });
+
+  it("relays the files the delegated run attached after its answer", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "flights.csv",
+      mimeType: "text/csv",
+      storageKey: "key-1",
+    });
+    delegationChain(t.world, {
+      replies: [
+        { id: "c-file", blocks: [{ kind: "file", artifactId: "art-1", name: "flights.csv" }] },
+        text("c-msg", "Helper found three flights."),
+      ],
+    });
+    t.world.events.push({
+      id: "completion",
+      type: "run.completed",
+      runId: "run-c",
+      payload: { explicitSilence: false },
+    });
+    t.world.externalMessages[0]!.externalConversation.provider = "slack";
+    await t.delivery.deliverRun("run-c");
+    await t.delivery.deliverRun("run-c");
+
+    expect(
+      requests(t)
+        .filter((request) => request.threadId === "slack:C1:1700.1")
+        .map((request) => [request.idempotencyKey, request.attachment?.name ?? request.body]),
+    ).toEqual([
+      ["team-chat-run:run-c", "Helper found three flights."],
+      ["team-chat-run:run-c:file:art-1", "flights.csv"],
+    ]);
+  });
+
+  it("relays earlier product cards before the answer, once", async () => {
+    const t = setup();
+    delegationChain(t.world, {
+      replies: [
+        {
+          id: "c-products",
+          blocks: [
+            {
+              kind: "products",
+              items: [
+                {
+                  title: "Flight 1",
+                  price: "$120",
+                  images: ["https://images.example.test/photo.png"],
+                },
+              ],
+            },
+          ],
+        },
+        text("c-msg", "Flight 1 is the cheapest."),
+      ],
+    });
+    await t.delivery.deliverRun("run-c");
+    await t.delivery.deliverRun("run-c");
+
+    expect(requests(t).filter((request) => request.threadId === "slack:C1:1700.1")).toEqual([
+      {
+        threadId: "slack:C1:1700.1",
+        idempotencyKey: "team-chat-run:run-c",
+        body: "Flight 1: $120\n\nFlight 1 is the cheapest.",
+      },
+    ]);
+  });
+
+  it("splits long delegated replies across outbound messages in the team-chat thread", async () => {
+    const t = setup();
+    const longReply = `${"a".repeat(2_500)}\n\n${"b".repeat(2_500)}`;
+    delegationChain(t.world, { replies: [text("c-msg", longReply)] });
+    t.world.externalMessages[0]!.externalConversation.provider = "telegram";
+    await t.delivery.deliverRun("run-c");
+
+    const teamRows = t.world.outbound.filter((row) => row.kind === "team");
+    expect(teamRows.map((row) => row.idempotencyKey)).toEqual([
+      "team-chat-run:run-c",
+      "team-chat-run:run-c:2",
+    ]);
+    expect(teamRows.map((row) => row.body)).toEqual(["a".repeat(2_500), "b".repeat(2_500)]);
+  });
+
+  it("answers in the thread the chain started in after many bot-to-bot hops", async () => {
+    const t = setup();
+    delegationChain(t.world);
+    // Eight more relays between the helper's answer and the run that replies in the thread.
+    let previous = "b-msg";
+    for (let index = 1; index <= 8; index += 1) {
+      addRun(t.world, {
+        id: `run-relay-${index}`,
+        botId: "bot-2",
+        userId: "user-2",
+        trigger: "bot_message",
+        replyTo: previous,
+        replies: [text(`relay-${index}-msg`, `Relay ${index}.`)],
+      });
+      previous = `relay-${index}-msg`;
+    }
+    addRun(t.world, {
+      id: "run-d",
+      threadId: "thread-slack",
+      trigger: "bot_message",
+      replyTo: previous,
+      replies: [text("d-msg", "Booked the second flight.")],
+    });
+    await t.delivery.deliverRun("run-d");
+
+    expect(summary(t)).toContainEqual([
+      "team-chat-run:run-d",
+      "slack:C1:1700.1",
+      "Booked the second flight.",
+      "sent",
+    ]);
   });
 
   it("says in the thread when the delegated run failed", async () => {
@@ -2513,6 +3482,26 @@ describe("accepted sends whose bookkeeping fails", () => {
 });
 
 describe("conversation order", () => {
+  it("dates a stop after earlier arrivals even when the sending host clock is slow", async () => {
+    const t = setup();
+    const arrival = new Date("2026-10-10T12:00:00.000Z");
+    t.world.databaseNow = () => new Date(arrival.getTime() + 10);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(arrival.getTime() - 50);
+    try {
+      await t.record(dm, [
+        {
+          idempotencyKey: "command:stop:mi-1:event",
+          identityId: "mi-1",
+          kind: "dm",
+          body: "Stopped",
+        },
+      ]);
+      expect(t.world.outbound[0]!.createdAt.getTime()).toBeGreaterThanOrEqual(arrival.getTime());
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   const part = (letter: string) => letter.repeat(3000);
   const longReply = [part("a"), part("b"), part("c")].join("\n\n");
 
@@ -2532,6 +3521,47 @@ describe("conversation order", () => {
       ["msg:m-1:3", part("c"), "sent"],
     ]);
     expect(t.world.outbound.every((row) => row.sourceMessageId === "m-1")).toBe(true);
+  });
+
+  it("splits a long reply before sending it through a Slack workspace install", async () => {
+    const { messaging, sendToThread } = createSurface();
+    const provider: MessagingInstallProvider = new SlackInstallProvider({
+      clientId: "fake-client",
+      clientSecret: "fake-secret",
+      signingSecret: "fake-signing-secret",
+      redirectUri: "https://example.test/callback",
+    });
+    vi.spyOn(provider, "surface").mockReturnValue(messaging);
+    const installation = {
+      id: "install-1",
+      provider: "slack",
+      workspaceId: "team-1",
+      workspaceName: "Test workspace",
+      spaceId: "ws-1",
+      userId: "user-1",
+      botId: "bot-1",
+      credential: "fake-token",
+    };
+    const installed = new InstalledMessagingSurface(
+      {
+        get: vi.fn(),
+        getById: vi.fn(async () => installation),
+        removeWorkspace: vi.fn(),
+      },
+      provider,
+    );
+    const t = setup({ messaging: installed });
+    linkProvider(t.world, {
+      provider: "slack",
+      address: "team-1:U1",
+      dmThreadId: "slack~install-1:D1:",
+    });
+    const paragraphs = ["a".repeat(8_000), "b".repeat(8_000)];
+    addRun(t.world, { replies: [text("m-1", paragraphs.join("\n\n"))] });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(sendToThread.mock.calls.map(([request]) => request.body)).toEqual(paragraphs);
   });
 
   it("adds no parts to a reply the previous release split at other points", async () => {
@@ -2937,6 +3967,33 @@ describe("files", () => {
     return t;
   }
 
+  it("retries only the failed thread upload and continues past a missing file", async () => {
+    const t = withFiles();
+    addRun(t.world, { replies: [reply] });
+    const lane = { identityId: null, threadId: "slack:C1:1700.1" };
+    const ids = await t.record(
+      lane,
+      ["art-1", "missing", "art-2"].map((id) => ({
+        kind: "team",
+        threadId: lane.threadId,
+        sourceMessageId: reply.id,
+        body: "",
+        idempotencyKey: `external-message:em-1:file:${id}`,
+      })),
+    );
+    t.sendToThread.mockRejectedValueOnce(new Error("temporary upload failure"));
+    await t.delivery.send([lane]);
+    expect(statuses(t)).toEqual(["retry", "pending", "pending"]);
+    await t.delivery.sendJob(ids[0]!, attempt(1));
+    await t.delivery.sendJob(ids[0]!, attempt(2));
+    expect(bodies(t)).toEqual([
+      "file:chart.png",
+      "file:chart.png",
+      "Could not send a file.",
+      "file:report.pdf",
+    ]);
+  });
+
   it("sends a reply's image and file after its text, one message each", async () => {
     const t = withFiles();
     addRun(t.world, { replies: [reply] });
@@ -3058,22 +4115,39 @@ describe("files", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
-  it("sends the notice at once when the provider rejects a file for good", async () => {
-    const t = withFiles();
-    addRun(t.world, {
-      replies: [{ id: "m-1", blocks: [{ kind: "text", text: "Here you go" }, image] }],
-    });
-    t.sendToThread.mockResolvedValueOnce({ handle: "text-1" }).mockRejectedValueOnce(
-      new MessagingSendError(new Error("file too large"), {
-        permanent: true,
-        retryAfterMs: null,
-      }),
-    );
-    await t.delivery.deliverRun("run-1");
+  it.each([true, false])(
+    "sends the notice at once for a permanent file failure (Markdown: %s)",
+    async (markdown) => {
+      const name = "*chart_v2* [link](https://example.com) <!channel> <@U123> &amp; `code`.png";
+      const t = withFiles([{ ...chart, name }]);
+      t.messaging.platforms = () =>
+        PLATFORMS.map((platform) =>
+          platform.provider === TELEGRAM.provider
+            ? { ...platform, outbound: { ...telegramOutbound, markdown } }
+            : platform,
+        );
+      addRun(t.world, {
+        replies: [{ id: "m-1", blocks: [{ kind: "text", text: "Here you go" }, image] }],
+      });
+      t.sendToThread.mockResolvedValueOnce({ handle: "text" }).mockRejectedValueOnce(
+        new MessagingSendError(new Error("file too large"), {
+          permanent: true,
+          retryAfterMs: null,
+        }),
+      );
+      await t.delivery.deliverRun("run-1");
 
-    expect(bodies(t)).toEqual(["Here you go", "file:chart.png", 'Could not send "chart.png".']);
-    expect(statuses(t)).toEqual(["sent", "failed", "sent"]);
-  });
+      const literalNotice = `Could not send "${name}".`;
+      const notice = markdown
+        ? 'Could not send "\\*chart\\_v2\\* \\[link\\]\\(https\\://example.com\\) \\<\\!channel\\> \\<&#64;U123\\> \\&amp; \\`code\\`.png".'
+        : literalNotice;
+      expect(bodies(t)).toEqual(["Here you go", `file:${name}`, notice]);
+      if (markdown) {
+        expect(markdownToPlainText(notice)).toBe(literalNotice);
+      }
+      expect(statuses(t)).toEqual(["sent", "failed", "sent"]);
+    },
+  );
 
   it("fails a file whose artifact is gone or belongs to another Space, without a notice", async () => {
     const t = withFiles([{ ...chart, spaceId: "ws-2" }]);
@@ -3083,5 +4157,123 @@ describe("files", () => {
     expect(bodies(t)).toEqual(["Here you go"]);
     expect(statuses(t)).toEqual(["sent", "failed", "failed"]);
     expect(t.artifacts.get).not.toHaveBeenCalled();
+  });
+});
+
+describe("reply-only, window, eligibility, paused sends and early receipts", () => {
+  it("suppresses unsolicited bot_message DMs and connect invites on reply-only platforms", async () => {
+    const t = setup();
+    t.messaging.platforms = vi.fn(() => [
+      {
+        provider: "sendblue",
+        capabilities: { direct: true, groups: false, receipt: null, replyOnly: true },
+      },
+    ]);
+    expect(await t.delivery.allowsUnsolicitedDirect("sendblue")).toBe(false);
+
+    // Unsolicited bot_message stays in Rakazo.
+    addRun(t.world, {
+      id: "run-bot",
+      trigger: "bot_message",
+      status: "failed",
+      replies: [{ id: "m-bot", blocks: [{ kind: "text", text: "Peer reply" }] }],
+    });
+    await t.delivery.deliverRun("run-bot");
+    expect(t.world.outbound).toEqual([]);
+    expect(t.sendToThread).not.toHaveBeenCalled();
+
+    // Defense-in-depth: an unsolicited connect invite queued outside deliverRun is never sent.
+    await t.delivery.record(dm, [
+      {
+        idempotencyKey: "connect:bot-9:bot-1",
+        kind: "dm",
+        identityId: "mi-1",
+        body: "Connect?",
+      },
+    ]);
+    expect(t.sendToThread).not.toHaveBeenCalled();
+    expect(statuses(t)).toEqual(["failed"]);
+
+    // Customer-initiated messaging turns still reply normally.
+    addRun(t.world, {
+      id: "run-user",
+      trigger: "messaging",
+      replies: [{ id: "m-user", blocks: [{ kind: "text", text: "Direct answer" }] }],
+    });
+    await t.delivery.deliverRun("run-user");
+    expect(bodies(t)).toEqual(["Direct answer"]);
+  });
+
+  it("enforces outbound customer service windows and send-time eligibility including retries", async () => {
+    let eligible = true;
+    const t = setup();
+    t.messaging.platforms = vi.fn(() => [
+      {
+        provider: "sendblue",
+        capabilities: { direct: true, groups: false, receipt: null, replyOnly: true },
+        outbound: { windowMs: 24 * 60 * 60 * 1000 },
+      },
+    ]);
+    t.messaging.canSendDirect = vi.fn(async () => eligible);
+
+    // Window expired 25h ago -> fails permanently without calling vendor.
+    t.world.identities[0]!.lastInboundAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    await t.delivery.record(dm, [
+      { idempotencyKey: "msg:expired", kind: "dm", identityId: "mi-1", body: "Too late" },
+    ]);
+    expect(t.sendToThread).not.toHaveBeenCalled();
+    expect(statuses(t)).toEqual(["failed"]);
+
+    // Window open but recipient became ineligible -> fails permanently without calling vendor.
+    t.world.identities[0]!.lastInboundAt = new Date(Date.now() - 60_000);
+    eligible = false;
+    await t.delivery.record(dm, [
+      { idempotencyKey: "msg:ineligible", kind: "dm", identityId: "mi-1", body: "Blocked" },
+    ]);
+    expect(t.sendToThread).not.toHaveBeenCalled();
+    expect(statuses(t)).toEqual(["failed", "failed"]);
+
+    // Window open and eligible -> succeeds.
+    eligible = true;
+    await t.delivery.record(dm, [
+      { idempotencyKey: "msg:allowed", kind: "dm", identityId: "mi-1", body: "Allowed" },
+    ]);
+    expect(bodies(t)).toEqual(["Allowed"]);
+  });
+
+  it("holds pending sends when a deployment connection is paused and records early receipts on finish", async () => {
+    const t = setup();
+    t.sendToThread.mockRejectedValueOnce(
+      new MessagingSendError(new Error("paused"), {
+        permanent: false,
+        retryAfterMs: null,
+        paused: true,
+      }),
+    );
+    await t.delivery.record(dm, [
+      { idempotencyKey: "msg:paused", kind: "dm", identityId: "mi-1", body: "Queued" },
+    ]);
+    // Held pending (not failed), waiting to resume when re-enabled.
+    expect(statuses(t)).toEqual(["pending"]);
+
+    // Simulate an early signed delivery callback arriving before the resumed send's finish().
+    await applyMessagingOutboundStatus(t.prisma as unknown as PrismaClient, {
+      type: "status",
+      provider: "sendblue",
+      handle: "h-resumed",
+      status: "DELIVERED",
+      transport: "iMessage",
+    });
+    t.sendToThread.mockResolvedValueOnce({ handle: "h-resumed", transport: "iMessage" });
+    await t.delivery.send([dm]);
+
+    expect(t.world.outbound[0]).toMatchObject({
+      status: "sent",
+      provider: "sendblue",
+      providerHandle: "h-resumed",
+      deliveryStatus: "delivered",
+      deliveryTransport: "iMessage",
+    });
+    expect(t.world.receipts).toEqual([]);
   });
 });

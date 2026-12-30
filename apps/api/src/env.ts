@@ -1,50 +1,63 @@
 import { readFileSync } from "node:fs";
-import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import type {
   ApnsVoipConfig,
   MessagingEnvironmentValues,
+  RunRuntimeEnv,
   SandboxProviderOptions,
 } from "@rakazo/adapters";
 import {
+  absoluteHttpOrigin,
   apnsVoipConfig,
-  deploymentLabsFromEnv,
-  mcpStdioOptionsFromEnv,
+  autoReviewMinConfidence,
+  inboundOrigin,
+  liveModelCatalogEnabled,
   messagingEnvFromProcess,
+  openAiCompatAllowPublicHosts,
   resolveCloudAgentProvider,
-  resolveDeploymentModel,
   resolveSandboxProvider,
+  runRuntimeEnvFromProcess,
   sandboxProviderOptionsFromEnv,
   secretStoreOptionsFromEnv,
-  workspaceSaveLimits,
+  webOriginFromEnv,
 } from "@rakazo/adapters";
 import type { OidcConfig, SocialAuthConfig } from "@rakazo/auth";
-import { socialAuthFromFields } from "@rakazo/auth";
-import type { LabFeature, MinimumClientBuilds, NavLink } from "@rakazo/contracts";
-import { isPrivateNetworkHost, parseMinimumClientBuilds, parseNavLinks } from "@rakazo/contracts";
+import { API_KEY_RATE_LIMIT, oidcAuthorizationParams, socialAuthFromFields } from "@rakazo/auth";
+import type { MinimumClientBuilds, NavLink } from "@rakazo/contracts";
+import {
+  isPrivateNetworkHost,
+  parseMinimumClientBuilds,
+  parseNavLinks,
+  secureHttpOrigin,
+} from "@rakazo/contracts";
 import { parseCrispWebsiteId } from "@rakazo/contracts/content-security-policy";
 import {
-  attachmentCountFromEnv,
-  phoneCallSettings,
+  parseEnvFlag,
+  positiveIntFromEnv,
   SIGNUPS_ENABLED_VALUES,
-  uploadSizeFromEnv,
+  signupsOpen,
 } from "@rakazo/core";
+import {
+  MAX_SANDBOX_COMMAND_TIMEOUT_MS,
+  sandboxCommandTimeoutExceedsMax,
+} from "@rakazo/core/node/sandbox-command";
 import {
   resolveAuthSecret,
   resolveContentEncryption,
-  resolveEncryptionKey,
   resolveScreenProxySecret,
   resolveSupervisorToken,
 } from "@rakazo/core/node/secrets-guard";
+import { billingConfiguration } from "@rakazo/db";
 import { getLogger, monitoringPseudonymSecret } from "@rakazo/logging";
+import type { CreditCode } from "./billing/credit-codes.js";
+import { parseCreditCodes } from "./billing/credit-codes.js";
+import { MAX_API_KEYS_PER_ACCOUNT } from "./bot-access/api-key-routes.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
 
-export { resolveCloudAgentProvider, resolveSandboxProvider } from "@rakazo/adapters";
-
-/** Where a local development stack serves the web client. */
-const DEFAULT_WEB_ORIGIN = "http://127.0.0.1:5173";
-
-export interface AppEnv extends MessagingEnvironmentValues {
+export interface AppEnv
+  extends MessagingEnvironmentValues,
+    Omit<RunRuntimeEnv, "inboundEmailDomain"> {
+  firstAccountSetup?: boolean;
   deploymentVoice?: DeploymentVoice;
   passwordAuth?: boolean;
   /** Opt-in Have I Been Pwned check for new passwords. Default off: it calls an outside service. */
@@ -54,36 +67,38 @@ export interface AppEnv extends MessagingEnvironmentValues {
   social?: SocialAuthConfig;
   /** Bearer token the identity provider presents to provision accounts over SCIM. */
   scimBearerToken?: string;
+  enrollmentOrganizationId?: string;
   nodeEnv: string;
   desktopStackToken?: string;
+  desktopPhonePairing?: boolean;
   databaseUrl: string;
   realtimeDatabaseUrl: string;
   authSecret: string;
   authUrl: string;
-  webOrigin: string;
   /** Extra browser origins trusted for sign-in and CORS, from `RAKAZO_EXTRA_AUTH_ORIGINS`. */
   extraAuthOrigins: string[];
   /** `<TEAM_ID>.<bundle id>` of iOS apps that may use this domain's passkeys. */
   passkeyAppleAppIds: string[];
   /** SHA-256 signing certificate fingerprints of Android apps that may use this domain's passkeys. */
   passkeyAndroidCertFingerprints: string[];
+  /** Application ID of the Android app those certificates sign. */
+  passkeyAndroidPackage: string;
   privacyPolicyUrl?: string;
   apiUrl: string;
+  /** The public origin outside services post webhooks to, when an ingress provider publishes one. */
+  publishedInboundOrigin?: string;
   apiHost: string;
   /** Proxies whose forwarded client address is believed; empty means local networks. */
   trustedProxies: string[];
   clientIpHeader: string;
   signupsEnabled: string | undefined;
   signupAllowlist: string | undefined;
-  encryptionKey: string;
+  blockDisposableEmails?: boolean;
   contentEncryption: boolean;
-  dataDir: string;
   /** Opt-in Pi JSONL session recording under DATA_DIR/pi-sessions. Default off. */
   piSessionRecording: boolean;
-  /** Labs features this deployment turns on for every account. */
-  deploymentLabs: LabFeature[];
-  /** USER_DEVICES_ENABLED=false stops users connecting their own computers. Default on. */
-  userDevicesEnabled: boolean;
+  /** Private address peers use to reach this instance's desktop sockets, if different from its bind address. */
+  userDeviceForwardOrigin?: string;
   /** COMPUTER_SETTINGS_ENABLED=true lets Settings choose where computers run. Default off. */
   computerSettingsEnabled: boolean;
   /** Operator menu links that frame a same-origin page (RAKAZO_NAV_LINKS). */
@@ -91,52 +106,42 @@ export interface AppEnv extends MessagingEnvironmentValues {
   /** Verified accounts that review plugin submissions, add stdio MCP servers, and grant access
    * (RAKAZO_ADMIN_EMAILS), lowercased. */
   adminEmails: string[];
-  phoneCallsEnabled: boolean;
-  phoneCallRingSeconds: number;
-  phoneCallCooldownMinutes: number;
-  maxUploadSizeBytes: number;
-  /** What one computer save may copy; the worker reads the same setting. */
-  workspaceSaveLimits: WorkspaceExportLimits;
-  maxAttachmentsPerMessage: number;
+  /** Codes an account owner redeems once for free credits (CREDIT_CODES), keyed by code. */
+  creditCodes: Map<string, CreditCode>;
+  /** Maximum API keys one account may hold (MAX_API_KEYS_PER_ACCOUNT, default 50). */
+  maxApiKeysPerAccount: number;
+  /** Requests one API key or MCP OAuth client may make per minute (API_KEY_REQUESTS_PER_MINUTE, default 60). */
+  apiKeyRequestsPerMinute: number;
   /** Bot replies longer than this are read aloud as a summary; unset reads every reply in full. */
   voiceSummaryMinChars: number | undefined;
-  sandboxSupervisorUrl: string;
   sandboxSupervisorToken: string | undefined;
+  /** Opt-in private URL of the Compose updater sidecar (RAKAZO_UPDATER_URL). */
+  updaterUrl: string | undefined;
+  /** Shared bearer token for the updater sidecar (RAKAZO_UPDATER_TOKEN). */
+  updaterToken: string | undefined;
   screenProxySecret: string;
   sandboxProvider: string;
   cloudAgentProvider: string;
   cloudAgentSpaceId: string | undefined;
-  cursorApiKey: string | undefined;
   /** Raw PAYMENT_WALLET_* values; createPaymentWalletProvider resolves them. */
   paymentWalletProvider: string | undefined;
   paymentWalletClientId: string | undefined;
-  agentRuntime: string;
-  deploymentModelKey: string | undefined;
-  /** The deployment default model can run; see resolveDeploymentModel. */
-  deploymentModelConfigured: boolean;
-  /** The deployment default model runs on the host's credentials rather than a key. */
-  deploymentModelHostCredentials: boolean;
   /** Every computer provider's options, read through the provider's own environment bindings. */
   sandboxOptions: SandboxProviderOptions;
-  composioApiKey: string | undefined;
-  /** Optional integrations.sh-compatible catalog base URL. */
-  integrationsCatalogUrl: string | undefined;
-  pipedreamClientId: string | undefined;
-  pipedreamClientSecret: string | undefined;
-  pipedreamProjectId: string | undefined;
-  pipedreamEnvironment: "development" | "production";
-  expoAccessToken: string | undefined;
+  /** PLUGIN_REGISTRIES_ENABLED=false stops reading the public plugin registries. Default on. */
+  pluginRegistriesEnabled?: boolean;
+  pluginShareCardsUrl: string | undefined;
   apnsVoip?: ApnsVoipConfig;
   smtpUrl: string | undefined;
-  botEmailSmtpUrl?: string;
   emailProvider?: string;
-  welcomeEmailEnabled?: boolean;
   emailApiKey?: string;
   emailFrom: string | undefined;
   emailReplyTo?: string;
   /** Mail to bots' addresses, posted by a relay; off unless the domain and secret are both set. */
   inboundEmail?: { domain: string; secret: string };
   /** Billing turns on only when all three are set; self-hosted installs leave them unset. */
+  storeBillingConfig?: string;
+  appStoreBillingConfig?: string;
   stripeSecretKey: string | undefined;
   stripeWebhookSecret: string | undefined;
   stripePriceId: string | undefined;
@@ -144,27 +149,12 @@ export interface AppEnv extends MessagingEnvironmentValues {
   dubApiKey: string | undefined;
   emailEmulator: boolean;
   billingEmulator: boolean;
-  /** A/B tests this deployment runs, by key; none by default. */
-  experiments: string | undefined;
-  slackClientId?: string;
-  slackClientSecret?: string;
-  /** Unknown chat senders auto-provision their own accounts when true. */
-  messagingOpenSignup: boolean;
   /** Bot that owns team/external chat rooms on the messaging surface. */
   teamChatBotId: string | undefined;
-  /** Optional model override for ambient engagement judging. */
-  teamChatJudgeProvider: string | undefined;
-  teamChatJudgeModel: string | undefined;
-  defaultProvider: string;
-  defaultModel: string;
-  wakeupDriver: string;
-  mcpStdioEnabled: boolean;
-  mcpStdioAllowedCommands: string[];
-  mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
-  /** Deployment-owner escape for remote MCP on RFC1918 / Docker-network hosts. */
-  mcpAllowPrivateEndpoint: boolean;
   port: number;
   gitSha: string | undefined;
+  /** RELEASE_CHECK_ENABLED=false stops asking GitHub how far behind this build is. Default on. */
+  releaseCheckEnabled: boolean;
   /** Oldest client build per kind the API still serves (RAKAZO_MIN_CLIENT_BUILD). */
   minimumClientBuilds?: MinimumClientBuilds;
   /** Browser error reporting, served to the web app at runtime. The DSN is public by design. */
@@ -186,8 +176,33 @@ export function withEnvOverrides(env: AppEnv, overrides: Partial<AppEnv>): AppEn
   };
 }
 
+function userDeviceForwardOrigin(value: string | undefined): string | undefined {
+  const configured = optional(value);
+  if (!configured) return undefined;
+  const url = URL.parse(configured);
+  if (
+    !url ||
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("USER_DEVICE_FORWARD_ORIGIN must be an HTTP(S) origin without credentials");
+  }
+  return url.origin;
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   secretStoreOptionsFromEnv(source);
+  // Fails closed: an invalid billing configuration stops the API before it charges anything.
+  billingConfiguration(source);
+  if (sandboxCommandTimeoutExceedsMax(source)) {
+    getLogger().warn("SANDBOX_COMMAND_TIMEOUT_MS is above the maximum; using the maximum", {
+      maximumMs: MAX_SANDBOX_COMMAND_TIMEOUT_MS,
+    });
+  }
   const issuer = optional(source.OIDC_ISSUER);
   const clientId = optional(source.OIDC_CLIENT_ID);
   const clientSecret = optional(source.OIDC_CLIENT_SECRET);
@@ -206,9 +221,28 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       throw new Error("OIDC_ISSUER must be an HTTPS issuer URL");
     }
   }
+  // Some providers publish client-scoped keys under a non-standard discovery document; the
+  // issuer above still binds the verified ID token.
+  const discoveryUrl = optional(source.OIDC_DISCOVERY_URL);
+  if (discoveryUrl) {
+    try {
+      const url = new URL(discoveryUrl);
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+        throw new Error();
+    } catch {
+      throw new Error("OIDC_DISCOVERY_URL must be an HTTPS URL");
+    }
+    if (!issuer || !clientId || !clientSecret)
+      throw new Error(
+        "OIDC_DISCOVERY_URL requires OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET",
+      );
+  }
   for (const key of [
+    "RAKAZO_FIRST_ACCOUNT_SETUP",
     "AUTH_PASSWORD_ENABLED",
+    "AUTH_SOCIAL_ENABLED",
     "AUTH_BREACHED_PASSWORD_CHECK_ENABLED",
+    "BLOCK_DISPOSABLE_EMAILS",
     "OIDC_ALLOW_SIGNUP_BYPASS",
   ]) {
     const value = source[key];
@@ -220,23 +254,41 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const signupsEnabled = source.SIGNUPS_ENABLED?.trim().toLowerCase();
   if (signupsEnabled && !(SIGNUPS_ENABLED_VALUES as readonly string[]).includes(signupsEnabled))
     throw new Error("SIGNUPS_ENABLED must be true or false");
+  // Same for the model endpoint switch: read at request time, so refuse a bad value at boot.
+  openAiCompatAllowPublicHosts(source);
+  // Fail at boot rather than on the first review, which would quietly ask every time.
+  autoReviewMinConfidence(source);
+  liveModelCatalogEnabled(source);
   const passwordAuth = source.AUTH_PASSWORD_ENABLED !== "false";
-  if (!passwordAuth && !issuer)
-    throw new Error("AUTH_PASSWORD_ENABLED=false requires OIDC configuration");
+  const firstAccountSetup = source.RAKAZO_FIRST_ACCOUNT_SETUP === "true";
+  if (
+    firstAccountSetup &&
+    (signupsOpen(signupsEnabled) || !passwordAuth || source.RAKAZO_DESKTOP_STACK_TOKEN)
+  ) {
+    throw new Error(
+      "RAKAZO_FIRST_ACCOUNT_SETUP requires password sign-in and closed signups on a self-hosted server",
+    );
+  }
+  if (firstAccountSetup && !secureHttpOrigin(webOriginFromEnv(source))) {
+    throw new Error("RAKAZO_FIRST_ACCOUNT_SETUP requires HTTPS or a loopback web origin");
+  }
   const oidc =
     issuer && clientId && clientSecret
       ? {
           issuer,
           clientId,
           clientSecret,
+          discoveryUrl,
           name: optional(source.OIDC_NAME) ?? "SSO",
           scopes: (optional(source.OIDC_SCOPES) ?? "openid email profile")
             .split(/[\s,]+/)
             .filter(Boolean),
           allowSignupBypass: source.OIDC_ALLOW_SIGNUP_BYPASS === "true",
+          emailVerifiedClaim: optional(source.OIDC_EMAIL_VERIFIED_CLAIM),
+          authorizationParams: oidcAuthorizationParams(source.OIDC_AUTHORIZATION_PARAMS),
         }
       : undefined;
-  const social = socialAuthFromFields({
+  const configuredSocial = socialAuthFromFields({
     googleClientId: optional(source.GOOGLE_CLIENT_ID),
     googleClientSecret: optional(source.GOOGLE_CLIENT_SECRET),
     appleClientId: optional(source.APPLE_CLIENT_ID),
@@ -244,143 +296,137 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     appleKeyId: optional(source.APPLE_KEY_ID),
     applePrivateKey: applePrivateKey(source),
   });
+  // Keep existing OIDC-only deployments restricted unless the operator opts in.
+  const socialEnabled = source.AUTH_SOCIAL_ENABLED
+    ? source.AUTH_SOCIAL_ENABLED === "true"
+    : passwordAuth || !oidc;
+  if (!socialEnabled && configuredSocial)
+    getLogger().warn(
+      "Google and Apple sign-in are disabled. Set AUTH_SOCIAL_ENABLED=true to enable them.",
+    );
+  const social = socialEnabled ? configuredSocial : undefined;
+  if (!passwordAuth && !oidc && !social)
+    throw new Error("AUTH_PASSWORD_ENABLED=false requires OIDC, Google or Apple sign-in");
   const scimBearerToken = optional(source.SCIM_BEARER_TOKEN);
   if (scimBearerToken && (scimBearerToken.length < 32 || /\s/.test(scimBearerToken)))
     throw new Error("SCIM_BEARER_TOKEN must be at least 32 characters with no spaces");
+  const enrollmentOrganizationId = optional(source.AUTH_ENROLLMENT_ORGANIZATION_ID);
+  if (
+    enrollmentOrganizationId &&
+    ((!oidc && !scimBearerToken) ||
+      source.RAKAZO_DESKTOP_STACK_TOKEN ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(enrollmentOrganizationId))
+  )
+    throw new Error(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID requires one organization ID and self-hosted OIDC or SCIM",
+    );
   const authSecret = resolveAuthSecret(source);
-  const webOrigin = resolveWebOrigin(source.WEB_ORIGIN, DEFAULT_WEB_ORIGIN, "WEB_ORIGIN");
+  const { inboundEmailDomain, ...runtimeEnv } = runRuntimeEnvFromProcess(source);
   const sandboxProvider = resolveSandboxProvider(source);
   const cloudAgentProvider = resolveCloudAgentProvider(source);
-  const deploymentModel = resolveDeploymentModel(source);
   let sandboxOptions: SandboxProviderOptions | undefined;
   return {
+    ...messagingEnvFromProcess(source),
+    ...runtimeEnv,
     passwordAuth,
     breachedPasswordCheck: source.AUTH_BREACHED_PASSWORD_CHECK_ENABLED === "true",
     oidc,
     social,
     scimBearerToken,
+    enrollmentOrganizationId,
     nodeEnv: source.NODE_ENV ?? "",
     databaseUrl: required(source, "DATABASE_URL"),
     realtimeDatabaseUrl: source.REALTIME_DATABASE_URL ?? required(source, "DATABASE_URL"),
     desktopStackToken: optional(source.RAKAZO_DESKTOP_STACK_TOKEN),
+    desktopPhonePairing: source.RAKAZO_DESKTOP_PHONE_PAIRING === "true",
     authSecret,
-    authUrl: resolveWebOrigin(source.BETTER_AUTH_URL, webOrigin, "BETTER_AUTH_URL"),
-    webOrigin,
+    authUrl: absoluteHttpOrigin(source.BETTER_AUTH_URL, runtimeEnv.webOrigin, "BETTER_AUTH_URL"),
     extraAuthOrigins: parseExtraAuthOrigins(source.RAKAZO_EXTRA_AUTH_ORIGINS),
     passkeyAppleAppIds: list(source.PASSKEY_APPLE_APP_IDS),
     passkeyAndroidCertFingerprints: androidCertFingerprints(source.PASSKEY_ANDROID_CERT_SHA256),
+    passkeyAndroidPackage: androidPackage(source.PASSKEY_ANDROID_PACKAGE),
     privacyPolicyUrl: optional(source.PRIVACY_POLICY_URL),
-    ...messagingEnvFromProcess(source),
     apiUrl: source.API_URL ?? "http://127.0.0.1:3100",
+    publishedInboundOrigin: inboundOrigin(source),
     apiHost: source.API_HOST ?? "127.0.0.1",
     trustedProxies: (source.TRUSTED_PROXIES ?? "")
       .split(/[\s,]+/)
       .map((value) => value.trim())
       .filter(Boolean),
     clientIpHeader: optional(source.CLIENT_IP_HEADER)?.toLowerCase() ?? "x-forwarded-for",
+    firstAccountSetup,
     signupsEnabled: source.SIGNUPS_ENABLED,
     signupAllowlist: source.SIGNUP_ALLOWLIST,
-    encryptionKey: resolveEncryptionKey(source),
+    blockDisposableEmails: source.BLOCK_DISPOSABLE_EMAILS === "true",
     contentEncryption: resolveContentEncryption(source),
-    dataDir: source.DATA_DIR ?? "./data",
     piSessionRecording: source.PI_SESSION_RECORDING === "true",
-    deploymentLabs: deploymentLabsFromEnv(source),
-    userDevicesEnabled: source.USER_DEVICES_ENABLED !== "false",
+    userDeviceForwardOrigin: userDeviceForwardOrigin(source.USER_DEVICE_FORWARD_ORIGIN),
     computerSettingsEnabled: source.COMPUTER_SETTINGS_ENABLED === "true",
     navLinks: parseNavLinks(source.RAKAZO_NAV_LINKS),
     adminEmails: list(source.RAKAZO_ADMIN_EMAILS).map((email) => email.toLowerCase()),
-    ...phoneCallSettings(source),
-    maxUploadSizeBytes: uploadSizeFromEnv(source),
-    workspaceSaveLimits: workspaceSaveLimits(source),
-    maxAttachmentsPerMessage: attachmentCountFromEnv(source),
+    creditCodes: parseCreditCodes(source.CREDIT_CODES),
+    maxApiKeysPerAccount: positiveIntFromEnv(
+      "MAX_API_KEYS_PER_ACCOUNT",
+      source.MAX_API_KEYS_PER_ACCOUNT,
+      MAX_API_KEYS_PER_ACCOUNT,
+      2_147_483_647,
+    ),
+    apiKeyRequestsPerMinute: positiveIntFromEnv(
+      "API_KEY_REQUESTS_PER_MINUTE",
+      source.API_KEY_REQUESTS_PER_MINUTE,
+      API_KEY_RATE_LIMIT.maxRequests,
+      2_147_483_647,
+    ),
     deploymentVoice: deploymentVoiceFromEnv(
       source.DEPLOYMENT_VOICE,
-      source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+      runtimeEnv.mcpAllowPrivateEndpoint,
     ),
     voiceSummaryMinChars: voiceSummaryMinCharsFromEnv(source.VOICE_SUMMARY_MIN_CHARS),
-    sandboxSupervisorUrl: source.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
     sandboxSupervisorToken:
       sandboxProvider === "docker" ? resolveSupervisorToken(source) : undefined,
+    updaterUrl: updaterUrlFromEnv(source.RAKAZO_UPDATER_URL),
+    updaterToken: optional(source.RAKAZO_UPDATER_TOKEN),
     screenProxySecret: resolveScreenProxySecret(source),
     sandboxProvider,
     cloudAgentProvider,
     cloudAgentSpaceId: optional(source.CLOUD_AGENT_SPACE_ID),
-    cursorApiKey: optional(source.CURSOR_API_KEY),
     paymentWalletProvider: optional(source.PAYMENT_WALLET_PROVIDER),
     paymentWalletClientId: optional(source.PAYMENT_WALLET_CLIENT_ID),
-    agentRuntime: source.AGENT_RUNTIME ?? "pi",
-    // Provider, model and key resolve together: see resolveDeploymentModel.
-    deploymentModelKey: deploymentModel.key,
-    deploymentModelConfigured: deploymentModel.configured,
-    deploymentModelHostCredentials: deploymentModel.hostCredentials,
     // Read on first use, so a malformed computer setting stops only the services that build one.
     get sandboxOptions() {
       sandboxOptions ??= sandboxProviderOptionsFromEnv(source);
       return sandboxOptions;
     },
-    composioApiKey: source.COMPOSIO_API_KEY,
-    integrationsCatalogUrl: optional(source.INTEGRATIONS_CATALOG_URL),
-    pipedreamClientId: optional(source.PIPEDREAM_CLIENT_ID),
-    pipedreamClientSecret: optional(source.PIPEDREAM_CLIENT_SECRET),
-    pipedreamProjectId: optional(source.PIPEDREAM_PROJECT_ID),
-    pipedreamEnvironment:
-      source.PIPEDREAM_ENVIRONMENT === "production" ? "production" : "development",
-    expoAccessToken: optional(source.EXPO_ACCESS_TOKEN),
+    pluginRegistriesEnabled: parseEnvFlag(
+      "PLUGIN_REGISTRIES_ENABLED",
+      source.PLUGIN_REGISTRIES_ENABLED,
+      true,
+    ),
+    pluginShareCardsUrl: optional(source.PLUGIN_SHARE_CARDS_URL),
     apnsVoip: apnsVoipConfig(source),
     smtpUrl: optional(source.SMTP_URL),
-    botEmailSmtpUrl: optional(source.BOT_EMAIL_SMTP_URL),
     emailProvider: optional(source.EMAIL_PROVIDER),
     emailApiKey: optional(source.EMAIL_API_KEY),
     emailFrom: optional(source.EMAIL_FROM),
     emailReplyTo: optional(source.EMAIL_REPLY_TO),
-    inboundEmail: inboundEmailFromEnv(source),
-    welcomeEmailEnabled: source.WELCOME_EMAIL_ENABLED === "true",
+    inboundEmail: inboundEmailFromEnv(inboundEmailDomain, source.INBOUND_EMAIL_SECRET),
+    storeBillingConfig: optional(source.STORE_BILLING_CONFIG),
+    appStoreBillingConfig: optional(source.APP_STORE_BILLING_CONFIG),
     stripeSecretKey: optional(source.STRIPE_SECRET_KEY),
     stripeWebhookSecret: optional(source.STRIPE_WEBHOOK_SECRET),
     stripePriceId: optional(source.STRIPE_PRICE_ID),
     dubApiKey: optional(source.DUB_API_KEY),
     emailEmulator: source.EMAIL_EMULATOR === "true" && source.NODE_ENV !== "production",
-    experiments: optional(source.EXPERIMENTS),
     billingEmulator: source.BILLING_EMULATOR === "true" && source.NODE_ENV !== "production",
-    slackClientId: optional(source.SLACK_CLIENT_ID),
-    slackClientSecret: optional(source.SLACK_CLIENT_SECRET),
-    messagingOpenSignup: source.MESSAGING_OPEN_SIGNUP === "true",
     teamChatBotId: optional(source.TEAM_CHAT_BOT_ID) ?? optional(source.SLACK_RAKAZO_BOT_ID),
-    teamChatJudgeProvider: optional(source.TEAM_CHAT_JUDGE_PROVIDER),
-    teamChatJudgeModel: optional(source.TEAM_CHAT_JUDGE_MODEL),
-    defaultProvider: deploymentModel.provider,
-    defaultModel: deploymentModel.model,
-    wakeupDriver: source.WAKEUP_DRIVER ?? "graphile",
-    mcpStdioEnabled: source.MCP_STDIO_ENABLED === "true",
-    mcpStdioAllowedCommands: (source.MCP_STDIO_ALLOWED_COMMANDS ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean),
-    mcpStdio: mcpStdioOptionsFromEnv(source),
-    mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
     port: Number(source.API_PORT ?? 3100),
     gitSha: optional(source.GIT_SHA) ?? optional(source.RAKAZO_GIT_SHA),
+    releaseCheckEnabled: parseEnvFlag("RELEASE_CHECK_ENABLED", source.RELEASE_CHECK_ENABLED, true),
     minimumClientBuilds: parseMinimumClientBuilds(source.RAKAZO_MIN_CLIENT_BUILD),
     browserMonitoring: browserMonitoringFromEnv(source),
     crispWebsiteId: parseCrispWebsiteId(source.CRISP_WEBSITE_ID),
     demoAccount: demoAccountFromEnv(source),
   };
-}
-
-/**
- * An origin used to build absolute links. Trailing slashes are dropped so
- * `${webOrigin}/path` cannot produce `https://host//path`; providers reject a
- * double-slash redirect URI as a mismatch against the one registered with them.
- */
-function resolveWebOrigin(value: string | undefined, fallback: string, name: string): string {
-  const origin = (optional(value) ?? fallback).replace(/\/+$/, "");
-  try {
-    const url = new URL(origin);
-    if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error();
-  } catch {
-    throw new Error(`${name} must be an absolute http(s) URL`);
-  }
-  return origin;
 }
 
 /**
@@ -435,15 +481,14 @@ function voiceSummaryMinCharsFromEnv(value: string | undefined): number | undefi
   return Number(raw);
 }
 
-function inboundEmailFromEnv(source: NodeJS.ProcessEnv): AppEnv["inboundEmail"] {
-  const domain = optional(source.INBOUND_EMAIL_DOMAIN)?.toLowerCase();
-  const secret = optional(source.INBOUND_EMAIL_SECRET);
+function inboundEmailFromEnv(
+  domain: string | undefined,
+  rawSecret: string | undefined,
+): AppEnv["inboundEmail"] {
+  const secret = optional(rawSecret);
   if (!domain && !secret) return undefined;
   if (!domain || !secret) {
     throw new Error("Set INBOUND_EMAIL_DOMAIN and INBOUND_EMAIL_SECRET together");
-  }
-  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) {
-    throw new Error("INBOUND_EMAIL_DOMAIN must be a domain name such as bots.example.com");
   }
   if (secret.length < 32) throw new Error("INBOUND_EMAIL_SECRET must be at least 32 characters");
   return { domain, secret };
@@ -459,6 +504,21 @@ function applePrivateKey(source: NodeJS.ProcessEnv): string | undefined {
   } catch (cause) {
     throw new Error("APPLE_PRIVATE_KEY_FILE could not be read", { cause });
   }
+}
+
+function updaterUrlFromEnv(raw: string | undefined): string | undefined {
+  const value = optional(raw);
+  if (!value) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("RAKAZO_UPDATER_URL must be an http:// or https:// URL.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("RAKAZO_UPDATER_URL must be an http:// or https:// URL.");
+  }
+  return value.replace(/\/+$/, "");
 }
 
 function optional(value: string | undefined): string | undefined {
@@ -479,6 +539,14 @@ function androidCertFingerprints(value: string | undefined): string[] {
     }
     return hex.toUpperCase().match(/../g)!.join(":");
   });
+}
+
+function androidPackage(value: string | undefined): string {
+  const name = optional(value) ?? "com.rakazo.app";
+  if (!/^[a-z]\w*(\.[a-z]\w*)+$/i.test(name)) {
+    throw new Error("PASSKEY_ANDROID_PACKAGE must be an Android application ID");
+  }
+  return name;
 }
 
 function demoAccountFromEnv(source: NodeJS.ProcessEnv) {

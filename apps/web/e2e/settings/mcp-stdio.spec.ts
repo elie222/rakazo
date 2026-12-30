@@ -38,8 +38,9 @@ test("adds a stdio MCP server with encrypted environment variables", async ({ pa
       body: JSON.stringify({ json: servers }),
     });
   });
-  await page.context().route("**/rpc/mcp/servers/create", async (route) => {
-    const { json } = route.request().postDataJSON() as { json: Record<string, unknown> };
+  await page.context().route("**/rpc/mcp/servers/create*", async (route) => {
+    const body = route.request().postDataJSON().json;
+    const json = body.config ?? body;
     expect(json).toMatchObject({
       transport: "stdio",
       command: "npx",
@@ -90,7 +91,7 @@ test("adds a stdio MCP server with encrypted environment variables", async ({ pa
   });
 
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
-  await openIntegrationsAdd(page, "Manage MCP servers");
+  await openIntegrationsAdd(page, "MCP server");
 
   await page.getByLabel("Server name").fill("Invoices");
   await page.getByRole("tab", { name: "STDIO", exact: true }).click();
@@ -152,7 +153,6 @@ test("adds a stdio MCP server with encrypted environment variables", async ({ pa
     "aria-pressed",
     "false",
   );
-  await expect(page.getByLabel("Redirect URI")).toHaveCount(0);
   await page.getByLabel("OAuth client ID (optional)").fill("google-client");
   await page.getByLabel("OAuth client secret (optional)").fill("google-secret");
   await page.getByLabel("Authorization server").fill("https://accounts.google.com");
@@ -160,7 +160,9 @@ test("adds a stdio MCP server with encrypted environment variables", async ({ pa
   await page
     .getByLabel("Authorization parameters (optional)")
     .fill("access_type=offline&prompt=consent");
-  await expect(page.getByLabel("Redirect URI")).toHaveValue(/\/mcp\/oauth\/callback$/);
+  await expect(page.getByLabel("Redirect URI", { exact: true })).toHaveValue(
+    /\/mcp\/oauth\/callback$/,
+  );
   await expect(page.getByText("Use {{oauth.access_token}} for the access token.")).toBeVisible();
   await captureScreenshot(page, testInfo, "mcp-stdio-env-form");
 

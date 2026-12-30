@@ -1,4 +1,5 @@
 import type { LoginFieldInput } from "@rakazo/contracts";
+import { loginAnswerValue } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hapticSuccess } from "../native/haptics";
@@ -105,6 +106,28 @@ describe("mobile ask answers", () => {
         h.answerMessage(message, dismiss ? "" : "example-password", undefined, dismiss),
       ).resolves.toBeUndefined();
       expect(h.refresh).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([true, false])(
+    "reconciles a rejected login only in its original chat (current: %s)",
+    async (current) => {
+      const fields = [
+        { label: "Email", value: "demo@example.test", hidden: false },
+        { label: "Password", value: "example-password", hidden: true },
+      ];
+      expect(loginAnswerValue(["Email", "Password"], { answer: "", fields })).toBeDefined();
+      const conflict = Object.assign(new Error("This prompt is no longer awaiting an answer"), {
+        code: "CONFLICT",
+        status: 409,
+      });
+      const h = setup(() => Promise.reject(new Error("offline")), {
+        isCurrentTarget: () => current,
+      });
+      h.rpc.mockRejectedValueOnce(conflict);
+      await expect(h.answerMessage(message, "", fields)).rejects.toBe(conflict);
+      expect(h.refresh).toHaveBeenCalledTimes(current ? 1 : 0);
+      expect(h.rpc).toHaveBeenCalledOnce();
     },
   );
 

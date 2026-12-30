@@ -1,10 +1,11 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { deferred } from "@rakazo/core/test-async";
+import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 const runs = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("../../lib/query/rpc", () => ({
@@ -13,10 +14,6 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ runs }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/ui-web", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -38,6 +35,7 @@ vi.mock("@rakazo/ui-web", () => {
   };
 });
 
+import type { ActivityStatusFilter } from "../../lib/activity-list-filters";
 import { emptyActivityFilters } from "../../lib/activity-list-filters";
 import { ActivityList } from "./ActivityList";
 
@@ -63,8 +61,16 @@ const run = {
   updatedAt: new Date().toISOString(),
 };
 
+beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
+beforeAll(() => {
+  notifyManager.setNotifyFunction((notify) => act(notify));
+});
+afterAll(() => {
+  notifyManager.setNotifyFunction((notify) => notify());
+  vi.unstubAllGlobals();
+});
+
 it("reopens with cached runs and refreshes them in the background", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   runs.list.mockImplementation(async ({ filter }: { filter: string }) => ({
     runs: filter === "recent" ? [run] : [],
   }));
@@ -96,12 +102,10 @@ it("reopens with cached runs and refreshes them in the background", async () => 
     await act(async () => second.unmount());
   } finally {
     container.remove();
-    vi.unstubAllGlobals();
   }
 });
 
 it("groups attention, work and unread chats under folding headers", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   runs.list.mockImplementation(async ({ filter }: { filter: string }) => ({
     runs:
       filter === "active"
@@ -162,12 +166,10 @@ it("groups attention, work and unread chats under folding headers", async () => 
   } finally {
     await act(async () => root.unmount());
     client.clear();
-    vi.unstubAllGlobals();
   }
 });
 
 it("says there are no runs yet when nothing has happened", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   runs.list.mockImplementation(async () => ({ runs: [] }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
@@ -181,8 +183,91 @@ it("says there are no runs yet when nothing has happened", async () => {
       ),
     );
     await vi.waitFor(() => expect(container.textContent).toContain("No runs yet"));
-    await act(async () => root.unmount());
   } finally {
-    vi.unstubAllGlobals();
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it("shows the latest matching run for a chat when the status changes", async () => {
+  const latest = { ...run, promptSnippet: "Newer success" };
+  const failure = { ...run, runId: "older", status: "failed", promptSnippet: "Older failure" };
+  runs.list.mockImplementation(async ({ filter, status }) => {
+    if (filter === "recent" && status === undefined) return { runs: [latest] };
+    if (filter === "recent" && status === "failed") return { runs: [failure] };
+    return { runs: [] };
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const show = (status: ActivityStatusFilter) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ActivityList {...listProps} filters={{ ...listProps.filters, status }} />
+        </QueryClientProvider>,
+      ),
+    );
+  const recent = () => container.querySelector('section[aria-label="Recent"]');
+  try {
+    await show("all");
+    await vi.waitFor(() => expect(recent()?.textContent).toContain("Newer success"));
+    await show("failed");
+    await vi.waitFor(() => expect(recent()?.textContent).toContain("Older failure"));
+    expect(recent()?.textContent).not.toContain("Newer success");
+    await show("cancelled");
+    await vi.waitFor(() => expect(container.textContent).toContain("No runs match these filters."));
+    expect(recent()).toBeNull();
+    await show("all");
+    await vi.waitFor(() => expect(recent()?.textContent).toContain("Newer success"));
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it("shows retry progress and an empty result when the only matching chat is snoozed", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const retryResult = deferred<{ runs: [] }>();
+  let offline = true;
+  runs.list.mockImplementation(async ({ filter }) => {
+    if (filter === "recent") return { runs: [run] };
+    if (offline) throw new Error("Offline");
+    return retryResult.promise;
+  });
+  const show = (snoozedUntil: string | null, status: ActivityStatusFilter = "completed") =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ActivityList
+            {...listProps}
+            bots={[{ id: run.botId, snoozedUntil } as never]}
+            filters={{ ...listProps.filters, status }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  try {
+    const later = "2099-01-01T00:00:00Z";
+    await show(later);
+    const retry = () => container.querySelector<HTMLButtonElement>('[role="alert"] button');
+    await vi.waitFor(() => expect(retry()).toBeTruthy());
+    offline = false;
+    await act(async () => retry()!.click());
+    expect(container.querySelector('svg[role="status"]')).toBeTruthy();
+    await act(async () => retryResult.resolve({ runs: [] }));
+    const empty = () => container.querySelector('p[role="status"]');
+    await vi.waitFor(() => expect(empty()?.textContent).toContain("No runs match"));
+    await show(later, "all");
+    await vi.waitFor(() => expect(empty()?.textContent).toContain("No runs yet"));
+    expect(container.textContent).not.toContain(run.botName);
+    await show(null, "all");
+    expect(container.textContent).toContain(run.botName);
+    expect(empty()).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
   }
 });

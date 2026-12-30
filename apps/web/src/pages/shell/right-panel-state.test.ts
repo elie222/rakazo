@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  panelClosesOnEscape,
   readRightPanelState,
   rightPanelStorageKey,
   writeRightPanelState,
@@ -64,5 +65,16 @@ describe("right panel preferences", () => {
     writeRightPanelState(key, "settings");
     writeRightPanelState(key, "create-group");
     expect(readRightPanelState(key)).toEqual({ panel: "settings" });
+  });
+
+  it("closes bot detail, pages and routines panels on Escape unless the computer overlay is open", () => {
+    expect(panelClosesOnEscape("settings", false)).toBe(true);
+    expect(panelClosesOnEscape("pages", false)).toBe(true);
+    expect(panelClosesOnEscape("routines", false)).toBe(true);
+    expect(panelClosesOnEscape("pages", true)).toBe(false);
+    expect(panelClosesOnEscape("routine", false)).toBe(false);
+    expect(panelClosesOnEscape("create-group", false)).toBe(false);
+    expect(panelClosesOnEscape("group-settings", false)).toBe(false);
+    expect(panelClosesOnEscape(null, false)).toBe(false);
   });
 });

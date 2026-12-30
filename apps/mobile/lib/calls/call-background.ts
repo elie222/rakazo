@@ -1,3 +1,4 @@
+import { requestDeadline, withAbort } from "@rakazo/core";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Platform } from "react-native";
 
@@ -27,27 +28,34 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Keep the microphone call alive while the screen is off. */
-export async function startCallBackground(title: string): Promise<boolean> {
+// Calls and meetings share the Android microphone service. A late cleanup from
+// the previous owner must not drop the new owner's wake lock.
+type Owner = "call" | symbol;
+let activeOwner: Owner | undefined;
+
+export async function startCallBackground(title: string, owner: Owner = "call"): Promise<boolean> {
   if (!nativeCall) return false;
   return serialized(async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    activeOwner = owner;
+    const deadline = requestDeadline(START_TIMEOUT_MS, "Call background start timed out");
     try {
-      return await Promise.race([
+      return await withAbort(
         nativeCall.startCall(title).catch(() => false),
-        new Promise<boolean>((resolve) => {
-          timer = setTimeout(() => resolve(false), START_TIMEOUT_MS);
-        }),
-      ]);
+        deadline.signal,
+      );
+    } catch {
+      return false;
     } finally {
-      clearTimeout(timer);
+      deadline.dispose();
     }
   });
 }
 
-export async function stopCallBackground(): Promise<void> {
+export async function stopCallBackground(owner: Owner = "call"): Promise<void> {
   if (!nativeCall) return;
   await serialized(async () => {
+    if (activeOwner && activeOwner !== owner) return;
+    activeOwner = undefined;
     await nativeCall.stopCall().catch(() => undefined);
   });
 }

@@ -76,6 +76,12 @@ async function subscribe(harness: Harness, trialDays?: number) {
 
 for (const [name, create] of Object.entries(factories)) {
   describe(`${name} billing conformance (offline)`, () => {
+    it("consumes a completed checkout exactly once", async () => {
+      const harness = create();
+      const customerId = await subscribe(harness);
+      expect(() => harness.completeCheckout(customerId)).toThrow();
+    });
+
     it("describes a recurring price", async () => {
       const { provider } = create();
       expect(provider.describe().capabilities).toMatchObject({ trials: true, portal: true });

@@ -6,7 +6,7 @@ import { errorText } from "../../lib/api/user-error";
 import { useCallSession } from "../../lib/calls/call-session";
 import {
   getIncomingCall,
-  respondToMobileCall,
+  respondInApp,
   subscribeIncomingCalls,
   usesNativeIncomingCallRingtone,
 } from "../../lib/calls/incoming-calls";
@@ -14,6 +14,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { activateVoiceAudio } from "../../lib/voice/voice";
 import { BotAvatar } from "../bots/bot-avatar";
 import { NativeActionButton } from "../native/native-action-button";
+import { ErrorText } from "../ui/error-text";
 
 export function IncomingCall() {
   const incoming = useSyncExternalStore(subscribeIncomingCalls, getIncomingCall, getIncomingCall);
@@ -59,7 +60,7 @@ export function IncomingCall() {
     setBusy(true);
     setError(null);
     try {
-      await respondToMobileCall(incoming, action);
+      await respondInApp(incoming, action);
     } catch (error) {
       setError(errorText(error, t`Something went wrong. Try again.`));
     } finally {
@@ -84,11 +85,7 @@ export function IncomingCall() {
           size={120}
         />
         <Text style={[styles.name, { color: tokens.foreground }]}>{incoming.name}</Text>
-        {error ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-            {error}
-          </Text>
-        ) : null}
+        {error ? <ErrorText>{error}</ErrorText> : null}
         <View style={{ flexDirection: "row", gap: 32 }}>
           <NativeActionButton
             label={t`Decline`}
