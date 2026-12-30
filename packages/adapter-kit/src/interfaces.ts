@@ -886,6 +886,8 @@ export interface MessagingSurface {
 export interface WebSearchProvider {
   describe(): AdapterDescriptor<WebSearchCapabilities>;
   search(request: WebSearchRequest, context: AdapterContext): Promise<WebSearchHit[]>;
+  /** Search only the configured providers that cannot charge the deployment. */
+  searchFree?(request: WebSearchRequest, context: AdapterContext): Promise<WebSearchHit[]>;
 }
 
 /**
