@@ -96,7 +96,7 @@ export interface BackgroundJobPayloads {
     follower?: boolean;
     /** Its transport cannot prove the sender (`MessagingInboundMessage.senderUnverified`). */
     senderUnverified?: true;
-    /** Older workers only accept true for senderUnverified. Absence of both proves nothing. */
+    /** Explicit proof of sender identity. A missing senderUnverified flag alone proves nothing. */
     senderVerified?: true;
   };
   /** Backup for recording and sending what an ended run said where its turn came from. */

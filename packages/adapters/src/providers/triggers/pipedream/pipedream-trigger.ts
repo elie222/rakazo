@@ -31,28 +31,30 @@ interface PipedreamTriggerConfig {
   identitySecret: string;
 }
 
-export function pipedreamTriggerConfigFromEnv(env: {
-  PIPEDREAM_CLIENT_ID?: string;
-  PIPEDREAM_CLIENT_SECRET?: string;
-  PIPEDREAM_PROJECT_ID?: string;
-  PIPEDREAM_ENVIRONMENT?: string;
-  PIPEDREAM_WEBHOOK_SECRET?: string;
-  ENCRYPTION_KEY?: string;
-}): PipedreamTriggerConfig | undefined {
-  const clientId = env.PIPEDREAM_CLIENT_ID?.trim();
-  const clientSecret = env.PIPEDREAM_CLIENT_SECRET?.trim();
-  const projectId = env.PIPEDREAM_PROJECT_ID?.trim();
-  const webhookSecret = env.PIPEDREAM_WEBHOOK_SECRET?.trim();
-  const identitySecret = env.ENCRYPTION_KEY?.trim();
-  if (!clientId || !clientSecret || !projectId || !webhookSecret || !identitySecret) {
+export function pipedreamTriggerConfigFromEnv(
+  values: {
+    pipedreamClientId?: string;
+    pipedreamClientSecret?: string;
+    pipedreamProjectId?: string;
+    pipedreamEnvironment?: string;
+    encryptionKey: string;
+  },
+  webhookSecret?: string,
+): PipedreamTriggerConfig | undefined {
+  const clientId = values.pipedreamClientId?.trim();
+  const clientSecret = values.pipedreamClientSecret?.trim();
+  const projectId = values.pipedreamProjectId?.trim();
+  const secret = webhookSecret?.trim();
+  const identitySecret = values.encryptionKey.trim();
+  if (!clientId || !clientSecret || !projectId || !secret || !identitySecret) {
     return undefined;
   }
   return {
     clientId,
     clientSecret,
     projectId,
-    environment: env.PIPEDREAM_ENVIRONMENT === "production" ? "production" : "development",
-    webhookSecret,
+    environment: values.pipedreamEnvironment === "production" ? "production" : "development",
+    webhookSecret: secret,
     identitySecret,
   };
 }

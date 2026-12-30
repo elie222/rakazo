@@ -88,8 +88,8 @@ describe("computer screen url", () => {
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
       $executeRaw: endRun,
       computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
-      $queryRaw: vi.fn(),
-      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -428,8 +428,8 @@ describe("computer terminal and file transfer", () => {
       },
       run: { findFirst: vi.fn().mockResolvedValue(null) },
       taughtSkill: { findFirst: vi.fn().mockResolvedValue(null) },
-      $queryRaw: vi.fn(),
-      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -1158,7 +1158,7 @@ describe("quarantined computer stop", () => {
         },
       } as unknown as RouterDeps;
       try {
-        const handler = new RPCHandler(createRouter(deps));
+        const handler = appHandler(deps);
         const response = await handle(
           handler,
           new Request("http://127.0.0.1/rpc/computer/stop", {

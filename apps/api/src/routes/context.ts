@@ -87,6 +87,7 @@ import { createBotRemoval } from "../bots/bot-removal.js";
 import { rosterChangeFor } from "../bots/roster-procedures.js";
 import { createTaughtSkillsService } from "../bots/taught-skills.js";
 import { createMcpServers } from "../integrations/mcp-servers.js";
+import { ModelConnectionRefusedError } from "../models/model-connection-errors.js";
 import { createModelConnector, prepareAllowedThinkingLevels } from "../models/model-credentials.js";
 import type { RouterDeps } from "../router.js";
 import { createRoutineAnnouncer } from "../routines/routines.js";
@@ -721,7 +722,7 @@ export function createRouterContext(deps: RouterDeps) {
           reads,
         );
         if (!validatedCli)
-          throw new ORPCError("BAD_REQUEST", { message: "Connect that model provider first" });
+          throw new ModelConnectionRefusedError("Connect that model provider first");
       } else if (entry && !entry.placeholder && choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
         continue;
       const error = await validateSelectedModelChoice(

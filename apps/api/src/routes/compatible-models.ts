@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   assertModelProviderAllowed,
   compatibleEndpointPreset,
@@ -13,7 +12,12 @@ import {
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { findModelCredential, findModelCredentialById } from "@rakazo/db";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
-import { probeRefusal, secretStoreOutage } from "../models/model-connection-errors.js";
+import {
+  ModelConnectionNotFoundError,
+  probeRefusal,
+  secretStoreOutage,
+  UnknownConnectionModelError,
+} from "../models/model-connection-errors.js";
 import { requirePersonalModels } from "../models/model-credentials.js";
 import type { RouterContext } from "./context.js";
 
@@ -106,7 +110,7 @@ export function compatibleModelRoutes({ deps, authed }: RouterContext) {
         input.credentialId,
         OPENAI_COMPATIBLE_PROVIDER_ID,
       );
-      if (!credential) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+      if (!credential) throw new ModelConnectionNotFoundError();
       const secret = await loadModelSecret(
         deps.prisma,
         deps.secrets,
@@ -119,7 +123,7 @@ export function compatibleModelRoutes({ deps, authed }: RouterContext) {
         secret?.kind !== "openai_compatible" ||
         !enabledOpenAiCompatibleModelIds(secret, credential.defaultModel).includes(input.modelId)
       )
-        throw new ORPCError("BAD_REQUEST", { message: "Unknown model for that connection" });
+        throw new UnknownConnectionModelError();
       return testCompatibleModel(secret, input.modelId, {
         preference: { modelId: credential.defaultModel, thinkingLevel: credential.thinkingLevel },
         allowPrivateEndpoint: mayUsePrivateEndpoint(deps),

@@ -18,6 +18,7 @@
     "check": "turbo check",
     "lint": "biome check . && node scripts/checks/client-duplicates.mjs",
     "duplicates": "node scripts/checks/client-duplicates.mjs",
+    "duplicates:repo": "node scripts/checks/repo-duplicates.mjs",
     "checks": "node --test scripts/checks/*.test.mjs",
     "format": "biome check --write .",
     "db:generate": "pnpm --filter @rakazo/db generate",

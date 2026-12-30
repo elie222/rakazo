@@ -33,6 +33,7 @@ import {
   runAsSystemInTransaction,
   visibleBotWhere,
 } from "@rakazo/db";
+import { ModelCredentialsChangedError } from "../models/model-connection-errors.js";
 import type { RouterDeps } from "../router.js";
 
 /** An account spans Spaces. Check ownership in each bot's Space, not the open one. */
@@ -374,6 +375,6 @@ export async function assertRoutineModel(
     credential,
     reads,
   );
-  if (!checked) throw new ORPCError("CONFLICT");
+  if (!checked) throw new ModelCredentialsChangedError();
   return checked;
 }
