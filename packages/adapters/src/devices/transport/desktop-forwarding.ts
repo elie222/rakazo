@@ -1,9 +1,9 @@
-import { createHmac } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
 import { networkInterfaces } from "node:os";
 import { isTimeoutError } from "@rakazo/core";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
@@ -33,7 +33,7 @@ export class UserDeviceOfflineError extends Error {
 
 /** API and worker share ENCRYPTION_KEY; forwarding uses a key derived from it for this purpose only. */
 export function userDeviceForwardSecret(encryptionKey: string): string {
-  return createHmac("sha256", encryptionKey).update("rakazo:user-device-forward:v1").digest("hex");
+  return deriveKey(encryptionKey, "rakazo:user-device-forward:v1").toString("hex");
 }
 
 export function validUserDeviceForwardSecret(expected: string, header: string | null | undefined) {
