@@ -119,6 +119,8 @@ export const slackMessaging = defineMessagingPlatform({
       adapter,
       fetchChannelName: slackChannelNames(adapter),
       enrichTeamRoom: enrichSlackTeamRoom,
+      // Slack's own file hosts want the bot's token. An outside file, such as a Drive one, does not.
+      privateFileUrl: (url) => /^https:\/\/files\.slack(-gov)?\.com\//.test(url),
       redeliveryKeys: slackRedeliveryKeys,
       isPermanentSendError: (error) =>
         error instanceof SlackRequestError ||
