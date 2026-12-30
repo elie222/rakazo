@@ -168,10 +168,12 @@ export async function startBackgroundHelper(
     // Every start goes through this chat, so its lock makes the replay check and the cap exact
     // even when one turn starts several helpers at once.
     if (thread.groupId)
-      await tx.$queryRaw`SELECT id FROM chat_groups WHERE id = ${thread.groupId} FOR NO KEY UPDATE`;
+      await lockRows(tx, { chat_groups: thread.groupId }, { mode: "noKeyUpdate" });
+    await lockRows(tx, { threads: thread.id });
+    await lockRows(tx, { runs: runId }, { mode: "share" });
     // The cap belongs to the bot, including starts in different conversations. A helper waiting
     // on a question does no work and may wait for days, so it takes no place.
-    await lockRows(tx, { threads: thread.id, bots: bot.id });
+    await lockRows(tx, { bots: bot.id });
     const earlier = await tx.run.findFirst({
       where: { spaceId: run.spaceId, clientNonce },
       select: { sourceMessageId: true },

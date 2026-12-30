@@ -18,7 +18,7 @@ type MessageQuery = {
 
 function fixture(blocks: unknown[]) {
   const tx = {
-    $queryRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(),
     run: { findMany: vi.fn(async (): Promise<{ id: string; threadId: string }[]> => []) },
     message: {

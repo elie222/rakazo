@@ -45,7 +45,6 @@ export async function reactToThreadMessage(
   releaseTakeover?: (runId: string) => Promise<void>,
 ) {
   const committed = await deps.prisma.$transaction(async (tx) => {
-    // Group before thread, the order every group writer uses.
     const members =
       target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
     await lockRows(tx, { threads: target.threadId });
