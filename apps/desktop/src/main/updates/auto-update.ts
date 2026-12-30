@@ -1,4 +1,5 @@
 import type { DesktopUpdateState } from "@rakazo/contracts";
+import { createListeners } from "@rakazo/core/listeners";
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { SignatureUnreachableError } from "./linux-update-signature.js";
@@ -362,7 +363,7 @@ export class DesktopUpdateController {
   private checkWasRequested = false;
   private installStarted = false;
   private quitInstallSettled: (() => void) | null = null;
-  private readonly listeners = new Set<(state: DesktopUpdateState) => void>();
+  private readonly listeners = createListeners<DesktopUpdateState>();
 
   constructor(
     private readonly environment: UpdaterEnvironment,
@@ -380,16 +381,13 @@ export class DesktopUpdateController {
 
   /** Calls `listener` after every state change, including download progress. */
   subscribe(listener: (state: DesktopUpdateState) => void) {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return this.listeners.subscribe(listener);
   }
 
   private set(next: DesktopUpdateState) {
     if (next === this.current) return;
     this.current = next;
-    for (const listener of this.listeners) listener(next);
+    this.listeners.emit(next);
   }
 
   private push(event: UpdaterEvent) {

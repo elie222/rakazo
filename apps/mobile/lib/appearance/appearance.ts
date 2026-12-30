@@ -1,3 +1,4 @@
+import { createListeners } from "@rakazo/core";
 import type { AppearancePreference, ResolvedAppearance } from "@rakazo/ui-tokens";
 import {
   normalizeAppearancePreference,
@@ -13,7 +14,7 @@ export type { AppearancePreference, ResolvedAppearance };
 
 let memoryPreference: AppearancePreference | null = null;
 let writeGeneration = 0;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 function systemAppearance(scheme?: ColorSchemeName | null): ResolvedAppearance {
   return (scheme ?? Appearance.getColorScheme()) === "light" ? "light" : "dark";
@@ -31,7 +32,7 @@ export async function loadAppearancePreference(): Promise<AppearancePreference> 
     memoryPreference = memoryPreference ?? "system";
   }
   applyNativeColorScheme(memoryPreference);
-  notify();
+  listeners.emit();
   return memoryPreference;
 }
 
@@ -41,7 +42,7 @@ export async function setAppearancePreference(
   memoryPreference = preference;
   const generation = ++writeGeneration;
   applyNativeColorScheme(preference);
-  notify();
+  listeners.emit();
   await persistAppearancePreference(preference, generation);
   return preference;
 }
@@ -61,14 +62,7 @@ export function mobileTokens(
 }
 
 export function subscribeAppearance(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function notify() {
-  for (const listener of listeners) listener();
+  return listeners.subscribe(listener);
 }
 
 async function persistAppearancePreference(
@@ -94,5 +88,5 @@ function applyNativeColorScheme(preference: AppearancePreference) {
 }
 
 Appearance.addChangeListener(() => {
-  if (getCachedAppearancePreference() === "system") notify();
+  if (getCachedAppearancePreference() === "system") listeners.emit();
 });
