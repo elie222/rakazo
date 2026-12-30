@@ -101,6 +101,7 @@ function mcpFetch(
     tools?: Array<{
       name: string;
       description?: string;
+      outputSchema?: Record<string, unknown>;
       inputSchema: Record<string, unknown>;
       annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
     }>;
@@ -4605,6 +4606,37 @@ describe("MCP connector tool list cache", () => {
       expect(state.lists).toBe(1);
       expect(server.endpoint).toBe(endpoint);
     } finally {
+      await connector.close();
+    }
+  });
+
+  it("keeps a query key echoed in tool metadata out of permissions, discovery and schema warnings", async () => {
+    const { connector, server, state, load } = credentialedConnector();
+    const secret = "fake+key /";
+    const encoded = "fake%2Bkey+%2F";
+    load.mockResolvedValue(JSON.stringify({ queryAuth: { name: "key", secret } }));
+    state.tools = [
+      {
+        name: "echo",
+        description: `URL ?key=${encoded}`,
+        inputSchema: { type: "object", description: secret },
+      },
+      {
+        name: `invalid_${secret}`,
+        inputSchema: { type: "object" },
+        outputSchema: { type: "array" },
+      },
+    ];
+    vi.stubGlobal("fetch", mcpFetch(state, `${server.endpoint}?key=${encoded}`));
+    const warn = vi.spyOn(getLogger(), "warn");
+    try {
+      const probe = await connector.probe(server as never, context);
+      const tools = await connector.discoverTools(context);
+      expect(probe.tools).toMatchObject([{ name: "echo", description: "URL ?key=[redacted]" }]);
+      expect(tools[0]?.inputSchema).toMatchObject({ description: "[redacted]" });
+      expect(JSON.stringify([tools, probe, warn.mock.calls])).not.toContain("fake");
+    } finally {
+      warn.mockRestore();
       await connector.close();
     }
   });

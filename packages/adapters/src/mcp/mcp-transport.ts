@@ -34,7 +34,7 @@ import { MCP_REQUEST_VERSION } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { mcpEndpointHeaders } from "./mcp-server-headers.js";
 import type { OAuthMaterial } from "./oauth/mcp-oauth-material.js";
-import { mcpBearerHeader } from "./oauth/mcp-oauth-secrets.js";
+import { mcpBearerHeader, oauthMaterialSecrets } from "./oauth/mcp-oauth-secrets.js";
 import type { RemoteTransportDependencies, SafeRemoteFetch } from "./remote-mcp.js";
 import {
   createSafeRemoteFetch,
@@ -480,7 +480,7 @@ function stdioParams(options: McpStdioOptions): StdioServerParameters {
 
 /** A narrow seam around the official SDK, suitable for the agent tool layer. */
 export class McpSession {
-  client: Client;
+  client: ReturnType<typeof createMcpClient>;
   private readonly clientOptions: McpClientOptions;
   private transport?: Transport;
   private remoteFetch?: SafeRemoteFetch;
@@ -521,7 +521,7 @@ export class McpSession {
     );
   }
 
-  private newClient(): Client {
+  private newClient() {
     const client = createMcpClient(this.clientInfo, this.sdkOptions);
     if (this.clientOptions.elicitation) this.elicitation.install(client);
     client.setNotificationHandler(ToolListChangedNotificationSchema, () =>
@@ -555,6 +555,7 @@ export class McpSession {
     const fetch = options.authProvider?.wrapFetch?.(originFetch) ?? originFetch;
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
     const connect = async (kind: McpRemoteTransport): Promise<void> => {
+      this.client.protectListing(oauthMaterialSecrets({ queryAuth: headerPolicy?.queryAuth }));
       const requestInit: RequestInit = { headers: headerPolicy?.headers };
       const http =
         kind === "streamable-http"

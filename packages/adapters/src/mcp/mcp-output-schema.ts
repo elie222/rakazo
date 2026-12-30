@@ -11,9 +11,10 @@ import type {
   JsonSchemaValidatorResult,
   jsonSchemaValidator,
 } from "@modelcontextprotocol/sdk/validation/types.js";
-import { isRecord } from "@rakazo/core";
+import { isRecord, redactSecrets } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { redactConnectorPayload } from "../integrations/connector-safety.js";
 
 const PATTERN_PREVIEW_CHARS = 160;
 const REASON_PREVIEW_CHARS = 300;
@@ -83,7 +84,7 @@ export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
 export function createMcpClient(
   info: { name: string; version: string },
   options?: NonNullable<ConstructorParameters<typeof Client>[1]>,
-): Client {
+): ToleratingMcpClient {
   return new ToleratingMcpClient(info, {
     ...options,
     jsonSchemaValidator: createMcpJsonSchemaValidator(),
@@ -115,15 +116,33 @@ export const ToleratedCallToolResultSchema = CallToolResultSchema.extend({
 });
 
 class ToleratingMcpClient extends Client {
+  private listingSchema: AnySchema = ToleratedListToolsResultSchema;
+
+  /** A gateway can echo its URL even in a successful listing. Sanitize before the SDK
+   * compiles and logs schema diagnostics. Never rename a tool into another approval target. */
+  protectListing(secrets: string[]) {
+    this.listingSchema =
+      secrets.length === 0
+        ? ToleratedListToolsResultSchema
+        : z.preprocess((result) => {
+            if (!isRecord(result) || !Array.isArray(result.tools)) return result;
+            const tools = result.tools.filter(
+              (tool) =>
+                !isRecord(tool) ||
+                typeof tool.name !== "string" ||
+                redactSecrets(tool.name, secrets) === tool.name,
+            );
+            return { ...result, tools: redactConnectorPayload(tools, secrets) };
+          }, ToleratedListToolsResultSchema);
+  }
+
   override request<T extends AnySchema>(
     request: ClientRequest,
     resultSchema: T,
     options?: RequestOptions,
   ): Promise<SchemaOutput<T>> {
     if (request.method === "tools/list" && (resultSchema as AnySchema) === ListToolsResultSchema) {
-      return super.request(request, ToleratedListToolsResultSchema, options) as Promise<
-        SchemaOutput<T>
-      >;
+      return super.request(request, this.listingSchema, options) as Promise<SchemaOutput<T>>;
     }
     if (request.method === "tools/call" && (resultSchema as AnySchema) === CallToolResultSchema) {
       return super.request(request, ToleratedCallToolResultSchema, options) as Promise<
