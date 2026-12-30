@@ -11,8 +11,7 @@ import {
 import type { Actor, McpServerConfigInput, RpcInput } from "@rakazo/contracts";
 import { MCP_OAUTH_REDIRECT_MISMATCH } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { Prisma   recordSecurityEvent,
-} from "@rakazo/db";
+import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
@@ -37,6 +36,7 @@ import {
   mcpServerToolKeys,
   OrganizationAdminRequiredError,
   personalOrManagedOrganizationItemIn,
+  recordSecurityEvent,
   serverSecretIn,
   serverSecretOwner,
   THREAD_LOCK_TRANSACTION_OPTIONS,
