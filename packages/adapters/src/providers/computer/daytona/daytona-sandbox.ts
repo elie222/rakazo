@@ -24,6 +24,7 @@ import {
   privatePageInput,
 } from "../../../browser/page-browser-install.js";
 import { ComputerPreparation } from "../../../computers/computer-preparation.js";
+import { describeGraphicalSandbox } from "../../../computers/computer-provider-descriptor.js";
 import { writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
 import {
   deleteUnreferencedMachine,
@@ -231,19 +232,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   describe() {
-    return {
-      id: "daytona",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: {
-        graphical: true,
-        pty: false,
-        snapshots: true,
-        takeover: true,
-        persistentHome: true,
-        multiScreen: true,
-      },
-    };
+    return describeGraphicalSandbox("daytona");
   }
 
   async provision(

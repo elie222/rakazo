@@ -1,5 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { GenericEndpointContext } from "@better-auth/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { APIError } from "better-auth/api";
 
 export const CODE_EXPIRES_MS = 5 * 60_000;
@@ -8,9 +9,7 @@ export const challengeOf = (verifier: string) =>
   createHash("sha256").update(verifier).digest("base64url");
 
 function sameChallenge(stored: string, candidate: string): boolean {
-  const left = Buffer.from(stored);
-  const right = Buffer.from(candidate);
-  return left.length === right.length && timingSafeEqual(left, right);
+  return secretEquals(candidate, stored);
 }
 
 const invalidCode = () =>

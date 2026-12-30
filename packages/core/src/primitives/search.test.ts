@@ -206,6 +206,22 @@ describe("search helpers", () => {
     expect(matchesSearchQuery("missing", "Research venues")).toBe(false);
   });
 
+  it.each([
+    ["ödev", "Ödev.pdf"],
+    ["한글", "한글 문서"],
+    // Only the lowercase letter has a composed form.
+    ["ǰ", "J\u030c"],
+  ])("matches %s whichever way its accents are stored", (query, text) => {
+    for (const from of ["NFC", "NFD"])
+      for (const to of ["NFC", "NFD"])
+        expect(matchesSearchQuery(query.normalize(from), text.normalize(to))).toBe(true);
+  });
+
+  it.each(["NFC", "NFD"])("keeps accents significant in %s text", (form) => {
+    expect(matchesSearchQuery("cafe", "café".normalize(form))).toBe(false);
+    expect(matchesSearchQuery("café".normalize(form), "cafe")).toBe(false);
+  });
+
   it("escapes the characters a SQL LIKE pattern treats as wildcards", () => {
     expect(escapeSearchWildcards("50% off")).toBe("50\\% off");
     expect(escapeSearchWildcards("under_score")).toBe("under\\_score");
@@ -267,6 +283,13 @@ describe("search helpers", () => {
     const text = `${"İ".repeat(50)} ΟΣ result details`;
     expect(matchesSearchQuery("ος", text)).toBe(true);
     expect(snippetAroundMatch(text, "ος")).toBe(`…${"İ".repeat(39)} ΟΣ result details`);
+  });
+
+  it("cuts decomposed text around the match without separating a letter from its accent", () => {
+    const text = `${"J\u030c".repeat(60)}${"é".repeat(60)} Ödev ${"ü".repeat(200)}`;
+    expect(snippetAroundMatch(text.normalize("NFD"), "ödev")).toBe(
+      `…${"é".repeat(39)} Ödev ${"ü".repeat(75)}…`,
+    );
   });
 
   it.each(["", "   ", "missing"])("keeps the leading fallback for %j", (query) => {

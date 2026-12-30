@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";

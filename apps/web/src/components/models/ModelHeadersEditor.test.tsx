@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ModelHeaderRow } from "@rakazo/contracts";
 import { act } from "react";
@@ -45,6 +45,16 @@ const valueFields = () => [
 const removeButtons = () => [
   ...host.querySelectorAll<HTMLButtonElement>('button[aria-label="Remove header"]'),
 ];
+
+it("keeps the next value hidden when a revealed header is removed", () => {
+  const second = { name: "X-Team", value: "second" };
+  render([{ name: "X-Route", value: "first" }, second]);
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Show password"]')!.click());
+  expect(valueFields()[0]!.type).toBe("text");
+
+  render([second]);
+  expect(valueFields()[0]!.type).toBe("password");
+});
 
 it("describes each row's value field and Remove button by that row's header name", () => {
   render([

@@ -1,3 +1,4 @@
+import { RoutineSubscriptionsSchema } from "@rakazo/contracts";
 import type { PoolClient } from "@rakazo/db";
 import type { FollowUps } from "./transfer-bundle.js";
 import type { Row, TransferScope } from "./transfer-selection.js";
@@ -60,7 +61,11 @@ export class FollowUpCollector {
           );
         break;
       case "routines":
-        if (row.webhookEnabled || row.githubEnabled)
+        if (
+          RoutineSubscriptionsSchema.safeParse(row.subscriptions).data?.some(
+            (sub) => sub.kind === "webhook" || sub.kind === "git",
+          )
+        )
           this.note(
             "Routine triggers: webhook and repository events must point at the destination",
             text(row.id),

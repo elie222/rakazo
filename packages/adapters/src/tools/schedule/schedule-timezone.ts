@@ -9,7 +9,7 @@ import {
   zonedDateTime,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { runAsSystemInTransaction } from "@rakazo/db";
+import { lockRows, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { routineEnded, routineEndInZone } from "../../routines/routine-end.js";
 import { resolveScheduleTiming } from "../schedule-timing.js";
@@ -69,7 +69,7 @@ export async function changeUserTimezone(
     await runAsSystemInTransaction(tx, "move the user's routines in all their spaces", async () => {
       // The lock serializes overlapping zone saves: each reads the previous zone only
       // after the last save committed, so no routine keeps an intermediate zone.
-      await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${userId} FOR UPDATE`;
+      await lockRows(tx, { user: userId });
       const user = await tx.user.findUnique({
         where: { id: userId },
         select: { timezone: true, labs: true },

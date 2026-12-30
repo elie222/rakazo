@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import {
   combineTranscript,
+  ENDPOINT_SILENCE_MS,
   isAbortError,
   normalizedTranscript,
   recognitionLocaleTag,
@@ -40,12 +41,6 @@ interface SpeechRecognitionLike {
 }
 
 const IDLE: DictationSnapshot = { status: "idle", transcript: "" };
-/**
- * Quiet gap that ends an utterance, measured on the page. Chrome's own end-of-speech
- * fires on any pause, which cuts a caller off mid-sentence; a natural breath is well
- * under this, a finished turn is well over it.
- */
-const ENDPOINT_SILENCE_MS = 1200;
 const ENDPOINT_TICK_MS = 80;
 const SILENCE_RMS = 0.035;
 export const MAX_ENDPOINT_RECORDING_MS = 30_000;
@@ -134,11 +129,12 @@ export function recognitionLanguage(): string {
 
 /**
  * Language hint for server transcription: the primary subtag of the app's own locale
- * (`es`, `pt`, `zh`). Undefined leaves detection to the provider.
+ * (`es`, `pt`, `zh`). Undefined leaves detection to the provider, as when the app is in English
+ * and the browser is not: either could be the language spoken.
  */
 export function transcriptionLanguage(): string | undefined {
-  const tag = speechLocaleTag(getActiveUiLocale());
-  return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
+  const [language] = speechLocaleTag(getActiveUiLocale()).split("-");
+  return recognitionLanguage().split("-")[0] === language ? language : undefined;
 }
 
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {

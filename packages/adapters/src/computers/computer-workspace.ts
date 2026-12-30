@@ -121,7 +121,7 @@ export async function restoreComputerWorkspace(
           context.signal,
           home instanceof ObjectAgentHomeStore &&
             sandboxKindCapabilities(computer.kind).streamedWorkspaceArchive
-            ? () => home.storedArchive(homeKey, context.signal)
+            ? (signal) => home.storedArchive(homeKey, signal)
             : undefined,
         )
       : files;
@@ -133,10 +133,16 @@ export class RestoreFiles implements AsyncIterable<PortableFile> {
     private readonly files: AsyncIterable<PortableFile>,
     private readonly roots: AsyncIterable<string>,
     private readonly signal: AbortSignal,
-    private readonly stored?: () => Promise<AsyncIterable<Uint8Array> | undefined>,
+    private readonly stored?: (
+      signal: AbortSignal,
+    ) => Promise<AsyncIterable<Uint8Array> | undefined>,
   ) {}
-  async *archive(reuse?: ReadonlySet<string> | (() => Promise<ReadonlySet<string> | undefined>)) {
-    const archive = await this.stored?.();
+  async *archive(
+    reuse?: ReadonlySet<string> | (() => Promise<ReadonlySet<string> | undefined>),
+    signal: AbortSignal = this.signal,
+  ) {
+    const active = signal === this.signal ? this.signal : AbortSignal.any([this.signal, signal]);
+    const archive = await this.stored?.(active);
     if (archive) return yield* archive;
     const reused = typeof reuse === "function" ? await reuse() : reuse;
     for await (const root of this.roots) {
@@ -146,7 +152,7 @@ export class RestoreFiles implements AsyncIterable<PortableFile> {
         root,
         limits,
         { maxBytes: limits.maxBytes, maxFiles: limits.maxEntries },
-        () => this.signal.throwIfAborted(),
+        () => active.throwIfAborted(),
         reused,
       );
     }
@@ -639,16 +645,16 @@ export async function checkpointComputerWorkspace(
         (selected === undefined || selected.bytes <= saveLimits.maxBytes) &&
         commitStarted === undefined);
     reason = diskLimited ? "staging_full" : checkpointFailureReason(error, context.signal);
-    if (
-      record &&
-      before &&
-      error instanceof WorkspaceTooLargeError &&
-      !diskLimited &&
-      commitStarted === undefined
-    ) {
+    const limit =
+      error instanceof WorkspaceTooLargeError
+        ? error.limit
+        : error instanceof WorkspaceSaveFailedError && error.reason === "unreadable"
+          ? error.reason
+          : undefined;
+    if (record && before && limit && !diskLimited && commitStarted === undefined) {
       // The run may have grown the workspace since startup. Compare later cleanup
       // against the refused save and keep the stored reading in sync with it.
-      if (!context.signal.aborted) measured ??= await probe?.();
+      if (limit !== "unreadable" && !context.signal.aborted) measured ??= await probe?.();
       const used =
         measured?.diskUsedBytes ??
         (await record.diskReading)?.diskUsedBytes ??
@@ -656,7 +662,7 @@ export async function checkpointComputerWorkspace(
       const attemptedAt = Date.now();
       if (computer.providerRef && computer.providerRef === before.providerRef) {
         const saveLimit = {
-          limit: error.limit,
+          limit,
           ...(selected ? { selected } : {}),
           maxBytes: saveLimits.maxBytes,
           maxFiles: saveLimits.maxFiles,
@@ -664,12 +670,13 @@ export async function checkpointComputerWorkspace(
           savedAt: before.homeRevisionAt?.getTime() ?? null,
           generation: before.screenGeneration,
           disk: saveLimitDisk(computer.kind, computer.providerRef),
-          diskUsedBytes: used == null ? null : Number(used),
+          diskUsedBytes: limit === "unreadable" || used == null ? null : Number(used),
           attemptedAt,
-          retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
+          // A permission fix does not reduce disk usage, so probe again sooner.
+          retryAt: attemptedAt + (limit === "unreadable" ? 5 * 60_000 : SAVE_LIMIT_RETRY_MS),
         };
         await bestEffort(
-          "remember oversized computer save",
+          "remember refused computer save",
           recordSaveLimit(record.prisma, {
             computerId: record.computer.id,
             kind: computer.kind,

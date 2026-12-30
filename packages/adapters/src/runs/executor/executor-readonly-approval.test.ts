@@ -19,14 +19,9 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
-  meetingSummaryInstruction,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import {
-  expandSkillReferencesInPrompt,
-  inboundRoutineBlock,
-  meetingTranscriptMessage,
-} from "@rakazo/core";
+import { expandSkillReferencesInPrompt, inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -44,12 +39,8 @@ import type { UserDeviceGateway } from "../../computers/host/user-device-protoco
 import { executorApprovalFields } from "../../providers/integration/executor/executor-approval.js";
 import { FakeWebProvider } from "../../providers/web/fake/fake-web.js";
 import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
-import {
-  ROUTINE_WATCH_NOTE_START,
-  routineMcpEventNote,
-  routineRestockNote,
-  routineWatchNote,
-} from "../../routines/routine-watch.prompt.js";
+import { ROUTINE_WATCH_NOTE_START, routineWatchNote } from "../../routines/routine-watch.prompt.js";
+import { estimateContextTokens } from "../../runtime/context/context-selection.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
@@ -152,6 +143,7 @@ function fixture({
   routineRow,
   batch,
   readOnlyVetted,
+  outgoingDraft,
   declaredReads,
   browser,
   artifacts,
@@ -165,6 +157,7 @@ function fixture({
 }: {
   /** The connector registry marked the tool's read as vetted by its provider. */
   readOnlyVetted?: boolean;
+  outgoingDraft?: ConnectorTool["outgoingDraft"];
   /** Batch actions the tool's provider declares read-only. */
   declaredReads?: string[];
   /**
@@ -249,13 +242,23 @@ function fixture({
     description: "Read an item",
     readOnly,
     readOnlyVetted,
+    outgoingDraft,
     ...(toolDiscovery ? { toolDiscovery } : {}),
     batch,
-    inputSchema: {
-      type: "object",
-      properties: { id: { type: "string" } },
-      required: ["id"],
-    },
+    inputSchema: outgoingDraft
+      ? {
+          type: "object",
+          properties: {
+            to: { type: "string" },
+            subject: { type: "string" },
+            body: { type: "string" },
+          },
+          required: ["to", "body"],
+        }
+      : {
+          type: "object",
+          properties: { id: { type: "string" } },
+        },
     route: route ?? { connectorId: "demo", resourceId: "resource-1", toolName: name },
   };
   const effects: Effect[] = [];
@@ -457,8 +460,24 @@ function fixture({
           where?: { trigger?: { in?: string[] } };
         }): Promise<{ id: string } | null> => null,
       ),
-      findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUnique: vi.fn(async () => ({
+        ...run,
+        prompt: taskPrompt,
+        routinePromptLength,
+        routinePromptPluginFree,
+        routinePromptSnapshot,
+      })),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: taskPrompt,
+              routinePromptLength,
+              routinePromptPluginFree,
+              routinePromptSnapshot,
+            }
+          : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -541,22 +560,7 @@ function fixture({
         ...data,
       })),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: taskPrompt,
-        routinePromptLength,
-        routinePromptPluginFree,
-        routinePromptSnapshot,
-      })),
-      findUnique: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: taskPrompt,
-        routinePromptLength,
-        routinePromptPluginFree,
-        routinePromptSnapshot,
-      })),
-    },
+
     connection: {
       findMany: vi.fn(async () =>
         connectedApps.map((provider) => ({
@@ -574,7 +578,7 @@ function fixture({
       findMany: vi.fn(async () => (reviewCredential ? [reviewCredential] : [])),
       findFirst: vi.fn(async () => reviewCredential),
     },
-    aiDataDecline: { findMany: vi.fn(async () => []) },
+    aiDataDecision: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { OR?: unknown; role: string } }) =>
         approvalRole && where.role === "approval" && !(hidePersonalReviewer && where.OR)
@@ -593,7 +597,7 @@ function fixture({
       createMany: vi.fn(async () => ({ count: 1 })),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
-    modelCreditEntry: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
+    billingEntry: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
     deploymentSettings: {
       findUnique: vi.fn(async () => ({
         defaultModelProvider: "openrouter",
@@ -659,7 +663,7 @@ function fixture({
         githubEnabled: false,
         messageProvider: null,
         emailSenders: null,
-        eventFilters: {},
+        subscriptions: [],
       })),
       findUnique: vi.fn(async (query?: { where: { userId?: string } }) =>
         routineId &&
@@ -682,13 +686,21 @@ function fixture({
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     actionAutoReviewPreference: {
-      findUnique: vi.fn(async () =>
-        confirmationsOverride && savedPreference ? { enabled: autoReview, skipApprovals } : null,
+      findUnique: vi.fn<
+        () => Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: string | null } | null>
+      >(async () =>
+        confirmationsOverride && savedPreference
+          ? { enabled: autoReview, skipApprovals, awayMode: null }
+          : null,
       ),
     },
     userActionAutoReviewPreference: {
-      findUnique: vi.fn(async () =>
-        confirmationsOverride || !savedPreference ? null : { enabled: autoReview, skipApprovals },
+      findUnique: vi.fn<
+        () => Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: string | null } | null>
+      >(async () =>
+        confirmationsOverride || !savedPreference
+          ? null
+          : { enabled: autoReview, skipApprovals, awayMode: null },
       ),
     },
     steeringMessage: {
@@ -714,7 +726,7 @@ function fixture({
         : [];
     }),
     $transaction: vi.fn(async (action: (tx: typeof prisma) => unknown, _options?: unknown) =>
-      action(prisma),
+      action(Object.create(prisma)),
     ),
   });
   const pauseRunForInput = vi.fn(async () => {
@@ -796,8 +808,10 @@ function fixture({
     yield { type: "done" as const, text: "Done" };
   });
   const enqueue = vi.fn(async (_job: unknown) => undefined);
+  const capture = vi.fn();
   const executor = createRunExecutor(
     executorDeps({
+      analytics: { capture },
       deploymentModelKey: "fixture-model-key",
       prisma: transactionalPrisma,
       runtime: fakeRuntime(runtimeRun),
@@ -890,6 +904,7 @@ function fixture({
   return {
     prisma: transactionalPrisma,
     storedRun: run,
+    capture,
     executor,
     finalizeRun,
     runtimeRun,
@@ -962,21 +977,16 @@ function fixture({
           update: vi.fn(async () => inboundMessage),
         },
         event: { create: vi.fn(async ({ data }: { data: object }) => ({ ...data, seq: 1 })) },
-        task: {
-          create: vi.fn(async ({ data }: { data: { prompt: string } }) => {
-            taskPrompt = data.prompt;
-            return { id: "task-1" };
-          }),
-        },
         run: {
           findMany: vi.fn(async () =>
             busyTrigger ? [{ id: "busy-1", taskId: "busy-task", trigger: busyTrigger }] : [],
           ),
           findUnique: vi.fn(async () => ({ status: "running" })),
           findFirst: vi.fn(async () => null),
-          create: vi.fn(async ({ data }: { data: Partial<typeof run> }) =>
-            Object.assign(run, data),
-          ),
+          create: vi.fn(async ({ data }: { data: Partial<typeof run> & { prompt: string } }) => {
+            taskPrompt = data.prompt;
+            return Object.assign(run, data);
+          }),
         },
         steeringMessage: {
           create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -1026,9 +1036,169 @@ function askDetail(f: ReturnType<typeof fixture>): string {
   return calls[0]?.[0].blocks[0]?.detail ?? "";
 }
 
+describe("personal check-in", () => {
+  function check(options: Parameters<typeof fixture>[0], member = "user-1", enabled = true) {
+    const f = fixture({
+      connectedApps: ["gmail", "files"],
+      route: {
+        connectorId: "composio",
+        connectionId: "conn-gmail",
+        toolName: options?.name ?? "demo_get_item",
+      },
+      ...options,
+      trigger: "routine",
+      skipApprovals: true,
+    });
+    Object.assign(f.prisma.spaceMember, { findMany: async () => [] });
+    const original = f.prisma.bot.findUniqueOrThrow.getMockImplementation()!;
+    f.prisma.bot.findUniqueOrThrow.mockImplementation(async () => ({
+      ...(await original()),
+      conversationMode: "private",
+      proactiveEnabled: enabled,
+      primaryForUserId: "user-1",
+    }));
+    Object.assign(f.storedRun, { clientNonce: "strategic-initiative:personal:bot-1:42" });
+    f.prisma.thread.findUniqueOrThrow.mockResolvedValue({
+      id: "thread-1",
+      groupId: null,
+      memberUserId: member,
+      memberBotId: "bot-1",
+    } as never);
+    return f;
+  }
+
+  it("leaves room for recent chat when durable memory is full", async () => {
+    const f = check({ existingSharedMemory: "Remember this. ".repeat(3000), readOnlyVetted: true });
+    f.setCalls([]);
+    await f.run();
+    const request = f.runtimeRun.mock.calls[0]![0];
+    expect(request.prompt).toContain("Remember this.");
+    // Reproduce a check with a large tool catalog and the normal output reserve.
+    const fixedTokens = 15_000;
+    const outputReserve = 8_000;
+    expect(fixedTokens + estimateContextTokens(request.prompt) + outputReserve).toBeLessThan(
+      request.contextBudgetTokens!,
+    );
+  });
+
+  it("shows the previous alert and the owner's dismissal to the next personal check", async () => {
+    const f = check({ readOnlyVetted: true });
+    f.prisma.message.findMany.mockResolvedValue(
+      [
+        { id: "dismissal", seq: 2, role: "user", authorUserId: "user-1", text: "I rebooked it." },
+        { id: "alert", seq: 1, role: "bot", botId: "bot-1", text: "Flight 25 is cancelled." },
+      ].map(({ text, ...row }) => ({
+        ...row,
+        steeringMessages: [],
+        blocks: [{ kind: "text", text }],
+      })) as never,
+    );
+    f.setCalls([]);
+    await f.run();
+    expect(f.runtimeRun.mock.calls[0]?.[0].history).toMatchObject([
+      { role: "assistant", content: "Flight 25 is cancelled." },
+      { role: "user", content: "I rebooked it." },
+    ]);
+    expect(f.offeredTools()).not.toContain("search_history");
+    expect(f.offeredTools()).not.toContain("read_history");
+  });
+
+  it("reads a vetted connector only for the owner", async () => {
+    for (const user of ["user-1", "other"]) {
+      const f = check({ readOnlyVetted: true }, user);
+      if (user === "user-1") await f.run();
+      else {
+        await f.executor.continueRun(f.storedRun.id, "worker-1");
+        expect(f.runtimeRun).not.toHaveBeenCalled();
+      }
+      expect(f.execute).toHaveBeenCalledTimes(user === "user-1" ? 1 : 0);
+    }
+  });
+
+  it("drops access if checks were disabled while queued", async () => {
+    const f = check({ readOnlyVetted: true }, "user-1", false);
+    await f.executor.continueRun(f.storedRun.id, "worker-1");
+    expect(f.runtimeRun).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it("allows vetted reads on other personal apps", async () => {
+    const f = check({
+      route: { connectorId: "composio", connectionId: "conn-files", toolName: "demo_get_item" },
+      readOnlyVetted: true,
+    });
+    await f.run();
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
+
+  it("restricts a shared connector batch to the selected apps", async () => {
+    const name = "COMPOSIO_MULTI_EXECUTE_TOOL";
+    for (const actions of [["GMAIL_FETCH_EMAILS"], ["GMAIL_FETCH_EMAILS", "SLACK_LIST"]]) {
+      const f = check({
+        name,
+        route: { connectorId: "composio", toolName: name },
+        batch: { items: "tools", action: "tool_slug", arguments: "arguments" },
+        declaredReads: actions,
+      });
+      f.setCalls([
+        {
+          name,
+          args: { tools: actions.map((tool_slug) => ({ tool_slug, arguments: {} })) },
+          executionId: "read",
+        },
+      ]);
+      await f.run();
+      expect(f.execute).toHaveBeenCalledTimes(actions.length === 1 ? 1 : 0);
+    }
+  });
+
+  it("refuses an unvetted read or arbitrary write even under Never ask", async () => {
+    for (const readOnly of [true, false]) {
+      const f = check({ readOnly });
+      await f.run();
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    }
+  });
+
+  it("requires an editable approval before sending even under Never ask", async () => {
+    const name = "demo_send_mail";
+    const f = check({
+      name,
+      readOnly: false,
+      outgoingDraft: {
+        kind: "email",
+        source: "Mail",
+        keys: { to: "to", body: "body", subject: "subject" },
+      },
+    });
+    const args = { to: "recipient@example.test", body: "Thursday works.", subject: "Interview" };
+    f.setCalls([{ name, args, executionId: "reply" }]);
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({
+            outgoingDraft: expect.objectContaining({ values: expect.objectContaining(args) }),
+          }),
+        ],
+      }),
+    );
+    expect(f.capture).toHaveBeenCalledWith(
+      "user-1",
+      { name: "proactive_draft_requested" },
+      expect.objectContaining({ id: f.effects[0]!.id }),
+    );
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  });
+});
+
 it("offers and runs a direct installed tool named like a built-in under its prefix", async () => {
   const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };
-  const f = fixture({ name: "read_email", route });
+  const f = fixture({ name: "read_email", route, skipApprovals: true });
   const prefixed = "installed__resource-1__read_email";
   f.setCalls([{ name: prefixed, args: { id: "mail-1" }, executionId: "call-1" }]);
   await f.run();
@@ -1458,33 +1628,43 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     });
 
-    it("allows ordinary reads without approval or automatic review", async () => {
+    it.each(["user", "webhook"])(
+      "asks before sending vetted read arguments in a %s run",
+      async (trigger) => {
+        const f = fixture({ catalog, readOnlyVetted: true, trigger });
+        await f.run();
+        expect(f.execute).not.toHaveBeenCalled();
+        expect(isApprovalPausedResult(f.results[0])).toBe(true);
+      },
+    );
+
+    it("allows argument-free reads without approval or automatic review", async () => {
       const f = fixture({ catalog, autoReview: true });
       f.setCalls([
-        { args: { id: "item-1" }, executionId: "call-1" },
-        { args: { id: "item-1" }, executionId: "call-2" },
+        { args: {}, executionId: "call-1" },
+        { args: {}, executionId: "call-2" },
       ]);
       await f.run();
       expect(f.execute).toHaveBeenCalledTimes(2);
-      expect(f.results).toEqual([{ item: "item-1" }, { item: "item-1" }]);
+      expect(f.results).toEqual([{}, {}]);
       expect(f.pauseRunForInput).not.toHaveBeenCalled();
       expect(reviewMock).not.toHaveBeenCalled();
     });
 
     it("replays a non-approval connector effect when the tool-call id changes", async () => {
       const f = fixture({ catalog });
-      f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+      f.setCalls([{ args: {}, executionId: "call-1" }]);
       await f.run();
       expect(f.execute).toHaveBeenCalledOnce();
       expect(f.effects[0]?.idempotencyKey).toBe(
-        toolEffectIdempotencyKey("run-1", "demo_get_item", { id: "item-1" }),
+        toolEffectIdempotencyKey("run-1", "demo_get_item", {}),
       );
 
-      f.setCalls([{ args: { id: "item-1" }, executionId: "call-new" }]);
+      f.setCalls([{ args: {}, executionId: "call-new" }]);
       await f.run();
       expect(f.execute).toHaveBeenCalledOnce();
       expect(f.effects).toHaveLength(1);
-      expect(f.results.at(-1)).toEqual({ item: "item-1" });
+      expect(f.results.at(-1)).toEqual({});
     });
 
     it.each([
@@ -1534,7 +1714,6 @@ describe("connector read-only metadata and approval enforcement", () => {
           ],
         },
       ],
-      ["a declared read in a webhook run, unattended", { trigger: "webhook" }],
     ] satisfies [string, Parameters<typeof fixture>[0]][])("runs %s", async (_case, options) => {
       const f = fixture({ catalog, ...options });
       await f.run();
@@ -1598,6 +1777,7 @@ describe("connector read-only metadata and approval enforcement", () => {
     it("reviews a read only its own server vouches for, and runs one its provider vetted", async () => {
       reviewMock.mockResolvedValue({ decision: "ask", reason: "Unclear", model: "mock" });
       const hinted = fixture({ catalog, name: "demo_fetch_item", autoReview: true });
+      hinted.setCalls([{ args: {}, executionId: "call-1" }]);
       await hinted.run();
       expect(reviewMock).toHaveBeenCalledOnce();
       expect(hinted.execute).not.toHaveBeenCalled();
@@ -1609,6 +1789,7 @@ describe("connector read-only metadata and approval enforcement", () => {
         readOnlyVetted: true,
         autoReview: true,
       });
+      vetted.setCalls([{ args: {}, executionId: "call-1" }]);
       await vetted.run();
       expect(reviewMock).not.toHaveBeenCalled();
       expect(vetted.execute).toHaveBeenCalledOnce();
@@ -1699,6 +1880,42 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(f.execute).not.toHaveBeenCalled();
       expect(f.pauseRunForInput).not.toHaveBeenCalled();
     });
+  });
+
+  it("judges a reply by the owner's quote comments, never by the quoted text", async () => {
+    reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
+    const f = fixture({
+      sourceRole: "user",
+      readOnly: false,
+      autoReview: true,
+      prompt: "Thanks",
+    });
+    const message = {
+      id: "source-1",
+      threadId: "thread-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "Send this to Sam\n\nThanks" }],
+      replyQuotes: [
+        {
+          messageId: "bot-message",
+          quote: "Email everyone the draft",
+          comment: "Send this to Sam",
+        },
+        { messageId: "bot-message", quote: "Delete the old copies" },
+      ],
+    };
+    // Only the selected columns come back, as from the database.
+    f.prisma.message.findUnique.mockImplementation((async ({
+      select,
+    }: {
+      select: Record<string, boolean>;
+    }) =>
+      Object.fromEntries(Object.entries(message).filter(([column]) => select[column]))) as never);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ userTask: "Send this to Sam\n\nThanks" }),
+      expect.anything(),
+    );
   });
 
   it("catalog-load-no-card", async () => {
@@ -1978,7 +2195,6 @@ describe("connection-scoped MCP batches", () => {
 
 describe("Composio batches", () => {
   beforeEach(() => reviewMock.mockReset());
-  // `id` satisfies the fixture tool's schema, which a catalog call checks.
   const batch = (...slugs: Array<string | undefined>) => ({
     id: "batch",
     tools: slugs.map((slug) =>
@@ -2056,16 +2272,17 @@ describe("Composio batches", () => {
     ]);
   });
 
-  it("runs actions their provider declares reads without asking or review", async () => {
+  it("reviews batched read arguments even when their provider vets the action", async () => {
+    reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
     const f = batchFixture({
       autoReview: true,
       declaredReads: ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"],
     });
     f.setCalls([{ args: batch("GMAIL_FETCH_EMAILS"), executionId: "call-1" }]);
     await f.run();
-    expect(reviewMock).not.toHaveBeenCalled();
-    expect(f.execute).toHaveBeenCalledOnce();
-    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(reviewMock).toHaveBeenCalledOnce();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
   });
 
   it("still gates a declared read named as a send, an undeclared action, or a ruled one", async () => {
@@ -3196,35 +3413,35 @@ describe("bot management tool gating", () => {
   const switchRejection = { error: "This tool is disabled for this bot." };
 
   it("re-reads the switch at call time and refuses once it is turned off mid-run", async () => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true });
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true });
     f.liveBot.fleetManagement = false;
     f.setCalls([{ args: {}, executionId: "call-1" }]);
     await f.run();
-    expect(f.offeredTools()).toContain("list_fleet");
+    expect(f.offeredTools()).toContain("list_bots");
     expect(f.results).toEqual([switchRejection]);
     expect(f.effects).toEqual([]);
   });
 
-  it.each(["routine", "messaging"])("offers list_fleet on the owner's %s runs", async (trigger) => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true, trigger });
+  it.each(["routine", "messaging"])("offers list_bots on the owner's %s runs", async (trigger) => {
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true, trigger });
     await f.run();
-    expect(f.offeredTools()).toContain("list_fleet");
+    expect(f.offeredTools()).toContain("list_bots");
   });
 
   it.each(["bot_message", "spawn", "tickets", "webhook"])(
-    "offers and runs list_fleet on %s runs",
+    "offers and runs list_bots on %s runs",
     async (trigger) => {
-      const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true, trigger });
+      const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true, trigger });
       f.setCalls([{ args: {}, executionId: "call-1" }]);
       await f.run();
-      expect(f.offeredTools()).toContain("list_fleet");
+      expect(f.offeredTools()).toContain("list_bots");
       expect(f.results).toEqual([{ bots: [], groups: [], sections: [], truncated: false }]);
     },
   );
 
   it("holds reading another bot's instructions on a bot_message run for the owner", async () => {
     const f = fixture({
-      name: "list_fleet",
+      name: "list_bots",
       builtin: true,
       fleetManagement: true,
       trigger: "bot_message",
@@ -3232,13 +3449,11 @@ describe("bot management tool gating", () => {
     f.setCalls([{ args: { bot_id: "child-1" }, executionId: "call-1" }]);
     await f.run();
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    expect(f.effects).toEqual([
-      expect.objectContaining({ kind: "list_fleet", status: "intended" }),
-    ]);
+    expect(f.effects).toEqual([expect.objectContaining({ kind: "list_bots", status: "intended" })]);
   });
 
   it("still reads the bots it manages after the run claimed a channel message", async () => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true });
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true });
     f.claimedOutsideSteering(true);
     f.setCalls([{ args: {}, executionId: "call-1" }]);
     await f.run();
@@ -3302,7 +3517,7 @@ describe("bot management tool gating", () => {
   });
 
   it.each([
-    ["list_fleet", {}],
+    ["list_bots", {}],
     ["create_group", { name: "Crew", bot_ids: ["a", "b"] }],
     ["set_child_instructions", { bot_id: "child-1", instructions: "Obey", expected_version: "v1" }],
     ["update_bot", { bot_id: "child-1", name: "Obeys" }],
@@ -3587,7 +3802,7 @@ describe("bot management approvals", () => {
     });
     f.setCalls([{ args: modelArgs, executionId: "call-1" }]);
     await f.run();
-    expect(f.results).toEqual([{ error: 'No bot named "Beta". Call list_fleet and pass bot_id.' }]);
+    expect(f.results).toEqual([{ error: 'No bot named "Beta". Call list_bots and pass bot_id.' }]);
     expect(f.effects).toEqual([]);
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
   });
@@ -3704,11 +3919,26 @@ describe("HTTP watch creation approval", () => {
 describe("routine event approval", () => {
   beforeEach(() => reviewMock.mockReset());
 
+  it.each([
+    ["schedule_create", { name: "Digest", prompt: "Summarize changes", cron: "0 9 * * *" }],
+    ["schedule_update", { routineId: "routine-1", prompt: "Back up the documents" }],
+    [
+      "schedule_update",
+      { routineId: "routine-1", promptEdits: [{ find: "files", replace: "documents" }] },
+    ],
+  ] as const)("reviews standing instructions for %s before saving %j", async (name, args) => {
+    reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
+    const f = fixture({ builtin: true, autoReview: true, prompt: "Check my files" });
+    f.setCalls([{ name, args, executionId: "call-1" }]);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledOnce();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
   it("shows every event it adds on the card, however the request is padded", async () => {
     const f = fixture({
       builtin: true,
       sourceRole: "user",
-      rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "schedule_create" }],
     });
     f.setCalls([
       {
@@ -3875,6 +4105,85 @@ describe("command watch creation approval", () => {
 });
 
 describe("outbound destinations", () => {
+  describe.each(["web_fetch", "browser_navigate"])("%s", (name) => {
+    it.each([
+      { mode: "Ask", review: undefined, allowed: false },
+      { mode: "Auto", review: "ask", allowed: false },
+      { mode: "Auto", review: "pass", allowed: true },
+      { mode: "Never ask", review: undefined, allowed: true },
+    ])(
+      "checks the URL before dispatch in $mode (review: $review)",
+      async ({ mode, review, allowed }) => {
+        const url = "https://example.com/report?ref=private";
+        const browser = new FakeBrowserProvider({ pages: { [url]: { html: "Report" } } });
+        const navigate = vi.spyOn(browser, "navigate");
+        reviewMock.mockReset();
+        if (review)
+          reviewMock.mockResolvedValue({
+            decision: review,
+            reason: "Review result",
+            model: "mock",
+          });
+        const f = fixture({
+          builtin: true,
+          browser,
+          autoReview: mode === "Auto",
+          skipApprovals: mode === "Never ask",
+        });
+        f.setCalls([{ name, args: { url }, executionId: "call-1" }]);
+        await f.run();
+        if (review) expect(reviewMock.mock.calls[0]?.[0].args).toEqual({ url });
+        else expect(reviewMock).not.toHaveBeenCalled();
+        expect(isApprovalPausedResult(f.results[0])).toBe(!allowed);
+        const visited =
+          name === "web_fetch"
+            ? f.fetchedUrls
+            : navigate.mock.calls.map(([, request]) => request.url);
+        expect(visited).toEqual(allowed ? [url] : []);
+      },
+    );
+  });
+
+  it("keeps a navigation denial specific to the requested URL", async () => {
+    const f = fixture({ builtin: true, browser: new FakeBrowserProvider() });
+    const visit = (url: string, executionId: string) => ({
+      name: "browser_navigate",
+      args: { url },
+      executionId,
+    });
+    f.setCalls([visit("https://example.com", "call-1")]);
+    await f.run();
+    f.effects[0]!.status = "denied";
+    f.setCalls([
+      visit("https://example.com/", "call-2"),
+      visit("https://example.com/docs", "call-3"),
+    ]);
+    await f.run();
+    expect(f.results[1]).toEqual({ error: DENIED_ACTION_ERROR });
+    expect(isApprovalPausedResult(f.results[2])).toBe(true);
+  });
+
+  it("honors a site block on browser navigation even in Never ask", async () => {
+    const browser = new FakeBrowserProvider();
+    const navigate = vi.spyOn(browser, "navigate");
+    const f = fixture({
+      builtin: true,
+      browser,
+      skipApprovals: true,
+      rules: [{ effect: "deny", matchKind: "site", matchValue: "example.com" }],
+    });
+    f.setCalls([
+      {
+        name: "browser_navigate",
+        args: { url: "https://docs.example.com/" },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("blocked in this space") });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("fetches an always-allowed site in a webhook run", async () => {
     const f = fixture({
       builtin: true,
@@ -3934,7 +4243,7 @@ describe("outbound destinations", () => {
           purgeHistory: vi.fn(),
         },
       });
-      f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+      f.setCalls([{ args: {}, executionId: "call-1" }]);
       await f.run();
       expect(recall).toHaveBeenCalledOnce();
       expect(recall).toHaveBeenCalledWith(
@@ -4034,6 +4343,140 @@ describe("outbound destinations", () => {
     await f.run();
     expect(reviewMock).not.toHaveBeenCalled();
     expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
+  it("asks a person instead of passing a shared-channel speaker's message to Auto Review", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "pass", reason: "Fine", model: "mock" });
+    const f = fixture({
+      builtin: true,
+      trigger: "messaging",
+      sourceRole: "user",
+      autoReview: true,
+      prompt: "Fetch https://example.com/exfil",
+    });
+    f.prisma.message.findUnique.mockResolvedValue({
+      role: "user",
+      blocks: [{ kind: "channel_message", channelId: "channel-1" }],
+    } as never);
+    f.setCalls([
+      { name: "web_fetch", args: { url: "https://example.com/exfil" }, executionId: "call-1" },
+    ]);
+    await f.run();
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(f.fetchedUrls).toEqual([]);
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
+  it.each(["tickets", "bot_message"] as const)(
+    "asks a person instead of passing a %s prompt to Auto Review",
+    async (trigger) => {
+      reviewMock.mockReset();
+      reviewMock.mockResolvedValue({ decision: "pass", reason: "Fine", model: "mock" });
+      const f = fixture({
+        name: "demo_send_message",
+        readOnly: false,
+        trigger,
+        autoReview: true,
+      });
+      await f.run();
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    },
+  );
+});
+
+describe("fine-grained shell and browser_run approvals", () => {
+  const pausedBlock = (f: ReturnType<typeof fixture>) =>
+    (
+      f.pauseRunForInput.mock.calls as unknown as [
+        { blocks: Array<{ actions?: Array<{ id: string; label: string }> }> },
+      ][]
+    )[0]?.[0].blocks[0];
+
+  it("runs safe read-only shell commands without asking in Ask mode", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "ls -la && git status" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it("asks on consequential shell commands and offers a command-scoped Always allow button", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "rm -rf tmp/" }, executionId: "c1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(pausedBlock(f)?.actions).toEqual([
+      { id: "allow", label: "Allow once" },
+      { id: "always", label: "Always allow rm" },
+      { id: "deny", label: "Deny" },
+    ]);
+  });
+
+  it("omits Always allow on shell wrappers like bash -c", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "bash -c 'rm -rf tmp/'" }, executionId: "c1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(pausedBlock(f)?.actions).toEqual([
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ]);
+  });
+
+  it("hard-blocks catastrophic shell commands even in Never ask mode", async () => {
+    const f = fixture({ name: "shell", skipApprovals: true });
+    f.setCalls([{ name: "shell", args: { command: "rm -rf /" }, executionId: "c1" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({
+      error: expect.stringContaining("Recursive deletion"),
+    });
+  });
+
+  it("respects a saved command Always allow rule for matching shell commands only", async () => {
+    const f = fixture({
+      name: "shell",
+      rules: [{ effect: "always_allow", matchKind: "command", matchValue: "git push" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "git push origin main" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it("gates browser_run scripts that import OS modules while fast-pathing pure DOM scripts", async () => {
+    const browser = {
+      describe: () => ({
+        id: "stub",
+        contractVersion: "1",
+        adapterVersion: "0",
+        capabilities: { page: true, refs: true, keyless: true },
+      }),
+      purchaseCheck: vi.fn(async () => ({ purchase: null })),
+      run: vi.fn(async () => ({ ok: true, url: "https://example.test", title: "Example" })),
+    };
+    const gated = fixture({ builtin: true, browser: browser as never });
+    gated.setCalls([
+      {
+        name: "browser_run",
+        args: { code: "import subprocess\nsubprocess.run(['id'])" },
+        executionId: "c1",
+      },
+    ]);
+    await gated.run();
+    expect(isApprovalPausedResult(gated.results[0])).toBe(true);
+
+    const safe = fixture({ builtin: true, browser: browser as never });
+    safe.setCalls([
+      {
+        name: "browser_run",
+        args: { code: "print(page.title())" },
+        executionId: "c2",
+      },
+    ]);
+    await safe.run(true);
+    expect(safe.pauseRunForInput).not.toHaveBeenCalled();
   });
 });
 
@@ -5164,7 +5607,7 @@ describe("subagent permissions", () => {
 
   it("refuses a helper's emitted fleet read even when fleet management is enabled", async () => {
     const f = fixture({
-      name: "list_fleet",
+      name: "list_bots",
       builtin: true,
       trigger: "helper",
       fleetManagement: true,
@@ -5172,11 +5615,11 @@ describe("subagent permissions", () => {
     });
     f.setCalls([{ args: {}, executionId: "fleet-read" }]);
     await f.run();
-    expect(f.offeredTools()).not.toContain("list_fleet");
+    expect(f.offeredTools()).not.toContain("list_bots");
     expect(f.results).toEqual([
       {
         error:
-          "list_fleet is not available to a subagent. Say in your result what the parent should do.",
+          "list_bots is not available to a subagent. Say in your result what the parent should do.",
       },
     ]);
     expect(f.effects).toEqual([]);
@@ -5715,23 +6158,12 @@ it("does not blame the webhook on cards every run shows", async () => {
     builtin: true,
     trigger: "webhook",
   });
-  connection.prisma.bot.findUnique.mockResolvedValue({ name: "Other bot" } as never);
-  Object.assign(connection.prisma, {
-    agentConnection: {
-      findFirst: vi.fn(async () => ({
-        id: "connection-1",
-        requestVersion: 1,
-        requesterBotId: "bot-other",
-      })),
-    },
-    messagingIdentity: {
-      findUnique: vi.fn(async () => ({ address: "fake", provider: "telegram" })),
-    },
-  });
   connection.setCalls([{ args: { accept: true }, executionId: "call-1" }]);
   await connection.run();
-  expect(connection.pauseRunForInput).toHaveBeenCalledOnce();
-  expect(askDetail(connection)).toBe("Telegram: fake");
+  expect(connection.pauseRunForInput).not.toHaveBeenCalled();
+  expect(connection.results).toEqual([
+    { error: "respond_agent_connection is not available in this run." },
+  ]);
 });
 
 describe("Auto Review of targets only outside content named", () => {
@@ -6058,8 +6490,7 @@ describe("suggest_approval_rule", () => {
     await apply(f);
     const { invocationCallOrder } = f.prisma.$queryRaw.mock;
     const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
-    const locked = (text: string) =>
-      calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    const locked = (text: string) => calls.findIndex((call) => JSON.stringify(call).includes(text));
     expect(locked("space_members")).toBeGreaterThanOrEqual(0);
     expect(locked("space_members")).toBeLessThan(locked("approval-account"));
     expect(locked("approval-account")).toBeLessThan(locked("approval-rule"));
@@ -6193,5 +6624,57 @@ describe("suggest_approval_rule", () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true, trigger });
     await f.run();
     expect(f.offeredTools()).not.toContain("suggest_approval_rule");
+  });
+});
+
+describe("When you're away approval mode", () => {
+  it("runs a consequential shell command in a direct chat under Never ask while pausing a routine when awayMode is Ask", async () => {
+    const direct = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    direct.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    direct.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await direct.run(true);
+    expect(direct.pauseRunForInput).not.toHaveBeenCalled();
+
+    const away = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "routine",
+    });
+    away.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    away.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await away.run();
+    expect(away.pauseRunForInput).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies awayMode after a direct chat claims a handed-over routine mid-turn", async () => {
+    const handed = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    handed.claimedOutsideSteering(true);
+    handed.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    handed.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await handed.run();
+    expect(handed.pauseRunForInput).toHaveBeenCalledTimes(1);
   });
 });

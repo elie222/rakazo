@@ -1,4 +1,6 @@
 import type { DesktopUpdateState } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
+import { createListeners } from "@rakazo/core/listeners";
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { SignatureUnreachableError } from "./linux-update-signature.js";
@@ -12,6 +14,11 @@ interface UpdaterEnvironment {
   packaged: boolean;
   version: string;
   disabled?: boolean;
+  /**
+   * Keeps quit-time installs off when the platform's updater runs silently in the background
+   * after exit (e.g. Windows NSIS killing a relaunch that happens mid-install).
+   */
+  installOnQuit?: boolean;
   /**
    * Reads the version of the app on disk, which another install (another account, a manual
    * download) can replace while this one runs. When set, the app installs updates just before
@@ -92,7 +99,7 @@ export function classifyUpdaterFailure(error: unknown): UpdaterFailure {
   }
   // The release host failing or rate limiting the feed passes; the next check retries it.
   if (transientHttpStatus(error)) return { kind: "offline", message: null };
-  const text = (error instanceof Error ? error.message : String(error)).trim().toLowerCase();
+  const text = errorMessage(error).trim().toLowerCase();
   if (NO_RELEASES.some((needle) => text.includes(needle))) {
     return {
       kind: "no-releases",
@@ -357,7 +364,7 @@ export class DesktopUpdateController {
   private checkWasRequested = false;
   private installStarted = false;
   private quitInstallSettled: (() => void) | null = null;
-  private readonly listeners = new Set<(state: DesktopUpdateState) => void>();
+  private readonly listeners = createListeners<DesktopUpdateState>();
 
   constructor(
     private readonly environment: UpdaterEnvironment,
@@ -375,16 +382,13 @@ export class DesktopUpdateController {
 
   /** Calls `listener` after every state change, including download progress. */
   subscribe(listener: (state: DesktopUpdateState) => void) {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return this.listeners.subscribe(listener);
   }
 
   private set(next: DesktopUpdateState) {
     if (next === this.current) return;
     this.current = next;
-    for (const listener of this.listeners) listener(next);
+    this.listeners.emit(next);
   }
 
   private push(event: UpdaterEvent) {
@@ -414,10 +418,12 @@ export class DesktopUpdateController {
     const loading = this.loadUpdater()
       .then((updater) => {
         updater.autoDownload = false;
-        // The updater would install on quit before an async verifier could finish, and
-        // without first checking whether the app on disk was replaced.
+        // The updater would install on quit before an async verifier could finish, without
+        // checking whether the app on disk was replaced, or silently in the background on Windows.
         updater.autoInstallOnAppQuit =
-          this.verifyDownload === undefined && this.environment.installedVersion === undefined;
+          this.environment.installOnQuit !== false &&
+          this.verifyDownload === undefined &&
+          this.environment.installedVersion === undefined;
         updater.allowPrerelease = false;
         updater.allowDowngrade = false;
         updater.disableWebInstaller = true;
@@ -584,6 +590,10 @@ export class DesktopUpdateController {
     });
     if (installFailed) this.onInstallFailure?.();
     this.quitInstallSettled?.();
+  }
+
+  isInstalling() {
+    return this.installStarted || this.current.phase === "installing";
   }
 
   /**

@@ -34,6 +34,7 @@ import {
 } from "../secrets/secret-cleanup.js";
 import { ChatSdkMessagingSurface } from "./chat-sdk-surface.js";
 import type { MessagingMountContext } from "./messaging-platform-descriptor.js";
+import { shutdownCachedMessagingSurfaces } from "./messaging-platform-descriptor.js";
 
 export const PERSONAL_LINQ_PROVIDERS = ["linq", "linq-whatsapp"] as const;
 export type PersonalLinqProvider = (typeof PERSONAL_LINQ_PROVIDERS)[number];
@@ -365,7 +366,7 @@ export class PersonalLinqInstallations {
       getLogger().warn("personal Linq installation unreadable", {
         provider,
         installationId: row.id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return null;
     }
@@ -472,12 +473,11 @@ export class PersonalLinqMessagingSurface implements MessagingSurface {
   }
 
   async shutdown(): Promise<void> {
-    const surfaces = [...this.cached.values()].map((entry) => entry.surface);
-    this.cached.clear();
-    await Promise.all(
-      surfaces.map((surface) => bestEffort("shut down personal Linq surface", surface.shutdown())),
+    await shutdownCachedMessagingSurfaces(
+      this.cached,
+      "shut down personal Linq surface",
+      this.fallback,
     );
-    await this.fallback?.shutdown?.();
   }
 
   handleWebhook(provider: string, request: Request): Promise<Response> | null {

@@ -1,7 +1,7 @@
 {
   "name": "@rakazo/desktop",
   "productName": "Rakazo",
-  "version": "0.43.0",
+  "version": "0.49.0",
   "author": {
     "name": "Rakazo"
   },
@@ -24,6 +24,9 @@
     "koffi": "3.5.0"
   },
   "devDependencies": {
+    "@electron/fuses": "1.8.0",
+    "@orpc/client": "1.17.4",
+    "@orpc/contract": "1.17.4",
     "@playwright/test": "1.66.0",
     "@rakazo/adapters": "workspace:*",
     "@rakazo/contracts": "workspace:*",
@@ -35,11 +38,21 @@
     "esbuild": "0.28.2",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   },
   "build": {
     "appId": "dev.rakazo.desktop",
+    "beforePack": "./scripts/inspectable-unsigned-build.cjs",
     "afterPack": "./scripts/verify-mac-helpers.cjs",
+    "afterSign": "./scripts/verify-fuses.cjs",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "resetAdHocDarwinSignature": true
+    },
     "protocols": [
       {
         "name": "Rakazo",
@@ -108,6 +121,10 @@
         {
           "from": "build/point/rakazo-point",
           "to": "point/rakazo-point"
+        },
+        {
+          "from": "build/mini-chat/rakazo-mini-chat",
+          "to": "mini-chat/rakazo-mini-chat"
         },
         {
           "from": "assets/es.lproj",

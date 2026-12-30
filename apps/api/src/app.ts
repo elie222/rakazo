@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type {
   AgentRuntime,
   JobPublisher,
@@ -49,6 +48,7 @@ import {
   RunJobPublisher,
   RunStarter,
   resolveDeploymentModel,
+  resumeCreditPausedRoutines,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
   startServerFoundation,
@@ -56,10 +56,12 @@ import {
   verifyModelServesAgents,
   withHostComputerScreen,
 } from "@rakazo/adapters";
+import type { AuthEnv } from "@rakazo/auth";
 import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
 import type { ModelCredential } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
 import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 import type { Pool, PrismaClient } from "@rakazo/db";
 import {
   configureProviderTransactionPool,
@@ -98,6 +100,7 @@ import { mountWatchCallRoute, watchCallAccess } from "./auth/watch-call-access.j
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
 import { billingProviders } from "./billing/provider.js";
+import { mountPublicPlans } from "./billing/public-plans.js";
 import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
@@ -158,6 +161,8 @@ import { createAppTriggerService, mountWebhookHttpRoutes } from "./webhooks/webh
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
+// Leave a margin before trackConnections' hard socket destroy so 1001 close frames land.
+const DEVICE_DRAIN_MS = 15_000;
 
 export interface AppHandles extends AppLifecycle {
   app: Hono;
@@ -185,6 +190,8 @@ type CreateAppOverrides = Partial<AppEnv> &
   AppTestOverrides & {
     composio?: ComposioProvider;
     pipedream?: ManagedConnectorProvider;
+    /** Test-only password hasher override; defaults to Better Auth's built-in scrypt. */
+    passwordHasher?: AuthEnv["passwordHasher"];
   };
 
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
@@ -210,6 +217,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     web,
     browser,
     cloudAgent: cloudAgentOverride,
+    passwordHasher,
     now,
     ...envOverrides
   } = overrides;
@@ -292,7 +300,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       unreferencedMachines: machineCleanupRecords(jobs),
       remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     }));
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
+  const memoryProviders = new SpaceMemoryProviderResolver(
+    prisma,
+    secrets,
+    env.mcpAllowPrivateEndpoint,
+  );
   const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
     recordSignInEnded(analytics, ended),
   );
@@ -317,6 +329,17 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const onEmailError = emailErrorLogger("transactional email delivery failed");
   // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
   const mediaGeneration = createMediaGenerationProvider();
+  const scheduleLifecycleEmail =
+    lifecycleEmailKinds.length > 0
+      ? lifecycleEmailScheduler({
+          kinds: lifecycleEmailKinds,
+          prisma,
+          jobs,
+          webOrigin: env.webOrigin,
+          origin: env.authUrl,
+          secret: env.authSecret,
+        })
+      : undefined;
   const billing = billingProvider
     ? createBillingService({
         prisma,
@@ -331,17 +354,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         analytics,
         experiments,
         partnerProgram,
-        scheduleLifecycleEmail:
-          lifecycleEmailKinds.length > 0
-            ? lifecycleEmailScheduler({
-                kinds: lifecycleEmailKinds,
-                prisma,
-                jobs,
-                webOrigin: env.webOrigin,
-                origin: env.authUrl,
-                secret: env.authSecret,
-              })
-            : undefined,
+        scheduleLifecycleEmail,
+        onCreditsAdded: (organizationId) =>
+          resumeCreditPausedRoutines({ prisma, events, jobs }, organizationId).then(
+            () => undefined,
+          ),
       })
     : undefined;
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
@@ -373,6 +390,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     jobs,
     encryptionKey: env.encryptionKey,
     expoAccessToken: env.expoAccessToken,
+    pushPreviewsEnabled: env.pushPreviewsEnabled,
     apnsVoip: env.apnsVoip,
     notifications: notificationsOverride,
   });
@@ -421,6 +439,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     partnerProgram,
     passwordAuth: env.passwordAuth,
+    passwordHasher,
     breachedPasswordCheck: env.breachedPasswordCheck,
     oidc: env.oidc,
     social: env.social,
@@ -444,6 +463,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
                 email,
                 origin: env.authUrl,
                 secret: env.authSecret,
+                schedule: scheduleLifecycleEmail,
                 onError: emailErrorLogger("welcome email delivery failed"),
               },
               userId,
@@ -776,6 +796,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       afterSpaceDeparture({ ...departureDeps, meetingCalendar, appTriggers }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
+  mountPublicPlans(app);
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {
@@ -801,9 +822,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       forwardSecret: userDeviceSecret,
       browserEgressEnabled,
       publishSpaceChange: events.publishSpaceChange,
-      pairingSecret: createHmac("sha256", env.encryptionKey)
-        .update("rakazo:user-device-pair:v1")
-        .digest("hex"),
+      pairingSecret: deriveKey(env.encryptionKey, "rakazo:user-device-pair:v1").toString("hex"),
       session: async (request) => {
         const found = await readSession(request);
         return found ? { userId: found.user.id, sessionId: found.session.id } : null;
@@ -922,13 +941,18 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         const stoppingSeats = bestEffort("stop seat worker", seatWorker?.stop());
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
+        const devicesClosed = userDeviceHub?.close(
+          options.letRunsFinish
+            ? { graceMs: DEVICE_DRAIN_MS, signal: runDrain.signals.shutdownSignal }
+            : undefined,
+        );
         // The next release polls for chat messages now; replies from turns still running send.
         await messagingRuntime?.stopReceiving();
         await options.connectionsClosed;
         // Handlers still running would otherwise query the pool after it ends.
         const requestsSettled = settleWithTimeout(inFlight.settled(), REQUEST_DRAIN_MS);
         auth.disposeOidcDiscovery();
-        await userDeviceHub?.close();
+        await devicesClosed;
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;

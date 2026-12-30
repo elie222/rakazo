@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
-import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import { WorkspaceSaveFailedError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { asSystem, createDb, Prisma, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
@@ -490,6 +490,33 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
     }
   });
 
+  it("protects the only current disk after a read failure until a complete save succeeds", async () => {
+    const { root, sandbox, deps, ref, row, context, save } = await runSaveFixture();
+    try {
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("first") }, context);
+      await save();
+      const read = () => prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+      const before = await read();
+      const exports = vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(() => {
+        throw new WorkspaceSaveFailedError("unreadable");
+      });
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceSaveFailedError);
+      const blocked = await read();
+      expect(blocked.homeRevision).toBe(before.homeRevision);
+      expect(currentSaveLimit(blocked)?.limit).toBe("unreadable");
+      expect(needsOriginalDisk(blocked)).toBe(true);
+      await expect(save()).resolves.toBeUndefined();
+      expect(exports).toHaveBeenCalledTimes(1);
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("fixed") }, context);
+      await expect(checkpointAndStopComputer(deps, blocked, ref, context)).resolves.toBe("stopped");
+      expect(exports).toHaveBeenCalledTimes(2);
+      expect(currentSaveLimit(await read())).toBeUndefined();
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
     const limits = { maxBytes: 2, maxFiles: 10 };
     const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture(limits);
@@ -967,16 +994,14 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       botId,
       signal: new AbortController().signal,
     } satisfies AdapterContext;
-    const task = await prisma.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "queued" },
-    });
+
     const run = await prisma.run.create({
       data: {
         spaceId,
         botId,
         threadId,
         userId,
-        taskId: task.id,
+        prompt: "fixture",
         status: "queued",
         trigger: "user",
       },
@@ -1023,9 +1048,15 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
 
   it("reports a reset conflict when a run waits for input without a lease", async () => {
     const { spaceId, botId, threadId, userId } = identity;
-    const task = await prisma.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "running" },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId,
+      botId,
+      threadId,
+      userId,
+      prompt: "fixture",
+      status: "running",
+    };
     try {
       await prisma.run.create({
         data: {
@@ -1034,13 +1065,14 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
           threadId,
           userId,
           taskId: task.id,
+          prompt: task.prompt,
           status: "waiting_input",
           trigger: "user",
         },
       });
       await expect(hasComputerRepairConflict(prisma, computerId, botId, false)).resolves.toBe(true);
     } finally {
-      await prisma.task.delete({ where: { id: task.id } });
+      await prisma.run.delete({ where: { taskId: task.id } });
     }
   });
 
@@ -1059,16 +1091,14 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       events: { append: vi.fn() } as unknown as ThreadEvents,
       dataDir,
     };
-    const task = await prisma.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "running" },
-    });
+
     const run = await prisma.run.create({
       data: {
         spaceId,
         botId,
         threadId,
         userId,
-        taskId: task.id,
+        prompt: "fixture",
         status: "waiting_input",
         trigger: "user",
       },
@@ -1124,16 +1154,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
     const helperThread = await prisma.thread.create({
       data: { spaceId, userId, helperBotId: botId },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        botId,
-        threadId: helperThread.id,
-        userId,
-        prompt: "fixture",
-        status: "running",
-      },
-    });
+
     // A live run lease, as the executor heartbeat keeps on every running run.
     const helper = await prisma.run.create({
       data: {
@@ -1141,7 +1162,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         botId,
         threadId: helperThread.id,
         userId,
-        taskId: task.id,
+        prompt: "fixture",
         status: "running",
         trigger: "helper",
         leaseExpiresAt: new Date(Date.now() + 60_000),
@@ -1623,16 +1644,14 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
 
   it("recovers a hold written before waiting_takeover without letting another run steal it", async () => {
     const { spaceId, botId, threadId, userId } = identity;
-    const task = await prisma.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "running" },
-    });
+
     const run = await prisma.run.create({
       data: {
         spaceId,
         botId,
         threadId,
         userId,
-        taskId: task.id,
+        prompt: "fixture",
         status: "running",
         trigger: "user",
         leaseOwner: "worker-1",
@@ -1655,7 +1674,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         botId,
         threadId,
         userId,
-        taskId: task.id,
+        prompt: "fixture",
         status: "running",
         trigger: "user",
         leaseOwner: "worker-3",
@@ -1740,9 +1759,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       where: { computerId, botId },
       data: { expiresAt: new Date(0) },
     });
-    const task = await prisma.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "running" },
-    });
+
     const working = (trigger: string, workerId: string) =>
       prisma.run.create({
         data: {
@@ -1750,7 +1767,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
           botId,
           threadId,
           userId,
-          taskId: task.id,
+          prompt: "fixture",
           status: "running",
           trigger,
           leaseOwner: workerId,
@@ -1903,22 +1920,22 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         botId: dedicatedBot.id,
       },
     });
-    const dedicatedTask = await prisma.task.create({
-      data: {
-        spaceId: identity.spaceId,
-        userId: identity.userId,
-        botId: dedicatedBot.id,
-        threadId: dedicatedThread.id,
-        prompt: "test",
-        status: "running",
-      },
-    });
+    const dedicatedTask = {
+      id: crypto.randomUUID(),
+      spaceId: identity.spaceId,
+      userId: identity.userId,
+      botId: dedicatedBot.id,
+      threadId: dedicatedThread.id,
+      prompt: "test",
+      status: "running",
+    };
     const liveRun = await prisma.run.create({
       data: {
         spaceId: identity.spaceId,
         botId: dedicatedBot.id,
         threadId: dedicatedThread.id,
         taskId: dedicatedTask.id,
+        prompt: dedicatedTask.prompt,
         userId: identity.userId,
         status: "running",
         trigger: "chat",
@@ -1982,7 +1999,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       });
     } finally {
       await prisma.run.deleteMany({ where: { id: liveRun.id } });
-      await prisma.task.deleteMany({ where: { id: dedicatedTask.id } });
+      await prisma.run.deleteMany({ where: { taskId: dedicatedTask.id } });
       await prisma.thread.deleteMany({ where: { id: dedicatedThread.id } });
       await prisma.bot.deleteMany({ where: { id: dedicatedBot.id } });
       await prisma.computer.deleteMany({ where: { id: dedicatedComputer.id } });

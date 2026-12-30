@@ -58,11 +58,16 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
     ));
     provisioned = true;
     const startRun = async (trigger: string) => {
-      const task = await system.task.create({
-        data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "running" },
-      });
       const run = await system.run.create({
-        data: { spaceId, botId, threadId, taskId: task.id, userId, status: "running", trigger },
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          prompt: "fixture",
+          userId,
+          status: "running",
+          trigger,
+        },
       });
       return run.id;
     };
@@ -120,25 +125,26 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
       data: { spaceId, botId, userId, threadId, name: "Digest", prompt: "Send it", crons: [] },
     });
     let created = Date.now() - 60_000;
-    const routineRun = async (status: string) => {
+    const routineRun = async (status: string, clientNonce?: string) => {
       created += 1_000;
-      const task = await system.task.create({
-        data: { spaceId, botId, threadId, userId, prompt: "Send it", status },
-      });
+
       return system.run.create({
         data: {
           spaceId,
           botId,
           threadId,
-          taskId: task.id,
+          prompt: "Send it",
           userId,
           status,
           trigger: "routine",
-          routineId: routine.id,
+          routineId: clientNonce ? null : routine.id,
+          clientNonce,
           createdAt: new Date(created),
         },
       });
     };
+    const personalPrefix = "strategic-initiative:personal:";
+    const personal = await routineRun("completed", `${personalPrefix}${botId}:1`);
     const older = await routineRun("completed");
     const newer = await routineRun("completed");
     // Handed to a working run, or quiet because nothing changed: completed, and posted nothing.
@@ -158,6 +164,7 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
       if (role === "bot") await system.message.update({ where: { id }, data: { runId } });
       return id;
     };
+    const alert = await reply(personal.id, "Flight delayed");
     const olderResult = await reply(older.id, "Digest: three items");
     await reply(newer.id, "Your helper found four items");
     const newerResult = await reply(newer.id, "Digest: four items");
@@ -171,6 +178,22 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
         }),
       );
       expect(read.map((message) => message.id)).toEqual([latest, newerResult, olderResult]);
+      // A personal check has no routine ID. It keeps its own alert past the window,
+      // without picking up the newer scheduled digests.
+      const check = await runAsTenant({ spaceId, userId }, () =>
+        loadRunHistoryMessages(
+          prisma,
+          current,
+          1,
+          undefined,
+          {
+            personalPrefix,
+            earlierResults: 2,
+          },
+          { includeToolHistory: false },
+        ),
+      );
+      expect(check.map((message) => message.id)).toEqual([latest, alert]);
       // Everything else in the chat: messages whose author is not the owner, channel messages,
       // and the bot's replies to them.
       const whole = await runAsTenant({ spaceId, userId }, () =>
@@ -187,7 +210,9 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
       expect(wholeIds).not.toContain(ids.ownReply);
     } finally {
       await system.message.deleteMany({ where: { id: { in: posted } } });
-      await system.run.deleteMany({ where: { routineId: routine.id } });
+      await system.run.deleteMany({
+        where: { OR: [{ routineId: routine.id }, { id: personal.id }] },
+      });
       await system.routine.delete({ where: { id: routine.id } });
     }
   });
@@ -217,15 +242,13 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
       posted.push(id);
       return id;
     };
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "completed" },
-    });
+
     const ownerTurn = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "fixture",
         userId,
         status: "completed",
         trigger: "user",
@@ -236,7 +259,7 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "fixture",
         userId,
         status: "running",
         trigger: "routine",
@@ -274,15 +297,22 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
     const routine = await system.routine.create({
       data: { spaceId, botId, userId, threadId, name: "Digest", prompt: "Send it", crons: [] },
     });
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "Send it", status: "completed" },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId,
+      botId,
+      threadId,
+      userId,
+      prompt: "Send it",
+      status: "completed",
+    };
     const earlier = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
         taskId: task.id,
+        prompt: task.prompt,
         userId,
         status: "completed",
         trigger: "routine",
@@ -338,7 +368,7 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
         data: { historyCompactedUpToSeq: null },
       });
       await system.message.deleteMany({ where: { id: { in: posted } } });
-      await system.task.delete({ where: { id: task.id } });
+      await system.run.delete({ where: { taskId: task.id } });
       await system.routine.delete({ where: { id: routine.id } });
     }
   });

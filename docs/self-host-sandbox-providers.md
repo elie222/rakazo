@@ -10,6 +10,10 @@ keep their computer. Private Computers count toward `SANDBOX_MAX_COMPUTERS_PER_U
 
 ## Quick pick
 
+Use local Docker computers only for personal, single-user installs. For shared or production
+instances, choose a remote provider such as [Boat](https://boat.dev) and verify that its isolation
+and resource limits meet your needs. Bots on the same Team Computer still share that computer.
+
 | Goal                                                    | Set                                                                                       | Also need                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                 | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
@@ -188,6 +192,7 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
+| `KUBERNETES_SANDBOX_NETWORK_CHECK`                   | unset                                  | `host:allowed port:blocked port`; see below                           |
 
 Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
 with no service account token and no service links,
@@ -207,6 +212,20 @@ Kubernetes evicts a pod that writes more than its storage limit, and files chang
 save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
 the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
 namespace's `LimitRange`.
+
+Some network plugins apply a pod's network policies a moment after it starts. Until then the pod can
+reach what they block, such as a cloud's metadata address, and a connection it opens can outlast that
+moment. With `KUBERNETES_SANDBOX_NETWORK_CHECK` set, a computer runs nothing, not even a program saved in
+its home, until its policies let it reach the first port of that host and not the second. If that takes a
+minute, the computer does not start. Name a service that always answers on both ports, and whose own pods
+no network policy selects: some plugins close such a port before the new pod's policies apply. The cluster's
+DNS often fits: `kube-dns.kube-system.svc.cluster.local:53:9153`. The computer image must be from a release
+that has this setting; older images ignore it.
+
+When a node stops answering, Kubernetes removes its computers one minute after marking the node lost.
+The next start uses another node and the last saved files. A computer with a mounted home waits for its
+node instead: if the node is gone for good, first make sure it is powered off, then run
+`kubectl delete node <name>`.
 
 ### Mounted home (optional)
 
@@ -505,6 +524,10 @@ Each start creates a VM and a network of its own, both named `rakazo-<uuid>`, la
 start command and every command run as uid 1000 with no capabilities and no privilege escalation.
 As with Incus, VMs are removed when they stop: the saved workspace is copied in when a computer
 starts and saved back when it stops. The API, worker and web reach the screen on the VM's address.
+When the VMs that are up or starting and the one about to start would need all of the Mac's memory
+or more, and another bot's VM is among them, the start is refused: the computer stays as it was and
+the run tries again later. The API and the worker each know only their own starts in progress, so
+two at the same moment, one in each, can both go ahead.
 
 Before a computer is used, Rakazo loads an nftables firewall into the VM as root and checks it is
 in place; if that fails, the VM is removed and the start fails. The firewall allows the public

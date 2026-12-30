@@ -6,18 +6,18 @@ import type {
   PaidServiceCallResult,
   PaidServiceProvider,
 } from "@rakazo/adapter-kit";
+import { BillingKindLimitError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  customerPriceUsd,
   organizationForMember,
-  recordModelCreditReceipt,
+  recordCreditReceipt,
   recordUsage,
-  reserveModelCredits,
+  reserveCredits,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 
-/** Hosted calls are billed at the provider's cost plus this share. */
-export const PAID_SERVICE_MARKUP = 1.2;
 /** Usage and credit rows of these calls share this provider value; the model is the service id. */
 export const PAID_SERVICE_USAGE_PROVIDER = "services";
 export const MAX_PAID_SERVICE_CALL_USD = 2;
@@ -39,7 +39,8 @@ type Scope = { userId: string; spaceId: string; runId: string; botId: string };
 type Deps = { prisma: PrismaClient; provider: PaidServiceProvider; billing: boolean };
 
 const roundUsd = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
-const factor = (billing: boolean) => (billing ? PAID_SERVICE_MARKUP : 1);
+/** Billed calls cost the provider's price times the deployment's `paid_service` multiple. */
+const factor = (billing: boolean) => (billing ? customerPriceUsd("paid_service", 1) : 1);
 
 function shownService(service: PaidService, billing: boolean) {
   return {
@@ -130,9 +131,7 @@ export async function serviceCallFromTool(
     return { error: "query is too large." };
   const service = await deps.provider.describe(serviceId, context).catch((error: unknown) => {
     context.signal.throwIfAborted();
-    getLogger().warn("paid_services.describe_failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    getLogger().warn("paid_services.describe_failed", { error });
     return undefined;
   });
   if (service === undefined) return { error: "Service search is unavailable right now." };
@@ -148,15 +147,23 @@ export async function serviceCallFromTool(
   let reservationId: string | undefined;
   if (membership) {
     try {
-      reservationId = await reserveModelCredits(deps.prisma, membership.organizationId, maxUsd, {
-        callId,
-        userId: scope.userId,
-        spaceId: scope.spaceId,
-        runId: scope.runId,
-        provider: PAID_SERVICE_USAGE_PROVIDER,
-        model: service.id,
-      });
+      reservationId = await reserveCredits(
+        deps.prisma,
+        "paid_service",
+        membership.organizationId,
+        maxUsd,
+        {
+          callId,
+          userId: scope.userId,
+          spaceId: scope.spaceId,
+          botId: scope.botId,
+          runId: scope.runId,
+          provider: PAID_SERVICE_USAGE_PROVIDER,
+          model: service.id,
+        },
+      );
     } catch (error) {
+      if (error instanceof BillingKindLimitError) return { error: error.message };
       if (error instanceof Error && error.message.startsWith("Not enough"))
         return { error: "Not enough credits for this service. Add credits in Billing." };
       throw error;
@@ -178,7 +185,7 @@ export async function serviceCallFromTool(
   } catch (error) {
     getLogger().warn("paid_services.call_unfinished", {
       service: service.id,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     context.signal.throwIfAborted();
     return {
@@ -202,11 +209,11 @@ export async function serviceCallFromTool(
     };
     if (reservationId) {
       try {
-        await recordModelCreditReceipt(deps.prisma, reservationId, usage);
+        await recordCreditReceipt(deps.prisma, reservationId, usage);
       } catch (error) {
         getLogger().error("paid_services.receipt_unrecorded", {
           service: service.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }
@@ -231,7 +238,7 @@ export async function serviceCallFromTool(
     } catch (error) {
       getLogger().error("paid_services.usage_unrecorded", {
         service: service.id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
   }

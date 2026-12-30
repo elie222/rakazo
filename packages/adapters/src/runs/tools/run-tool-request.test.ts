@@ -176,6 +176,111 @@ describe("private task tools after shared-channel messages", () => {
     }
   });
 
+  it.each([
+    "read_file",
+    "shell",
+    "save_page",
+    "update_bot",
+    "list_secrets",
+    "gmail_get_message",
+    "stop_subagent",
+  ])("refuses %s in a non-owner shared-channel run", async (name) => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => null) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: { messagingChannelRun: true, nonOwnerMessagingRun: true },
+    };
+    const request = { name, args: {}, executionId: "call-1" } as ToolRequest;
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "This tool is unavailable after a shared-channel message.",
+    });
+  });
+
+  it("allows skill_read but still refuses skill writes in rooms sharing knowledge", async () => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => null) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: {
+        messagingChannelRun: true,
+        nonOwnerMessagingRun: true,
+        teamChatAccess: "knowledge",
+      },
+    };
+    await expect(
+      prepareToolRequest(
+        ctx as never,
+        {
+          name: "skill_read",
+          args: {},
+          executionId: "call-1",
+        } as ToolRequest,
+      ),
+    ).resolves.toBeUndefined();
+    for (const name of ["skill_manage", "skill_delete"]) {
+      await expect(
+        prepareToolRequest(ctx as never, { name, args: {}, executionId: "call-1" } as ToolRequest),
+      ).resolves.toEqual({ error: "This tool is unavailable after a shared-channel message." });
+    }
+  });
+
+  it("allows connector tools but still refuses local agent-connection tools in knowledge_and_apps rooms", async () => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => null) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      tools: { connector: new Map([["linear_list_issues", { name: "linear_list_issues" }]]) },
+      source: {
+        messagingChannelRun: true,
+        nonOwnerMessagingRun: true,
+        teamChatAccess: "knowledge_and_apps",
+      },
+    };
+    await expect(
+      prepareToolRequest(
+        ctx as never,
+        {
+          name: "linear_list_issues",
+          args: {},
+          executionId: "call-1",
+        } as ToolRequest,
+      ),
+    ).resolves.toBeUndefined();
+    for (const name of ["connect_agent", "respond_agent_connection", "message_agent"]) {
+      await expect(
+        prepareToolRequest(ctx as never, { name, args: {}, executionId: "call-1" } as ToolRequest),
+      ).resolves.toEqual({ error: "This tool is unavailable after a shared-channel message." });
+    }
+  });
+
+  it("keeps allowlisted tools available in shared-channel runs", async () => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => ({ id: "claimed" })) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: { messagingChannelRun: true, nonOwnerMessagingRun: true },
+    };
+    for (const name of [
+      "web_search",
+      "web_fetch",
+      "search_history",
+      "read_history",
+      "run_subagent",
+    ]) {
+      const request = { name, args: {}, executionId: "call-1" } as ToolRequest;
+      await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    }
+  });
+
   it.each(["user", "bot_message", "webhook"])(
     "keeps %s task tools available without a channel message",
     async (trigger) => {
@@ -994,7 +1099,7 @@ describe("a schedule_update that needs an approval preview", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
-    eventFilters: {},
+    subscriptions: [],
   };
   /** A watch has no schedule: it checks for changes every so many minutes. */
   const watching = {
@@ -1303,7 +1408,7 @@ describe("a schedule_update that needs an approval preview", () => {
     ],
     [
       "a one-time retime that keeps the routine's events",
-      () => ({ ...weekly, webhookEnabled: true }),
+      () => ({ ...weekly, subscriptions: [{ kind: "webhook" }] }),
       { routineId: "routine-1", runAt: "2027-01-01T09:00:00" },
       "A one-time schedule takes no events; remove them with on {} first.",
     ],

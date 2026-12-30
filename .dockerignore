@@ -24,6 +24,20 @@ test-results
 verify-report
 *.log
 
+# Tests, docs, generated client output, and repo-only tooling never belong in built images;
+# keeping them out prevents test-only edits from busting Docker build layers.
+# packages/testkit/package.json stays so pnpm --frozen-lockfile resolves the workspace.
+**/*.test.*
+**/*.spec.*
+apps/web/e2e
+packages/testkit/src
+packages/db/src/generated
+docs
+.agents
+scripts/checks
+scripts/release
+**/*.md
+
 # Credentials, dumps and agent scratch never belong in an image. CI builds from a clean checkout;
 # these keep an untracked file out of a fallback build on a host checkout. infra/compose/
 # check-image.sh fails the publish if one still gets in.

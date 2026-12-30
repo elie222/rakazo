@@ -81,7 +81,7 @@ const scheduleTimingSpecs = {
         type: "array",
         items: { type: "string" },
         description:
-          "For JSON: identity field, then fields whose changes count. Other fields are ignored. HTTP watches detect changes only; other kinds can name changed items.",
+          'For JSON (including http): identity field, then fields whose changes count (e.g. ["id", "status"]). Always set track on JSON endpoints so volatile fields like updated_at do not cause false wakeups; other fields are ignored. Prefer watch.track or memory over saving state files on a computer.',
       },
       everyMinutes: { type: "number" },
       loud: {
@@ -180,7 +180,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  "Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: git: true (Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, event topic, or app {provider,app,event,accountId}. Filter: {contains:[phrases],where:{field:[values]}}.";
+  "Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: app {provider,app,event,accountId,config?} (discover connected app triggers with schedule_events), git: true (manual Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, or event topic. Filter: {contains:[phrases],where:{field:[values]}}.";
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates
@@ -278,11 +278,16 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_events",
     description:
-      "Discover connected MCP events for a routine. Omit serverId to list sources; pass serverId to list events or serverId and event to read its full argument schema. Use the source ID and exact event name in watch.mcpEvent when creating or editing a routine.",
+      "Discover connected MCP events and push app triggers for a routine. Omit args to list MCP sources and connected app trigger accounts; pass serverId (and optional event) for MCP events, or provider/app (and optional event) for push app triggers and their configSchema to pass in on.app.",
     readOnly: true,
     inputSchema: {
       type: "object",
-      properties: { serverId: { type: "string" }, event: { type: "string" } },
+      properties: {
+        serverId: { type: "string" },
+        provider: { type: "string" },
+        app: { type: "string" },
+        event: { type: "string" },
+      },
     },
   },
   {
@@ -301,7 +306,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them.",
+      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. For an HTTP or tool watch, pass watch with track (array of JSON field names, or [] to clear) to change which JSON fields trigger wakeups. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -334,14 +339,14 @@ export const workTools: ConnectorTool[] = [
         watch: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: ["mcp"] },
+            kind: { type: "string", enum: ["mcp", "http", "tool"] },
             mcpEvent: mcpEventSpec,
+            track: scheduleTimingSpecs.watch.properties.track,
             everyMinutes: scheduleTimingSpecs.watch.properties.everyMinutes,
             loud: scheduleTimingSpecs.watch.properties.loud,
             contains: scheduleTimingSpecs.watch.properties.contains,
             where: scheduleTimingSpecs.watch.properties.where,
           },
-          required: ["kind", "mcpEvent"],
         },
         on: optionalRoutineEvents,
         ...otherBotRoutineProperties,

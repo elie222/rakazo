@@ -18,12 +18,19 @@ import type {
 } from "@rakazo/adapter-kit";
 
 import { trimEndChars } from "@rakazo/contracts";
-import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@rakazo/core";
+import {
+  deadlineSignal,
+  errorMessage,
+  MAX_RETRY_AFTER_MS,
+  readRequestBodyText,
+  withAbort,
+} from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
 import { retryAfterSeconds } from "./http-send-error.js";
+import { transportVerifiesSender } from "./imessage-platform.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -99,6 +106,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * media lookup). Undefined when the platform cannot tell.
    */
   attachmentSize?: (attachment: Attachment, signal: AbortSignal) => Promise<number | undefined>;
+  /** Whether a file's address opens only with a credential, so a message's text must not carry it. */
+  privateFileUrl?: (url: string) => boolean;
   /**
    * State keys the adapter writes to drop vendor redeliveries of a webhook
    * (Slack's per-event marker). Cleared when the inbound sink fails so the
@@ -121,6 +130,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * `broadcastReply`. `threadId` is the adapter's own.
    */
   postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** Runs `post` so its messages show `botName` as their author. */
+  postAs?: <T>(botName: string, post: () => Promise<T>) => Promise<T>;
   /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
   getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
   /**
@@ -394,16 +405,18 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
-      const postOnce = mounted.platform.postOnce;
-      const sent = request.broadcastToChannel
-        ? await postBroadcast!(threadId, text)
-        : postOnce && request.idempotencyKey && !attachment
-          ? await postOnce(threadId, text, request.idempotencyKey)
-          : await mounted.chat
-              .thread(threadId)
-              .post(
-                attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
-              );
+      const { postAs, postOnce } = mounted.platform;
+      const post = async () =>
+        request.broadcastToChannel
+          ? await postBroadcast!(threadId, text)
+          : postOnce && request.idempotencyKey && !attachment
+            ? await postOnce(threadId, text, request.idempotencyKey)
+            : await mounted.chat
+                .thread(threadId)
+                .post(
+                  attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
+                );
+      const sent = await (request.botName && postAs ? postAs(request.botName, post) : post());
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       const transport =
         "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;
@@ -657,10 +670,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const attachments = inboundAttachments(message);
     const departures = isDirect ? undefined : platform.departures?.(message.raw);
     const rosterAt = isDirect ? undefined : (platform.rosterAt?.(message.raw) ?? undefined);
+    const senderUnverified = Boolean(platform.transport && !transportVerifiesSender(transport));
     const base: MessagingInboundMessage = {
       type: "message",
       provider: platform.provider,
       ...(transport ? { transport } : {}),
+      ...(senderUnverified ? { senderUnverified: true as const } : {}),
       handle: message.id,
       ...(edited ? { editId: message.metadata.editedAt?.toISOString() ?? randomUUID() } : {}),
       ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),
@@ -684,7 +699,10 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       ]
         .filter(Boolean)
         .join("\n"),
-      mediaUrl: message.attachments.find((attachment) => attachment.url)?.url ?? null,
+      mediaUrl:
+        message.attachments.find(
+          (file) => file.url && !(file.fetchData && platform.privateFileUrl?.(file.url)),
+        )?.url ?? null,
       ...(attachments.length ? { attachments } : {}),
       ...(!isDirect && message.isMention ? { mentionsBot: true } : {}),
       ...(departures ? { departures } : {}),
@@ -916,22 +934,8 @@ function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
  * trustworthy Content-Length) is cut off at the cap instead of being
  * buffered whole. Returns null once the cap is exceeded.
  */
-export async function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
-  const reader = request.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
+export function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
+  return readRequestBodyText(request, maxBytes);
 }
 
 function parseJson(body: string): unknown {
@@ -967,7 +971,7 @@ export class MessagingSendError extends Error {
     cause: unknown,
     options: { permanent: boolean; retryAfterMs: number | null; paused?: boolean },
   ) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    super(errorMessage(cause), { cause });
     this.permanent = options.permanent;
     this.retryAfterMs = options.retryAfterMs;
     this.paused = options.paused ?? false;

@@ -1,4 +1,4 @@
-import { sliceWellFormed } from "@rakazo/core";
+import { errorMessage, sliceWellFormed } from "@rakazo/core";
 import { memoryHttpRequest } from "../../../memory/memory-http.js";
 
 export const MNEMOVERSE_BASE_URL = "https://core.mnemoverse.com/api/v1";
@@ -32,7 +32,7 @@ export type MnemoverseResponse<T = void> = { ok: true; value: T } | { ok: false;
 type Reply = { ok: true; data: unknown } | { ok: false; status?: number; error: string };
 
 function failure(action: string, error: unknown): string {
-  return `Mnemoverse ${action} failed: ${error instanceof Error ? error.message : String(error)}`;
+  return `Mnemoverse ${action} failed: ${errorMessage(error)}`;
 }
 
 /** One request. Every failure, returned or thrown, comes back as a value. */
@@ -186,6 +186,22 @@ export async function getMnemoverseAtomDomain(
     return { ok: false, error: "Mnemoverse lookup failed: unexpected response." };
   }
   return { ok: true, value: domain };
+}
+
+/** Deletes every atom in a domain. One that holds nothing answers 200 with `deleted: 0`. */
+export async function deleteMnemoverseDomain(
+  config: MnemoverseConnectionConfig,
+  domain: string,
+  signal?: AbortSignal,
+): Promise<MnemoverseResponse> {
+  const reply = await request(
+    config,
+    "domain delete",
+    "DELETE",
+    `/memory/domain/${encodeURIComponent(domain)}`,
+    { signal },
+  );
+  return reply.ok ? { ok: true, value: undefined } : { ok: false, error: reply.error };
 }
 
 /** Deleting an atom that is already gone answers 200 with `deleted: 0`, so a retry or a race is safe. */

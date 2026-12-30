@@ -481,35 +481,32 @@ it("auto-selects 1h Anthropic retention only for 6-55m routines without overridi
   expect(effectivePiCacheRetention(model, undefined, true)).toBeUndefined();
 });
 
-it("downgrades only the trailing message marker from 1h to 5m for auto-long routine caches", async () => {
+it("downgrades only trailing mid-turn tool-result markers from 1h to 5m for auto-long routine caches", async () => {
   const longMarker = { type: "ephemeral", ttl: "1h" };
   const shortMarker = { type: "ephemeral" };
   const effort = { role: "system", content: [], output_config: { effort: "medium" } };
 
-  // Call 1 with history: tools, system, and pre-prompt reply keep 1h; live prompt becomes 5m.
-  const openingWithHistory = markBeforePrompt({
-    tools: [{ name: "check", cache_control: longMarker }],
-    system: [{ type: "text", text: "Shared\n\nBot", cache_control: longMarker }],
-    messages: [
-      { role: "assistant", content: [{ type: "text", text: "Prior routine reply" }] },
-      { role: "user", content: [{ type: "text", text: "Run now", cache_control: longMarker }] },
-      effort,
-    ],
-  });
-  expect(downgradeTrailingLongCacheTtl(openingWithHistory)).toEqual({
-    tools: [{ name: "check", cache_control: longMarker }],
-    system: [{ type: "text", text: "Shared\n\nBot", cache_control: longMarker }],
-    messages: [
-      {
-        role: "assistant",
-        content: [{ type: "text", text: "Prior routine reply", cache_control: longMarker }],
-      },
-      { role: "user", content: [{ type: "text", text: "Run now", cache_control: shortMarker }] },
-      effort,
-    ],
-  });
+  // Call 1 (opening turn, including OAuth with 2 system blocks using all 4 markers): keep 1h so
+  // the per-bot system tail and prior routine history land in the 1h cache.
+  const openingOAuth = markStaticSystemPrefix(
+    markBeforePrompt({
+      tools: [{ name: "check", cache_control: longMarker }],
+      system: [
+        { type: "text", text: "Identity", cache_control: longMarker },
+        { type: "text", text: "Shared\n\nBot", cache_control: longMarker },
+      ],
+      messages: [
+        { role: "assistant", content: [{ type: "text", text: "Prior routine reply" }] },
+        { role: "user", content: [{ type: "text", text: "Run now", cache_control: longMarker }] },
+        effort,
+      ],
+    }),
+    "Shared".length,
+  );
+  expect(downgradeTrailingLongCacheTtl(openingOAuth)).toBe(openingOAuth);
 
-  // Call 2+ mid-turn tool result: system/tools keep 1h; tool_result becomes 5m.
+  // Call 2+ mid-turn tool result (with trailing effort system entry): system/tools keep 1h;
+  // tool_result becomes 5m.
   const midTurnToolResult = {
     tools: [{ name: "check", cache_control: longMarker }],
     system: [{ type: "text", text: "Shared\n\nBot", cache_control: longMarker }],
@@ -522,6 +519,7 @@ it("downgrades only the trailing message marker from 1h to 5m for auto-long rout
           { type: "tool_result", tool_use_id: "t1", content: "ok", cache_control: longMarker },
         ],
       },
+      effort,
     ],
   };
   expect(downgradeTrailingLongCacheTtl(midTurnToolResult)).toEqual({
@@ -534,6 +532,7 @@ it("downgrades only the trailing message marker from 1h to 5m for auto-long rout
           { type: "tool_result", tool_use_id: "t1", content: "ok", cache_control: shortMarker },
         ],
       },
+      effort,
     ],
   });
 
@@ -564,7 +563,12 @@ it("downgrades only the trailing message marker from 1h to 5m for auto-long rout
   expect(downgradeTrailingLongCacheTtl(systemOnly)).toBe(systemOnly);
   const alreadyShort = {
     messages: [
-      { role: "user", content: [{ type: "text", text: "Hi", cache_control: shortMarker }] },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "ok", cache_control: shortMarker },
+        ],
+      },
     ],
   };
   expect(downgradeTrailingLongCacheTtl(alreadyShort)).toBe(alreadyShort);

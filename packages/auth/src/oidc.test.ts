@@ -85,6 +85,9 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
     messagingIdentity: { deleteMany: vi.fn(async () => ({})) },
     messagingLinkCode: { deleteMany: vi.fn(async () => ({})) },
     pageApp: { deleteMany: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({})) },
+    oauthConsent: { deleteMany: vi.fn(async () => ({})) },
+    oauthRefreshToken: { deleteMany: vi.fn(async () => ({})) },
+    oauthAccessToken: { deleteMany: vi.fn(async () => ({})) },
     userDevice: { updateMany: vi.fn(async () => ({})) },
     passkey: { deleteMany: vi.fn(async () => ({})) },
     account: {
@@ -844,41 +847,6 @@ describe("OIDC callbacks", () => {
     });
     expect(owner.status).toBe(200);
   });
-  it("hands the native browser callback to Expo with a valid bearer session", async () => {
-    setup();
-    const context = await auth.$context;
-    const createVerificationValue = context.internalAdapter.createVerificationValue;
-    vi.spyOn(context.internalAdapter, "createVerificationValue").mockImplementation(
-      async (input) => {
-        if (typeof input.value !== "string" || input.value.length === 0) {
-          throw new Error("verification values must be non-empty strings");
-        }
-        return createVerificationValue.call(context.internalAdapter, input);
-      },
-    );
-    const callback = await start(undefined, false, "rakazo://sign-in");
-    const authorize = `${issuer}/authorize?state=${new URL(`${origin}${callback}`).searchParams.get("state")}`;
-    const callbackMarkers = rows("verification").filter((row) =>
-      String(row.identifier).startsWith("oidc-callback-"),
-    ).length;
-    const proxy = await request(
-      `/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: authorize })}`,
-    );
-    expect(proxy.headers.get("location")).toBe(authorize);
-    expect(
-      rows("verification").filter((row) => String(row.identifier).startsWith("oidc-callback-")),
-    ).toHaveLength(callbackMarkers);
-    const returned = await request(callback);
-    const destination = new URL(returned.headers.get("location")!);
-    expect(destination.protocol).toBe("rakazo:");
-    const signed = destination.searchParams
-      .get("cookie")!
-      .match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)![1]!;
-    cookies = "";
-    const session = await request("/get-session", undefined, decodeURIComponent(signed));
-    expect(session.status).toBe(200);
-    expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
-  });
   describe("Exact alpha sign-in", () => {
     const verifier = "exact-verifier-with-enough-entropy-for-the-test";
     const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -992,6 +960,44 @@ describe("OIDC callbacks", () => {
         verifier: "someone-elses-verifier",
       });
       expect(exchanged.status).toBe(400);
+    });
+  });
+  describe("Mobile single sign-on return", () => {
+    it("returns a code in place of the session cookie, which only the started verifier redeems once", async () => {
+      setup();
+      const started = await request("/exact-sign-in/start", {});
+      expect(started.status).toBe(200);
+      const { verifier, challenge } = (await started.json()) as Record<string, string>;
+      const callback = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge: challenge! })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      expect(`${returned.protocol}//${returned.host}`).toBe("rakazo://sign-in");
+      expect([...returned.searchParams.keys()]).toEqual(["code"]);
+      const code = returned.searchParams.get("code");
+      const exchange = (proof: string) =>
+        request("/exact-sign-in/exchange", { code, verifier: proof });
+      expect((await exchange("someone-elses-verifier")).status).toBe(400);
+      // The wrong verifier spent the code, so a fresh sign-in shows the right one redeems once.
+      const again = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge: challenge! })}`,
+      );
+      const second = new URL((await request(again)).headers.get("location")!).searchParams.get(
+        "code",
+      );
+      cookies = "";
+      const redeem = () => request("/exact-sign-in/exchange", { code: second, verifier });
+      const first = await redeem();
+      expect(first.status).toBe(200);
+      const { token } = (await first.json()) as { token: string };
+      const session = await request("/get-session", undefined, token);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect((await redeem()).status).toBe(400);
     });
   });
   it.each([
@@ -1551,11 +1557,13 @@ describe("SSO-only account deletion", () => {
     await signIn();
     const token = String(rows("session")[0]!.token);
     cookies = "";
+    const started = await request("/exact-sign-in/start", {});
+    const { verifier, challenge } = (await started.json()) as Record<string, string>;
     const response = await request(
       "/sign-in/social",
       {
         provider: "oidc",
-        callbackURL: "rakazo://sign-in",
+        callbackURL: `rakazo://sign-in?${new URLSearchParams({ challenge: challenge! })}`,
         additionalData: { reauthenticate: true },
       },
       token,
@@ -1583,11 +1591,12 @@ describe("SSO-only account deletion", () => {
     );
     const destination = new URL(returned.headers.get("location")!);
     expect(destination.protocol).toBe("rakazo:");
-    const signed = destination.searchParams
-      .get("cookie")!
-      .match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)![1]!;
     cookies = "";
-    const bearer = decodeURIComponent(signed);
+    const exchanged = await request("/exact-sign-in/exchange", {
+      code: destination.searchParams.get("code"),
+      verifier,
+    });
+    const { token: bearer } = (await exchanged.json()) as { token: string };
     expect(
       await (await request("/account-security", undefined, bearer, { origin: null })).json(),
     ).toMatchObject({ freshOidcAuth: true });

@@ -1,11 +1,11 @@
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { asRecord } from "@rakazo/core";
 import { z } from "zod";
 import type { RemoteTransportDependencies, RemoteUrlPolicy } from "../mcp/remote-mcp.js";
 import { assertSafeRemoteUrl, createSafeRemoteFetch } from "../mcp/remote-mcp.js";
 import {
   AuthSchema,
   applyCredential,
-  asRecord,
   assertNoSensitiveQuery,
   PublicHeadersSchema,
   parseConnectorSetting,

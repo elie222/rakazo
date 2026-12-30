@@ -320,7 +320,7 @@ export function ImageLightbox({
           if (!marking && !(event.target as Element).closest("button")) onClose();
         }}
         className={cn(
-          "flex max-w-none flex-col gap-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-none",
+          "flex max-w-none flex-col gap-0 overflow-visible bg-transparent p-0 shadow-none ring-0 sm:max-w-none",
           // The side margin fits the arrows; the height clears the macOS app's window controls.
           maximized
             ? "h-[calc(100%-2rem)] w-[calc(100%-4rem)] pointer-fine:h-[calc(100%-5rem)]"

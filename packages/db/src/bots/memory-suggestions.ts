@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { isOwnerRole } from "../billing/billing.js";
+import { advisoryLock, memorySuggestionLock } from "../database/advisory-locks.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { canManageBotConversationMode } from "./member-threads.js";
@@ -46,8 +47,7 @@ export async function createMemorySuggestion(
   { status: "created" | "duplicate"; suggestion: MemorySuggestionRow } | { status: "full" }
 > {
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(hashtextextended(${`memory-suggestion:${input.botId}:${input.proposerUserId}`}, 0))::text AS "lock"`;
+    await advisoryLock(tx, memorySuggestionLock(input.botId, input.proposerUserId));
     const pending = await tx.memorySuggestion.findMany({
       where: {
         spaceId: input.spaceId,

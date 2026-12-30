@@ -1,5 +1,4 @@
-const HOUR_MS = 60 * 60 * 1000;
-
+import { HOUR_MS } from "@rakazo/core";
 /**
  * Runs the sweep at startup and periodically; every API instance may run it, so sweeps claim their work.
  * Stopping aborts the signal a running sweep was given and waits for it to return.

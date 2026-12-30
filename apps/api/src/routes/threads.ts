@@ -23,6 +23,7 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  assertCanDeleteGroup,
   assertEditableBotInSpace,
   canViewBot,
   createExternalConversationRepos,
@@ -50,6 +51,7 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import { dismissDashboardCard, listDashboardCards } from "../threads/dashboard.js";
 import {
   addThreadCartItem,
   assertCartCheckoutTarget,
@@ -62,6 +64,7 @@ import {
   canReadThreadBlocks,
   createThreadRunClassifier,
   loadMessagePage,
+  loadReplyChain,
   loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -294,6 +297,12 @@ export function threadsRoutes(ctx: RouterContext) {
         return report && revision && /^[0-9a-f]{7,40}$/.test(revision)
           ? `${report}\nRevision: ${revision.slice(0, 12)}`
           : report;
+      }),
+      replies: authed.threads.replies.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return loadReplyChain(deps.prisma, threadId, input.messageId, input.before);
       }),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
@@ -554,9 +563,12 @@ export function threadsRoutes(ctx: RouterContext) {
           target.kind === "bot" && target.bot.thread?.memberUserId
             ? target.bot.thread.memberUserId
             : undefined;
-        // Clearing a shared bot thread erases history for everyone; require edit permission.
+        // Clearing a shared thread erases history for everyone.
         if (target.kind === "bot" && !memberUserId) {
           await assertEditableBotInSpace(deps.prisma, context.actor, target.botId);
+        }
+        if (target.kind === "group") {
+          await assertCanDeleteGroup(deps.prisma, context.actor, target.groupId);
         }
         const { cancelledRunIds, historyCompactionGeneration, removedStorageKeys } =
           await deps.events.clearThread({
@@ -647,22 +659,12 @@ export function threadsRoutes(ctx: RouterContext) {
           // accounts, rather than joining the one under way.
           const ownRunId = active?.userId === context.actor.userId ? active.id : null;
           if (!active) {
-            const task = await tx.task.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId,
-                threadId: target.threadId,
-                userId: context.actor.userId,
-                prompt: input.text,
-                status: "queued",
-              },
-            });
             run = await tx.run.create({
               data: {
                 spaceId: context.actor.spaceId,
                 botId,
                 threadId: target.threadId,
-                taskId: task.id,
+                prompt: input.text,
                 userId: context.actor.userId,
                 status: "queued",
                 trigger: "follow_up",
@@ -860,11 +862,15 @@ export function threadsRoutes(ctx: RouterContext) {
         });
         // The call waiting on this card hears it through the thread's events, wherever it runs.
         // The answer is saved: a missed signal only delays it to the waiting call's re-read.
-        if (committed) await deps.events.notify(committed.threadId, committed.seq);
+        if (committed) {
+          await deps.events.notify(committed.threadId, committed.seq);
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
+        }
         return { ok: true as const };
       }),
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
         const read = await markThreadRead(deps.prisma, context.actor, target, {
           displayedSeq: input.displayedSeq,
         });
@@ -928,6 +934,14 @@ export function threadsRoutes(ctx: RouterContext) {
         );
         return answerCard(context.actor, threadId, input);
       }),
+    },
+    dashboard: {
+      list: authed.dashboard.list.handler(({ context, input }) =>
+        listDashboardCards(deps.prisma, context.actor, input),
+      ),
+      dismiss: authed.dashboard.dismiss.handler(({ context, input }) =>
+        dismissDashboardCard({ prisma: deps.prisma, events: deps.events }, context.actor, input),
+      ),
     },
   };
 }

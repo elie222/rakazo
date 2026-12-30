@@ -3,6 +3,7 @@ import type { AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { lazyCatalogTools } from "../../tools/lazy-tool-catalog.js";
 import { providerContextPrefix } from "../context/context-selection.js";
 
 const providerState = vi.hoisted(() => ({
@@ -205,6 +206,72 @@ beforeEach(() => {
 });
 
 describe("Pi runtime transcript sent to a provider that binds thinking to its conversation", () => {
+  it("adds a ready memory once to tool output without changing signed history or steering a turn", async () => {
+    const { contexts, rejected } = bindingProvider(4);
+    const input = request();
+    input.executeTool = async () => ({ code: 1 });
+    let batches = 0;
+    const close = vi.fn();
+    input.liveMemory = {
+      afterTools: (tools) => {
+        expect(tools).toMatchObject([{ name: "fetch_logs", failed: true }]);
+        batches++;
+      },
+      take: () => (batches === 2 ? "fixture-memory" : undefined),
+      close,
+    };
+    await run(input);
+    expect(rejected).toEqual([]);
+    expect(contexts).toHaveLength(5);
+    expect(JSON.stringify(contexts[1])).not.toContain("fixture-memory");
+    const notes = contexts
+      .at(-1)!
+      .messages.filter((m) => JSON.stringify(m).includes("fixture-memory"));
+    expect(notes).toMatchObject([{ role: "toolResult" }]);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps transient evidence and unresolved catalog calls out of live memory", async () => {
+    const input = request();
+    const names = ["list_secrets", "list_bots", "read_meeting_transcript", "read_history"];
+    input.tools = names.map((name) => ({
+      name,
+      description: name,
+      inputSchema: { type: "object" },
+    }));
+    input.tools.push(...lazyCatalogTools("remote", "mcp", "MCP"));
+    input.executeTool = async (name, args, _id, _route, observer) => {
+      if (name === "read_history" && args.scriptIndex === 0)
+        return { codeModeInspection: true, source: "fixture" };
+      if (args.id === "known") observer?.onConnectorToolResolved?.("read_ticket");
+      if (args.id === "unknown") return { error: "Unknown tool" };
+      return { value: name === "list_secrets" ? "vault note" : "ok" };
+    };
+    const afterTools = vi.fn();
+    input.liveMemory = { afterTools, take: () => undefined, close: vi.fn() };
+    const calls = [
+      ...names.map((name) => ({ name: "use_tool", arguments: { name, arguments: {} } })),
+      { name: "use_tool", arguments: { name: "read_history", arguments: { scriptIndex: 0 } } },
+      ...["known", "unknown"].map((id) => ({
+        name: "remote_execute_tool",
+        arguments: { id, arguments: {} },
+      })),
+    ];
+    providerState.stream
+      .mockImplementationOnce(() =>
+        stream(reply(calls.map((call, i) => ({ type: "toolCall", id: `call-${i}`, ...call })))),
+      )
+      .mockImplementationOnce(() => stream(reply([{ type: "text", text: "Done." }])));
+
+    await run(input);
+    expect(afterTools).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "call-0", name: "list_secrets", failed: false }),
+      expect.objectContaining({ id: "call-1", name: "list_bots", failed: false }),
+      expect.objectContaining({ id: "call-3", name: "read_history", failed: false }),
+      expect.objectContaining({ id: "call-5", name: "read_ticket", failed: false }),
+    ]);
+  });
+
   it.each([
     ["without saved history", []],
     [

@@ -71,12 +71,20 @@ export async function selectWidgetSpace(
   const refreshCurrent = async () => {
     if (!canCommit()) return;
     const context = await captureApiRequestContext();
-    const current = await rpc("spaces/list", {}, { requestContext: context, signal });
+    const current = await rpc(
+      "spaces/list",
+      {},
+      { requestContext: context, signal, skipSpaceAuthRecovery: true },
+    );
     if (canCommit() && current.current.id === selectedSpaceId()) publish(current);
   };
   let navigation: MobileSpaceNavigation;
   try {
-    navigation = await rpc("spaces/list", {}, { requestContext, signal });
+    navigation = await rpc(
+      "spaces/list",
+      {},
+      { requestContext, signal, skipSpaceAuthRecovery: true },
+    );
   } catch (error) {
     if (!canCommit()) return false;
     if (isUnauthorizedError(error)) {

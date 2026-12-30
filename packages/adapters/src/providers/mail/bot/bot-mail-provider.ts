@@ -14,7 +14,7 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { ClientError, matchesSearchQuery, redactSecrets } from "@rakazo/core";
+import { ClientError, errorMessage, matchesSearchQuery, redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   contentEncryptionOf,
@@ -26,14 +26,16 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BOT_EMAIL_SEND_TEXT_MAX_CHARS,
+  BOT_EMAIL_SUBJECT_MAX_CHARS,
+} from "./bot-mail-limits.js";
+import {
   effectiveThreadId,
   makeOutboundMessageId,
   makeReplyToAddress,
 } from "./bot-mail-threading.js";
 
-export const BOT_EMAIL_SEND_RECIPIENTS_MAX = 10;
-export const BOT_EMAIL_SEND_TEXT_MAX_CHARS = 20_000;
-export const BOT_EMAIL_SUBJECT_MAX_CHARS = 500;
 const MAX_REFERENCES = 20;
 const SNIPPET_CHARS = 160;
 const SEARCHED_FIELDS = ["fromAddress", "fromName", "subject", "text"] as const;
@@ -404,7 +406,7 @@ export async function sendBotEmailCore(
     return {
       ok: false,
       code: "send_failed",
-      message: `Sending failed (${error instanceof Error ? error.message : String(error)}). It most likely did not go out.`,
+      message: `Sending failed (${errorMessage(error)}). It most likely did not go out.`,
     };
   }
 

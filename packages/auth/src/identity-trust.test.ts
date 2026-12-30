@@ -148,6 +148,9 @@ function fixture({
       deleteMany: vi.fn(async () => ({ count: 0 })),
       updateMany: vi.fn(async () => ({ count: 0 })),
     },
+    oauthConsent: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthRefreshToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthAccessToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     account: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     userDevice: { updateMany: vi.fn(async () => ({ count: 0 })) },
     passkey: {
@@ -1248,6 +1251,9 @@ describe("passkeys", () => {
     expect((await f.signInWithPasskey()).status).toBe(401);
     expect(f.prisma.messagingIdentity.deleteMany).toHaveBeenCalledWith({ where: { userId } });
     expect(f.prisma.messagingLinkCode.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
     expect(f.prisma.userDevice.updateMany).toHaveBeenCalledWith({
       where: { userId, revokedAt: null },
       data: { revokedAt: expect.any(Date) },
@@ -1564,12 +1570,16 @@ describe("ending sessions", () => {
 
   it("reports every session a password reset ends", async () => {
     const { f, ids, afterDeleteSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     await f.request("/request-password-reset", { email: "approved@example.test" });
     const token = f.messages.at(-1)!.text.match(/reset-password\/([^?\s]+)/)![1]!;
     const reset = await f.request("/reset-password", { token, newPassword: "offline-password34" });
     expect(reset.status).toBe(200);
     expect(f.data.session).toHaveLength(0);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 
   it("still reports an ended session when its page apps could not be removed", async () => {
@@ -1577,16 +1587,33 @@ describe("ending sessions", () => {
     vi.mocked(f.prisma.pageApp.deleteMany).mockRejectedValue(new Error("database unavailable"));
     await f.request("/sign-out", {}, first);
     expect(ended(afterDeleteSession)).toEqual([ids[0]]);
+    expect(f.prisma.oauthConsent.deleteMany).not.toHaveBeenCalled();
+    expect(f.prisma.oauthRefreshToken.deleteMany).not.toHaveBeenCalled();
+    expect(f.prisma.oauthAccessToken.deleteMany).not.toHaveBeenCalled();
   });
 
   it("reports every session that signing out everywhere ends", async () => {
     const { f, first, ids, afterDeleteSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     expect((await f.request("/revoke-sessions", {}, first)).status).toBe(200);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+  });
+
+  it("revokes MCP OAuth grants when revoking other sessions", async () => {
+    const { f, first } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
+    expect((await f.request("/revoke-other-sessions", {}, first)).status).toBe(200);
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 
   it("reports the other sessions a password change ends and moves the caller's own", async () => {
     const { f, second, ids, afterDeleteSession, afterReplaceSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     const changed = await f.request(
       "/change-password",
       {
@@ -1602,5 +1629,8 @@ describe("ending sessions", () => {
     const [previous, next] = afterReplaceSession.mock.calls[0]!;
     expect(previous.id).toBe(ids[1]);
     expect(sessionIds(f.data.session!)).toEqual([next.id]);
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 });

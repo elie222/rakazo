@@ -93,13 +93,10 @@ it.skipIf(!testDatabase)(
       );
       const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
       const owner = { userId: user.id, spaceId, botId: bot.id, threadId: thread.id };
-      const task = await prisma.task.create({
-        data: { ...owner, prompt: "fixture", status: "failed" },
-      });
       await prisma.run.create({
         data: {
           ...owner,
-          taskId: task.id,
+          prompt: "fixture",
           trigger: "chat",
           status: "failed",
           error: "429 Rate limit exceeded for sk-private-token",

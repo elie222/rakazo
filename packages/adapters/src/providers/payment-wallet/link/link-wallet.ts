@@ -19,8 +19,8 @@ import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo
 import { abortableDelay, readJsonObjectWithin } from "@rakazo/core";
 import Link, { getDuplicateSpendRequest, LinkApiError } from "@stripe/link-sdk";
 import {
-  readStripeChargeChallenge,
-  stripeChargeAuthorization,
+  authorizeStripeHttpPayment,
+  readStripeHttpPaymentChallenge,
   stripeChargeTerms,
 } from "./mpp-stripe.js";
 
@@ -289,11 +289,8 @@ export class LinkWalletProvider implements PaymentWalletProvider {
     return request.link_pay_token;
   }
 
-  async readHttpPaymentChallenge(wwwAuthenticate: string): Promise<HttpPaymentChallenge | null> {
-    const charge = await readStripeChargeChallenge(wwwAuthenticate);
-    return (
-      charge && { challenge: charge.challenge, amount: charge.amount, currency: charge.currency }
-    );
+  readHttpPaymentChallenge(wwwAuthenticate: string): Promise<HttpPaymentChallenge | null> {
+    return readStripeHttpPaymentChallenge(wwwAuthenticate);
   }
 
   async authorizeHttpPayment(
@@ -313,10 +310,7 @@ export class LinkWalletProvider implements PaymentWalletProvider {
     }
     const token = request?.shared_payment_token?.id;
     if (!token) throw new Error("Link did not issue the payment token.");
-    return {
-      headers: { authorization: await stripeChargeAuthorization(approved, wwwAuthenticate, token) },
-      secrets: [token],
-    };
+    return authorizeStripeHttpPayment(approved, wwwAuthenticate, token);
   }
 
   private async chargeNetwork(challenge: string, request: PurchaseRequest) {

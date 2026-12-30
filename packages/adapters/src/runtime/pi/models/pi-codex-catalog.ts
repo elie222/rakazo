@@ -1,25 +1,39 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { ThinkingLevelSchema } from "@rakazo/contracts";
-import { isTimeoutError, readResponseWithin } from "@rakazo/core";
+import { canonicalPiProviderId, ThinkingLevelSchema } from "@rakazo/contracts";
+import {
+  ClientError,
+  cancelResponseBody,
+  deadlineSignal,
+  isTimeoutError,
+  readResponseWithin,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import type { CyberAccessProgram } from "../../../models/endpoints/codex-model-fields.js";
 import {
   CODEX_CLIENT_VERSION,
   INVALID,
+  parseCyberAccessPrograms,
   parseReasoningEfforts,
   parseSupportsImages,
   stringListContains,
+  supportsOptionalDaybreak,
 } from "../../../models/endpoints/codex-model-fields.js";
 import { readModelCredential } from "../../../models/model-credential-read.js";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
 import { parseModelSecret } from "../../../models/model-secret.js";
-import { listAvailablePiCatalog } from "./pi-catalog-availability.js";
+import { oauthCredentialPlanType } from "./model-auth-resolution.js";
+import {
+  listAvailablePiCatalog,
+  UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
+} from "./pi-catalog-availability.js";
 import { LiveCatalogCache, liveModelCatalogEnabled } from "./pi-live-cache.js";
 import type { CatalogSpaceAuth } from "./pi-live-catalog.js";
 import { liveCatalogEntry, overlayLiveCatalog } from "./pi-live-catalog.js";
 import type { PiCatalogEntry } from "./pi-models.js";
-import { listPiCatalog } from "./pi-models.js";
+import { catalogModelLabel, listPiCatalog } from "./pi-models.js";
 import { CHATGPT_OAUTH_PROVIDER, oauthCredentialAccountId } from "./pi-oauth.js";
 
 /**
@@ -37,6 +51,11 @@ const MAX_CATALOG_CACHE_ENTRIES = 256;
 const CATALOG_TTL_MS = 15 * 60_000;
 const CATALOG_FAILURE_TTL_MS = 60_000;
 const CATALOG_READ_WAIT_MS = 1_500;
+/** Connect-time catalog check gets more headroom than interactive list reads so cold sign-ins settle. */
+const CODEX_CONNECT_CATALOG_WAIT_MS = 6_000;
+
+export const CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR =
+  "This ChatGPT account doesn't include Codex access. Sign in with a ChatGPT Plus, Pro, or Team account, or use another model provider.";
 /**
  * How long a last-good catalog may keep answering after its TTL while refreshes
  * keep failing; beyond it reads fall back to the static catalog so a removed
@@ -46,18 +65,26 @@ const CATALOG_STALE_MAX_AGE_MS = 4 * 60 * 60_000;
 
 export type CodexCatalogModel = {
   slug: string;
+  displayName?: string;
   reasoningEfforts: string[];
   contextWindow?: number;
   /** Absent when the account list omits `input_modalities`. */
   supportsImages?: boolean;
   supportsFastTier: boolean;
+  /** Advertised `available_access_programs.cyber` values for this account and model. */
+  cyberAccessPrograms?: CyberAccessProgram[];
 };
 
 export type CodexCatalogFailureReason = "transport" | "timeout" | "http" | "malformed";
 
 export type CodexCatalogResult =
   | { status: "ok"; models: CodexCatalogModel[] }
-  | { status: "error"; reason: CodexCatalogFailureReason; httpStatus?: number };
+  | { status: "error"; reason: CodexCatalogFailureReason; httpStatus?: number; denied?: boolean };
+
+type CodexCatalogProbeResult =
+  | { status: "ok"; models: CodexCatalogModel[] }
+  | { status: "denied" }
+  | { status: "unavailable" };
 
 /**
  * `accessToken` returns the held bearer, or null once it expires: the catalog
@@ -75,6 +102,12 @@ export interface CodexLiveCatalog {
     account: CodexCatalogAccount,
     opts?: { waitMs?: number },
   ): Promise<CodexCatalogModel[] | undefined>;
+  /** Direct sign-in probe that distinguishes explicit denial / empty catalog from transient failure. */
+  probe?(
+    userId: string,
+    account: CodexCatalogAccount,
+    opts?: { waitMs?: number; signal?: AbortSignal },
+  ): Promise<CodexCatalogProbeResult | undefined>;
 }
 
 /**
@@ -94,8 +127,10 @@ export async function fetchCodexCatalog(
   accessToken: string,
   accountId: string,
   fetchImpl: typeof fetch = fetch,
+  opts?: { signal?: AbortSignal; timeoutMs?: number },
 ): Promise<CodexCatalogResult> {
   const url = `${CODEX_MODELS_ENDPOINT}?client_version=${CODEX_CLIENT_VERSION}`;
+  const signal = deadlineSignal(opts?.timeoutMs ?? CODEX_CATALOG_TIMEOUT_MS, opts?.signal);
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -106,14 +141,23 @@ export async function fetchCodexCatalog(
         accept: "application/json",
       },
       redirect: "error",
-      signal: AbortSignal.timeout(CODEX_CATALOG_TIMEOUT_MS),
+      signal,
     });
   } catch (error) {
     return { status: "error", reason: isTimeoutError(error) ? "timeout" : "transport" };
   }
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
-    return { status: "error", reason: "http", httpStatus: response.status };
+    // Only treat HTTP 402 or JSON 403 as an account entitlement refusal; HTML 403s come from WAF/CDN.
+    const contentType = response.headers.get("content-type") ?? "";
+    const denied =
+      response.status === 402 || (response.status === 403 && /\bjson\b/i.test(contentType));
+    cancelResponseBody(response);
+    return {
+      status: "error",
+      reason: "http",
+      httpStatus: response.status,
+      ...(denied ? { denied: true } : {}),
+    };
   }
   const text = await readBoundedText(response);
   if (text === undefined) return { status: "error", reason: "malformed" };
@@ -160,20 +204,25 @@ export function parseCodexCatalog(payload: unknown): CodexCatalogModel[] | undef
     const contextWindow = parseContextWindow(entry.context_window);
     const supportsImages = parseSupportsImages(entry.input_modalities);
     const supportsFastTier = stringListContains(entry.additional_speed_tiers, "fast");
+    const cyberAccessPrograms = parseCyberAccessPrograms(entry.available_access_programs);
+    const displayName = parseDisplayName(entry.display_name);
     if (
       reasoningEfforts === INVALID ||
       contextWindow === INVALID ||
       supportsImages === INVALID ||
-      supportsFastTier === INVALID
+      supportsFastTier === INVALID ||
+      cyberAccessPrograms === INVALID
     ) {
       return undefined;
     }
     catalog.push({
       slug: entry.slug,
+      ...(displayName ? { displayName } : {}),
       reasoningEfforts,
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(supportsImages !== undefined ? { supportsImages } : {}),
       supportsFastTier,
+      ...(cyberAccessPrograms !== undefined ? { cyberAccessPrograms } : {}),
     });
   }
   return catalog;
@@ -182,6 +231,13 @@ export function parseCodexCatalog(payload: unknown): CodexCatalogModel[] | undef
 /** Printable non-space ASCII only, bounded length. */
 function isValidSlug(slug: string): boolean {
   return /^[\x21-\x7e]{1,1024}$/.test(slug);
+}
+
+function parseDisplayName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 256 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(trimmed)) return undefined;
+  return trimmed;
 }
 
 function parseContextWindow(value: unknown): number | undefined | typeof INVALID {
@@ -243,6 +299,32 @@ export class CodexCatalogCache implements CodexLiveCatalog {
       opts?.waitMs,
     );
   }
+  async probe(
+    userId: string,
+    account: CodexCatalogAccount,
+    opts?: { waitMs?: number; signal?: AbortSignal },
+  ): Promise<CodexCatalogProbeResult | undefined> {
+    if (!(this.enabledOverride ?? liveModelCatalogEnabled())) return undefined;
+    let accessToken: string | null;
+    try {
+      accessToken = await account.accessToken();
+    } catch {
+      return { status: "unavailable" };
+    }
+    if (!accessToken) return { status: "unavailable" };
+    const result = await fetchCodexCatalog(accessToken, account.accountId, this.fetchImpl, {
+      signal: opts?.signal,
+      timeoutMs: opts?.waitMs ?? CODEX_CONNECT_CATALOG_WAIT_MS,
+    });
+    if (result.status === "ok") {
+      if (result.models.length > 0)
+        this.cache.seed(`${userId}:${account.accountId}`, result.models);
+      return { status: "ok", models: result.models };
+    }
+    return result.reason === "http" && result.denied
+      ? { status: "denied" }
+      : { status: "unavailable" };
+  }
 }
 
 export type CodexCatalogSpaceAuth = CatalogSpaceAuth;
@@ -279,7 +361,10 @@ export async function codexLiveModel(
   if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return undefined;
   const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
   if (!account) return undefined;
-  const models = await catalog.read(userId, account, opts).catch(() => undefined);
+  const models = await bestEffort(
+    "read Codex live catalog for Daybreak capability",
+    catalog.read(userId, account, opts),
+  );
   return models?.find((model) => model.slug === modelId);
 }
 
@@ -294,6 +379,23 @@ export async function codexLiveListsModel(
   return Boolean(await codexLiveModel(catalog, userId, secret, modelId, opts));
 }
 
+/** Whether this specific ChatGPT OAuth account's live catalog offers optional Daybreak. */
+export async function codexLiveSupportsOptionalDaybreak(
+  catalog: CodexLiveCatalog | undefined,
+  userId: string,
+  secret: StoredModelSecret,
+  opts?: CodexLiveReadOptions,
+): Promise<boolean> {
+  if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return false;
+  const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
+  if (!account) return false;
+  const models = await bestEffort(
+    "read Codex live catalog for Daybreak capability",
+    catalog.read(userId, account, opts),
+  );
+  return Boolean(models?.some((model) => supportsOptionalDaybreak(model.cyberAccessPrograms)));
+}
+
 function knownCodexSlugs(): Set<string> {
   return new Set(
     listPiCatalog()
@@ -303,25 +405,100 @@ function knownCodexSlugs(): Set<string> {
 }
 
 /**
- * Select a usable default for a newly connected ChatGPT account. A requested
- * model stays selected when that account lists it; otherwise use the account's
- * recommended (or first) model. Failed and untrusted catalog reads retain the
- * requested value so the normal static fallback remains intact.
+ * Reconciles the static auth gate (`staticError`) with a ChatGPT OAuth account's live Codex
+ * catalog: unlocks statically restricted models the account lists (e.g. Codex Spark) and
+ * rejects bundled models a trusted live catalog omits. Unavailable/untrusted reads fail open.
+ */
+export async function codexLiveAuthError(
+  catalog: CodexLiveCatalog | undefined,
+  input: {
+    userId: string;
+    provider: string;
+    secret: StoredModelSecret;
+    modelId: string;
+    staticError: string | undefined;
+  },
+  opts?: CodexLiveReadOptions,
+): Promise<string | undefined> {
+  const { userId, provider, secret, modelId, staticError } = input;
+  if (staticError) {
+    return (await codexLiveListsModel(catalog, userId, secret, modelId, opts))
+      ? undefined
+      : staticError;
+  }
+  if (canonicalPiProviderId(provider) !== CHATGPT_OAUTH_PROVIDER) return undefined;
+  if (
+    !catalog ||
+    typeof catalog.read !== "function" ||
+    secret.kind !== "oauth" ||
+    secret.reconnectRequired
+  )
+    return undefined;
+  const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
+  if (!account) return undefined;
+  const models = await bestEffort("read Codex live catalog", catalog.read(userId, account, opts));
+  if (!models?.length || !models.some((model) => knownCodexSlugs().has(model.slug)))
+    return undefined;
+  return models.some((model) => model.slug === modelId)
+    ? undefined
+    : UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE;
+}
+
+/**
+ * Select a usable default for a newly connected ChatGPT account and refuse
+ * accounts that have no Codex entitlement (empty live catalog, 402/JSON 403
+ * denial, or a ChatGPT Free plan without any confirmed live Codex model).
+ * A requested model stays selected when that account lists it; otherwise use
+ * the account's recommended (or first) model. Transient catalog failures on
+ * paid/unknown plans retain the requested value so normal fallback remains intact.
  */
 export async function resolveCodexOAuthDefaultModel(
   catalog: CodexLiveCatalog | undefined,
   userId: string,
   secret: StoredModelSecret,
   requestedModelId: string | null | undefined,
-  opts?: CodexLiveReadOptions,
+  opts?: CodexLiveReadOptions & { signal?: AbortSignal },
 ): Promise<string | undefined> {
   const requested = requestedModelId?.trim() || undefined;
   if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return requested;
   const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
   if (!account) return requested;
-  const models = await catalog.read(userId, account, opts).catch(() => undefined);
-  if (!models?.length || !models.some((model) => knownCodexSlugs().has(model.slug)))
+  const waitMs = opts?.waitMs ?? CODEX_CONNECT_CATALOG_WAIT_MS;
+  const planType = oauthCredentialPlanType(secret.credential);
+
+  let models: CodexCatalogModel[] | undefined;
+  if (typeof catalog.probe === "function") {
+    const probed = await bestEffort(
+      "probe Codex live catalog for ChatGPT sign-in",
+      catalog.probe(userId, account, { waitMs, signal: opts?.signal }),
+    );
+    if (opts?.signal?.aborted) return requested;
+    if (probed?.status === "denied") {
+      throw new ClientError("BAD_REQUEST", CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+    }
+    if (probed?.status === "ok") {
+      if (probed.models.length === 0) {
+        throw new ClientError("BAD_REQUEST", CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+      }
+      models = probed.models;
+    }
+  } else if (typeof catalog.read === "function") {
+    models = await bestEffort(
+      "read Codex live catalog for ChatGPT sign-in",
+      catalog.read(userId, account, { waitMs }),
+    );
+    if (opts?.signal?.aborted) return requested;
+    if (models && models.length === 0) {
+      throw new ClientError("BAD_REQUEST", CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+    }
+  }
+
+  if (!models?.length || !models.some((model) => knownCodexSlugs().has(model.slug))) {
+    if (planType === "free") {
+      throw new ClientError("BAD_REQUEST", CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+    }
     return requested;
+  }
 
   const secretId = "new-oauth-connection";
   const auth: CodexCatalogSpaceAuth = {
@@ -335,6 +512,9 @@ export async function resolveCodexOAuthDefaultModel(
   const available = applyCodexLiveCatalog(base, auth, new Map([[secretId, models]])).filter(
     (entry) => entry.provider === CHATGPT_OAUTH_PROVIDER,
   );
+  if (available.length === 0) {
+    throw new ClientError("BAD_REQUEST", CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+  }
   if (requested && available.some((entry) => entry.id === requested)) return requested;
   return available.find((entry) => entry.recommended)?.id ?? available[0]?.id ?? requested;
 }
@@ -441,20 +621,24 @@ export function applyCodexLiveCatalog(
     if (knownSlugs.has(id)) continue;
     const entry = liveCatalogEntry(CHATGPT_OAUTH_PROVIDER, id);
     const model = entry && resolve(entry)?.get(id);
-    if (entry && model) additions.push(withLiveFields(entry, model));
+    if (entry && model) additions.push(withLiveFields(entry, model, true));
   }
   return overlayLiveCatalog(
     retained,
     listPiCatalog(),
     (entry) => {
       const model = resolve(entry)?.get(entry.id);
-      return model ? withLiveFields(entry, model) : undefined;
+      return model ? withLiveFields(entry, model, false) : undefined;
     },
     additions,
   );
 }
 
-function withLiveFields(entry: PiCatalogEntry, model: CodexCatalogModel): PiCatalogEntry {
+function withLiveFields(
+  entry: PiCatalogEntry,
+  model: CodexCatalogModel,
+  isAddition: boolean,
+): PiCatalogEntry {
   const thinkingLevels = liveThinkingLevels(model);
   // An explicit account answer decides image input. An omitted list keeps the entry's own.
   const withImages =
@@ -463,9 +647,13 @@ function withLiveFields(entry: PiCatalogEntry, model: CodexCatalogModel): PiCata
     model.contextWindow === undefined
       ? withImages
       : { ...withImages, contextWindow: model.contextWindow };
+  const withLabel =
+    isAddition && model.displayName
+      ? { ...withContext, label: catalogModelLabel(entry.id, model.displayName) }
+      : withContext;
   return thinkingLevels
-    ? { ...withContext, reasoning: true, thinkingLevels }
-    : { ...withContext, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
+    ? { ...withLabel, reasoning: true, thinkingLevels }
+    : { ...withLabel, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
 }
 
 function liveThinkingLevels(model: CodexCatalogModel): ThinkingLevel[] | undefined {

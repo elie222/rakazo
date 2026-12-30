@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import { initialBootstrapTarget, linkedBotRoute, linkedGroupRoute } from "./bootstrap-target";
 
 describe("initial bootstrap target", () => {
-  it("primes the Electron root before its client-side redirect", () => {
+  it("primes the root for Electron and returning web users before their redirect", () => {
     expect(initialBootstrapTarget("/", true)).toEqual({ botId: undefined });
     expect(initialBootstrapTarget("/", false)).toBeNull();
+    expect(initialBootstrapTarget("/", false, true)).toEqual({ botId: undefined });
+    expect(initialBootstrapTarget("/sign-in", false, true)).toBeNull();
   });
 
   it("primes browser app routes and decodes their selected bot", () => {

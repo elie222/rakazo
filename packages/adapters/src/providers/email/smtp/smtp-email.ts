@@ -1,6 +1,6 @@
 import type { TransactionalEmail, TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
-import { retry } from "@rakazo/core";
+import { retry, settleWithTimeout } from "@rakazo/core";
 import type { NodemailerError, Transporter } from "nodemailer";
 import nodemailer from "nodemailer";
 
@@ -197,17 +197,7 @@ async function settlesWithin(
   promises: Iterable<Promise<void>>,
   timeoutMs: number,
 ): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      Promise.allSettled([...promises]).then(() => true),
-      new Promise<false>((resolve) => {
-        timer = setTimeout(() => resolve(false), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  return (await settleWithTimeout(Promise.allSettled([...promises]), timeoutMs)) === "done";
 }
 
 function safeProtocol(value: string): string | undefined {
