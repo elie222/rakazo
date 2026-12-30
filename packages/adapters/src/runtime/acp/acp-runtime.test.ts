@@ -512,6 +512,81 @@ describe("acpAgentRuntime", () => {
     });
   });
 
+  it("preserves an explicit tool error when the result has no details", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const result = internalAgentToolResult({
+      kind: "agent_tool_result",
+      content: [{ type: "text", text: "No forecast available" }],
+      details: undefined,
+      isError: true,
+    });
+
+    const { error } = await collect(
+      runtime,
+      request({ prompt: "weather", executeTool: vi.fn(async () => result) }),
+    );
+
+    expect(error).toBeUndefined();
+    expect(recorded().find((event) => event.type === "tool_result")?.result).toMatchObject({
+      isError: true,
+      content: result.content,
+    });
+  });
+
+  it("preserves explicit and detail-level isError flags without marking non-errors", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const cases = [
+      {
+        result: internalAgentToolResult({
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: "Script failed" }],
+          details: { isError: false },
+          isError: true,
+        }),
+        expectedIsError: true,
+      },
+      {
+        result: internalAgentToolResult({
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: "Upstream tool failed" }],
+          details: { isError: true },
+        }),
+        expectedIsError: true,
+      },
+      {
+        result: internalAgentToolResult({
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: "Sunny" }],
+          details: undefined,
+          isError: false,
+        }),
+        expectedIsError: undefined,
+      },
+      {
+        result: internalAgentToolResult({
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: "Clear skies" }],
+          details: { error: null, isError: false },
+        }),
+        expectedIsError: undefined,
+      },
+    ];
+
+    for (const { result, expectedIsError } of cases) {
+      const { error } = await collect(
+        runtime,
+        request({ prompt: "weather", executeTool: vi.fn(async () => result) }),
+      );
+      const toolResult = recorded()
+        .filter((event) => event.type === "tool_result")
+        .at(-1)?.result as { isError?: unknown; content?: unknown } | undefined;
+
+      expect(error).toBeUndefined();
+      expect(toolResult?.content).toEqual(result.content);
+      expect(toolResult?.isError).toBe(expectedIsError);
+    }
+  });
+
   it("gives a second turn running in the same chat a session of its own", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
