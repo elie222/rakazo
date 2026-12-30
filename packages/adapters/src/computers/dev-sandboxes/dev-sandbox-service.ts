@@ -30,8 +30,10 @@ import {
 } from "@rakazo/core/node/sandbox-command";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  advisoryLock,
   allowedComputerSizes,
   COMPUTER_SIZE_PLAN_SELECT,
+  devTemplateLock,
   lockRows,
   recordComputerRunEnd,
   recordComputerRunSeen,
@@ -40,7 +42,6 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { advisoryLock } from "../../locks/advisory-lock.js";
 import { assertComputerTimeLeft, sandboxHourlyPriceMicros } from "../sandbox/sandbox-billing.js";
 import { observeShellCommand } from "../sandbox/shell-command-stream.js";
 
@@ -801,7 +802,7 @@ export async function saveDevSandboxTemplate(
     const result = await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
         const current = await lockTemplate(tx, scope.spaceId, slug);
-        await advisoryLock(tx, "dev-template", newProviderRef);
+        await advisoryLock(tx, devTemplateLock(newProviderRef));
         // Use the job queue's clock after acquiring the publication lock.
         const [clock] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"`;
         if (clock.now >= claimed.claimExpiry) {

@@ -1,3 +1,5 @@
+import { createListeners } from "@rakazo/core";
+
 /**
  * Lightweight bridge so entry modules (app shell, auth, updates) do not statically pull in
  * `call-session`, `call-activity`, or `CallCard` before any voice feature is used.
@@ -13,7 +15,7 @@ interface CallRuntimeHooks {
 const SIGNED_IN_USER_KEY = "rakazo.signedInUser";
 const hooks: CallRuntimeHooks = {};
 let activeCall = false;
-const activeCallListeners = new Set<() => void>();
+const activeCallListeners = createListeners();
 let hasIdentity = false;
 let lastIdentity: string | null = null;
 
@@ -25,7 +27,7 @@ export function registerCallRuntimeHooks(next: CallRuntimeHooks): void {
 export function setActiveCall(active: boolean): void {
   if (activeCall === active) return;
   activeCall = active;
-  for (const listener of [...activeCallListeners]) listener();
+  activeCallListeners.emit();
 }
 
 export function hasActiveCall(): boolean {
@@ -33,8 +35,7 @@ export function hasActiveCall(): boolean {
 }
 
 export function subscribeActiveCall(listener: () => void): () => void {
-  activeCallListeners.add(listener);
-  return () => activeCallListeners.delete(listener);
+  return activeCallListeners.subscribe(listener);
 }
 
 export function voiceWorkInProgress(): boolean {

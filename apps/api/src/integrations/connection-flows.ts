@@ -7,7 +7,6 @@ import type {
 import { ConnectorAuthUnavailableError, connectionCleanupJob } from "@rakazo/adapter-kit";
 import type { ConnectionOwner } from "@rakazo/adapters";
 import {
-  advisoryLock,
   authorizationInUse,
   CONNECTION_CLEANUP_BACKUP_MS,
   connectionCleanupRetryAt,
@@ -38,10 +37,12 @@ import {
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
 import {
+  advisoryLock,
   allowConnectedTool,
   assertToolAllowed,
   IsolationError,
   lockOrganizationSpaces,
+  organizationConnectionLabelLock,
   ProviderTransactionBusyError,
   recordSecurityEvent,
   runAsSystem,
@@ -327,7 +328,7 @@ export async function beginConnection(
           // Deletion takes this lock before placing its claim and discovering providers.
           await lockOrganizationSpaces(tx, organizationId);
           await requireConnectionOrganization(tx, context.actor, organizationId);
-          await advisoryLock(tx, "organization-connection-label", organizationId);
+          await advisoryLock(tx, organizationConnectionLabelLock(organizationId));
           const names = new Set(
             (
               await tx.connection.findMany({

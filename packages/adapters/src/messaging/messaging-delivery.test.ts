@@ -573,6 +573,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     },
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...parameters: unknown[]) => {
       const { sql, values } = Prisma.sql(strings, ...parameters);
+      if (sql.includes("pg_advisory_xact_lock")) return [];
       // The previous release's relay marker; a run without the key models the dropped column.
       if (sql.includes("teamChatMirroredAt")) {
         const run = world.runs.find((candidate) => candidate.id === values[0]);

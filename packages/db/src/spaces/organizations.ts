@@ -8,6 +8,7 @@ import {
   spaceCreationOptions,
 } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION as LIVE } from "../billing/billing.js";
+import { advisoryLock, userOrganizationsLock } from "../database/advisory-locks.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -52,9 +53,7 @@ const OWNER = { contains: "owner" };
 
 /** Serializes one user's organization creates and deletes, so the cap and last-org rule hold. */
 async function lockUserOrganizations(tx: Prisma.TransactionClient, userId: string) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`organizations:${userId}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, userOrganizationsLock(userId));
 }
 
 export async function createOrganizationForUser(

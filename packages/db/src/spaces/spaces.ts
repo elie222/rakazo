@@ -12,6 +12,11 @@ import { GUEST_ROLE, isOwnerRole, ownedOrganizationId } from "../billing/billing
 import { releasePendingSpacePayments } from "../billing/spending.js";
 import type { DeletedDevSandboxTemplate } from "../computers/dev-sandbox-templates.js";
 import { listSpaceDevSandboxTemplates } from "../computers/dev-sandbox-templates.js";
+import {
+  advisoryLock,
+  organizationSpacesLock,
+  spaceContentLock,
+} from "../database/advisory-locks.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import type { HeldLease } from "../database/leases.js";
@@ -283,9 +288,7 @@ export async function lockSpaceForContentCreation(
   tx: Prisma.TransactionClient,
   input: { spaceId: string; userId: string },
 ): Promise<{ organizationId: string }> {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${input.spaceId}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, spaceContentLock(input.spaceId));
   const membership = await tx.spaceMember.findUnique({
     where: { spaceId_userId: { spaceId: input.spaceId, userId: input.userId } },
     select: {
@@ -310,9 +313,7 @@ export async function spaceTakesWork(
   tx: Prisma.TransactionClient,
   spaceId: string,
 ): Promise<boolean> {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock_shared(hashtextextended(${spaceId}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, spaceContentLock(spaceId), { mode: "shared" });
   const space = await tx.space.findUnique({
     where: { id: spaceId },
     select: { deletingAt: true, pausedAt: true },
@@ -325,18 +326,14 @@ export async function lockOrganizationSpaces(
   tx: Prisma.TransactionClient,
   organizationId: string,
 ): Promise<void> {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`organization-spaces:${organizationId}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, organizationSpacesLock(organizationId));
 }
 
 export async function lockSpaceDeletion(
   tx: Prisma.TransactionClient,
   spaceId: string,
 ): Promise<void> {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${spaceId}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, spaceContentLock(spaceId));
 }
 
 type ClaimedSpaceDeleteInput = SpaceMemberTargetInput & { claimId: string };

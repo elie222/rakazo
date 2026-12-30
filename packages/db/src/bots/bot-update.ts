@@ -2,6 +2,7 @@ import type { Actor } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { personalOrganizationSlug } from "../account/bootstrap-user.js";
+import { advisoryLock, botSettingsLock, primaryBotLock } from "../database/advisory-locks.js";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { lockSpacePolicy, refuseLockedModelChange } from "../spaces/space-policy.js";
@@ -14,7 +15,6 @@ import {
   updateBotExternalChat,
 } from "./bot-external-chat.js";
 import { writeBotInstructions } from "./bot-instructions.js";
-import { botSettingsLock } from "./bot-locks.js";
 import {
   assertBotIdleForModeSwitch,
   assertCanChangeLockedBot,
@@ -162,8 +162,7 @@ export async function commitBotUpdate(
   const committed = await options.prisma.$transaction(async (tx) => {
     // A member's mute write takes the same lock, so neither can move a choice onto a chat the
     // other is about to hide.
-    await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(options.botId)}, 0))::text AS "lock"`;
+    await advisoryLock(tx, botSettingsLock(options.botId));
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -205,7 +204,7 @@ export async function commitBotUpdate(
         (options.isPrimary !== undefined && options.proactiveEnabled !== undefined)
       )
         throw new ClientError("BAD_REQUEST", "Change one assistant setting at a time.");
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`primary:${userId}`}, 0))::text`;
+      await advisoryLock(tx, primaryBotLock(userId));
     }
     const lockedBot = options.actor
       ? await assertCanChangeLockedBot(

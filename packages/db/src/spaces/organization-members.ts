@@ -14,6 +14,13 @@ import {
 } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import { MemberBudgetPermissionError, monthlyMemberUsage } from "../billing/member-budget.js";
+import {
+  advisoryLock,
+  invitationRecipientLock,
+  invitationSenderLock,
+  organizationJoinLock,
+  organizationMembersLock,
+} from "../database/advisory-locks.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { lockRows } from "../database/row-locks.js";
@@ -165,7 +172,7 @@ export async function lockOrganizationMembers(
   tx: Prisma.TransactionClient,
   organizationId: string,
 ) {
-  await lockKey(tx, `organization-members:${organizationId}`);
+  await advisoryLock(tx, organizationMembersLock(organizationId));
 }
 
 async function memberRole(
@@ -380,7 +387,7 @@ export async function lockJoinChecks(
   tx: Prisma.TransactionClient,
   input: { organizationId: string; userId: string },
 ) {
-  await lockKey(tx, `organization-join:${input.organizationId}:${input.userId}`);
+  await advisoryLock(tx, organizationJoinLock(input.organizationId, input.userId));
   const [organization] = await tx.$queryRaw<
     Array<{ allowedDomains: string[]; allowGuests: boolean }>
   >`
@@ -456,13 +463,6 @@ export async function enforceSpaceInvitePolicy(
     throw new OrganizationInvitationEmailError(true);
 }
 
-/** Holds a transaction-scoped lock on `key` until the transaction ends. */
-async function lockKey(tx: Prisma.TransactionClient, key: string) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lock"
-  `);
-}
-
 /**
  * Whether one more invitation email may go to an address now, from an organization or a Space:
  * the daily limits count every one. Only someone whose own address is proven sends mail in the
@@ -479,8 +479,8 @@ export async function invitationEmailAllowance(
     sendsEmail: boolean;
   },
 ): Promise<{ mayEmail: boolean; send: boolean }> {
-  await lockKey(tx, `invitation-sender:${input.userId}`);
-  await lockKey(tx, `invitation-recipient:${input.recipient}`);
+  await advisoryLock(tx, invitationSenderLock(input.userId));
+  await advisoryLock(tx, invitationRecipientLock(input.recipient));
   const today = { gt: new Date(Date.now() - DAY_MS) };
   const [inviter, toRecipient, byInviter] = await Promise.all([
     tx.user.findUniqueOrThrow({ where: { id: input.userId }, select: { emailVerified: true } }),

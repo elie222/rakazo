@@ -1,5 +1,6 @@
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { advisoryLock, botEmailSendLock } from "../database/advisory-locks.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 import { organizationPolicyForSpace } from "../spaces/organization-policy.js";
@@ -93,8 +94,7 @@ export function reserveBotEmailSend(
   return runAsSystem(REASON, () =>
     prisma.$transaction(async (tx) => {
       // Previous-release workers use this lock; keep coordinating during rolling deploys.
-      await tx.$queryRaw`
-        SELECT pg_advisory_xact_lock(hashtextextended(${`bot-email-send:${send.userId}`}, 0))::text AS "lock"`;
+      await advisoryLock(tx, botEmailSendLock(send.userId));
       await tx.$queryRaw`
         SELECT id FROM "user" WHERE id=${send.userId} FOR NO KEY UPDATE`;
       const policy = await recipientPolicy(tx, send);
