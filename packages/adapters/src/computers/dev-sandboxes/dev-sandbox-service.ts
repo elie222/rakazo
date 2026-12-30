@@ -32,6 +32,7 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   allowedComputerSizes,
   COMPUTER_SIZE_PLAN_SELECT,
+  lockRows,
   recordComputerRunEnd,
   recordComputerRunSeen,
   recordComputerRunStart,
@@ -412,7 +413,7 @@ export async function createDevSandboxForBot(
 
   const reserved = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "spaces" WHERE id = ${scope.spaceId} FOR UPDATE`;
+      await lockRows(tx, { spaces: scope.spaceId });
       const activeCount = await tx.devSandbox.count({
         where: {
           spaceId: scope.spaceId,

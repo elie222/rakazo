@@ -1,6 +1,7 @@
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import type { ThreadEvents } from "../threads/events.js";
@@ -58,7 +59,7 @@ async function cancelInThread(
   threadId: string,
   where: Prisma.RunWhereInput,
 ): Promise<{ seq: number; spaceId: string } | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: threadId });
   // Reactivation can land between the caller's check and this lock.
   if (!(await accountDeactivated(tx, userId))) return null;
   const runs = await tx.run.findMany({
