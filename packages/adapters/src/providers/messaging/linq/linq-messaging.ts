@@ -10,7 +10,7 @@ import type { MessagingMountContext } from "../../../messaging/messaging-platfor
 import {
   asRecord,
   defineMessagingPlatform,
-  MESSAGING_SEND_TIMEOUT_MS,
+  MESSAGING_PLATFORM_SEND_TIMEOUT_MS,
 } from "../../../messaging/messaging-platform-descriptor.js";
 import {
   clampLinqIdempotencyKey,
@@ -177,7 +177,7 @@ export function createLinqPlatform(
       if (linq.apiClient) {
         const bounded = linq.apiClient.withOptions({
           maxRetries: 0,
-          timeout: MESSAGING_SEND_TIMEOUT_MS,
+          timeout: MESSAGING_PLATFORM_SEND_TIMEOUT_MS,
           ...(options.linqTransport?.fetch ? { fetch: options.linqTransport.fetch } : {}),
         });
         // Ensure a pending openDM send always leaves from this connection's configured line.

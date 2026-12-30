@@ -20,7 +20,7 @@ import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
 import { MessagingDelivery } from "./messaging-delivery.js";
 import type { OutboundLane } from "./messaging-outbound-queue.js";
-import { MESSAGING_SEND_BACKUP_MS, MESSAGING_SEND_STALE_MS } from "./messaging-outbound-queue.js";
+import { MESSAGING_QUEUE_BACKUP_MS, MESSAGING_QUEUE_STALE_MS } from "./messaging-outbound-queue.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
 // `pnpm test:integration` provides; Graphile's schema is installed by the migration.
@@ -173,7 +173,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     const backup = await job(messagingSendJobKey(id!));
     expect(backup?.identifier).toBe("messaging.send");
     expect(backup!.run_at.getTime()).toBeGreaterThanOrEqual(
-      before + MESSAGING_SEND_BACKUP_MS - 1_000,
+      before + MESSAGING_QUEUE_BACKUP_MS - 1_000,
     );
 
     const rolledBack = lane();
@@ -233,7 +233,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     expect(sent).toEqual([]);
     const rescheduled = await job(messagingSendJobKey(id!));
     expect(rescheduled!.run_at.getTime()).toBeGreaterThan(
-      Date.now() + MESSAGING_SEND_STALE_MS - 5_000,
+      Date.now() + MESSAGING_QUEUE_STALE_MS - 5_000,
     );
 
     await owner.query(

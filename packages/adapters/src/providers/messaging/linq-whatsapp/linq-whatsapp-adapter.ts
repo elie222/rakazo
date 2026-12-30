@@ -19,7 +19,7 @@ import {
 } from "chat";
 import {
   asRecord,
-  MESSAGING_SEND_TIMEOUT_MS,
+  MESSAGING_PLATFORM_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
 import {
@@ -296,7 +296,7 @@ export class LinqWhatsAppAdapter implements Adapter<LinqWhatsAppThreadId, unknow
         method: "POST",
         headers,
         body: JSON.stringify({ parts: [{ type: "text", body: text }] }),
-        signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
+        signal: AbortSignal.timeout(MESSAGING_PLATFORM_SEND_TIMEOUT_MS),
       },
     );
 
@@ -374,7 +374,7 @@ export class LinqWhatsAppAdapter implements Adapter<LinqWhatsAppThreadId, unknow
     const response = await this.fetchImpl(`${this.baseUrl}/chats/${encodeURIComponent(chatId)}`, {
       method: "GET",
       headers: { authorization: `Bearer ${this.config.apiKey}` },
-      signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
+      signal: AbortSignal.timeout(MESSAGING_PLATFORM_SEND_TIMEOUT_MS),
     });
     if (response.status === 404) return null;
     if (!response.ok) {
