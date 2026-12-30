@@ -19,7 +19,8 @@ set -euo pipefail
 
 # A release pull request (branch release/vX.Y.Z) runs every suite.
 if [[ "${HEAD_REF:-}" == release/v* ]]; then
-  for area in web e2e www www_screenshots native windows_package desktop_smoke compose computer_lifecycle database_models all_packages; do echo "$area=true"; done
+  for area in web e2e www www_screenshots native windows_package desktop_smoke compose computer_lifecycle database_models postgres_full all_packages; do echo "$area=true"; done
+  echo "postgres_tests="
   echo "unit_shards=[1,2,3,4]"
   exit 0
 fi
@@ -38,10 +39,23 @@ desktop_smoke=false
 compose=false
 computer_lifecycle=false
 database_models=false
+postgres_full=false
+postgres_tests_list=()
 all_packages=false
 unit_packages=false
 unit_site=false
 while IFS= read -r file; do
+  case "$file" in
+    *.postgres.test.ts)
+      postgres_tests_list+=("$file")
+      ;;
+  esac
+  case "$file" in
+    packages/db/src/database/*.test.ts | packages/db/src/database/*.postgres.test.ts) ;;
+    packages/db/src/database/* | packages/db/src/spaces/space-members.ts | \
+      packages/db/prisma/schema.prisma | packages/db/prisma/migrations/*)
+      postgres_full=true ;;
+  esac
   case "$file" in
     apps/api/src/account/ai-decisions*.ts | packages/adapters/src/runs/lifecycle/run-lifecycle.ts | \
       packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts | packages/db/src/threads/events.ts | \
@@ -122,6 +136,7 @@ while IFS= read -r file; do
       compose=true
       computer_lifecycle=true
       database_models=true
+      postgres_full=true
       www=true
       www_screenshots=true
       all_packages=true
@@ -131,6 +146,7 @@ while IFS= read -r file; do
       compose=true
       computer_lifecycle=true
       database_models=true
+      postgres_full=true
       www=true
       www_screenshots=true
       all_packages=true
@@ -139,6 +155,7 @@ while IFS= read -r file; do
       compose=true
       computer_lifecycle=true
       database_models=true
+      postgres_full=true
       www=true
       www_screenshots=true
       all_packages=true
@@ -250,6 +267,10 @@ elif [[ "$unit_site" == true ]]; then
 else
   unit_shards="[]"
 fi
+postgres_tests=""
+if (( ${#postgres_tests_list[@]} > 0 )); then
+  postgres_tests="$(IFS=,; printf '%s' "${postgres_tests_list[*]}")"
+fi
 echo "web=$web"
 echo "e2e=$e2e"
 echo "www=$www"
@@ -260,5 +281,7 @@ echo "desktop_smoke=$desktop_smoke"
 echo "compose=$compose"
 echo "computer_lifecycle=$computer_lifecycle"
 echo "database_models=$database_models"
+echo "postgres_full=$postgres_full"
+echo "postgres_tests=$postgres_tests"
 echo "all_packages=$all_packages"
 echo "unit_shards=$unit_shards"
