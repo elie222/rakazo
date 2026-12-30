@@ -5,6 +5,13 @@ export class ResponseBodyTooLargeError extends Error {
   }
 }
 
+export class EmptyResponseBodyError extends Error {
+  constructor() {
+    super("Response has no body to read");
+    this.name = "EmptyResponseBodyError";
+  }
+}
+
 export async function readBoundedJsonResponse<T>(
   response: Response,
   maxBytes: number,
@@ -18,7 +25,9 @@ export async function readBoundedJsonResponse<T>(
     cancelResponseBody(response);
     throw new ResponseBodyTooLargeError(maxBytes);
   }
-  if (!response.body) return JSON.parse("") as T;
+  // An aborted caller gets its own reason even when there is nothing to read.
+  if (signal?.aborted) throw signal.reason ?? new Error("Request aborted");
+  if (!response.body) throw new EmptyResponseBodyError();
 
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
