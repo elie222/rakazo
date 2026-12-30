@@ -5,7 +5,11 @@ import type { AdapterContext, MessagingInboundEvent } from "@rakazo/adapter-kit"
 import { MAX_RETRY_AFTER_MS } from "@rakazo/core";
 import type { Adapter, ChatInstance } from "chat";
 import { describe, expect, it, vi } from "vitest";
-import { enrichSlackTeamRoom } from "../providers/messaging/slack/slack-messaging.js";
+import {
+  enrichSlackTeamRoom,
+  slackOutbound,
+} from "../providers/messaging/slack/slack-messaging.js";
+import { telegramOutbound } from "../providers/messaging/telegram/telegram-messaging.js";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
 import {
   ChatSdkMessagingSurface,
@@ -197,6 +201,115 @@ describe("ChatSdkMessagingSurface inbound", () => {
           "https://slack.com/api/users.info",
           "https://slack.com/api/users.info",
         ]);
+      } finally {
+        await surface.shutdown();
+      }
+    },
+  );
+
+  it.each([
+    ["adds the bot's mention", "ship it?", "<@UBOT> ship it?", ["mention"]],
+    ["keeps the bot's mention", "<@UBOT> ship it", "<@UBOT> ship it?", []],
+    ["mentions no one", "ship it", "ship it?", []],
+    ["mentions someone else", "ship it?", "<@UOTHER> ship it?", []],
+  ] as const)(
+    "delivers a Slack edit that %s only when it adds the mention",
+    async (_change, before, after, kinds) => {
+      const signingSecret = "test-slack-signing-secret";
+      const adapter = createSlackAdapter({
+        botToken: "xoxb-fake",
+        botUserId: "UBOT",
+        signingSecret,
+        webClientOptions: {
+          adapter: async (config) => ({
+            data: { ok: true, user: { name: "test-user", real_name: "Test User" } },
+            status: 200,
+            statusText: "OK",
+            headers: {},
+            config,
+            request: { path: "/api/users.info" },
+          }),
+        },
+      });
+      const surface = new ChatSdkMessagingSurface([
+        {
+          provider: "slack",
+          capabilities: { direct: true, groups: true, receipt: "reaction" },
+          adapter,
+          enrichTeamRoom: enrichSlackTeamRoom,
+        },
+      ]);
+      const events: MessagingInboundEvent[] = [];
+      surface.onInbound(async (event) => {
+        events.push(event);
+      });
+      const message = {
+        type: "message",
+        user: "USENDER",
+        ts: "1700000000.000002",
+        thread_ts: "1700000000.000001",
+      };
+      const body = JSON.stringify({
+        type: "event_callback",
+        team_id: "TTEST",
+        event_id: "EvEDIT",
+        authorizations: [{ user_id: "UBOT", is_bot: true }],
+        event: {
+          type: "message",
+          subtype: "message_changed",
+          hidden: true,
+          channel_type: "channel",
+          channel: "CTEST",
+          ts: "1700000100.000001",
+          message: {
+            ...message,
+            text: after,
+            files: [
+              {
+                id: "FTEST",
+                name: "new.pdf",
+                mimetype: "application/pdf",
+                size: 42,
+                url_private: "https://files.slack.com/new.pdf",
+                url_private_download: "https://files.slack.com/new.pdf",
+              },
+            ],
+            edited: { user: "USENDER", ts: "1700000100.000012" },
+          },
+          previous_message: { ...message, text: before },
+        },
+      });
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const signature = createHmac("sha256", signingSecret)
+        .update(`v0:${timestamp}:${body}`)
+        .digest("hex");
+
+      try {
+        const response = await surface.handleWebhook(
+          "slack",
+          new Request("https://rakazo.test/api/v1/messaging/webhook/slack", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-slack-request-timestamp": timestamp,
+              "x-slack-signature": `v0=${signature}`,
+            },
+            body,
+          }),
+        );
+
+        expect(response?.status).toBe(200);
+        expect(events.map((event) => event.type === "message" && event.kind)).toEqual(kinds);
+        // The edited message keeps its own id, so it stays one message downstream.
+        for (const event of events) {
+          expect(event).toMatchObject({
+            handle: message.ts,
+            workspaceId: "TTEST",
+            attachments: [{ name: "new.pdf", fetch: expect.any(Function) }],
+            replyThreadId: message.thread_ts,
+            editId: "1700000100.000012",
+          });
+        }
       } finally {
         await surface.shutdown();
       }
@@ -567,6 +680,49 @@ describe("ChatSdkMessagingSurface inbound", () => {
     ]);
   });
 
+  it("marks a message whose transport cannot prove its sender", async () => {
+    let service: string | null = "SMS";
+    const { surface, events } = createSurface({ transport: () => service });
+    await surface.handleWebhook(
+      "mock",
+      webhookRequest({ threadId: "mock:Duser:1", id: "m-1", text: "hi" }),
+    );
+    service = null;
+    await surface.handleWebhook(
+      "mock",
+      webhookRequest({ threadId: "mock:Duser:1", id: "m-2", text: "hi" }),
+    );
+    service = "iMessage";
+    await surface.handleWebhook(
+      "mock",
+      webhookRequest({ threadId: "mock:Duser:1", id: "m-3", text: "hi" }),
+    );
+
+    expect(events).toEqual([
+      expect.objectContaining({ transport: "SMS", senderUnverified: true }),
+      expect.objectContaining({ senderUnverified: true }),
+      expect.not.objectContaining({ senderUnverified: expect.anything() }),
+    ]);
+    expect(events[2]).toMatchObject({ transport: "iMessage" });
+  });
+
+  it("still delivers a group message whose name lookup throws", async () => {
+    const { surface, events } = createSurface({
+      fetchChannelName: () => {
+        throw new Error("unexpected thread id");
+      },
+    });
+    const response = await surface.handleWebhook(
+      "mock",
+      webhookRequest({ threadId: "mock:C1:9", id: "m-2", text: "group hello" }),
+    );
+
+    expect(response?.status).toBe(200);
+    expect(events).toEqual([
+      expect.objectContaining({ content: "group hello", channelName: null }),
+    ]);
+  });
+
   it("drops non-DM events for platforms without group support", async () => {
     const { surface, events } = createSurface({
       capabilities: { direct: true, groups: false, receipt: null },
@@ -740,7 +896,10 @@ describe("ChatSdkMessagingSurface webhook plumbing", () => {
 
 describe("ChatSdkMessagingSurface outbound", () => {
   it("posts Telegram replies as Markdown", async () => {
-    const { surface, adapter } = createSurface({ provider: "telegram" });
+    const { surface, adapter } = createSurface({
+      provider: "telegram",
+      outbound: telegramOutbound,
+    });
     const body = "# Heading\n\n**bold** and [link](https://example.test)";
 
     await surface.sendToThread({ threadId: "telegram:123", body }, context);
@@ -751,7 +910,7 @@ describe("ChatSdkMessagingSurface outbound", () => {
   });
 
   it.each(["whatsapp", "lark", "slack"])("posts %s replies as Markdown", async (provider) => {
-    const { surface, adapter } = createSurface({ provider });
+    const { surface, adapter } = createSurface({ provider, outbound: { markdown: true } });
     const body = "**bold** and [link](https://example.test)";
     const threadId = `${provider}:C1:9`;
 
@@ -761,7 +920,11 @@ describe("ChatSdkMessagingSurface outbound", () => {
   });
 
   it("posts Photon iMessage replies as Markdown under the adapter's own thread ids", async () => {
-    const { surface, adapter } = createSurface({ provider: "photon", adapterName: "imessage" });
+    const { surface, adapter } = createSurface({
+      provider: "photon",
+      adapterName: "imessage",
+      outbound: { markdown: true },
+    });
     const body = "**bold** and [link](https://example.test)";
 
     await surface.sendToThread({ threadId: "photon:any;-;+15550001111", body }, context);
@@ -806,6 +969,7 @@ describe("ChatSdkMessagingSurface outbound", () => {
     const surface = new ChatSdkMessagingSurface([
       {
         provider: "slack",
+        outbound: slackOutbound,
         capabilities: { direct: true, groups: true, receipt: "reaction" },
         adapter,
       },
@@ -825,7 +989,10 @@ describe("ChatSdkMessagingSurface outbound", () => {
   });
 
   it("posts a Telegram image attachment as a photo", async () => {
-    const { surface, adapter } = createSurface({ provider: "telegram" });
+    const { surface, adapter } = createSurface({
+      provider: "telegram",
+      outbound: telegramOutbound,
+    });
     const data = new Uint8Array([1, 2, 3]);
 
     await surface.sendToThread(
@@ -850,7 +1017,10 @@ describe("ChatSdkMessagingSurface outbound", () => {
     ["an SVG", "logo.svg", "image/svg+xml", 3],
     ["an image over the photo limit", "scan.png", "image/png", 10_000_001],
   ])("uploads %s to Telegram as a document", async (_label, name, mimeType, size) => {
-    const { surface, adapter } = createSurface({ provider: "telegram" });
+    const { surface, adapter } = createSurface({
+      provider: "telegram",
+      outbound: telegramOutbound,
+    });
     const data = new Uint8Array(size);
 
     await surface.sendToThread(
@@ -868,7 +1038,10 @@ describe("ChatSdkMessagingSurface outbound", () => {
   });
 
   it("fails a file over Telegram's upload limit without retrying it", async () => {
-    const { surface, adapter } = createSurface({ provider: "telegram" });
+    const { surface, adapter } = createSurface({
+      provider: "telegram",
+      outbound: telegramOutbound,
+    });
     const attachment = {
       name: "video.mp4",
       mimeType: "video/mp4",

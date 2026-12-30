@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import type {
   AdapterContext,
   CommandRequest,
@@ -9,24 +10,34 @@ import type {
   SandboxProvider,
   ScreenRequest,
   ScreenSession,
+  StreamedPortableFile,
   TerminalRequest,
+  WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { deadlineSignal, retry, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { installPageBrowserCommand, privatePageInput } from "../../browser/page-browser-install.js";
-import { shouldSkipPortableWorkspaceFile } from "../../storage/workspace-save-policy.js";
+import { readWorkspaceArchive } from "../../storage/workspace-archive.js";
+import {
+  shouldSkipPortableWorkspaceFile,
+  workspaceSaveFindCommand,
+  workspaceTarOptions,
+} from "../../storage/workspace-save-policy.js";
 import { sandboxIdleMs } from "../computer-idle.js";
 import { writePortableFilesInBatches } from "../computer-workspace.js";
+import { PAGE_BROWSER_INTERRUPTED } from "../screens/computer-screens.js";
 import {
   normalizeWorkspacePath,
   shellQuote,
   workspaceCwd,
   workspacePath,
+  workspaceRelativePath,
 } from "../screens/computer-support.js";
 import {
+  INSTALL_LINUX_BROWSER,
   LinuxDesktop,
   LinuxDesktopSandbox,
   onBotScreen,
@@ -38,12 +49,24 @@ import {
   isSandboxUnsafeStopError,
   sandboxNotFoundError,
 } from "./sandbox-errors.js";
+import { isSandboxAsleep } from "./sandbox-status.js";
+import {
+  ARCHIVE_TOLERATED_ERRORS,
+  FIND_ENTRY_FORMAT,
+  onlyArchiveErrors,
+  parseFindEntries,
+  VANISHED_ENTRY_ERROR,
+} from "./workspace-shell.js";
 
 const DISPLAY_START = 20;
 /** The page tools are optional, so a stalled download gives up as Boat's and Daytona's do. */
 const PAGE_BROWSER_INSTALL_MS = 120_000;
 const REMOTE_WORKSPACE = "/home/user/rakazo-home";
 const REMOTE_BROWSER_PROFILES = `${REMOTE_WORKSPACE}/.browser-profiles`;
+const REMOTE_ARCHIVE_PREFIX = "/tmp/rakazo-workspace-export-";
+/** Each part is one read, held in memory until the archive reader has consumed it. */
+const REMOTE_ARCHIVE_PART_BYTES = 32 * 1024 * 1024;
+const REMOTE_ARCHIVE_TIMEOUT_MS = 30 * 60_000;
 
 /** Common boundary used by the E2B, Novita and instabox desktop SDKs. */
 export interface CommandResult {
@@ -73,6 +96,8 @@ export interface RemoteDesktop {
   readSize?(): Promise<ComputerSize | undefined>;
   setTimeout(timeoutMs: number): Promise<void>;
   getHost(port: number): string;
+  /** For a provider that publishes no host: the proxy reaches each screen port through this. */
+  tunnel?: { url(port: number): string; headers: Record<string, string> };
   commands: {
     run(
       command: string,
@@ -88,6 +113,39 @@ export interface RemoteDesktop {
       files: Array<{ path: string; data: ArrayBuffer }>,
       options: { signal?: AbortSignal },
     ): Promise<unknown>;
+  };
+}
+
+/** Lists a folder with `find` for a provider whose API has no file listing. */
+export async function listRemoteEntries(
+  run: (command: string) => Promise<CommandResult>,
+  path: string,
+): Promise<EntryInfo[]> {
+  const result = await run(
+    `find ${shellQuote(path)} -mindepth 1 -maxdepth 1 -printf '${FIND_ENTRY_FORMAT}'`,
+  );
+  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `cannot list ${path}`);
+  return parseFindEntries(result.stdout).map((entry) => ({
+    name: entry.path,
+    type: entry.type === "f" ? "file" : entry.type === "d" ? "dir" : "other",
+    size: entry.size,
+    mode: entry.mode,
+  }));
+}
+
+/** A file's size and mode from `stat`, for a provider whose API has no file info. */
+export async function remoteEntryInfo(
+  run: (command: string) => Promise<CommandResult>,
+  path: string,
+): Promise<EntryInfo> {
+  const result = await run(`stat -L -c '%s %a' -- ${shellQuote(path)}`);
+  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `no such file: ${path}`);
+  const [size, mode] = result.stdout.trim().split(" ");
+  return {
+    name: path.split("/").at(-1) ?? path,
+    type: "file",
+    size: Number(size),
+    mode: Number.parseInt(mode ?? "0", 8),
   };
 }
 
@@ -110,6 +168,7 @@ export interface RemoteDesktopSdk {
   ): Promise<RemoteDesktop>;
   keepAlive?(id: string, options: { apiKey: string; timeoutMs: number }): Promise<void>;
   /** Reads the sandbox's status without resuming it. */
+  isStopped?(id: string, options: { apiKey: string; signal: AbortSignal }): Promise<boolean>;
   isRunning?(id: string, options: { apiKey: string; signal: AbortSignal }): Promise<boolean>;
   pause(id: string, options: { apiKey: string }): Promise<unknown>;
   kill(id: string, options: { apiKey: string }): Promise<boolean>;
@@ -175,8 +234,13 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
     },
     runWithInput: (computer, command, input, timeoutMs, context) =>
       this.runWithPrivateInput(computer, command, input, timeoutMs, context),
-    screenUrl: async (computer, port) =>
-      `https://${(await this.box(computer)).getHost(port)}/vnc.html`,
+    screenUrl: async (computer, port) => {
+      const box = await this.box(computer);
+      // The host only names the screen inside the tunnel; without one it reaches nothing.
+      return box.tunnel
+        ? `http://screen.invalid:${port}/vnc.html`
+        : `https://${box.getHost(port)}/vnc.html`;
+    },
   });
   private readonly boxes = new Map<string, RemoteDesktop>();
   private readonly connections = new Map<string, Promise<RemoteDesktop>>();
@@ -194,6 +258,8 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
       template: string;
       fallbackTemplate?: string;
       isTimeoutError: (error: unknown) => boolean;
+      /** The provider's stock image has no browser, so setup installs one. */
+      installsBrowser?: boolean;
       /** Installs and serves the page tools; set only where they were verified on its computers. */
       pageBrowser?: boolean;
     },
@@ -310,10 +376,13 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
       providerKind?: ComputerRef["kind"];
       size?: ComputerSize;
     },
-    _context: AdapterContext,
+    context: AdapterContext,
   ): Promise<ComputerRef> {
     if (request.providerRef && request.providerKind === this.config.id) {
       try {
+        const cached = this.boxes.get(request.providerRef);
+        const started = await isSandboxAsleep(this.config, request.providerRef, context.signal);
+        if (started && cached) this.drop(request.providerRef, cached);
         if (request.size && this.config.sdk.resize) {
           await this.config.sdk.resize(request.providerRef, request.size, {
             apiKey: this.config.apiKey,
@@ -335,6 +404,7 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
           kind: this.config.id,
           providerRef: desktop.sandboxId,
           fresh: false,
+          ...(started && { started: true }),
           ...(size && { size }),
         };
       } catch (error) {
@@ -361,14 +431,32 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
-    if (computer.kind !== this.config.id || !this.config.sdk.isRunning) return false;
+    return this.checkState(computer, context, "isRunning");
+  }
+
+  async isStopped(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
+    return this.checkState(computer, context, "isStopped");
+  }
+
+  private async checkState(
+    computer: ComputerRef,
+    context: AdapterContext,
+    check: "isRunning" | "isStopped",
+  ) {
+    const sdk = this.config.sdk;
+    if (computer.kind !== this.config.id || !sdk[check]) return false;
     try {
-      return await this.config.sdk.isRunning(sandboxId(computer), {
-        apiKey: this.config.apiKey,
-        signal: context.signal,
-      });
+      const signal =
+        check === "isStopped" ? deadlineSignal(15_000, context.signal) : context.signal;
+      return await withAbort(
+        sdk[check](sandboxId(computer), {
+          apiKey: this.config.apiKey,
+          signal,
+        }),
+        signal,
+      );
     } catch (error) {
-      if (isSandboxGoneError(error)) return false;
+      if (check === "isRunning" && isSandboxGoneError(error)) return false;
       throw error;
     }
   }
@@ -376,7 +464,10 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     if (computer.fresh)
       await this.use(computer, (desktop) => desktop.files.makeDir(REMOTE_WORKSPACE));
-    const result = await this.runSetupCommand(computer, PREPARE_LINUX_DESKTOP, context.signal);
+    const setup = this.config.installsBrowser
+      ? [PREPARE_LINUX_DESKTOP, INSTALL_LINUX_BROWSER].join("\n")
+      : PREPARE_LINUX_DESKTOP;
+    const result = await this.runSetupCommand(computer, setup, context.signal);
     if (result.exitCode !== 0)
       throw new Error(result.stderr || "could not prepare computer desktop tools");
     if (this.config.pageBrowser) await this.installPageBrowser(computer, context);
@@ -414,7 +505,6 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
       unsafeStop = isSandboxUnsafeStopError(error);
       if (unsafeStop) throw error;
       context.signal.throwIfAborted();
-      // A deleted computer is not ready.
       if (isSandboxGoneError(error)) throw error;
     } finally {
       clearTimeout(timer);
@@ -475,7 +565,7 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
         if (isSandboxGoneError(error) || unsafeStop) throw error;
         context.signal.throwIfAborted();
         // The bot gets the page tools' own failure, never the provider's error text.
-        throw new Error("Page browser unavailable or interrupted");
+        throw new Error(PAGE_BROWSER_INTERRUPTED);
       }
       context.signal.throwIfAborted();
       return { code: result.exitCode, stdout: result.stdout };
@@ -516,7 +606,9 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   ): AsyncIterable<ProcessEvent> {
     const request = onBotScreen(requested, context, DISPLAY_START);
     const result = await this.run(computer, sandboxCommandArgv(request).map(shellQuote).join(" "), {
-      cwd: workspaceCwd(REMOTE_WORKSPACE, request.cwd, ["/home/user"]),
+      cwd: request.outsideWorkspace
+        ? "/tmp"
+        : workspaceCwd(REMOTE_WORKSPACE, request.cwd, ["/home/user"]),
       envs: request.env,
       signal: context.signal,
       timeoutMs: boundedSandboxCommandTimeoutMs(request.timeoutMs),
@@ -550,7 +642,12 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   private withTrafficAccess<T extends { url: string | null }>(
     computer: ComputerRef,
     session: T,
-  ): T & { headers?: Record<string, string> } {
+  ): T & { headers?: Record<string, string>; tunnel?: string } {
+    const tunnel = this.boxes.get(sandboxId(computer))?.tunnel;
+    if (tunnel && session.url) {
+      const port = Number(new URL(session.url).port);
+      return { ...session, tunnel: tunnel.url(port), headers: tunnel.headers };
+    }
     const header = this.config.trafficAccessHeader;
     if (!header) return session;
     const token = this.boxes.get(sandboxId(computer))?.trafficAccessToken;
@@ -563,7 +660,7 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
     directory: string,
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]> {
-    const relative = normalizeWorkspacePath(directory);
+    const relative = workspaceRelativePath(REMOTE_WORKSPACE, directory);
     const entries = await this.use(computer, (desktop) =>
       desktop.files.list(workspacePath(REMOTE_WORKSPACE, relative), { signal: context.signal }),
     );
@@ -610,13 +707,56 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   async *exportWorkspace(
     computer: ComputerRef,
     context: AdapterContext,
-  ): AsyncIterable<PortableFile> {
+    limits?: WorkspaceExportLimits,
+  ): AsyncIterable<PortableFile | StreamedPortableFile> {
     const desktop = await this.box(computer);
     await this.desktops.stopBrowsers(computer, context);
     try {
-      yield* keepingAwake(desktop, walkRemoteWorkspace(desktop, "", context));
+      yield* keepingAwake(desktop, this.readWorkspaceArchive(computer, desktop, context, limits));
     } catch (error) {
       throw await this.recover(computer, desktop, error);
+    }
+  }
+
+  /**
+   * One archive, read in a few large parts: a request per file pays the provider's round trip
+   * thousands of times for the browser profiles, which held a Team computer for minutes.
+   */
+  private async *readWorkspaceArchive(
+    computer: ComputerRef,
+    desktop: RemoteDesktop,
+    context: AdapterContext,
+    limits: WorkspaceExportLimits | undefined,
+  ): AsyncIterable<PortableFile | StreamedPortableFile> {
+    const archive = `${REMOTE_ARCHIVE_PREFIX}${randomUUID()}`;
+    try {
+      const result = await this.run(
+        computer,
+        `bash -c ${shellQuote(archiveRemoteWorkspaceCommand(archive))}`,
+        { signal: context.signal, timeoutMs: REMOTE_ARCHIVE_TIMEOUT_MS },
+      );
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `could not archive ${this.config.label} workspace (exit ${result.exitCode})`,
+        );
+      }
+      const parts = Number(result.stdout.trim());
+      async function* chunks() {
+        for (let part = 0; part < parts; part++) {
+          yield await desktop.files.read(remoteArchivePart(archive, part), {
+            format: "bytes",
+            signal: context.signal,
+          });
+        }
+      }
+      for await (const file of readWorkspaceArchive(chunks(), limits)) {
+        if (!shouldSkipPortableWorkspaceFile(file.path)) yield file;
+      }
+    } finally {
+      await bestEffort(
+        "remove remote workspace archive",
+        desktop.commands.run(`rm -f -- ${archive}.*`, { timeoutMs: 10_000 }),
+      );
     }
   }
 
@@ -806,43 +946,36 @@ function extendEveryMs(): number {
   return Math.min(60_000, sandboxIdleMs() / 3);
 }
 
-async function* walkRemoteWorkspace(
-  desktop: RemoteDesktop,
-  directory: string,
-  context: AdapterContext,
-): AsyncIterable<PortableFile> {
-  const entries = await desktop.files.list(workspacePath(REMOTE_WORKSPACE, directory), {
-    signal: context.signal,
-  });
-  const files: Array<{ relative: string; mode: number }> = [];
-  const directories: string[] = [];
-  for (const entry of entries) {
-    const relative = normalizeWorkspacePath(directory ? `${directory}/${entry.name}` : entry.name);
-    if (shouldSkipPortableWorkspaceFile(relative, entry.type === "dir")) continue;
-    if (entry.type === "dir") directories.push(relative);
-    else if (entry.type === "file") files.push({ relative, mode: entry.mode });
-  }
-  for (let index = 0; index < files.length; index += 8) {
-    const batch = await Promise.all(
-      files.slice(index, index + 8).map(async ({ relative, mode }) => {
-        const content = await desktop.files
-          .read(workspacePath(REMOTE_WORKSPACE, relative), {
-            format: "bytes",
-            signal: context.signal,
-          })
-          .catch((error) => {
-            if (relative.startsWith(".browser-profiles/")) return undefined;
-            throw error;
-          });
-        if (!content) return undefined;
-        return { path: relative, content, executable: Boolean(mode & 0o100) };
-      }),
-    );
-    for (const file of batch) {
-      if (file) yield file;
-    }
-  }
-  for (const relative of directories) yield* walkRemoteWorkspace(desktop, relative, context);
+/**
+ * Writes the files a save keeps as a gzipped pax tar split into numbered parts beside `archive`,
+ * and prints how many parts there are. tar stores hard links as files and never selects a
+ * symbolic link. A file or folder that vanished mid-walk or mid-archive is left out; any other
+ * error fails it.
+ */
+export function archiveRemoteWorkspaceCommand(
+  archive: string,
+  workspace = REMOTE_WORKSPACE,
+): string {
+  const tolerated = onlyArchiveErrors("errors", ARCHIVE_TOLERATED_ERRORS);
+  return [
+    `archive=${archive}`,
+    // Archives an interrupted export left behind.
+    `find /tmp -maxdepth 1 -name '${path.posix.basename(REMOTE_ARCHIVE_PREFIX)}*' -mmin +60 -delete 2>/dev/null`,
+    `cd ${shellQuote(workspace)} || exit 2`,
+    // An entry that vanishes mid-walk, as a bot's own command can remove one, is left out.
+    `${workspaceSaveFindCommand()} -print0 > "$archive.list" 2> "$archive.find-errors" || { [ $? -eq 1 ] && ${onlyArchiveErrors("find-errors", [VANISHED_ENTRY_ERROR])}; } || exit 2`,
+    "set -o pipefail",
+    // tar's own status tells a vanished file (1, or 2 with only tolerated errors) from a failure.
+    `{ tar --create ${workspaceTarOptions.join(" ")} --null --no-recursion --files-from="$archive.list" --file=- 2> "$archive.errors"; echo $? > "$archive.status"; } | gzip -1 | split -b ${REMOTE_ARCHIVE_PART_BYTES} -d -a 4 - "$archive.part." || exit 1`,
+    'tar_status=$(cat "$archive.status")',
+    `if [ "$tar_status" -eq 2 ] && ${tolerated}; then tar_status=0; fi`,
+    'case "$tar_status" in 0|1) ;; *) exit 1 ;; esac',
+    'ls -1 "$archive".part.* | wc -l',
+  ].join("\n");
+}
+
+function remoteArchivePart(archive: string, part: number): string {
+  return `${archive}.part.${String(part).padStart(4, "0")}`;
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {

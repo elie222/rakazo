@@ -1,33 +1,152 @@
-import type { Routine, RpcInput } from "@rakazo/contracts";
+import type { Routine, RoutineEventWhere, RoutineSubscription, RpcInput } from "@rakazo/contracts";
+import {
+  filtersForActiveTriggers,
+  routineEventTriggers,
+  SpaceEventTopicSchema,
+  subscriptionsFromLegacyRoutine,
+} from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
   cronFromPreset,
   draftFromRoutine,
   isOneShotRoutineCrons,
+  routineCanEnd,
   routineComputerUpdate,
+  routineDraftEndsAt,
+  routineEndUpdate,
+  routineEventTriggered,
+  routinePreferenceUpdate,
+  routineSubscriptionUpdate,
 } from "@rakazo/core";
 import type { RoutineWebTrigger } from "./routine";
-import { routineTriggerNames } from "./routine";
+import { routineWebTriggers } from "./routine";
+
+/** Raised when webhook key provisioning itself was refused, distinct from routine save denial. */
+export class WebhookKeyForbiddenError extends Error {
+  readonly code = "FORBIDDEN";
+  constructor(cause?: unknown) {
+    super("Only the bot's creator can set its webhook key.", { cause });
+  }
+}
+
+type MobileSpaceEventDraft = {
+  topic: string;
+  contains?: string[];
+  where?: RoutineEventWhere;
+};
 
 /**
- * The editor's draft. A web-only trigger is left out until the person removes it here, so a
- * draft only ever turns one off.
+ * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
+ * turns any of them off, and can turn a webhook, Space event, or chat app on.
  */
 export type MobileRoutineDraft = RoutineDraft &
   Partial<Pick<Routine, RoutineWebTrigger>> & {
     /** Set once the owner flips "Use my computer"; see Routine.useComputer. */
     useComputer?: boolean;
+    /** Space event subscriptions edited on mobile; undefined keeps whatever the routine already has. */
+    spaceEvents?: MobileSpaceEventDraft[];
+    /** External app push trigger subscriptions; undefined keeps whatever the routine already has. */
+    appTriggers?: Array<Extract<RoutineSubscription, { kind: "app" }>>;
   };
 
-/** The routine as this draft would leave it, for the triggers mobile can only remove. */
-export function routineWithDraftTriggers(routine: Routine, draft: MobileRoutineDraft): Routine {
+export function routineSpaceEvents(
+  routine: Pick<Routine, "subscriptions"> | null,
+): MobileSpaceEventDraft[] {
+  return (routine?.subscriptions ?? [])
+    .filter((sub): sub is Extract<RoutineSubscription, { kind: "event" }> => sub.kind === "event")
+    .map(({ topic, contains, where }) => ({
+      topic,
+      ...(contains ? { contains } : {}),
+      ...(where ? { where } : {}),
+    }));
+}
+
+export function routineAppTriggers(
+  routine: Pick<Routine, "subscriptions"> | null,
+): Array<Extract<RoutineSubscription, { kind: "app" }>> {
+  return (routine?.subscriptions ?? []).filter(
+    (sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app",
+  );
+}
+
+function effectiveAppTriggers(
+  draft: MobileRoutineDraft,
+  source: Routine | null,
+): Array<Extract<RoutineSubscription, { kind: "app" }>> {
+  return draft.appTriggers ?? routineAppTriggers(source);
+}
+
+function effectiveSpaceEvents(
+  draft: MobileRoutineDraft,
+  source: Routine | null,
+): MobileSpaceEventDraft[] {
+  return draft.spaceEvents ?? routineSpaceEvents(source);
+}
+
+function validateSpaceEvents(
+  events: readonly MobileSpaceEventDraft[],
+): Array<Extract<RoutineSubscription, { kind: "event" }>> | null {
+  const seen = new Set<string>();
+  const out: Array<Extract<RoutineSubscription, { kind: "event" }>> = [];
+  for (const item of events) {
+    const parsed = SpaceEventTopicSchema.safeParse(item.topic);
+    if (!parsed.success || seen.has(parsed.data)) return null;
+    seen.add(parsed.data);
+    out.push({
+      kind: "event",
+      topic: parsed.data,
+      ...(item.contains?.length ? { contains: item.contains } : {}),
+      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
+    });
+  }
+  return out;
+}
+
+/** The routine as this draft would leave it, for the triggers mobile can't edit. */
+export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigger>>(
+  routine: R,
+  draft: MobileRoutineDraft,
+): R {
   return {
     ...routine,
-    ...(draft.webhookEnabled === false ? { webhookEnabled: false } : {}),
+    ...(draft.webhookEnabled !== undefined ? { webhookEnabled: draft.webhookEnabled } : {}),
     ...(draft.githubEnabled === false ? { githubEnabled: false } : {}),
-    ...(draft.messageProvider === null ? { messageProvider: null } : {}),
+    ...(draft.messageProvider !== undefined ? { messageProvider: draft.messageProvider } : {}),
     ...(draft.watch === null ? { watch: null } : {}),
   };
+}
+
+const NO_WEB_TRIGGERS: Pick<Routine, RoutineWebTrigger> = {
+  webhookEnabled: false,
+  githubEnabled: false,
+  messageProvider: null,
+  watch: null,
+};
+
+/** The web-only triggers a draft would save: those of the routine it edits or copies, if any. */
+export function draftWebTriggers(
+  source: Routine | null,
+  draft: MobileRoutineDraft,
+): Pick<Routine, RoutineWebTrigger> {
+  return routineWithDraftTriggers(source ?? NO_WEB_TRIGGERS, draft);
+}
+
+/** Whether something outside starts the routine the draft would save. */
+export function routineDraftEventTriggered(
+  draft: MobileRoutineDraft,
+  source: Routine | null,
+): boolean {
+  const web = draftWebTriggers(source, draft);
+  return (
+    routineEventTriggered({
+      webhookEnabled: web.webhookEnabled,
+      githubEnabled: web.githubEnabled,
+      messageProvider: web.messageProvider,
+      emailSenders: draft.emailSenders,
+    }) ||
+    effectiveSpaceEvents(draft, source).length > 0 ||
+    effectiveAppTriggers(draft, source).length > 0
+  );
 }
 
 /** A one-shot is set up from chat with its run time; its schedule can't change here. */
@@ -41,7 +160,7 @@ function sameCrons(a: string[], b: string[]): boolean {
 
 /**
  * What an update would change, compared as the editor writes it. Web-only triggers are sent
- * only when removed here, and the routine's own model never is, so the server keeps them.
+ * only when changed here, and the routine's own model never is, so the server keeps them.
  */
 function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
   const crons = draft.schedules.map(cronFromPreset);
@@ -49,21 +168,61 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
   const savedCrons = draftFromRoutine(routine).schedules.map(cronFromPreset);
   const name = draft.name !== routine.name ? draft.name.trim() : undefined;
   const prompt = draft.prompt !== routine.prompt ? draft.prompt.trim() : undefined;
+  const savedEvents = routineSpaceEvents(routine);
+  const nextEvents = effectiveSpaceEvents(draft, routine);
+  const savedApps = routineAppTriggers(routine);
+  const nextApps = effectiveAppTriggers(draft, routine);
+  const eventsChanged =
+    JSON.stringify(nextEvents) !== JSON.stringify(savedEvents) ||
+    JSON.stringify(nextApps) !== JSON.stringify(savedApps);
+
+  const effectiveLegacy = {
+    webhookEnabled: draft.webhookEnabled ?? routine.webhookEnabled,
+    githubEnabled: draft.githubEnabled ?? routine.githubEnabled,
+    messageProvider:
+      draft.messageProvider !== undefined ? draft.messageProvider : routine.messageProvider,
+    emailSenders: draft.emailSenders,
+    eventFilters:
+      draft.messageProvider !== undefined && draft.messageProvider !== routine.messageProvider
+        ? { ...routine.eventFilters, chat: undefined }
+        : routine.eventFilters,
+  };
+  const triggersChanged =
+    eventsChanged ||
+    effectiveLegacy.webhookEnabled !== routine.webhookEnabled ||
+    effectiveLegacy.githubEnabled !== routine.githubEnabled ||
+    effectiveLegacy.messageProvider !== routine.messageProvider ||
+    effectiveLegacy.emailSenders !== routine.emailSenders;
+  const validatedEvents = triggersChanged ? validateSpaceEvents(nextEvents) : null;
   return {
     ...(name !== undefined ? { name } : {}),
     ...(prompt !== undefined ? { prompt } : {}),
     ...(!routineScheduleLocked(routine) && !sameCrons(crons, savedCrons) ? { crons } : {}),
-    ...(draft.emailSenders !== routine.emailSenders ? { emailSenders: draft.emailSenders } : {}),
+
     ...(draft.active !== routine.active ? { active: draft.active } : {}),
-    ...(draft.webhookEnabled === false && routine.webhookEnabled ? { webhookEnabled: false } : {}),
-    ...(draft.githubEnabled === false && routine.githubEnabled ? { githubEnabled: false } : {}),
-    ...(draft.messageProvider === null && routine.messageProvider ? { messageProvider: null } : {}),
+    ...routinePreferenceUpdate(draft, routine),
+    ...(validatedEvents
+      ? routineSubscriptionUpdate(routine, [
+          ...subscriptionsFromLegacyRoutine(effectiveLegacy),
+          ...validatedEvents,
+          ...nextApps,
+        ])
+      : {}),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
+    ...routineEndUpdate(
+      routine,
+      draft.endsOn,
+      routineCanEnd(
+        routineScheduleLocked(routine) ? routine.crons : crons,
+        draft.watch !== null && routine.watch !== null,
+        routineDraftEventTriggered(draft, routine),
+      ),
+    ),
     ...routineComputerUpdate(routine, {
       useComputer: draft.useComputer,
       name: name ?? routine.name,
       prompt: prompt ?? routine.prompt,
-      eventTriggered: Boolean(draft.emailSenders),
+      eventTriggered: routineDraftEventTriggered(draft, routine),
     }),
   };
 }
@@ -72,14 +231,28 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
 export function routineDraftChanged(draft: MobileRoutineDraft, routine: Routine | null): boolean {
   if (!routine) {
     return Boolean(
-      draft.name.trim() || draft.prompt.trim() || draft.schedules.length || draft.emailSenders,
+      draft.name.trim() ||
+        draft.prompt.trim() ||
+        draft.schedules.length ||
+        draft.emailSenders ||
+        draft.webhookEnabled ||
+        draft.messageProvider ||
+        draft.spaceEvents?.length,
     );
+  }
+  if (
+    (draft.spaceEvents !== undefined &&
+      JSON.stringify(draft.spaceEvents) !== JSON.stringify(routineSpaceEvents(routine))) ||
+    (draft.appTriggers !== undefined &&
+      JSON.stringify(draft.appTriggers) !== JSON.stringify(routineAppTriggers(routine)))
+  ) {
+    return true;
   }
   return Object.keys(routineChanges(draft, routine)).length > 0;
 }
 
 export type RoutineSaveRequest =
-  | { error: "name" | "prompt" | "trigger" }
+  | { error: "name" | "prompt" | "trigger" | "topic" }
   | { create: RpcInput<"routines/create"> }
   | { update: RpcInput<"routines/update"> }
   | { unchanged: true };
@@ -92,6 +265,7 @@ export function routineSaveRequest(
   draft: MobileRoutineDraft,
   routine: Routine | null,
   botId: string,
+  /** The account's zone (or the device's when unset), for a new routine that isn't a copy. */
   timezone: string,
   /**
    * For a new routine started as a copy: the triggers and settings it keeps from it. Not its model,
@@ -107,28 +281,77 @@ export function routineSaveRequest(
   // Triggers this editor doesn't show still count; the email one counts as the draft has it.
   const source = routine ?? copyOf;
   const kept = source ? routineWithDraftTriggers(source, draft) : null;
-  const otherTriggers = kept
-    ? routineTriggerNames({ ...kept, emailSenders: null }).length > 0
-    : false;
-  if (!crons.length && !draft.emailSenders && !otherTriggers) return { error: "trigger" };
+  const otherTriggers = routineWebTriggers(draftWebTriggers(source, draft)).length > 0;
+  const spaceEvents = effectiveSpaceEvents(draft, source);
+  const appTriggers = effectiveAppTriggers(draft, source);
+  const validatedSpaceEvents = validateSpaceEvents(spaceEvents);
+  if (!validatedSpaceEvents) return { error: "topic" };
+  if (
+    !crons.length &&
+    !draft.emailSenders &&
+    !otherTriggers &&
+    !validatedSpaceEvents.length &&
+    !appTriggers.length
+  ) {
+    return { error: "trigger" };
+  }
   if (!routine) {
+    const zone = draft.timezone ?? timezone;
+    const endsAt = routineDraftEndsAt(
+      draft.endsOn,
+      routineCanEnd(crons, Boolean(kept?.watch), routineDraftEventTriggered(draft, copyOf)),
+      zone,
+    );
+    const eventFilters = kept
+      ? filtersForActiveTriggers(
+          kept.eventFilters,
+          routineEventTriggers({
+            ...kept,
+            messageProvider:
+              kept.messageProvider === source?.messageProvider ? kept.messageProvider : null,
+            emailSenders: draft.emailSenders,
+          }),
+        )
+      : undefined;
+    const createLegacy = kept
+      ? {
+          webhookEnabled: kept.webhookEnabled,
+          githubEnabled: kept.githubEnabled,
+          messageProvider: kept.messageProvider,
+          emailSenders: draft.emailSenders,
+          eventFilters,
+        }
+      : {
+          webhookEnabled: Boolean(draft.webhookEnabled),
+          githubEnabled: false,
+          messageProvider: draft.messageProvider ?? null,
+          emailSenders: draft.emailSenders,
+          eventFilters: {},
+        };
     return {
       create: {
         botId,
         name,
         prompt,
         crons,
-        timezone,
+        timezone: zone,
         active: draft.active,
+        sendToMessagingApp: draft.sendToMessagingApp,
+        ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,
-        ...(draft.emailSenders ? { emailSenders: draft.emailSenders } : {}),
+        subscriptions: [
+          ...subscriptionsFromLegacyRoutine(createLegacy),
+          ...validatedSpaceEvents,
+          ...appTriggers,
+        ],
         ...(kept
           ? {
-              webhookEnabled: kept.webhookEnabled,
-              githubEnabled: kept.githubEnabled,
-              messageProvider: kept.messageProvider,
-              watch: kept.watch,
+              watch:
+                kept.watch && eventFilters?.watch
+                  ? { ...kept.watch, filter: eventFilters.watch }
+                  : kept.watch,
               inChat: kept.inChat,
+              ...(eventFilters?.watch ? { eventFilters: { watch: eventFilters.watch } } : {}),
             }
           : {}),
       },

@@ -4,6 +4,7 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
+import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import { createRepos } from "./bot-repository.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -77,6 +78,7 @@ describePostgres("listBots sidebar previews (PostgreSQL)", () => {
   let close: () => Promise<void>;
   let owner: { userId: string; spaceId: string };
   let reads: MessageRead[] = [];
+  let longThreadId: string;
   let longUpdatedAt = "";
   let peerUpdatedAt = "";
   let shortUpdatedAt = "";
@@ -119,26 +121,17 @@ describePostgres("listBots sidebar previews (PostgreSQL)", () => {
       }),
     );
     const longBot = await runAsTenant(owner, () => repos.createBot(actor, botInput("Long")));
+    longThreadId = longBot.threadId;
     const peerBot = await runAsTenant(owner, () => repos.createBot(actor, botInput("Peer")));
     const shortBot = await runAsTenant(owner, () => repos.createBot(actor, botInput("Short")));
     const relayBot = await runAsTenant(owner, () => repos.createBot(actor, botInput("Relay")));
     await runAsTenant(owner, async () => {
-      const task = await prisma.task.create({
-        data: {
-          spaceId: owner.spaceId,
-          botId: peerBot.id,
-          threadId: peerBot.threadId,
-          userId: owner.userId,
-          prompt: "peer",
-          status: "completed",
-        },
-      });
       const peerRun = await prisma.run.create({
         data: {
           spaceId: owner.spaceId,
           botId: peerBot.id,
           threadId: peerBot.threadId,
-          taskId: task.id,
+          prompt: "peer",
           userId: owner.userId,
           status: "completed",
           trigger: "bot_message",
@@ -152,7 +145,7 @@ describePostgres("listBots sidebar previews (PostgreSQL)", () => {
           spaceId: owner.spaceId,
           botId: relayBot.id,
           threadId: relayBot.threadId,
-          taskId: task.id,
+          prompt: "peer",
           userId: owner.userId,
           status: "completed",
           trigger: "bot_message",
@@ -216,6 +209,17 @@ describePostgres("listBots sidebar previews (PostgreSQL)", () => {
     });
     await prisma.thread.update({ where: { id: threadId }, data: { nextMessageSeq: count } });
   }
+
+  it("limits each preview when two parents share a thread", async () => {
+    const thread = { id: longThreadId };
+    const rows = await runAsTenant(owner, () =>
+      withNewestThreadMessages(prisma, [{ thread }, { thread }], 1),
+    );
+    expect(rows.map((row) => row.thread?.messages.map((message) => message.seq))).toEqual([
+      [39],
+      [39],
+    ]);
+  });
 
   it("previews the newest visible message and reads at most one window per thread", async () => {
     const actor = actorFor(owner);

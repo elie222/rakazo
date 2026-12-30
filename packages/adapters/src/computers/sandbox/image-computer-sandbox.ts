@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type {
   AdapterContext,
   AdapterDescriptor,
@@ -10,6 +11,7 @@ import type {
   SandboxProvider,
   TerminalRequest,
 } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { LinuxDesktop, LinuxDesktopSandbox, onBotScreen } from "../screens/linux-desktop.js";
 import type { RawExec } from "./exec-computer.js";
 import { ExecComputer, COMPUTER_IMAGE_WORKSPACE as WORKSPACE } from "./exec-computer.js";
@@ -49,13 +51,35 @@ export abstract class ImageComputerSandbox extends LinuxDesktopSandbox implement
       }),
       run: (computer, command, context) =>
         this.shell.run(computer, ["bash", "-c", command], context),
+      // The page browser reads its request on stdin, never in argv, so a saved login's fill
+      // never shows up in the pod's process list. Providers whose exec transport carries stdin
+      // and add `pageBrowser` themselves get the page tools.
+      runWithInput: async (computer, command, input, timeoutMs, context) => {
+        // The caller's deadline is timeoutMs, but the transport waits a further grace before
+        // it stops the exec, so end the wait here and report the timeout the caller expects.
+        const runSignal = deadlineSignal(timeoutMs, context.signal);
+        // A page can be cut anywhere, including inside a multi-byte character.
+        const decoder = new TextDecoder();
+        let stdout = "";
+        let code = 0;
+        for await (const event of this.execRaw(
+          computer,
+          ["bash", "-c", command],
+          runSignal,
+          timeoutMs,
+          Readable.from([input]),
+        )) {
+          if (event.type === "stdout") stdout += decoder.decode(event.data, { stream: true });
+          else if (event.type === "exit") code = event.code;
+        }
+        stdout += decoder.decode();
+        // The caller cancelling the run is not the helper missing its deadline.
+        return { code: runSignal.aborted && !context.signal.aborted ? 124 : code, stdout };
+      },
       // Stock vnc.html reads localStorage, which throws in the opaque origin of the sandboxed
       // screen frame and leaves a black screen; the image's embed.html works there.
-      screenUrl: async (computer, port, context) => {
-        const address = await this.screenAddress(computer, context);
-        const host = address.includes(":") ? `[${address}]` : address;
-        return `http://${host}:${port}/embed.html`;
-      },
+      screenUrl: async (computer, port, context) =>
+        `${await this.screenOrigin(computer, port, context)}/embed.html`,
     });
   }
 
@@ -69,6 +93,17 @@ export abstract class ImageComputerSandbox extends LinuxDesktopSandbox implement
   protected abstract screenAddress(computer: ComputerRef, context: AdapterContext): Promise<string>;
   /** The address the screen relay listens on: the family the web connects with. */
   protected abstract relayBindHost(computer: ComputerRef, context: AdapterContext): Promise<string>;
+
+  /** Where the API, worker and web reach one of the computer's screen ports. */
+  protected async screenOrigin(
+    computer: ComputerRef,
+    port: number,
+    context: AdapterContext,
+  ): Promise<string> {
+    const address = await this.screenAddress(computer, context);
+    const host = address.includes(":") ? `[${address}]` : address;
+    return `http://${host}:${port}`;
+  }
 
   /** Whether the computer keeps its home in place across stops. */
   protected persistentHome(): boolean {

@@ -159,6 +159,73 @@ export function createIndexedMatcher(
   };
 }
 
+/**
+ * Longest value scanned with `indexOf` / `includes` before using KMP directly. Up to this length,
+ * native search stays fast with zero allocations on ordinary short secrets and bounded by a small
+ * constant factor per code unit; past it, engines that drop Boyer-Moore can go quadratic on
+ * repetitive near-misses.
+ */
+const NATIVE_SCAN_MAX_LENGTH = 128;
+
+/** Computes the Knuth-Morris-Pratt prefix table for non-empty `pattern`. */
+function prefixTable(pattern: string): Int32Array {
+  const fail = new Int32Array(pattern.length);
+  let matched = 0;
+  for (let index = 1; index < pattern.length; index += 1) {
+    const code = pattern.charCodeAt(index);
+    while (matched > 0 && pattern.charCodeAt(matched) !== code) matched = fail[matched - 1]!;
+    if (pattern.charCodeAt(matched) === code) matched += 1;
+    fail[index] = matched;
+  }
+  return fail;
+}
+
+/** Finds the end offset of the next occurrence of non-empty `value` in `text`, or `-1` if none. */
+function nextKmpMatch(
+  text: string,
+  value: string,
+  fail: Int32Array,
+  startIndex: number,
+  initialMatched: number,
+): number {
+  const length = value.length;
+  let matched = initialMatched;
+  for (let index = startIndex; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    while (matched > 0 && value.charCodeAt(matched) !== code) matched = fail[matched - 1]!;
+    if (value.charCodeAt(matched) === code) matched += 1;
+    if (matched === length) return index + 1;
+  }
+  return -1;
+}
+
+/** Records every KMP match of non-empty `value` from `(startIndex, initialMatched)` into `starts`/`ends`. */
+function recordKmpMatches(
+  text: string,
+  value: string,
+  fail: Int32Array,
+  startIndex: number,
+  initialMatched: number,
+  starts: Int32Array | undefined,
+  ends: Int32Array | undefined,
+): [Int32Array | undefined, Int32Array | undefined] {
+  const length = value.length;
+  let nextStarts = starts;
+  let nextEnds = ends;
+  for (
+    let end = nextKmpMatch(text, value, fail, startIndex, initialMatched);
+    end !== -1;
+    end = nextKmpMatch(text, value, fail, end, fail[length - 1]!)
+  ) {
+    nextStarts ??= new Int32Array(text.length + 1);
+    nextEnds ??= new Int32Array(text.length + 1);
+    const start = end - length;
+    nextStarts[start] = nextStarts[start]! + 1;
+    nextEnds[end] = nextEnds[end]! + 1;
+  }
+  return [nextStarts, nextEnds];
+}
+
 /** Scans for each value in turn: memory stays at the text's length, time grows with values × text. */
 function scanningMatcher(values: readonly string[]): SecretMatcher {
   const present = values.filter(Boolean);
@@ -170,11 +237,34 @@ function scanningMatcher(values: readonly string[]): SecretMatcher {
       let starts: Int32Array | undefined;
       let ends: Int32Array | undefined;
       for (const value of present) {
-        for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + 1)) {
+        const length = value.length;
+        if (length > text.length) continue;
+        if (length <= NATIVE_SCAN_MAX_LENGTH) {
+          const first = text.indexOf(value);
+          if (first === -1) continue;
           starts ??= new Int32Array(text.length + 1);
           ends ??= new Int32Array(text.length + 1);
-          starts[at] = starts[at]! + 1;
-          ends[at + value.length] = ends[at + value.length]! + 1;
+          starts[first] = starts[first]! + 1;
+          ends[first + length] = ends[first + length]! + 1;
+          const second = text.indexOf(value, first + 1);
+          if (second === -1) continue;
+          starts[second] = starts[second]! + 1;
+          ends[second + length] = ends[second + length]! + 1;
+          if (second + length >= text.length) continue;
+          // Resume KMP right after the second match so repeated overlaps stay linear without
+          // building a prefix table or allocating closures on the common 0- or 1-match path.
+          const fail = prefixTable(value);
+          [starts, ends] = recordKmpMatches(
+            text,
+            value,
+            fail,
+            second + length,
+            fail[length - 1]!,
+            starts,
+            ends,
+          );
+        } else {
+          [starts, ends] = recordKmpMatches(text, value, prefixTable(value), 0, 0, starts, ends);
         }
       }
       if (!starts || !ends) return [];
@@ -193,7 +283,126 @@ function scanningMatcher(values: readonly string[]): SecretMatcher {
       return ranges;
     },
     test(text) {
-      return present.some((value) => text.includes(value));
+      for (const value of present) {
+        const length = value.length;
+        if (length > text.length) continue;
+        if (length <= NATIVE_SCAN_MAX_LENGTH) {
+          if (text.includes(value)) return true;
+        } else if (nextKmpMatch(text, value, prefixTable(value), 0, 0) !== -1) {
+          return true;
+        }
+      }
+      return false;
     },
   };
+}
+
+/** Also match uninterrupted model text, mapping matches back to the displayed reply. */
+export function rangesAcrossBreaks(matcher: SecretMatcher, text: string, breaks: number[]) {
+  const ranges = matcher.ranges(text);
+  if (!breaks.length) return ranges;
+  let plain = "";
+  let offset = 0;
+  for (const at of breaks) {
+    plain += text.slice(offset, at);
+    offset = at + 2;
+  }
+  plain += text.slice(offset);
+
+  // Matches are ordered. Walk the removed breaks once to restore displayed coordinates.
+  let next = 0;
+  const displayed = (index: number) => {
+    while (next < breaks.length && breaks[next]! <= index + 2 * next) next++;
+    return index + 2 * next;
+  };
+  for (const [start, end] of matcher.ranges(plain)) {
+    ranges.push([displayed(start), displayed(end - 1) + 1]);
+  }
+  const merged: Array<[number, number]> = [];
+  for (const range of ranges.sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1);
+    if (last && range[0] < last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push(range);
+  }
+  return merged;
+}
+
+export function coordinateValues(values: string[]) {
+  const literals = new Set(values);
+  return new Set(
+    values
+      .filter((value) => /^-?\d{1,3}\.\d{3}$/.test(value) && literals.has(`${value}°`))
+      .map(Number),
+  );
+}
+
+// Unicode decimal digits come in consecutive sets of ten, sometimes adjacent.
+// Convert only matched numbers so redaction offsets stay in the original text.
+function coordinateNumber(value: string) {
+  return Number(
+    value.replace(/[,\u066b]/g, ".").replace(/\p{Nd}/gu, (digit) => {
+      const point = digit.codePointAt(0)!;
+      if (point <= 57) return digit;
+      let start = point;
+      while (/\p{Nd}/u.test(String.fromCodePoint(start - 1))) start--;
+      return String((point - start) % 10);
+    }),
+  );
+}
+
+export function protectedMatcher(
+  values: string[],
+  numeric = coordinateValues(values),
+): SecretMatcher {
+  const literal = createSecretMatcher(values);
+  if (!numeric.size) return literal;
+  function ranges(text: string, checkEncoding = true): Array<[number, number]> {
+    const spans = literal.ranges(text);
+    const count = spans.length;
+    for (const match of text.matchAll(
+      /(?<![\w.-])(?:[NSEW])?([+-]?\p{Nd}+(?:[.\u066b]\p{Nd}+)?(?:e[+-]?\p{Nd}+)?)(?:[NSEW])?(?!\w)/giu,
+    )) {
+      if (numeric.has(coordinateNumber(match[1]!)))
+        spans.push([match.index, match.index + match[0].length]);
+    }
+    // Keep comma decimals separate so the comma between two coordinates
+    // cannot consume the next value in a dot-decimal pair.
+    for (const match of text.matchAll(
+      /(?<![\w.-])(?:[NSEW])?([+-]?\p{Nd}+,\p{Nd}+(?:e[+-]?\p{Nd}+)?)(?:[NSEW])?(?!\w)/giu,
+    )) {
+      if (numeric.has(coordinateNumber(match[1]!)))
+        spans.push([match.index, match.index + match[0].length]);
+    }
+    // A shared fix is rounded to thousandths of a degree. Map minutes and
+    // seconds back to that precision before checking the same protected values.
+    for (const match of text.matchAll(
+      /(?<!\p{Nd})[+-]?(\p{Nd}{1,3})\s*°\s*(\p{Nd}{1,2}(?:[.,\u066b]\p{Nd}+)?)\s*['′’](?:\s*(\p{Nd}{1,2}(?:[.,\u066b]\p{Nd}+)?)\s*(?:"|″|”|''))?/gu,
+    )) {
+      const minutes = coordinateNumber(match[2]!);
+      const seconds = coordinateNumber(match[3] ?? "0");
+      if (minutes >= 60 || seconds >= 60) continue;
+      const degrees = Number(
+        (coordinateNumber(match[1]!) + minutes / 60 + seconds / 3600).toFixed(3),
+      );
+      if (numeric.has(degrees) || numeric.has(-degrees))
+        spans.push([match.index, match.index + match[0].length]);
+    }
+    if (checkEncoding && text.includes("%")) {
+      for (const part of text.matchAll(/[^\s?&#=]+/g)) {
+        if (!part[0].includes("%")) continue;
+        const decoded = new URLSearchParams(`q=${part[0]}`).get("q");
+        if (decoded && ranges(decoded, false).length)
+          spans.push([part.index, part.index + part[0].length]);
+      }
+    }
+    if (spans.length === count) return spans;
+    const merged: Array<[number, number]> = [];
+    for (const span of spans.sort((a, b) => a[0] - b[0])) {
+      const last = merged.at(-1);
+      if (last && span[0] < last[1]) last[1] = Math.max(last[1], span[1]);
+      else merged.push(span);
+    }
+    return merged;
+  }
+  return { empty: false, ranges, test: (text) => ranges(text).length > 0 };
 }

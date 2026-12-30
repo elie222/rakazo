@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 
 const script = path.resolve(import.meta.dirname, "../../../scripts/release-feed.mjs");
+// Workflow steps run from the repository root, whichever folder the tests start in.
+const repoRoot = path.resolve(import.meta.dirname, "../../../../..");
 
 it("requires every selected platform and rejects feeds naming absent assets", () => {
   const workflow = parse(
@@ -21,7 +23,12 @@ it("requires every selected platform and rejects feeds naming absent assets", ()
   const root = mkdtempSync(path.join(os.tmpdir(), "release-assets-"));
   try {
     mkdirSync(path.join(root, "release-artifacts"));
-    for (const name of ["App.dmg", "App.zip", "rakazo-server-darwin-arm64-1.2.3.tar.xz"])
+    for (const name of [
+      "App.dmg",
+      "App.zip",
+      "rakazo-server-darwin-arm64-1.2.3.tar.xz",
+      "server-bundle.json",
+    ])
       writeFileSync(path.join(root, "release-artifacts", name), "fixture");
     const feed = path.join(root, "release-artifacts/latest-mac.yml");
     writeFileSync(feed, "version: 1.2.3\npath: App.zip\n");
@@ -62,6 +69,7 @@ it.each([undefined, "false", "true", "invalid"])("selects release platforms for 
   try {
     const output = path.join(root, "output");
     const result = spawnSync("bash", ["-c", step.run], {
+      cwd: repoRoot,
       env: { ...process.env, MAC_ONLY: setting ?? "", GITHUB_OUTPUT: output },
     });
     if (setting === "invalid") {

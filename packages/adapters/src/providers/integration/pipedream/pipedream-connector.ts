@@ -1,37 +1,32 @@
-import { createHmac } from "node:crypto";
 import type {
   AdapterContext,
-  ConnectorCall,
   ConnectorCatalogItem,
   ConnectorEvent,
   ConnectorTool,
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
-import { readResponseWithin } from "@rakazo/core";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { getLogger } from "@rakazo/logging";
-import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
+import { accountIdentityFromResponse } from "../../../integrations/account-identity.js";
+import type { AccountToolInvocation } from "../../../integrations/connector-accounts.js";
 import {
-  resolveAccountToolCall,
+  approvedAccounts,
+  assertHttpsConnectUrl,
+  connectorAccountRoute,
+  connectorActorId,
+  listForRemoteRevoke,
+  ManagedConnectorBase,
+  resolveSingleConnectedAccountId,
   scopeConnectorTools,
 } from "../../../integrations/connector-accounts.js";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
 import {
-  combineSignals,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool, listRemoteMcpTools } from "../../../mcp/remote-mcp.js";
-import {
-  CATALOG_EXECUTE,
-  catalogEntries,
-  DIRECT_TOOL_LIMIT,
-  executeLazyCatalogControl,
-  isLazyCatalogControlRoute,
-  lazyCatalogTools,
-  resolveCatalogCall,
-} from "../../../tools/lazy-tool-catalog.js";
+import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
 
 const API_BASE = "https://api.pipedream.com";
 const MCP_ENDPOINT = "https://remote.mcp.pipedream.net/v3";
@@ -73,10 +68,9 @@ type PipedreamApp = {
   id: string;
   name_slug: string;
   name: string;
+  description?: unknown;
   img_src?: string;
 };
-
-type ApprovedAccount = { id: string; label: string; connectionId: string };
 
 type PipedreamAccount = {
   id: string;
@@ -96,20 +90,25 @@ export function isPipedreamEnabled(config: Partial<PipedreamConnectorConfig>): b
   );
 }
 
-function securePipedreamConnectUrl(value: string): URL {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error("Pipedream did not return a secure HTTPS connect URL");
+/** Pipedream publishes its apps' actions and their effect hints itself, not the apps' servers. */
+export const PIPEDREAM_CONNECTOR_CAPABILITIES = {
+  discover: true,
+  oauth: true,
+  secretsBrokered: true,
+  vetsToolEffects: true,
+};
+class PipedreamHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
   }
-  if (url.protocol !== "https:" || url.username || url.password) {
-    throw new Error("Pipedream did not return a secure HTTPS connect URL");
-  }
-  return url;
 }
 
-export class PipedreamConnector implements ManagedConnectorProvider {
+export class PipedreamConnector extends ManagedConnectorBase {
+  protected readonly connectorId = "pipedream";
+  protected override readonly missingRouteMessage = "Pipedream app route is missing";
   private accessToken?: { value: string; expiresAt: number };
   private accessTokenRequest?: Promise<string>;
   private directory?: { value: PipedreamApp[]; expiresAt: number };
@@ -118,14 +117,16 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   constructor(
     private readonly config: PipedreamConnectorConfig,
     private readonly dependencies: PipedreamConnectorDependencies = {},
-  ) {}
+  ) {
+    super();
+  }
 
   describe() {
     return {
       id: "pipedream",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { discover: true, oauth: true, secretsBrokered: true },
+      capabilities: PIPEDREAM_CONNECTOR_CAPABILITIES,
     };
   }
 
@@ -140,6 +141,9 @@ export class PipedreamConnector implements ManagedConnectorProvider {
         connectorId: "pipedream",
         slug: app.name_slug,
         name: app.name,
+        ...(typeof app.description === "string" && app.description
+          ? { description: app.description }
+          : {}),
         logo: app.img_src ?? null,
         connected: connectedSet.has(app.name_slug),
         noAuth: false,
@@ -148,12 +152,15 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     );
   }
 
-  async needsReconnect(context: AdapterContext, externalId: string): Promise<boolean> {
-    return approvedAccounts(context, externalId).length === 0;
-  }
-
   async warmDirectory(): Promise<void> {
     await this.apps();
+  }
+
+  async listConnectedRefs(context: AdapterContext): Promise<string[] | undefined> {
+    if (!context.organizationId) return undefined;
+    return (await this.accounts(context))
+      .filter((account) => account.healthy !== false && account.dead !== true)
+      .map((account) => account.id);
   }
 
   async listConnectedExternalIds(context: AdapterContext): Promise<string[]> {
@@ -168,47 +175,71 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     ];
   }
 
-  private async allTools(context: AdapterContext): Promise<ConnectorTool[]> {
+  private async allTools(context: AdapterContext, catalogApp?: string): Promise<ConnectorTool[]> {
     const apps =
       context.connectedConnections
-        ?.filter((connection) => connection.connectorId === "pipedream")
+        ?.filter(
+          (connection) =>
+            connection.connectorId === "pipedream" &&
+            (catalogApp === undefined || connection.externalId === catalogApp),
+        )
         .map((connection) => connection.externalId) ?? [];
     if (apps.length === 0) return [];
     const token = await this.token();
     const groups = await Promise.all(
       [...new Set(apps)].map(async (app) => {
         try {
-          const accounts = approvedAccounts(context, app);
-          return (
-            await Promise.all(
-              accounts.map(async (account) => {
-                try {
-                  const tools = await listRemoteMcpTools({
-                    endpoint: MCP_ENDPOINT,
-                    headers: this.mcpHeaders(context, app, account.id, token),
-                    signal: context.signal,
-                    fetch: this.dependencies.fetch,
-                    resolveHostname: this.dependencies.resolveHostname,
-                  });
-                  return scopeConnectorTools(tools, {
-                    id: account.connectionId,
-                    connectorId: "pipedream",
-                    externalId: app,
-                    displayName: account.label,
-                    providerRef: account.id,
-                  });
-                } catch (error) {
-                  getLogger().error(
-                    "pipedream account discovery failed",
-                    sanitizeConnectorError(error),
-                    { "connector.app": app, "connection.id": account.connectionId },
-                  );
-                  return [];
-                }
-              }),
-            )
-          ).flat();
+          const accounts = approvedAccounts(context, "pipedream", app);
+          const results = await Promise.allSettled(
+            accounts.map(async (account) => {
+              const tools = await listRemoteMcpTools({
+                endpoint: MCP_ENDPOINT,
+                headers: this.mcpHeaders(
+                  { ...context, organizationId: account.organizationId },
+                  app,
+                  account.id,
+                  token,
+                ),
+                signal: context.signal,
+                fetch: this.dependencies.fetch,
+                resolveHostname: this.dependencies.resolveHostname,
+              });
+              const connection = {
+                id: account.connectionId,
+                connectorId: "pipedream",
+                externalId: app,
+                displayName: account.label,
+                providerRef: account.id,
+              };
+              return catalogApp === undefined
+                ? scopeConnectorTools(tools, connection)
+                : tools.map((tool) => ({
+                    ...tool,
+                    route: connectorAccountRoute(tool, connection),
+                  }));
+            }),
+          );
+          if (catalogApp !== undefined) {
+            context.signal.throwIfAborted();
+            const first = results[0];
+            if (
+              first?.status === "rejected" &&
+              results.every((result) => result.status === "rejected")
+            ) {
+              throw first.reason;
+            }
+          }
+          return results.flatMap((result, index) => {
+            if (result.status === "fulfilled") return result.value;
+            getLogger().error(
+              "pipedream account discovery failed",
+              sanitizeConnectorError(result.reason, [token]),
+              { "connector.app": app, "connection.id": accounts[index]?.connectionId },
+            );
+            return [];
+          });
         } catch (error) {
+          if (catalogApp !== undefined) throw new Error(sanitizeConnectorError(error, [token]));
           // A single unavailable app must not hide tools from other connections.
           getLogger().error(
             `pipedream discovery failed for app ${app}:`,
@@ -221,85 +252,41 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     return groups.flat();
   }
 
-  async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const tools = await this.allTools(context);
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    return lazyCatalogTools(
-      catalogToolPrefix("pipedream"),
-      "pipedream",
-      "app",
-      catalogEntries(tools),
-    );
+  async listAppTools(context: AdapterContext, externalId: string): Promise<ConnectorTool[]> {
+    return this.allTools(context, externalId);
   }
 
-  async resolveCall(
-    call: ConnectorCall,
-    context: AdapterContext,
-  ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    if (!call.route) return resolveAccountToolCall(call, await this.allTools(context));
-    // Wrappers have no resourceId; real tools always do.
-    if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
-    return resolveCatalogCall(call, catalogEntries(await this.allTools(context)));
+  protected loadConnectedTools(context: AdapterContext): Promise<ConnectorTool[]> {
+    return this.allTools(context);
   }
 
-  async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
-    if (isLazyCatalogControlRoute(call.route)) {
-      try {
-        yield* executeLazyCatalogControl(
-          call,
-          catalogEntries(await this.allTools(context)),
-          (resolved) => this.execute(resolved, context),
-        );
-      } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
-      }
-      return;
-    }
-    const app = call.route?.resourceId;
-    if (!app) {
-      yield { type: "error", message: "Pipedream app route is missing" };
-      return;
-    }
+  protected async invokeAccountTool({
+    app,
+    account,
+    toolName,
+    args,
+    accountContext,
+  }: AccountToolInvocation): Promise<ConnectorEvent> {
     let token: string | undefined;
     try {
-      const accounts = approvedAccounts(context, app);
-      const selected = call.route?.connectionId ?? call.connectionId;
-      const account = selected
-        ? accounts.find(({ connectionId }) => connectionId === selected)
-        : accounts.length === 1
-          ? accounts[0]
-          : undefined;
-      if (
-        !account ||
-        (call.route?.resourceRevision !== undefined && call.route.resourceRevision !== account.id)
-      ) {
-        yield {
-          type: "error",
-          message:
-            accounts.length === 0
-              ? `No connected ${app} account can be identified. Reconnect ${app}.`
-              : "The selected connected account is unavailable. Reload the account's tools.",
-        };
-        return;
-      }
       token = await this.token();
       const result = await callRemoteMcpTool(
         {
           endpoint: MCP_ENDPOINT,
-          headers: this.mcpHeaders(context, app, account.id, token),
-          signal: context.signal,
+          headers: this.mcpHeaders(accountContext, app, account.id, token),
+          signal: accountContext.signal,
           fetch: this.dependencies.fetch,
           resolveHostname: this.dependencies.resolveHostname,
         },
-        call.route?.toolName ?? call.tool,
-        call.args,
+        toolName,
+        args,
       );
-      yield {
+      return {
         type: "result",
         data: redactConnectorPayload(result, [token, this.config.clientSecret]),
       };
     } catch (error) {
-      yield {
+      return {
         type: "error",
         message: sanitizeConnectorError(
           error,
@@ -309,11 +296,19 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     }
   }
 
+  readonly legacySignInLifetimeMs = 4 * 60 * 60 * 1_000;
+
+  async listAccountsBeforeSignIn(slug: string, context: AdapterContext): Promise<string[]> {
+    return (await this.accounts(context))
+      .filter((account) => account.app?.name_slug?.toLowerCase() === slug.toLowerCase())
+      .map((account) => account.id);
+  }
+
   async begin(
     request: { provider: string; redirectUrl: string },
     context: AdapterContext,
-  ): Promise<{ authorizationUrl: string | null; state: string }> {
-    const response = await this.request<{ connect_link_url: string }>(
+  ): Promise<{ authorizationUrl: string | null; state: string; expiresAt?: string }> {
+    const response = await this.request<{ connect_link_url: string; expires_at: string }>(
       `/v1/connect/${encodeURIComponent(this.config.projectId)}/tokens`,
       {
         method: "POST",
@@ -322,17 +317,18 @@ export class PipedreamConnector implements ManagedConnectorProvider {
           success_redirect_uri: request.redirectUrl,
           error_redirect_uri: request.redirectUrl,
           scope: "connect:accounts:read connect:accounts:write",
+          ...(context.organizationId ? { expires_in: 600, app_id: request.provider } : {}),
         }),
       },
       context.signal,
     );
-    const url = securePipedreamConnectUrl(response.connect_link_url);
+    const url = assertHttpsConnectUrl(response.connect_link_url, "Pipedream");
     url.searchParams.set("app", request.provider);
-    return { authorizationUrl: url.toString(), state: request.provider };
-  }
-
-  async complete(request: { state: string }): Promise<{ connectionRef: string }> {
-    return { connectionRef: request.state };
+    return {
+      authorizationUrl: url.toString(),
+      state: request.provider,
+      ...(context.organizationId && { expiresAt: response.expires_at }),
+    };
   }
 
   /**
@@ -341,32 +337,40 @@ export class PipedreamConnector implements ManagedConnectorProvider {
    * external user id Pipedream uses to scope accounts.
    */
   async resolveConnectedAccountId(
-    userId: string,
-    slug: string,
-    currentRef: string | null | undefined,
-    excludeIds: string[] = [],
-    spaceId?: string,
+    ...args: Parameters<NonNullable<ManagedConnectorProvider["resolveConnectedAccountId"]>>
   ): Promise<string | undefined> {
-    const excluded = new Set(excludeIds.filter(Boolean));
-    const current = currentRef?.trim() || undefined;
-    if (!spaceId) {
-      return current && current !== slug && !excluded.has(current) ? current : undefined;
+    return resolveSingleConnectedAccountId(args, REQUEST_TIMEOUT_MS, async (context, slug) =>
+      (await this.accounts(context, slug))
+        .filter((account) => account.healthy !== false && account.dead !== true)
+        .map((account) => account.id),
+    );
+  }
+
+  async connectedAccountIdentity(slug: string, ref: string, context: AdapterContext) {
+    if (slug.trim().toLowerCase() !== "gmail") return undefined;
+    const endpoint = Buffer.from("https://gmail.googleapis.com/gmail/v1/users/me/profile").toString(
+      "base64url",
+    );
+    const query = new URLSearchParams({
+      external_user_id: this.externalUserId(context),
+      account_id: ref,
+    });
+    try {
+      const profile = await this.request<unknown>(
+        `/v1/connect/${encodeURIComponent(this.config.projectId)}/proxy/${endpoint}?${query}`,
+        {},
+        context.signal,
+      );
+      const address =
+        profile && typeof profile === "object" && "emailAddress" in profile
+          ? profile.emailAddress
+          : undefined;
+      return accountIdentityFromResponse(200, address);
+    } catch (error) {
+      context.signal.throwIfAborted();
+      if (error instanceof PipedreamHttpError) return accountIdentityFromResponse(error.status);
+      throw new Error(sanitizeConnectorError(error, [this.config.clientSecret]));
     }
-    // Concrete account ids are already authoritative; do not reassign them.
-    if (current && current !== slug) {
-      return excluded.has(current) ? undefined : current;
-    }
-    const context = {
-      userId,
-      spaceId,
-      signal: AbortSignal.timeout(30_000),
-    } as AdapterContext;
-    const accounts = await this.accounts(context, slug);
-    const ids = accounts
-      .filter((account) => account.healthy !== false && account.dead !== true)
-      .map((account) => account.id)
-      .filter(Boolean);
-    return ids.find((id) => !excluded.has(id));
   }
 
   async connectionReady(context: AdapterContext, externalId: string): Promise<boolean> {
@@ -378,16 +382,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   }
 
   async revoke(externalId: string, context: AdapterContext): Promise<void> {
-    let accounts: PipedreamAccount[];
-    try {
-      accounts = await this.accounts(context);
-    } catch (error) {
-      // Listing failed before any DELETE — mark so callers can restore local retry state.
-      if (error && typeof error === "object") {
-        (error as { remoteRevokePreDelete?: boolean }).remoteRevokePreDelete = true;
-      }
-      throw error;
-    }
+    const accounts = await listForRemoteRevoke(() => this.accounts(context));
     const targets = accounts.filter(
       (account) => account.id === externalId || account.app?.name_slug === externalId,
     );
@@ -432,11 +427,8 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     );
   }
 
-  /** Pipedream keys connected accounts by this stateless ID; changing it orphans them. */
   private externalUserId(context: AdapterContext): string {
-    return `rkz_${createHmac("sha256", this.config.identitySecret)
-      .update(`${context.spaceId}:${context.userId}`)
-      .digest("hex")}`;
+    return connectorActorId(this.config.identitySecret, context);
   }
 
   private mcpHeaders(
@@ -510,25 +502,39 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     signal?: AbortSignal,
   ): Promise<T> {
     const token = await this.token();
-    const requestAbort = combineSignals(signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    const response = await (this.dependencies.fetch ?? globalThis.fetch)(`${API_BASE}${path}`, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        "x-pd-environment": this.config.environment,
-        ...init.headers,
-      },
-      signal: requestAbort,
-    });
-    if (response.status === 401) this.accessToken = undefined;
-    const body = await readPipedreamBody(response, requestAbort);
-    if (!response.ok) {
-      throw new Error(
-        sanitizeConnectorError(`Pipedream returned HTTP ${response.status}: ${body}`, [token]),
-      );
+    try {
+      return await providerHttpJson<T>({
+        url: `${API_BASE}${path}`,
+        method: init.method,
+        bearerToken: token,
+        headers: {
+          "content-type": "application/json",
+          "x-pd-environment": this.config.environment,
+          ...init.headers,
+        },
+        rawBody: init.body,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        signal,
+        maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
+        tooLargeMessage: "Pipedream response is too large.",
+        readErrorBody: true,
+        emptyValue: {} as T,
+        onResponse: (response) => {
+          if (response.status === 401) this.accessToken = undefined;
+        },
+        fetch: this.dependencies.fetch,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        throw new PipedreamHttpError(
+          error.status,
+          sanitizeConnectorError(`Pipedream returned HTTP ${error.status}: ${error.bodyText}`, [
+            token,
+          ]),
+        );
+      }
+      throw error;
     }
-    return (body ? JSON.parse(body) : {}) as T;
   }
 
   private async token(): Promise<string> {
@@ -545,29 +551,36 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   }
 
   private async fetchToken(): Promise<string> {
-    const requestAbort = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-    const response = await (this.dependencies.fetch ?? globalThis.fetch)(
-      `${API_BASE}/v1/oauth/token`,
-      {
+    let body: { access_token?: string; expires_in?: number; error?: string };
+    try {
+      body = await providerHttpJson<{
+        access_token?: string;
+        expires_in?: number;
+        error?: string;
+      }>({
+        url: `${API_BASE}/v1/oauth/token`,
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+        body: {
           grant_type: "client_credentials",
           client_id: this.config.clientId,
           client_secret: this.config.clientSecret,
           scope: "connect:*",
-        }),
-        signal: requestAbort,
-      },
-    );
-    const text = await readPipedreamBody(response, requestAbort);
-    const body = (response.ok && text ? JSON.parse(text) : {}) as {
-      access_token?: string;
-      expires_in?: number;
-      error?: string;
-    };
-    if (!response.ok || !body.access_token) {
-      throw new Error(`Pipedream authentication failed: ${body.error ?? response.status}`);
+        },
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
+        tooLargeMessage: "Pipedream response is too large.",
+        readErrorBody: true,
+        emptyValue: {},
+        fetch: this.dependencies.fetch,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        throw new Error(`Pipedream authentication failed: ${error.status}`);
+      }
+      throw error;
+    }
+    if (!body.access_token) {
+      throw new Error(`Pipedream authentication failed: ${body.error ?? "missing access_token"}`);
     }
     this.accessToken = {
       value: body.access_token,
@@ -575,31 +588,4 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     };
     return body.access_token;
   }
-}
-
-/**
- * The accounts this workspace approved for `app`, so Pipedream never picks one
- * itself. A row holding only the app slug cannot name its account and is skipped:
- * the run context omits revoked and pending rows, so it cannot tell which remote
- * account such a row stands for.
- */
-function approvedAccounts(context: AdapterContext, app: string): ApprovedAccount[] {
-  const approved = new Map<string, ApprovedAccount>();
-  for (const connection of context.connectedConnections ?? []) {
-    if (connection.connectorId !== "pipedream" || connection.externalId !== app) continue;
-    const ref = connection.providerRef?.trim();
-    if (ref && ref !== app && !approved.has(ref)) {
-      approved.set(ref, { id: ref, label: connection.displayName, connectionId: connection.id });
-    }
-  }
-  return [...approved.values()];
-}
-
-async function readPipedreamBody(response: Response, signal: AbortSignal): Promise<string> {
-  const bytes = await readResponseWithin(response, {
-    maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
-    tooLargeMessage: "Pipedream response is too large.",
-    signal,
-  });
-  return new TextDecoder().decode(bytes);
 }

@@ -4,9 +4,29 @@ export const RU_MESSAGES: Record<string, string> = {
   "Computer Access…": "Доступ к компьютеру…",
   "Revoke Local Computer Access": "Отозвать доступ к локальному компьютеру",
   "Change Rakazo Server…": "Сменить сервер Rakazo…",
+  "Switch Server": "Сменить сервер",
+  "Open Server in New Window": "Открыть сервер в новом окне",
+  "Add Server…": "Добавить сервер…",
   "Hide {name}": "Скрыть {name}",
   "Hide Others": "Скрыть остальные",
   "Show All": "Показать все",
+  "Menu bar chat": "Чат в строке меню",
+  "Show message previews in menu bar": "Показывать предпросмотр сообщений в строке меню",
+  Expand: "Развернуть",
+  "No messages yet": "Сообщений пока нет",
+  Reply: "Ответить",
+  "Loading…": "Загрузка…",
+  "Load more": "Загрузить ещё",
+  Unread: "Непрочитанные",
+  "Working…": "Выполняется…",
+  "Could not send the message": "Не удалось отправить сообщение",
+  "Couldn't load conversation": "Не удалось загрузить переписку",
+  "Quick Ask": "Быстрый вопрос",
+  "Open Rakazo": "Открыть Rakazo",
+  "Recent Bots": "Недавние боты",
+  "{name}, unread": "{name}, не прочитано",
+  "1 unread chat": "1 непрочитанный чат",
+  "{count} unread chats": "Непрочитанных чатов: {count}",
   "Quit {name}": "Завершить {name}",
   "Quit and Stop Bots": "Выйти и остановить ботов",
   File: "Файл",
@@ -39,6 +59,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Проверка обновлений…",
   "Downloading Update…": "Загрузка обновления…",
   "Restart to Update…": "Перезапустить для обновления…",
+  "Installing Update…": "Установка обновления…",
   "Downloading Rakazo {version}…": "Загрузка Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} готов к установке.",
   Restart: "Перезапустить",
@@ -62,14 +83,41 @@ export const RU_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Не удалось завершить обновление. Повторите попытку позже.",
   "Could not reach the update server.": "Не удалось связаться с сервером обновлений.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Разрешить поставщику голосовых услуг читать содержимое приложения {app} и управлять им во время разговора?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Поставщик получит аудио и текст из окна и может увидеть снимки всего окна приложения.",
+  "Allow hands-free Live on this device":
+    "Разрешить управление Live без помощи рук на этом устройстве",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "В режиме без помощи рук Live может переключать приложения, нажимать на элементы и заполнять пустые поля без подтверждения. Голоса поблизости или вводящие в заблуждение данные на экране могут вызвать непреднамеренные действия.",
+  "Allow and start Live": "Разрешить и запустить Live",
+  "Allow {provider} to control apps when you start Live?":
+    "Разрешить сервису {provider} управлять приложениями при запуске Live?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live начинает работу с {app} и может переключаться между приложениями. Сервис {provider} получает ваш звук, текст из окон и снимки окон приложений. Разрешение действует и для будущих сеансов Live на этом устройстве. Разрешение можно отозвать в настройках управления в реальном времени.",
+  "your voice provider": "ваш голосовой сервис",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "Сервис {provider} получает ваш звук, может читать содержимое приложений, которые вы просите Live открыть, управлять ими и видеть снимки их окон. Разрешение можно отозвать в настройках управления в реальном времени.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "Сервис {provider} получает ваши команды в виде текста, может читать содержимое приложений, управлять ими и видеть снимки их окон. Звук остаётся на этом Mac, пока вы не отключите локальное распознавание речи. Разрешение можно отозвать в настройках управления в реальном времени.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Разрешить голосовому сервису читать содержимое приложений, на которые вы переключаетесь в этом сеансе, и управлять ими, начиная с {app}?",
+  "Live control": "Управление в реальном времени",
+  "Click the app you want to control by voice.":
+    "Нажмите на приложение, которым хотите управлять голосом.",
+  "Start live control": "Начать управление в реальном времени",
   "Allow local computer access?": "Разрешить доступ к локальному компьютеру?",
   "Allow bots to use this computer?": "Разрешить ботам использовать этот компьютер?",
+  "Let a bot browse through this computer?":
+    "Разрешить боту работать в интернете через этот компьютер?",
+  "Approved sites": "Разрешённые сайты",
   Cancel: "Отменить",
   Allow: "Разрешить",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Боты на {host} смогут выполнять команды, читать и изменять файлы и открывать приложения с правами вашей учётной записи. Отозвать доступ можно в настройках.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Боты на этом локальном экземпляре смогут выполнять команды, читать и изменять файлы и открывать приложения с правами вашей учётной записи. Отозвать доступ можно в меню приложения.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Боты на этом локальном экземпляре смогут выполнять команды, читать и изменять файлы и открывать приложения с правами вашей учётной записи. Отключить это можно в настройках.",
   "Local computer access requires an app-managed local instance.":
     "Для доступа к локальному компьютеру нужен локальный экземпляр, которым управляет приложение.",
   "Local server is unavailable": "Локальный сервер недоступен",
@@ -101,6 +149,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Almost ready…": "Почти готово…",
   "Rakazo is ready.": "Rakazo готов.",
   "{size} downloaded": "Загружено {size}",
+  "{done} of {total}": "{done} из {total}",
   "Connecting…": "Подключение…",
   "Checking…": "Проверка…",
   "Rakazo answered at {url}.": "Rakazo ответил по адресу {url}.",
@@ -134,8 +183,6 @@ export const RU_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Не удалось связаться с этим адресом.",
   "A connection attempt is already running.": "Попытка подключения уже выполняется.",
   "Could not open that server. {detail}": "Не удалось открыть этот сервер. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Не удалось снова подключиться к сохранённому серверу. {detail}",
   "The server page did not become ready.": "Страница сервера так и не стала готова.",
   "Page failed to load.": "Не удалось загрузить страницу.",
   "Renderer stopped ({reason}).": "Процесс отрисовки остановился ({reason}).",
@@ -178,6 +225,8 @@ export const RU_MESSAGES: Record<string, string> = {
     "Службы Rakazo не запустились. Посмотрите вывод ниже и повторите попытку.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Стек запущен, но веб-приложение не ответило. Повторите попытку и посмотрите вывод ниже.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Проверьте, что файл .env локального стека настольного приложения доступен для чтения и его размер не превышает 4 МиБ. Затем повторите попытку.",
   "Could not prepare the local stack. Retry.":
     "Не удалось подготовить локальный стек. Повторите попытку.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -240,4 +289,67 @@ export const RU_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Перезапустить Rakazo",
   "Not Now": "Не сейчас",
   "Restart Rakazo to finish setup": "Перезапустите Rakazo, чтобы завершить настройку",
+  // Page apps
+  "Keep on Top": "Поверх всех окон",
+  "Open in Rakazo": "Открыть в Rakazo",
+  "Uninstall…": "Удалить…",
+  "Uninstall {name}?": "Удалить {name}?",
+  Uninstall: "Удалить",
+  "Allow {name} to ask its bot?": "Разрешить {name} задавать вопросы своему боту?",
+  "Allow {name} to show notifications?": "Разрешить {name} показывать уведомления?",
+  "{name} was removed.": "{name} удалено.",
+  "Move to Trash": "Переместить в Корзину",
+  "Can't read this part of the screen.": "Не удаётся прочитать эту часть экрана.",
+  "Click something to ask about it, or drag to select an area.":
+    "Нажмите на объект, чтобы спросить о нём, или выделите область, перетащив указатель.",
+  "Drag the app into the list and turn it on.": "Перетащите приложение в список и включите его.",
+  "Return to Rakazo": "Вернуться в Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "Функция «Указать и спросить» работает в других приложениях. Сдвиньте окно Rakazo в сторону.",
+  "Can't tell which window is on top here.": "Не удаётся определить, какое окно здесь сверху.",
+  "Password fields can't be picked.": "Поля паролей выбрать нельзя.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Выбор недоступен на этом рабочем столе. Нажмите Enter, чтобы спросить без выбора.",
+  "Point and Ask": "Указать и спросить",
+  "Region of {app}": "Область {app}",
+  Screen: "Экран",
+  "Screen region": "Область экрана",
+  "This looks like a password or key, so it can't be picked.":
+    "Похоже на пароль или ключ, поэтому это нельзя выбрать.",
+  "This window is private, so it can't be picked.": "Это окно личное, поэтому его нельзя выбрать.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Чтобы выбрать область, разрешите Rakazo в Системные настройки > Конфиденциальность и безопасность > Запись экрана.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Чтобы выбирать, разрешите Rakazo в Системные настройки > Конфиденциальность и безопасность > Универсальный доступ.",
+  "Turn on accessibility support to pick.":
+    "Включите поддержку специальных возможностей, чтобы выбирать.",
+  "Can’t reach Rakazo Cloud": "Не удаётся подключиться к Rakazo Cloud",
+  "Can’t reach {host}": "Не удаётся подключиться к {host}",
+  "Reconnecting…": "Повторное подключение…",
+  "Switch server": "Сменить сервер",
+  "Let bots on {host} use Calendar?": "Разрешить ботам на {host} использовать Календарь?",
+  "They can read your events and add new ones.":
+    "Они смогут читать ваши события и добавлять новые.",
+  "Let bots on {host} use Reminders?": "Разрешить ботам на {host} использовать Напоминания?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Они смогут читать ваши напоминания, добавлять новые и отмечать их выполненными.",
+  "Let bots on {host} use Notes?": "Разрешить ботам на {host} использовать Заметки?",
+  "They can read your notes and create new ones.":
+    "Они смогут читать ваши заметки и создавать новые.",
+  "Let bots on {host} use Messages?": "Разрешить ботам на {host} использовать Сообщения?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Они смогут читать ваши сообщения. Каждое сообщение вы подтверждаете перед отправкой.",
+  "Let bots on {host} use Contacts?": "Разрешить ботам на {host} использовать Контакты?",
+  "They can search your contacts.": "Они смогут искать в ваших контактах.",
+  "Let bots on {host} use Mail?": "Разрешить ботам на {host} использовать Почту?",
+  "They can search and read your email and save drafts.":
+    "Они смогут искать и читать вашу почту и сохранять черновики.",
+  "Let bots on {host} see this Mac’s location?":
+    "Разрешить ботам на {host} видеть местоположение этого Mac?",
+  "They can see where this Mac is.": "Они смогут видеть, где находится этот Mac.",
+  "You can revoke access from the app menu.": "Отозвать доступ можно в меню приложения.",
+  "Send this text to {recipient}?": "Отправить это сообщение {recipient}?",
+  "From a bot on {host}": "От бота на {host}",
+  Send: "Отправить",
+  "Revoke Mac App Access": "Отозвать доступ к приложениям Mac",
 };

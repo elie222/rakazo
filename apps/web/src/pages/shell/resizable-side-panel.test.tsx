@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
@@ -192,6 +192,16 @@ describe("ResizableSidePanel keyboard", () => {
     expect(document.activeElement).toBe(byId("opener"));
   });
 
+  it("accepts Escape from the focused row controlling the open panel", () => {
+    openFromButton("settings");
+    const row = byId("opener");
+    row.focus();
+    byId("close").id = "details";
+    row.setAttribute("aria-controls", "details");
+    expect(pressEscape(row).defaultPrevented).toBe(true);
+    expect(panelOpen()).toBe(false);
+  });
+
   it("returns focus to the opener when the close button is used", () => {
     openFromButton("settings");
     act(() => byId("close").click());
@@ -236,5 +246,18 @@ describe("ResizableSidePanel keyboard", () => {
     byId("elsewhere").focus();
     pressEscape(byId("elsewhere"));
     expect(panelOpen()).toBe(true);
+  });
+
+  it("ignores Escape while a popover or dialog is open above the panel", () => {
+    openFromButton("settings");
+    const popover = document.createElement("div");
+    popover.setAttribute("data-slot", "popover-content");
+    document.body.append(popover);
+    try {
+      pressEscape(byId("close"));
+      expect(panelOpen()).toBe(true);
+    } finally {
+      popover.remove();
+    }
   });
 });

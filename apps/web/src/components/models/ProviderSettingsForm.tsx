@@ -17,6 +17,7 @@ import {
   Field,
   FieldError,
   FieldLabel,
+  FormActions,
   Input,
   Label,
   Switch,
@@ -46,6 +47,12 @@ function useFieldText() {
     High: t`High`,
     "Instance API key": t`Instance API key`,
     "Learn from conversations": t`Learn from conversations`,
+    "Live thoughts": t`Live thoughts`,
+    "Recall details while the bot works. The session keeps your request, tool names and outcomes even if you stop the bot.": t`Recall details while the bot works. The session keeps your request, tool names and outcomes even if you stop the bot.`,
+    "Include tool excerpts": t`Include tool excerpts`,
+    "Also send short text from tool results. It may contain private data.": t`Also send short text from tool results. It may contain private data.`,
+    "Use Sessions": t`Use Sessions`,
+    "Store chat messages for batched memory extraction.": t`Store chat messages for batched memory extraction.`,
     Low: t`Low`,
     "MCP endpoint": t`MCP endpoint`,
     Medium: t`Medium`,
@@ -95,15 +102,12 @@ function Segmented({
           const selected = options.find((option) => option.value === next);
           if (selected) onChange(selected.value);
         }}
-        className="grid w-full gap-1 rounded-lg bg-muted p-1"
+        variant="segmented"
+        className="grid w-full gap-1"
         style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       >
         {options.map((option) => (
-          <ToggleGroupItem
-            key={option.value}
-            value={option.value}
-            className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-          >
+          <ToggleGroupItem key={option.value} value={option.value}>
             {option.label}
           </ToggleGroupItem>
         ))}
@@ -114,22 +118,39 @@ function Segmented({
 
 function SwitchRow({
   label,
+  description,
   checked,
   busy,
   onChange,
 }: {
   label: string;
+  description?: string;
   checked: boolean;
   busy: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const id = useId();
+  const descriptionId = `${id}-description`;
   return (
-    <div className="mt-4 flex items-center gap-2">
-      <Switch id={id} size="sm" checked={checked} disabled={busy} onCheckedChange={onChange} />
-      <Label htmlFor={id} className="text-body-sm font-normal">
-        {label}
-      </Label>
+    <div className="mt-4">
+      <div className="flex items-center gap-2">
+        <Switch
+          id={id}
+          size="sm"
+          checked={checked}
+          disabled={busy}
+          aria-describedby={description ? descriptionId : undefined}
+          onCheckedChange={onChange}
+        />
+        <Label htmlFor={id} className="text-body-sm font-normal">
+          {label}
+        </Label>
+      </div>
+      {description ? (
+        <p id={descriptionId} className="mt-1.5 text-body-sm text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -196,6 +217,7 @@ export function ProviderSettingsForm({
   busy,
   advancedSettings,
   onSubmit,
+  onCancel,
 }: {
   fields: readonly ProviderSettingsField[];
   saved?: Record<string, string>;
@@ -203,6 +225,7 @@ export function ProviderSettingsForm({
   /** Shown first in the advanced section, ahead of the provider's own advanced fields. */
   advancedSettings: ReactNode;
   onSubmit: (draft: ProviderSettingsDraft) => void;
+  onCancel?: () => void;
 }) {
   const text = useFieldText();
   const editing = saved !== undefined;
@@ -238,6 +261,7 @@ export function ProviderSettingsForm({
         <SwitchRow
           key={field.key}
           label={text(field.label)}
+          description={field.description ? text(field.description) : undefined}
           checked={value === "true"}
           busy={busy}
           onChange={(checked) => change(field, String(checked))}
@@ -296,25 +320,26 @@ export function ProviderSettingsForm({
         </Collapsible>
       ) : null}
 
-      <Button
-        type="button"
-        variant="secondary"
-        className="mt-5"
-        disabled={busy || !ready}
-        onClick={submit}
-      >
-        {editing ? (
-          busy ? (
-            <Trans>Saving…</Trans>
+      <FormActions className="mt-5">
+        {onCancel ? (
+          <Button variant="ghost" type="button" disabled={busy} onClick={onCancel}>
+            <Trans>Cancel</Trans>
+          </Button>
+        ) : null}
+        <Button type="button" variant="secondary" disabled={busy || !ready} onClick={submit}>
+          {editing ? (
+            busy ? (
+              <Trans>Saving…</Trans>
+            ) : (
+              <Trans>Save</Trans>
+            )
+          ) : busy ? (
+            <Trans>Connecting…</Trans>
           ) : (
-            <Trans>Save</Trans>
-          )
-        ) : busy ? (
-          <Trans>Connecting…</Trans>
-        ) : (
-          <Trans>Connect</Trans>
-        )}
-      </Button>
+            <Trans>Connect</Trans>
+          )}
+        </Button>
+      </FormActions>
     </>
   );
 }

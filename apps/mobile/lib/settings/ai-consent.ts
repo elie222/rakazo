@@ -1,6 +1,7 @@
 import { ph, t } from "@lingui/core/macro";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
 import { pageRevisionDataDisclosure } from "@rakazo/i18n/page-review";
+import { liveBackupDisclosure } from "@rakazo/i18n/voice";
 import { Alert } from "react-native";
 
 /** What a provider receives for one use of AI data, in full, for the settings screen. */
@@ -28,7 +29,14 @@ function consentSummary(use: AiDataUse): string {
 }
 
 export function promptAiConsent(recipient: AiRecipient): Promise<boolean> {
-  return promptDataSharing(recipient.name, consentSummary(recipient.use));
+  return promptDataSharing(
+    recipient.name,
+    recipient.optional && recipient.use === "voice"
+      ? liveBackupDisclosure()
+      : recipient.optional
+        ? t`Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it.`
+        : consentSummary(recipient.use),
+  );
 }
 
 export function promptPageRevisionConsent(recipient: AiRecipient): Promise<boolean> {

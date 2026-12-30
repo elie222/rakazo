@@ -1,30 +1,27 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { PageReview, PageSectionAnchor } from "@rakazo/contracts";
 import { pageReviewPath } from "@rakazo/contracts";
-import type { PageReviewSections } from "@rakazo/core";
-import { pageReviewContent } from "@rakazo/core";
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-  Spinner,
-} from "@rakazo/ui-web";
+import type { PageReviewSections, PageSelection } from "@rakazo/core";
+import { followStream, pageReviewContent } from "@rakazo/core";
+import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
+import { Button, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { useMedia, usePageDocument } from "../../lib/pages/pages";
-import { followStream } from "../../lib/query/follow-stream";
+import { pageHeader } from "../../lib/pages/page-header";
+import { usePageStateSaver } from "../../lib/pages/page-state";
+import {
+  useMedia,
+  usePageDocument,
+  usePageLists,
+  useReviewedPageContent,
+} from "../../lib/pages/pages";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
-import { errorText } from "../../lib/query/user-error";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { errorCode, errorText } from "../../lib/query/user-error";
 import { PageNotice } from "./PageNotice";
-import { PageReviewComments } from "./PageReviewComments";
+import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
 
 export default function PageReviewHost() {
@@ -48,36 +45,74 @@ export default function PageReviewHost() {
     else void navigate(pageId ? "/review" : "/app", { replace: true });
   };
   return pageId ? (
-    <ReviewPage key={pageId} pageId={pageId} onClose={onClose} />
+    <ReviewPage
+      key={pageId}
+      pageId={pageId}
+      initialRevision={state?.revision}
+      initialDraftId={state?.draftId}
+      onClose={onClose}
+    />
   ) : (
     <SharedPages onClose={onClose} />
   );
 }
 
-function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }) {
+function ReviewPage({
+  pageId,
+  initialRevision,
+  initialDraftId,
+  onClose,
+}: {
+  pageId: string;
+  initialRevision?: { version: number; anchor: PageSectionAnchor };
+  initialDraftId?: string;
+  onClose: () => void;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const compact = useMedia("(pointer: coarse)");
-  const [revision, setRevision] = useState<{ version: number; anchor: PageSectionAnchor }>();
+  const [revision, setRevision] = useState<
+    { version: number; anchor: PageSectionAnchor } | undefined
+  >(initialRevision);
   const version = revision?.version;
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  const [draftId, setDraftId] = useState<string>();
+  const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
+    false,
+  );
+  const commentsOpen = Boolean(comments);
+  const [draftId, setDraftId] = useState<string | undefined>(initialDraftId);
   const [anchors, setAnchors] = useState<PageReviewSections>();
   const read = queries.pageReviews.get.queryOptions({ input: { pageId, version } });
   const review = useQuery({ ...read, refetchOnMount: "always", refetchOnWindowFocus: "always" });
+  const unavailable = errorCode(review.error) === "NOT_FOUND";
   const page = review.isError ? undefined : review.data;
   const draft = useQuery({
     ...queries.pageReviews.draft.queryOptions({ input: { pageId, requestId: draftId ?? "" } }),
     enabled: Boolean(page?.owner && draftId),
     gcTime: 0,
   });
-  const { code, sections } = pageReviewContent({
+  const { shown, sections } = pageReviewContent({
     page,
     showingDraft: Boolean(draftId),
-    draftCode: draft.isError ? undefined : draft.data?.code,
+    draft: draft.isError ? undefined : draft.data,
     reported: anchors,
   });
-  const preview = usePageDocument(code, "card", false, 0, !draftId, revision?.anchor);
+  const readerState = draftId ? undefined : page?.readerState;
+  const lists = usePageLists(useSpaceRpc(), shown && { id: pageId, version: shown.version });
+  const preview = usePageDocument(
+    useReviewedPageContent(pageId, shown),
+    "card",
+    false,
+    { top: pageHeader(compact).height },
+    draftId ? false : page?.version === page?.currentVersion ? true : "readonly",
+    revision?.anchor,
+    readerState,
+    false,
+    false,
+    false,
+    undefined,
+    true,
+  );
+  const stateSaver = usePageStateSaver(pageId, read.queryKey);
   const publish = useSave({
     save: (requestId: string, rpc) => rpc.pageReviews.publish({ pageId, requestId }),
     stale: [
@@ -101,6 +136,13 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
       }}
       title={page?.title ?? ""}
       document={preview.document}
+      lists={lists}
+      onSaveState={readerState ? stateSaver.save : undefined}
+      onComment={
+        page && !draftId && page.version === page.currentVersion
+          ? (selection) => setCommentsOpen({ ...selection, version: page.version })
+          : undefined
+      }
       onSections={
         page && !draftId ? (sections) => setAnchors({ version: page.version, sections }) : undefined
       }
@@ -109,7 +151,8 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
           draftId ? (
             <>
               <Button
-                variant="ghost"
+                variant="floating"
+                size="lg"
                 onClick={() => {
                   setDraftId(undefined);
                   setCommentsOpen(true);
@@ -118,13 +161,23 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
               >
                 <Trans>Back to comments</Trans>
               </Button>
-              <Button onClick={() => publish.run(draftId)} disabled={publish.pending || !code}>
+              <Button
+                size="lg"
+                className="rounded-full"
+                onClick={() => publish.run(draftId)}
+                disabled={publish.pending || !shown}
+              >
                 <Trans>Publish revision</Trans>
               </Button>
             </>
           ) : (
             <ReviewControls
               page={page}
+              selection={
+                typeof comments === "object" && comments.version === page.version
+                  ? comments
+                  : undefined
+              }
               open={commentsOpen}
               setOpen={setCommentsOpen}
               sections={sections}
@@ -140,10 +193,11 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
       notice={
         review.isError ? (
           <PageNotice
-            title={t`This page isn't available`}
-            detail={errorText(review.error)}
-            onRetry={() => void review.refetch()}
+            title={unavailable ? t`This page isn't available` : t`This page couldn't load`}
+            detail={unavailable ? unavailablePageReviewText() : errorText(review.error)}
+            onRetry={unavailable ? undefined : () => void review.refetch()}
             onClose={onClose}
+            closeLabel={t`Back`}
           />
         ) : draft.isError && draftId ? (
           <PageNotice
@@ -160,14 +214,19 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
           />
         ) : null
       }
-      renameError={
-        draftId && publish.input === draftId && publish.error ? errorText(publish.error) : null
+      titleError={
+        draftId && publish.input === draftId && publish.error
+          ? errorText(publish.error)
+          : stateSaver.failed && readerState
+            ? t`Your changes aren't saved. Check your connection.`
+            : null
       }
     />
   );
 }
 
 function ReviewControls({
+  selection,
   page,
   open,
   setOpen,
@@ -177,49 +236,34 @@ function ReviewControls({
 }: {
   page: PageReview;
   open: boolean;
+  selection?: PageSelection;
   setOpen: (open: boolean) => void;
   sections: PageSectionAnchor[];
   onVersion: (next?: number, anchor?: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
 }) {
-  const { t } = useLingui();
   return (
     <>
       {page.version !== page.currentVersion ? (
-        <Button variant="outline" onClick={() => onVersion()}>
+        <Button variant="floating" size="lg" onClick={() => onVersion()}>
           <Trans>Back to latest</Trans>
         </Button>
       ) : null}
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          aria-label={t`Comments`}
-          render={<Button variant="outline" size="icon-lg" className="rounded-full" />}
-        >
-          <MessageSquare className="size-4" />
-        </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          className="max-h-[75dvh] w-[390px] max-w-[calc(100vw-24px)] overflow-y-auto"
-        >
-          <PopoverTitle>
-            <Trans>Comments</Trans>
-          </PopoverTitle>
-          {open ? (
-            <PageReviewComments
-              page={page}
-              sections={sections}
-              onRevision={(version, section) => {
-                setOpen(false);
-                onVersion(version, section);
-              }}
-              onDraft={(id) => {
-                setOpen(false);
-                onDraft(id);
-              }}
-            />
-          ) : null}
-        </PopoverContent>
-      </Popover>
+      <PageCommentsPopover
+        selection={selection}
+        open={open}
+        onOpenChange={setOpen}
+        page={page}
+        sections={sections}
+        onRevision={(version, section) => {
+          setOpen(false);
+          onVersion(version, section);
+        }}
+        onDraft={(id) => {
+          setOpen(false);
+          onDraft(id);
+        }}
+      />
     </>
   );
 }
@@ -281,8 +325,8 @@ function SharedPages({ onClose }: { onClose: () => void }) {
         {!pages.isError && pages.hasNextPage ? (
           <Button
             variant="outline"
-            disabled={pages.isFetchingNextPage}
-            onClick={() => void pages.fetchNextPage()}
+            disabled={pages.isFetching}
+            onClick={() => void pages.fetchNextPage({ cancelRefetch: false })}
           >
             <Trans>Show more</Trans>
           </Button>

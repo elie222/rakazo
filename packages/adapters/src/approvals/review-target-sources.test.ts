@@ -6,6 +6,7 @@ import {
   MAX_OUTSIDE_TEXT_CHARS,
   outsideOnlyTargets,
   outsideTextOf,
+  replayOutsideText,
 } from "./review-target-sources.js";
 
 const read = (...content: unknown[]) => content.reduce<string>(appendOutsideText, "");
@@ -225,4 +226,21 @@ describe("appendOutsideText", () => {
     expect(kept).toHaveLength(MAX_OUTSIDE_TEXT_CHARS);
     expect(kept.startsWith("old")).toBe(false);
   });
+});
+
+it("keeps exactly the sequential review suffix and stops before evicted results", () => {
+  for (const size of [
+    1,
+    MAX_OUTSIDE_TEXT_CHARS - 1,
+    MAX_OUTSIDE_TEXT_CHARS,
+    MAX_OUTSIDE_TEXT_CHARS + 1,
+  ]) {
+    const results = [{ value: "Ａ".repeat(size) }, " ", "B"];
+    expect(replayOutsideText(["prefix"], results.toReversed())).toBe(read("prefix", ...results));
+  }
+  function* results() {
+    yield "a".repeat(MAX_OUTSIDE_TEXT_CHARS);
+    throw new Error("older transcript should not be read");
+  }
+  expect(replayOutsideText([], results())).toHaveLength(MAX_OUTSIDE_TEXT_CHARS);
 });

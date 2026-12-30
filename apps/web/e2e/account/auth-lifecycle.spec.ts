@@ -195,7 +195,7 @@ test("logout protects bot deep links and sign-in restores the session", async ({
 
   await page.waitForURL(/\/app\/[^/]+$/);
   const protectedBotPath = new URL(page.url()).pathname;
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
 
   await page.getByRole("button", { name: new RegExp(userName, "i") }).click();
   await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
@@ -209,7 +209,7 @@ test("logout protects bot deep links and sign-in restores the session", async ({
   await expect(
     page.getByRole("alert").filter({ hasText: "Could not log out. Try again." }),
   ).toBeVisible();
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
   await captureScreenshot(page, testInfo, "36-account-menu-logout-error");
   await page.unroute("**/api/auth/sign-out");
 
@@ -239,7 +239,7 @@ test("logout protects bot deep links and sign-in restores the session", async ({
   await page.goto(protectedBotPath);
   await expect(page).toHaveURL(isProtectedSignIn);
   await expect(page.getByRole("heading", { name: "Sign in to Rakazo" })).toBeVisible();
-  await expect(page.getByText("Chief", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("bot-settings-trigger")).toHaveCount(0);
   await expect(page.getByText(userName, { exact: true })).toHaveCount(0);
   await openEmailSignIn(page);
   await expect(page.getByLabel("Email")).toHaveAttribute("autocomplete", "username webauthn");
@@ -265,10 +265,10 @@ test("logout protects bot deep links and sign-in restores the session", async ({
   await page.waitForURL((url) => url.pathname === protectedBotPath, {
     timeout: 20_000,
   });
-  const composer = page.getByRole("combobox", { name: "Message Chief" });
+  const composer = page.getByRole("combobox", { name: "Message Rakazo" });
   await expect(composer).toHaveAttribute("name", "chat-message");
   await expect(composer).toHaveAttribute("autocomplete", "off");
-  await expect(composer).toHaveAttribute("aria-label", "Message Chief");
+  await expect(composer).toHaveAttribute("aria-label", "Message Rakazo");
   await expect(page.getByRole("button", { name: new RegExp(userName, "i") })).toBeVisible();
 
   await composer.fill("line one");
@@ -347,7 +347,7 @@ test("changes and recovers an email password", async ({ page }, testInfo) => {
   await settings.getByLabel("New password").fill(changedPassword);
   await settings.getByLabel("Confirm password").fill(changedPassword);
   await settings.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(settings.getByText("Password updated")).toBeVisible();
+  await expect(page.getByText("Password updated")).toBeVisible();
   await expect(settings.getByLabel("Current password")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "41-password-changed");
   await settings.getByRole("button", { name: "Close user settings" }).click();

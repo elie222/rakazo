@@ -6,6 +6,7 @@ export const PAGE_KIT_COMPONENTS = [
   "Text",
   "Callout",
   "Metrics",
+  "WidgetPreview",
   "Properties",
   "Status",
   "Rows",
@@ -13,6 +14,7 @@ export const PAGE_KIT_COMPONENTS = [
   "Checklist",
   "Table",
   "LineChart",
+  "Plot",
   "Bars",
   "Pie",
   "Diagram",
@@ -47,11 +49,17 @@ export const PAGE_KIT_COMPONENTS = [
   "SourceStamp",
   "Button",
   "ReplyButton",
+  "RunRoutineButton",
   "CopyButton",
   "LinkButton",
   "TextLink",
   "Select",
   "Input",
+  "TextArea",
+  "Dialog",
+  "RecordForm",
+  "RecordTable",
+  "RecordBoard",
   "Toggle",
   "Checkbox",
   "Image",
@@ -70,6 +78,7 @@ export const PAGE_KIT_COMPONENTS = [
   "MonthView",
   "WeekView",
   "DayView",
+  "Icon",
 ] as const;
 
 export type PageKitComponentName = (typeof PAGE_KIT_COMPONENTS)[number];
@@ -84,8 +93,20 @@ export const PAGE_HOOKS = [
   "useReducer",
 ] as const;
 
-/** Functions from the kit that are not components: the theme, sources and diagram layout. */
-export const PAGE_HELPERS = ["useTheme", "useSource", "computeDAGLayout", "copyText"] as const;
+/**
+ * Functions from the kit that are not components: the theme, sources, layout, saved values and
+ * the host requests a page's abilities come from.
+ */
+export const PAGE_HELPERS = [
+  "useTheme",
+  "useSource",
+  "useCollection",
+  "computeDAGLayout",
+  "copyText",
+  "usePageState",
+  "askBot",
+  "notify",
+] as const;
 
 export type PageHelperName = (typeof PAGE_HELPERS)[number];
 

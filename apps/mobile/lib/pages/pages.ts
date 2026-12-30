@@ -1,5 +1,7 @@
-import type { PageDetail } from "@rakazo/contracts";
+import type { PageDetail, PageImages, PageState } from "@rakazo/contracts";
+import type { PageSelection, PageShown } from "@rakazo/core";
 import { isServerUnreachable, pageViewerDocument } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { rpc } from "../api/api";
 import { registerSessionDiskCache } from "../api/session";
 import { getActiveUiLocale } from "../i18n/i18n";
@@ -96,6 +98,18 @@ export function takePageReply(threadKey: string | undefined): PageReply | null {
   return { text, page };
 }
 
+// Keep selected page content out of the navigation URL.
+let pendingComment: { pageId: string; version: number; selection: PageSelection } | undefined;
+export function offerPageComment(pageId: string, version: number, selection: PageSelection) {
+  pendingComment = { pageId, version, selection };
+}
+export function takePageComment(pageId: string) {
+  if (pendingComment?.pageId !== pageId) return;
+  const comment = pendingComment;
+  pendingComment = undefined;
+  return comment;
+}
+
 /** A message a page's kit posted through the WebView; anything unreadable is null. */
 export function pageMessage(data: string): unknown {
   try {
@@ -134,9 +148,11 @@ export function getLatestPage(
   const cached = options.refresh ? undefined : pageReads.get(pageId);
   if (cached && cached.at >= (options.since ?? lastOnScreen)) {
     const wanted = options.atLeastVersion ?? 0;
-    return cached.read.then((page) =>
-      page.currentVersion >= wanted ? page : getLatestPage(pageId, { refresh: true }),
-    );
+    return cached.read.then((page) => {
+      if (page.currentVersion >= wanted) return page;
+      // Another card may already have started the newer read while we waited.
+      return getLatestPage(pageId, { ...options, refresh: pageReads.get(pageId) === cached });
+    });
   }
   const read = rpc("pages/get", options.link ? { pageId, link: true } : { pageId });
   const entry = { read, at: Date.now() };
@@ -161,22 +177,63 @@ export function removePage(pageId: string) {
     .finally(() => pageReads.delete(pageId));
 }
 
+const PAGE_IMAGE_READS_MAX = 96;
+const pageImageReads = new Map<string, Promise<string | undefined>>();
+registerSessionDiskCache(() => pageImageReads.clear());
+
+function readPageImage(pageId: string, version: number, imageId: string) {
+  const cached = pageImageReads.get(imageId);
+  if (cached) return cached;
+  const read = bestEffort(
+    "read a page picture",
+    rpc("pageReviews/image", { pageId, version, imageId }).then((image) => image.src),
+  );
+  pageImageReads.set(imageId, read);
+  if (pageImageReads.size > PAGE_IMAGE_READS_MAX)
+    pageImageReads.delete(pageImageReads.keys().next().value!);
+  void read.then((src) => {
+    if (src === undefined && pageImageReads.get(imageId) === read) pageImageReads.delete(imageId);
+  });
+  return read;
+}
+
+async function readPageImages(pageId: string, version: number, images: PageImages) {
+  const read = await Promise.all(
+    Object.entries(images ?? {}).map(
+      async ([name, imageId]) => [name, await readPageImage(pageId, version, imageId)] as const,
+    ),
+  );
+  return Object.fromEntries(read.filter((entry): entry is [string, string] => Boolean(entry[1])));
+}
+
 export async function pageDocument(
   apiBase: string,
-  code: string,
+  page: PageShown & { pageId: string },
   theme: "light" | "dark",
   errorTitle: string,
   options: {
     reply?: boolean;
+    ask?: boolean;
+    runRoutine?: boolean;
+    /** The screen answers the page's live source reads. */
+    live?: boolean;
+    /** The screen reads and changes the page's lists. */
+    lists?: boolean;
     review?: boolean;
+    commentLabel?: string;
     reviewAnchor?: string;
     reviewAnchorOccurrence?: number;
+    state?: PageState;
   } = {},
 ): Promise<string> {
-  const runtime = await loadPageRuntime(apiBase);
+  const [runtime, images] = await Promise.all([
+    loadPageRuntime(apiBase),
+    readPageImages(page.pageId, page.version, page.images),
+  ]);
   return pageViewerDocument({
     runtime,
-    code,
+    code: page.code,
+    images,
     theme,
     errorTitle,
     touch: true,

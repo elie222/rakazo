@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, getOAuthState } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins";
@@ -12,9 +13,51 @@ export interface OidcConfig {
   issuer: string;
   clientId: string;
   clientSecret: string;
+  /** Discovery document to load when it is not `<issuer>/.well-known/openid-configuration`. */
+  discoveryUrl?: string;
   name: string;
   scopes: string[];
   allowSignupBypass: boolean;
+  /** Read instead of `email_verified` when the ID token omits it, for IdPs that name it differently. */
+  emailVerifiedClaim?: string;
+  /** Fixed parameters added to every authorization request, such as a domain hint. */
+  authorizationParams?: Record<string, string>;
+}
+
+/** Parameters the sign-in flow sets itself; a fixed value would break or weaken it. */
+const PROTOCOL_AUTHORIZATION_PARAMS = new Set([
+  "client_id",
+  "code_challenge",
+  "code_challenge_method",
+  "nonce",
+  "redirect_uri",
+  "request",
+  "request_uri",
+  "response_mode",
+  "response_type",
+  "scope",
+  "state",
+]);
+
+/** Reads `name=value&name=value`, refusing names the sign-in flow owns and names set twice. */
+export function oidcAuthorizationParams(value: string | undefined): Record<string, string> {
+  const params = new Map<string, string>();
+  for (const [name, param] of new URLSearchParams(value?.trim() ?? "")) {
+    if (!name || PROTOCOL_AUTHORIZATION_PARAMS.has(name.toLowerCase()))
+      throw new Error(`OIDC_AUTHORIZATION_PARAMS cannot set ${name || "an unnamed parameter"}`);
+    if (params.has(name)) throw new Error(`OIDC_AUTHORIZATION_PARAMS sets ${name} twice`);
+    params.set(name, param);
+  }
+  return Object.fromEntries(params);
+}
+
+/** Whether the ID token proved the profile email: boolean `true` or the string "true", any case. */
+export function oidcEmailVerified(profile: Record<string, unknown>, fallbackClaim?: string) {
+  const claim =
+    profile.email_verified === undefined && fallbackClaim
+      ? profile[fallbackClaim]
+      : profile.email_verified;
+  return claim === true || (typeof claim === "string" && claim.toLowerCase() === "true");
 }
 
 /** Discovery never gates API startup. Failed attempts share exponential backoff. */
@@ -24,10 +67,16 @@ export function oidcDiscovery(config: OidcConfig) {
       {
         providerId: "oidc",
         name: config.name,
-        discoveryUrl: `${config.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
+        discoveryUrl:
+          config.discoveryUrl ??
+          `${config.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
+        // The document supplies the endpoints and signing keys. Sending a header makes the
+        // library follow redirects itself and refuse a hop to another origin.
+        discoveryHeaders: { accept: "application/json" },
         clientId: config.clientId,
         clientSecret: config.clientSecret,
         scopes: [...new Set(["openid", "email", "profile", ...config.scopes])],
+        authorizationUrlParams: config.authorizationParams,
         pkce: true,
         accountSubject: ({ profile }) => {
           if (typeof profile.sub !== "string" || !profile.sub.trim()) return "";
@@ -35,7 +84,9 @@ export function oidcDiscovery(config: OidcConfig) {
           return oidcAccountSubject(config.issuer, profile.sub);
         },
         requireIdTokenVerification: true,
-        mapProfileToUser: (profile) => ({ emailVerified: profile.email_verified === true }),
+        mapProfileToUser: (profile) => ({
+          emailVerified: oidcEmailVerified(profile, config.emailVerifiedClaim),
+        }),
       },
     ],
   });
@@ -68,19 +119,17 @@ export function oidcDiscovery(config: OidcConfig) {
         if (pending) return pending;
         if (Date.now() < nextAttempt) return Promise.reject(unavailable());
         pending = (async () => {
-          let timeout: ReturnType<typeof setTimeout> | undefined;
+          const deadline = requestDeadline(8_000, "OIDC discovery timed out");
           try {
-            const result = await Promise.race([
+            const result = await withAbort(
               // The library may log upstream error detail. Keep discovery errors generic.
               generic.init({
                 ...ctx,
                 socialProviders: ctx.socialProviders.filter((item) => item.id !== "oidc"),
                 logger: { ...ctx.logger, error: () => undefined },
               }),
-              new Promise<never>((_, reject) => {
-                timeout = setTimeout(() => reject(unavailable()), 8_000);
-              }),
-            ]);
+              deadline.signal,
+            );
             const discovered = result.context.socialProviders[0];
             if (
               !discovered ||
@@ -102,7 +151,7 @@ export function oidcDiscovery(config: OidcConfig) {
             schedule(delay);
             throw unavailable();
           } finally {
-            clearTimeout(timeout);
+            deadline.dispose();
             pending = undefined;
           }
         })();

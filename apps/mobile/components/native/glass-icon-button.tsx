@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import type { ColorValue, StyleProp, ViewStyle } from "react-native";
+import type { ColorValue, PressableProps, StyleProp, ViewStyle } from "react-native";
 import { Platform, Pressable } from "react-native";
 import { androidRipple, withAlpha } from "../../lib/appearance/ripple";
 import { useMobileTokens } from "../../lib/native/native";
@@ -14,7 +14,9 @@ import { NativeSymbol } from "./native-symbol";
  */
 export function GlassIconButton({
   testID,
+  accessibilityActions,
   accessibilityLabel,
+  onAccessibilityAction,
   onPress,
   ios,
   android,
@@ -25,7 +27,7 @@ export function GlassIconButton({
   selected,
   disabled,
   fallbackStyle,
-}: {
+}: Pick<PressableProps, "accessibilityActions" | "onAccessibilityAction"> & {
   testID?: string;
   accessibilityLabel: string;
   onPress: () => void;
@@ -56,8 +58,10 @@ export function GlassIconButton({
     >
       <Pressable
         testID={testID}
+        accessibilityActions={accessibilityActions}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
+        onAccessibilityAction={onAccessibilityAction}
         accessibilityState={
           selected === undefined && disabled === undefined ? undefined : { selected, disabled }
         }

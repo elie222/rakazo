@@ -8,7 +8,13 @@ import type {
   NotificationProvider,
 } from "@rakazo/adapter-kit";
 import { pushReceiptJob } from "@rakazo/adapter-kit";
-import { ResponseTooLargeError, readResponseWithin } from "@rakazo/core";
+import { chatAlertNeedsAttention } from "@rakazo/contracts";
+import {
+  errorMessage,
+  ResponseTooLargeError,
+  readResponseWithin,
+  settleWithTimeout,
+} from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { IncomingCallPush, VoipPushProvider } from "../calls/apns-voip.js";
 import { combineSignals } from "../integrations/connector-safety.js";
@@ -56,11 +62,18 @@ export function expoPushData(
     ...(sender ? { sender } : {}),
     botId: message.botId,
     threadId: message.threadId,
+    ...(message.messageId ? { messageId: message.messageId } : {}),
     ...(message.runId ? { runId: message.runId } : {}),
     deliveryId,
     ...(spaceId ? { spaceId } : {}),
     ...(message.groupId ? { groupId: message.groupId } : {}),
+    ...(message.attention === false ? { attention: false } : {}),
   };
+}
+
+/** Leaves ids, kind and badge: what a device needs to open, replace and count the alert. */
+function withoutPreview(message: NotificationMessage): NotificationMessage {
+  return { ...message, title: "New message", body: "", sender: undefined };
 }
 
 /** Android devices with native call support render data-only pushes themselves. */
@@ -169,21 +182,39 @@ function expoPushReceipts(body: unknown): Record<string, ExpoPushTicket | undefi
     : {};
 }
 
+/** Notifications for the desktop app while it is closed; open apps show the server's alerts. */
+export interface DesktopPushProvider {
+  send(
+    token: string,
+    message: NotificationMessage,
+    spaceId: string,
+    sound?: boolean,
+  ): Promise<"sent" | "invalid" | "failed">;
+}
+
 export type ExpoPushOptions = {
   voip?: VoipPushProvider;
+  /** Reaches desktop apps while they are closed. */
+  desktop?: DesktopPushProvider;
   sessionExpiresAt?: PushSessionExpiresAt;
+  notificationSounds?: (userId: string) => Promise<boolean>;
   /** Schedules the receipt check; without it receipts are not read. */
   jobs?: JobPublisher;
   /** Sent as a bearer token when the Expo project enforces enhanced push security. */
   accessToken?: string;
+  /** False keeps message text, names and pictures from the push services. */
+  previews?: boolean;
   retryDelaysMs?: readonly number[];
 };
 
 export class ExpoPushProvider implements NotificationProvider {
   private readonly voip?: VoipPushProvider;
+  private readonly desktop?: DesktopPushProvider;
   private readonly sessionExpiresAt?: PushSessionExpiresAt;
+  private readonly notificationSounds?: ExpoPushOptions["notificationSounds"];
   private readonly jobs?: JobPublisher;
   private readonly accessToken?: string;
+  private readonly previews: boolean;
   private readonly retryDelaysMs: readonly number[];
 
   constructor(
@@ -191,9 +222,12 @@ export class ExpoPushProvider implements NotificationProvider {
     options: ExpoPushOptions = {},
   ) {
     this.voip = options.voip;
+    this.desktop = options.desktop;
     this.sessionExpiresAt = options.sessionExpiresAt;
+    this.notificationSounds = options.notificationSounds;
     this.jobs = options.jobs;
     this.accessToken = options.accessToken?.trim() || undefined;
+    this.previews = options.previews ?? true;
     this.retryDelaysMs = options.retryDelaysMs ?? EXPO_PUSH_RETRY_DELAYS_MS;
   }
 
@@ -206,7 +240,16 @@ export class ExpoPushProvider implements NotificationProvider {
     };
   }
 
-  async hasPushRecipient(userId: string): Promise<boolean> {
+  /** With a Space, a desktop app already showing that Space's alerts does not count. */
+  async hasPushRecipient(userId: string, spaceId = ""): Promise<boolean> {
+    if (
+      this.desktop &&
+      (await bestEffort(
+        "check desktop recipients",
+        this.tokens.hasDesktopTarget?.(userId, spaceId),
+      ))
+    )
+      return true;
     return (await this.deliverableTokens(userId)).length > 0;
   }
 
@@ -214,7 +257,9 @@ export class ExpoPushProvider implements NotificationProvider {
     await this.deliver(message, context);
   }
 
-  async incomingCall(userId: string, call: IncomingCallPush): Promise<void> {
+  async incomingCall(userId: string, incoming: IncomingCallPush): Promise<void> {
+    // The apps show this name themselves when a call comes without one.
+    const call = this.previews ? incoming : { ...incoming, botName: "Rakazo" };
     const devices = (await this.tokens.devices?.(userId)) ?? [];
     await Promise.allSettled(
       devices.map(async (device) => {
@@ -238,7 +283,7 @@ export class ExpoPushProvider implements NotificationProvider {
         let invalidExpo = false;
         try {
           if (device.platform === "ios" && device.voipToken && this.voip) {
-            const result = await this.voip.send(device.voipToken, call);
+            const result = await this.voip.send(device.voipToken, call, device.voipAppId);
             if (result === "sent") return;
             invalidVoip = result === "invalid";
           }
@@ -317,32 +362,41 @@ export class ExpoPushProvider implements NotificationProvider {
    * One device failing does not hold back the others; it is retried only when no
    * device took the push, so a retry never repeats it on a device that already has it.
    */
-  async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
-    const registrations = await this.deliverableTokens(context.userId);
-    const results = await Promise.allSettled(
-      registrations.map((registration) => this.deliverTo(registration, message, context)),
+  async deliver(alert: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
+    const message = this.previews ? alert : withoutPreview(alert);
+    const urgent = chatAlertNeedsAttention(message.kind) && message.attention !== false;
+    const sound =
+      (await bestEffort(
+        "read notification sound preference",
+        this.notificationSounds?.(context.userId),
+      )) === true;
+    return deliveryResult([
+      this.deliverPhones(message, context, urgent, sound),
+      this.deliverDesktop(message, context, sound),
+    ]);
+  }
+
+  private async deliverPhones(
+    message: NotificationMessage,
+    context: AdapterContext,
+    urgent: boolean,
+    sound: boolean,
+  ): Promise<ExpoPushDelivery> {
+    const registrations = await this.deliverableTokens(context.userId, message.skipPhonePush);
+    return deliveryResult(
+      registrations.map((registration) =>
+        this.deliverTo(registration, message, context, urgent, sound),
+      ),
+      registrations,
     );
-    const delivered = results.some(
-      (result) => result.status === "fulfilled" && result.value === "delivered",
-    );
-    const thrown = delivered ? -1 : results.findIndex((result) => result.status === "rejected");
-    // The caller reports the failure it is thrown; the rest are logged here, once each.
-    for (const [index, result] of results.entries())
-      if (result.status === "rejected" && index !== thrown)
-        getLogger().error("expo push device delivery failed", {
-          error: result.reason,
-          tokenDigest: credentialDigest(registrations[index]!.token),
-        });
-    if (delivered) return "delivered";
-    const failed = results[thrown];
-    if (failed?.status === "rejected") throw failed.reason;
-    return "undeliverable";
   }
 
   private async deliverTo(
     registration: PushRecord,
     message: NotificationMessage,
     context: AdapterContext,
+    urgent: boolean,
+    sound: boolean,
   ): Promise<ExpoPushDelivery> {
     const token = registration.token;
     const title = capped(message.title, MAX_PUSH_TITLE_CHARS);
@@ -357,8 +411,6 @@ export class ExpoPushProvider implements NotificationProvider {
       collapseId: message.threadId,
       ...(message.badge === undefined ? {} : { badge: message.badge }),
     };
-    const urgent =
-      message.kind === "help" || message.kind === "takeover" || message.kind === "failure";
     const build = () =>
       registration.presentation === "android_sender"
         ? {
@@ -370,6 +422,7 @@ export class ExpoPushProvider implements NotificationProvider {
               ...data,
               notificationTitle: title,
               notificationBody: text,
+              ...(sound ? { notificationSound: true } : {}),
               ...(message.badge === undefined ? {} : { notificationBadge: message.badge }),
             },
           }
@@ -381,6 +434,7 @@ export class ExpoPushProvider implements NotificationProvider {
             data,
             ...(message.sender ? { mutableContent: true } : {}),
             ...(urgent ? { priority: "high" } : {}),
+            ...(sound ? { sound: "default" } : {}),
           };
     let payload = build();
     while (Buffer.byteLength(JSON.stringify(payload)) > MAX_PUSH_PAYLOAD_BYTES && bodyChars > 1) {
@@ -402,6 +456,33 @@ export class ExpoPushProvider implements NotificationProvider {
     if (failure) throw new Error(failure);
     if (ticket?.id) await this.scheduleReceiptCheck(context.userId, token, ticket.id);
     return "delivered";
+  }
+
+  /** Pushes to the account's desktop apps, except those showing this Space's alerts already. */
+  private async deliverDesktop(
+    message: NotificationMessage,
+    context: AdapterContext,
+    sound: boolean,
+  ): Promise<ExpoPushDelivery> {
+    const desktop = this.desktop;
+    if (!desktop) return "undeliverable";
+    // Only desktop delivery depends on the live broadcast. Prefer a duplicate to a lost alert
+    // if Postgres cannot confirm it promptly.
+    const broadcast = message.alertPublishedAt;
+    const publishedAt =
+      (await settleWithTimeout(broadcast, 1000)) === "timeout" ? null : await broadcast;
+    const targets =
+      (await this.tokens.desktopTargets?.(context.userId, context.spaceId, publishedAt)) ?? [];
+    return deliveryResult(
+      targets.map(async (target) => {
+        const result = await desktop.send(target.token, message, context.spaceId, sound);
+        if (result === "sent") return "delivered";
+        if (result === "failed") throw new Error("Desktop push failed.");
+        await this.tokens.removeDesktop?.(context.userId, target);
+        return "undeliverable";
+      }),
+      targets,
+    );
   }
 
   /** Drops the token when the receipt says the device is no longer registered. */
@@ -471,8 +552,13 @@ export class ExpoPushProvider implements NotificationProvider {
    * row is removed. Tokens are read again after the lookups so a sign-out or
    * handover during that wait is not sent.
    */
-  private async deliverableTokens(userId: string): Promise<PushRecord[]> {
+  private async deliverableTokens(
+    userId: string,
+    skip?: NotificationMessage["skipPhonePush"],
+  ): Promise<PushRecord[]> {
     const saved = await this.tokens.list(userId);
+    if (saved.length && skip && (await bestEffort("check phone push read state", skip())))
+      return [];
     const live = await Promise.all(
       saved.map(async ({ sessionId }) => {
         if (!sessionId) return true;
@@ -539,11 +625,7 @@ async function postToExpo(
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function capped(text: string, maxChars: number): string {
+export function capped(text: string, maxChars: number): string {
   const chars = Array.from(text);
   return chars.length <= maxChars ? text : `${chars.slice(0, maxChars - 1).join("")}…`;
 }
@@ -561,4 +643,27 @@ async function readExpoPushBody(response: Response, signal: AbortSignal): Promis
     if (error instanceof SyntaxError) return undefined;
     throw error;
   }
+}
+
+// A retry would duplicate an alert on any device that already accepted it.
+async function deliveryResult(
+  sends: Promise<ExpoPushDelivery>[],
+  targets?: readonly { token: string }[],
+): Promise<ExpoPushDelivery> {
+  const results = await Promise.allSettled(sends);
+  const delivered = results.some(
+    (result) => result.status === "fulfilled" && result.value === "delivered",
+  );
+  const thrown = delivered ? -1 : results.findIndex((result) => result.status === "rejected");
+  // The caller reports the failure it is thrown; the rest are logged here, once each.
+  for (const [index, result] of results.entries())
+    if (result.status === "rejected" && index !== thrown)
+      getLogger().error("push delivery failed", {
+        error: result.reason,
+        ...(targets ? { tokenDigest: credentialDigest(targets[index]!.token) } : {}),
+      });
+  if (delivered) return "delivered";
+  const failed = results[thrown];
+  if (failed?.status === "rejected") throw failed.reason;
+  return "undeliverable";
 }

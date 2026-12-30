@@ -1,5 +1,5 @@
 import type { UIEvent } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 /** Above one line (~28px); two lines clear this. */
 const COMPOSER_SINGLE_LINE_MAX_PX = 36;
@@ -7,6 +7,15 @@ const COMPOSER_SINGLE_LINE_MAX_PX = 36;
 const COMPOSER_ONE_LINE_GAP_PX = 14;
 /** Narrower than the expand check so a draft at the edge cannot flip. */
 const COMPOSER_COLLAPSE_SLACK_PX = 16;
+
+/** The bar's corner radius: a full end cap on one line, tighter once the text wraps. */
+const radius = (expanded: boolean) => (expanded ? "18px" : "26px");
+
+/** The same decelerating curve and length the space switch uses to bring in its new view. */
+export const COMPOSER_GROW_TIMING = {
+  duration: 220,
+  easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
+} as const;
 
 type ComposerLayout = { barHeight: number; fieldX: number; fieldY: number };
 
@@ -54,7 +63,7 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
   const [composerExpanded, setComposerExpanded] = useState(false);
-  const attachButtonRef = useRef<HTMLButtonElement>(null);
+  const attachButtonRef = useRef<HTMLElement>(null);
   const composerActionsRef = useRef<HTMLDivElement>(null);
   const composerBarRef = useRef<HTMLDivElement>(null);
   const composerFieldRef = useRef<HTMLDivElement>(null);
@@ -62,47 +71,59 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
   const previousExpandedRef = useRef(false);
   const composerAnimationsRef = useRef<Animation[]>([]);
   const expanded = composerExpanded || hasChips;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const composerExpandedRef = useRef(composerExpanded);
+  composerExpandedRef.current = composerExpanded;
 
-  useLayoutEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-
-    function syncHeight() {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      const bar = composerBarRef.current;
-      // A chip can switch the grid in this commit; keep the previous box as the animation start.
-      if ((bar?.dataset.expanded === "true") === previousExpandedRef.current) {
-        const layout = readComposerLayout(bar, composerFieldRef.current);
-        if (layout) composerLayoutRef.current = layout;
-      }
-      const contentHeight = measureTextareaHeight(textarea);
-      textarea.style.height = `${contentHeight}px`;
-      syncMirror(textarea, mirrorRef.current);
-      if (draft.length === 0) {
-        setComposerExpanded(false);
-        return;
-      }
-      if (contentHeight > COMPOSER_SINGLE_LINE_MAX_PX) {
-        setComposerExpanded(true);
-        return;
-      }
-      const attach = attachButtonRef.current;
-      const actions = composerActionsRef.current;
-      if (!attach || !actions) return;
-      const besideControls =
-        spaceBetween(attach.getBoundingClientRect(), actions.getBoundingClientRect()) -
-        2 * COMPOSER_ONE_LINE_GAP_PX;
-      const heightBeside = measureTextareaHeight(
-        textarea,
-        besideControls - COMPOSER_COLLAPSE_SLACK_PX,
-      );
+  const syncHeight = useCallback(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const currentDraft = draftRef.current;
+    const bar = composerBarRef.current;
+    // A chip can switch the grid in this commit; keep the previous box as the animation start.
+    if ((bar?.dataset.expanded === "true") === previousExpandedRef.current) {
+      const layout = readComposerLayout(bar, composerFieldRef.current);
+      if (layout) composerLayoutRef.current = layout;
+    }
+    const contentHeight = measureTextareaHeight(textarea);
+    textarea.style.height = `${contentHeight}px`;
+    syncMirror(textarea, mirrorRef.current);
+    if (currentDraft.length === 0) {
+      if (composerExpandedRef.current) setComposerExpanded(false);
+      return;
+    }
+    if (contentHeight > COMPOSER_SINGLE_LINE_MAX_PX) {
+      if (!composerExpandedRef.current) setComposerExpanded(true);
+      return;
+    }
+    // Already single-line: no need to measure collapse width or re-measure the textarea.
+    if (!composerExpandedRef.current) return;
+    const attach = attachButtonRef.current;
+    const actions = composerActionsRef.current;
+    if (!attach || !actions) return;
+    const besideControls =
+      spaceBetween(attach.getBoundingClientRect(), actions.getBoundingClientRect()) -
+      2 * COMPOSER_ONE_LINE_GAP_PX;
+    // A long model label can leave no room beside the controls. A negative
+    // width is ignored, so the textarea keeps its full expanded width and
+    // looks like one line; collapsing then wraps it again and the bar flips.
+    const collapseWidth = besideControls - COMPOSER_COLLAPSE_SLACK_PX;
+    if (collapseWidth > 0) {
+      const heightBeside = measureTextareaHeight(textarea, collapseWidth);
       textarea.style.height = `${contentHeight}px`;
       syncMirror(textarea, mirrorRef.current);
       if (heightBeside <= COMPOSER_SINGLE_LINE_MAX_PX) setComposerExpanded(false);
     }
+  }, []);
 
+  useLayoutEffect(() => {
     syncHeight();
+  }, [draft, syncHeight]);
+
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
     let lastWidth = el.getBoundingClientRect().width;
     const observer = new ResizeObserver(() => {
       const textarea = textareaRef.current;
@@ -114,7 +135,7 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [draft]);
+  }, [syncHeight]);
 
   useLayoutEffect(() => {
     if (previousExpandedRef.current === expanded) return;
@@ -139,12 +160,12 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     if (!resting) return;
     composerLayoutRef.current = resting;
     // Grow from the fixed bottom edge so the controls stay put.
-    const timing = { duration: 120, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+    const timing = COMPOSER_GROW_TIMING;
     composerAnimationsRef.current = [
       bar.animate(
         [
-          { height: `${start.barHeight}px`, overflow: "hidden" },
-          { height: `${resting.barHeight}px`, overflow: "hidden" },
+          { height: `${start.barHeight}px`, overflow: "hidden", borderRadius: radius(!expanded) },
+          { height: `${resting.barHeight}px`, overflow: "hidden", borderRadius: radius(expanded) },
         ],
         timing,
       ),
@@ -169,10 +190,13 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
       composerAnimationsRef.current = [];
     };
   }, [expanded]);
+  const onTextareaScroll = useCallback(
+    (event: UIEvent<HTMLTextAreaElement>) => syncMirror(event.currentTarget, mirrorRef.current),
+    [],
+  );
   return {
     textareaRef,
-    onTextareaScroll: (event: UIEvent<HTMLTextAreaElement>) =>
-      syncMirror(event.currentTarget, mirrorRef.current),
+    onTextareaScroll,
     mirrorRef,
     attachButtonRef,
     composerActionsRef,

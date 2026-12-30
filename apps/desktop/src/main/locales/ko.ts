@@ -4,9 +4,29 @@ export const KO_MESSAGES: Record<string, string> = {
   "Computer Access…": "컴퓨터 접근…",
   "Revoke Local Computer Access": "로컬 컴퓨터 접근 취소",
   "Change Rakazo Server…": "Rakazo 서버 변경…",
+  "Switch Server": "서버 전환",
+  "Open Server in New Window": "새 창에서 서버 열기",
+  "Add Server…": "서버 추가…",
   "Hide {name}": "{name} 가리기",
   "Hide Others": "기타 가리기",
   "Show All": "모두 보기",
+  "Menu bar chat": "메뉴 막대에서 채팅",
+  "Show message previews in menu bar": "메뉴 막대에 메시지 미리보기 표시",
+  Expand: "펼치기",
+  "No messages yet": "아직 메시지가 없습니다",
+  Reply: "답장",
+  "Loading…": "불러오는 중…",
+  "Load more": "더 불러오기",
+  Unread: "읽지 않음",
+  "Working…": "처리 중…",
+  "Could not send the message": "메시지를 보내지 못했습니다",
+  "Couldn't load conversation": "대화를 불러오지 못했습니다",
+  "Quick Ask": "빠른 질문",
+  "Open Rakazo": "Rakazo 열기",
+  "Recent Bots": "최근 봇",
+  "{name}, unread": "{name}, 읽지 않음",
+  "1 unread chat": "읽지 않은 채팅 1개",
+  "{count} unread chats": "읽지 않은 채팅 {count}개",
   "Quit {name}": "{name} 종료",
   "Quit and Stop Bots": "종료 및 Bot 중지",
   File: "파일",
@@ -39,6 +59,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "업데이트 확인 중…",
   "Downloading Update…": "업데이트 다운로드 중…",
   "Restart to Update…": "재시작하여 업데이트…",
+  "Installing Update…": "업데이트 설치 중…",
   "Downloading Rakazo {version}…": "Rakazo {version} 다운로드 중…",
   "Rakazo {version} is ready to install.": "Rakazo {version}을(를) 설치할 준비가 되었습니다.",
   Restart: "재시동",
@@ -61,14 +82,38 @@ export const KO_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "업데이트를 완료할 수 없습니다. 나중에 다시 시도하세요.",
   "Could not reach the update server.": "업데이트 서버에 연결할 수 없습니다.",
+  "Let your voice provider read and control {app} while you talk?":
+    "대화하는 동안 음성 서비스 제공업체가 {app}의 내용을 읽고 앱을 제어하도록 허용할까요?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "제공업체에 음성과 창의 텍스트가 전송되며, 제공업체가 앱 창 전체의 이미지를 볼 수도 있습니다.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "이 세션에서 음성 제공업체가 {app}부터 전환하는 앱을 읽고 제어하도록 허용할까요?",
+  "Live control": "실시간 제어",
+  "Click the app you want to control by voice.": "음성으로 제어할 앱을 클릭하세요.",
+  "your voice provider": "음성 서비스 제공업체",
+  "Allow {provider} to control apps when you start Live?":
+    "실시간 제어를 시작할 때 {provider}에서 앱을 제어하도록 허용할까요?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider}에 명령이 텍스트로 전송됩니다. 제공업체는 앱의 내용을 읽고 앱을 제어할 수 있으며 앱 창의 이미지도 볼 수 있습니다. 기기 내 음성 인식을 끄지 않는 한 음성은 이 Mac 외부로 전송되지 않습니다. 실시간 제어 설정에서 이 권한을 취소할 수 있습니다.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider}에 음성이 전송됩니다. 제공업체는 실시간 제어에서 열어 달라고 요청한 앱의 내용을 읽고 앱을 제어할 수 있으며 앱 창의 이미지도 볼 수 있습니다. 실시간 제어 설정에서 이 권한을 취소할 수 있습니다.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "실시간 제어는 {app}에서 시작하며 다른 앱으로 전환할 수 있습니다. {provider}에 음성, 창의 텍스트, 앱 창의 이미지가 전송됩니다. 이 권한은 이 기기에서 앞으로 시작하는 실시간 제어 세션에도 적용됩니다. 실시간 제어 설정에서 이 권한을 취소할 수 있습니다.",
+  "Allow hands-free Live on this device": "이 기기에서 핸즈프리 실시간 제어 허용",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "핸즈프리 실시간 제어는 확인 없이 앱을 전환하고 클릭하고 빈 입력란을 채울 수 있습니다. 주변의 목소리나 오해를 유발하는 화면 내용으로 인해 동작이 실행될 수 있습니다.",
+  "Allow and start Live": "허용하고 실시간 제어 시작",
+  "Start live control": "실시간 제어 시작",
   "Allow local computer access?": "로컬 컴퓨터 접근을 허용할까요?",
   "Allow bots to use this computer?": "봇이 이 컴퓨터를 사용하도록 허용할까요?",
+  "Let a bot browse through this computer?": "봇이 이 컴퓨터를 통해 웹을 탐색하도록 허용할까요?",
+  "Approved sites": "승인된 사이트",
   Cancel: "취소",
   Allow: "허용",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host}의 봇이 계정 권한으로 명령을 실행하고, 파일을 읽고 변경하고, 앱을 실행할 수 있습니다. 설정에서 접근을 취소할 수 있습니다.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "이 로컬 인스턴스의 봇이 계정 권한으로 명령을 실행하고, 파일을 읽고 변경하고, 앱을 실행할 수 있습니다. 앱 메뉴에서 접근을 취소할 수 있습니다.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "이 로컬 인스턴스의 봇이 계정 권한으로 명령을 실행하고, 파일을 읽고 변경하고, 앱을 실행할 수 있습니다. 설정에서 끌 수 있습니다.",
   "Local computer access requires an app-managed local instance.":
     "로컬 컴퓨터 접근에는 앱에서 관리하는 로컬 인스턴스가 필요합니다.",
   "Local server is unavailable": "로컬 서버를 사용할 수 없습니다",
@@ -100,6 +145,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Almost ready…": "거의 완료…",
   "Rakazo is ready.": "Rakazo가 준비되었습니다.",
   "{size} downloaded": "{size} 다운로드됨",
+  "{done} of {total}": "{total} 중 {done}",
   "Connecting…": "연결 중…",
   "Checking…": "확인 중…",
   "Rakazo answered at {url}.": "Rakazo가 {url}에서 응답했습니다.",
@@ -130,8 +176,6 @@ export const KO_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "해당 주소에 연결할 수 없습니다.",
   "A connection attempt is already running.": "이미 연결 시도가 진행 중입니다.",
   "Could not open that server. {detail}": "해당 서버를 열 수 없습니다. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "저장된 서버에 다시 연결할 수 없습니다. {detail}",
   "The server page did not become ready.": "서버 페이지가 준비되지 않았습니다.",
   "Page failed to load.": "페이지를 불러오지 못했습니다.",
   "Renderer stopped ({reason}).": "렌더러가 중지되었습니다({reason}).",
@@ -174,6 +218,8 @@ export const KO_MESSAGES: Record<string, string> = {
     "Rakazo 서비스가 시작되지 않았습니다. 아래 출력을 확인한 후 다시 시도하세요.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "스택은 시작되었지만 웹 앱이 응답하지 않았습니다. 다시 시도하고 아래 출력을 확인하세요.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "데스크톱 앱의 로컬 스택에서 .env 파일을 읽을 수 있고 파일 크기가 4 MiB 이하인지 확인한 후 다시 시도하세요.",
   "Could not prepare the local stack. Retry.": "로컬 스택을 준비할 수 없습니다. 다시 시도하세요.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "로컬 스택을 중지할 수 없습니다. Docker가 실행 중인지 확인한 후 다시 시도하세요.",
@@ -235,4 +281,64 @@ export const KO_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Rakazo 재시동",
   "Not Now": "나중에",
   "Restart Rakazo to finish setup": "Rakazo를 재시동하여 설정 완료",
+  // Page apps
+  "Keep on Top": "항상 위에 표시",
+  "Open in Rakazo": "Rakazo에서 열기",
+  "Uninstall…": "제거…",
+  "Uninstall {name}?": "{name}을(를) 제거하시겠습니까?",
+  Uninstall: "제거",
+  "Allow {name} to ask its bot?": "{name}이(가) 봇에게 질문하도록 허용하시겠습니까?",
+  "Allow {name} to show notifications?": "{name}이(가) 알림을 표시하도록 허용하시겠습니까?",
+  "{name} was removed.": "{name}이(가) 제거되었습니다.",
+  "Move to Trash": "휴지통으로 이동",
+  "Can't read this part of the screen.": "화면의 이 부분을 읽을 수 없습니다.",
+  "Click something to ask about it, or drag to select an area.":
+    "궁금한 항목을 클릭하거나 드래그하여 영역을 선택하세요.",
+  "Drag the app into the list and turn it on.": "앱을 목록으로 드래그한 다음 켜세요.",
+  "Return to Rakazo": "Rakazo로 돌아가기",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "‘가리키고 질문’은 다른 앱에서 사용할 수 있습니다. Rakazo 창을 옆으로 옮기세요.",
+  "Can't tell which window is on top here.": "여기서 어떤 윈도우가 맨 위에 있는지 알 수 없습니다.",
+  "Password fields can't be picked.": "암호 필드는 선택할 수 없습니다.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "이 데스크톱에서는 선택할 수 없습니다. 선택 없이 질문하려면 Enter 키를 누르세요.",
+  "Point and Ask": "가리키고 질문",
+  "Region of {app}": "{app} 영역",
+  Screen: "화면",
+  "Screen region": "화면 영역",
+  "This looks like a password or key, so it can't be picked.":
+    "암호나 키로 보이므로 선택할 수 없습니다.",
+  "This window is private, so it can't be picked.": "이 윈도우는 비공개이므로 선택할 수 없습니다.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "영역을 선택하려면 시스템 설정 > 개인정보 보호 및 보안 > 화면 기록에서 Rakazo를 허용하세요.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "선택하려면 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 Rakazo를 허용하세요.",
+  "Turn on accessibility support to pick.": "선택하려면 접근성 지원을 켜세요.",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud에 연결할 수 없습니다",
+  "Can’t reach {host}": "{host}에 연결할 수 없습니다",
+  "Reconnecting…": "다시 연결하는 중…",
+  "Switch server": "서버 변경",
+  "Let bots on {host} use Calendar?": "{host}의 봇이 캘린더를 사용하도록 허용하겠습니까?",
+  "They can read your events and add new ones.": "이벤트를 읽고 새 이벤트를 추가할 수 있습니다.",
+  "Let bots on {host} use Reminders?": "{host}의 봇이 미리 알림을 사용하도록 허용하겠습니까?",
+  "They can read your reminders, add new ones and mark them done.":
+    "미리 알림을 읽고, 새로 추가하고, 완료로 표시할 수 있습니다.",
+  "Let bots on {host} use Notes?": "{host}의 봇이 메모를 사용하도록 허용하겠습니까?",
+  "They can read your notes and create new ones.": "메모를 읽고 새 메모를 만들 수 있습니다.",
+  "Let bots on {host} use Messages?": "{host}의 봇이 메시지를 사용하도록 허용하겠습니까?",
+  "They can read your texts. You approve each text before it is sent.":
+    "메시지를 읽을 수 있습니다. 보내기 전에 매번 직접 승인합니다.",
+  "Let bots on {host} use Contacts?": "{host}의 봇이 연락처를 사용하도록 허용하겠습니까?",
+  "They can search your contacts.": "연락처를 검색할 수 있습니다.",
+  "Let bots on {host} use Mail?": "{host}의 봇이 Mail을 사용하도록 허용하겠습니까?",
+  "They can search and read your email and save drafts.":
+    "이메일을 검색하고 읽고 임시 저장할 수 있습니다.",
+  "Let bots on {host} see this Mac’s location?":
+    "{host}의 봇이 이 Mac의 위치를 보도록 허용하겠습니까?",
+  "They can see where this Mac is.": "이 Mac이 어디에 있는지 볼 수 있습니다.",
+  "You can revoke access from the app menu.": "앱 메뉴에서 접근 권한을 취소할 수 있습니다.",
+  "Send this text to {recipient}?": "이 메시지를 {recipient}에게 보내겠습니까?",
+  "From a bot on {host}": "{host}의 봇이 보냄",
+  Send: "보내기",
+  "Revoke Mac App Access": "Mac 앱 접근 권한 취소",
 };

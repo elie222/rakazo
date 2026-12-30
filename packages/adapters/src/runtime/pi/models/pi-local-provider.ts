@@ -3,13 +3,13 @@ import { createProvider } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { normalizeOpenAiCompatibleBaseUrl } from "@rakazo/contracts";
 import type { Dispatcher } from "undici";
-import { Agent, EnvHttpProxyAgent } from "undici";
 import { pacerTokensPerMinute } from "../../../models/endpoints/token-pacer.js";
 import { declaredVisionModelIds, inputModalities } from "../../../models/model-modalities.js";
+import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
 import { fetchPairedWithDispatcher } from "../../../network/undici-fetch.js";
 import { MODEL_STREAM_AGENT_TIMEOUTS } from "../pi-runtime-limits.js";
 import { splitLeadingThinkBlock } from "../stream/pi-think-tags.js";
-import { LOCAL_PROVIDER_ID, localModelIds, localModelsApiKey } from "./pi-local-provider-id.js";
+import { LOCAL_PROVIDER_ID, localModelEntries, localModelsApiKey } from "./pi-local-provider-id.js";
 
 /** Reasoning effort names for an OpenAI-style chat completions server that accepts them. */
 export const REASONING_THINKING_LEVELS: Model<"openai-completions">["thinkingLevelMap"] = {
@@ -69,12 +69,12 @@ function tokenLimit(name: string, fallback: number): number {
   return value;
 }
 
-function localModel(id: string): Model<"openai-completions"> {
+function localModel({ id, name }: { id: string; name: string }): Model<"openai-completions"> {
   // Same comma-separated id list as the vision opt-in.
   const reasoning = declaredVisionModelIds(LOCAL_REASONING_MODELS_ENV).has(id);
   return {
     id,
-    name: id,
+    name,
     api: "openai-completions",
     provider: LOCAL_PROVIDER_ID,
     baseUrl: localBaseUrl(),
@@ -93,17 +93,9 @@ function localModel(id: string): Model<"openai-completions"> {
 
 let localDispatcher: Dispatcher | undefined;
 
-/** Node's built-in fetch, which local servers used before, honors HTTP(S)_PROXY only when asked to. */
-function nodeFetchUsesEnvProxy(): boolean {
-  const flags = [...process.execArgv, ...(process.env.NODE_OPTIONS?.split(/\s+/) ?? [])];
-  return process.env.NODE_USE_ENV_PROXY === "1" || flags.includes("--use-env-proxy");
-}
-
 /** A queued local server can stay silent for minutes; the runtime's own timeouts bound it. */
-function localModelFetch(baseFetch?: typeof globalThis.fetch): typeof globalThis.fetch {
-  localDispatcher ??= nodeFetchUsesEnvProxy()
-    ? new EnvHttpProxyAgent(MODEL_STREAM_AGENT_TIMEOUTS)
-    : new Agent(MODEL_STREAM_AGENT_TIMEOUTS);
+export function localModelFetch(baseFetch?: typeof globalThis.fetch): typeof globalThis.fetch {
+  localDispatcher ??= createNodeFetchDispatcher(MODEL_STREAM_AGENT_TIMEOUTS);
   const dispatcher = localDispatcher;
   const transport = fetchPairedWithDispatcher(baseFetch);
   return (input, init) =>
@@ -125,8 +117,8 @@ function localApi(): ProviderStreams {
 }
 
 export function localProvider(): Provider | undefined {
-  const ids = localModelIds();
-  if (!ids.length) return undefined;
+  const models = localModelEntries();
+  if (!models.length) return undefined;
   // Fail on a bad pacing limit with the other token limits, not on the first model call.
   pacerTokensPerMinute(LOCAL_PROVIDER_ID);
   return createProvider({
@@ -142,7 +134,7 @@ export function localProvider(): Provider | undefined {
         }),
       },
     },
-    models: ids.map(localModel),
+    models: models.map(localModel),
     api: localApi(),
   });
 }

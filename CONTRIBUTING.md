@@ -73,6 +73,7 @@ locale in these places:
   which supplies the fallback when Hermes has no `Intl.PluralRules`.
 - The PageKit locale list and `PAGE_MESSAGES` in `packages/page-kit/src/kit/labels.ts`, with a
   message table in `packages/page-kit/src/kit/locales/`. Pages use these tables, not Lingui catalogs.
+- Account email copy in `packages/auth/src/locales/`, registered in `CATALOGS` (`email.tsx`) and `EMAIL_LOCALES` (`email-copy/email-keys.ts`).
 
 Run `pnpm intl:extract`, fill the new `packages/i18n/locales/<locale>/messages.po` catalog,
 and validate it with `pnpm intl:compile`. Commit the new catalog in the same pull request,
@@ -81,8 +82,8 @@ Keep message IDs, placeholders, JSX markers, and ICU plural branches intact; do 
 generated `*.js`/`*.mjs` catalog files or unrelated changes to existing catalogs.
 
 Update the shared and platform locale tests, including normalization and plural rules, and a
-UI E2E scenario for each supported surface. The marketing homepage in `apps/www` and the
-native Electron setup window and menus (`apps/desktop/src/main/i18n.ts` and `apps/desktop/src/main/locales/`) have
+UI E2E scenario for each supported surface. The site header and footer in `apps/www` and the
+native Electron setup window and menus (`apps/desktop/src/main/locale-catalogs.ts` and `apps/desktop/src/main/locales/`) have
 separate localization paths; scope and test those changes explicitly instead of assuming the
 web catalog covers them.
 
@@ -125,7 +126,7 @@ capability config, fixtures, logs, or snapshots; use the encrypted secret store 
 
 - Keep PRs small and easy to review.
 - Target the `main` branch.
-- Describe why the change is needed, what changed, and **how you tested** (e.g. `pnpm test`, manual steps).
+- Title and describe it as [AGENTS.md](AGENTS.md) says: a plain-sentence title, then What, Why, Changes and Tested (the PR template has the headings).
 - Link related issues when applicable.
 
 ## Contact

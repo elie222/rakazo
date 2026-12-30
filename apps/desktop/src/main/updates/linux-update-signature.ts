@@ -3,6 +3,7 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
+import { cancelResponseBody } from "@rakazo/core";
 
 /** Public half of the key the release workflow signs Linux AppImages with. */
 export const LINUX_UPDATE_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
@@ -46,7 +47,7 @@ export async function verifyLinuxUpdate(
   return verify(null, message, key, Buffer.from(encoded, "base64"));
 }
 
-export type SignatureFetch = (url: string, signal: AbortSignal) => Promise<Response>;
+type SignatureFetch = (url: string, signal: AbortSignal) => Promise<Response>;
 
 /** The release could not be reached; the download is kept so a later check can verify it. */
 export class SignatureUnreachableError extends Error {
@@ -77,15 +78,15 @@ export async function fetchLinuxUpdateSignature(
     throw new SignatureUnreachableError({ cause: error });
   }
   if (response.status === 404 || (response.ok && response.body === null)) {
-    await response.body?.cancel();
+    cancelResponseBody(response);
     throw new Error("Linux update signature is missing.");
   }
   if (!response.ok || response.body === null) {
-    await response.body?.cancel();
+    cancelResponseBody(response);
     throw new SignatureUnreachableError({ status: response.status });
   }
   if (Number(response.headers.get("content-length") ?? 0) > MAX_SIGNATURE_BYTES) {
-    await response.body.cancel();
+    cancelResponseBody(response);
     throw new Error("Linux update signature is too large.");
   }
   const chunks: Uint8Array[] = [];

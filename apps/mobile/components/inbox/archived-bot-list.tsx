@@ -15,6 +15,10 @@ export type ArchivedBotListProps = {
   bots: MobileBot[];
   groups: MobileGroup[];
   pending: boolean;
+  isDeleting?: (botId: string) => boolean;
+  deleteConfirmationPending?: boolean;
+  isBotRestoreBlocked?: (bot: MobileBot) => boolean;
+  isGroupRestoreBlocked?: (group: MobileGroup) => boolean;
   onOpen: (bot: MobileBot) => void;
   onRestore: (bot: MobileBot) => void;
   onDelete: (bot: MobileBot) => void;
@@ -25,6 +29,10 @@ export function ArchivedBotList({
   bots,
   groups,
   pending,
+  isDeleting,
+  deleteConfirmationPending,
+  isBotRestoreBlocked,
+  isGroupRestoreBlocked,
   onOpen,
   onRestore,
   onDelete,
@@ -40,50 +48,60 @@ export function ArchivedBotList({
       contentContainerStyle={{ padding: 20 }}
     >
       <View style={{ borderRadius: 14, backgroundColor: native.fill, overflow: "hidden" }}>
-        {bots.map((bot) => (
-          <LongPressMenu
-            key={bot.id}
-            colorScheme={scheme}
-            actions={[
-              { id: "restore", title: t`Restore`, attributes: { disabled: pending } },
-              {
-                id: "delete",
-                title: t`Delete`,
-                attributes: { destructive: true, disabled: pending },
-              },
-            ]}
-            onPressAction={({ nativeEvent }) =>
-              nativeEvent.event === "restore" ? onRestore(bot) : onDelete(bot)
-            }
-          >
-            {(onLongPress) => (
-              <Pressable
-                disabled={pending}
-                onPress={() => onOpen(bot)}
-                onLongPress={onLongPress}
-                accessibilityRole="button"
-                style={{
-                  minHeight: 54,
-                  paddingHorizontal: 16,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                }}
-              >
-                <Text style={{ flex: 1, color: native.label, ...typeScale.cardTitle }}>
-                  {bot.name}
-                </Text>
-                <Chevron />
-              </Pressable>
-            )}
-          </LongPressMenu>
-        ))}
+        {bots.map((bot) => {
+          const disabled = pending || isDeleting?.(bot.id) === true;
+          return (
+            <LongPressMenu
+              key={bot.id}
+              colorScheme={scheme}
+              actions={[
+                {
+                  id: "restore",
+                  title: t`Restore`,
+                  attributes: { disabled: disabled || isBotRestoreBlocked?.(bot) === true },
+                },
+                {
+                  id: "delete",
+                  title: t`Delete`,
+                  attributes: {
+                    destructive: true,
+                    disabled: disabled || deleteConfirmationPending === true,
+                  },
+                },
+              ]}
+              onPressAction={({ nativeEvent }) =>
+                nativeEvent.event === "restore" ? onRestore(bot) : onDelete(bot)
+              }
+            >
+              {(onLongPress) => (
+                <Pressable
+                  disabled={disabled}
+                  onPress={() => onOpen(bot)}
+                  onLongPress={onLongPress}
+                  accessibilityRole="button"
+                  style={{
+                    minHeight: 54,
+                    paddingHorizontal: 16,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
+                >
+                  <Text style={{ flex: 1, color: native.label, ...typeScale.cardTitle }}>
+                    {bot.name}
+                  </Text>
+                  <Chevron />
+                </Pressable>
+              )}
+            </LongPressMenu>
+          );
+        })}
         {groups.map((group) => (
           <ArchivedGroupRow
             key={`group-${group.id}`}
             colorScheme={scheme}
             group={group}
-            pending={pending}
+            pending={pending || isGroupRestoreBlocked?.(group) === true}
             onRestoreGroup={onRestoreGroup}
           />
         ))}

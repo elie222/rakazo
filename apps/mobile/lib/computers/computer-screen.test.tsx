@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
@@ -36,6 +36,7 @@ const picker = vi.hoisted(() => ({
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../billing/store-billing", () => ({ useWebCheckout: () => true }));
 vi.mock("react-native", () => {
   function MockView(props: {
     children?: ReactNode;
@@ -91,6 +92,7 @@ vi.mock("react-native", () => {
   }
 
   return {
+    Platform: { OS: "ios" },
     ActivityIndicator: (props: { size?: string }) =>
       createElement("progress", { "data-size": props.size }),
     AppState: {
@@ -322,7 +324,7 @@ describe("computer screen", () => {
     );
   }
 
-  it("offers Retry screen when the full-window page fails to load", async () => {
+  it("offers Reconnect when the full-window page fails to load", async () => {
     respond(botWorking);
     const view = await render();
     await act(async () => preview(view).click());
@@ -332,7 +334,7 @@ describe("computer screen", () => {
     act(() => screens.error?.());
     const window = view.querySelector("section");
     expect(window?.textContent).toContain("Could not load the desktop.");
-    expect(window?.textContent).toContain("Retry screen");
+    expect(window?.textContent).toContain("Reconnect");
   });
 
   it("keeps an unreachable screen's error while later reads rotate its token", async () => {
@@ -359,7 +361,7 @@ describe("computer screen", () => {
     expect(calls("computer/screenUrl").length).toBe(reads + 1);
     expect(screens.mounts).toBe(mounted);
     expect(view.textContent).toContain("Could not load the desktop.");
-    expect(view.textContent).toContain("Retry screen");
+    expect(view.textContent).toContain("Reconnect");
     vi.useRealTimers();
   });
 
@@ -375,7 +377,7 @@ describe("computer screen", () => {
     const view = await render();
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
     expect(view.textContent).toContain("Could not connect to the computer screen");
-    expect(view.textContent).toContain("Retry screen");
+    expect(view.textContent).toContain("Reconnect");
     vi.useRealTimers();
   });
 
@@ -393,7 +395,7 @@ describe("computer screen", () => {
     await act(async () => vi.advanceTimersByTimeAsync(16_000));
     expect(view.querySelector("iframe")).not.toBeNull();
     expect(view.textContent).not.toContain("Could not connect to the computer screen");
-    expect(view.textContent).not.toContain("Retry screen");
+    expect(view.textContent).not.toContain("Reconnect");
     vi.useRealTimers();
   });
 
@@ -433,7 +435,7 @@ describe("computer screen", () => {
     await settle();
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
     expect(view.textContent).not.toContain("Could not connect to the computer screen");
-    expect(view.textContent).not.toContain("Retry screen");
+    expect(view.textContent).not.toContain("Reconnect");
     vi.useRealTimers();
   });
 
@@ -452,7 +454,7 @@ describe("computer screen", () => {
     await act(async () => release?.click());
     await settle();
     expect(view.textContent).toContain("Could not continue");
-    expect(view.textContent).not.toContain("Retry screen");
+    expect(view.textContent).not.toContain("Reconnect");
   });
 
   it("shows a fixed reason for a failed report and retries a healthy screen", async () => {
@@ -469,7 +471,7 @@ describe("computer screen", () => {
     expect(view.textContent).toContain("Could not connect to the computer screen");
     const mounted = screens.mounts;
     const retry = Array.from(view.querySelectorAll("button")).find(
-      (button) => button.textContent === "Retry screen",
+      (button) => button.textContent === "Reconnect",
     );
     expect(retry).toBeDefined();
     await act(async () => retry?.click());
@@ -497,7 +499,7 @@ describe("computer screen", () => {
     // A pressed Retry starts the screen over: its next flash connection still reconnects
     // with the whole budget rather than showing the error at once.
     const retryAgain = Array.from(view.querySelectorAll("button")).find(
-      (button) => button.textContent === "Retry screen",
+      (button) => button.textContent === "Reconnect",
     );
     expect(retryAgain).toBeDefined();
     await act(async () => retryAgain?.click());
@@ -823,6 +825,24 @@ describe("computer screen", () => {
     expect(bar()?.dataset.active).toBe("true");
   });
 
+  it("sends one release when Hand back is tapped again before it finishes", async () => {
+    respond({ ...botWorking, controlHolder: "user", controlBotId: "bot-1", busyBotName: null });
+    const base = rpc.getMockImplementation();
+    rpc.mockImplementation((method: string, ...rest: unknown[]) =>
+      method === "computer/release" ? deferred<never>().promise : base?.(method, ...rest),
+    );
+    const view = await render();
+    const release = () =>
+      Array.from(view.querySelectorAll("button")).find(
+        (button) => button.textContent === "Hand back control",
+      );
+
+    await act(async () => release()?.click());
+    await act(async () => release()?.click());
+
+    expect(calls("computer/release")).toHaveLength(1);
+  });
+
   /** Control this screen takes with Take control; the server's status names its lease. */
   function respondTakingControl() {
     let held = false;
@@ -924,6 +944,14 @@ describe("computer screen", () => {
     );
   });
   describe("when a connected screen drops", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     // A screen through the web server's proxy, which answers the status-only probe.
     async function openScreen(
       screenUrl = "https://api.example.test/novnc/session/control/1.t/vnc.html",
@@ -946,7 +974,7 @@ describe("computer screen", () => {
     }
     const wait = (ms: number) =>
       act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, ms));
+        await vi.advanceTimersByTimeAsync(ms);
       });
 
     it("loads the screen again by itself, a second after the drop", async () => {
@@ -1288,6 +1316,20 @@ describe("computer screen", () => {
       await finishBoot(idle);
       expect(view.textContent).not.toContain("Computer is busy");
       expect(view.querySelector("iframe")).not.toBeNull();
+    });
+
+    it("names the bot using the computer when a boot is refused as busy", async () => {
+      const view = await render();
+      status = { ...status, busyBotName: "Atlas" };
+      await act(async () =>
+        boots[0]?.reject(Object.assign(new Error("Computer is busy"), { code: "COMPUTER_BUSY" })),
+      );
+      await settle();
+
+      expect(view.textContent).toContain("Atlas is using it");
+      expect(view.textContent).not.toContain("Couldn't start the computer");
+      expect(view.textContent).not.toContain("Computer is busy");
+      expect(tryAgain(view)).toBeUndefined();
     });
 
     it("keeps a failed boot's error and Try again through later status checks", async () => {

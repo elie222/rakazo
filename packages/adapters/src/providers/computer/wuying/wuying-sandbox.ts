@@ -14,6 +14,7 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
   ScreenRequest,
   ScreenSession,
@@ -26,9 +27,13 @@ import {
   SandboxUnresponsiveError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { abortableDelay, isRetryableError } from "@rakazo/core";
+import { abortableDelay, isRetryableError, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxNotFoundError,
+  SandboxConnectionRequiredError,
+  sandboxNotFoundError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import {
   boundedComputerActions,
   computerObservation,
@@ -166,10 +171,10 @@ export class WuyingMcpTools implements WuyingDesktopTools {
   private async request(tool: string, args: Record<string, unknown>, signal: AbortSignal) {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
-      const pending = this.connect(signal);
+      const pending = this.connect();
       let session: McpSession | undefined;
       try {
-        session = await pending;
+        session = await withAbort(pending, signal);
         return await session.callTool(`${SYSTEM_TOOLS}${tool}`, args, { signal });
       } catch (error) {
         const broken = gatewayCanReconnect(error);
@@ -193,13 +198,13 @@ export class WuyingMcpTools implements WuyingDesktopTools {
     }
   }
 
-  private connect(signal: AbortSignal) {
+  /** Shared by every caller, so it runs on the connect timeout rather than one caller's signal. */
+  private connect() {
     this.session ??= (async () => {
       const session = new McpSession({ name: "rakazo-wuying" });
       await session.connectRemote({
         url: this.options.url,
         headerPolicy: { headers: { Authorization: `Bearer ${this.options.token}` } },
-        signal,
       });
       return session;
     })();
@@ -1038,10 +1043,37 @@ export class WuyingSandboxProvider implements SandboxProvider {
     }
   }
 
+  private async statusForDeletion(
+    computer: ComputerRef,
+    signal: AbortSignal,
+    requireRemoval: boolean,
+  ) {
+    if (computer.providerRef !== this.options.desktopId || !HOME_KEY.test(computer.botId)) {
+      if (requireRemoval) throw new SandboxConnectionRequiredError();
+      return null;
+    }
+    const status = await this.control
+      .desktopStatus(this.options.desktopId, signal)
+      .catch((error: unknown) => {
+        if (isSandboxNotFoundError(error)) return null;
+        throw error;
+      });
+    if (requireRemoval && status !== null && status !== "Running")
+      throw new SandboxConnectionRequiredError("Start the Wuying desktop and try again");
+    return status;
+  }
+
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    await this.statusForDeletion(computer, signal, true);
+  }
+
   /** The desktop belongs to the account, so only this computer's home folder is removed. */
-  async destroy(computer: ComputerRef, context: AdapterContext) {
-    if (computer.providerRef !== this.options.desktopId || !HOME_KEY.test(computer.botId)) return;
-    const status = await this.control.desktopStatus(this.options.desktopId, context.signal);
+  async destroy(computer: ComputerRef, context: AdapterContext, options?: SandboxDestroyOptions) {
+    const status = await this.statusForDeletion(
+      computer,
+      context.signal,
+      options?.requireRemoval ?? false,
+    );
     if (status !== "Running") return;
     const home = await this.home(computer.botId, context.signal);
     if (await this.exists(home, context.signal)) {
@@ -1082,8 +1114,9 @@ export class WuyingSandboxProvider implements SandboxProvider {
   }
 
   private userProfile(signal: AbortSignal) {
+    // Shared by every caller, so it runs on its own deadline rather than one caller's signal.
     this.profile ??= this.tools
-      .call("env_get", { name: "USERPROFILE" }, signal)
+      .call("env_get", { name: "USERPROFILE" }, AbortSignal.timeout(60_000))
       .then(({ data }) => {
         const value = (data as { value?: string } | undefined)?.value;
         if (!value || !/^[A-Za-z]:\\/.test(value))
@@ -1094,7 +1127,7 @@ export class WuyingSandboxProvider implements SandboxProvider {
     pending.catch(() => {
       if (this.profile === pending) this.profile = undefined;
     });
-    return pending;
+    return withAbort(pending, signal);
   }
 
   /** A workspace-relative path as an absolute Windows path inside this computer's home. */

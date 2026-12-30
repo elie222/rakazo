@@ -1,5 +1,4 @@
 import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import * as adapters from "@rakazo/adapters";
 import {
   findConnectedModelCredential,
@@ -78,6 +77,7 @@ describe("OpenAI-compatible model probes", () => {
     );
     const deps = {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         userModelPreference: { findFirst: vi.fn().mockResolvedValue(null) },
         userModelCredential: { findFirst: findCredential, findMany: findCredentials },
         secret: { findMany: findSecret },
@@ -111,6 +111,29 @@ describe("OpenAI-compatible model probes", () => {
       { prefix: "/rpc", context: { actor } as never },
     );
 
+  it("returns display names beside the original ids in a single discovery request", async () => {
+    const { client, fetch } = fixture();
+    fetch.mockResolvedValue(
+      Response.json({ data: [{ id: "model-a", name: "Fast Chat" }, { id: "model-b" }] }),
+    );
+    await expect(client.models.probeOpenAiCompatible({ baseUrl })).resolves.toEqual({
+      models: ["model-a", "model-b"],
+      modelLabels: { "model-a": "Fast Chat" },
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to contact a personal server or read its key in a restricted organization", async () => {
+    const { deps, fetch, load } = fixture();
+    Object.assign(deps.prisma.space, {
+      findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: false } }),
+    });
+    const response = await probeOverHttp(deps, "models/probeOpenAiCompatible", { baseUrl });
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it("tells the member what the server answered when it refuses the probe", async () => {
     const { deps, fetch } = fixture();
     fetch.mockResolvedValue(new Response("no", { status: 401 }));
@@ -139,6 +162,16 @@ describe("OpenAI-compatible model probes", () => {
     const request = fetch.mock.calls[0];
     expect(String(request?.[0])).toBe(`${presetUrl}/models`);
     expect(new Headers(request?.[1]?.headers).has("Authorization")).toBe(false);
+  });
+
+  it("loads a preset's model list larger than a custom endpoint may send", async () => {
+    const { client, fetch } = fixture();
+    const padding = "x".repeat(3 * 1024 * 1024);
+    fetch.mockResolvedValue(Response.json({ data: [{ id: "test-model", description: padding }] }));
+
+    await expect(
+      client.models.probeOpenAiCompatible({ baseUrl: "https://api.concentrate.ai/v1" }),
+    ).resolves.toEqual({ models: ["test-model"] });
   });
 
   it("tells the member the server could not be reached", async () => {
@@ -271,6 +304,22 @@ describe("OpenAI-compatible model probes", () => {
     );
     await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
       'Headers.append: "Bearer •••" after ••• is invalid.',
+    );
+  });
+
+  it("gives a generic probe refusal when an upstream error echoes a short saved header", async () => {
+    const { client, fetch, load } = fixture();
+    load.mockResolvedValue(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl,
+        apiKey: "fake-saved-key",
+        headers: { "x-session": "xyz" },
+      }),
+    );
+    fetch.mockRejectedValue(new TypeError("Provider refused credential-xyz."));
+    await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
+      /^Could not list models$/,
     );
   });
 
@@ -408,7 +457,9 @@ describe("OpenAI-compatible model probes", () => {
       const { client, fetch, findCredential, load } = fixture(options);
       await client.models.probeOpenAiCompatible({ baseUrl });
       expect(findCredential).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: actor.userId, provider: "openai-compatible" } }),
+        expect.objectContaining({
+          where: expect.objectContaining({ userId: actor.userId, provider: "openai-compatible" }),
+        }),
       );
       expect(load).not.toHaveBeenCalled();
       expect(fetch.mock.calls[0]?.[1]?.headers).not.toHaveProperty("Authorization");
@@ -680,12 +731,18 @@ describe("openai-compatible enabled models", () => {
       plaintexts.set("cipher-alternate", options.alternatePlaintext);
     }
     const pins = pinStores(options);
+    vi.spyOn(adapters, "probeOpenAiCompatibleModelDetails").mockResolvedValue({});
     const bot = botRow(options.botModelId ?? options.defaultModel);
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
+      spacePolicy: { findUnique: async () => null },
       ...pins,
-      $queryRaw: vi.fn(async () => []),
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: {
         findFirst: vi.fn(async () => bot),
+        findUnique: vi.fn(async () => bot),
         findMany: vi.fn(async ({ where }: { where: PinWhere }) =>
           where.modelProvider ? pins.bots(where) : [bot],
         ),
@@ -758,22 +815,20 @@ describe("openai-compatible enabled models", () => {
         ? []
         : [mainRole(actor, compatible, options.defaultModel, options.thinkingLevel)],
     );
-    const handler = new RPCHandler(
-      createRouter({
-        prisma,
-        secrets,
-        events: { notify: vi.fn().mockResolvedValue(undefined) },
-        env: {
-          defaultProvider: "fake",
-          defaultModel: "fake-model",
-          webOrigin: "http://127.0.0.1:5173",
-          screenProxySecret: "fake-test-secret",
-          sandboxProvider: "fake",
-          agentRuntime: "pi",
-          mcpAllowPrivateEndpoint: true,
-        },
-      } as unknown as RouterDeps),
-    );
+    const handler = appHandler({
+      prisma,
+      secrets,
+      events: { notify: vi.fn().mockResolvedValue(undefined) },
+      env: {
+        defaultProvider: "fake",
+        defaultModel: "fake-model",
+        webOrigin: "http://127.0.0.1:5173",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "fake",
+        agentRuntime: "pi",
+        mcpAllowPrivateEndpoint: true,
+      },
+    } as unknown as RouterDeps);
     const call = async (path: string, body: unknown) => {
       const response = await handle(
         handler,

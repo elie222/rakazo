@@ -9,10 +9,17 @@ import { parseSendblueStatuses } from "../providers/messaging/sendblue/sendblue-
 import {
   enrichSlackTeamRoom,
   SLACK_MARKDOWN_LIMIT,
+  slackOutbound,
   slackPayloads,
 } from "../providers/messaging/slack/slack-messaging.js";
-import { telegramBotsFromEnv } from "../providers/messaging/telegram/telegram-messaging.js";
-import { parseWhatsAppStatuses } from "../providers/messaging/whatsapp/whatsapp-messaging.js";
+import {
+  telegramBotsFromEnv,
+  telegramOutbound,
+} from "../providers/messaging/telegram/telegram-messaging.js";
+import {
+  parseWhatsAppStatuses,
+  whatsappOutbound,
+} from "../providers/messaging/whatsapp/whatsapp-messaging.js";
 import { ChatSdkMessagingSurface } from "./chat-sdk-surface.js";
 import type { MessagingEnvironmentValues } from "./messaging-platforms.js";
 import {
@@ -22,6 +29,7 @@ import {
   messagingPlatformsFromEnv,
   splitOutboundBody,
 } from "./messaging-platforms.js";
+import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 
 // Fake credentials: adapters are constructed offline, never called.
 const fullEnv: MessagingEnvironmentValues = {
@@ -394,13 +402,40 @@ describe("messagingPlatformsFromEnv", () => {
     }
   });
 
+  it("declares which platforms read markdown, split a long body and cap an upload", () => {
+    const mounted = Object.fromEntries(
+      messagingPlatformsFromEnv(fullEnv).map((platform) => [platform.provider, platform]),
+    );
+    const property = (name: "markdown" | "split") =>
+      Object.entries(mounted)
+        .filter(([, platform]) => Boolean(platform.outbound?.[name]))
+        .map(([provider]) => provider)
+        .sort();
+    expect(property("markdown")).toEqual(["lark", "photon", "slack", "telegram", "whatsapp"]);
+    // Only the platforms that own a limit have a splitter, so nothing is split by accident.
+    expect(property("split")).toEqual(["lark", "slack", "telegram", "whatsapp"]);
+    expect(mounted.telegram?.outbound?.attachmentLimitBytes).toBe(50_000_000);
+    expect(mounted.telegram?.outbound?.photo?.maxBytes).toBe(10_000_000);
+    // Sendblue sends plain text as one message: it declares no facts at all.
+    expect(mounted.sendblue?.outbound).toBeUndefined();
+  });
+
   it("declares group support, the receipt and file support for each platform", () => {
     const platforms = messagingPlatformsFromEnv(fullEnv);
     const capabilities = Object.fromEntries(
       platforms.map((platform) => [platform.provider, platform.capabilities]),
     );
     expect(capabilities.sendblue).toEqual({ direct: true, groups: true, receipt: "typing" });
-    expect(capabilities.slack).toEqual({ direct: true, groups: true, receipt: "reaction" });
+    expect(capabilities.slack).toEqual({
+      direct: true,
+      groups: true,
+      receipt: "reaction",
+      files: true,
+      broadcastReply: true,
+      messageLinks: true,
+      deleteOwnMessage: true,
+      customSenderName: true,
+    });
     expect(capabilities.whatsapp).toEqual({
       direct: true,
       groups: false,
@@ -414,7 +449,12 @@ describe("messagingPlatformsFromEnv", () => {
       files: true,
     });
     expect(capabilities.lark).toEqual({ direct: true, groups: false, receipt: null });
-    expect(capabilities.photon).toEqual({ direct: true, groups: false, receipt: "typing" });
+    expect(capabilities.photon).toEqual({
+      direct: true,
+      groups: true,
+      receipt: "typing",
+      files: true,
+    });
   });
 });
 
@@ -452,6 +492,9 @@ describe("sendblue platform hooks", () => {
     for (const service of ["iMessage", "SMS", "RCS"]) {
       expect(sendblue.transport!({ service })).toBe(service);
     }
+    expect(sendblue.transport!({ service: "sms" })).toBe("SMS");
+    expect(sendblue.transport!({ service: "MMS" })).toBe("SMS");
+    expect(sendblue.transport!({ service: "rcs" })).toBe("RCS");
     expect(sendblue.transport!({ service: "email" })).toBeNull();
     expect(sendblue.transport!({ service: 42 })).toBeNull();
     expect(sendblue.transport!(null)).toBeNull();
@@ -618,16 +661,25 @@ describe("parseWhatsAppStatuses", () => {
 });
 
 describe("splitOutboundBody", () => {
+  // The facts live on the mounted platform, so a named bot inherits its adapter's limits.
+  const mounted = Object.fromEntries(
+    messagingPlatformsFromEnv({
+      ...fullEnv,
+      telegramBots: [{ name: "work", botToken: "tg-work", webhookSecret: "tg-work-secret" }],
+    }).map((platform) => [platform.provider, platform]),
+  );
+
   it.each(["telegram", "telegram-work"])(
     "splits %s replies on paragraph boundaries",
     (provider) => {
+      const outbound = mounted[provider]?.outbound;
       const paragraph = "a".repeat(3000);
-      expect(splitOutboundBody(provider, `${paragraph}\n\n${paragraph}`)).toEqual([
+      expect(splitOutboundBody(outbound, `${paragraph}\n\n${paragraph}`)).toEqual([
         paragraph,
         paragraph,
       ]);
-      expect(splitOutboundBody(provider, "short")).toEqual(["short"]);
-      expect(splitOutboundBody(provider, "a".repeat(4096))).toEqual(["a".repeat(4096)]);
+      expect(splitOutboundBody(outbound, "short")).toEqual(["short"]);
+      expect(splitOutboundBody(outbound, "a".repeat(4096))).toEqual(["a".repeat(4096)]);
     },
   );
 
@@ -637,7 +689,7 @@ describe("splitOutboundBody", () => {
     "😀".repeat(4097),
     "!".repeat(4096),
   ])("preserves the full text without breaking UTF-16 pairs", (body) => {
-    const parts = splitOutboundBody("telegram", body);
+    const parts = splitOutboundBody(telegramOutbound, body);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.join("")).toBe(body);
     expect(parts.every((part) => part.length <= 4096 && !/[\uD800-\uDFFF]/u.test(part))).toBe(true);
@@ -647,7 +699,7 @@ describe("splitOutboundBody", () => {
     ["a run of emoji one unit off the boundary", `a${"😀".repeat(6000)}`],
     ["an emoji across the first cut", `${"a".repeat(4095)}😀${"b".repeat(4096)}`],
   ])("keeps emoji whole in WhatsApp parts: %s", (_name, body) => {
-    const parts = splitOutboundBody("whatsapp", body);
+    const parts = splitOutboundBody(whatsappOutbound, body);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.join("")).toBe(body);
     expect(parts.every((part) => part.length <= 4096 && !/[\uD800-\uDFFF]/u.test(part))).toBe(true);
@@ -655,29 +707,31 @@ describe("splitOutboundBody", () => {
 
   it("splits Slack replies at its 12,000-character Markdown limit", () => {
     const paragraph = "a".repeat(8000);
-    expect(splitOutboundBody("slack", `${paragraph}\n\n${paragraph}`)).toEqual([
+    expect(splitOutboundBody(slackOutbound, `${paragraph}\n\n${paragraph}`)).toEqual([
       paragraph,
       paragraph,
     ]);
     const mid = "b".repeat(5000);
-    expect(splitOutboundBody("slack", `${mid}\n\n${mid}`)).toEqual([`${mid}\n\n${mid}`]);
-    expect(splitOutboundBody("slack", "short")).toEqual(["short"]);
+    expect(splitOutboundBody(slackOutbound, `${mid}\n\n${mid}`)).toEqual([`${mid}\n\n${mid}`]);
+    expect(splitOutboundBody(slackOutbound, "short")).toEqual(["short"]);
   });
 
   it("leaves room for the user ids Slack writes in place of @names", () => {
     const line = "@ab ".repeat(2500);
-    const parts = splitOutboundBody("slack", line);
+    const parts = splitOutboundBody(slackOutbound, line);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.every((part) => slackPayloads(part)[0]!.length <= SLACK_MARKDOWN_LIMIT)).toBe(
       true,
     );
   });
 
-  it("splits WhatsApp replies between paragraphs and leaves other providers unchanged", () => {
+  it("splits WhatsApp replies between paragraphs and leaves a platform without a splitter whole", () => {
     const long = `${"a".repeat(3000)}\n\n${"b".repeat(3000)}`;
-    expect(splitOutboundBody("whatsapp", long)).toEqual(["a".repeat(3000), "b".repeat(3000)]);
-    expect(splitOutboundBody("whatsapp", "short")).toEqual(["short"]);
-    expect(splitOutboundBody("sendblue", long)).toEqual([long]);
+    expect(splitOutboundBody(whatsappOutbound, long)).toEqual(["a".repeat(3000), "b".repeat(3000)]);
+    expect(splitOutboundBody(whatsappOutbound, "short")).toEqual(["short"]);
+    // Sendblue declares no limits: it sends the body as one message.
+    expect(mounted.sendblue?.outbound).toBeUndefined();
+    expect(splitOutboundBody(mounted.sendblue?.outbound, long)).toEqual([long]);
   });
 });
 
@@ -690,9 +744,8 @@ describe("permanent send errors", () => {
       code: "slack_webapi_platform_error",
       data: { ok: false, error },
     });
-  const permissionError = Object.assign(new Error("telegram sendMessage"), {
-    name: "PermissionError",
-  });
+  const telegramError = (name: string) =>
+    Object.assign(new Error("telegram sendMessage"), { name });
   const whatsappError = (code: number) =>
     new WhatsAppApiError(
       "WhatsApp API error",
@@ -712,9 +765,15 @@ describe("permanent send errors", () => {
     ["slack", slackError("channel_not_found"), true],
     ["slack", slackError("not_in_channel"), true],
     ["slack", slackError("invalid_auth"), true],
+    ["slack", slackError("missing_scope"), true],
     ["slack", slackError("internal_error"), false],
     ["slack", new Error("socket hang up"), false],
-    ["telegram", permissionError, true],
+    ["telegram", telegramError("PermissionError"), true],
+    ["telegram", telegramError("ValidationError"), true],
+    ["telegram", telegramError("AuthenticationError"), true],
+    ["telegram", telegramError("ResourceNotFoundError"), true],
+    ["telegram", telegramError("AdapterRateLimitError"), false],
+    ["telegram", telegramError("NetworkError"), false],
     ["telegram", new Error("Network error calling Telegram sendMessage"), false],
     ["whatsapp", whatsappError(131047), true],
     ["whatsapp", whatsappError(130429), false],
@@ -722,10 +781,6 @@ describe("permanent send errors", () => {
     ["whatsapp", new Error("fetch failed"), false],
   ] as const)("%s: %s is permanent=%s", (provider, error, permanent) => {
     expect(platforms[provider]!.isPermanentSendError!(error)).toBe(permanent);
-  });
-
-  it("treats no Sendblue error as permanent", () => {
-    expect(platforms.sendblue!.isPermanentSendError).toBeUndefined();
   });
 });
 
@@ -738,13 +793,13 @@ describe("sendblue client", () => {
     signal: new AbortController().signal,
   };
 
-  function sendThrough(apiUrl: string | undefined, status: number) {
+  function sendThrough(apiUrl: string | undefined, status: number, headers?: HeadersInit) {
     const requests: Array<Record<string, unknown>> = [];
     const fetch: typeof globalThis.fetch = async (_input, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return status === 200
         ? Response.json({ message_handle: "handle-1", status: "QUEUED" })
-        : Response.json({ status: "ERROR" }, { status });
+        : Response.json({ status: "ERROR" }, { status, ...(headers ? { headers } : {}) });
     };
     const surface = new ChatSdkMessagingSurface(
       messagingPlatformsFromEnv(
@@ -784,6 +839,16 @@ describe("sendblue client", () => {
     const { requests, sent } = sendThrough(undefined, status);
     await expect(sent).rejects.toMatchObject({ name: "MessagingSendError", permanent: false });
     expect(requests).toHaveLength(1);
+  });
+
+  it("waits as long as a rate limit's Retry-After asks", async () => {
+    const { sent } = sendThrough(undefined, 429, { "retry-after": "17" });
+    await expect(sent).rejects.toMatchObject({ permanent: false, retryAfterMs: 17_000 });
+  });
+
+  it.each([400, 401, 404, 422])("stops retrying a send refused with HTTP %s", async (status) => {
+    const { sent } = sendThrough(undefined, status);
+    await expect(sent).rejects.toMatchObject({ name: "MessagingSendError", permanent: true });
   });
 });
 
@@ -881,5 +946,21 @@ describe("enrichSlackTeamRoom", () => {
     };
     expect(enrichSlackTeamRoom(raw, { ...base, mentionsBot: true }).kind).toBe("mention");
     expect(enrichSlackTeamRoom(raw, base).kind).toBe("ambient");
+  });
+
+  it("answers a top-level message in its own thread after a later message in the channel", () => {
+    const asked = enrichSlackTeamRoom(
+      { team_id: "T1", event: { type: "app_mention", channel: "C1", ts: "1.000", user: "U_A" } },
+      { ...base, threadId: "slack:C1:1.000" },
+    );
+    // A later top-level message in the channel leaves the room's conversation id naming its thread.
+    expect(resolveMessagingThreadId("slack:C1:2.000", asked.replyThreadId ?? null)).toBe(
+      "slack:C1:1.000",
+    );
+  });
+
+  it("leaves a top-level direct message unthreaded", () => {
+    const raw = { team_id: "T1", event: { type: "message", channel: "D1", ts: "1.000" } };
+    expect(enrichSlackTeamRoom(raw, { ...base, isDirect: true }).replyThreadId).toBeNull();
   });
 });

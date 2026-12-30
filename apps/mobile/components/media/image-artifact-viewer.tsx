@@ -1,7 +1,10 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { isMarkableImageMimeType } from "@rakazo/contracts";
+import type { ComponentRef } from "react";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import type { SharedValue } from "react-native-reanimated";
 import Animated, {
@@ -16,23 +19,17 @@ import { scheduleOnRN } from "react-native-worklets";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { downloadArtifactToDevice } from "../../lib/artifacts/artifact-download";
+import type { ImageArtifactPreviewTarget } from "../../lib/artifacts/artifact-gallery";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import {
-  imageArtifactPreview,
-  imageArtifactUri,
-  shareLocalFile,
-} from "../../lib/artifacts/artifact-open";
+import { imageArtifactUri, shareLocalFile } from "../../lib/artifacts/artifact-open";
 import { imageDismissBackdropOpacity, shouldDismissImage } from "../../lib/messages/image-dismiss";
 import type { ImageSize } from "../../lib/messages/inline-image";
 import { fitImageSize } from "../../lib/messages/inline-image";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { GlassIconButton } from "../native/glass-icon-button";
+import { ImageMarkup } from "./image-markup";
 
-export type ImageArtifactPreviewTarget = {
-  artifactId: string;
-  name: string;
-  mimeType: string;
-};
+import { useImagePreview } from "./use-image-preview";
 
 const HEADER_HEIGHT = 54;
 const MIN_SCALE = 1;
@@ -49,6 +46,7 @@ function ZoomableImage({
   box,
   onClose,
   onError,
+  onZoomChange,
   dismissY,
 }: {
   uri: string;
@@ -56,6 +54,7 @@ function ZoomableImage({
   box: ImageSize;
   onClose: () => void;
   onError: () => void;
+  onZoomChange?: (zoomed: boolean) => void;
   dismissY: SharedValue<number>;
 }) {
   const scale = useSharedValue(1);
@@ -70,6 +69,10 @@ function ZoomableImage({
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
 
+  const reportZoom = (zoomed: boolean) => {
+    "worklet";
+    if (onZoomChange) scheduleOnRN(onZoomChange, zoomed);
+  };
   const restoreBackdrop = () => {
     "worklet";
     dismissY.value = withSpring(0, { damping: 20, stiffness: 200 });
@@ -83,6 +86,7 @@ function ZoomableImage({
     savedX.value = 0;
     savedY.value = 0;
     restoreBackdrop();
+    reportZoom(false);
   };
   const close = () => {
     "worklet";
@@ -125,6 +129,7 @@ function ZoomableImage({
       savedScale.value = scale.value;
       savedX.value = translateX.value;
       savedY.value = translateY.value;
+      reportZoom(true);
     });
   const pan = Gesture.Pan()
     .maxPointers(2)
@@ -151,7 +156,7 @@ function ZoomableImage({
       if (savedScale.value > 1) {
         if (Math.max(dx, dy) > 10) manager.activate();
       } else if (dismissible.value) {
-        if (dx > 16 && dx > dy) manager.fail();
+        if (dx > 8 && dx > dy) manager.fail();
         else if (dy > 10 && dy > dx) manager.activate();
       }
     })
@@ -187,6 +192,7 @@ function ZoomableImage({
       resetToRest();
       scale.value = withTiming(next);
       savedScale.value = next;
+      reportZoom(next > 1);
     });
   const singleTap = Gesture.Tap()
     .numberOfTaps(1)
@@ -226,10 +232,19 @@ function ZoomableImage({
 export function ImageArtifactViewer({
   threadTarget,
   target,
+  gallery,
+  threadId,
+  messageId,
   onClose,
 }: {
   threadTarget: MobileArtifactTarget;
+  /** The picture to open first. */
   target: ImageArtifactPreviewTarget;
+  /** Every picture of the opened message, in order, when there is more than one. */
+  gallery?: ImageArtifactPreviewTarget[];
+  /** The chat and the message the pictures are shown in, when opened from a chat. */
+  threadId?: string;
+  messageId?: string;
   onClose: () => void;
 }) {
   const { t } = useLingui();
@@ -243,6 +258,13 @@ export function ImageArtifactViewer({
       ["transparent", tokens.background],
     ),
   }));
+  const initialIndex =
+    gallery?.findIndex((picture) => picture.artifactId === target.artifactId) ?? -1;
+  const pictures = initialIndex >= 0 && gallery ? gallery : [target];
+  const [at, setAt] = useState(Math.max(0, initialIndex));
+  const [zoomed, setZoomed] = useState(false);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const current = pictures[at] ?? target;
   const closed = useRef(false);
   useEffect(() => {
     closed.current = false;
@@ -250,62 +272,60 @@ export function ImageArtifactViewer({
       closed.current = true;
     };
   }, []);
-  const downloading = useRef(false);
+  const downloading = useRef(new Set<string>());
   const close = () => {
     if (closed.current) return;
     closed.current = true;
     onClose();
   };
   const [box, setBox] = useState<ImageSize | null>(null);
-  const [state, setState] = useState<
-    | { status: "loading" }
-    | { status: "ready"; uri: string; natural: ImageSize }
-    | { status: "error"; message: string }
-  >({ status: "loading" });
-  const targetBotId = "botId" in threadTarget ? threadTarget.botId : undefined;
-  const targetGroupId = "groupId" in threadTarget ? threadTarget.groupId : undefined;
-  const requestTarget = (): MobileArtifactTarget =>
-    targetBotId !== undefined ? { botId: targetBotId } : { groupId: targetGroupId! };
-  const fail = (error: unknown) =>
-    setState({
-      status: "error",
-      message: errorText(error, t`Could not load image`),
-    });
-
+  const [marking, setMarking] = useState(false);
+  const { preview, recordError } = useImagePreview(
+    threadTarget,
+    current.artifactId,
+    current.mimeType,
+  );
+  // Keep the active slide aligned when the stage resizes (e.g. device rotation), on Android
+  // initial mount (which ignores contentOffset), and when returning from markup.
+  const atRef = useRef(at);
+  atRef.current = at;
   useEffect(() => {
-    let cancelled = false;
-    void imageArtifactPreview(requestTarget(), target.artifactId, target.mimeType)
-      .then(({ uri, size }) => {
-        if (!cancelled) setState({ status: "ready", uri, natural: size });
-      })
-      .catch((error) => {
-        if (!cancelled) fail(error);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // The request target is derived from the two ids below.
-  }, [targetBotId, targetGroupId, target.artifactId, target.mimeType]);
+    if (!box || pictures.length <= 1 || marking) return;
+    scrollRef.current?.scrollTo({ x: atRef.current * box.width, y: 0, animated: false });
+  }, [box?.width, pictures.length, marking]);
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!box || box.width <= 0) return;
+    const next = Math.max(
+      0,
+      Math.min(pictures.length - 1, Math.round(event.nativeEvent.contentOffset.x / box.width)),
+    );
+    if (next !== at) {
+      setAt(next);
+      setZoomed(false);
+    }
+  };
 
   // Re-resolve the file before sharing: it re-downloads when the OS purged the cache since load.
   const share = () =>
-    void imageArtifactUri(requestTarget(), target.artifactId, target.mimeType)
-      .then((uri) => shareLocalFile(uri, target.mimeType, target.name))
+    void imageArtifactUri(threadTarget, current.artifactId, current.mimeType)
+      .then((uri) => shareLocalFile(uri, current.mimeType, current.name))
       .catch((error) => Alert.alert(t`Could not share image`, errorText(error, t`Try again.`)));
 
   const download = async () => {
-    if (downloading.current) return;
-    downloading.current = true;
+    const { artifactId } = current;
+    if (downloading.current.has(artifactId)) return;
+    downloading.current.add(artifactId);
     try {
-      const uri = await imageArtifactUri(requestTarget(), target.artifactId, target.mimeType);
+      const uri = await imageArtifactUri(threadTarget, artifactId, current.mimeType);
       if (closed.current) return;
-      const result = await downloadArtifactToDevice(uri, target.mimeType, target.name);
+      const result = await downloadArtifactToDevice(uri, current.mimeType, current.name);
       if (result === "saved" && !closed.current) Alert.alert(t`Saved to Photos`);
     } catch (error) {
       if (!closed.current)
         Alert.alert(t`Could not download image`, errorText(error, t`Try again.`));
     } finally {
-      downloading.current = false;
+      downloading.current.delete(artifactId);
     }
   };
 
@@ -338,16 +358,36 @@ export function ImageArtifactViewer({
           iconSize={18}
           onPress={close}
         />
-        <View style={styles.headerActions}>
+        {pictures.length > 1 && !marking ? (
+          <View style={styles.headerTitle}>
+            <Text style={[styles.counter, { color: tokens.mutedForeground }]}>
+              {`${at + 1} / ${pictures.length}`}
+            </Text>
+          </View>
+        ) : null}
+        <View style={[styles.headerActions, marking && styles.hidden]}>
+          {/* A markup is a reply to the picture's message, so only a chat's pictures offer it. */}
+          {messageId &&
+          !messageId.startsWith("progress:") &&
+          isMarkableImageMimeType(current.mimeType) ? (
+            <GlassIconButton
+              accessibilityLabel={t`Mark up`}
+              ios="pencil"
+              android="pencil"
+              iconSize={18}
+              disabled={preview.status !== "ready"}
+              onPress={() => setMarking(true)}
+            />
+          ) : null}
           <GlassIconButton
-            accessibilityLabel={t`Download ${ph({ name: target.name })}`}
+            accessibilityLabel={t`Download ${ph({ name: current.name })}`}
             ios="arrow.down.circle"
             android="download-outline"
             iconSize={18}
             onPress={() => void download()}
           />
           <GlassIconButton
-            accessibilityLabel={t`Share ${ph({ name: target.name })}`}
+            accessibilityLabel={t`Share ${ph({ name: current.name })}`}
             ios="square.and.arrow.up"
             android="share-social-outline"
             iconSize={18}
@@ -365,17 +405,55 @@ export function ImageArtifactViewer({
           );
         }}
       >
-        {state.status === "ready" && box ? (
+        {marking && preview.status === "ready" ? (
+          <ImageMarkup
+            source={{ target: threadTarget, artifactId: current.artifactId, threadId, messageId }}
+            uri={preview.uri}
+            natural={preview.size}
+            onCancel={() => setMarking(false)}
+            onSent={close}
+          />
+        ) : pictures.length > 1 && box ? (
+          <ScrollView
+            ref={scrollRef}
+            horizontal
+            pagingEnabled
+            bounces
+            scrollEnabled={!zoomed}
+            showsHorizontalScrollIndicator={false}
+            scrollEventThrottle={16}
+            contentOffset={{ x: at * box.width, y: 0 }}
+            onScroll={handleScroll}
+            onMomentumScrollEnd={handleScroll}
+            style={styles.pagerScroll}
+          >
+            {pictures.map((picture, index) => (
+              <View key={`${picture.artifactId}-${index}`} style={[styles.slide, box]}>
+                <GallerySlide
+                  threadTarget={threadTarget}
+                  picture={picture}
+                  box={box}
+                  dismissY={dismissY}
+                  onClose={close}
+                  onZoomChange={index === at ? setZoomed : undefined}
+                />
+              </View>
+            ))}
+          </ScrollView>
+        ) : preview.status === "ready" && box ? (
           <ZoomableImage
-            uri={state.uri}
-            displayed={fitImageSize(state.natural, box.width, box.height)}
+            key={current.artifactId}
+            uri={preview.uri}
+            displayed={fitImageSize(preview.size, box.width, box.height)}
             box={box}
             onClose={close}
             dismissY={dismissY}
-            onError={() => fail(new Error(t`Could not load image`))}
+            onError={() => recordError(new Error(t`Could not load image`))}
           />
-        ) : state.status === "error" ? (
-          <Text style={[styles.message, { color: tokens.mutedForeground }]}>{state.message}</Text>
+        ) : preview.status === "error" ? (
+          <Text style={[styles.message, { color: tokens.mutedForeground }]}>
+            {errorText(preview.error, t`Could not load image`)}
+          </Text>
         ) : (
           <ActivityIndicator
             color={tokens.mutedForeground}
@@ -384,6 +462,53 @@ export function ImageArtifactViewer({
         )}
       </View>
     </Animated.View>
+  );
+}
+
+function GallerySlide({
+  threadTarget,
+  picture,
+  box,
+  dismissY,
+  onClose,
+  onZoomChange,
+}: {
+  threadTarget: MobileArtifactTarget;
+  picture: ImageArtifactPreviewTarget;
+  box: ImageSize;
+  dismissY: SharedValue<number>;
+  onClose: () => void;
+  onZoomChange?: (zoomed: boolean) => void;
+}) {
+  const { t } = useLingui();
+  const tokens = mobileTokens();
+  const { preview, recordError } = useImagePreview(
+    threadTarget,
+    picture.artifactId,
+    picture.mimeType,
+  );
+  if (preview.status === "ready") {
+    return (
+      <ZoomableImage
+        uri={preview.uri}
+        displayed={fitImageSize(preview.size, box.width, box.height)}
+        box={box}
+        onClose={onClose}
+        onZoomChange={onZoomChange}
+        dismissY={dismissY}
+        onError={() => recordError(new Error(t`Could not load image`))}
+      />
+    );
+  }
+  if (preview.status === "error") {
+    return (
+      <Text style={[styles.message, { color: tokens.mutedForeground }]}>
+        {errorText(preview.error, t`Could not load image`)}
+      </Text>
+    );
+  }
+  return (
+    <ActivityIndicator color={tokens.mutedForeground} accessibilityLabel={t`Loading image…`} />
   );
 }
 
@@ -397,6 +522,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   headerActions: { flexDirection: "row", gap: 8 },
+  hidden: { display: "none" },
+  headerTitle: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    pointerEvents: "none",
+  },
+  counter: { fontSize: 13 },
+  pagerScroll: { flex: 1, width: "100%" },
+  slide: { alignItems: "center", justifyContent: "center" },
   stage: { flex: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   message: { fontSize: 15, textAlign: "center", padding: 24 },
 });

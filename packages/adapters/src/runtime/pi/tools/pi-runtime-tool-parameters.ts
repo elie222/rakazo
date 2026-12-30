@@ -77,15 +77,14 @@ function builtinParameters(tool: ConnectorTool) {
     return Type.Object({
       question: Type.String({ maxLength: 240 }),
       detail: Type.Optional(Type.String({ maxLength: MAX_APPROVAL_DETAIL_LENGTH })),
+      detail_markdown: Type.Optional(Type.Boolean()),
+      multiple: Type.Optional(Type.Boolean()),
       options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), {
         minItems: 2,
         maxItems: 4,
         uniqueItems: true,
       }),
     });
-  }
-  if (tool.name === "remember") {
-    return Type.Object({ content: Type.String(), old_text: Type.Optional(Type.String()) });
   }
   if (tool.name === "shell" || tool.name === "user_computer_shell") {
     return Type.Object({
@@ -103,6 +102,7 @@ function builtinParameters(tool: ConnectorTool) {
       instructions: Type.Optional(Type.String()),
       model_provider: Type.Optional(Type.String()),
       model_id: Type.Optional(Type.String()),
+      thinking_level: Type.Optional(Type.String()),
     });
   }
   if (tool.name === "spawn_bot") {
@@ -138,7 +138,7 @@ function builtinParameters(tool: ConnectorTool) {
       bot_id: Type.Optional(Type.String()),
     });
   }
-  if (tool.name === "list_fleet") return Type.Object({ bot_id: Type.Optional(Type.String()) });
+  if (tool.name === "list_bots") return Type.Object({ bot_id: Type.Optional(Type.String()) });
   if (tool.name === "create_group") {
     return Type.Object({
       name: Type.String({ minLength: 1 }),
@@ -496,7 +496,10 @@ function enumUnion(values: readonly unknown[], options: FieldOptions = {}) {
 }
 
 export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
-  const definition = spec && typeof spec === "object" ? (spec as Record<string, unknown>) : {};
+  // The boolean schema `true` accepts any JSON value, as an absent `items` does.
+  if (spec === true) return Type.Unknown() as never;
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) return Type.String();
+  const definition = spec as Record<string, unknown>;
   const options = fieldOptions(definition);
   // Nested intersections need the same preservation as root schemas; otherwise an
   // allOf-only field falls back to string and loses its sibling constraints.
@@ -547,6 +550,11 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
       options,
     ) as never;
   }
+  // An annotation-only field accepts any JSON value. Other unrecognized schemas,
+  // including references that could not be inlined, keep the string fallback.
+  if (Object.keys(definition).every((key) => key === "description" || key === "title")) {
+    return Type.Unknown({ ...definition }) as never;
+  }
   const type = "type" in definition ? String(definition.type) : "string";
   if (type === "null") return Type.Null(options) as never;
   if (type === "integer" || type === "number") {
@@ -569,7 +577,7 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
     if (typeof definition.minItems === "number") arrayOptions.minItems = definition.minItems;
     if (typeof definition.maxItems === "number") arrayOptions.maxItems = definition.maxItems;
     if (definition.uniqueItems === true) arrayOptions.uniqueItems = true;
-    return Type.Array(jsonField(definition.items), arrayOptions) as never;
+    return Type.Array(jsonField(definition.items ?? true), arrayOptions) as never;
   }
   if (type === "object") return jsonSchemaParameters(definition, options) as never;
   return Type.String({

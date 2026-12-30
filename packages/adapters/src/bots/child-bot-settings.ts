@@ -1,22 +1,27 @@
+import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { VoiceInfo } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError, redactSecrets } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
-import { commitBotUpdate, createRepos } from "@rakazo/db";
+import { commitBotUpdate, createRepos, ownNotifyChangeFor, setBotNotifyFor } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import type { BotComputerSwitchDeps } from "../computers/bot-computer-switch.js";
 import { switchBotComputer } from "../computers/bot-computer-switch.js";
+import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import type { FleetDeps, FleetPrepareDeps, FleetRun } from "../tools/fleet-tools.js";
 import {
   actorOf,
   cardName,
   credentialField,
   invisibleField,
+  isMuteOnlyToolChange,
   NOT_FOUND,
   resolveBot,
+  unmanagedBotRefusal,
 } from "../tools/fleet-tools.js";
-import { resolveUpdateBotAvatar } from "./bot-avatar.js";
+import { resolveUpdateBotAvatar, spaceImageLoader } from "./bot-avatar.js";
 import { prepareOwnBotSettings } from "./own-bot-settings.js";
 import type { ChildBotSettings, UpdateBotPatch } from "./update-bot-patch.js";
 import {
@@ -39,8 +44,8 @@ const onOff = (value: boolean) => (value ? "on" : "off");
 
 /** Fields `update_bot` takes only for the calling bot itself. */
 function ownOnlyFieldRefusal(args: Record<string, unknown>): { error: string } | undefined {
-  if (argumentGiven(args.artifact_id) || args.use_attached_image === true)
-    return { error: "artifact_id and use_attached_image work only on yourself." };
+  if (args.use_attached_image === true)
+    return { error: "use_attached_image works only on yourself. Pass artifact_id instead." };
   if (argumentGiven(args.instructions))
     return { error: "Change another bot's instructions with set_child_instructions." };
   if (argumentGiven(args.model) || argumentGiven(args.thinkingLevel))
@@ -63,6 +68,8 @@ export async function prepareChildBotUpdate(
 > {
   const ownOnly = ownOnlyFieldRefusal(args);
   if (ownOnly) return ownOnly;
+  if (argumentGiven(args.artifact_id))
+    return { error: "Set another bot's picture in its own update_bot call, without settings." };
   const computer = argumentGiven(args.computer)
     ? ComputerModeSchema.safeParse(args.computer)
     : undefined;
@@ -93,6 +100,8 @@ export async function prepareChildBotUpdate(
   if ("error" in child) return child;
   if (!child.thread) return { error: NOT_FOUND };
   if (child.id === run.botId) return { error: "Change your own settings without bot_id." };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   let color: string | undefined;
   if (argumentGiven(args.color)) {
     const avatar = await resolveUpdateBotAvatar({
@@ -163,9 +172,7 @@ export async function prepareChildBotUpdate(
     lines.push(`Voice: ${chosen?.label ?? "Default"}`);
   }
   if (settings.replyMode)
-    lines.push(
-      settings.replyMode === "messages" ? "Replies: only messages it sends" : "Replies: in chat",
-    );
+    lines.push(settings.replyMode === "messages" ? "Replies: short texts" : "Replies: in chat");
   if (settings.teamChatAmbientEnabled !== undefined)
     lines.push(
       settings.teamChatAmbientEnabled
@@ -209,12 +216,17 @@ export async function prepareChildBotUpdate(
  */
 export async function updateChildBot(
   deps: Pick<FleetDeps, "prisma"> &
+    Pick<ExecutorDeps, "artifacts"> &
     Pick<BotComputerSwitchDeps, "home" | "sandbox"> & {
-      events: Pick<ThreadEvents, "append" | "notify" | "draftRecordingsOfLease">;
+      events: Pick<
+        ThreadEvents,
+        "append" | "notify" | "draftRecordingsOfLease" | "publishRosterChange"
+      >;
       runSecrets: readonly string[];
     },
   run: FleetRun,
   args: Record<string, unknown>,
+  context: AdapterContext,
 ): Promise<{ ok: true } | { error: string }> {
   const ownOnly = ownOnlyFieldRefusal(args);
   if (ownOnly) return ownOnly;
@@ -239,6 +251,11 @@ export async function updateChildBot(
     return { error: child.error };
   }
   if (!child.thread) return { error: NOT_FOUND };
+  // A mute-only change is the caller's own and needs no shared-settings permission.
+  const unmanaged = isMuteOnlyToolChange(args)
+    ? undefined
+    : await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
 
   let patch: UpdateBotPatch = {};
   if (Object.values(profile).some((value) => value !== undefined)) {
@@ -246,11 +263,12 @@ export async function updateChildBot(
     if ("error" in parsed) return parsed;
     patch = parsed.patch;
   }
-  if (argumentGiven(args.color)) {
+  if (argumentGiven(args.color) || argumentGiven(args.artifact_id)) {
     const avatar = await resolveUpdateBotAvatar({
       color: args.color,
+      artifactId: args.artifact_id,
       sourceImageArtifactIds: [],
-      loadArtifact: async () => null,
+      loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
     });
     if ("error" in avatar) return avatar;
     patch.color = avatar.color;
@@ -260,7 +278,8 @@ export async function updateChildBot(
   const { computerMode, ...settings } = approved.data;
   if (Object.keys(patch).length === 0 && args.settings === undefined) {
     return {
-      error: "Provide at least one of name, description, notify_on_finish, or color.",
+      error:
+        "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_bots with its bot_id.",
     };
   }
   if (computerMode) {
@@ -276,16 +295,59 @@ export async function updateChildBot(
       throw error;
     }
   }
-  const data = { ...patch, ...botSettingsData(settings) };
-  if (Object.keys(data).length)
-    await commitBotUpdate({
-      prisma: deps.prisma,
-      notify: (threadId, seq) => deps.events.notify(threadId, seq),
-      spaceId: run.spaceId,
-      threadId: child.thread.id,
-      botId: child.id,
-      emitBotUpdated: true,
-      data,
-    });
+  const { notifyOnFinish, ...profilePatch } = patch;
+  const data = { ...profilePatch, ...botSettingsData(settings) };
+  // A mute alone is the asker's own: the shared bot, its updatedAt and everyone's clients stay as
+  // they are.
+  const shared = Object.values(data).some((value) => value !== undefined);
+  // A profile edit and the member's mute land together, so a failed mute cannot leave the
+  // shared edit behind.
+  if (shared) {
+    try {
+      await commitBotUpdate({
+        actor: actorOf(run),
+        prisma: deps.prisma,
+        notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        spaceId: run.spaceId,
+        threadId: child.thread.id,
+        botId: child.id,
+        emitBotUpdated: true,
+        ownNotify:
+          notifyOnFinish === undefined
+            ? undefined
+            : await ownNotifyChangeFor(
+                deps.prisma,
+                { botId: child.id, userId: run.userId },
+                await deps.prisma.bot.findUniqueOrThrow({
+                  where: { id: child.id },
+                  select: { notifyOnFinish: true },
+                }),
+                notifyOnFinish,
+              ),
+        data,
+      });
+    } catch (error) {
+      if (error instanceof ClientError) return { error: error.message };
+      throw error;
+    }
+  } else if (notifyOnFinish !== undefined) {
+    const saved = await setBotNotifyFor(
+      deps.prisma,
+      { botId: child.id, spaceId: run.spaceId, userId: run.userId },
+      notifyOnFinish,
+    );
+    // The bot was deleted between the lookup and the write: nothing was saved to announce.
+    if (!saved) return { error: NOT_FOUND };
+  }
+  if (notifyOnFinish !== undefined)
+    // The member's apps re-read their own mute even alongside a shared edit, which other
+    // members see through the thread event and the Space signal.
+    await bestEffort(
+      "announce a member's own mute",
+      deps.events.publishRosterChange?.({
+        userIds: [run.userId],
+        ...(shared ? { spaceIds: [run.spaceId] } : {}),
+      }),
+    );
   return { ok: true };
 }

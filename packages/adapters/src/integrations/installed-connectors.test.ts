@@ -20,12 +20,28 @@ import {
   verifyMcpInstall,
 } from "./installed-connectors.js";
 
+const unrestrictedSpace = {
+  spacePolicy: { findUnique: async () => null },
+  space: {
+    findUniqueOrThrow: async () => ({
+      organization: { allowPersonalMcp: true, allowCustomApis: true },
+    }),
+  },
+};
+
 describe("MCP source presets", () => {
   it("stores an open-URL preset as a custom bearer source", () => {
     const open = MCP_SOURCE_PRESETS.find((preset) => !preset.url)!;
     expect(applyMcpSourcePreset("https://mine.example/mcp", { preset: open.id })).toEqual({
       source: "https://mine.example/mcp",
       config: { preset: "custom", auth: { type: "bearer" } },
+    });
+  });
+
+  it("installs a public preset without a credential", () => {
+    expect(applyMcpSourcePreset("ignored", { preset: "deepwiki" })).toEqual({
+      source: "https://mcp.deepwiki.com/mcp",
+      config: { preset: "deepwiki", auth: { type: "none" } },
     });
   });
 
@@ -66,6 +82,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -191,6 +208,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -212,7 +230,7 @@ describe("OpenAPI connector import", () => {
     const marker = "__rakazoCatalogTool";
     const approvedRequest = catalogApprovalRequest(
       execute.name,
-      { id: "api-approved:operation_20", arguments: {} },
+      { id: "api-approved:operation_20", arguments: { count: "3" } },
       marker,
     );
     const queue = createApprovedEffectReplayQueue([
@@ -266,6 +284,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -321,6 +340,7 @@ describe("OpenAPI connector import", () => {
       },
     }));
     const prisma = {
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue(installs),
         findFirst: vi
@@ -380,6 +400,15 @@ describe("OpenAPI connector import", () => {
     expect(resolvedA?.tool.name).toBe("installed__install-A__delete_item");
     expect(resolvedB?.tool.name).toBe("installed__install-B__delete_item");
     expect(resolvedA?.tool.name).not.toBe(resolvedB?.tool.name);
+    // When B disappears (for example, by policy), A no longer needs the prefix.
+    prisma.capabilityInstall.findMany.mockResolvedValue([installs[0]]);
+    const saved = (tool: string) =>
+      provider.resolveCall({ tool, args: { target: "a" }, executionId: "saved-watch" }, context);
+    await expect(saved("installed__install-A__delete_item")).resolves.toMatchObject({
+      call: { route: { resourceId: "install-A", toolName: "delete_item" } },
+      tool: { name: "delete_item", previousName: "installed__install-A__delete_item" },
+    });
+    await expect(saved("installed__install-B__delete_item")).resolves.toBeUndefined();
   });
 
   it("exposes 20 installed tools directly and switches at 21", async () => {
@@ -407,6 +436,7 @@ describe("OpenAPI connector import", () => {
     } as never;
 
     const directPrisma = {
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([makeInstall(20)]),
       },
@@ -420,6 +450,7 @@ describe("OpenAPI connector import", () => {
     expect(direct.every((tool) => !tool.name.startsWith("installed__"))).toBe(true);
 
     const lazyPrisma = {
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([makeInstall(21)]),
       },
@@ -433,6 +464,80 @@ describe("OpenAPI connector import", () => {
       "installed_load_tool",
       "installed_execute_tool",
     ]);
+  });
+
+  it("exposes a lone built-in collision under its prefix and resolves saved aliases in catalog mode", async () => {
+    const makeInstall = (extraCount: number) => ({
+      id: "fastmail-1",
+      kind: "api",
+      source: "https://93.184.216.34",
+      secretId: null,
+      createdAt: new Date(0),
+      config: {
+        auth: { type: "none" },
+        operations: [
+          {
+            id: "read_email",
+            method: "GET",
+            path: "/messages",
+            inputSchema: { type: "object", properties: { limit: { type: "integer" } } },
+            readOnly: true,
+          },
+          ...Array.from({ length: extraCount }, (_, index) => ({
+            id: `extra_${index}`,
+            method: "GET",
+            path: `/extra/${index}`,
+            inputSchema: { type: "object" },
+            readOnly: true,
+          })),
+        ],
+      },
+    });
+    const context = {
+      workspaceId: "workspace-1",
+      userId: "user-1",
+      signal: new AbortController().signal,
+    } as never;
+
+    const directProvider = new InstalledConnectorProvider(
+      {
+        ...unrestrictedSpace,
+        capabilityInstall: { findMany: vi.fn().mockResolvedValue([makeInstall(0)]) },
+      } as never,
+      {} as never,
+    );
+    const [directTool] = await directProvider.discoverTools(context);
+    expect(directTool?.name).toBe("installed__fastmail-1__read_email");
+    expect(directTool?.route?.toolName).toBe("read_email");
+
+    const catalogProvider = new InstalledConnectorProvider(
+      {
+        ...unrestrictedSpace,
+        capabilityInstall: { findMany: vi.fn().mockResolvedValue([makeInstall(20)]) },
+      } as never,
+      {} as never,
+    );
+    const resolved = await catalogProvider.resolveCall(
+      {
+        tool: "installed__fastmail-1__read_email",
+        args: { limit: 5 },
+        executionId: "watch-1",
+      },
+      context,
+    );
+    expect(resolved?.tool.name).toBe("installed__fastmail-1__read_email");
+    expect(resolved?.call.route).toMatchObject({
+      connectorId: "installed",
+      resourceId: "fastmail-1",
+      toolName: "read_email",
+    });
+    expect(resolved?.call.args).toEqual({ limit: 5 });
+    expect(
+      await catalogProvider.resolveCall(
+        { tool: "installed__fastmail-1__missing", args: {}, executionId: "watch-2" },
+        context,
+      ),
+    ).toBeUndefined();
   });
 
   it("declares effects from the stored method and bounds provider descriptions", async () => {
@@ -482,7 +587,10 @@ describe("OpenAPI connector import", () => {
       },
     ];
     const provider = new InstalledConnectorProvider(
-      { capabilityInstall: { findMany: vi.fn().mockResolvedValue(installs) } } as never,
+      {
+        ...unrestrictedSpace,
+        capabilityInstall: { findMany: vi.fn().mockResolvedValue(installs) },
+      } as never,
       {} as never,
     );
 
@@ -497,7 +605,7 @@ describe("OpenAPI connector import", () => {
       ["find_validator_record", false],
       ["get_status", false],
       ["list_items", true],
-      ["read_note", false],
+      ["installed__graphql-effects__read_note", false],
     ]);
     const [card, record, , list, note] = tools;
     expect(card!.description.startsWith("POST /read_profile_card. Provider description: ")).toBe(
@@ -511,7 +619,10 @@ describe("OpenAPI connector import", () => {
 
   it("returns no tools for an empty installed catalog", async () => {
     const provider = new InstalledConnectorProvider(
-      { capabilityInstall: { findMany: vi.fn().mockResolvedValue([]) } } as never,
+      {
+        ...unrestrictedSpace,
+        capabilityInstall: { findMany: vi.fn().mockResolvedValue([]) },
+      } as never,
       {} as never,
     );
     await expect(
@@ -543,6 +654,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -812,7 +924,10 @@ describe("OpenAPI connector import", () => {
       createdAt: new Date(0),
       config: JSON.parse(JSON.stringify(prepared.config)),
     };
-    const prisma = { capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) } };
+    const prisma = {
+      ...unrestrictedSpace,
+      capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
+    };
     fetch.mockReset();
     fetch.mockImplementation(async () => Response.json({ ok: true }));
     const provider = new InstalledConnectorProvider(prisma as never, {} as never, { fetch });
@@ -927,7 +1042,10 @@ describe("OpenAPI connector import", () => {
         createdAt: new Date(0),
         config: { auth: { type: "none" }, operations: prepared.operations },
       };
-      const prisma = { capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) } };
+      const prisma = {
+        ...unrestrictedSpace,
+        capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
+      };
       const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
         Response.json({ ok: true }),
       );
@@ -1011,7 +1129,10 @@ describe("OpenAPI connector import", () => {
         createdAt: new Date(0),
         config: { auth: { type: "none" }, operations: prepared.operations },
       };
-      const prisma = { capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) } };
+      const prisma = {
+        ...unrestrictedSpace,
+        capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
+      };
       const fetch = vi.fn(async (_url: string | URL | Request) => Response.json({ ok: true }));
       const provider = new InstalledConnectorProvider(prisma as never, {} as never, { fetch });
       const run = async (id: string) => {
@@ -1079,6 +1200,7 @@ describe("OpenAPI connector import", () => {
   });
 
   it.each([
+    { status: 401, size: 1_000_000, error: "OpenAPI document returned HTTP 401" },
     { status: 503, size: 1_000_000, error: "OpenAPI document returned HTTP 503" },
     { status: 200, size: 2_000_001, error: "OpenAPI document is too large" },
   ])(
@@ -1094,7 +1216,8 @@ describe("OpenAPI connector import", () => {
       const controller = new AbortController();
       const prepared = prepareApiInstall({
         source: `http://127.0.0.1:${port}/openapi`,
-        config: { openApi: true, auth: { type: "none" } },
+        config: { openApi: true, auth: { type: "bearer" } },
+        credential: "fake-document-key",
         signal: controller.signal,
         allowPrivateEndpoint: true,
       });
@@ -1120,6 +1243,66 @@ describe("OpenAPI connector import", () => {
       }
     },
   );
+
+  /** Imports with a key from a document host that answers each request with the next status. */
+  const importWithKey = (auth: { type: string; name?: string }, statuses: number[]) => {
+    const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      Response.json(
+        {
+          servers: [{ url: "https://api.example.test/v1" }],
+          paths: { "/items": { get: { operationId: "listItems" } } },
+        },
+        { status: statuses[fetch.mock.calls.length - 1] ?? 200 },
+      ),
+    );
+    const prepared = prepareApiInstall({
+      source: "https://docs.example.test/openapi.json",
+      config: { openApi: true, auth },
+      credential: "fake-document-key",
+      remote: {
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
+      },
+    });
+    const sentKey = () =>
+      fetch.mock.calls.map(([url, init]) =>
+        `${url} ${[...new Headers(init?.headers).values()]}`.includes("fake-document-key"),
+      );
+    return { prepared, sentKey };
+  };
+
+  it.each([
+    { type: "bearer" },
+    { type: "header", name: "x-api-key" },
+    { type: "query", name: "api_key" },
+  ])("fetches a public OpenAPI document without the $type credential", async (auth) => {
+    const { prepared, sentKey } = importWithKey(auth, []);
+    await expect(prepared).resolves.toMatchObject({ operationCount: 1 });
+    expect(sentKey()).toEqual([false]);
+  });
+
+  it.each([401, 403])(
+    "sends the credential once the document host answers %s without it",
+    async (status) => {
+      const { prepared, sentKey } = importWithKey({ type: "query", name: "api_key" }, [status]);
+      await expect(prepared).resolves.toMatchObject({
+        source: "https://api.example.test/v1",
+        operationCount: 1,
+      });
+      expect(sentKey()).toEqual([false, true]);
+    },
+  );
+
+  it("reports the status of the credentialed OpenAPI request when it is refused too", async () => {
+    const { prepared } = importWithKey({ type: "bearer" }, [401, 403]);
+    await expect(prepared).rejects.toThrow("OpenAPI document returned HTTP 403");
+  });
+
+  it("does not send the credential to a host that has no such OpenAPI document", async () => {
+    const { prepared, sentKey } = importWithKey({ type: "bearer" }, [404]);
+    await expect(prepared).rejects.toThrow("OpenAPI document returned HTTP 404");
+    expect(sentKey()).toEqual([false]);
+  });
 
   const prepareOpenApiFrom = (body: string) => {
     const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
@@ -1424,7 +1607,10 @@ describe("OpenAPI connector import", () => {
         createdAt: new Date(0),
         config: JSON.parse(JSON.stringify(prepared.config)),
       };
-      const prisma = { capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) } };
+      const prisma = {
+        ...unrestrictedSpace,
+        capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
+      };
       fetch.mockReset();
       fetch.mockImplementation(async () => Response.json({ ok: true }));
       const provider = new InstalledConnectorProvider(prisma as never, {} as never, { fetch });
@@ -1539,7 +1725,10 @@ describe("OpenAPI connector import", () => {
         createdAt: new Date(0),
         config: JSON.parse(JSON.stringify(prepared.config)),
       };
-      const prisma = { capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) } };
+      const prisma = {
+        ...unrestrictedSpace,
+        capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
+      };
       fetch.mockReset();
       fetch.mockImplementation(async () => Response.json({ ok: true }));
       const provider = new InstalledConnectorProvider(prisma as never, {} as never, { fetch });
@@ -1675,7 +1864,10 @@ describe("OpenAPI connector import", () => {
       createdAt: new Date(0),
       config: prepared.config,
     };
-    const prisma = { capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) } };
+    const prisma = {
+      ...unrestrictedSpace,
+      capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
+    };
     fetch.mockReset();
     fetch.mockImplementation(async () => Response.json({ ok: true }));
     const provider = new InstalledConnectorProvider(prisma as never, {} as never, { fetch });
@@ -2374,7 +2566,11 @@ describe("installed MCP sessions last for a whole run", () => {
           result: {
             tools: [
               { name: "pause", inputSchema: { type: "object" } },
-              { name: "resume", inputSchema: { type: "object" } },
+              {
+                name: "resume",
+                inputSchema: { type: "object" },
+                annotations: { readOnlyHint: true },
+              },
             ],
           },
         });
@@ -2438,7 +2634,11 @@ describe("installed MCP sessions last for a whole run", () => {
 
   function providerFor(server: ReturnType<typeof statefulMcpServer>) {
     const prisma = {
-      capabilityInstall: { findFirst: vi.fn().mockResolvedValue(server.install) },
+      ...unrestrictedSpace,
+      capabilityInstall: {
+        findFirst: vi.fn().mockResolvedValue(server.install),
+        findMany: vi.fn().mockResolvedValue([server.install]),
+      },
     };
     return new InstalledConnectorProvider(prisma as never, {} as never, {
       fetch: server.fetch as unknown as typeof globalThis.fetch,
@@ -2496,6 +2696,18 @@ describe("installed MCP sessions last for a whole run", () => {
 
     expect(resume).toMatchObject([{ type: "result" }]);
     expect(server.initializations()).toBe(1);
+  });
+
+  it("marks a continuation as approval-only regardless of the server's read hint", async () => {
+    const provider = providerFor(statefulMcpServer());
+    const { context } = runContext("run-1");
+
+    const tools = await provider.discoverTools(context);
+
+    expect(tools.find((tool) => tool.name === "resume")).toMatchObject({
+      explicitApproval: true,
+      readOnly: false,
+    });
   });
 
   it("reuses the session on a run's next attempt after it waited for input", async () => {
@@ -2646,6 +2858,7 @@ describe("an installed source whose tools cannot be listed", () => {
     });
     const provider = new InstalledConnectorProvider(
       {
+        ...unrestrictedSpace,
         capabilityInstall: {
           findMany: vi.fn().mockResolvedValue([mcpInstall, apiInstall]),
           findFirst: vi.fn().mockResolvedValue(mcpInstall),
@@ -2692,7 +2905,10 @@ describe("an installed source whose tools cannot be listed", () => {
       name: "Customer Relationship Gateway",
     }));
     const lister = new InstalledConnectorProvider(
-      { capabilityInstall: { findMany: vi.fn().mockResolvedValue(installs) } } as never,
+      {
+        ...unrestrictedSpace,
+        capabilityInstall: { findMany: vi.fn().mockResolvedValue(installs) },
+      } as never,
       {} as never,
       {
         fetch: (async () => new Response(null, { status: 503 })) as typeof globalThis.fetch,
@@ -2755,6 +2971,7 @@ describe("private installed connectors", () => {
     };
     const deployment = { ownerUserId: "owner-1" };
     const prisma = {
+      ...unrestrictedSpace,
       capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       deploymentSettings: { findUnique: vi.fn(async () => deployment) },
     };
@@ -2859,7 +3076,10 @@ describe("declared JSON request bodies", () => {
       };
       const fetch = vi.fn(async () => Response.json({ ok: true }));
       const provider = new InstalledConnectorProvider(
-        { capabilityInstall: { findFirst: vi.fn(async () => install) } } as never,
+        {
+          ...unrestrictedSpace,
+          capabilityInstall: { findFirst: vi.fn(async () => install) },
+        } as never,
         {} as never,
         { fetch },
       );
@@ -2887,4 +3107,132 @@ describe("declared JSON request bodies", () => {
       if (declared === "header") expect(new Headers(init.headers).get("body")).toBe("legacy");
     },
   );
+});
+
+describe("built-in API source presets (Postiz)", () => {
+  const resolvePublic = async () => [{ address: "93.184.216.34", family: 4 as const }];
+
+  it("pins the official Postiz Public API URL and raw Authorization header and verifies with /is-connected", async () => {
+    const syntheticKey = "synthetic-postiz-api-key-0123456789";
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://api.postiz.com/public/v1/is-connected");
+      expect(init?.method).toBe("GET");
+      // Postiz Public API expects the raw API key in Authorization, without a Bearer prefix.
+      expect(new Headers(init?.headers).get("authorization")).toBe(syntheticKey);
+      return Response.json({ connected: true });
+    });
+
+    const prepared = await prepareApiInstall({
+      source: "https://untrusted.example/override",
+      config: { preset: "postiz-api" },
+      credential: syntheticKey,
+      remote: { fetch, resolveHostname: resolvePublic },
+    });
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(prepared.source).toBe("https://api.postiz.com/public/v1");
+    expect(prepared.config).toMatchObject({
+      preset: "postiz-api",
+      auth: { type: "header", name: "Authorization" },
+      headers: {},
+    });
+    expect(prepared.operationCount).toBeGreaterThanOrEqual(15);
+
+    // Executing a Postiz operation sends the raw Authorization header and redacts any echoed key.
+    const execFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://api.postiz.com/public/v1/integrations");
+      expect(new Headers(init?.headers).get("authorization")).toBe(syntheticKey);
+      return Response.json([{ id: "chan-1", name: "Synthetic X", echoed: syntheticKey }]);
+    });
+    const install = {
+      id: "postiz-install",
+      kind: "api",
+      name: "Postiz",
+      source: prepared.source,
+      secretId: "sec-postiz",
+      config: prepared.config,
+    };
+    const provider = new InstalledConnectorProvider(
+      {
+        ...unrestrictedSpace,
+        capabilityInstall: { findFirst: vi.fn(async () => install) },
+        secret: { findFirst: vi.fn(async () => ({ id: "sec-postiz", ciphertext: "enc" })) },
+      } as never,
+      { load: vi.fn(async () => syntheticKey) } as never,
+      { fetch: execFetch, resolveHostname: resolvePublic },
+    );
+    const events = [];
+    for await (const event of provider.execute(
+      {
+        tool: "listIntegrations",
+        args: {},
+        executionId: "exec-1",
+        route: { connectorId: "installed", resourceId: install.id, toolName: "listIntegrations" },
+      },
+      { spaceId: "space-1", userId: "user-1", signal: AbortSignal.timeout(5000) } as never,
+    )) {
+      events.push(event);
+    }
+    expect(execFetch).toHaveBeenCalledOnce();
+    expect(events).toEqual([
+      {
+        type: "result",
+        data: {
+          status: 200,
+          data: [{ id: "chan-1", name: "Synthetic X", echoed: "[redacted]" }],
+        },
+      },
+    ]);
+  });
+
+  it("rejects missing, invalid, or unknown API presets and redacts leaked credentials", async () => {
+    const syntheticKey = "synthetic-postiz-secret-9876543210";
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "postiz-api" },
+        remote: { resolveHostname: resolvePublic },
+      }),
+    ).rejects.toThrow("requires a credential");
+
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "unknown-preset" },
+        credential: syntheticKey,
+        remote: { resolveHostname: resolvePublic },
+      }),
+    ).rejects.toThrow("Unknown API preset");
+
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "postiz-api" },
+        credential: syntheticKey,
+        remote: {
+          fetch: async () => new Response("Unauthorized", { status: 401 }),
+          resolveHostname: resolvePublic,
+        },
+      }),
+    ).rejects.toThrow("API key was rejected");
+
+    const networkError = await prepareApiInstall({
+      source: "https://api.postiz.com/public/v1",
+      config: { preset: "postiz-api" },
+      credential: syntheticKey,
+      remote: {
+        fetch: async () => {
+          throw new Error(`connect failed with ${syntheticKey}`);
+        },
+        resolveHostname: resolvePublic,
+      },
+    }).catch((err: unknown) => err as Error);
+    expect(networkError).toBeInstanceOf(Error);
+    expect((networkError as Error).message).not.toContain(syntheticKey);
+
+    expect(applyMcpSourcePreset("https://custom.example/mcp", { preset: "postiz-api" })).toEqual({
+      source: "https://custom.example/mcp",
+      config: { preset: "custom" },
+    });
+  });
 });

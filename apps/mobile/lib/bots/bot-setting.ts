@@ -10,8 +10,15 @@ type BotSettingKey =
   | "name"
   | "notifyOnFinish"
   | "dailyCheckIns"
+  | "isPrimary"
+  | "proactiveEnabled"
+  | "speakInInternalMeetings"
+  | "speakInExternalMeetings"
   | "crossSpaceCommunication"
-  | "fleetManagement";
+  | "fleetManagement"
+  | "disabledBuiltinTools"
+  | "replyMode"
+  | "conversationMode";
 
 /**
  * The bot's reads in the Space a save was started in, its settings form's among them. A save
@@ -22,13 +29,24 @@ export function botReadsIn(botId: string, spaceId = selectedSpaceId() ?? undefin
   return {
     /** Writes saved fields into those reads. */
     patch(patch: Partial<Bot>) {
+      // A pre-save read could otherwise overwrite this field while device sync is pending.
+      void queryClient.cancelQueries({
+        queryKey,
+        predicate: (query) => query.state.data !== undefined,
+      });
       queryClient.setQueriesData<Bot>(
         { queryKey },
         (current) => current && { ...current, ...patch },
       );
     },
     /** Reads them again. */
-    refresh: () => queryClient.invalidateQueries({ queryKey }),
+    refresh: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({
+          queryKey: rpcQuery("bots/getAccess", { botId }, spaceId).queryKey,
+        }),
+      ]),
   };
 }
 
@@ -115,4 +133,18 @@ export function useNotifyOnFinish(botId: string, saved: boolean, onFailed: (erro
     },
     onFailed,
   });
+}
+
+export function usePrimaryBotSettings(
+  botId: string,
+  bot: Pick<Bot, "isPrimary" | "proactiveEnabled"> | undefined | null,
+  saveFailed: (error: Error) => void,
+) {
+  const primary = useBotSetting(botId, "isPrimary", bot?.isPrimary ?? false, {
+    onFailed: saveFailed,
+  });
+  const proactive = useBotSetting(botId, "proactiveEnabled", bot?.proactiveEnabled ?? false, {
+    onFailed: saveFailed,
+  });
+  return { primary, proactive, pending: primary.pending || proactive.pending };
 }

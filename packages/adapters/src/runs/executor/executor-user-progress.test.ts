@@ -1,6 +1,7 @@
 import type { AgentRunRequest, AgentRuntimeEvent, BackgroundJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+import { reduceLiveMessageBlocks, speechFromBlocks } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { AppendEventInput, Prisma } from "@rakazo/db";
 import {
@@ -10,13 +11,20 @@ import {
   RunHistoryWriteError,
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
-import { loadBotMessageContext, returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import {
+  loadBotMessageContext,
+  peerUpdateEndsQuietly,
+  returnBotMessageOutcome,
+  returnDelegatedReplyQuietly,
+} from "../../messaging/bot-messages.js";
+import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
+  DELEGATED_EMPTY_NOTICE,
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
+  replyGuidanceForOfferedTools,
 } from "../assembly/run-replies.prompt.js";
 import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
@@ -24,13 +32,11 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 import { userProgressClientNonce } from "../lifecycle/user-progress.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal),
+);
 
 const vision = vi.hoisted(() => ({ seesImages: false }));
 vi.mock("../../models/model-vision.js", async (importOriginal) => ({
@@ -51,9 +57,12 @@ vi.mock("../../messaging/bot-messages.js", () => ({
     intent: "fyi",
     hop: 1,
     repliesToRequest: false,
+    confirmedRequestReply: false,
   })),
   returnBotMessageOutcome: vi.fn(async () => undefined),
   reportBotMessageWait: vi.fn(async () => undefined),
+  returnDelegatedReplyQuietly: vi.fn(async () => "skipped" as const),
+  peerUpdateEndsQuietly: vi.fn(async () => true),
 }));
 
 async function runTurn(
@@ -61,7 +70,7 @@ async function runTurn(
   silent = true,
   narration: string | string[] = "I will check that.",
   secrets: string[] = [],
-  intent: "fyi" | "request" | "question" = "fyi",
+  intent: "fyi" | "request" | "question" | "status" | "result" = "fyi",
   options: {
     trigger?: string;
     /** The run's bot is the one a new account starts with. */
@@ -93,8 +102,23 @@ async function runTurn(
     priorBotMessage?: boolean;
     /** A messaging run from a 1:1 chat instead of a group channel. */
     directChat?: boolean;
+    /** The clientNonce of the user message this run answers, such as a live-call nonce. */
+    sourceClientNonce?: string;
     /** The peer message answers a request this bot sent, so the user reads the reply. */
     repliesToRequest?: boolean;
+    /** Whether a request match is confirmed rather than an inconclusive receipt lookup. */
+    confirmedRequestReply?: boolean;
+    /** Whether the worker already posted a user-visible message in its own chat. */
+    senderMessagedUser?: boolean;
+    /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
+    ownThread?: boolean;
+    /**
+     * The run answers a team chat thread through a stub chat app that accepts `sends` posts
+     * (all by default); `earlierBroadcast` is a broadcast an attempt before a restart sent.
+     */
+    teamChat?: { sends?: number; earlierBroadcast?: boolean };
+    /** The run's task reports to a callback address. */
+    callback?: boolean;
   } = {},
 ) {
   vi.mocked(loadBotMessageContext).mockResolvedValue({
@@ -105,6 +129,10 @@ async function runTurn(
     intent,
     hop: 1,
     repliesToRequest: options.repliesToRequest ?? false,
+    repliesToOwnRequest: options.repliesToRequest ?? false,
+    confirmedRequestReply: options.confirmedRequestReply ?? options.repliesToRequest ?? false,
+    ...(options.senderMessagedUser ? { senderMessagedUser: true as const } : {}),
+    repliesToOwnUpdate: false,
   });
   const run = {
     id: "run-1",
@@ -160,14 +188,41 @@ async function runTurn(
   });
   const messages: { blocks: MessageBlock[] }[] = [];
   const savedEvents: AppendEventInput[] = [];
+  const teamChatConversation = options.teamChat
+    ? { id: "conv-1", provider: "team", conversationId: "team:C1", thread: { id: run.threadId } }
+    : null;
+  const teamChatPosts: { id: string; idempotencyKey: string; providerHandle: string }[] = [];
+  let teamChatSendsLeft = options.teamChat?.sends ?? Number.POSITIVE_INFINITY;
+  const teamChatSurface = {
+    platforms: () => [
+      {
+        provider: "team",
+        capabilities: { direct: true, groups: true, receipt: null, broadcastReply: true },
+        // Parts of at most 10 characters, so a longer reply splits.
+        outbound: { split: (body: string) => body.match(/.{1,10}/g) ?? [] },
+      },
+    ],
+    sendToThread: vi.fn(async () => {
+      if (teamChatSendsLeft <= 0) throw new Error("chat app unavailable");
+      teamChatSendsLeft -= 1;
+      return { handle: "2.001" };
+    }),
+  };
   let failMessage = options.failMessageOnce;
   const prisma = {
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: "Look again",
+            }
+          : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -211,8 +266,11 @@ async function runTurn(
         nextMessageSeq: messages.length + 1,
         nextEventSeq: savedEvents.length + 1,
       })),
+      findUnique: vi.fn(async () => ({ externalConversationId: teamChatConversation?.id ?? null })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.threadId,
+        externalConversationId: teamChatConversation?.id ?? null,
+        botId: options.ownThread ? run.botId : null,
         groupId: options.group ? "group-1" : null,
         historyCompactionSummary: null,
         historyCompactedUpToSeq: null,
@@ -230,6 +288,9 @@ async function runTurn(
         savedEvents.push(data);
         return { ...data, seq: savedEvents.length };
       }),
+    },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
     },
     message: {
       create: vi.fn(async ({ data }: { data: { blocks: MessageBlock[] } }) => {
@@ -267,7 +328,15 @@ async function runTurn(
       findUnique: vi.fn(async () =>
         run.trigger === "messaging" && !options.directChat
           ? { blocks: [{ kind: "channel_message", channelId: "channel-1" }] }
-          : null,
+          : options.sourceClientNonce
+            ? {
+                id: run.sourceMessageId,
+                clientNonce: options.sourceClientNonce,
+                role: "user",
+                blocks: [{ kind: "text", text: "Okay, say something long." }],
+                threadId: run.threadId,
+              }
+            : null,
       ),
       findFirst: vi.fn(async ({ where }: { where?: { runId?: string; role?: string } } = {}) =>
         options.priorBotMessage && where?.runId === run.id && where.role === "bot"
@@ -275,12 +344,7 @@ async function runTurn(
           : null,
       ),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: "Look again",
-      })),
-    },
+
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: {
@@ -298,11 +362,45 @@ async function runTurn(
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
+    taskCallback: {
+      findUnique: vi.fn(async () => (options.callback ? { id: "callback-1" } : null)),
+    },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    externalConversation: {
+      findFirst: vi.fn(async () => teamChatConversation),
+      findUnique: vi.fn(async () => null),
+    },
+    externalMessage: {
+      findFirst: vi.fn(async () =>
+        teamChatConversation
+          ? {
+              id: "external-1",
+              providerEventId: "1.001",
+              replyThreadId: "1.001",
+              kind: "mention",
+              senderId: "member-1",
+              senderIsBot: false,
+            }
+          : null,
+      ),
+      findUnique: vi.fn(async () => null),
+    },
+    messagingOutbound: {
+      findMany: vi.fn(async ({ where }: { where: { idempotencyKey: { in: string[] } } }) =>
+        teamChatPosts.filter((post) => where.idempotencyKey.in.includes(post.idempotencyKey)),
+      ),
+      upsert: vi.fn(async ({ create }: { create: { idempotencyKey: string } }) => {
+        const post = { id: `out-${teamChatPosts.length + 1}`, providerHandle: "2.001", ...create };
+        teamChatPosts.push(post);
+        return post;
+      }),
+    },
     externalEffect: {
+      count: vi.fn(async () => (options.teamChat?.earlierBroadcast ? 1 : 0)),
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
       findUnique: vi.fn(async () => null),
@@ -340,52 +438,58 @@ async function runTurn(
     return appendEventInTransaction(prisma as unknown as Prisma.TransactionClient, event);
   });
   const pauseRunForInput = vi.fn(async () => ({ continuationRunId: null }));
+  const pauseRunForTakeover = vi.fn(async () => true);
   const jobs = { enqueue: vi.fn(async (_job: BackgroundJob) => undefined) };
   const messagingDelivery = {
     deliverRun: vi.fn(async (_runId: string, _options?: { progress?: boolean }) => undefined),
   };
   vision.seesImages = options.graphical ?? false;
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma,
-    runtime: {
-      describe: () => ({ capabilities: { scripted: false } }),
-      run: runtimeRun,
-    },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
-      observe: async () => ({
-        frameId: "frame-1",
-        width: 1,
-        height: 1,
-        image: new Uint8Array([0]),
-      }),
-      writeFile: vi.fn(async () => undefined),
-      async *exportWorkspace() {
-        yield* [];
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma,
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
+        observe: async () => ({
+          frameId: "frame-1",
+          width: 1,
+          height: 1,
+          image: new Uint8Array([0]),
+        }),
+        writeFile: vi.fn(async () => undefined),
+        async *exportWorkspace() {
+          yield* [];
+        },
       },
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
-    jobs,
-    messagingDelivery,
-    secrets,
-    ...(options.graphical
-      ? {
-          browser: {
-            describe: () => ({ capabilities: { page: true } }),
-            snapshot: async () => ({
-              url: "https://example.test/",
-              title: "Example",
-              tree: "",
-              elements: [],
-            }),
-          },
-        }
-      : {}),
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      events: {
+        append,
+        finalizeRun,
+        pauseRunForInput,
+        pauseRunForTakeover,
+        notify: vi.fn(async () => undefined),
+      },
+      jobs,
+      messagingDelivery,
+      secrets,
+      ...(options.teamChat
+        ? { messaging: { hasIdentity: async () => false, surface: teamChatSurface } }
+        : {}),
+      ...(options.graphical
+        ? {
+            browser: {
+              describe: () => ({ capabilities: { page: true } }),
+              snapshot: async () => ({
+                url: "https://example.test/",
+                title: "Example",
+                tree: "",
+                elements: [],
+              }),
+            },
+          }
+        : {}),
+    }),
+  );
 
   await executor.continueRun(run.id, "worker-1");
   expect(runtimeRun).toHaveBeenCalled();
@@ -395,12 +499,15 @@ async function runTurn(
     finalizeRun,
     append,
     pauseRunForInput,
+    pauseRunForTakeover,
+    jobs,
     messages,
     savedEvents,
     prisma,
     runtimeRun,
     run,
     messagingDelivery,
+    teamChatSurface,
   };
 }
 
@@ -477,6 +584,7 @@ describe.each(["routine", "reaction", "bot_message", "messaging"])(
 
     it("respects an explicit silent final", async () => {
       const { finalizeRun } = await runTurn("NO_RESPONSE", true, undefined, [], "fyi", { trigger });
+      expect(finalizeRun.mock.calls[0]![0]).toMatchObject({ explicitSilence: true });
       expect(finalizeRun.mock.calls[0]![0].blocks.filter((block) => block.kind === "text")).toEqual(
         [],
       );
@@ -526,6 +634,272 @@ it("does not restore narration already published as durable progress", async () 
 it("keeps background ticket runs silent", async () => {
   const { finalizeRun } = await runTurn("", true, undefined, [], "fyi", { trigger: "tickets" });
   expect(finalizeRun.mock.calls[0]![0].blocks).toEqual([]);
+});
+
+describe("quiet answers to peer requests", () => {
+  const savedText = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks.flatMap((block) =>
+      block.kind === "text" ? [block.text] : [],
+    ).join("");
+  const answer = (quietReturn: "sent" | "skipped" | "undelivered") => {
+    vi.mocked(returnBotMessageOutcome).mockClear();
+    vi.mocked(returnDelegatedReplyQuietly).mockClear();
+    vi.mocked(returnDelegatedReplyQuietly).mockResolvedValueOnce(quietReturn);
+    return runTurn("Done: PR #12 is open.", true, undefined, [], "request", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+  };
+
+  it("keeps only the work in the chat and returns the answer to the requester", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await answer("sent");
+    const saved = finalizeRun.mock.calls[0]![0];
+    expect(saved.blocks).toEqual([expect.objectContaining({ kind: "steps", peerInline: true })]);
+    expect(saved.markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+    expect(returnBotMessageOutcome).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      "Done: PR #12 is open.",
+      "result",
+    );
+  });
+
+  it("shows the answer when it is not one to answer quietly", async () => {
+    const { finalizeRun } = await answer("skipped");
+    expect(savedText(finalizeRun)).toBe("Done: PR #12 is open.");
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("shows the answer and marks the chat unread when the requester could not get it", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await answer("undelivered");
+    expect(savedText(finalizeRun)).toBe("Done: PR #12 is open.");
+    const saved = finalizeRun.mock.calls[0]![0];
+    expect(saved.blocks).toContainEqual({
+      kind: "text",
+      text: "Done: PR #12 is open.",
+      peerInline: true,
+    });
+    expect(saved.markUnread).toBe(true);
+    expect(notifyRun).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ kind: "completion", body: "Done: PR #12 is open." }),
+    );
+    expect(returnDelegatedReplyQuietly).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ id: "run-1" }),
+      expect.objectContaining({ id: "bot-1" }),
+      "Done: PR #12 is open.",
+    );
+  });
+
+  it("asks nothing outside the bot's own chat", async () => {
+    vi.mocked(returnDelegatedReplyQuietly).mockClear();
+    const { finalizeRun } = await runTurn("Done.", true, undefined, [], "request", {
+      trigger: "bot_message",
+    });
+    expect(savedText(finalizeRun)).toBe("Done.");
+    expect(returnDelegatedReplyQuietly).not.toHaveBeenCalled();
+  });
+});
+
+describe("quiet teammate updates", () => {
+  const savedBlocks = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks;
+  const update = (
+    intent: "fyi" | "status" | "result",
+    options: { ownThread?: boolean; repliesToRequest?: boolean } = {},
+  ) =>
+    runTurn("Noted: the deploy is out.", true, undefined, [], intent, {
+      trigger: "bot_message",
+      ownThread: true,
+      ...options,
+    });
+
+  it.each(["fyi", "status", "result"] as const)(
+    "folds the reply to an unasked %s under the run's work, without marking it unread",
+    async (intent) => {
+      vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+      const { finalizeRun } = await update(intent);
+      const blocks = savedBlocks(finalizeRun);
+      expect(blocks.map((block) => block.kind)).toEqual(["steps"]);
+      const steps = blocks[0]!.kind === "steps" ? blocks[0]!.steps : [];
+      expect(steps.at(-1)?.note).toContain("Noted: the deploy is out.");
+      expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    },
+  );
+
+  it("drops an acknowledgment without adding a tool row or a notification", async () => {
+    vi.mocked(notifyRun).mockClear();
+    vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+    const { finalizeRun } = await runTurn("Noted.", true, [], [], "status", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+  });
+
+  it("ends an unasked status silently on NO_RESPONSE", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "status", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+  });
+
+  it("shows a result for the bot's own request", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockClear();
+    const { finalizeRun } = await update("result", { repliesToRequest: true });
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+    expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
+  });
+
+  it.each(["result", "status", "fyi"] as const)(
+    "ends a %s answering a messages-mode bot's own request silently on exact NO_RESPONSE without marking unread or notifying",
+    async (intent) => {
+      vi.mocked(notifyRun).mockClear();
+      const result = await runTurn("", true, [], [], intent, {
+        trigger: "bot_message",
+        ownThread: true,
+        replyMode: "messages",
+        repliesToRequest: true,
+        runtimeEvents: [
+          ...[..."NO_RESPONSE"].map((text): AgentRuntimeEvent => ({ type: "text", text })),
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedBlocks(result.finalizeRun)).toEqual([]);
+      expect(result.finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+      expect(
+        result.append.mock.calls.filter(([event]) => event.type === "thread.progress"),
+      ).toEqual([]);
+      expect(notifyRun).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps an unseen result for its own request out of a chat-mode bot's chat on NO_RESPONSE", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "chat",
+      repliesToRequest: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("lets a chat-mode bot end silently on NO_RESPONSE when the worker already messaged the user", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "chat",
+      repliesToRequest: true,
+      senderMessagedUser: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("keeps an empty result for the bot's own request out of its chat", async () => {
+    const { finalizeRun } = await runTurn("", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "messages",
+      repliesToRequest: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("keeps only the work when a result for the bot's own request did tool work before NO_RESPONSE", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, "I will check.", [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "messages",
+      repliesToRequest: true,
+    });
+    const blocks = savedBlocks(finalizeRun);
+    expect(blocks.some((block) => block.kind === "steps")).toBe(true);
+    expect(blocks.some((block) => block.kind === "text")).toBe(false);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
+  it("keeps an earlier bot message's result from repeating the peer text on NO_RESPONSE", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "messages",
+      repliesToRequest: true,
+      priorBotMessage: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("still turns NO_RESPONSE into a visible answer for a peer question answering the bot's request", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "question", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "messages",
+      repliesToRequest: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([{ kind: "text", text: "Nothing new to add." }]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
+  it.each(["request", "question"] as const)(
+    "keeps a silent %s's peer body out of the owner's chat",
+    async (intent) => {
+      vi.mocked(returnDelegatedReplyQuietly).mockClear();
+      vi.mocked(returnDelegatedReplyQuietly).mockResolvedValueOnce("sent");
+      const { finalizeRun } = await runTurn("", true, [], [], intent, {
+        trigger: "bot_message",
+        ownThread: true,
+      });
+      expect(savedBlocks(finalizeRun)).toEqual([]);
+      expect(returnDelegatedReplyQuietly).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.objectContaining({ id: "run-1" }),
+        expect.anything(),
+        DELEGATED_EMPTY_NOTICE,
+      );
+    },
+  );
+
+  it("keeps an inconclusive result from repeating the peer text on NO_RESPONSE", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "messages",
+      repliesToRequest: true,
+      confirmedRequestReply: false,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("shows the reply when the turn turned to the user", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(false);
+    const { finalizeRun } = await update("status");
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+  });
+
+  it("leaves a reply outside the bot's own chat as it is", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockClear();
+    const { finalizeRun } = await update("fyi", { ownThread: false });
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+    expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
+  });
 });
 
 describe("held-back narration on peer requests", () => {
@@ -592,7 +966,7 @@ describe("held-back narration on peer requests", () => {
         { id: "bot-1", name: "Assistant" },
         "The draft is posted.",
         "result",
-        { forceUnread: false },
+        { failed: false },
       );
     },
   );
@@ -693,6 +1067,37 @@ describe("notes that can't be posted as messages", () => {
     );
   });
 
+  it("keeps script activity without replaying its arguments or results, even for early completions", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      async *runtime(request) {
+        for (const executionId of ["early", "late"]) {
+          const call = { name: "read_file", executionId };
+          const complete = () =>
+            request.onToolCompleted?.({
+              ...call,
+              durationMs: 1,
+              result: { content: [{ type: "text", text: "raw rows" }] },
+            });
+          if (executionId === "early") await complete();
+          yield { ...call, type: "tool", args: { path: "private.csv" }, viaCodeMode: true };
+          if (executionId === "late") await complete();
+        }
+        yield { type: "text", text: "Two items." };
+        yield { type: "done", text: "Two items." };
+      },
+    });
+    const blocks = finalizeRun.mock.calls[0]![0].blocks;
+    expect(blocks).toContainEqual({
+      kind: "steps",
+      steps: [
+        expect.objectContaining({
+          count: 2,
+          calls: [{ viaCodeMode: true }, { viaCodeMode: true }],
+        }),
+      ],
+    });
+  });
+
   it("keeps an answer written before the last step and replies with what follows it", async () => {
     const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
       runtimeEvents: [
@@ -782,6 +1187,8 @@ describe("notes that can't be posted as messages", () => {
         { type: "text", text: "Checking the totals." },
         { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
         { type: "progress", text: "Reading totals.csv", activity: true },
+        { type: "progress", text: "Retrying", activity: true, modelRetry: true },
+        { type: "progress", text: "", activity: true, modelRetry: true },
         { type: "text", text: "They match." },
         { type: "done", text: "Checking the totals.They match." },
       ],
@@ -789,7 +1196,11 @@ describe("notes that can't be posted as messages", () => {
     const lines = progress(append)
       .filter((event) => event.type === "thread.progress")
       .map((event) => event.payload as { text?: string; activity?: boolean });
-    expect(lines.some((line) => line.text === "Reading totals.csv")).toBe(false);
+    expect(lines.filter((line) => line.activity)).toEqual([
+      { reset: true, activity: true, text: "Checking the totals." },
+      { activity: true, modelRetry: true, text: "Retrying" },
+      { activity: true, text: "Checking the totals." },
+    ]);
     expect(lines.at(-1)).toMatchObject({ text: "They match." });
   });
 
@@ -817,11 +1228,13 @@ describe("notes that can't be posted as messages", () => {
       startedAt,
       steerAt = -1,
       final = "Done.",
-    }: { startedAt?: Date; steerAt?: number; final?: string } = {},
+      trigger,
+    }: { startedAt?: Date; steerAt?: number; final?: string; trigger?: string } = {},
   ) => {
     const results: unknown[] = [];
     const { messages, append, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
       startedAt,
+      trigger,
       runtime: async function* (request) {
         for (const [index, message] of updates.entries()) {
           const executionId = `call-${index}`;
@@ -839,9 +1252,12 @@ describe("notes that can't be posted as messages", () => {
     return { results, sent: sentTexts(messages), statuses, reply: finalText(finalizeRun) };
   };
 
-  it("shows a message_user update it can't post as the working line, with nothing to retry", async () => {
+  const postedUpdate = { ok: true, posted: true };
+  const workingStatus = { ok: true, posted: false, reason: "working_status_only" };
+
+  it("distinguishes a temporary working status from a posted chat message", async () => {
     expect(await updateTurn(["On it, checking now."])).toEqual({
-      results: [{ ok: true }],
+      results: [workingStatus],
       sent: [],
       statuses: ["On it, checking now."],
       reply: "Done.",
@@ -849,7 +1265,7 @@ describe("notes that can't be posted as messages", () => {
     const earlier = ["One.", "Two.", "Three."];
     const longTurn = new Date(Date.now() - 120_000);
     expect(await updateTurn([...earlier, "Four."], { startedAt: longTurn })).toEqual({
-      results: Array(4).fill({ ok: true }),
+      results: [postedUpdate, postedUpdate, postedUpdate, workingStatus],
       sent: earlier,
       statuses: ["Four."],
       reply: "Done.",
@@ -861,6 +1277,16 @@ describe("notes that can't be posted as messages", () => {
         steerAt: 3,
       }),
     ).toMatchObject({ sent: [...earlier, "Yes, still on it."], statuses: ["Nearly there."] });
+  });
+
+  it("posts an update at once in a scheduled run, where nobody watches the working line", async () => {
+    const alert = "The backpack is down to $87.99.";
+    for (const trigger of ["routine", "webhook"])
+      expect(await updateTurn([alert], { trigger, final: "The alert was sent." })).toMatchObject({
+        sent: [alert],
+        statuses: [],
+      });
+    expect(await updateTurn([alert], { trigger: "reaction" })).toMatchObject({ sent: [] });
   });
 
   it("replies with an update it couldn't post when the bot writes nothing after it", async () => {
@@ -896,7 +1322,12 @@ describe("notes that can't be posted as messages", () => {
         startedAt: longTurn,
       }),
     ).toMatchObject({
-      results: Array(4).fill({ ok: true }),
+      results: [
+        postedUpdate,
+        { ok: true, posted: false, reason: "already_posted" },
+        { ok: true, posted: false, reason: "already_posted" },
+        postedUpdate,
+      ],
       sent: ["Checking.", "Done checking."],
     });
   });
@@ -930,20 +1361,21 @@ describe("notes that can't be posted as messages", () => {
 
   it("still says when an update was cut off, whether it was posted or shown as the working line", async () => {
     const long = `Checking ${"every invoice ".repeat(60)}`.trim();
-    const cutOff = { ok: true, truncated: true, note: expect.stringContaining("cut off") };
+    const cutOff = { truncated: true, note: expect.stringContaining("cut off") };
     const fresh = await updateTurn([long]);
-    expect(fresh.results).toEqual([cutOff]);
+    expect(fresh.results).toEqual([{ ...workingStatus, ...cutOff }]);
     expect(fresh.sent).toEqual([]);
     const posted = await updateTurn([long], { startedAt: new Date(Date.now() - 120_000) });
-    expect(posted.results).toEqual([cutOff]);
+    expect(posted.results).toEqual([{ ...postedUpdate, ...cutOff }]);
     expect(posted.sent).toHaveLength(1);
   });
 
   it("posts one heads-up at once once a fresh turn calls a browser or desktop tool", async () => {
-    const sent = async (trigger: string, step: string, graphical = true) => {
+    const sent = async (trigger: string, step: string, graphical = true, directChat = false) => {
       const { messages } = await runTurn("", false, undefined, [], "fyi", {
         trigger,
         graphical,
+        directChat,
         runtime: async function* (request) {
           await request.executeTool!(step, {}, "call-0").catch(() => undefined);
           for (const [index, message] of [
@@ -959,13 +1391,16 @@ describe("notes that can't be posted as messages", () => {
     };
     const headsUp = ["This will take a few minutes."];
     expect(await sent("user", "computer_observe")).toEqual(headsUp);
-    expect(await sent("messaging", "browser_snapshot")).toEqual(headsUp);
-    // Other steps, tools this computer lacks, and runs nobody is waiting on keep the
-    // fresh-turn rule.
+    expect(await sent("messaging", "browser_snapshot", true, true)).toEqual(headsUp);
+    // Other steps, tools this computer lacks, and reactions keep the fresh-turn rule.
     expect(await sent("user", "shell")).toEqual([]);
     expect(await sent("user", "browser_snapshot", false)).toEqual([]);
-    for (const trigger of ["routine", "webhook", "reaction", "bot_message"])
-      expect(await sent(trigger, "browser_snapshot")).toEqual([]);
+    expect(await sent("reaction", "browser_snapshot")).toEqual([]);
+    // Delegated bot_message turns can post messages to the user directly.
+    expect(await sent("bot_message", "browser_snapshot")).toEqual([
+      "This will take a few minutes.",
+      "Still going.",
+    ]);
   });
 });
 
@@ -1031,6 +1466,15 @@ describe("messages mode", () => {
     const instructions = (result: typeof chat) => result.runtimeRun.mock.calls[0]![0].instructions;
     expect(instructions(messages)).toContain(messagesModeReplyGuidance());
     expect(instructions(chat)).not.toContain(messagesModeReplyGuidance());
+  });
+
+  it("sends long answers as messages when the bot cannot save pages", () => {
+    const guidance = replyGuidanceForOfferedTools(
+      messagesModeReplyGuidance(),
+      new Set(["save_page"]),
+    );
+    expect(guidance).not.toContain("save_page");
+    expect(guidance).toContain("as separate messages");
   });
 
   it("keeps text before and between steps on the steps, even on a long turn", async () => {
@@ -1132,6 +1576,32 @@ describe("messages mode", () => {
     });
     expect(sentTexts(messages)).toEqual(["The total is 4."]);
     expect(finalText(finalizeRun)).toBe("");
+  });
+
+  it("drops a final text that repeats the last message the person got", async () => {
+    const { finalizeRun, messages } = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "text", text: "The total is 4.\n" };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(sentTexts(messages)).toEqual(["The total is 4."]);
+    expect(finalText(finalizeRun)).toBe("");
+
+    const asked = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "steered", fromRunUser: true };
+        yield { type: "text", text: "The total is 4." };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(finalText(asked.finalizeRun)).toBe("The total is 4.");
   });
 
   it("stays silent when the model chose silence", async () => {
@@ -1270,6 +1740,33 @@ describe("text written before a question", () => {
     expect(ask.detail?.length).toBeLessThanOrEqual(4_001);
   });
 
+  it("persists the Markdown opt-in alongside the literal text fallback", async () => {
+    const detail = "Total is **set** and `SKU-1` ships today.";
+    const { pauseRunForInput } = await runTurn("", false, "", [], "fyi", {
+      runtimeEvents: [
+        { type: "tool", name: "ask_user", args: {}, executionId: "ask-1" },
+        {
+          type: "ask",
+          text: "Send this email?",
+          detail,
+          detailMarkdown: true,
+          actions: [
+            { id: "choice-1", label: "Send it" },
+            { id: "choice-2", label: "Show me first" },
+          ],
+        },
+      ],
+    });
+    expect(pauseRunForInput).toHaveBeenCalledOnce();
+    const blocks = (pauseRunForInput.mock.calls[0] as unknown as [{ blocks: MessageBlock[] }])[0]
+      .blocks;
+    const ask = blocks.find((block) => block.kind === "ask");
+    if (ask?.kind !== "ask") throw new Error("expected ask block");
+    expect(ask.detail).toBe(detail);
+    expect(ask.detailFormat).toBe("text");
+    expect(ask.detailMarkdown).toBe(true);
+  });
+
   it("keeps a detail-less ask block exactly as it was", async () => {
     const { pauseRunForInput } = await runTurn("", false, "", [], "fyi", {
       runtimeEvents: [
@@ -1347,6 +1844,41 @@ describe("text written before a question", () => {
     expect(sentTexts(messages)).toEqual([]);
     expect(pauseRunForInput).toHaveBeenCalledOnce();
   });
+});
+
+describe("a run that stops to wait on the person", () => {
+  const question: AgentRuntimeEvent[] = [
+    { type: "tool", name: "ask_user", args: {}, executionId: "ask-1" },
+    { type: "ask", text: "Which order?", actions: [{ id: "choice-1", label: "Art first" }] },
+  ];
+  const takeover: AgentRuntimeEvent[] = [{ type: "takeover", reason: "Sign in" }];
+
+  it.each([
+    { pause: "pauseRunForInput" as const, runtimeEvents: question, callback: true },
+    { pause: "pauseRunForTakeover" as const, runtimeEvents: takeover, callback: true },
+    { pause: "pauseRunForInput" as const, runtimeEvents: question, callback: false },
+  ])(
+    "sends a callback at once after $pause when the task has one: $callback",
+    async ({ pause, runtimeEvents, callback }) => {
+      const result = await runTurn("", false, undefined, [], "fyi", { runtimeEvents, callback });
+
+      expect(result[pause]).toHaveBeenCalledOnce();
+      const prompts = result.jobs.enqueue.mock.calls
+        .map(([job]) => job)
+        .filter((job) => job.name === "task.callback");
+      expect(prompts).toEqual(
+        callback
+          ? [
+              expect.objectContaining({
+                replaceKey: "task.callback:task-1",
+                availableAt: expect.any(Date),
+                payload: { taskId: "task-1" },
+              }),
+            ]
+          : [],
+      );
+    },
+  );
 });
 
 describe("a message from the person while the bot works", () => {
@@ -1758,6 +2290,27 @@ describe("streamed text the person reads as the reply", () => {
       .filter((event) => event.type === "thread.progress")
       .map((event) => event.payload as Record<string, unknown>);
 
+  it("appends a reconnected reply to the fragment flushed by retry after a tool note", async () => {
+    const prefix = "The total for the entire month of November";
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    const { append } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "Checking the totals." },
+        { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
+        { type: "text", text: prefix },
+        { type: "progress", text: "Retrying", activity: true, modelRetry: true },
+        { type: "progress", text: "", activity: true, modelRetry: true },
+        { type: "text", text: " is 42." },
+        { type: "done", text: prefix + " is 42." },
+      ],
+    }).finally(() => clock.mockRestore());
+    const blocks = progress(append).reduce<MessageBlock[]>(
+      (current, payload) => reduceLiveMessageBlocks(current, { type: "progress", payload }),
+      [],
+    );
+    expect(blocks.at(-1)).toMatchObject({ text: prefix + " is 42." });
+  });
+
   it("is marked as shown in chat mode, unlike status lines", async () => {
     const { append } = await runTurn("", false, undefined, [], "fyi", { runtimeEvents });
     const payloads = progress(append);
@@ -1772,14 +2325,39 @@ describe("streamed text the person reads as the reply", () => {
     for (const payload of status) expect(payload).not.toHaveProperty("shown");
   });
 
-  it("stays unmarked in messages mode, where working text is private", async () => {
+  it("streams in messages mode too, unmarked so a call never speaks working text", async () => {
     const { append } = await runTurn("", false, undefined, [], "fyi", {
       runtimeEvents,
       replyMode: "messages",
     });
     const payloads = progress(append);
-    expect(payloads.some((payload) => payload.streaming === true)).toBe(true);
+    const written = payloads.filter((payload) => payload.streaming === true);
+    expect(written.map((payload) => payload.text ?? payload.delta).join("")).toBe(
+      "Checking the logs. All clear.",
+    );
+    expect(written.length).toBeGreaterThan(1);
+    expect(payloads.some((payload) => payload.activity === true)).toBe(true);
     for (const payload of payloads) expect(payload).not.toHaveProperty("shown");
+  });
+
+  it("takes text written before a step back out of the live reply in messages mode", async () => {
+    const { append } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "Checking the logs." },
+        { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
+        { type: "text", text: "All clear." },
+        { type: "done", text: "All clear." },
+      ],
+      replyMode: "messages",
+    });
+    const blocks = progress(append).reduce<MessageBlock[]>(
+      (current, payload) => reduceLiveMessageBlocks(current, { type: "progress", payload }),
+      [],
+    );
+    const shown = blocks.flatMap((block) =>
+      block.kind === "text" || (block.kind === "progress" && !block.activity) ? [block.text] : [],
+    );
+    expect(shown).toEqual(["All clear."]);
   });
 });
 
@@ -1866,14 +2444,237 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     },
   );
 
-  it("leaves a sentinel-only user reply as it is today", async () => {
+  const broadcastThenSentinel = (message: string): AgentRuntimeEvent[] => [
+    { type: "tool", name: BROADCAST_TEAM_CHAT_REPLY, args: { message }, executionId: "call-1" },
+    { type: "text", text: "NO_RESPONSE" },
+    { type: "done", text: "NO_RESPONSE" },
+  ];
+  const streamedSentinel = (append: Awaited<ReturnType<typeof runTurn>>["append"]) =>
+    JSON.stringify(
+      append.mock.calls.map(([event]) => event).filter((event) => event.type === "thread.progress"),
+    ).includes("NO_RESPONSE");
+
+  it.each([
+    ["shared its answer to the channel", "Shipped", undefined, 1],
+    [
+      "shared the first part of its answer before a later part failed",
+      "Shipped it all today",
+      1,
+      2,
+    ],
+  ])("ends silently on the sentinel after the run %s", async (_label, message, sends, posts) => {
+    const { finalizeRun, append, teamChatSurface } = await runTurn(
+      "",
+      false,
+      undefined,
+      [],
+      "fyi",
+      {
+        trigger: "messaging",
+        directChat: true,
+        executeTools: true,
+        teamChat: { sends },
+        runtimeEvents: broadcastThenSentinel(message),
+      },
+    );
+    expect(teamChatSurface.sendToThread).toHaveBeenCalledTimes(posts);
+    expect(savedText(finalizeRun)).toBe("");
+    expect(streamedSentinel(append)).toBe(false);
+  });
+
+  it("ends silently on the sentinel when an attempt before a restart shared the answer", async () => {
     const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "messaging",
+      directChat: true,
+      teamChat: { earlierBroadcast: true },
       runtimeEvents: [
         { type: "text", text: "NO_RESPONSE" },
         { type: "done", text: "NO_RESPONSE" },
       ],
     });
-    expect(savedText(finalizeRun)).toBe("NO_RESPONSE");
+    expect(savedText(finalizeRun)).toBe("");
+  });
+
+  it.each(["user", "follow_up", "helper_result"] as const)(
+    "never persists or streams a bare NO_RESPONSE sentinel on %s runs",
+    async (trigger) => {
+      const { finalizeRun, append } = await runTurn("", false, undefined, [], "fyi", {
+        trigger,
+        runtimeEvents: [
+          { type: "text", text: "NO_RESPONSE" },
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedText(finalizeRun)).not.toContain("NO_RESPONSE");
+      expect(
+        append.mock.calls.filter(
+          ([event]) =>
+            event.type === "thread.progress" && JSON.stringify(event).includes("NO_RESPONSE"),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("drops a trailing bare NO_RESPONSE with no extra bubble after a mid-turn message", async () => {
+    const { finalizeRun } = await runTurn("", false, "", [], "fyi", {
+      trigger: "helper_result",
+      priorProgressText: "All three summaries are ready.",
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "done", text: "NO_RESPONSE" },
+      ],
+    });
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "completed", blocks: [] }),
+    );
+  });
+
+  it("still posts a short completed answer like NO before a steered follow-up", async () => {
+    const { messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Let me explain why." },
+        { type: "done", text: "Let me explain why." },
+      ],
+    });
+    expect(messages).toEqual([expect.objectContaining({ blocks: [{ kind: "text", text: "NO" }] })]);
+    expect(savedText(finalizeRun)).toBe("Let me explain why.");
+  });
+
+  it("consumes bare NO_RESPONSE on steering so it does not leak into live progress or later interim messages", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "First real answer." },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Second real answer." },
+        { type: "done", text: "Second real answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({ blocks: [{ kind: "text", text: "First real answer." }] }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Second real answer.");
+  });
+
+  it.each([
+    [
+      "before an answer",
+      [
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "turn" as const },
+        { type: "text" as const, text: "Actual answer." },
+        { type: "done" as const, text: "Actual answer." },
+      ],
+    ],
+    [
+      "after an answer",
+      [
+        { type: "text" as const, text: "Actual answer." },
+        { type: "turn" as const },
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "done" as const, text: "NO_RESPONSE" },
+      ],
+    ],
+  ])(
+    "does not flash bare NO_RESPONSE in live progress %s across a turn boundary",
+    async (_label, runtimeEvents) => {
+      let now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+      const { savedEvents, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+        runtimeEvents,
+      }).finally(() => clock.mockRestore());
+
+      const progressTexts = savedEvents
+        .filter((event) => event.type === "thread.progress")
+        .map((event) => JSON.stringify(event.payload));
+      expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+      expect(savedText(finalizeRun)).toBe("Actual answer.");
+    },
+  );
+
+  it("does not save bare NO_RESPONSE as a mid-turn interim message before a tool call", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "done", text: "" },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([]);
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("NO_RESPONSE");
+  });
+
+  it("drops a bare NO_RESPONSE turn between two real answers and before steering", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "First answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "text", text: "Second answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Follow-up answer." },
+        { type: "done", text: "Follow-up answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({
+        blocks: [{ kind: "text", text: "First answer.\n\nSecond answer." }],
+      }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Follow-up answer.");
+  });
+
+  it("records explicitNoResponse when consuming NO_RESPONSE at a turn boundary so routines do not post stale held notes", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "routine",
+      runtimeEvents: [
+        { type: "text", text: "Checking data" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "done", text: "Checking dataNO_RESPONSE" },
+      ],
+    });
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("Checking data");
   });
 });
 
@@ -2099,6 +2900,27 @@ describe("a kept partial reply in later history", () => {
 });
 
 describe("public coarse thinking lifecycle", () => {
+  it("keeps thinking active when the recovered request clears its retry line", async () => {
+    const result = await runTurn("", false, "", [], "request", {
+      runtimeEvents: [
+        { type: "thinking", active: true },
+        { type: "progress", activity: true, modelRetry: true, text: "" },
+        { type: "thinking_delta", text: "Working" },
+        { type: "thinking", active: false },
+        { type: "done" },
+      ],
+    });
+    expect(
+      result.savedEvents
+        .filter((event) => event.type === "thread.meta" || event.type === "thread.progress")
+        .map((event) => event.payload),
+    ).toMatchObject([
+      { activity: { thinking: true } },
+      { activity: true, text: "" },
+      { thinkingDelta: "Working" },
+      { activity: { thinking: false } },
+    ]);
+  });
   it("coalesces explicit boundaries and keeps activity out of messages", async () => {
     const result = await runTurn("", false, "", [], "request", {
       runtimeEvents: [
@@ -2232,13 +3054,13 @@ describe("a group member the message named nobody for", () => {
     expect(result.messages).toEqual([]);
   });
 
-  it("cannot hand off a message every member already received", async () => {
+  it("still offers message_group on an untagged group turn so a bot can hand off the next stage", async () => {
     const offered = async (optional: boolean) =>
       (
         (await turn(optional, [text("NO_RESPONSE"), done])).runtimeRun.mock.calls[0]![0].tools ?? []
       ).map((tool: { name: string }) => tool.name);
-    expect(await offered(true)).not.toContain("handoff_to_bot");
-    expect(await offered(false)).toContain("handoff_to_bot");
+    expect(await offered(true)).toContain("message_group");
+    expect(await offered(false)).toContain("message_group");
   });
 
   it("gets neither the guidance nor a silent ending when the message named it", async () => {
@@ -2388,6 +3210,31 @@ describe("completion pushes", () => {
     expect(completionPushes()).toHaveLength(1);
   });
 
+  it("sends one for the first message_user of a turn a teammate's update started", async () => {
+    const pushes = async (intent: "fyi" | "request", repliesToRequest = false) => {
+      vi.mocked(notifyRun).mockClear();
+      await runTurn("", true, undefined, [], intent, {
+        trigger: "bot_message",
+        repliesToRequest,
+        runtime: async function* (request) {
+          // A model can send both in one step, so they overlap.
+          await Promise.all(
+            ["The site is down.", "It is back up."].map((message, index) =>
+              request.executeTool!("message_user", { message }, `call-${index}`),
+            ),
+          );
+          yield { type: "text", text: "Told the user." };
+          yield { type: "done", text: "" };
+        },
+      });
+      return completionPushes().map(([, , message]) => message.body);
+    };
+    expect(await pushes("fyi")).toEqual(["The site is down."]);
+    // The answer to the bot's own request notifies when the turn ends, and only then.
+    expect(await pushes("fyi", true)).toEqual(["Told the user."]);
+    expect(await pushes("request")).toEqual([]);
+  });
+
   it("sends one for a reply to the user", async () => {
     vi.mocked(notifyRun).mockClear();
     await runTurn("Done.", false, "I will check.", [], "fyi", { trigger: "user" });
@@ -2456,5 +3303,110 @@ describe("monitor-only group handoffs", () => {
         blocks: [{ kind: "text", text: "The interview overlaps your dentist appointment." }],
       }),
     );
+  });
+});
+
+describe("text written before a step on a live voice call", () => {
+  const long =
+    "Alright, here's something long so you've got room to jump in — we've been going through " +
+    "several rounds of testing today, and I'll keep talking for a while so you can interrupt.";
+  const short = "Ready for your interrupt whenever you are.";
+  const events: AgentRuntimeEvent[] = [
+    { type: "text", text: long },
+    { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
+    { type: "text", text: short },
+    { type: "done", text: "" },
+  ];
+  const blocksOf = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks as MessageBlock[];
+
+  it("keeps the long text in the reply, ahead of the step and the short text, with no step note", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: events,
+      sourceClientNonce: "call:call-1:abc",
+    });
+    const blocks = blocksOf(finalizeRun);
+    expect(stepNotes(finalizeRun)).toEqual([]);
+    expect(
+      blocks.filter((block) => block.kind === "text").map((block) => block.text.trim()),
+    ).toEqual([long, short]);
+    const kinds = blocks.map((block) => block.kind);
+    expect(kinds.indexOf("text")).toBeLessThan(kinds.indexOf("steps"));
+    expect(kinds.lastIndexOf("text")).toBeGreaterThan(kinds.indexOf("steps"));
+    expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toBe(`${long} ${short}`);
+  });
+
+  it("hides a secret split across a step in the reply and in the speech", async () => {
+    const { finalizeRun, append, messages } = await runTurn(
+      "Done.",
+      false,
+      ["The token is hunter", " abcxyz saved."],
+      ["hunter abcxyz"],
+      "fyi",
+      { sourceClientNonce: "call:call-1:abc" },
+    );
+    const blocks = blocksOf(finalizeRun);
+    const where = Object.entries({
+      events: append.mock.calls,
+      messages,
+      blocks,
+      speech: speechFromBlocks(blocks),
+    })
+      .filter(([, value]) => /abcxyz|hunter/.test(JSON.stringify(value)))
+      .map(([name]) => name);
+    expect(where).toEqual([]);
+    expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toContain("is [redacted] saved.");
+  });
+
+  it("hides a secret split across a step with no whitespace on either side", async () => {
+    const { finalizeRun, append, messages } = await runTurn(
+      "Done.",
+      false,
+      ["The token is hunter", "abcxyz saved."],
+      ["hunterabcxyz"],
+      "fyi",
+      { sourceClientNonce: "call:call-1:abc" },
+    );
+    const blocks = blocksOf(finalizeRun);
+    const progressDeltas = append.mock.calls
+      .map(([event]) => event)
+      .filter((event) => event.type === "thread.progress")
+      .map(
+        (event) =>
+          (event.payload as { text?: string; delta?: string }).delta ??
+          (event.payload as { text?: string }).text ??
+          "",
+      )
+      .join("");
+    const where = Object.entries({
+      events: append.mock.calls,
+      stream: progressDeltas,
+      messages,
+      blocks,
+      speech: speechFromBlocks(blocks),
+    })
+      .filter(([, value]) => /abcxyz|hunter/.test(JSON.stringify(value)))
+      .map(([name]) => name);
+    expect(where).toEqual([]);
+    expect(progressDeltas).toContain("is [redacted] saved.");
+    expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toContain("is [redacted] saved.");
+  });
+
+  it("leaves the call-end wrap-up run unchanged", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: events,
+      trigger: "call_end",
+    });
+    expect(stepNotes(finalizeRun)).toEqual([long]);
+  });
+
+  it("leaves a chat turn unchanged: the text before the step stays its note", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: events,
+    });
+    expect(stepNotes(finalizeRun)).toEqual([long]);
+    expect(blocksOf(finalizeRun).filter((block) => block.kind === "text")).toEqual([
+      { kind: "text", text: short },
+    ]);
   });
 });

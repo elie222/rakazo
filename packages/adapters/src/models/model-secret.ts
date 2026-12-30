@@ -13,8 +13,10 @@ import {
   ModelContextLimitsSchema,
   ModelSettingsSchema,
   parseModelHeaders,
-  ThinkingLevelSchema,
+  parseThinkingLevels,
 } from "@rakazo/contracts";
+import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
+import { ListedModelDetailsSchema, listedDetails } from "./endpoints/listed-model-details.js";
 
 const CORRUPT_MODEL_SECRET_MESSAGE =
   "Stored model credential is corrupt. Connect the provider again.";
@@ -35,22 +37,36 @@ function parsedModelSettings(value: unknown): StoredModelSettings {
   return Object.keys(models).length > 0 ? { models } : {};
 }
 
+function parsedListedModels(value: unknown): Record<string, ListedModelDetails> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const listed: Record<string, ListedModelDetails> = Object.create(null);
+  for (const [modelId, settings] of Object.entries(value)) {
+    const parsed = ListedModelDetailsSchema.safeParse(settings);
+    if (modelId.trim() && parsed.success) listed[modelId] = listedDetails(parsed.data);
+  }
+  return Object.keys(listed).length ? listed : undefined;
+}
+
 function serializedModelSettings(secret: StoredModelSettings): StoredModelSettings {
   return parsedModelSettings(secret.models);
 }
 
 /** Model settings a connection keeps when its sign-in is refreshed, retired or replaced. */
-export type KeptModelSettings = StoredModelSettings & { maxTokens?: number };
+export type KeptModelSettings = StoredModelSettings & { maxTokens?: number; daybreak?: true };
 
 export function keptModelSettings(secret: StoredModelSecret | undefined): KeptModelSettings {
   if (!secret) return {};
   return {
     ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+    ...(secret.kind === "oauth" && secret.daybreak ? { daybreak: true as const } : {}),
     ...serializedModelSettings(secret),
   };
 }
 
-function modelLimits(value: Record<string, unknown>): StoredModelLimits {
+function modelLimits(value: {
+  cacheCapabilities?: unknown;
+  contextWindow?: unknown;
+}): StoredModelLimits {
   const cache = ModelContextLimitsSchema.shape.cacheCapabilities.safeParse(value.cacheCapabilities);
   const window = ModelContextLimitsSchema.shape.contextWindow.safeParse(value.contextWindow);
   return {
@@ -71,12 +87,20 @@ export type StoredModelSecret =
       zeroDataRetention?: true;
     } & StoredModelLimits &
       StoredModelSettings)
-  | ({ kind: "oauth"; reconnectRequired: true; maxTokens?: number } & StoredModelSettings)
+  | ({
+      kind: "oauth";
+      reconnectRequired: true;
+      maxTokens?: number;
+      daybreak?: true;
+    } & StoredModelSettings)
   | ({
       kind: "oauth";
       reconnectRequired?: false;
       credential: OAuthCredential;
+      /** Provider-reported refresh-token expiry in epoch ms, when sent at sign-in. */
+      signInExpiresAt?: number;
       maxTokens?: number;
+      daybreak?: true;
     } & StoredModelSettings)
   | ({
       kind: "openai_compatible";
@@ -85,14 +109,32 @@ export type StoredModelSecret =
       headers?: Record<string, string>;
       apiKey?: string;
       reasoning?: boolean;
-      thinkingLevel?: ThinkingLevel | null;
       maxTokens?: number;
       contextWindow?: number;
       visionModelIds?: string[];
       enabledModelIds?: string[];
       maxImagesPerPrompt?: number;
+      /** What the server's model list said about the enabled models when last saved. */
+      listedModels?: Record<string, ListedModelDetails>;
+    } & StoredModelLimits &
+      StoredModelSettings)
+  | ({
+      kind: "cli";
+      maxTokens?: number;
+      enabledModelIds?: string[];
+      /** Thinking levels each offered model supports, as last probed from the CLI. */
+      modelThinkingLevels?: Record<string, ThinkingLevel[]>;
     } & StoredModelLimits &
       StoredModelSettings);
+
+function parsedSignInExpiresAt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/** Provider-reported sign-in end time in epoch ms, when the token exchange returned one. */
+export function oauthSignInExpiresAt(credential: OAuthCredential): number | undefined {
+  return parsedSignInExpiresAt((credential as Record<string, unknown>).refreshExpires);
+}
 
 function readOAuthCredential(value: unknown): OAuthCredential | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -131,6 +173,17 @@ function parsedModelIds(value: unknown): string[] | undefined {
     : undefined;
 }
 
+function parsedModelThinkingLevels(value: unknown): Record<string, ThinkingLevel[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const result: Record<string, ThinkingLevel[]> = Object.create(null);
+  for (const [rawId, rawLevels] of Object.entries(value as Record<string, unknown>)) {
+    const id = rawId.trim();
+    if (!id || !Array.isArray(rawLevels)) continue;
+    result[id] = parseThinkingLevels(rawLevels);
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function parseModelSecret(plaintext: string): StoredModelSecret {
   const trimmed = plaintext.trim();
   if (!trimmed.startsWith("{")) return { kind: "api_key", key: plaintext };
@@ -151,8 +204,6 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
         : ModelApiProtocolSchema.parse(parsed.apiProtocol);
     const headers = parsed.headers === undefined ? undefined : parseModelHeaders(parsed.headers);
     const apiKey = typeof parsed.apiKey === "string" ? parsed.apiKey : undefined;
-    const parsedThinkingLevel = ThinkingLevelSchema.nullable().safeParse(parsed.thinkingLevel);
-    const thinkingLevel = parsedThinkingLevel.success ? parsedThinkingLevel.data : undefined;
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const contextWindow =
       typeof parsed.contextWindow === "number" &&
@@ -163,6 +214,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
         : undefined;
     const visionModelIds = parsedModelIds(parsed.visionModelIds);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
+    const listedModels = parsedListedModels(parsed.listedModels);
     const maxImagesPerPrompt =
       typeof parsed.maxImagesPerPrompt === "number" &&
       Number.isInteger(parsed.maxImagesPerPrompt) &&
@@ -177,12 +229,12 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(headers !== undefined ? { headers } : {}),
       ...(apiKey ? { apiKey } : {}),
       ...(typeof parsed.reasoning === "boolean" ? { reasoning: parsed.reasoning } : {}),
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(visionModelIds ? { visionModelIds } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
       ...(maxImagesPerPrompt !== undefined ? { maxImagesPerPrompt } : {}),
+      ...(listedModels ? { listedModels } : {}),
       ...modelLimits(parsed),
       ...parsedModelSettings(parsed.models),
     };
@@ -209,23 +261,42 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...parsedModelSettings(parsed.models),
     };
   }
+  if (parsed.kind === "cli") {
+    const maxTokens = parsedMaxTokens(parsed.maxTokens);
+    const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
+    const modelThinkingLevels = parsedModelThinkingLevels(parsed.modelThinkingLevels);
+    return {
+      kind: "cli",
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(enabledModelIds ? { enabledModelIds } : {}),
+      ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
+      ...modelLimits(parsed),
+      ...parsedModelSettings(parsed.models),
+    };
+  }
   if (parsed.kind === "oauth") {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const models = parsedModelSettings(parsed.models);
+    const daybreak = parsed.daybreak === true ? { daybreak: true as const } : {};
     if (parsed.reconnectRequired === true) {
       return {
         kind: "oauth",
         reconnectRequired: true,
         ...(maxTokens !== undefined ? { maxTokens } : {}),
+        ...daybreak,
         ...models,
       };
     }
     const credential = readOAuthCredential(parsed.credential);
     if (!credential) throw new Error(CORRUPT_MODEL_SECRET_MESSAGE);
+    const signInExpiresAt =
+      parsedSignInExpiresAt(parsed.signInExpiresAt) ?? oauthSignInExpiresAt(credential);
     return {
       kind: "oauth",
       credential,
+      ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...daybreak,
       ...models,
     };
   }
@@ -233,7 +304,12 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
   if (parsed.type === "oauth") {
     const credential = readOAuthCredential(parsed);
     if (!credential) throw new Error(CORRUPT_MODEL_SECRET_MESSAGE);
-    return { kind: "oauth", credential };
+    const signInExpiresAt = oauthSignInExpiresAt(credential);
+    return {
+      kind: "oauth",
+      credential,
+      ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
+    };
   }
   return { kind: "api_key", key: plaintext };
 }
@@ -241,25 +317,48 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
 export function serializeModelSecret(secret: StoredModelSecret): string {
   if (secret.kind === "oauth") {
     const models = serializedModelSettings(secret);
+    const daybreak = secret.daybreak === true ? { daybreak: true as const } : {};
     if (secret.reconnectRequired)
       return JSON.stringify({
         kind: "oauth",
         reconnectRequired: true,
         ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+        ...daybreak,
         ...models,
       });
-    if (secret.maxTokens === undefined && !models.models) return JSON.stringify(secret.credential);
+    const signInExpiresAt = parsedSignInExpiresAt(secret.signInExpiresAt);
+    if (
+      secret.maxTokens === undefined &&
+      !models.models &&
+      signInExpiresAt === undefined &&
+      !secret.daybreak
+    ) {
+      return JSON.stringify(secret.credential);
+    }
     return JSON.stringify({
       kind: "oauth",
       credential: secret.credential,
+      ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+      ...daybreak,
       ...models,
+    });
+  }
+  if (secret.kind === "cli") {
+    const modelThinkingLevels = parsedModelThinkingLevels(secret.modelThinkingLevels);
+    return JSON.stringify({
+      kind: "cli",
+      ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+      ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
+      ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
+      ...modelLimits(secret),
+      ...serializedModelSettings(secret),
     });
   }
   if (secret.kind === "openai_compatible") {
     return JSON.stringify({
       kind: "openai_compatible",
-      ...modelLimits(secret as unknown as Record<string, unknown>),
+      ...modelLimits(secret),
       baseUrl: secret.baseUrl,
       ...(secret.apiProtocol !== undefined
         ? { apiProtocol: ModelApiProtocolSchema.parse(secret.apiProtocol) }
@@ -267,7 +366,6 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...(secret.headers !== undefined ? { headers: parseModelHeaders(secret.headers) } : {}),
       ...(secret.apiKey ? { apiKey: secret.apiKey } : {}),
       ...(secret.reasoning !== undefined ? { reasoning: secret.reasoning } : {}),
-      ...(secret.thinkingLevel !== undefined ? { thinkingLevel: secret.thinkingLevel } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.contextWindow !== undefined ? { contextWindow: secret.contextWindow } : {}),
       ...(secret.visionModelIds !== undefined ? { visionModelIds: secret.visionModelIds } : {}),
@@ -275,6 +373,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...(secret.maxImagesPerPrompt !== undefined
         ? { maxImagesPerPrompt: secret.maxImagesPerPrompt }
         : {}),
+      ...(secret.listedModels ? { listedModels: parsedListedModels(secret.listedModels) } : {}),
       ...serializedModelSettings(secret),
     });
   }
@@ -301,7 +400,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     ...(secret.projectId ? { projectId: secret.projectId } : {}),
     ...(secret.region ? { region: secret.region } : {}),
     ...(secret.zeroDataRetention === true ? { zeroDataRetention: true } : {}),
-    ...modelLimits(secret as unknown as Record<string, unknown>),
+    ...modelLimits(secret),
     ...models,
   });
 }
@@ -309,6 +408,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
 const MIN_REDACTED_HEADER_VALUE_LENGTH = 8;
 
 export function secretValuesToRedact(secret: StoredModelSecret): string[] {
+  if (secret.kind === "cli") return [];
   if (secret.kind === "api_key") return secret.key ? [secret.key] : [];
   if (secret.kind === "openai_compatible")
     return [
@@ -325,6 +425,7 @@ const STORED_MODEL_SECRET_BILLING = {
   oauth: "subscription",
   api_key: "api_key",
   openai_compatible: "custom_endpoint",
+  cli: "subscription",
 } as const satisfies Record<StoredModelSecret["kind"], ModelBilling>;
 
 /** Who pays for a call: credits when metered, else the user's stored connection, else the deployment. */

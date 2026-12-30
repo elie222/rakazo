@@ -86,15 +86,12 @@ describePostgres("appending a thread event (PostgreSQL)", () => {
   });
 
   beforeEach(async () => {
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "stream a reply", status: "running" },
-    });
     ({ id: runId } = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "stream a reply",
         userId,
         status: "running",
         trigger: "user",

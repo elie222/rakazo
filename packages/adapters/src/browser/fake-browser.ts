@@ -5,10 +5,13 @@ import type {
   BrowserNavigateRequest,
   BrowserNavigateResult,
   BrowserProvider,
+  BrowserRunRequest,
+  BrowserRunResult,
   BrowserSnapshotRequest,
   BrowserSnapshotResult,
   ComputerRef,
 } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { fetchSafeWebText } from "../web/web-ssrf.js";
 import { PageBrowserSessionStore, pageBrowserSessionKey } from "./page-browser-session.js";
 
@@ -68,7 +71,7 @@ export class FakeBrowserProvider implements BrowserProvider {
     if (!url) {
       return { url: "", title: "", fallback: "computer_act", error: "url is required" };
     }
-    const session = this.sessions.get(pageBrowserSessionKey(computer, context));
+    const session = await this.sessions.get(pageBrowserSessionKey(computer, context));
     const seeded = this.pages[url] ?? this.pages[stripHash(url)];
     if (seeded) {
       const html = seeded.title ? ensureTitle(seeded.html, seeded.title) : seeded.html;
@@ -85,7 +88,7 @@ export class FakeBrowserProvider implements BrowserProvider {
         url,
         title: "",
         fallback: "computer_act",
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       };
     }
   }
@@ -106,7 +109,7 @@ export class FakeBrowserProvider implements BrowserProvider {
       };
     }
     if (this.snapshotError) throw this.snapshotError;
-    return this.sessions.get(pageBrowserSessionKey(computer, context)).snapshot();
+    return (await this.sessions.get(pageBrowserSessionKey(computer, context))).snapshot();
   }
 
   async act(
@@ -125,17 +128,32 @@ export class FakeBrowserProvider implements BrowserProvider {
       };
     }
     if (this.actError) throw this.actError;
+    const session = await this.sessions.get(pageBrowserSessionKey(computer, context));
     if (!request.actions?.length) {
       return {
         ok: false,
         completed: 0,
-        url: this.sessions.get(pageBrowserSessionKey(computer, context)).url,
-        title: this.sessions.get(pageBrowserSessionKey(computer, context)).title,
+        url: session.url,
+        title: session.title,
         error: "actions is required",
         fallback: "computer_act",
       };
     }
-    return this.sessions.get(pageBrowserSessionKey(computer, context)).act(request.actions);
+    return session.act(request.actions);
+  }
+
+  async run(
+    _computer: ComputerRef,
+    _request: BrowserRunRequest,
+    _context: AdapterContext,
+  ): Promise<BrowserRunResult> {
+    return {
+      ok: false,
+      uncertain: false,
+      url: "",
+      title: "",
+      error: "browser_run requires a live Chrome browser.",
+    };
   }
 }
 
@@ -150,13 +168,14 @@ function stripHash(url: string): string {
 }
 
 function ensureTitle(html: string, title: string): string {
+  const markup = `<title>${escapeHtml(title)}</title>`;
   if (/<title[\s>]/i.test(html)) {
-    return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`);
+    return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, () => markup);
   }
   if (/<head[\s>]/i.test(html)) {
-    return html.replace(/<head([^>]*)>/i, `<head$1><title>${escapeHtml(title)}</title>`);
+    return html.replace(/<head[^>]*>/i, (head) => head + markup);
   }
-  return `<!doctype html><html><head><title>${escapeHtml(title)}</title></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head>${markup}</head><body>${html}</body></html>`;
 }
 
 function escapeHtml(value: string): string {

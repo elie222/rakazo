@@ -1,16 +1,17 @@
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, DAY_MS } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { createRetentionPruner } from "../account/security-events.js";
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystem } from "../database/row-security.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { conversationRunsWhere } from "../runs/cancel-runs.js";
+import { SCRIPT_RETENTION_MS } from "../threads/code-mode.js";
 import { parseRetentionDays } from "./retention-days.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const THREAD_PAGE_SIZE = 200;
 /** Rows one transaction deletes, so a very old chat is cleared over several short ones. */
 const CHUNK_SIZE = 500;
@@ -32,19 +33,18 @@ export function chatHistoryRetentionDays(source: NodeJS.ProcessEnv = process.env
  * Deletes one chunk of a chat's messages and events older than `cutoff`. Messages go as an
  * unbroken run from the oldest, so what stays is contiguous and history compaction (which
  * refuses a gap) keeps working. Returns how many rows went; 0 when nothing is due or the chat
- * must be left alone.
+ * must be left alone, and whether the pins or cart changed.
  */
 async function pruneThreadChunk(
   prisma: Pick<PrismaClient, "$transaction">,
   threadId: string,
   cutoff: Date,
-): Promise<number> {
+) {
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
-      // The lock every message writer takes: a send or a compaction save waits for this commit.
-      const [thread] = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
-      if (!thread) return 0;
+      // A send or a compaction save waits for this commit.
+      const [thread] = await lockRows(tx, { threads: threadId }, { mode: "noKeyUpdate" });
+      if (!thread) return;
       // A waiting question or takeover is still answered from this chat, helpers' included.
       const active = await tx.run.findFirst({
         where: {
@@ -52,7 +52,7 @@ async function pruneThreadChunk(
         },
         select: { id: true },
       });
-      if (active) return 0;
+      if (active) return;
 
       const firstKept = await tx.message.findFirst({
         where: { threadId, createdAt: { gte: cutoff } },
@@ -65,15 +65,26 @@ async function pruneThreadChunk(
         orderBy: { message: { seq: "asc" } },
         select: { message: { select: { seq: true } } },
       });
+      // Deleting a message deletes the side chats started from it. A side chat is pruned as a chat
+      // of its own, so keep its message until that has emptied it.
+      const sideChatStart = await tx.message.findFirst({
+        where: {
+          threadId,
+          sideChats: { some: { OR: [{ createdAt: { gte: cutoff } }, { messages: { some: {} } }] } },
+        },
+        orderBy: { seq: "asc" },
+        select: { seq: true },
+      });
       const stopAt = Math.min(
         firstKept?.seq ?? Number.POSITIVE_INFINITY,
+        sideChatStart?.seq ?? Number.POSITIVE_INFINITY,
         waiting?.message.seq ?? Number.POSITIVE_INFINITY,
       );
       const due = await tx.message.findMany({
         where: { threadId, ...(Number.isFinite(stopAt) ? { seq: { lt: stopAt } } : {}) },
         orderBy: { seq: "asc" },
         take: CHUNK_SIZE,
-        select: { id: true, seq: true, clientNonce: true },
+        select: { id: true, seq: true, clientNonce: true, pinnedAt: true, cartedAt: true },
       });
       // Events repeat message content, so none that could belong to a message that stays goes:
       // only those older than the oldest message left after this chunk (and than the cutoff).
@@ -118,7 +129,11 @@ async function pruneThreadChunk(
       }
       if (oldEvents.length > 0)
         await tx.event.deleteMany({ where: { id: { in: oldEvents.map((event) => event.id) } } });
-      return due.length + oldEvents.length;
+      return {
+        removed: due.length + oldEvents.length,
+        pinsRemoved: due.some((message) => Boolean(message.pinnedAt)),
+        cartRemoved: due.some((message) => Boolean(message.cartedAt)),
+      };
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
 }
@@ -132,27 +147,34 @@ export async function pruneChatHistory(
   prisma: PrismaClient,
   retentionDays: number,
   now = new Date(),
+  onChange?: (spaceId: string, kind: "messagePins" | "cart") => void | Promise<void>,
 ): Promise<number> {
   const cutoff = new Date(now.getTime() - retentionDays * DAY_MS);
   let removed = 0;
   let after = "";
   for (;;) {
-    // Only chats whose oldest message is past the window; one index probe per chat.
-    const page = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT t.id FROM threads t
+    // Chats whose oldest message or oldest event is past the window; one index probe per table.
+    const page = await prisma.$queryRaw<Array<{ id: string; spaceId: string }>>`
+      SELECT t.id, t."spaceId" FROM threads t
       WHERE t.id > ${after}
-        AND (SELECT m."createdAt" FROM messages m WHERE m."threadId" = t.id
-             ORDER BY m.seq ASC LIMIT 1) < ${cutoff}::timestamp(3)
+        AND (
+          (SELECT m."createdAt" FROM messages m WHERE m."threadId" = t.id
+           ORDER BY m.seq ASC LIMIT 1) < ${cutoff}::timestamp(3)
+          OR (SELECT e."createdAt" FROM events e WHERE e."threadId" = t.id
+              ORDER BY e.seq ASC LIMIT 1) < ${cutoff}::timestamp(3)
+        )
       ORDER BY t.id LIMIT ${THREAD_PAGE_SIZE}`;
-    for (const { id } of page) {
+    for (const { id, spaceId } of page) {
       for (;;) {
         // One chat that cannot be pruned (logged) must not stop the chats after it.
-        const count = await bestEffort(
+        const chunk = await bestEffort(
           `prune chat history of thread ${id}`,
           pruneThreadChunk(prisma, id, cutoff),
         );
-        if (!count) break;
-        removed += count;
+        if (!chunk?.removed) break;
+        removed += chunk.removed;
+        if (chunk.pinsRemoved) await onChange?.(spaceId, "messagePins");
+        if (chunk.cartRemoved) await onChange?.(spaceId, "cart");
       }
     }
     const lastId = page.at(-1)?.id;
@@ -164,12 +186,32 @@ export async function pruneChatHistory(
 /** Prunes about once an hour from the reconciler's frequent tick. */
 export function createChatHistoryPruner(
   prisma: PrismaClient,
-  retentionDays: number,
-  options: { intervalMs?: number; now?: () => Date } = {},
+  retentionDays: number | null,
+  options: {
+    intervalMs?: number;
+    now?: () => Date;
+    onChange?: (spaceId: string, kind: "messagePins" | "cart") => void | Promise<void>;
+  } = {},
 ): () => Promise<void> {
   return createRetentionPruner(
     "chat.history",
-    (at) => runAsSystem("prune chat history", () => pruneChatHistory(prisma, retentionDays, at)),
+    (at) =>
+      runAsSystem("prune chat history", async () => {
+        const ttl = Math.min(SCRIPT_RETENTION_MS, (retentionDays ?? 7) * DAY_MS);
+        const expired = await prisma.run.updateMany({
+          where: {
+            codeModeActivity: { not: null },
+            createdAt: { lt: new Date(at.getTime() - ttl) },
+          },
+          data: { codeModeActivity: null },
+        });
+        return (
+          expired.count +
+          (retentionDays === null
+            ? 0
+            : await pruneChatHistory(prisma, retentionDays, at, options.onChange))
+        );
+      }),
     options,
   );
 }

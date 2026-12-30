@@ -1,0 +1,242 @@
+import { randomUUID } from "node:crypto";
+import { bootstrapUserSpace, createDb, runAsSystem } from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withHostComputerScreen } from "./host-computer-device.js";
+
+const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
+const token = "ab".repeat(32);
+
+type HostRow = {
+  computerHost: string | null;
+  computerHostEnabledAt: Date | null;
+  updatedAt: Date;
+  modelCreditsEnabled: boolean;
+  defaultModelId: string | null;
+};
+
+describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
+  let db: ReturnType<typeof createDb>;
+  let prisma: ReturnType<typeof createDb>["prisma"];
+  let userId = "";
+  let organizationId = "";
+  let run: { id: string; spaceId: string; userId: string };
+  let snapshot: HostRow | null = null;
+
+  beforeAll(async () => {
+    db = createDb(databaseUrl!);
+    prisma = db.prisma;
+    snapshot = await runAsSystem("read host consent before the fixture", () =>
+      prisma.deploymentSettings.findUnique({
+        where: { id: "default" },
+        select: {
+          computerHost: true,
+          computerHostEnabledAt: true,
+          updatedAt: true,
+          modelCreditsEnabled: true,
+          defaultModelId: true,
+        },
+      }),
+    );
+    userId = randomUUID();
+    await runAsSystem("host approval fixture user", () =>
+      prisma.user.create({
+        data: { id: userId, name: "Host owner", email: `${userId}@example.test` },
+      }),
+    );
+    const { spaceId } = await runAsSystem("host approval fixture space", () =>
+      bootstrapUserSpace(prisma, { id: userId }),
+    );
+    organizationId = (
+      await runAsSystem("host approval fixture organization", () =>
+        prisma.space.findUniqueOrThrow({
+          where: { id: spaceId },
+          select: { organizationId: true },
+        }),
+      )
+    ).organizationId;
+    run = await runAsSystem("host approval fixture run", async () => {
+      const bot = await prisma.bot.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Host",
+          color: "ink",
+          thread: { create: { spaceId, userId } },
+        },
+        include: { thread: true },
+      });
+      const threadId = bot.thread!.id;
+      return prisma.run.create({
+        data: {
+          spaceId,
+          userId,
+          botId: bot.id,
+          threadId,
+          prompt: "Look at Notepad",
+          status: "running",
+          trigger: "user",
+        },
+        select: { id: true, spaceId: true, userId: true },
+      });
+    });
+  });
+
+  afterAll(async () => {
+    if (!db) return;
+    try {
+      await runAsSystem("restore deployment settings", async () => {
+        if (snapshot) {
+          await prisma.deploymentSettings.update({
+            where: { id: "default" },
+            data: {
+              computerHost: snapshot.computerHost,
+              defaultModelId: snapshot.defaultModelId,
+              modelCreditsEnabled: snapshot.modelCreditsEnabled,
+            },
+          });
+        } else {
+          await prisma.deploymentSettings.updateMany({
+            where: { id: "default" },
+            data: { computerHost: null },
+          });
+        }
+        if (organizationId) await prisma.organization.delete({ where: { id: organizationId } });
+        if (userId) await prisma.user.delete({ where: { id: userId } });
+      });
+    } finally {
+      await prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
+
+  function readHost() {
+    return runAsSystem("read host consent", () =>
+      prisma.deploymentSettings.findUniqueOrThrow({
+        where: { id: "default" },
+        select: {
+          computerHost: true,
+          computerHostEnabledAt: true,
+          updatedAt: true,
+          modelCreditsEnabled: true,
+          defaultModelId: true,
+        },
+      }),
+    );
+  }
+
+  // The desktop route's write: apps/api/src/computers/local-settings.ts:77-81.
+  async function saveHost(selected: "docker" | "this-mac") {
+    await runAsSystem("locally authorized computer host choice", () =>
+      prisma.deploymentSettings.upsert({
+        where: { id: "default" },
+        create: { id: "default", computerHost: selected },
+        update: { computerHost: selected },
+      }),
+    );
+  }
+
+  async function gate(approvedAt: Date) {
+    const devices = withHostComputerScreen(undefined, {
+      prisma,
+      sandboxKind: "docker",
+      url: "http://127.0.0.1:9",
+      token,
+    });
+    const pairedSince = await devices?.pairedSince(run.userId);
+    if (!pairedSince || pairedSince.getTime() > approvedAt.getTime()) return "ask";
+    return "allow";
+  }
+
+  async function allowNotepad() {
+    await saveHost("docker");
+    await saveHost("this-mac");
+    const turnedOn = await readHost();
+    if (turnedOn.computerHost !== "this-mac" || !turnedOn.computerHostEnabledAt) {
+      throw new Error("host access did not record when it turned on");
+    }
+    const approvedAt = new Date(
+      Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()),
+    );
+    expect(await gate(approvedAt)).toBe("allow");
+    return { approvedAt, epoch: turnedOn.computerHostEnabledAt };
+  }
+
+  // The startup upsert in apps/api/src/app.ts writes the same flag back on every boot.
+  async function restartApi() {
+    const modelCreditsEnabled = (await readHost()).modelCreditsEnabled;
+    await runAsSystem("api startup", () =>
+      prisma.deploymentSettings.upsert({
+        where: { id: "default" },
+        create: { id: "default", modelCreditsEnabled },
+        update: { modelCreditsEnabled },
+      }),
+    );
+  }
+
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it("host-approval-survives-api-restart", async () => {
+    const { approvedAt, epoch } = await allowNotepad();
+    await pause();
+    await restartApi();
+    const after = await readHost();
+    expect(after.updatedAt.getTime()).toBeGreaterThan(approvedAt.getTime());
+    expect(after.computerHostEnabledAt).toEqual(epoch);
+    expect(await gate(approvedAt)).toBe("allow");
+  });
+
+  it("host-approval-survives-unrelated-setting", async () => {
+    const { approvedAt, epoch } = await allowNotepad();
+    await pause();
+    await runAsSystem("unrelated setting", () =>
+      prisma.deploymentSettings.update({
+        where: { id: "default" },
+        data: { defaultModelId: `model-${randomUUID()}` },
+      }),
+    );
+    const after = await readHost();
+    expect(after.updatedAt.getTime()).toBeGreaterThan(approvedAt.getTime());
+    expect(after.computerHostEnabledAt).toEqual(epoch);
+    expect(await gate(approvedAt)).toBe("allow");
+  });
+
+  it("host-approval-survives-off-on", async () => {
+    const { approvedAt, epoch } = await allowNotepad();
+    await saveHost("docker");
+    const off = await readHost();
+    expect(off.computerHost).toBe("docker");
+    expect(off.computerHostEnabledAt).toEqual(epoch);
+    expect(await gate(approvedAt)).toBe("ask");
+    await saveHost("this-mac");
+    expect((await readHost()).computerHostEnabledAt).toEqual(epoch);
+    expect(await gate(approvedAt)).toBe("allow");
+  });
+
+  it("host-approval-survives-resave-this-mac", async () => {
+    const { approvedAt, epoch } = await allowNotepad();
+    await pause();
+    await saveHost("this-mac");
+    const after = await readHost();
+    expect(after.updatedAt.getTime()).toBeGreaterThan(approvedAt.getTime());
+    expect(after.computerHostEnabledAt).toEqual(epoch);
+    expect(await gate(approvedAt)).toBe("allow");
+  });
+
+  it("host-epoch-cleared-by-provider", async () => {
+    const { approvedAt } = await allowNotepad();
+    // The provider clear: apps/api/src/computers/local-settings.ts:50-53.
+    await runAsSystem("clear an unavailable computer host choice", () =>
+      prisma.deploymentSettings.updateMany({
+        where: { computerHost: "this-mac" },
+        data: { computerHost: null },
+      }),
+    );
+    const cleared = await readHost();
+    expect(cleared.computerHost).toBeNull();
+    expect(cleared.computerHostEnabledAt).toBeNull();
+    expect(await gate(approvedAt)).toBe("ask");
+    await pause();
+    await saveHost("this-mac");
+    expect(await gate(approvedAt)).toBe("ask");
+  });
+});

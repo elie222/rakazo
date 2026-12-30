@@ -1,8 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BotAvatarSet } from "@rakazo/contracts";
+import { useNewBotLook } from "@rakazo/chat-ui/settings";
+import type { BotAvatarSet, Space } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import type { ExistingBotLook } from "@rakazo/core";
 import {
-  newBotLook,
+  chooseSpaceId,
+  existingBotsForSpace,
   newBotLookInput,
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
@@ -15,12 +18,17 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Field,
+  FieldLabel,
   Input,
+  OptionSelect,
 } from "@rakazo/ui-web";
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
+import { AvatarDownloadMenu } from "./avatar-download-menu";
 import { BotLookPicker } from "./avatar-studio-popover";
 
 export interface CreateBotDialogInput {
@@ -30,33 +38,58 @@ export interface CreateBotDialogInput {
   id?: string;
   /** The organic family the preview drew; omitted when a studio shape is picked. */
   avatarFamily?: number;
+  /** The chosen space, when it is not the current one. */
+  spaceId?: string;
 }
 
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
   avatarSet,
+  bots = [],
+  spaces,
+  currentSpaceId,
   onCancel,
   onCreate,
 }: {
   /** The account's set: the server gives it to the new bot, so the preview draws it too. */
   avatarSet: BotAvatarSet;
+  bots?: readonly ExistingBotLook[];
+  spaces: readonly Space[];
+  currentSpaceId: string | null;
   onCancel: () => void;
   onCreate: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
 }) {
   const { t } = useLingui();
+  const spaceSelectId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
-  const [look, setLook] = useState(newBotLook);
+  const [spaceId, setSpaceId] = useState(() => chooseSpaceId(null, spaces, currentSpaceId));
+  useEffect(() => {
+    if (spaces.length === 0) return;
+    setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
+  }, [spaces, currentSpaceId]);
+  const targetBots = existingBotsForSpace(
+    spaceId,
+    spaces,
+    !spaceId || spaceId === currentSpaceId ? bots : undefined,
+  );
+  const { look, pickLook } = useNewBotLook(spaceId, targetBots);
   const identity = newBotPreviewIdentity(avatarSet, look);
+  const appearance = newBotLookInput(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
   const save = useSave({ save: onCreate, closesScreen: true });
   const submitting = save.pending;
   const error = save.error ? errorText(save.error, t`Could not create bot`) : null;
   const trimmed = name.trim();
+  const { botsLocked } = useMemberLimits(spaceId);
 
   function create() {
-    if (!trimmed || submitting) return;
-    save.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
+    if (!trimmed || submitting || botsLocked) return;
+    save.run({
+      name: trimmed,
+      ...appearance,
+      ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
+    });
   }
 
   return (
@@ -70,7 +103,7 @@ export function CreateBotDialog({
         showCloseButton={false}
         aria-describedby={undefined}
         initialFocus={nameRef}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-md"
         data-testid="create-bot-dialog"
       >
         <form
@@ -86,12 +119,35 @@ export function CreateBotDialog({
             </DialogTitle>
           </DialogHeader>
           <div className="flex justify-center py-2">
-            <BotAvatar color={look.color} identity={identity} size={96} avatarSet={avatarSet} />
+            <AvatarDownloadMenu name={name}>
+              <BotAvatar
+                color={appearance.color}
+                identity={identity}
+                size={96}
+                avatarSet={avatarSet}
+              />
+            </AvatarDownloadMenu>
           </div>
+          {spaces.length > 1 ? (
+            <Field>
+              <FieldLabel htmlFor={spaceSelectId}>
+                <Trans>Space</Trans>
+              </FieldLabel>
+              <OptionSelect
+                id={spaceSelectId}
+                disabled={submitting}
+                value={spaceId}
+                onValueChange={setSpaceId}
+                options={spaces.map((space) => ({ value: space.id, label: space.name }))}
+                data-testid="create-bot-space"
+              />
+            </Field>
+          ) : null}
           <Input
             ref={nameRef}
             aria-label={t`Name`}
-            placeholder={t`Name your Bot`}
+            placeholder={t`Name your bot`}
+            disabled={submitting}
             value={name}
             maxLength={BOT_NAME_MAX_LENGTH}
             onChange={(event) => setName(event.target.value)}
@@ -106,20 +162,20 @@ export function CreateBotDialog({
               {error}
             </p>
           ) : null}
-          <BotLookPicker
-            value={look.color}
-            identity={identity}
-            organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
-            avatarSet={avatarSet}
-            onChange={(color, picked) => {
-              setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
-            }}
-          />
+          <fieldset disabled={submitting} className="contents">
+            <BotLookPicker
+              value={appearance.color}
+              identity={identity}
+              organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
+              avatarSet={avatarSet}
+              onChange={pickLook}
+            />
+          </fieldset>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>
               <Trans>Cancel</Trans>
             </Button>
-            <Button type="submit" disabled={!trimmed || submitting}>
+            <Button type="submit" disabled={!trimmed || submitting || botsLocked}>
               <Trans>Create</Trans>
             </Button>
           </DialogFooter>

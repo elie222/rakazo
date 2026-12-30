@@ -65,4 +65,25 @@ describe("mobile response streaming preference", () => {
     const { loadResponseStreamingPreference } = await import("./response-streaming");
     await expect(loadResponseStreamingPreference()).resolves.toBe("off");
   });
+
+  it("keeps a choice made while startup is reading storage", async () => {
+    const {
+      loadResponseStreamingPreference,
+      setResponseStreamingPreference,
+      getCachedResponseStreamingEnabled,
+    } = await import("./response-streaming");
+    const { getItemAsync } = await import("expo-secure-store");
+    const read = deferred<string | null>();
+    const started = deferred();
+    vi.mocked(getItemAsync).mockImplementationOnce(() => {
+      started.resolve();
+      return read.promise;
+    });
+    const loading = loadResponseStreamingPreference();
+    await started.promise;
+    await setResponseStreamingPreference("on");
+    read.resolve("off");
+    await expect(loading).resolves.toBe("on");
+    expect(getCachedResponseStreamingEnabled()).toBe(true);
+  });
 });

@@ -59,6 +59,54 @@ describe("APNs VoIP", () => {
   ] as const)("classifies %j as %s", async (reply, result) => {
     expect(await new ApnsVoipProvider(config, async () => reply).send("fake", call)).toBe(result);
   });
+  it("drops a token rejected with BadDeviceToken once another push got through", async () => {
+    const transport = vi.fn<ApnsTransport>().mockResolvedValue({
+      status: 400,
+      reason: "BadDeviceToken",
+    });
+    const push = new ApnsVoipProvider(config, transport);
+    expect(await push.send("fake", call)).toBe("unavailable");
+    transport.mockResolvedValueOnce({ status: 200 });
+    expect(await push.send("working-token", call)).toBe("sent");
+    expect(await push.send("fake", call)).toBe("invalid");
+    expect(await push.send("fake", call)).toBe("invalid");
+  });
+  it("routes a native app call to its own topic and verifies tokens per topic", async () => {
+    const appId = "test.other";
+    const transport = vi.fn<ApnsTransport>().mockResolvedValueOnce({ status: 200 });
+    const push = new ApnsVoipProvider({ ...config, additionalBundleIds: [appId] }, transport);
+    expect(await push.send("default-token", call)).toBe("sent");
+    transport.mockResolvedValueOnce({ status: 400, reason: "DeviceTokenNotForTopic" });
+    expect(await push.send("other-token", { ...call, spaceId: "space-1" }, appId)).toBe(
+      "unavailable",
+    );
+    const [, headers, body] = transport.mock.calls[1]!;
+    expect(headers["apns-topic"]).toBe("test.other.voip");
+    expect(JSON.parse(body)).toMatchObject({
+      "exact-call": {
+        id: call.callId,
+        handle: call.botId,
+        displayName: call.botName,
+        data: { spaceId: "space-1", expiresAt: call.expiresAt },
+      },
+    });
+    expect(await push.send("unknown-token", call, "test.unknown")).toBe("unavailable");
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+  it("stops trusting an old delivery to drop rejected tokens", async () => {
+    vi.useFakeTimers();
+    try {
+      const transport = vi.fn<ApnsTransport>().mockResolvedValueOnce({ status: 200 });
+      const push = new ApnsVoipProvider(config, transport);
+      const fresh = { ...call, expiresAt: new Date(Date.now() + 48 * 3600_000).toISOString() };
+      expect(await push.send("working-token", fresh)).toBe("sent");
+      vi.advanceTimersByTime(24 * 3600_000);
+      transport.mockResolvedValue({ status: 400, reason: "BadDeviceToken" });
+      expect(await push.send("fake", fresh)).toBe("unavailable");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("does not deliver expired calls; transient errors permit fallback", async () => {
     const transport = vi.fn<ApnsTransport>().mockRejectedValue(new Error("offline"));
     const push = new ApnsVoipProvider(config, transport);

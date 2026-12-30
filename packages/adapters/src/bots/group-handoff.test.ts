@@ -16,7 +16,7 @@ function harness(
   sourceBlocks: unknown,
   existing?: { id?: string; sourceRuns: { id: string; botId: string }[] },
 ) {
-  const runCreate = vi.fn(async () => ({ id: "run-b" }));
+  const runCreate = vi.fn(async (_args: { data: { prompt: string } }) => ({ id: "run-b" }));
   const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1" }));
   const tx = {
     $executeRaw: vi.fn(async () => 0),
@@ -51,7 +51,6 @@ function harness(
         args.select.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 2 },
       ),
     },
-    task: { create: vi.fn(async (_args: unknown) => ({ id: "task-b" })) },
     event: {
       findFirst: vi.fn(async () => ({ seq: 1 })),
       create: vi.fn(async () => ({ seq: 1 })),
@@ -276,6 +275,20 @@ describe("explicit group destinations", () => {
     return h;
   }
 
+  it.each([
+    ["## Budget check", "@bot-b\n\n## Budget check"],
+    ["1. Review the plan", "@bot-b\n\n1. Review the plan"],
+    ["#1 priority: review the plan", "@bot-b #1 priority: review the plan"],
+  ])("names the recipient without breaking opening Markdown (%s)", async (message, text) => {
+    const h = privateTurn();
+    await handoffToGroupBot(h.deps as never, run, "group-1", { bot_id: "bot-b", message });
+    expect(h.messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ blocks: [expect.objectContaining({ text })] }),
+      }),
+    );
+  });
+
   it("posts only the supplied task in the selected group and queues its next stage there", async () => {
     const h = privateTurn();
     const result = await handoffToGroupBot(h.deps as never, run, "group-1", {
@@ -294,7 +307,7 @@ describe("explicit group destinations", () => {
               kind: "handoff",
               fromBotId: "bot-a",
               toBotId: "bot-b",
-              text: "Review the public plan",
+              text: "@bot-b Review the public plan",
               hop: 1,
             },
           ],
@@ -311,7 +324,7 @@ describe("explicit group destinations", () => {
         }),
       }),
     );
-    expect(h.tx.task.create).toHaveBeenCalledWith(
+    expect(h.tx.run.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           threadId: "group-thread",
@@ -447,11 +460,10 @@ describe("explicit group destinations", () => {
       "group-handoff:effect-1",
       "group-handoff:effect-2",
     ]);
-    expect(
-      h.tx.task.create.mock.calls.map(
-        ([args]) => (args as { data: { prompt: string } }).data.prompt,
-      ),
-    ).toEqual(["Review the plan", "Check the sources"]);
+    expect(h.tx.run.create.mock.calls.map(([args]) => args.data.prompt)).toEqual([
+      "Review the plan",
+      "Check the sources",
+    ]);
   });
 
   it("does not start group work after the source run stops", async () => {
@@ -494,7 +506,9 @@ describe("explicit group destinations", () => {
       }),
     ).resolves.toMatchObject({ error: "group is no longer available" });
     expect(h.messageCreate).not.toHaveBeenCalled();
-    expect(h.tx.$queryRaw.mock.calls[0]?.slice(1)).toEqual(["group-1", run.spaceId]);
+    expect(h.tx.$queryRaw.mock.calls[0]).toEqual(
+      expect.arrayContaining([["group-1"], expect.objectContaining({ values: [run.spaceId] })]),
+    );
   });
 
   it("requires both bots to be active members of the destination", async () => {

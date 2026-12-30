@@ -4,7 +4,7 @@ umask 077
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAMP="${1-$(date +%Y%m%d-%H%M%S)}"
 case "$STAMP" in
-  ""|.|..|.pending|*/*) echo "invalid or reserved backup stamp" >&2; exit 1 ;;
+  ""|.|..|.pending|.object-lock|*/*) echo "invalid or reserved backup stamp" >&2; exit 1 ;;
 esac
 OUT="${ROOT}/backups/${STAMP}"
 compose=(docker compose -f "$ROOT/infra/compose/docker-compose.yml")
@@ -29,10 +29,23 @@ PENDING="$ROOT/backups/.pending"
 mkdir -p "$PENDING"
 STAGE="$PENDING/$STAMP"
 mkdir "$STAGE" || { echo "Check for an active or interrupted backup at $STAGE" >&2; exit 1; }
+writers=()
+locked=0
+resume_writers() {
+  if (( ${#writers[@]} )); then
+    "${compose[@]}" start "${writers[@]}" || return 1
+    writers=()
+  fi
+  if (( locked )); then
+    rmdir "$ROOT/backups/.pending/.object-lock" || return 1
+    locked=0
+  fi
+}
 cleanup() {
   local status=$?
   trap - EXIT
   trap '' HUP INT TERM
+  resume_writers || status=1
   if [[ -d "$STAGE/previous" && ! -e "$OUT" ]]; then
     mv "$STAGE/previous" "$OUT" || { echo "Previous backup preserved at $STAGE/previous" >&2; exit 1; }
   fi
@@ -71,13 +84,31 @@ if [[ -d "$OUT" ]]; then
   done
 fi
 mkdir "$STAGE/new"
-"${compose[@]}" exec -T postgres sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$STAGE/new/rakazo.sql"
+# Let Compose resolve .env interpolation and host overrides. Never print credentials.
+if [[ "$SKIP_HOMES" != "1" ]]; then
+  configured="$("${compose[@]}" config --environment | awk '/^OBJECT_STORAGE_BUCKET=.+/ {found=1} END {print found+0}')"
+  if [[ "$configured" == 1 ]]; then
+    mkdir "$PENDING/.object-lock"
+    locked=1
+    running="$("${compose[@]}" ps --services --status running api worker supervisor)"
+    while IFS= read -r service; do
+      case "$service" in api|worker|supervisor) writers+=("$service") ;; esac
+    done <<< "$running"
+    if (( ${#writers[@]} )); then "${compose[@]}" stop "${writers[@]}"; fi
+    mkdir "$STAGE/new/objects"
+    "${compose[@]}" run --rm --no-deps -T --user "$(id -u):$(id -g)" \
+      -v "$STAGE/new/objects:/snapshot" api node dist/cli/backup-objects.js backup
+    mv "$STAGE/new/objects/header" "$STAGE/new/rakazo.sql"
+  fi
+fi
+"${compose[@]}" exec -T postgres sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >> "$STAGE/new/rakazo.sql"
 if [[ "$SKIP_HOMES" == "1" ]]; then
   tar -czf "$STAGE/new/homes.tgz" --files-from /dev/null
 else
   [[ ! -L "$ROOT/data" && -d "$ROOT/data" ]] || { echo "data must be a directory, not a symlink" >&2; exit 1; }
   tar -czf "$STAGE/new/homes.tgz" -C "$ROOT" data
 fi
+resume_writers
 if [[ -d "$OUT" ]]; then mv "$OUT" "$STAGE/previous"; fi
 mv "$STAGE/new" "$OUT"
 echo "Backup written to $OUT"

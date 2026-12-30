@@ -53,6 +53,9 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
 }));
 
+import { keptToolResult, RESULT_NOT_KEPT } from "../../runs/turn/tool-step-calls.js";
+import { resultNotKeptNote } from "../context/history-replay.prompt.js";
+import { toolResultRecoveryNotice } from "../context/tool-result-recovery.prompt.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { isHistoryReply, toHistory } from "./pi-runtime-history.js";
 
@@ -195,7 +198,14 @@ describe("Pi history replay", () => {
     const image = { name: "a.png", mimeType: "image/png" as const, data: new Uint8Array([1, 2]) };
     const messages = await replay({
       history: [
-        { id: "m1", role: "user", speaker: "User", content: "[image: a.png]", images: [image] },
+        {
+          id: "m1",
+          role: "user",
+          speaker: "User",
+          content: "[image: a.png]",
+          createdAt: "2026-11-19T02:31:45.000Z",
+          images: [image],
+        },
         {
           id: "m2",
           role: "assistant",
@@ -208,6 +218,7 @@ describe("Pi history replay", () => {
     });
     expect(messages[0]!.content).toEqual([
       { type: "text", text: "[User]: [image: a.png]" },
+      { type: "text", text: "[image from this earlier message, sent 2026-11-19 02:31 UTC:]" },
       { type: "image", data: Buffer.from([1, 2]).toString("base64"), mimeType: "image/png" },
     ]);
     expect(messages[1]!.content).toBe("[Anya]: [image: b.png]");
@@ -392,6 +403,33 @@ describe("replaying an earlier reply's tool steps", () => {
     );
   const text = (value: string) => [{ type: "text", text: value }];
 
+  it("summarizes script activity once and preserves adjacent direct calls", () => {
+    const reply = {
+      ...toolReply,
+      segments: [
+        {
+          steps: [
+            { label: "Inbox", tool: "inbox", count: 1, calls: [{ viaCodeMode: true as const }] },
+            {
+              label: "Shell",
+              tool: "shell",
+              count: 2,
+              calls: [{ viaCodeMode: true as const }, shell("pwd", "/home")],
+            },
+          ],
+        },
+        { text: "Done." },
+      ],
+    };
+    const replay = shape(toHistory([history[0]!, reply], "Next question.", undefined, OFFERED));
+    expect(replay).toHaveLength(4);
+    expect(replay[1]).toEqual([
+      { type: "text", text: expect.stringContaining("Code Mode") },
+      { call: "shell", arguments: { command: "pwd" } },
+    ]);
+    expect(JSON.stringify(replay[2])).toContain("/home");
+  });
+
   it("replays stored calls with their arguments and the start of what they returned", () => {
     const messages = toHistory(history, "Next question.", undefined, OFFERED);
     expect(shape(messages)).toEqual([
@@ -417,6 +455,62 @@ describe("replaying an earlier reply's tool steps", () => {
       expect(message).toMatchObject({ rakazoHistory: true, rakazoMessageId: "m2" });
       expect(isHistoryReply(message)).toBe(true);
     }
+  });
+
+  it("saves the connector preview for replay with its recovery reference expired", () => {
+    const saved = keptToolResult(
+      {
+        name: "get_comments",
+        executionId: "call-1",
+        durationMs: 1,
+        result: {
+          content: [
+            { type: "text", text: `${toolResultRecoveryNotice("fixture-id")}\nComment preview` },
+          ],
+        },
+      },
+      [],
+    );
+    expect(saved).toContain("now unavailable.]\nComment preview");
+    expect(saved).not.toContain("fixture-id");
+  });
+
+  it("replays a long kept result as it was saved, with how much was left out", () => {
+    const saved = keptToolResult(
+      {
+        name: "shell",
+        executionId: "call-1",
+        durationMs: 1,
+        result: { content: [{ type: "text", text: "x".repeat(10_000) }] },
+      },
+      [],
+    )!;
+    expect(saved).toContain("[9000 characters not kept]");
+    const messages = toHistory(
+      [
+        {
+          ...toolReply,
+          segments: [
+            {
+              steps: [
+                {
+                  label: "Shell",
+                  tool: "shell",
+                  count: 1,
+                  calls: [{ arguments: "{}", result: saved }],
+                  outcomes: { succeeded: 1 },
+                },
+              ],
+            },
+            { text: "Done." },
+          ],
+        },
+      ],
+      "",
+      undefined,
+      OFFERED,
+    );
+    expect(messages.find((message) => message.role === "toolResult")?.content).toEqual(text(saved));
   });
 
   it("says in its result when a replayed call's tool is not offered now", () => {
@@ -461,7 +555,7 @@ describe("replaying an earlier reply's tool steps", () => {
     expect(second).toMatchObject({ isError: true, content: [{ text: "timed out" }] });
   });
 
-  it("replays each call to a tool reached through use_tool as a use_tool call, and marks only its failed calls", () => {
+  it("replays each call to a tool reached through use_tool as a use_tool call under its current name, and marks only its failed calls", () => {
     const reply = {
       ...toolReply,
       segments: [
@@ -490,13 +584,13 @@ describe("replaying an earlier reply's tool steps", () => {
       "",
       undefined,
       new Set(["find_tool", "use_tool"]),
-      new Set(["list_fleet"]),
+      new Set(["list_bots"]),
     );
     expect(
       call?.role === "assistant" && call.content.filter((part) => part.type === "toolCall"),
     ).toMatchObject([
-      { name: "use_tool", arguments: { name: "list_fleet", arguments: { bot_id: "b1" } } },
-      { name: "use_tool", arguments: { name: "list_fleet", arguments: { bot_id: "b2" } } },
+      { name: "use_tool", arguments: { name: "list_bots", arguments: { bot_id: "b1" } } },
+      { name: "use_tool", arguments: { name: "list_bots", arguments: { bot_id: "b2" } } },
     ]);
     // Exact text: a result the bot can still reach carries no unavailable note.
     expect(first).toMatchObject({
@@ -541,6 +635,31 @@ describe("replaying an earlier reply's tool steps", () => {
           text: 'computer observed\n{"width":1280}\n[Succeeded. You looked at this image then; it is not kept. What you wrote next: "Done. The page shows dark now."]',
         },
       ],
+    });
+  });
+
+  it("says a result left out for newer ones was left out, not that it returned nothing", () => {
+    const read = {
+      ...toolReply,
+      segments: [
+        {
+          steps: [
+            {
+              label: "Read file",
+              tool: "read_file",
+              count: 1,
+              calls: [{ arguments: "{}", result: RESULT_NOT_KEPT }],
+              outcomes: { succeeded: 1 },
+            },
+          ],
+        },
+        { text: "Done." },
+      ],
+    };
+    const [, result] = toHistory([read], "", undefined, new Set(["read_file"]));
+    expect(result).toMatchObject({
+      role: "toolResult",
+      content: [{ type: "text", text: resultNotKeptNote("Succeeded.") }],
     });
   });
 

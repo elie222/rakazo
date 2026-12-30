@@ -7,7 +7,7 @@ import {
   legacyAuthCapabilitiesSchema,
   SIGNUP_SURFACE_HEADER,
 } from "@rakazo/contracts";
-import { displayName, signupRequiresEmailVerification } from "@rakazo/core";
+import { displayName, signupRequiresEmailVerification, textHash } from "@rakazo/core";
 import { Platform } from "react-native";
 import type { PendingSignOut } from "../api/api";
 import {
@@ -21,8 +21,20 @@ import {
   savePendingSignOut,
   selectedSpaceId,
 } from "../api/api";
-import { clearSpace } from "../api/api-server";
+import {
+  clearSpace,
+  hangUpBeforeSessionEnd,
+  revokeParkedSessions,
+  revokeServerSession,
+} from "../api/api-server";
 import { serverHeaders } from "../api/server-headers";
+import {
+  currentSessionAccount,
+  forgetServerSession,
+  invalidateAccountCache,
+  invalidateAllAccountCaches,
+  parkedAccounts,
+} from "../api/server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -185,19 +197,10 @@ export async function updateAccountName(name: string): Promise<void> {
 let unsavedPasswordChange: string | undefined;
 /** A 53-bit hash, so an unchanged form can be recognized without keeping its passwords. */
 function submissionHash(currentPassword: string, newPassword: string) {
-  const text = JSON.stringify([currentPassword, newPassword]);
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ code, 2654435761);
-    h2 = Math.imul(h2 ^ code, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  return textHash(JSON.stringify([currentPassword, newPassword])).toString(36);
 }
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await hangUpBeforeSessionEnd();
   beginPasswordChange();
   const submission = submissionHash(currentPassword, newPassword);
   try {
@@ -265,13 +268,23 @@ async function replaceSessionAfterPasswordChange(
   }
   await maybeResume();
 }
-export async function signOut() {
+/** `allAccounts` also signs out of every account parked on this device, on every server. */
+export async function signOut(options: { allAccounts?: boolean } = {}) {
+  await hangUpBeforeSessionEnd();
   const apiBase = currentApiBase();
   // A save still running reads as no session, and the clear would delete its token once it lands
   // with no record to revoke it: as in a server switch, the sign-out stops and the user retries.
   if (sessionSaveInProgress()) throw new Error(t`Could not clear the local session`);
+  // First, so a failure leaves the session in use signed in, and the person can try again.
+  if (options.allAccounts && !(await revokeParkedSessions()))
+    throw new Error(t`Could not sign out of every account`);
+  // A copy kept for this same account, before a later sign-in to it, is signed out with it.
+  const account = currentSessionAccount(apiBase);
+  const keptCopy = parkedAccounts().some(
+    (entry) => entry.apiBase === apiBase && entry.userId === account?.userId,
+  );
   const generation = currentSessionGeneration();
-  const tokenSnapshot = await snapshotSessionToken();
+  const tokenSnapshot = await snapshotSessionToken({ fresh: true });
   if (!tokenSnapshot.ok) throw new Error(t`Could not clear the local session`);
   // A failed save or wipe can leave a token stored that reads as no session; the clear deletes it
   // too. An unreadable store only skips that record: signing out still clears this device.
@@ -297,19 +310,29 @@ export async function signOut() {
   }
   // The local session clears first: a server that accepts the connection but never answers
   // must not keep this device signed in for the delivery's request timeout.
+  if (options.allAccounts) invalidateAllAccountCaches();
+  else invalidateAccountCache(apiBase, account?.userId);
   const sessionCleared = await clearSessionToken();
   const spaceCleared = await clearSpace();
   if (!sessionCleared || !spaceCleared) throw new Error(t`Could not clear the local session`);
   // Delivery waits on the same silent server, so it cannot hold the visible sign-out either.
   // The persisted record covers an attempt that dies with the process.
   if (revocation.token) void deliverSignOutRecord(revocation, persisted);
+  // A switch that rolled back can leave a copy kept for this server, which launch would sign in with.
+  if (!(await revokeServerSession(apiBase, revocation.headers)))
+    throw new Error(t`Could not clear the local session`);
+  if (keptCopy && !(await revokeServerSession(apiBase, revocation.headers, account?.userId)))
+    throw new Error(t`Could not clear the local session`);
 }
 export async function deleteAccount(password?: string, token?: string) {
+  await hangUpBeforeSessionEnd();
   // No push unregistration: deleting the user removes the registrations on the server,
   // and unregistering first would silently end this device's notifications and calls
   // whenever the deletion is refused (wrong password, throttling, server error).
+  const apiBase = currentApiBase();
+  const account = currentSessionAccount(apiBase);
   const { response, body, invalidJson } = await fetchMobileJson<unknown>(
-    `${currentApiBase()}/api/auth/delete-user`,
+    `${apiBase}/api/auth/delete-user`,
     {
       method: "POST",
       headers: {
@@ -326,8 +349,12 @@ export async function deleteAccount(password?: string, token?: string) {
       authResponseErrorText(response.status, body, invalidJson, t`Could not delete account`),
     );
   }
+  invalidateAccountCache(apiBase, account?.userId);
   await clearSessionToken();
   await clearSpace();
+  await forgetServerSession(apiBase);
+  // A copy kept from an earlier sign-in to the deleted user is dead too.
+  if (account) await forgetServerSession(apiBase, account.userId);
 }
 export async function fetchAccountSecurity(): Promise<AccountSecurity> {
   const { response, body } = await fetchMobileJson<unknown>(

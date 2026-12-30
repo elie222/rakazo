@@ -9,7 +9,7 @@ import type {
   VoiceTranscribeRequest,
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
+import { ClientError, deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
   isSpeechModelId,
@@ -41,13 +41,25 @@ const DEFAULT_ASR_MODEL = "transcribe-1-pro";
 /** BCP-47 tag or ISO 639-1 code; Fish wants the lowercase primary subtag. */
 let invalidAsrModelWarned = false;
 
+/**
+ * Fish Official account ID used to distinguish provider-standard voices from
+ * community uploads on `GET /model`.
+ */
+export const FISH_OFFICIAL_AUTHOR_ID = "d8b0991f96b44e489422ca2ddf0bd31d";
+
 export class FishAudioVoiceProvider implements VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities> {
     return {
       id: "fish-audio",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { catalog: true, synthesize: true, transcribe: true, languages: true },
+      capabilities: {
+        catalog: true,
+        synthesize: true,
+        transcribe: true,
+        languages: true,
+        standardVoices: true,
+      },
     };
   }
 
@@ -60,11 +72,29 @@ export class FishAudioVoiceProvider implements VoiceProvider {
     });
   }
 
+  async lookupVoice(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo> {
+    const id = voiceId.trim();
+    if (!id) throw new ClientError("BAD_REQUEST", "Enter a voice ID.");
+    const res = await fetch(`${API}/model/${encodeURIComponent(id)}`, {
+      headers: fishAudioHeaders(apiKey),
+      signal: deadlineSignal(15_000, context.signal),
+    });
+    const body = await readFishResponse(res);
+    if (res.status === 404) {
+      throw new ClientError("NOT_FOUND", "No voice found with that ID.");
+    }
+    if (!res.ok) rejectFish(res.status, "looking up voice", body, apiKey);
+    const voice =
+      body && typeof body === "object" ? modelToVoice(body as Record<string, unknown>) : null;
+    if (!voice) throw new ClientError("NOT_FOUND", "That voice is not available.");
+    return voice;
+  }
+
   /** Return user-owned then bounded public Fish Audio voices as Rakazo choices. */
   async listVoices(
     apiKey: string,
     context: AdapterContext,
-    options: { language?: string } = {},
+    options: { language?: string; standardOnly?: boolean } = {},
   ): Promise<VoiceInfo[]> {
     const controller = new AbortController();
     const signal = deadlineSignal(
@@ -74,10 +104,11 @@ export class FishAudioVoiceProvider implements VoiceProvider {
     const listContext = { ...context, signal };
     // Fish's catalog filter matches the lowercase primary subtag ("de-DE" → "de").
     const language = options.language?.split("-")[0]?.toLowerCase() || undefined;
+    const standardOnly = options.standardOnly === true;
     try {
       const [publicModels, ownModels] = await Promise.all([
-        fetchModels(apiKey, listContext, false, language),
-        fetchModels(apiKey, listContext, true, undefined),
+        fetchModels(apiKey, listContext, false, language, standardOnly),
+        fetchModels(apiKey, listContext, true, undefined, false),
       ]);
       const seen = new Set<string>();
       return [...ownModels, ...publicModels]
@@ -153,6 +184,7 @@ async function fetchModels(
   context: AdapterContext,
   own: boolean,
   language?: string,
+  standardOnly = false,
 ): Promise<Array<Record<string, unknown>>> {
   const maxPages = own ? OWN_MODEL_PAGES : PUBLIC_MODEL_PAGES;
   const models: Array<Record<string, unknown>> = [];
@@ -161,7 +193,7 @@ async function fetchModels(
   while (pageNumber <= maxPages) {
     // Only prefetch public pages backed by a known total, within the existing cap.
     const pending = Array.from({ length: Math.min(batchSize, maxPages - pageNumber + 1) }, (_, i) =>
-      fetchModelPage(apiKey, context, own, pageNumber + i, language).then(
+      fetchModelPage(apiKey, context, own, pageNumber + i, language, standardOnly).then(
         (page) => ({ page }),
         (error: unknown) => ({ error }),
       ),
@@ -196,6 +228,7 @@ async function fetchModelPage(
   own: boolean,
   pageNumber: number,
   language?: string,
+  standardOnly = false,
 ) {
   context.signal.throwIfAborted();
   const params = new URLSearchParams({
@@ -204,7 +237,10 @@ async function fetchModelPage(
     sort_by: "score",
   });
   if (own) params.set("self", "true");
-  else if (language) params.set("language", language);
+  else {
+    if (language) params.set("language", language);
+    if (standardOnly) params.set("author_id", FISH_OFFICIAL_AUTHOR_ID);
+  }
   const res = await fetch(`${API}/model?${params}`, {
     headers: fishAudioHeaders(apiKey),
     signal: context.signal,
@@ -375,7 +411,23 @@ function modelToVoice(model: Record<string, unknown>): VoiceInfo | null {
   const description =
     [asText(model.description), languageLabel(model.languages)].filter(Boolean).join(" · ") ||
     undefined;
-  return { id, label, description };
+  const author = asAuthor(model.author);
+  return {
+    id,
+    label,
+    description,
+    ...(author.name ? { author: author.name } : {}),
+    ...(author.id ? { standard: author.id === FISH_OFFICIAL_AUTHOR_ID } : {}),
+  };
+}
+
+function asAuthor(value: unknown): { id: string; name: string } {
+  if (!value || typeof value !== "object") return { id: "", name: "" };
+  const record = value as Record<string, unknown>;
+  return {
+    id: asText(record._id) || asText(record.id),
+    name: asText(record.nickname) || asText(record.name),
+  };
 }
 
 function asText(value: unknown): string {
@@ -395,7 +447,12 @@ export const fishAudioVoice: VoiceProviderDefinition = {
     description: "Voice models, cloning, and expressive speech with optional transcription.",
     transcribe: true,
     speechModel: true,
+    get defaultSpeechModel() {
+      return deploymentFishSpeechModel();
+    },
     languages: true,
+    standardVoices: true,
+    voiceLookup: true,
   },
   create: () => new FishAudioVoiceProvider(),
 };

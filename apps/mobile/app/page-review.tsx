@@ -2,21 +2,31 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { PageSectionAnchor } from "@rakazo/contracts";
 import type { PageReviewSections } from "@rakazo/core";
-import { pageReviewContent, pageReviewSections } from "@rakazo/core";
+import {
+  pageReviewContent,
+  pageReviewSections,
+  pageSelectionRequest,
+  pageStateRequest,
+} from "@rakazo/core";
+import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
 import { queryOptions } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { currentApiBase } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
+import { usePageLists } from "../lib/pages/page-lists";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { PageReviewComments } from "../lib/pages/page-review-comments";
 import { usePageReviewSignals } from "../lib/pages/page-review-reads";
-import { pageDocument, pageMessage } from "../lib/pages/pages";
+import { usePageStateSaver } from "../lib/pages/page-state";
+import { pageActionAllowed, pageDocument, pageMessage, takePageComment } from "../lib/pages/pages";
+import { usePageTap } from "../lib/pages/use-page-tap";
 import { targetRpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../lib/query/settings-target";
@@ -32,7 +42,9 @@ function Review({ pageId }: { pageId: string }) {
   const theme = useResolvedAppearance();
   const [revision, setRevision] = useState<{ version: number; anchor: PageSectionAnchor }>();
   const version = revision?.version;
-  const [showComments, setShowComments] = useState(false);
+  const { tappedAt, touchHandlers } = usePageTap();
+  const [comment, setComment] = useState(() => takePageComment(pageId));
+  const [showComments, setShowComments] = useState(Boolean(comment));
   const [draftId, setDraftId] = useState<string>();
   const [anchors, setAnchors] = useState<PageReviewSections>();
   const read = targetRpcQuery(ACCOUNT_SETTINGS, "pageReviews/get", { pageId, version });
@@ -42,11 +54,18 @@ function Review({ pageId }: { pageId: string }) {
     targetRpcQuery(ACCOUNT_SETTINGS, "pageReviews/draft", { pageId, requestId: draftId ?? "" }),
     { enabled: Boolean(page?.owner && draftId) },
   );
-  const { code: source, sections } = pageReviewContent({
+  const { shown, sections } = pageReviewContent({
     page,
     showingDraft: Boolean(draftId),
-    draftCode: draft.isError ? undefined : draft.data?.code,
+    draft: draft.isError ? undefined : draft.data,
     reported: anchors,
+  });
+  const readerState = draftId ? undefined : page?.readerState;
+  const savedState = useRef(readerState);
+  savedState.current = readerState;
+  const stateSaver = usePageStateSaver(pageId, {
+    target: ACCOUNT_SETTINGS,
+    read: read.queryKey,
   });
   const apiBase = currentApiBase();
   const runtimeError = t`This page couldn't be shown.`;
@@ -57,23 +76,28 @@ function Review({ pageId }: { pageId: string }) {
           ...read.queryKey,
           "document",
           apiBase,
-          source,
+          shown,
           theme,
           !draftId,
+          page?.currentVersion,
           runtimeError,
           revision?.anchor,
         ],
       }).queryKey,
       gcTime: 0,
       queryFn: () =>
-        pageDocument(apiBase, source!, theme, runtimeError, {
+        pageDocument(apiBase, { ...shown!, pageId }, theme, runtimeError, {
           review: !draftId,
+          commentLabel: !draftId && page?.version === page?.currentVersion ? t`Comment` : undefined,
           reviewAnchor: revision?.anchor.section,
           reviewAnchorOccurrence: revision?.anchor.sectionOccurrence,
+          state: savedState.current,
+          lists: true,
         }),
     },
-    { enabled: source !== undefined },
+    { enabled: shown !== undefined },
   );
+  const lists = usePageLists(page && { id: pageId }, document.data);
   usePageReviewSignals();
   const publish = useSave({
     target: ACCOUNT_SETTINGS,
@@ -119,7 +143,10 @@ function Review({ pageId }: { pageId: string }) {
         : {
             label: showComments ? t`View page` : t`Comments`,
             prominence: "secondary",
-            onPress: () => setShowComments(!showComments),
+            onPress: () => {
+              setComment(undefined);
+              setShowComments(!showComments);
+            },
           },
   });
   if (!page || (draftId && draft.isError)) {
@@ -130,7 +157,7 @@ function Review({ pageId }: { pageId: string }) {
           <PageLoadFailure
             error={error}
             fallback={t`Could not load this page.`}
-            gone={t`This page isn't available`}
+            gone={review.isError ? unavailablePageReviewText() : t`This page isn't available`}
             onRetry={() => void (draftId ? draft : review).refetch()}
           />
         ) : (
@@ -145,6 +172,7 @@ function Review({ pageId }: { pageId: string }) {
     <View style={[styles.screen, { backgroundColor: tokens.background }]}>
       <View
         style={showComments ? [StyleSheet.absoluteFill, styles.hiddenViewer] : styles.screen}
+        {...touchHandlers}
         pointerEvents={showComments ? "none" : "auto"}
         accessibilityElementsHidden={showComments}
         importantForAccessibility={showComments ? "no-hide-descendants" : "auto"}
@@ -158,25 +186,43 @@ function Review({ pageId }: { pageId: string }) {
             />
           </SettingsGroup>
         ) : null}
-        {problem ? (
-          <Text accessibilityRole="alert" style={[styles.banner, { color: tokens.destructive }]}>
-            {errorText(problem)}
-          </Text>
+        {problem ? <ErrorText style={styles.banner}>{errorText(problem)}</ErrorText> : null}
+        {!problem && stateSaver.failed && readerState ? (
+          <ErrorText style={styles.banner}>
+            {t`Your changes aren't saved. Check your connection.`}
+          </ErrorText>
         ) : null}
         {page.version !== page.currentVersion && !draftId ? (
           <Text
             style={[styles.banner, { color: tokens.mutedForeground }]}
           >{t`Revision ${ph({ version: page.version })}`}</Text>
         ) : null}
-        {document.data && source !== undefined ? (
+        {document.data && shown !== undefined ? (
           <SandboxedHtmlPreview
             html={document.data}
             background={tokens.background}
             onMessage={
               draftId
-                ? undefined
-                : (raw) => {
-                    const sections = pageReviewSections(pageMessage(raw));
+                ? (raw, answer) => {
+                    lists?.receive(pageMessage(raw), tappedAt.current !== null, answer);
+                  }
+                : (raw, answer) => {
+                    const message = pageMessage(raw);
+                    if (lists?.receive(message, tappedAt.current !== null, answer)) return;
+                    const selection = pageSelectionRequest(message);
+                    if (
+                      selection &&
+                      !showComments &&
+                      page.version === page.currentVersion &&
+                      pageActionAllowed(tappedAt.current, Date.now())
+                    ) {
+                      tappedAt.current = null;
+                      setComment({ pageId, version: page.version, selection });
+                      setShowComments(true);
+                    }
+                    const values = readerState ? pageStateRequest(message) : null;
+                    if (values) stateSaver.save(values);
+                    const sections = pageReviewSections(message);
                     if (sections) setAnchors({ version: page.version, sections });
                   }
             }
@@ -187,14 +233,18 @@ function Review({ pageId }: { pageId: string }) {
       </View>
       {showComments ? (
         <PageReviewComments
+          key={page.version}
           page={page}
+          selection={comment?.version === page.version ? comment.selection : undefined}
           sections={sections}
           onRevision={(version, anchor) => {
+            setComment(undefined);
             setRevision({ version, anchor });
             setShowComments(false);
           }}
           onLatest={backToLatest}
           onDraft={(id) => {
+            setComment(undefined);
             publish.reset();
             setDraftId(id);
             setShowComments(false);

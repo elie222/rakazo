@@ -15,6 +15,7 @@ import { secretDestinationLabel } from "../../lib/vault/secret-destination";
 import { secretFieldTraits } from "../../lib/vault/secret-field-traits";
 import { vaultKindSymbol } from "../../lib/vault/vault";
 import { SecretAskSheet } from "../cards/secret-ask-sheet";
+import { ThreadCard } from "../cards/ThreadCard";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { VaultItemEditor } from "../vault/vault-item-editor";
@@ -59,7 +60,6 @@ export function AskBlock({
   const secretInput = isSecretAskBlock(ask);
   const loginInput = secretInput && ask.credential?.auth.type === "login";
   const itemType = secretInput ? ask.credential?.auth.type : undefined;
-  // A login, card or contact is filled in a sheet; the card itself is one compact row.
   const sheetInput = itemType === "login" || itemType === "card" || itemType === "contact";
   // A login, credential or code is for the run's user, so only they can fill one in; others see
   // the card without fields or buttons.
@@ -147,55 +147,45 @@ export function AskBlock({
             <NativeSymbol ios={symbol.ios} android={symbol.android as never} size={17} />
           </VaultTile>
           <View style={askRowStyles.text}>
-            <Text
-              {...actionProps}
-              numberOfLines={2}
-              style={{ color: tokens.foreground, ...typeScale.cardTitle }}
-            >
+            <Text {...actionProps} style={{ color: tokens.foreground, ...typeScale.cardTitle }}>
               {title}
             </Text>
             {destination ? (
-              <Text
-                numberOfLines={1}
-                style={{ color: tokens.mutedForeground, ...typeScale.secondary }}
-              >
+              <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>
                 {destination}
               </Text>
             ) : null}
           </View>
-          {answered ? (
-            <View style={askRowStyles.done}>
-              {dismissed || ask.dismissed ? null : (
-                <NativeSymbol
-                  ios="checkmark"
-                  android="checkmark"
-                  size={14}
-                  color={tokens.mutedForeground}
-                />
-              )}
-              <Text
-                style={{
-                  color: tokens.mutedForeground,
-                  ...typeScale.secondary,
-                  fontWeight: fontWeight.medium,
-                }}
-              >
-                {answeredLabel}
-              </Text>
-            </View>
-          ) : canAnswer && !ownerOnly ? (
-            <NativeActionButton
-              label={t`Continue`}
-              disabled={submitting}
-              fill={false}
-              prominence="secondary"
-              size="compact"
-              // The button pins itself to the top of a row; this one centers like the status text.
-              style={askRowStyles.action}
-              onPress={openSheet}
-            />
-          ) : null}
         </View>
+        {answered ? (
+          <View style={askRowStyles.done}>
+            {dismissed || ask.dismissed ? null : (
+              <NativeSymbol
+                ios="checkmark"
+                android="checkmark"
+                size={14}
+                color={tokens.mutedForeground}
+              />
+            )}
+            <Text
+              style={{
+                color: tokens.mutedForeground,
+                ...typeScale.secondary,
+                fontWeight: fontWeight.medium,
+              }}
+            >
+              {answeredLabel}
+            </Text>
+          </View>
+        ) : canAnswer && !ownerOnly ? (
+          <NativeActionButton
+            label={t`Continue`}
+            disabled={submitting}
+            fill={false}
+            style={askRowStyles.action}
+            onPress={openSheet}
+          />
+        ) : null}
         {!answered && !canAnswer ? (
           <Text style={{ color: tokens.mutedForeground, ...typeScale.caption }}>
             {t`Waiting for this bot’s response.`}
@@ -243,19 +233,9 @@ export function AskBlock({
   }
 
   return (
-    <View
-      style={{
-        width: secretInput ? "100%" : "90%",
-        borderRadius: 18,
-        backgroundColor: tokens.card,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        gap: 10,
-      }}
-    >
+    <ThreadCard sizing={secretInput ? "fill" : "thread"} surface="card" gap={10}>
       <Text
         {...actionProps}
-        numberOfLines={secretInput ? 2 : undefined}
         style={{
           color: answeredQuestion ? tokens.mutedForeground : tokens.foreground,
           ...typeScale.cardTitle,
@@ -316,24 +296,23 @@ export function AskBlock({
             ]}
           />
           <View style={askInputStyles.buttons}>
-            <NativeActionButton
-              label={submitLabel}
-              disabled={incomplete}
-              busy={submitting}
-              fill={secretInput}
-              style={secretInput ? askInputStyles.button : undefined}
-              onPress={() => void submit()}
-            />
             {secretInput && canDismiss ? (
               <NativeActionButton
                 label={t`Dismiss`}
                 disabled={submitting}
-                fill={secretInput}
-                style={secretInput ? askInputStyles.button : undefined}
-                prominence="secondary"
+                fill={false}
+                prominence="quiet"
                 onPress={() => void dismiss()}
+                style={{ alignSelf: "center" }}
               />
             ) : null}
+            <NativeActionButton
+              label={submitLabel}
+              disabled={incomplete}
+              busy={submitting}
+              fill={false}
+              onPress={() => void submit()}
+            />
           </View>
         </>
       ) : (
@@ -344,17 +323,17 @@ export function AskBlock({
       {error ? (
         <Text style={{ color: tokens.destructive, ...typeScale.caption }}>{error}</Text>
       ) : null}
-    </View>
+    </ThreadCard>
   );
 }
 
 const askRowStyles = StyleSheet.create({
   card: { width: "100%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12, gap: 8 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   tile: { width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   text: { flex: 1, gap: 2 },
-  done: { flexDirection: "row", alignItems: "center", gap: 4 },
-  action: { alignSelf: "center" },
+  done: { alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: 4 },
+  action: { alignSelf: "flex-end" },
 });
 
 const askInputStyles = StyleSheet.create({
@@ -365,16 +344,12 @@ const askInputStyles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
-  button: {
-    flex: 1,
-    minWidth: 100,
-  },
   // Wraps at large text sizes so neither button is pushed off the card.
   buttons: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "flex-start",
+    justifyContent: "flex-end",
     alignItems: "center",
-    gap: 6,
+    gap: 12,
   },
 });

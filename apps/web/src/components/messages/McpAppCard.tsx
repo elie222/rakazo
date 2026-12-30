@@ -3,15 +3,21 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
-import { createMcpAppHost, mcpAppCsp, mcpAppDocument } from "@rakazo/core";
-import { cn } from "@rakazo/ui-web";
+import {
+  composerDraftKey,
+  createMcpAppHost,
+  mcpAppCardHeight,
+  mcpAppCsp,
+  mcpAppDocument,
+} from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { composerDraftKey, offerComposerText } from "../../lib/composer/composer-draft";
+import { offerComposerText } from "../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { fetchArtifactBytes } from "../../lib/pages/artifact-open";
 import { useAppTheme, useMedia } from "../../lib/pages/pages";
 import { useEventListener } from "../../lib/use-event-listener";
+import { MCP_APP_LOADING_HEIGHT, McpAppFrame } from "./McpAppFrame";
 
 type AppBlock = Extract<MessageBlock, { kind: "app" }>;
 
@@ -40,6 +46,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [height, setHeight] = useState(0);
+  const [empty, setEmpty] = useState(false);
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState(false);
   const html = useQuery({
@@ -119,8 +126,13 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
       },
       openLink: (url) => openRef.current(url),
       offerMessage: (text) => offerComposerText(draftKey.current, text),
-      onHeight: (next) =>
-        setHeight(Math.min(Math.max(Math.ceil(next), MIN_HEIGHT), MCP_APP_MAX_HEIGHT)),
+      // An app with nothing to show asks for no height: its card folds away but keeps running, in
+      // case the app grows again.
+      onHeight: (next) => {
+        const shown = mcpAppCardHeight(next, MIN_HEIGHT, MCP_APP_MAX_HEIGHT);
+        setEmpty(shown === null);
+        if (shown !== null) setHeight(shown);
+      },
     });
     return { ...created, usedGesture };
   }, [appDocument, csp]);
@@ -150,15 +162,9 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   useTimeout(() => setFailed(true), !appDocument || started ? null : START_TIMEOUT_MS, appDocument);
 
   if (html.isError || failed) return null;
-  const bordered = block.prefersBorder !== false;
   return (
-    <div ref={box} className="w-[552px] max-w-full" data-testid="mcp-app">
-      <div className="mb-1.5 px-1 text-label text-muted-foreground" dir="auto">
-        {block.server}
-      </div>
-      <div
-        className={cn("overflow-hidden", bordered && "rounded-2xl border border-border bg-card")}
-      >
+    <>
+      <McpAppFrame ref={box} block={block} empty={empty} loading={!started}>
         {appDocument ? (
           <iframe
             ref={frame}
@@ -172,15 +178,13 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
                 "*",
               )
             }
-            style={{ height: started && height ? height : MIN_HEIGHT * 2 }}
+            style={{ height: started && height ? height : MCP_APP_LOADING_HEIGHT }}
             // The shell declares no colour scheme; matching it keeps the frame see-through.
             className="block w-full border-0 [color-scheme:light]"
           />
-        ) : (
-          <div style={{ height: MIN_HEIGHT * 2 }} />
-        )}
-      </div>
+        ) : undefined}
+      </McpAppFrame>
       {dialog}
-    </div>
+    </>
   );
 }

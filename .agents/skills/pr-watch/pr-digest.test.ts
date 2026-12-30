@@ -1,70 +1,127 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 const script = fileURLToPath(new URL("./pr-digest", import.meta.url));
-const mockGh = String.raw`#!/usr/bin/env node
-const { readFileSync, appendFileSync, existsSync } = require("node:fs");
-const args = process.argv.slice(2);
-const fixture = JSON.parse(readFileSync(process.env.FIXTURE, "utf8"));
-const print = (value) => console.log(typeof value === "string" ? value : JSON.stringify(value));
-if (args[0] === "repo" && args[1] === "view") print("example/project");
-else if (args[0] === "pr" && args[1] === "view") {
-  if (args.includes("--jq")) print("abc");
-  else print({ headRefOid: "abc", state: "OPEN", mergeable: "MERGEABLE", headRefName: "topic", reviewDecision: "" });
-} else if (args[0] === "api") {
-  const endpoint = args.find((arg) => arg === "graphql" || arg.startsWith("repos/"));
-  if (endpoint === "graphql") print("viewer");
-  else if (endpoint.endsWith("/replies")) {
-    appendFileSync(process.env.CALLS, "POST\n");
-    process.exit(1);
-  } else if (endpoint.includes("/pulls/comments/")) print("1");
-  else if (endpoint.includes("/actions/jobs/")) {
-    const result = require("node:child_process").spawnSync("jq", ["-r", args[args.indexOf("--jq") + 1]], {
-      input: JSON.stringify({ steps: fixture.steps?.[endpoint.split("/").pop()] ?? [] }), encoding: "utf8"
-    });
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
-    process.exit(result.status);
-  } else {
-    // Sequences play one entry per poll (counted on the check-runs fetch), then repeat their last entry.
-    const at = (polls) => polls[Math.min(readFileSync(process.env.POLLS, "utf8").length, polls.length) - 1];
-    let body;
-    if (endpoint.includes("/check-runs?")) {
-      appendFileSync(process.env.POLLS, "x");
-      const poll = at(fixture.checks ?? [fixture.check ?? { name: "tests", status: "completed", conclusion: "success", html_url: "" }]);
-      body = { check_runs: Array.isArray(poll) ? poll : [poll] };
-    } else if (endpoint.includes("/status?")) body = { statuses: at(fixture.statuses ?? [[]]) };
-    else if (endpoint.includes("/actions/runs?"))
-      body = { workflow_runs: at(fixture.workflows ?? [[]]).map((run) => ({ event: "pull_request", ...run })) };
-    else if (endpoint.includes("/issues/")) body = fixture.conversation ?? [];
-    else if (endpoint.includes("/reviews?")) body = fixture.reviews ?? [];
-    else if (endpoint.includes("/comments?")) body = fixture.inline ?? [];
-    else if (/\/pulls\/\d+$/.test(endpoint)) body = { head: { sha: "abc" }, base: { ref: "main" } };
-    else if (endpoint.endsWith("/branches/main"))
-      body = fixture.required ? { protection: { required_status_checks: { contexts: fixture.required } } } : {};
-    else process.exit(2);
-    // Answer the way gh api -i does, honouring If-None-Match like GitHub.
-    const limited = Number(fixture.rateLimited ?? 0);
-    if (limited > (existsSync(process.env.LIMITED) ? readFileSync(process.env.LIMITED, "utf8").length : 0)) {
-      appendFileSync(process.env.LIMITED, "x");
-      print("HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: " + Math.floor(Date.now() / 1000) + "\n\n{}");
-      process.exit(1);
-    }
-    const json = JSON.stringify(body);
-    const etag = 'W/"' + require("node:crypto").createHash("sha1").update(json).digest("hex") + '"';
-    const sent = args[args.indexOf("-H") + 1];
-    if (args.includes("-H") && sent === "If-None-Match: " + etag) {
-      appendFileSync(process.env.CALLS, "304\n");
-      print("HTTP/2.0 304 Not Modified\n");
-      process.exit(1);
-    }
-    print("HTTP/2.0 200 OK\n" + (fixture.noEtag ? "" : "Etag: " + etag + "\n") + "\n" + json);
-  }
-} else process.exit(2);
+const mockGh = `#!/usr/bin/env bash
+set -u
+if [[ "\${1:-}" == "repo" && "\${2:-}" == "view" ]]; then
+  printf '%s\\n' "example/project"
+  exit 0
+fi
+if [[ "\${1:-}" == "pr" && "\${2:-}" == "view" ]]; then
+  for arg in "$@"; do
+    if [[ "$arg" == "--jq" ]]; then
+      printf '%s\\n' "abc"
+      exit 0
+    fi
+  done
+  printf '%s\\n' '{"headRefOid":"abc","state":"OPEN","mergeable":"MERGEABLE","headRefName":"topic","reviewDecision":""}'
+  exit 0
+fi
+if [[ "\${1:-}" != "api" ]]; then
+  exit 2
+fi
+endpoint=""
+sent=""
+jq_filter=""
+has_h=0
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-H" ]]; then
+    sent="$arg"
+    has_h=1
+  elif [[ "$prev" == "--jq" ]]; then
+    jq_filter="$arg"
+  fi
+  if [[ -z "$endpoint" && ( "$arg" == "graphql" || "$arg" == repos/* ) ]]; then
+    endpoint="$arg"
+  fi
+  prev="$arg"
+done
+if [[ "$endpoint" == "graphql" ]]; then
+  printf '%s\\n' "viewer"
+  exit 0
+fi
+if [[ "$endpoint" == */replies ]]; then
+  printf 'POST\\n' >> "$CALLS"
+  exit 1
+fi
+if [[ "$endpoint" == */pulls/comments/* ]]; then
+  printf '%s\\n' "1"
+  exit 0
+fi
+if [[ "$endpoint" == */actions/jobs/* ]]; then
+  job_id="\${endpoint##*/}"
+  steps_file="$RESPONSES/steps-$job_id.json"
+  if [[ -f "$steps_file" ]]; then
+    exec jq -r "$jq_filter" "$steps_file"
+  fi
+  printf '{"steps":[]}' | exec jq -r "$jq_filter"
+fi
+kind=""
+sequenced=0
+if [[ "$endpoint" == */check-runs\\?* ]]; then
+  printf 'x' >> "$POLLS"
+  kind="checks"
+  sequenced=1
+elif [[ "$endpoint" == */status\\?* ]]; then
+  kind="statuses"
+  sequenced=1
+elif [[ "$endpoint" == */actions/runs\\?* ]]; then
+  kind="workflows"
+  sequenced=1
+elif [[ "$endpoint" == */issues/* ]]; then
+  kind="conversations"
+  sequenced=1
+elif [[ "$endpoint" == */reviews\\?* ]]; then
+  kind="reviews"
+elif [[ "$endpoint" == */comments\\?* ]]; then
+  kind="inline"
+elif [[ "$endpoint" =~ /pulls/[0-9]+$ ]]; then
+  kind="pull"
+elif [[ "$endpoint" == */branches/main ]]; then
+  kind="branch"
+else
+  exit 2
+fi
+if [[ "\${LIMITED_COUNT:-0}" -gt 0 ]]; then
+  seen_limited=""
+  [[ -f "$LIMITED" ]] && seen_limited="$(<"$LIMITED")"
+  if [[ "\${#seen_limited}" -lt "$LIMITED_COUNT" ]]; then
+    printf 'x' >> "$LIMITED"
+    printf 'HTTP/2.0 403 Forbidden\\nX-Ratelimit-Remaining: 0\\nX-Ratelimit-Reset: %s\\n\\n{}\\n' "$(date +%s)"
+    exit 1
+  fi
+fi
+if [[ "$sequenced" -eq 1 ]]; then
+  polls_str=""
+  [[ -f "$POLLS" ]] && polls_str="$(<"$POLLS")"
+  idx="\${#polls_str}"
+  max="$(<"$RESPONSES/$kind.count")"
+  if [[ "$idx" -lt 1 ]]; then idx=1; fi
+  if [[ "$idx" -gt "$max" ]]; then idx="$max"; fi
+  base="$RESPONSES/$kind.$idx"
+else
+  base="$RESPONSES/$kind"
+fi
+etag="$(<"$base.etag")"
+if [[ "$has_h" -eq 1 && "$sent" == "If-None-Match: $etag" ]]; then
+  printf '304\\n' >> "$CALLS"
+  printf 'HTTP/2.0 304 Not Modified\\n\\n'
+  exit 1
+fi
+printf 'HTTP/2.0 200 OK\\n'
+if [[ "\${NO_ETAG:-0}" != "1" ]]; then
+  printf 'Etag: %s\\n' "$etag"
+fi
+printf '\\n'
+cat "$base.body"
+printf '\\n'
 `;
 
 function comment({
@@ -84,11 +141,44 @@ function comment({
   };
 }
 
+function writeResponse(basePath: string, body: unknown) {
+  const json = JSON.stringify(body);
+  const etag = `W/"${createHash("sha1").update(json).digest("hex")}"`;
+  writeFileSync(`${basePath}.body`, json);
+  writeFileSync(`${basePath}.etag`, etag);
+}
+
+function writeSequence(dir: string, kind: string, items: unknown[]) {
+  writeFileSync(join(dir, `${kind}.count`), String(items.length));
+  items.forEach((item, index) => {
+    writeResponse(join(dir, `${kind}.${index + 1}`), item);
+  });
+}
+
+let sharedBinDir: string | undefined;
+
+function getSharedBinDir() {
+  if (!sharedBinDir) {
+    sharedBinDir = mkdtempSync(join(tmpdir(), "pr-digest-bin-"));
+    writeFileSync(join(sharedBinDir, "gh"), mockGh, { mode: 0o755 });
+  }
+  return sharedBinDir;
+}
+
+afterAll(() => {
+  if (sharedBinDir) {
+    rmSync(sharedBinDir, { recursive: true, force: true });
+    sharedBinDir = undefined;
+  }
+});
+
 function runDigest(
   fixture: {
     conversation?: object[];
+    conversations?: object[][];
     inline?: object[];
     reviews?: object[];
+    body?: string;
     check?: object;
     checks?: object[];
     statuses?: object[][];
@@ -96,25 +186,73 @@ function runDigest(
     rateLimited?: number;
     noEtag?: boolean;
     required?: string[];
+    labels?: string[];
     steps?: Record<string, object[]>;
   },
   ...args: string[]
 ) {
   const root = mkdtempSync(join(tmpdir(), "pr-digest-test-"));
   try {
-    writeFileSync(join(root, "gh"), mockGh, { mode: 0o755 });
-    writeFileSync(join(root, "fixture"), JSON.stringify(fixture));
+    const responses = join(root, "responses");
+    mkdirSync(responses);
+    const binDir = getSharedBinDir();
+    const checks = fixture.checks ?? [
+      fixture.check ?? { name: "tests", status: "completed", conclusion: "success", html_url: "" },
+    ];
+    writeSequence(
+      responses,
+      "checks",
+      checks.map((poll) => ({ check_runs: Array.isArray(poll) ? poll : [poll] })),
+    );
+    writeSequence(
+      responses,
+      "statuses",
+      (fixture.statuses ?? [[]]).map((statuses) => ({ statuses })),
+    );
+    writeSequence(
+      responses,
+      "workflows",
+      (fixture.workflows ?? [[]]).map((runs) => ({
+        workflow_runs: runs.map((run) => ({ event: "pull_request", ...run })),
+      })),
+    );
+    writeSequence(
+      responses,
+      "conversations",
+      fixture.conversations ?? [fixture.conversation ?? []],
+    );
+    writeResponse(join(responses, "reviews"), fixture.reviews ?? []);
+    writeResponse(join(responses, "inline"), fixture.inline ?? []);
+    writeResponse(join(responses, "pull"), {
+      title: "Title",
+      body: fixture.body ?? "Original",
+      head: { sha: "abc" },
+      base: { ref: "main" },
+      labels: fixture.labels?.map((name) => ({ name })),
+    });
+    writeResponse(
+      join(responses, "branch"),
+      fixture.required
+        ? { protection: { required_status_checks: { contexts: fixture.required } } }
+        : {},
+    );
+    for (const [jobId, steps] of Object.entries(fixture.steps ?? {})) {
+      writeFileSync(join(responses, `steps-${jobId}.json`), JSON.stringify({ steps }));
+    }
     const callsPath = join(root, "calls");
+    const pollsPath = join(root, "polls");
     const result = spawnSync("bash", [script, ...(args.length ? args : ["1"])], {
       cwd: root,
       env: {
         ...process.env,
-        PATH: `${root}${delimiter}${process.env.PATH}`,
-        FIXTURE: join(root, "fixture"),
+        PATH: `${binDir}${delimiter}${process.env.PATH}`,
+        RESPONSES: responses,
         CALLS: callsPath,
-        POLLS: join(root, "polls"),
+        POLLS: pollsPath,
         LIMITED: join(root, "limited"),
-        PR_DIGEST_POLL: "1",
+        LIMITED_COUNT: String(fixture.rateLimited ?? 0),
+        NO_ETAG: fixture.noEtag ? "1" : "0",
+        PR_DIGEST_POLL: "0",
         PR_DIGEST_SEEN_DIR: join(root, "seen"),
       },
       encoding: "utf8",
@@ -122,7 +260,11 @@ function runDigest(
     });
     expect(result.error).toBeUndefined();
     expect(result.stderr).not.toContain("jq: error");
-    return { ...result, calls: existsSync(callsPath) ? readFileSync(callsPath, "utf8") : "" };
+    return {
+      ...result,
+      calls: existsSync(callsPath) ? readFileSync(callsPath, "utf8") : "",
+      polls: existsSync(pollsPath) ? readFileSync(pollsPath, "utf8").length : 0,
+    };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -247,7 +389,7 @@ describe("pr-digest", () => {
           id: 46,
           user: "qodo-code-review[bot]",
           kind: "Bot",
-          body: "\n<h3>Code Review by Qodo</h3>\n\n<br/>\n",
+          body: "\n<h3>Code Review by Qodo</h3>\n\n<!-- https://github.com/example/project/commit/abc0000 -->\n",
         }),
         comment({
           id: 47,
@@ -262,6 +404,7 @@ describe("pr-digest", () => {
           body: "\n<h3>Qodo is busy working</h3>\n\nCheck back in a few minutes.",
         }),
         comment({ id: 48, user: "github-actions[bot]", kind: "Bot", body: "/agentic_review" }),
+        comment({ id: 54, user: "github-actions[bot]", kind: "Bot", body: "@greptileai" }),
         comment({
           id: 51,
           user: "qodo-free-for-open-source-projects[bot]",
@@ -277,7 +420,7 @@ describe("pr-digest", () => {
       ],
     });
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("(13 noise)");
+    expect(result.stdout).toContain("(14 noise)");
   });
 
   describe("Qodo review comment", () => {
@@ -346,6 +489,48 @@ describe("pr-digest", () => {
       expect(result.stdout).not.toContain("\x07");
     });
 
+    it("shows Qodo advice without requiring a reply and keeps serious findings open", () => {
+      const rule = ["📘 Rule violation", "⚙ Maintainability"];
+      const advice = [
+        finding(1, "Move the helper", [...rule, "⭐ New"]),
+        finding(2, "Low impact", [...bug, "🟢 Low"]),
+        finding(3, "Minor regression", [...bug, "Medium"]),
+      ];
+      const quiet = runDigest({ conversation: [sticky(advice)] });
+      expect(quiet.status).toBe(0);
+      expect(quiet.stdout).toContain("advisory (qodo 1) Move the helper");
+      expect(quiet.stdout).toContain("advisory (qodo 3) Minor regression");
+
+      const mixed = runDigest({
+        conversation: [
+          sticky([
+            ...advice,
+            finding(4, "Exposes credentials", [...rule, "Security"]),
+            finding(5, "Drops writes", [...rule, "🔴 High"]),
+            finding(6, "Low severity in title only", ["Unknown"]),
+            finding(7, "Unexpected classification", [...rule, "Blocker"]),
+            finding(8, "Unrecognized impact", ["Medium", "Unknown"]),
+            finding(9, "Conflicting categories", [...rule, ...bug]),
+          ]),
+        ],
+      });
+      expect(mixed.status).toBe(11);
+      expect(mixed.stdout).toContain("6 open · 0 answered");
+      expect(mixed.stdout).toContain("Exposes credentials [");
+      expect(mixed.stdout).toContain("Drops writes [");
+      expect(mixed.stdout).toContain("Low severity in title only [");
+    });
+
+    it("shows advice without claiming a completed review when the commit marker is missing", () => {
+      const review = sticky([
+        finding(1, "Move the helper", ["📘 Rule violation", "⚙ Maintainability"]),
+      ]);
+      review.body = review.body.replace(/<!-- .*? -->/, "");
+      const result = runDigest({ conversation: [review] });
+      expect(result.stdout).toContain("advisory (qodo 1) Move the helper");
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
     it("stops blocking on a finding your reply quotes, even after Qodo edits the comment", () => {
       const current = sticky([
         finding(1, "Don&#x27;t drop the key", bug),
@@ -378,14 +563,105 @@ describe("pr-digest", () => {
       expect(done.stdout).toContain("0 open · 3 answered");
     });
 
-    it("says when Qodo has not reviewed the head yet", () => {
+    it("keeps checks-green PRs pending while Qodo restarts its review", () => {
       const old = sticky([]);
       old.body = old.body.replace("abc0000", "def0000");
       const restarting = sticky([], [], 62);
       restarting.body = "\n<h3>Code Review by Qodo</h3>\n<h3>New Review Started</h3>\n";
       const result = runDigest({ conversation: [old, restarting] });
-      expect(result.status).toBe(0);
+      expect(result.status).toBe(12);
       expect(result.stdout).toContain("qodo reviewed def00000, not the head yet");
+    });
+
+    it("wakes when a checks-green PR gets Qodo's terse clean review of its head", () => {
+      const stale = sticky([]);
+      stale.body = stale.body.replace("abc0000", "def0000");
+      const clean = comment({
+        id: 62,
+        user: "qodo-free-for-open-source-projects[bot]",
+        kind: "Bot",
+        body: "No code issues found.\n<!-- https://github.com/example/project/commit/abc0000 -->",
+      });
+      const result = runDigest(
+        { conversations: [[stale], [stale], [stale, clean]] },
+        "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
+      expect(result.stdout).toContain("qodo reviewed head");
+    });
+
+    it("keeps Qodo's updated head review ahead of a separately posted review of an older commit", () => {
+      const current = { ...sticky([]), updated_at: "2026-01-03T00:00:00Z" };
+      const older = comment({
+        id: 62,
+        user: "qodo-free-for-open-source-projects[bot]",
+        kind: "Bot",
+        updated: "2026-01-02T00:00:00Z",
+        body: "No code issues found.\n<!-- https://github.com/example/project/commit/def0000 -->",
+      });
+      const result = runDigest({ conversation: [current, older] });
+      expect(result.stdout).toContain("qodo reviewed head");
+    });
+
+    it("waits during the handoff after a Qodo blocked notice", () => {
+      const blocked = comment({
+        user: "qodo-free-for-open-source-projects[bot]",
+        kind: "Bot",
+        body: "<!-- qodo:billing-blocked -->\n\nQodo reviews are paused.",
+      });
+      const result = runDigest({ conversation: [blocked] });
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
+    it("waits when Qodo restarts after an earlier review of the current commit", () => {
+      const restarting = {
+        ...sticky([], [], 62),
+        updated_at: "2026-01-02T00:00:00Z",
+        body: "<h3>Code Review by Qodo</h3>\n<h3>New Review Started</h3>",
+      };
+      const result = runDigest({ conversation: [sticky([]), restarting] });
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
+    it("waits for CodeRabbit after a handoff even when its skipped check is already present", () => {
+      const stale = sticky([]);
+      stale.body = stale.body.replace("abc0000", "def0000");
+      const skipped = {
+        name: "CodeRabbit",
+        status: "completed",
+        conclusion: "skipped",
+        app: { slug: "coderabbitai" },
+      };
+      const passed = { ...skipped, conclusion: "success" };
+      const result = runDigest(
+        { conversation: [stale], labels: ["review:cr"], checks: [skipped, skipped, passed] },
+        "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
+    });
+
+    it("accepts the Greptile summary once it covers the current commit", () => {
+      const summary = (sha: string) =>
+        comment({
+          user: "greptile-apps[bot]",
+          kind: "Bot",
+          body: `<!-- greptile_summary -->\n\n<sub>Reviews (1) · Last reviewed commit: ["Change"](https://github.com/example/project/commit/${sha})</sub>`,
+        });
+      const stale = summary("def");
+      for (const labels of [[], ["review:greptile"]]) {
+        const result = runDigest(
+          { labels, conversations: [[stale], [stale], [summary("abc")]] },
+          "--watch",
+          "1",
+        );
+        expect(result.stdout).toContain("VERDICT green");
+      }
+      const staleQodo = sticky([]);
+      staleQodo.body = staleQodo.body.replace("abc0000", "def0000");
+      const takeover = runDigest({ conversation: [staleQodo, summary("abc")] });
+      expect(takeover.stdout).toContain("VERDICT green");
     });
 
     it("wakes the watch when an edit adds a finding", () => {
@@ -558,6 +834,28 @@ describe("pr-digest", () => {
       expect(result.stdout).toContain("VERDICT failures");
     });
 
+    it("ignores sibling metadata on the same commit and links the watched failure", () => {
+      const sibling = { context: "PR metadata #12", state: "failure" };
+      const run = "https://github.com/example/project/actions/runs/123";
+      const own = { context: "PR metadata #1", state: "failure", target_url: run };
+      const digest = createHash("sha256")
+        .update(JSON.stringify(["abc", "main", "Title", "Original"]) + "\n")
+        .digest("hex");
+      const success = { ...own, state: "success", description: `PR metadata ${digest}` };
+      const passed = runDigest({ statuses: [[sibling, success]] });
+      const edited = runDigest({ body: "Edited", statuses: [[success]] });
+      expect(edited.stdout).toContain("VERDICT failures");
+      expect(passed.stdout).toContain("VERDICT green");
+      const failed = runDigest(
+        { statuses: [[], [sibling], [sibling, own]], check: running },
+        "--watch",
+        "1",
+      );
+      expect(failed.stdout).toContain("VERDICT failures");
+      expect(failed.stdout).toContain(`STATUS PR metadata #1 failure ${run}`);
+      expect(failed.stdout).not.toContain(sibling.context);
+    });
+
     const deployAuth = {
       context: "Vercel",
       state: "failure",
@@ -588,6 +886,69 @@ describe("pr-digest", () => {
       const result = runDigest(
         { required: ["tests"], checks: [[passed, { ...running, name: "image" }]] },
         "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
+    });
+
+    it("waits for metadata to register even when the required size checks finish first", () => {
+      const name = "ci / Tests / Checks";
+      const check = { ...running, name, status: "completed", conclusion: "success" };
+      const sibling = { context: "PR metadata #12", state: "success" };
+      const result = runDigest({ required: [name], check, statuses: [[sibling]] });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("requires the trusted metadata status even when a PR job uses its name", () => {
+      const name = "ci / Tests / Checks";
+      const passed = { ...running, name, status: "completed", conclusion: "success" };
+      const checks = [[passed, { ...passed, name: "PR metadata #1" }]];
+      const result = runDigest({ required: [name], checks });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("reports a blocked metadata trigger instead of waiting for a status it cannot post", () => {
+      const name = "ci / Tests / Checks";
+      const check = { ...running, name, status: "completed", conclusion: "success" };
+      const blocked = {
+        name: "PR metadata",
+        event: "pull_request_target",
+        status: "completed",
+        conclusion: "startup_failure",
+        html_url: "https://github.com/example/project/actions/runs/7",
+      };
+      const result = runDigest({ required: [name], check, workflows: [[blocked]] }, "--watch", "1");
+      expect(result.stdout).toContain("VERDICT failures");
+    });
+
+    it("waits for pending metadata alongside static required checks", () => {
+      const status = { context: "PR metadata #1", state: "pending" };
+      const result = runDigest({ required: ["tests"], statuses: [[status]] });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("waits for the requested Web E2E result even before it registers", () => {
+      const passed = { ...running, name: "tests", status: "completed", conclusion: "success" };
+      const result = runDigest({ required: ["tests"], check: passed }, "--web-e2e", "1");
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("waits for Web E2E without waiting for unrelated optional checks", () => {
+      const passed = { ...running, name: "tests", status: "completed", conclusion: "success" };
+      const browser = { ...running, name: "Web E2E / Web E2E" };
+      const other = { ...running, name: "image" };
+      const finished = { ...browser, status: "completed", conclusion: "success" };
+      const result = runDigest(
+        {
+          required: ["tests"],
+          checks: [
+            [passed, browser, other],
+            [passed, browser, other],
+            [passed, finished, other],
+          ],
+        },
+        "--watch",
+        "--web-e2e",
         "1",
       );
       expect(result.stdout).toContain("VERDICT green");
@@ -659,7 +1020,6 @@ describe("pr-digest", () => {
     });
 
     it("keeps waiting on a failure that was already there", () => {
-      const started = Date.now();
       const passed = { ...running, status: "completed", conclusion: "success" };
       const result = runDigest(
         {
@@ -674,7 +1034,7 @@ describe("pr-digest", () => {
       );
       expect(result.status).toBe(0);
       expect(result.stdout).toContain("VERDICT failures");
-      expect(Date.now() - started).toBeGreaterThanOrEqual(2_000);
+      expect(result.polls).toBeGreaterThanOrEqual(3);
     });
   });
 });

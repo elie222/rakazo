@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkHomeArchive, packHome, unpackHome } from "./home-archive.js";
+import { checkHomeArchive, isArchivePath, packHome, unpackHome } from "./home-archive.js";
 
 const dirs: string[] = [];
 
@@ -140,34 +140,34 @@ describe("home archive", () => {
     });
   });
 
-  it("uses the shared 5 GiB save limit even with larger archive read bounds", async () => {
+  it("uses the shared 20 GiB save limit even with larger archive read bounds", async () => {
     const source = await tempDir();
     const handle = await open(path.join(source, "large.bin"), "w");
     try {
-      await handle.truncate(5 * 1024 ** 3 + 1);
+      await handle.truncate(20 * 1024 ** 3 + 1);
     } finally {
       await handle.close();
     }
     await expect(collect(packHome(source))).rejects.toEqual(new WorkspaceTooLargeError("bytes"));
   });
 
-  it("packs a home past 5 GiB when the configured save limit allows it", async () => {
+  it("packs a home past 20 GiB when the configured save limit allows it", async () => {
     const source = await tempDir();
     const handle = await open(path.join(source, "large.bin"), "w");
     try {
-      await handle.truncate(5 * 1024 ** 3 + 1);
+      await handle.truncate(20 * 1024 ** 3 + 1);
     } finally {
       await handle.close();
     }
     const limits = { maxBytes: 100 * 1024 ** 3, maxEntries: 10 };
-    const saveLimits = { maxBytes: 20 * 1024 ** 3, maxFiles: 1_000_000 };
+    const saveLimits = { maxBytes: 40 * 1024 ** 3, maxFiles: 1_000_000 };
     const packed = packHome(source, limits, saveLimits);
     // The size is checked before any content is read, so the first parts show it was accepted.
     const first = await packed.next();
     expect(first.done).toBe(false);
     await packed.return(undefined);
     await expect(
-      collect(packHome(source, limits, { ...saveLimits, maxBytes: 5 * 1024 ** 3 })),
+      collect(packHome(source, limits, { ...saveLimits, maxBytes: 20 * 1024 ** 3 })),
     ).rejects.toEqual(new WorkspaceTooLargeError("bytes"));
   });
 
@@ -274,10 +274,44 @@ describe("home archive", () => {
     ).rejects.toThrow(/too many files/);
   });
 
+  it("refuses the names a Windows host would read as a directory climb", () => {
+    for (const name of ["..\\..\\escaped", "a\\..\\b", ".. ", "...", "a/.. ."]) {
+      expect(isArchivePath(name, true)).toBe(false);
+    }
+    expect(isArchivePath("dir\\file.", true)).toBe(true);
+    // Where "/" is the only separator these are ordinary names, so such a home still restores.
+    expect(isArchivePath("..\\..\\escaped", false)).toBe(true);
+    expect(isArchivePath(".. ", false)).toBe(true);
+  });
+
   it("restores permission bits only, keeping files readable by their owner", async () => {
     const dest = path.join(await tempDir(), "home");
     await mkdir(dest);
     await unpackHome(once(archive(entry(2, "locked", "x", 0o4000 | 0o000))), dest);
     expect((await stat(path.join(dest, "locked"))).mode & 0o7777).toBe(0o600);
   });
+});
+
+it("keeps large payload blocks reusable after a one-byte edit in an earlier file", async () => {
+  const root = await tempDir();
+  const size = 1024 * 1024;
+  const payload = Buffer.alloc(size * 2, 7);
+  await writeFile(path.join(root, "marker"), "a");
+  await writeFile(path.join(root, "payload"), payload);
+  const previous: Buffer[] = [];
+  for await (const block of packHome(root)) previous.push(block);
+  await writeFile(path.join(root, "marker"), "b");
+  let written = 0;
+  async function* rebuild() {
+    for await (const block of packHome(root)) {
+      const reused = previous.find((old) => old.equals(block));
+      if (!reused) written += block.length;
+      yield reused ?? block;
+    }
+  }
+  const restored = await tempDir();
+  await unpackHome(rebuild(), restored);
+  expect(written).toBeLessThan(1024);
+  expect(await readFile(path.join(restored, "marker"), "utf8")).toBe("b");
+  expect((await readFile(path.join(restored, "payload"))).equals(payload)).toBe(true);
 });

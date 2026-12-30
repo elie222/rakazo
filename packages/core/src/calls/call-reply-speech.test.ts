@@ -84,6 +84,20 @@ describe("createCallReplySpeech", () => {
     expect(reply.speech.finish("run-1", final, "message-1")).toBe(final);
   });
 
+  it("holds a partial sentence across tool activity and retry updates", () => {
+    const reply = call();
+    expect(
+      reply.hear(
+        shownText("Booked for Fri"),
+        tool(),
+        progress({ activity: true, text: "Checking" }),
+        progress({ activity: true, text: "Retrying" }),
+        progress({ activity: true, text: "" }),
+      ),
+    ).toBe("");
+    expect(reply.hear(shownDelta("day."))).toBe("Booked for Friday.");
+  });
+
   it("never says tool status lines", () => {
     const reply = call();
     expect(

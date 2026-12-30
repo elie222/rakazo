@@ -1,4 +1,6 @@
 import type { BotAvatarSet } from "@rakazo/contracts";
+import type { GroupAvatarSlot } from "@rakazo/core";
+import { groupAvatarLayout } from "@rakazo/core";
 import type { CSSProperties } from "react";
 import { memo } from "react";
 import { BotAvatar } from "./bot-avatar.js";
@@ -65,31 +67,26 @@ export const GroupAvatar = memo(function GroupAvatar({
     );
   }
 
-  const pair = members.length === 2;
-  const miniSize = Math.round(size * (pair ? 0.65 : 0.54));
-  const positions: CSSProperties[] = pair
-    ? [
-        { top: 0, left: 0 },
-        { right: 0, bottom: 0 },
-      ]
-    : [
-        { top: 0, left: (size - miniSize) / 2 },
-        { bottom: 0, left: 0 },
-        { right: 0, bottom: 0 },
-      ];
-  const visibleMembers = members.slice(0, pair || members.length === 3 ? members.length : 2);
+  const layout = groupAvatarLayout(members);
+  const miniSize = Math.round(size * layout.scale);
+  const place = (slot: GroupAvatarSlot): CSSProperties => ({
+    ...(slot.x === "end"
+      ? { right: 0 }
+      : { left: slot.x === "center" ? (size - miniSize) / 2 : 0 }),
+    ...(slot.y === "end" ? { bottom: 0 } : { top: 0 }),
+  });
 
   return (
     <div
       className={cn("rakazo-group-avatar relative rounded-full select-none", className)}
       style={{ width: size, height: size, flex: "none" }}
     >
-      {visibleMembers.map((member, index) => (
+      {layout.shown.map(({ member, slot }, index) => (
         <div
           key={member.botId ?? index}
           className="absolute"
           style={{
-            ...positions[index],
+            ...place(slot),
             zIndex: index + 1,
             filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.6))",
           }}
@@ -103,7 +100,7 @@ export const GroupAvatar = memo(function GroupAvatar({
           />
         </div>
       ))}
-      {members.length > 3 ? (
+      {layout.more > 0 ? (
         <div
           aria-hidden="true"
           // off-scale: count must fit the mini avatar dot
@@ -113,7 +110,7 @@ export const GroupAvatar = memo(function GroupAvatar({
             height: miniSize,
           }}
         >
-          {`+${members.length - 2}`}
+          {`+${layout.more}`}
         </div>
       ) : null}
     </div>

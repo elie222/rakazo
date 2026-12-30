@@ -4,16 +4,17 @@ import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { routeSourceAddress } from "../../devices/transport/desktop-forwarding.js";
 import type { HostComputerRequest } from "./host-computer-protocol.js";
 import type { UserDeviceSocket } from "./user-device-gateway.js";
 import {
   createUserDeviceToken,
-  hashUserDeviceToken,
   USER_DEVICE_FORWARD_PATH,
   USER_DEVICE_OFFLINE_MESSAGE,
   UserDeviceHub,
@@ -31,6 +32,7 @@ interface DeviceRow {
   name: string;
   platform: string;
   tokenHash: string;
+  kind?: string;
   createdAt?: Date;
   revokedAt: Date | null;
   lastSeenAt: Date | null;
@@ -51,8 +53,17 @@ function fakePrisma() {
     typeof where.id === "string" ? [where.id] : (where.id?.in ?? [...devices.keys()]);
   const prisma = {
     userDevice: {
-      findUnique: async ({ where }: { where: { tokenHash: string } }) =>
-        [...devices.values()].find((row) => row.tokenHash === where.tokenHash) ?? null,
+      findUnique: async ({
+        where,
+      }: {
+        where: { tokenHash?: string; id?: string; kind?: string };
+      }) =>
+        [...devices.values()].find(
+          (row) =>
+            (where.id === undefined || row.id === where.id) &&
+            (where.tokenHash === undefined || row.tokenHash === where.tokenHash) &&
+            (where.kind === undefined || (row.kind ?? "computer") === where.kind),
+        ) ?? null,
       update: async ({ where, data }: { where: { id: string }; data: Partial<DeviceRow> }) =>
         Object.assign(devices.get(where.id)!, data),
       updateMany: async ({ where, data }: { where: { id: { in: string[] } }; data: object }) => {
@@ -63,12 +74,17 @@ function fakePrisma() {
         where,
         select,
       }: {
-        where: { id?: { in: string[] }; userId?: string };
+        where: { id?: { in: string[] }; userId?: string; kind?: string };
         select?: { connections?: { where: { heartbeatAt: { gt: Date } } } };
       }) =>
         where.userId !== undefined
           ? [...devices.values()]
-              .filter((row) => row.userId === where.userId && !row.revokedAt)
+              .filter(
+                (row) =>
+                  row.userId === where.userId &&
+                  !row.revokedAt &&
+                  (row.kind ?? "computer") === where.kind,
+              )
               .map((row) => ({
                 ...row,
                 connections: [...connections.values()].filter(
@@ -77,11 +93,29 @@ function fakePrisma() {
                     connection.heartbeatAt > select!.connections!.where.heartbeatAt.gt,
                 ),
               }))
-          : ids(where)
-              .map((id) => devices.get(id))
-              .filter((row) => row?.revokedAt),
-      findFirst: async ({ where }: { where: { userId: string; revokedAt: null } }) =>
-        [...devices.values()].find((row) => row.userId === where.userId && !row.revokedAt) ?? null,
+          : ids(where).flatMap((id) => devices.get(id) ?? []),
+      findFirst: async ({
+        where,
+        orderBy,
+      }: {
+        where: { id?: string; userId: string; revokedAt: null; kind: string };
+        orderBy?: { createdAt: "asc" | "desc" };
+      }) => {
+        const matches = [...devices.values()].filter(
+          (row) =>
+            (where.id === undefined || row.id === where.id) &&
+            row.userId === where.userId &&
+            !row.revokedAt &&
+            (row.kind ?? "computer") === where.kind,
+        );
+        if (orderBy) {
+          const direction = orderBy.createdAt === "asc" ? 1 : -1;
+          matches.sort(
+            (a, b) => direction * ((a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0)),
+          );
+        }
+        return matches[0] ?? null;
+      },
     },
     userDeviceConnection: {
       upsert: async ({ where, create }: { where: { deviceId: string }; create: ConnectionRow }) =>
@@ -102,7 +136,11 @@ function fakePrisma() {
       findFirst: async ({
         where,
       }: {
-        where: { deviceId?: string; heartbeatAt: { gt: Date }; device: { userId: string } };
+        where: {
+          deviceId?: string;
+          heartbeatAt: { gt: Date };
+          device: { userId: string; kind: string };
+        };
       }) => {
         const row = [...connections.values()]
           .filter((connection) => {
@@ -111,6 +149,7 @@ function fakePrisma() {
               device &&
               (where.deviceId === undefined || connection.deviceId === where.deviceId) &&
               device.userId === where.device.userId &&
+              (device.kind ?? "computer") === where.device.kind &&
               !device.revokedAt &&
               connection.heartbeatAt > where.heartbeatAt.gt
             );
@@ -147,7 +186,7 @@ class FakeSocket extends EventEmitter implements UserDeviceSocket {
   close(code?: number, reason?: string) {
     if (this.closed) return;
     this.closed = { code, reason };
-    this.emit("close");
+    this.emit("close", code, reason !== undefined ? Buffer.from(reason) : undefined);
   }
   ping() {
     this.pings += 1;
@@ -180,7 +219,7 @@ function setup() {
   const db = fakePrisma();
   db.deviceRows.set(device.id, {
     ...device,
-    tokenHash: hashUserDeviceToken("a".repeat(64)),
+    tokenHash: hashToken("a".repeat(64)),
     createdAt: new Date(0),
     revokedAt: null,
     lastSeenAt: null,
@@ -208,8 +247,8 @@ describe("device tokens", () => {
     const token = createUserDeviceToken();
     expect(token).toMatch(/^[a-f0-9]{64}$/);
     expect(createUserDeviceToken()).not.toBe(token);
-    expect(hashUserDeviceToken(token)).toMatch(/^[a-f0-9]{64}$/);
-    expect(hashUserDeviceToken(token)).not.toBe(token);
+    expect(hashToken(token)).toMatch(/^[a-f0-9]{64}$/);
+    expect(hashToken(token)).not.toBe(token);
   });
 
   it("accepts only a well-formed bearer", () => {
@@ -238,14 +277,70 @@ describe("device tokens", () => {
     expect(validUserDeviceForwardSecret(secret, secret)).toBe(false);
   });
 
-  it("advertises a bound host as is and a wildcard host by its network address", () => {
-    expect(userDeviceInternalAddress("127.0.0.1", 3100)).toBe("http://127.0.0.1:3100");
-    expect(userDeviceInternalAddress("::1", 3100)).toBe("http://[::1]:3100");
-    expect(userDeviceInternalAddress("0.0.0.0", 3100)).toMatch(/^http:\/\/.+:3100$/);
+  it("advertises a bound host as is and a wildcard host by its network address", async () => {
+    const databaseUrl = "postgres://rakazo@127.0.0.1:5432/rakazo";
+    await expect(
+      userDeviceInternalAddress({ apiHost: "127.0.0.1", port: 3100, databaseUrl }),
+    ).resolves.toBe("http://127.0.0.1:3100");
+    await expect(
+      userDeviceInternalAddress({ apiHost: "::1", port: 3100, databaseUrl }),
+    ).resolves.toBe("http://[::1]:3100");
+    await expect(
+      userDeviceInternalAddress({ apiHost: "0.0.0.0", port: 3100, databaseUrl }),
+    ).resolves.toMatch(/^http:\/\/.+:3100$/);
+  });
+
+  it("advertises a wildcard host on the network it reaches the database through", async () => {
+    const nic = (address: string) => ({
+      address,
+      netmask: "255.255.0.0",
+      family: "IPv4" as const,
+      mac: "02:42:ac:00:00:01",
+      internal: false,
+      cidr: `${address}/16`,
+    });
+    const address = await userDeviceInternalAddress(
+      { apiHost: "0.0.0.0", port: 3100, databaseUrl: "postgres://rakazo@postgres:5432/rakazo" },
+      {
+        interfaces: () => ({ eth0: [nic("172.20.0.2")], eth1: [nic("172.18.0.3")] }),
+        sourceAddress: async (host) => (host === "postgres" ? "172.18.0.3" : undefined),
+      },
+    );
+    expect(address).toBe("http://172.18.0.3:3100");
+  });
+
+  it("finds the local address routed to a host", async () => {
+    await expect(routeSourceAddress("127.0.0.1")).resolves.toBe("127.0.0.1");
   });
 });
 
 describe("user device gateway in the holding process", () => {
+  it("returns the earliest pairedSince date when the newer computer was inserted first", async () => {
+    const { devices, deviceRows } = setup();
+    const userId = "pair-order-user";
+    const earlier = new Date("2026-01-01T00:00:00.000Z");
+    const later = new Date("2026-01-02T00:00:00.000Z");
+    for (const [name, createdAt] of [
+      ["Later", later],
+      ["Earlier", earlier],
+    ] as const) {
+      deviceRows.set(name, {
+        id: name,
+        userId,
+        name,
+        platform: "linux",
+        kind: "computer",
+        tokenHash: hashToken(createUserDeviceToken()),
+        revokedAt: null,
+        lastSeenAt: null,
+        createdAt,
+      });
+    }
+    await expect(devices.pairedSince(userId)).resolves.toEqual(earlier);
+    await expect(devices.pairedSince(userId, "Later")).resolves.toEqual(later);
+    await expect(devices.pairedSince(userId, "missing")).resolves.toBeNull();
+  });
+
   it("streams values, skipping heartbeats, until done", async () => {
     const { hub, devices, connections } = setup();
     const socket = new FakeSocket();
@@ -431,24 +526,117 @@ describe("user device gateway in the holding process", () => {
     expect(socket.closed?.code).toBe(4001);
   });
 
-  it("closes a socket whose device was revoked elsewhere on the next heartbeat", async () => {
+  it("forwards a disconnect when another process at the same origin owns the socket", async () => {
+    const { hub, prisma } = setup();
+    const socket = new FakeSocket();
+    await hub.attach(device, socket);
+    const otherHub = new UserDeviceHub({ prisma, address: hub.address });
+    hubs.push(otherHub);
+    const started = deferred<void>();
+    const deliver = deferred<void>();
+    const devices = new UserDevices({
+      prisma,
+      forwardSecret: secret,
+      hub: otherHub,
+      fetch: async (input) => {
+        expect(String(input)).toBe(`${hub.address}/internal/user-devices/disconnect`);
+        started.resolve();
+        await deliver.promise;
+        hub.disconnect(device.id);
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    const finished = vi.fn();
+    const removal = devices.disconnect(device.id, "session-ended").then(finished);
+    await started.promise;
+    await Promise.resolve();
+    expect(finished).not.toHaveBeenCalled();
+    deliver.resolve();
+    await removal;
+    expect(socket.sent).toContainEqual({ type: "revoked" });
+  });
+
+  it("forwards a disconnect for a stale remote heartbeat without waiting for the network", async () => {
+    const { hub, prisma, connections } = setup();
+    const socket = new FakeSocket();
+    await hub.attach(device, socket);
+    connections.get(device.id)!.heartbeatAt = new Date(Date.now() - 10 * 60_000);
+    const deliver = deferred<void>();
+    const fetch = vi.fn(async () => {
+      await deliver.promise;
+      hub.disconnect(device.id, "session-ended");
+      return new Response(null, { status: 204 });
+    });
+    const devices = new UserDevices({ prisma, forwardSecret: secret, fetch });
+
+    await devices.disconnect(device.id, "session-ended", { background: true });
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(socket.closed).toBeUndefined();
+    deliver.resolve();
+    await deliver.promise;
+    expect(socket.closed?.code).toBe(4001);
+  });
+
+  it.each(["revoked", "deleted"] as const)(
+    "closes a %s device on the next heartbeat",
+    async (state) => {
+      vi.useFakeTimers();
+      const db = fakePrisma();
+      db.deviceRows.set(device.id, {
+        ...device,
+        tokenHash: "x",
+        revokedAt: null,
+        lastSeenAt: null,
+      });
+      const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
+      hubs.push(hub);
+      const socket = new FakeSocket();
+      await hub.attach(device, socket);
+      await vi.advanceTimersByTimeAsync(60);
+      expect(socket.pings).toBe(1);
+      if (state === "revoked") db.deviceRows.get(device.id)!.revokedAt = new Date();
+      else db.deviceRows.delete(device.id);
+      socket.emit("pong");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(socket.sent).toContainEqual(
+        state === "deleted" ? { type: "revoked", reason: "session-ended" } : { type: "revoked" },
+      );
+      expect(socket.closed?.code).toBe(4001);
+    },
+  );
+
+  it("terminates a socket after two missed heartbeats and logs the timeout", async () => {
     vi.useFakeTimers();
+    const warn = vi.spyOn(getLogger(), "warn");
     const db = fakePrisma();
     db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
     const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
     hubs.push(hub);
+    const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
     const socket = new FakeSocket();
-    await hub.attach(device, socket);
-    await vi.advanceTimersByTimeAsync(60);
-    expect(socket.pings).toBe(1);
-    db.deviceRows.get(device.id)!.revokedAt = new Date();
-    socket.emit("pong");
+    const connectionId = await hub.attach(device, socket);
+    const pending = collect(devices.request("user-1", environment, new AbortController().signal));
+    await socket.nextRequest();
+    const settled = expect(pending).rejects.toThrow("Your computer disconnected");
+    await vi.advanceTimersByTimeAsync(110);
+    expect(socket.pings).toBe(2);
+    expect(socket.closed).toBeUndefined();
+    expect(warn).not.toHaveBeenCalledWith("user device heartbeat timeout", expect.anything());
     await vi.advanceTimersByTimeAsync(50);
-    expect(socket.sent).toContainEqual({ type: "revoked" });
-    expect(socket.closed?.code).toBe(4001);
+    await settled;
+    expect(socket.closed).toEqual({ code: undefined, reason: undefined });
+    expect(warn).toHaveBeenCalledWith("user device heartbeat timeout", {
+      "device.id": device.id,
+      "connection.id": connectionId,
+      platform: device.platform,
+      durationMs: expect.any(Number),
+      inFlightCount: 1,
+    });
   });
 
-  it("terminates a socket that stopped answering pings", async () => {
+  it("refreshes liveness on incoming ping and messages so active sockets survive the heartbeat", async () => {
     vi.useFakeTimers();
     const db = fakePrisma();
     db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
@@ -457,7 +645,113 @@ describe("user device gateway in the holding process", () => {
     const socket = new FakeSocket();
     await hub.attach(device, socket);
     await vi.advanceTimersByTimeAsync(110);
-    expect(socket.closed).toEqual({ code: undefined, reason: undefined });
+    expect(socket.pings).toBe(2);
+    socket.emit("ping");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(socket.closed).toBeUndefined();
+    expect(socket.pings).toBe(4);
+    socket.reply("in-flight", { heartbeat: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(socket.closed).toBeUndefined();
+    expect(socket.pings).toBe(6);
+  });
+
+  it("drains in-flight requests before closing with 1001 and bounds the wait by graceMs", async () => {
+    vi.useFakeTimers();
+    const { hub, devices, deviceRows } = setup();
+    const secondDevice = { ...device, id: "device-2", name: "Desk PC" };
+    deviceRows.set(secondDevice.id, {
+      ...deviceRows.get(device.id)!,
+      ...secondDevice,
+      createdAt: new Date(1),
+    });
+
+    const busy = new FakeSocket();
+    const idle = new FakeSocket();
+    await hub.attach(device, busy);
+    await hub.attach(secondDevice, idle);
+
+    const pending = collect(
+      devices.request("user-1", environment, new AbortController().signal, device.id),
+    );
+    const { id } = await busy.nextRequest();
+
+    let closed = false;
+    const closing = hub.close({ graceMs: 5_000 }).then(() => {
+      closed = true;
+    });
+    await Promise.resolve();
+    expect(idle.closed).toEqual({ code: 1001, reason: "Server restarting" });
+    expect(busy.closed).toBeUndefined();
+    expect(closed).toBe(false);
+    expect(hub.holds({ deviceId: device.id, userId: device.userId, connectionId: "any" })).toBe(
+      false,
+    );
+
+    busy.reply(id, { value: "finished" });
+    busy.reply(id, { done: true });
+    await expect(pending).resolves.toEqual(["finished"]);
+    await closing;
+    expect(busy.closed).toEqual({ code: 1001, reason: "Server restarting" });
+
+    // A hung request is still closed cleanly with 1001 when graceMs expires.
+    const next = setup();
+    const hung = new FakeSocket();
+    await next.hub.attach(device, hung);
+    const stuck = collect(
+      next.devices.request("user-1", environment, new AbortController().signal, device.id),
+    );
+    await hung.nextRequest();
+    const failed = expect(stuck).rejects.toThrow("Your computer disconnected");
+    const bounded = next.hub.close({ graceMs: 500 });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(hung.closed).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await bounded;
+    await failed;
+    expect(hung.closed).toEqual({ code: 1001, reason: "Server restarting" });
+  });
+
+  it("logs close context when a device socket drops and when heartbeat ping fails", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(getLogger(), "warn");
+    const db = fakePrisma();
+    db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
+    const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
+    hubs.push(hub);
+    const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
+
+    const first = new FakeSocket();
+    const firstId = await hub.attach(device, first);
+    const pending = collect(devices.request("user-1", environment, new AbortController().signal));
+    await first.nextRequest();
+    first.close(1006, "network drop\r\nforged line\x1b[31m");
+    await expect(pending).rejects.toThrow("Your computer disconnected");
+    expect(warn).toHaveBeenCalledWith("user device socket closed", {
+      "device.id": device.id,
+      "connection.id": firstId,
+      platform: device.platform,
+      code: 1006,
+      reason: "network drop forged line [31m",
+      durationMs: expect.any(Number),
+      inFlightCount: 1,
+    });
+
+    const second = new FakeSocket();
+    second.ping = () => {
+      throw new Error("ping broken");
+    };
+    const secondId = await hub.attach(device, second);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(second.closed).toEqual({ code: undefined, reason: undefined });
+    expect(warn).toHaveBeenCalledWith("user device heartbeat ping failed", {
+      "device.id": device.id,
+      "connection.id": secondId,
+      platform: device.platform,
+      durationMs: expect.any(Number),
+      inFlightCount: 0,
+      error: expect.any(Error),
+    });
   });
 
   it("closes a socket that errors instead of crashing the process", async () => {
@@ -536,7 +830,7 @@ describe("user device gateway from another process", () => {
     await vi.waitFor(() => expect(socket.sent).toContainEqual({ type: "cancel", id }));
   });
 
-  it("is offline when the holding process is unreachable or no longer holds the socket", async () => {
+  it("reports a forwarding failure when the holding process is unreachable", async () => {
     const { hub, prisma } = setup();
     await hub.attach(device, new FakeSocket());
     const unreachable = new UserDevices({
@@ -548,16 +842,21 @@ describe("user device gateway from another process", () => {
     });
     const signal = new AbortController().signal;
     await expect(collect(unreachable.request("user-1", environment, signal))).rejects.toThrow(
-      USER_DEVICE_OFFLINE_MESSAGE,
+      "Rakazo could not reach your computer. Check the result before retrying.",
     );
+  });
+
+  it("is offline when the holding process no longer holds the socket", async () => {
+    const { hub, prisma } = setup();
+    await hub.attach(device, new FakeSocket());
     const moved = new UserDevices({
       prisma,
       forwardSecret: secret,
       fetch: (async () => new Response(null, { status: 409 })) as typeof fetch,
     });
-    await expect(collect(moved.request("user-1", environment, signal))).rejects.toThrow(
-      USER_DEVICE_OFFLINE_MESSAGE,
-    );
+    await expect(
+      collect(moved.request("user-1", environment, new AbortController().signal)),
+    ).rejects.toThrow(USER_DEVICE_OFFLINE_MESSAGE);
   });
 
   it("refuses a forwarded request for a connection this process does not hold", async () => {
@@ -754,5 +1053,69 @@ describe("device socket upgrade", () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it("orders competing upserts and deletes without blocking a replacement on old cleanup", async () => {
+    const { hub, prisma, connections } = setup();
+    const firstEntered = deferred<void>();
+    const releaseFirstUpsert = deferred<void>();
+    const releaseFirstDelete = deferred<void>();
+    const originalUpsert = prisma.userDeviceConnection.upsert.bind(prisma.userDeviceConnection);
+    const originalDeleteMany = prisma.userDeviceConnection.deleteMany.bind(
+      prisma.userDeviceConnection,
+    );
+    vi.spyOn(prisma.userDeviceConnection, "upsert").mockImplementationOnce((async (args: never) => {
+      firstEntered.resolve();
+      await releaseFirstUpsert.promise;
+      return originalUpsert(args);
+    }) as never);
+    vi.spyOn(prisma.userDeviceConnection, "deleteMany").mockImplementationOnce((async (
+      args: never,
+    ) => {
+      await releaseFirstDelete.promise;
+      return originalDeleteMany(args);
+    }) as never);
+
+    const first = new FakeSocket();
+    const attachFirst = hub.attach(device, first);
+    await firstEntered.promise;
+
+    // Replace while the first socket's upsert is actually in flight and its delete is paused.
+    const second = new FakeSocket();
+    const attachSecond = hub.attach(device, second);
+    releaseFirstUpsert.resolve();
+    const [firstId, secondId] = await Promise.all([attachFirst, attachSecond]);
+
+    expect(firstId).not.toBe(secondId);
+    // Replacement published without waiting on the old socket's deleteMany.
+    expect(connections.get(device.id)?.connectionId).toBe(secondId);
+    expect(
+      hub.holds({
+        deviceId: device.id,
+        connectionId: secondId,
+        userId: device.userId,
+      }),
+    ).toBe(true);
+
+    // Completing the old socket's deleteMany leaves the replacement row intact.
+    releaseFirstDelete.resolve();
+    await Promise.resolve();
+    expect(connections.get(device.id)?.connectionId).toBe(secondId);
+
+    // Closing a socket while its own upsert is in flight still removes its row once the upsert finishes.
+    const thirdEntered = deferred<void>();
+    const releaseThirdUpsert = deferred<void>();
+    vi.spyOn(prisma.userDeviceConnection, "upsert").mockImplementationOnce((async (args: never) => {
+      thirdEntered.resolve();
+      await releaseThirdUpsert.promise;
+      return originalUpsert(args);
+    }) as never);
+    const third = new FakeSocket();
+    const attachThird = hub.attach(device, third);
+    await thirdEntered.promise;
+    third.close();
+    releaseThirdUpsert.resolve();
+    await attachThird;
+    await vi.waitFor(() => expect(connections.get(device.id)).toBeUndefined());
   });
 });

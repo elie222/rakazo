@@ -2,7 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import { useListSearch, useTimeout } from "@rakazo/chat-ui/hooks";
 import { withConnectionName } from "@rakazo/contracts";
 import type { ChatModelChoice } from "@rakazo/core";
-import { groupModelChoices, modelChoiceSearchText, modelMark } from "@rakazo/core";
+import {
+  collapseOlderModels,
+  collapseVendorSections,
+  groupModelChoices,
+  modelChoiceSearchText,
+  modelMark,
+} from "@rakazo/core";
 import { useNavigation } from "expo-router";
 import type { ReactElement } from "react";
 import {
@@ -45,8 +51,11 @@ export function ModelPickerList({
   emptyMessage,
   connectChoices,
   header,
+  latestOnly = false,
 }: {
   choices: readonly ChatModelChoice[] | null;
+  /** List each model's newest version, with the older ones behind Show more. */
+  latestOnly?: boolean;
   /** Settings for the chosen model, above the list so they never need a scroll. */
   header?: ReactElement;
   /** Providers that need a connection first, listed after the models. */
@@ -78,20 +87,6 @@ export function ModelPickerList({
     initialScroll.current.cancelled = true;
     setRetryingScroll(false);
   }, []);
-  useTimeout(
-    () => {
-      const state = initialScroll.current;
-      if (!state.cancelled && state.target) {
-        list.current?.scrollToLocation({
-          sectionIndex: state.target.sectionIndex,
-          itemIndex: state.target.itemIndex,
-          viewPosition: 0.5,
-          animated: false,
-        });
-      }
-    },
-    retryingScroll ? 100 : null,
-  );
   const rows = [
     ...(choices ?? []).map((choice) => ({ choice, connect: false })),
     ...(connectChoices ?? []).map((choice) => ({
@@ -127,14 +122,29 @@ export function ModelPickerList({
     });
   }, [navigation, t, changeQuery, showSearch]);
 
+  // Older versions and excess models wait behind Show more, one provider at a time;
+  // long-tail aggregator vendors wait behind More providers. Searching reveals all matches.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [showAllProviders, setShowAllProviders] = useState(false);
+  const searching = Boolean(query.trim());
   const sections = useMemo(() => {
     if (!choices) return [];
-    const models = groupModelChoices(
+    const grouped = groupModelChoices(
       visible.flatMap((row) => (row.connect ? [] : [row.choice])),
       "",
+    );
+    const shouldCollapse = latestOnly && !searching;
+    const vendorSections = shouldCollapse
+      ? collapseVendorSections(grouped, selectedKey, showAllProviders)
+      : { sections: grouped, collapsed: false };
+    const models = (
+      shouldCollapse
+        ? collapseOlderModels(vendorSections.sections, selectedKey, expanded)
+        : vendorSections.sections.map((section) => ({ ...section, collapsed: false }))
     ).map((section) => ({
       ...section,
       connect: false,
+      moreProviders: false,
       heading:
         providerLabel && section.heading === providerLabel
           ? undefined
@@ -142,15 +152,72 @@ export function ModelPickerList({
             ? section.heading.slice(0, -withConnectionName("", providerLabel).length)
             : section.heading,
     }));
+    const moreProvidersSection = vendorSections.collapsed
+      ? [
+          {
+            key: "more-providers",
+            heading: undefined,
+            collapsed: false,
+            connect: false,
+            moreProviders: true,
+            data: [{ key: "more-providers", label: t`More providers` } as ChatModelChoice],
+          },
+        ]
+      : [];
     const connect = groupModelChoices(
       visible.flatMap((row) => (row.connect ? [row.choice] : [])),
       "",
     ).flatMap((section) => section.data);
-    return connect.length
-      ? [...models, { key: "connect", heading: undefined, connect: true, data: connect }]
-      : models;
-  }, [choices, visible, providerLabel]);
+    return [
+      ...models,
+      ...moreProvidersSection,
+      ...(connect.length
+        ? [
+            {
+              key: "connect",
+              heading: undefined,
+              collapsed: false,
+              connect: true,
+              moreProviders: false,
+              data: connect,
+            },
+          ]
+        : []),
+    ];
+  }, [
+    choices,
+    visible,
+    providerLabel,
+    selectedKey,
+    expanded,
+    showAllProviders,
+    latestOnly,
+    searching,
+    t,
+  ]);
   const opensAtTop = Boolean(header);
+  const sectionsRef = useRef(sections);
+  useLayoutEffect(() => {
+    sectionsRef.current = sections;
+  }, [sections]);
+  const scrollToTarget = useCallback((target: { sectionIndex: number; itemIndex: number }) => {
+    const section = sectionsRef.current[target.sectionIndex];
+    if (!section || target.itemIndex < 0 || target.itemIndex >= section.data.length) return;
+    list.current?.scrollToLocation({
+      sectionIndex: target.sectionIndex,
+      itemIndex: target.itemIndex,
+      viewPosition: 0.5,
+      animated: false,
+    });
+  }, []);
+  useTimeout(
+    () => {
+      setRetryingScroll(false);
+      const state = initialScroll.current;
+      if (!state.cancelled && state.target) scrollToTarget(state.target);
+    },
+    retryingScroll ? 100 : null,
+  );
   useLayoutEffect(() => {
     const state = initialScroll.current;
     // A header holds settings meant to be seen first, so the list opens at the top.
@@ -184,14 +251,9 @@ export function ModelPickerList({
         viewableItems.some((item) => item.index !== null && item.item.key === state.target?.key)
       )
         return;
-      list.current?.scrollToLocation({
-        sectionIndex: state.target.sectionIndex,
-        itemIndex: state.target.itemIndex,
-        viewPosition: 0.5,
-        animated: false,
-      });
+      scrollToTarget(state.target);
     },
-    [],
+    [scrollToTarget],
   );
 
   const retryInitialSelection = useCallback(
@@ -254,7 +316,22 @@ export function ModelPickerList({
           </View>
         ) : null
       }
-      renderSectionFooter={() => <View style={styles.sectionGap} />}
+      renderSectionFooter={({ section }) => (
+        <>
+          {section.collapsed ? (
+            <View style={[styles.cell, styles.last]}>
+              <View style={styles.separator} />
+              <SettingsRow
+                accessibilityRole="button"
+                title={t`Show more`}
+                tinted
+                onPress={() => setExpanded(new Set(expanded).add(section.key))}
+              />
+            </View>
+          ) : null}
+          <View style={styles.sectionGap} />
+        </>
+      )}
       keyExtractor={(choice) => choice.key || "space-default"}
       ItemSeparatorComponent={() => (
         <View style={styles.cell}>
@@ -279,18 +356,30 @@ export function ModelPickerList({
         )
       }
       renderItem={({ item, index, section }) => {
+        if (section.moreProviders) {
+          return (
+            <View style={[styles.cell, styles.first, styles.last]}>
+              <SettingsRow
+                accessibilityRole="button"
+                title={item.label}
+                tinted
+                onPress={() => setShowAllProviders(true)}
+              />
+            </View>
+          );
+        }
         const selected = item.key === selectedKey;
         return (
           <View
             style={[
               styles.cell,
               index === 0 && styles.first,
-              index === section.data.length - 1 && styles.last,
+              index === section.data.length - 1 && !section.collapsed && styles.last,
             ]}
           >
             <SettingsRow
               accessibilityRole="button"
-              accessibilityLabel={item.label}
+              accessibilityLabel={item.detail ? `${item.label}, ${item.detail}` : item.label}
               accessibilityHint={item.images === false ? t`Can't read images` : undefined}
               accessibilityState={{ selected }}
               onPress={() => onSelect(item)}

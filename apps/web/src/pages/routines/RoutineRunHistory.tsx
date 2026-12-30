@@ -6,10 +6,11 @@ import {
   normalizeRunError,
   routineHistoryPage,
   routineRunAt,
+  runErrorDisplay,
 } from "@rakazo/core";
 import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
 import { translateRunError } from "@rakazo/i18n/run-error";
-import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
+import { Button, Disclosure, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -37,9 +38,21 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
         <Trans>Run history</Trans>
       </SectionHeading>
       {history.isError ? (
-        <p role="alert" className="mt-2 text-body text-destructive">
-          <Trans>Could not load run history</Trans>
-        </p>
+        <div className="mt-2">
+          <p role="alert" className="text-body text-destructive">
+            <Trans>Could not load run history</Trans>
+          </p>
+          {!history.isFetchNextPageError ? (
+            <Button
+              variant="text"
+              disabled={history.isFetching}
+              onClick={() => void history.refetch({ cancelRefetch: false })}
+              className="mt-1 font-normal"
+            >
+              <Trans>Try again</Trans>
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {runs === null ? (
         history.isPending ? (
@@ -57,8 +70,8 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
       {history.hasNextPage ? (
         <Button
           variant="text"
-          disabled={history.isFetchingNextPage}
-          onClick={() => void history.fetchNextPage()}
+          disabled={history.isFetching}
+          onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
           className="mt-1 font-normal"
         >
           <Trans>Load older runs</Trans>
@@ -108,14 +121,24 @@ function RunRow({ run }: { run: RoutineRun }) {
         <div className={lineClass}>{line}</div>
       )}
       {run.status === "failed" && run.error ? (
-        <div className="-mt-1 pb-2 text-destructive">
-          <p>{normalizeRunError(run.error, translateRunError, locale).summary}</p>
-          <details key={run.error} className="mt-1">
-            <summary className="w-fit cursor-pointer">{t`Details`}</summary>
-            <pre className="mt-2 whitespace-pre-wrap break-words text-label">{run.error}</pre>
-          </details>
-        </div>
+        <FailedRunError error={run.error} locale={locale} />
       ) : null}
     </li>
+  );
+}
+
+function FailedRunError({ error, locale }: { error: string; locale: string }) {
+  const { t } = useLingui();
+  const classified = normalizeRunError(error, translateRunError, locale);
+  const display = runErrorDisplay(classified);
+  return (
+    <div className="-mt-1 pb-2 text-destructive">
+      <p>{display?.headline ?? classified.summary}</p>
+      {display?.hasMoreDetails ? (
+        <Disclosure key={error} className="mt-1" summary={t`Details`}>
+          <pre className="mt-2 whitespace-pre-wrap break-words text-label">{error}</pre>
+        </Disclosure>
+      ) : null}
+    </div>
   );
 }

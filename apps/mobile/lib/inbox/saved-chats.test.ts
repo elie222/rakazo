@@ -15,6 +15,8 @@ import {
   SAVED_CHATS,
   SAVED_CHATS_MAX_BYTES,
   savedChatsScope,
+  savedChatTarget,
+  saveInbox,
   writeSavedInbox,
   writeSavedThread,
 } from "./saved-chats";
@@ -178,6 +180,13 @@ beforeEach(() => {
 });
 
 const verified = { ...scope };
+it("does not restore the old transcript when the same bot changes chats", () => {
+  const snapshot = thread(1);
+  writeSavedThread(scope, "bot:bot-a", snapshot);
+  expect(readSavedThread(scope, "bot:bot-a", "new-thread")).toBeNull();
+  expect(readSavedThread(scope, "bot:bot-a", snapshot.threadId)?.messages).toHaveLength(1);
+});
+
 it("round trips only what the inbox shows", () => {
   expect(readSavedInbox(scope)).toBeNull();
   writeSavedInbox(scope, navigation, me);
@@ -189,7 +198,9 @@ it("round trips only what the inbox shows", () => {
   const saved = readSavedThread(scope, "bot:bot-a")!;
   expect(saved.messages).toHaveLength(SAVED_CHAT_MESSAGES);
   expect(saved.run).toBeNull();
-  expect(saved).not.toHaveProperty("cursor");
+  // The event cursor is retained so a failed opening fetch can resume the subscription from
+  // the saved watermark instead of replaying from -1 (rakazo#8448).
+  expect(saved.cursor).toBe(42);
 });
 
 it.each([{ apiBase: "https://other.example.test" }, { userId: "user-b" }, { spaceId: "space-b" }])(
@@ -295,6 +306,29 @@ it("caps total bytes across Spaces before admitting another transcript", () => {
   expect(bytes).toBeLessThanOrEqual(SAVED_CHATS_MAX_BYTES);
   expect(state.files.size).toBeLessThan(SAVED_CHATS);
   expect(readSavedThread(scope, "bot:bot-0")).toBeNull();
+});
+
+it("drops the saved copies of chats a listed Space no longer has", async () => {
+  const save = (target: { botId?: string; groupId?: string }, spaceId = "space-a") =>
+    writeSavedThread({ ...scope, spaceId }, savedChatTarget(target), { ...thread(1), ...target });
+  save({ botId: "bot-a" });
+  save({ botId: "bot-gone" });
+  save({ botId: undefined, groupId: "group-a" });
+  save({ botId: undefined, groupId: "group-gone" });
+  save({ botId: "bot-b" }, "space-unlisted");
+  const spaces = [{ id: "space-a", bots: [bot], groups: [group] }];
+  saveInbox(scope, { ...navigation, spaces } as unknown as MobileSpaceNavigation, me);
+
+  const saved = () =>
+    [...state.files.keys()].map((path) => decodeURIComponent(path.split("/").at(-1)!)).sort();
+  await vi.waitFor(() =>
+    expect(saved()).toEqual([
+      "bot:bot-a.json",
+      "bot:bot-b.json",
+      "group:group-a.json",
+      "inbox.json",
+    ]),
+  );
 });
 
 it("clears everything", () => {

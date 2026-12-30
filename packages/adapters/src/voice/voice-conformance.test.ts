@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CartesiaVoiceProvider } from "../providers/voice/cartesia/cartesia-voice.js";
 import { ElevenLabsVoiceProvider } from "../providers/voice/elevenlabs/elevenlabs-voice.js";
 import { FishAudioVoiceProvider } from "../providers/voice/fish-audio/fish-audio-voice.js";
+import { GoogleVoiceProvider } from "../providers/voice/google/google-voice.js";
 import type { SayRunner } from "../providers/voice/macos/macos-voice.js";
 import { MacOsVoiceProvider } from "../providers/voice/macos/macos-voice.js";
+import { ChatGptVoiceProvider } from "../providers/voice/openai/chatgpt-voice.js";
 import { OpenAIVoiceProvider } from "../providers/voice/openai/openai-voice.js";
 import {
   OpenAiCompatibleVoiceProvider,
@@ -103,6 +105,13 @@ interface VoiceConformanceFixture {
 
 const TEST_KEY = "test-voice-key";
 const bearer = { authorization: `Bearer ${TEST_KEY}` };
+const CHATGPT_JWT = [
+  "eyJhbGciOiJub25lIn0",
+  Buffer.from(
+    JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-1" } }),
+  ).toString("base64url"),
+  "",
+].join(".");
 
 const SPEECH_SERVER = "https://192.0.2.10:8880/v1";
 
@@ -150,6 +159,48 @@ const fixtures: Record<VoiceProviderId, VoiceConformanceFixture> = {
         answer: transcript,
         form: ["model", "file"],
       },
+    },
+  },
+  "openai-codex": {
+    provider: () => new ChatGptVoiceProvider(),
+    apiKey: CHATGPT_JWT,
+  },
+  google: {
+    provider: () => new GoogleVoiceProvider(),
+    apiKey: TEST_KEY,
+    auth: { "x-goog-api-key": TEST_KEY },
+    routes: {
+      "GET https://generativelanguage.googleapis.com/v1beta/models": () =>
+        Response.json({ models: [] }),
+      "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent":
+        {
+          answer: () =>
+            Response.json({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: "audio/pcm;rate=24000",
+                          data: Buffer.from([0, 0, 1, 0]).toString("base64"),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          json: ["contents", "generationConfig"],
+        },
+      "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent":
+        {
+          answer: () =>
+            Response.json({
+              candidates: [{ content: { parts: [{ text: TRANSCRIPT }] } }],
+            }),
+          json: ["contents"],
+        },
     },
   },
   cartesia: {
@@ -307,6 +358,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("keeps a Google speech quota rejection separate from a billing failure", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      {
+        error: { status: "RESOURCE_EXHAUSTED", message: "Check billing for quota details" },
+      },
+      { status: 429 },
+    ),
+  );
+  await expect(
+    new GoogleVoiceProvider().synthesize(
+      { apiKey: TEST_KEY, voiceId: "Aoede", text: "Hello" },
+      ctx,
+    ),
+  ).rejects.toMatchObject({ status: 429, reason: "RESOURCE_EXHAUSTED" });
+});
+
 const kinds = Object.keys(fixtures) as VoiceProviderId[];
 
 describe.each(kinds)("%s voice conformance", (kind) => {
@@ -320,9 +388,9 @@ describe.each(kinds)("%s voice conformance", (kind) => {
     expect(VoiceCatalogEntrySchema.safeParse({ id: kind, ...definition.catalog }).success).toBe(
       true,
     );
-    // Every provider lists voices and speaks; the tests below call both.
+    // Every provider lists voices; live-only providers do not synthesize standalone clips.
     expect(described.capabilities.catalog).toBe(true);
-    expect(described.capabilities.synthesize).toBe(true);
+    expect(described.capabilities.synthesize).toBe(!definition.catalog.realtimeOnly);
     expect(described.capabilities.transcribe).toBe(definition.catalog.transcribe);
     expect(typeof provider.transcribe === "function").toBe(definition.catalog.transcribe);
     expect(Boolean(described.capabilities.languages)).toBe(Boolean(definition.catalog.languages));
@@ -338,6 +406,7 @@ describe.each(kinds)("%s voice conformance", (kind) => {
       expect(voice.id).not.toBe("");
       expect(voice.label).not.toBe("");
     }
+    if (!provider.describe().capabilities.synthesize) return;
     const clip = await provider.synthesize(
       { apiKey, voiceId: voices[0]!.id, text: "Hello there." },
       ctx,

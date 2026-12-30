@@ -6,6 +6,7 @@ import type { ElectronAutoUpdater, UpdaterEvent } from "./auto-update.js";
 import {
   classifyUpdaterFailure,
   DesktopUpdateController,
+  INSTALL_BEFORE_QUIT_TIMEOUT_MS,
   initialUpdateState,
   MIN_CHECK_INTERVAL_MS,
   reduceUpdateState,
@@ -32,6 +33,7 @@ function fakeUpdater(overrides: Partial<ElectronAutoUpdater> = {}) {
   const updater: ElectronAutoUpdater = {
     autoDownload: true,
     autoInstallOnAppQuit: false,
+    autoRunAppAfterInstall: true,
     allowDowngrade: true,
     allowPrerelease: true,
     disableWebInstaller: false,
@@ -654,7 +656,7 @@ describe("DesktopUpdateController", () => {
       message: "The update could not be completed. Try again later.",
     });
     vi.mocked(fake.updater.quitAndInstall).mockImplementation(() => undefined);
-    expect(await controller.install()).toMatchObject({ phase: "ready", message: null });
+    expect(await controller.install()).toMatchObject({ phase: "installing", message: null });
     expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(3);
     expect(fake.updater.downloadUpdate).toHaveBeenCalledTimes(1);
   });
@@ -680,7 +682,7 @@ describe("DesktopUpdateController", () => {
     await controller.check(false);
     await vi.waitFor(() => expect(controller.state().phase).toBe("ready"));
 
-    expect(await controller.install()).toMatchObject({ phase: "ready", message: null });
+    expect(await controller.install()).toMatchObject({ phase: "installing", message: null });
     expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
 
     fake.emit("error", new Error("installer failed after returning"));
@@ -691,7 +693,7 @@ describe("DesktopUpdateController", () => {
     });
     expect(onInstallFailure).toHaveBeenCalledTimes(1);
 
-    expect(await controller.install()).toMatchObject({ phase: "ready", message: null });
+    expect(await controller.install()).toMatchObject({ phase: "installing", message: null });
     expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(2);
     expect(fake.updater.downloadUpdate).toHaveBeenCalledTimes(1);
   });
@@ -714,7 +716,7 @@ describe("DesktopUpdateController", () => {
 
     fake.emit("error", new Error("socket hang up"));
     expect(controller.state()).toEqual(ready);
-    expect(await controller.install()).toMatchObject({ phase: "ready", message: null });
+    expect(await controller.install()).toMatchObject({ phase: "installing", message: null });
     expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
@@ -911,5 +913,110 @@ describe("DesktopUpdateController", () => {
       controller.installOnQuit();
       expect(fake.updater.quitAndInstall).not.toHaveBeenCalled();
     });
+  });
+
+  describe("when the app reads its installed version", () => {
+    function readyUpdater() {
+      let fake: ReturnType<typeof fakeUpdater>;
+      fake = fakeUpdater({
+        checkForUpdates: vi.fn(async () => {
+          fake.emit("checking-for-update");
+          fake.emit("update-available", { version: "0.2.0" });
+        }),
+        downloadUpdate: vi.fn(async () => {
+          fake.emit("update-downloaded", { version: "0.2.0" });
+        }),
+      });
+      return fake;
+    }
+
+    async function readyController(installed: string | null | (() => string | null)) {
+      const fake = readyUpdater();
+      const env = {
+        ...packaged,
+        installedVersion: typeof installed === "function" ? installed : () => installed,
+      };
+      const controller = new DesktopUpdateController(env, async () => fake.updater, clock);
+      await controller.check(false);
+      await vi.waitFor(() => expect(controller.state().phase).toBe("ready"));
+      return { fake, controller };
+    }
+
+    it("stages the update itself before quitting, without relaunching", async () => {
+      const { fake, controller } = await readyController("0.1.0");
+      expect(fake.updater.autoInstallOnAppQuit).toBe(false);
+      expect(controller.installBeforeQuit()).toBeInstanceOf(Promise);
+      expect(controller.installBeforeQuit()).toBeNull();
+      expect(fake.updater.autoRunAppAfterInstall).toBe(false);
+      expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips a download once another install replaced the app on disk", async () => {
+      const { fake, controller } = await readyController("0.3.0");
+      expect(controller.installedElsewhere()).toBe(true);
+      expect(controller.installBeforeQuit()).toBeNull();
+      expect(fake.updater.quitAndInstall).not.toHaveBeenCalled();
+    });
+
+    it("skips a download while the app on disk is being replaced", async () => {
+      const { fake, controller } = await readyController(null);
+      expect(controller.installBeforeQuit()).toBeNull();
+      expect(fake.updater.quitAndInstall).not.toHaveBeenCalled();
+    });
+
+    it("does not lock out install() if installBeforeQuit() skipped because disk version differed", async () => {
+      let diskVersion: string | null = "0.3.0";
+      const { fake, controller } = await readyController(() => diskVersion);
+      expect(controller.installBeforeQuit()).toBeNull();
+      expect(fake.updater.quitAndInstall).not.toHaveBeenCalled();
+      diskVersion = "0.1.0";
+      await controller.install();
+      expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets the app quit when staging fails", async () => {
+      const { fake, controller } = await readyController("0.1.0");
+      const installing = controller.installBeforeQuit();
+      fake.emit("error", new Error("Squirrel could not stage the update"));
+      await expect(installing).resolves.toBeUndefined();
+      expect(controller.installBeforeQuit()).toBeNull();
+    });
+
+    it("lets the app quit when staging never finishes", async () => {
+      const { controller } = await readyController("0.1.0");
+      vi.useFakeTimers();
+      try {
+        const installing = controller.installBeforeQuit();
+        vi.advanceTimersByTime(INSTALL_BEFORE_QUIT_TIMEOUT_MS);
+        await expect(installing).resolves.toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("turns off autoInstallOnAppQuit when installOnQuit is false while keeping explicit install", async () => {
+    let fake: ReturnType<typeof fakeUpdater>;
+    fake = fakeUpdater({
+      checkForUpdates: vi.fn(async () => {
+        fake.emit("checking-for-update");
+        fake.emit("update-available", { version: "0.2.0" });
+      }),
+      downloadUpdate: vi.fn(async () => {
+        fake.emit("update-downloaded", { version: "0.2.0" });
+      }),
+    });
+    const controller = new DesktopUpdateController(
+      { ...packaged, installOnQuit: false },
+      async () => fake.updater,
+      clock,
+    );
+    await controller.check(false);
+    await vi.waitFor(() => expect(controller.state().phase).toBe("ready"));
+    expect(fake.updater.autoInstallOnAppQuit).toBe(false);
+    expect(controller.isInstalling()).toBe(false);
+    await controller.install();
+    expect(controller.isInstalling()).toBe(true);
+    expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 });

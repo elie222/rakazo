@@ -18,19 +18,16 @@ type Referral = NonNullable<BillingStatus["referral"]>;
 // Named for the copy's placeholder.
 const weeks = INVITED_TRIAL_WEEKS;
 
-export function InviteDialog({
-  referral,
-  open,
-  onOpenChange,
-}: {
-  referral: Referral;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+export function InviteDialog({ referral, onClose }: { referral: Referral; onClose: () => void }) {
   const { t } = useLingui();
   const [copied, copy] = useCopyText();
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
       <DialogContent className="sm:max-w-sm">
         <div aria-hidden="true" className="flex items-center justify-center gap-1 pt-2">
           {INVITE_AVATAR_COLORS.map((color, index) => (

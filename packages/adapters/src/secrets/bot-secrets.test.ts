@@ -345,6 +345,61 @@ describe("authenticated secret requests", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("sends to an HTTPS origin resolving privately only when the deployment allows private endpoints", async () => {
+    const { input, fetch } = await fixture();
+    input.remote.resolveHostname = async () => [{ address: "10.0.0.5", family: 4 }];
+    installAuditEventStore({
+      auditEvent: { createMany: async () => undefined },
+      space: { findUnique: async () => ({ organizationId: "org-1", name: "Home" }) },
+      member: { findUnique: async () => ({ role: "owner" }) },
+    } as never);
+    const send = (mcpAllowPrivateEndpoint: boolean) =>
+      secretTools.secret_request!(
+        {
+          deps: {
+            prisma: input.prisma,
+            secretStore,
+            secretHttp: input.remote,
+            mcpAllowPrivateEndpoint,
+          },
+          run: { ...scope, id: "run-1" },
+          runId: "run-1",
+          bot: { id: "bot-1", name: "Research bot" },
+          thread: { id: "thread-1" },
+          context: { signal: input.signal },
+          secrets: [] as string[],
+          state: {
+            vaultUses: new Set<string>(),
+            reply: { pendingProgress: "", redactor: { finish: () => "" } },
+          },
+        } as never,
+        {
+          name: "secret_request",
+          args: input.request,
+          finish: async (result: unknown) => result,
+        } as never,
+      );
+    expect(await send(false)).toEqual({
+      error: expect.stringContaining("private network address"),
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await send(true)).toEqual({ status: 200, body: { ok: true }, truncated: false });
+    const [, init] = fetch.mock.calls[0] as [string, RequestInit | undefined];
+    expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${secret}`);
+  });
+
+  it("refuses link-local and mixed public and private answers when private endpoints are allowed", async () => {
+    const { input, fetch } = await fixture();
+    for (const answers of [["169.254.169.254"], ["10.0.0.5", "203.0.113.10"]]) {
+      input.remote.resolveHostname = async () =>
+        answers.map((address) => ({ address, family: 4 as const }));
+      expect(await requestWithBotSecret({ ...input, allowPrivateEndpoint: true })).toHaveProperty(
+        "error",
+      );
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("never follows redirects, including same-origin redirects", async () => {
     const { input, fetch } = await fixture();
     fetch.mockResolvedValue(
@@ -425,14 +480,56 @@ describe("authenticated secret requests", () => {
     expect(JSON.stringify(result).toLowerCase()).not.toContain(lowerEscaped);
   });
 
-  it("redacts before truncating and bounds the response body", async () => {
+  it("pages the redacted body so a secret across a page boundary never shows", async () => {
     const { input, fetch } = await fixture();
-    fetch.mockResolvedValueOnce(new Response("x".repeat(19_990) + secret));
-    const result = await requestWithBotSecret(input);
-    expect(result).toMatchObject({ truncated: true });
-    expect(JSON.stringify(result)).not.toContain("fake-key");
+    const response = "x".repeat(7_990) + secret + "y".repeat(9_000);
+    fetch.mockImplementation(async () => new Response(response));
+    const parts: string[] = [];
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const result = (await requestWithBotSecret({
+        ...input,
+        request: { ...input.request, offset },
+      })) as { body: string; nextOffset?: number };
+      expect(JSON.stringify(result)).not.toContain("fake-key");
+      parts.push(result.body);
+      offset = result.nextOffset;
+    }
+    expect(parts).toHaveLength(3);
+    expect(parts.join("")).toBe(response.replace(secret, "[redacted]"));
+    // A JSON body's escapes count toward the result limit, and the next page starts where it stops.
+    const json = JSON.stringify({ items: Array.from({ length: 2_000 }, (_, i) => `"${i}"`) });
+    fetch.mockImplementation(async () => new Response(json));
+    const first = (await requestWithBotSecret(input)) as { body: string; nextOffset: number };
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(12_000);
+    expect(first.nextOffset).toBe(first.body.length);
     fetch.mockResolvedValueOnce(new Response("x".repeat(1_000_001)));
     expect(await requestWithBotSecret(input)).toMatchObject({ error: expect.any(String) });
+  });
+
+  it("saves the whole redacted body to a file instead of returning it", async () => {
+    const { input, fetch } = await fixture();
+    const response = "x".repeat(30_000) + secret + "y".repeat(30_000);
+    fetch.mockImplementation(async () => new Response(response));
+    const request = { ...input.request, saveTo: "docs/page.md" };
+    expect(await requestWithBotSecret({ ...input, request })).toHaveProperty("error");
+    expect(fetch).not.toHaveBeenCalled();
+    const saveFile = vi.fn(async () => {});
+    const result = await requestWithBotSecret({ ...input, request, saveFile });
+    const saved = response.replace(secret, "[redacted]");
+    expect(saveFile).toHaveBeenCalledWith("docs/page.md", saved);
+    expect(result).toEqual({ status: 200, savedTo: "docs/page.md", totalChars: saved.length });
+  });
+
+  it("reads on only by repeating a GET", async () => {
+    const { input, fetch } = await fixture();
+    fetch.mockResolvedValueOnce(new Response("x".repeat(9_000)));
+    const request = { ...input.request, method: "POST", body: "{}" };
+    expect(await requestWithBotSecret({ ...input, request })).not.toHaveProperty("nextOffset");
+    expect(
+      await requestWithBotSecret({ ...input, request: { ...request, offset: 8_000 } }),
+    ).toHaveProperty("error");
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("cancels a stalled response body", async () => {

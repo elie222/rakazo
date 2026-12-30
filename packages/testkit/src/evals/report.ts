@@ -1,4 +1,4 @@
-import type { Criterion } from "./cases.js";
+import type { Criterion, EvalCase } from "./cases.js";
 import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-observer.js";
 import type { Judgment } from "./judge.js";
 import type { CacheDecisionMeasurement, Operation } from "./measurement.js";
@@ -33,6 +33,8 @@ export type TrialResult = {
   reason: string | null;
   criteria: Criterion[];
   judgment?: Judgment;
+  /** A hash of what the judge was asked, so a stored verdict stands only while the rubric is unchanged. */
+  judgedOn?: string;
   /** What the trial was graded on, so a new rubric can grade it again without running the bot. */
   evidence?: unknown;
   /** What the offline sandbox could not do in the trial; a regrade weighs a failure as the run did. */
@@ -61,6 +63,12 @@ export type TrialResult = {
   trace: Array<{ step: number; status: string; tools: string[] }>;
   artifacts: Record<string, string | null>;
 };
+
+/** Whether the trial's outcome is the bot's, not the harness's, provider's or clock's. */
+export const isScored = (trial: Pick<TrialResult, "status" | "category" | "cleanupFailed">) =>
+  !trial.cleanupFailed &&
+  (trial.status === "passed" ||
+    (trial.status === "failed" && (trial.category === "agent" || trial.category === "product")));
 
 export function summarize(results: readonly TrialResult[]) {
   return [...new Set(results.map((r) => JSON.stringify([r.caseId, r.strategy])))].map((key) => {
@@ -225,6 +233,27 @@ export function stopRemaining(trials: TrialResult[], heldBack: ReadonlySet<strin
     if (!heldBack.has(trial.caseId))
       trial.reason =
         "Not run because graceful stop was requested; the in-flight workflow drained before scheduling stopped";
+}
+
+/**
+ * One trial per case, trial number and strategy, rotating strategy order per case and trial.
+ * A compaction case runs once per trial under `current`, the only strategy that compacts.
+ */
+export function planTrials(
+  cases: Array<Pick<EvalCase, "id" | "history">>,
+  strategies: string[],
+  count: number,
+): TrialResult[] {
+  return cases.flatMap((c, caseIndex) =>
+    Array.from({ length: count }, (_, i) => {
+      const order = c.history?.compact
+        ? ["current"]
+        : strategies.map(
+            (_, position) => strategies[(position + caseIndex + i) % strategies.length]!,
+          );
+      return order.map((strategy) => ({ ...emptyTrial(c.id, i + 1), strategy }));
+    }).flat(),
+  );
 }
 
 export function emptyTrial(caseId: string, trial: number): TrialResult {

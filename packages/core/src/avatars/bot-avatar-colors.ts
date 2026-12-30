@@ -1,5 +1,5 @@
 import type { BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, parseBotAvatarValue } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, botPaletteColor, parseBotAvatarValue } from "@rakazo/contracts";
 
 /** Shared identity color for Avatar Studio reset/fallback (Executive Violet). */
 export const DEFAULT_BOT_AVATAR_COLOR = BOT_COLOR_LIST.find((color) => color.id === "violet")!.hex;
@@ -27,13 +27,26 @@ export function shippedRandom(seed: number): () => number {
   };
 }
 
+/** Neutral palette entries stay opt-in; custom photo avatars fall back to a chromatic bot hue. */
+const NOT_PHOTO_FALLBACK_COLORS = new Set(["white", "gray"]);
+const PHOTO_FALLBACK_COLORS = BOT_COLOR_LIST.filter(({ id }) => !NOT_PHOTO_FALLBACK_COLORS.has(id));
+
+function fallbackPaletteColor(identity: string, palette: readonly BotColorDef[]): BotColorDef {
+  const seed = (shippedHash(identity) ^ Math.imul(1, 2654435769)) >>> 0;
+  const index = Math.floor(shippedRandom((seed ^ 2654435769) >>> 0)() * palette.length);
+  return palette[index % palette.length] ?? palette[0]!;
+}
+
 export function resolvePersonaColorDef(
   identity: string,
   explicitColor?: string | null,
 ): BotColorDef {
   if (explicitColor) {
+    const parsed = parseBotAvatarValue(explicitColor);
+    if (parsed.kind === "image") return fallbackPaletteColor(identity, PHOTO_FALLBACK_COLORS);
+    if (parsed.kind === "shape" || parsed.kind === "color") explicitColor = parsed.color;
     const clean = explicitColor.toLowerCase();
-    const foundById = BOT_COLOR_LIST.find((c) => c.id === clean || c.name.toLowerCase() === clean);
+    const foundById = botPaletteColor(explicitColor);
     if (foundById) return foundById;
     const foundByHex = BOT_COLOR_LIST.find(
       (c) => c.hex.toLowerCase() === clean || c.previousHex?.toLowerCase() === clean,
@@ -43,9 +56,7 @@ export function resolvePersonaColorDef(
       return { id: "custom", name: "Custom", hex: explicitColor };
     }
   }
-  const seed = (shippedHash(identity) ^ Math.imul(1, 2654435769)) >>> 0;
-  const index = Math.floor(shippedRandom((seed ^ 2654435769) >>> 0)() * BOT_COLOR_LIST.length);
-  return BOT_COLOR_LIST[index % BOT_COLOR_LIST.length] ?? BOT_COLOR_LIST[0]!;
+  return fallbackPaletteColor(identity, BOT_COLOR_LIST);
 }
 
 /** Enough for white text while keeping the bubble close to the avatar's color. */
@@ -55,23 +66,84 @@ const LIGHT_TEXT = "#FFFFFF";
 /**
  * Your messages in a bot's chat wear that bot's color under white text, deepened only as far as
  * 3:1 contrast so the bubble still matches the avatar. The color darkens in OKLCH so it keeps its
- * hue and saturation instead of turning muddy. Photo and white avatars keep the neutral bubble.
+ * hue and saturation instead of turning muddy. Photo avatars get a stable chromatic hue from the
+ * bot's identity; explicit white avatars keep the neutral bubble.
  */
 export function chatUserBubbleColors(
   avatarValue: string,
   identity: string,
 ): { background: string; foreground: string } | undefined {
   const parsed = parseBotAvatarValue(avatarValue);
-  if (parsed.kind === "image") return undefined;
-  const def = resolvePersonaColorDef(identity, parsed.kind === "other" ? undefined : parsed.color);
-  if (def.id === "white") return undefined;
-  let background = `#${expandHex(def.hex)}`.toUpperCase();
-  const [lightness, chroma, hue] = hexToOklch(background);
-  for (let l = lightness; contrastRatio(background, LIGHT_TEXT) < BUBBLE_TEXT_CONTRAST; ) {
-    l -= 0.01;
-    background = oklchToHex(l, chroma, hue);
-  }
+  const def =
+    parsed.kind === "image" || parsed.kind === "other"
+      ? fallbackPaletteColor(identity, PHOTO_FALLBACK_COLORS)
+      : resolvePersonaColorDef(identity, parsed.color);
+  if (def.id === "white" || expandHex(def.hex).toUpperCase() === "FFFFFF") return undefined;
+  const background = contrastingTint(
+    `#${expandHex(def.hex)}`.toUpperCase(),
+    LIGHT_TEXT,
+    BUBBLE_TEXT_CONTRAST,
+    "#000000",
+  );
   return { background, foreground: LIGHT_TEXT };
+}
+
+/** Keep the avatar hue while making small sender labels readable on the chat surface. */
+export function botNameColor(
+  hex: string | undefined,
+  surface: { muted: string; foreground: string },
+) {
+  return contrastingTint(hex, surface.muted, 4.5, surface.foreground);
+}
+
+/** White, gray and brown tint too close to a bot's plain bubble, and red reads as an error. */
+const NOT_PERSON_COLORS = new Set(["white", "gray", "brown", "red"]);
+const PERSON_COLORS = BOT_COLOR_LIST.filter(({ id }) => !NOT_PERSON_COLORS.has(id));
+/** How much of a person's color their bubble takes over the received surface. */
+const PERSON_TINT = 0.2;
+
+/**
+ * Someone else's messages in a shared chat: a soft tint of a color that is always theirs, so they
+ * read apart from bots (plain bubble) and from you (solid bubble).
+ */
+export function personColors(personId: string, surface: { muted: string; foreground: string }) {
+  const { hex } = PERSON_COLORS[shippedHash(personId) % PERSON_COLORS.length]!;
+  const bubble = mixHex(surface.muted, hex, PERSON_TINT);
+  return {
+    bubble,
+    name: contrastingTint(hex, bubble, 4.5, surface.foreground),
+    avatar: contrastingTint(hex, LIGHT_TEXT, BUBBLE_TEXT_CONTRAST, "#000000"),
+    avatarText: LIGHT_TEXT,
+  };
+}
+
+function mixHex(base: string, tint: string, amount: number): string {
+  const [from, to] = [expandHex(base), expandHex(tint)];
+  return `#${[0, 2, 4]
+    .map((offset) => {
+      const channel = (hex: string) => Number.parseInt(hex.slice(offset, offset + 2), 16);
+      return Math.round(channel(from) * (1 - amount) + channel(to) * amount)
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`.toUpperCase();
+}
+
+function contrastingTint(
+  hex: string | undefined,
+  surface: string,
+  ratio: number,
+  fallback: string,
+) {
+  if (!hex) return fallback;
+  if (contrastRatio(hex, surface) >= ratio) return hex;
+  const [lightness, chroma, hue] = hexToOklch(hex);
+  const step = relativeLuminance(surface) > relativeLuminance(fallback) ? -0.01 : 0.01;
+  for (let l = lightness + step; l > 0 && l < 1; l += step) {
+    const tint = oklchToHex(l, chroma, hue);
+    if (contrastRatio(tint, surface) >= ratio) return tint;
+  }
+  return fallback;
 }
 
 function hexToOklch(hex: string): [number, number, number] {
@@ -148,7 +220,7 @@ function relativeLuminance(hex: string): number {
   return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
 }
 
-function expandHex(hex: string): string {
+export function expandHex(hex: string): string {
   const c = hex.replace("#", "");
   if (c.length === 3) {
     const r = c[0] ?? "0";

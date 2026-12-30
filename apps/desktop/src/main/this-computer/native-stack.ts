@@ -1,33 +1,36 @@
-// This computer without Docker: the API, worker and web run as the person's own processes on
-// loopback, the database as the official Postgres image in a VM of its own, and bot computers as
-// VMs through the `local-vm` sandbox provider, all through the same computer runtime.
-// Drives the same state and events as the Docker controller, so the setup screen is unchanged.
-import type { ChildProcess } from "node:child_process";
-import { spawn } from "node:child_process";
-import type { WriteStream } from "node:fs";
-import { createWriteStream } from "node:fs";
+// This computer without Docker: API, worker and web run locally, Postgres and bot computers run
+// as VMs through the `local-vm` sandbox provider, driving the same setup state as Docker.
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { connect } from "node:net";
+import { homedir } from "node:os";
 import path from "node:path";
-import type { DesktopLocalStackPhase, DesktopLocalStackState } from "@rakazo/contracts";
+import type {
+  DesktopLocalStackPhase,
+  DesktopLocalStackState,
+  DesktopUpdateState,
+} from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
+import { tryLockMacStack } from "@rakazo/core/node/desktop-stack-lock";
+import type { ForkNode } from "@rakazo/core/node/node-process";
+import { STOP_WITH_COMPUTERS_SIGNAL } from "@rakazo/core/node/shutdown-signals";
+import { bestEffort } from "@rakazo/logging";
 import { t } from "../i18n.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import type { RunDocker } from "./docker-cli.js";
+import type { StackAliasDeps } from "./local-stack.js";
 import {
   allocateLoopbackPort,
   defaultSleep,
   ensureStackEnv,
   ensureStackToken,
   initialStackState,
-  parseStackEnv,
   portFreeOnLoopback,
   readStackToken,
-  STACK_ENV_FILE,
   STACK_ENV_TEMPLATE,
   STACK_HEALTH_TIMEOUT_MS,
   STACK_OUTPUT_LINES,
   STACK_WEB_URL_FILE,
   StackLifecycle,
+  StartFailure,
   startInterrupted,
 } from "./local-stack.js";
 import type {
@@ -40,12 +43,19 @@ import type {
 import {
   CONTAINER_RUNTIME_VERSION,
   DownloadError,
+  fetchServerBundle,
   installServerBundle,
   isInside,
+  pruneComputerImages,
   pruneRuntimes,
   RuntimeTooOldError,
   resolveContainerRuntime,
 } from "./mac-runtime.js";
+import { choosePort, postgresAnswers } from "./native-ports.js";
+import type { Launch, ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
+import { runNode, Service, spawnProcess } from "./native-stack-processes.js";
+import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
+import { desktopServerEnv } from "./stack-config.js";
 
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);
@@ -55,12 +65,14 @@ export const DATABASE_CONTAINER = "rakazo-postgres";
 /** The image and digest Compose runs, so both stacks run the same database. */
 export const POSTGRES_IMAGE =
   "postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5";
-const POSTGRES_PLATFORM = "linux/arm64";
+const VM_PLATFORM = "linux/arm64";
+/** Without a platform, the runtime also fetches and unpacks the amd64 image. */
+const PULL_IMAGE = ["image", "pull", "--platform", VM_PLATFORM, "--progress", "plain"];
 /** The owner and database. Fixed, so the owner can never be the runtime login whatever the `.env` names. */
 const NATIVE_OWNER = "rakazo";
 const NATIVE_DATABASE = "rakazo";
 /** Written once a Docker move has copied everything, so a cut-short move reruns. */
-const DOCKER_IMPORTED = ".docker-imported";
+export const DOCKER_IMPORTED = ".docker-imported";
 const COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer";
 const POSTGRES_LISTENING = "listening on IPv4 address";
 const POSTGRES_READY = "database system is ready to accept connections";
@@ -68,187 +80,12 @@ const HEALTH_POLL_INTERVAL_MS = 1_000;
 const POSTGRES_READY_TIMEOUT_MS = 120_000;
 /** The VM logs ready before its published port reliably carries connections, so the host asks too. */
 const DATABASE_ANSWER_ATTEMPTS = 30;
-const DATABASE_ANSWER_TIMEOUT_MS = 1_000;
-/** Postgres's SSLRequest: a length of 8 and the code 80877103, answered with one byte, S or N. */
-const SSL_REQUEST = Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]);
 const MIGRATE_TIMEOUT_MS = 10 * 60_000;
 const CLI_TIMEOUT_MS = 60_000;
 const IMAGE_PULL_TIMEOUT_MS = 60 * 60_000;
 const STOP_GRACE_MS = 10_000;
-/** A process that stayed up this long starts its next crash from the shortest delay again. */
-const STABLE_RUN_MS = 60_000;
-const LOG_TAIL_LINES = 12;
-
-/** Resolves once Postgres itself answers on the loopback port; a forwarder that only accepts is not enough. */
-export function postgresAnswers(port: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const socket = connect({ host: "127.0.0.1", port, signal });
-    const fail = (error: Error) => {
-      socket.destroy();
-      reject(error);
-    };
-    socket.setTimeout(DATABASE_ANSWER_TIMEOUT_MS, () => fail(new Error("Postgres did not answer")));
-    socket.once("connect", () => socket.write(SSL_REQUEST));
-    socket.once("data", (reply) => {
-      socket.destroy();
-      if (reply[0] === 0x4e || reply[0] === 0x53) resolve();
-      else reject(new Error("Postgres sent an unexpected reply"));
-    });
-    socket.once("error", fail);
-    socket.once("close", () => reject(new Error("Postgres closed the connection")));
-  });
-}
-
-/** Doubles from one second up to thirty, so a crash loop never spins. */
-export function restartDelay(attempt: number): number {
-  return Math.min(1_000 * 2 ** attempt, 30_000);
-}
-
-export type SpawnProcess = (
-  command: string,
-  args: string[],
-  options: { cwd: string; env: Record<string, string> },
-) => ChildProcess;
-
-const spawnProcess: SpawnProcess = (command, args, options) =>
-  spawn(command, args, { ...options, stdio: ["ignore", "pipe", "pipe"], shell: false });
-
-interface ServiceSpec {
-  name: string;
-  command: string;
-  args: string[];
-  cwd: string;
-  env: Record<string, string>;
-  /** The runtime CLI passes SIGINT to Postgres, which then shuts down fast and cleanly. */
-  stopSignal: NodeJS.Signals;
-}
-
-/** One supervised process: output to its log file, restarted with backoff while the stack is up. */
-class Service {
-  private child: ChildProcess | null = null;
-  private log: WriteStream | null = null;
-  private stopping = false;
-  private attempts = 0;
-  private restartTimer: NodeJS.Timeout | undefined;
-  private lineListeners = new Set<(line: string) => void>();
-  private exitListeners = new Set<() => void>();
-  readonly tail: string[] = [];
-
-  constructor(
-    readonly spec: ServiceSpec,
-    private readonly ctx: {
-      spawn: SpawnProcess;
-      logDir: string;
-      runDir: string;
-      /** Called when the process exits unexpectedly; returns whether to restart it. */
-      onCrash: (service: Service) => boolean;
-    },
-  ) {}
-
-  get alive(): boolean {
-    return this.child !== null;
-  }
-
-  start() {
-    this.stopping = false;
-    const startedAt = Date.now();
-    this.log ??= createWriteStream(path.join(this.ctx.logDir, `${this.spec.name}.log`), {
-      flags: "a",
-      mode: 0o600,
-    });
-    const child = this.ctx.spawn(this.spec.command, this.spec.args, {
-      cwd: this.spec.cwd,
-      env: this.spec.env,
-    });
-    this.child = child;
-    if (child.pid)
-      void writeFile(this.pidFile(), `${child.pid}\n`, { mode: 0o600 }).catch(() => {});
-    for (const stream of [child.stdout, child.stderr]) {
-      let pending = "";
-      stream?.setEncoding("utf8");
-      stream?.on("data", (text: string) => {
-        this.log?.write(text);
-        const parts = (pending + text).split(/\r?\n/);
-        pending = parts.pop() ?? "";
-        for (const line of parts) this.line(line);
-      });
-    }
-    child.once("error", (error) => this.line(error.message));
-    // A process that fails to spawn emits `close` but never `exit`.
-    child.once("exit", () => this.settle(child, startedAt));
-    child.once("close", () => this.settle(child, startedAt));
-  }
-
-  /** Runs once per child, whichever of its exit events comes first. */
-  private settle(child: ChildProcess, startedAt: number) {
-    if (this.child !== child) return;
-    this.child = null;
-    for (const listener of this.exitListeners) listener();
-    if (this.stopping || !this.ctx.onCrash(this)) return;
-    if (Date.now() - startedAt >= STABLE_RUN_MS) this.attempts = 0;
-    const delay = restartDelay(this.attempts++);
-    this.line(`${this.spec.name} exited; restarting in ${delay / 1000}s`);
-    this.restartTimer = setTimeout(() => {
-      if (!this.stopping) this.start();
-    }, delay);
-  }
-
-  /** Resolves on the first line `matches` accepts; rejects if the process exits or time runs out. */
-  waitForLine(
-    matches: (line: string) => boolean,
-    timeoutMs: number,
-    signal: AbortSignal,
-  ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const done = (error?: Error) => {
-        clearTimeout(timer);
-        this.lineListeners.delete(onLine);
-        this.exitListeners.delete(onExit);
-        signal.removeEventListener("abort", onAbort);
-        if (error) reject(error);
-        else resolve();
-      };
-      const onLine = (line: string) => {
-        if (matches(line)) done();
-      };
-      const onExit = () => done(new Error(`${this.spec.name} exited while starting`));
-      const onAbort = () => done(new Error("aborted"));
-      const timer = setTimeout(() => done(new Error(`${this.spec.name} did not start`)), timeoutMs);
-      this.lineListeners.add(onLine);
-      this.exitListeners.add(onExit);
-      signal.addEventListener("abort", onAbort, { once: true });
-      if (!this.alive) onExit();
-    });
-  }
-
-  async stop(graceMs = STOP_GRACE_MS) {
-    this.stopping = true;
-    clearTimeout(this.restartTimer);
-    const child = this.child;
-    if (child && (child.pid === undefined || child.exitCode !== null || child.signalCode !== null))
-      this.settle(child, 0);
-    else if (child) {
-      const exited = new Promise<void>((resolve) => this.exitListeners.add(resolve));
-      child.kill(this.spec.stopSignal);
-      const timer = setTimeout(() => child.kill("SIGKILL"), graceMs);
-      await exited;
-      clearTimeout(timer);
-    }
-    await rm(this.pidFile(), { force: true });
-    await new Promise<void>((resolve) => (this.log ? this.log.end(resolve) : resolve()));
-    this.log = null;
-  }
-
-  private line(line: string) {
-    this.tail.push(line);
-    if (this.tail.length > LOG_TAIL_LINES) this.tail.shift();
-    for (const listener of this.lineListeners) listener(line);
-  }
-
-  private pidFile() {
-    return path.join(this.ctx.runDir, `${this.spec.name}.pid`);
-  }
-}
+/** Longer than the worker's own limits: a minute for its jobs, then three for its computers. */
+const WORKER_SHUTDOWN_GRACE_MS = 5 * 60_000;
 
 interface NativePorts {
   postgres?: number;
@@ -269,14 +106,14 @@ export interface DockerImportTarget {
   onLine: (line: string) => void;
 }
 
-export interface NativeStackDeps {
+export interface NativeStackDeps extends StackAliasDeps {
   stackDir: string;
   resourceDir: string;
   localWebUrl: string;
   imageTag: string;
   serverBundle: ServerBundle;
-  /** Runs the server's JavaScript: Electron's own binary as Node, or Node itself. */
-  nodeBinary: string;
+  /** Runs the server's JavaScript: in Electron's utility processes, or in Node itself. */
+  forkNode: ForkNode;
   env: NodeJS.ProcessEnv;
   uid: number;
   hostComputer?: { url: string; token: string };
@@ -293,6 +130,7 @@ export interface NativeStackDeps {
   databaseAnswers?: (port: number, signal: AbortSignal) => Promise<void>;
   portFree?: (port: number) => Promise<boolean>;
   allocatePort?: () => Promise<number>;
+  detectLanIp?: () => string | null;
   healthTimeoutMs?: number;
   installers?: Partial<{
     server: (
@@ -341,38 +179,6 @@ const WEB_ENV = [
   "LOG_FORMAT",
 ];
 
-/**
- * A saved port is kept while it is free, so the web origin (and its sign-in) survives relaunches.
- * `taken` holds ports already chosen for this start that nothing has bound yet.
- */
-export async function choosePort(
-  saved: number | undefined,
-  portFree: (port: number) => Promise<boolean>,
-  allocate: () => Promise<number>,
-  taken: number[] = [],
-): Promise<number> {
-  if (
-    saved !== undefined &&
-    saved >= 1024 &&
-    saved <= 65535 &&
-    !taken.includes(saved) &&
-    (await portFree(saved))
-  )
-    return saved;
-  let port = await allocate();
-  while (taken.includes(port)) port = await allocate();
-  return port;
-}
-
-class StartFailure extends Error {
-  constructor(
-    readonly userMessage: string,
-    readonly output: string[] = [],
-  ) {
-    super(userMessage);
-  }
-}
-
 const downloadFailed = () =>
   t("Downloading Rakazo failed. Check the internet connection, then retry.");
 const servicesFailed = () =>
@@ -381,9 +187,17 @@ const servicesFailed = () =>
 export class NativeStackController extends StackLifecycle {
   private background: AbortController | null = null;
   private services: Service[] = [];
+  private reclaimed = false;
+  private unlock: (() => void) | null = null;
+  private quitStop: Promise<void> | "done" | null = null;
+  /** The app version a downloaded update installs, whose server bundle is fetched ahead. */
+  private nextVersion: string | null = null;
+  private prefetch: { done: Promise<void>; abort: AbortController } | null = null;
+  private pruning: Promise<void> = Promise.resolve();
+  private appliedPhoneAccess: string | null = null;
 
   constructor(private readonly deps: NativeStackDeps) {
-    super(deps.imageTag, deps.localWebUrl, deps.onState);
+    super(deps.imageTag, deps.localWebUrl, deps.onState, deps);
   }
 
   /** True while any server process of this app is running, so quitting must stop them first. */
@@ -396,7 +210,44 @@ export class NativeStackController extends StackLifecycle {
    * start before the next phase change, and a crashed service waits out its restart delay
    * with no phase change at all. */
   managedStackRunning(): boolean {
-    return this.hasProcesses() || ACTIVE_PHASES.has(this.current.phase);
+    return this.reclaimed || this.hasProcesses() || ACTIVE_PHASES.has(this.current.phase);
+  }
+
+  stopBeforeQuit(): Promise<void> | null {
+    if (this.quitStop === "done") return null;
+    if (this.quitStop !== null) return this.quitStop;
+    if (!this.reclaimed && !this.hasProcesses()) return null;
+    // Let the app finish quitting after this stop attempt.
+    this.quitStop = bestEffort("stop native stack before quitting", this.stop()).then(() => {
+      this.quitStop = "done";
+    });
+    return this.quitStop;
+  }
+
+  private claimStack(): boolean {
+    if (process.platform !== "darwin") return true;
+    this.unlock ??= tryLockMacStack(this.deps.stackDir);
+    return this.unlock !== null;
+  }
+
+  private async releaseStack() {
+    this.prefetch?.abort.abort();
+    await this.prefetch?.done;
+    this.unlock?.();
+    this.unlock = null;
+  }
+
+  protected recordAliasOwnership() {
+    // A valid proof identifies the server, but its supervisor may still be alive.
+    try {
+      if (!this.claimStack()) return false;
+    } catch {
+      // An unreadable or replaced directory cannot establish ownership.
+      return false;
+    }
+    // A stack from this session is already stopped through its service handles.
+    if (this.services.length === 0) this.reclaimed = true;
+    return true;
   }
 
   /** Only processes this app started count: an orphan from a crashed launch is replaced. */
@@ -407,7 +258,8 @@ export class NativeStackController extends StackLifecycle {
       this.services.every((service) => service.alive);
     if (!live()) return false;
     const token = await readStackToken(this.deps.stackDir);
-    if (token === null) return false;
+    if (token === null || !(await nativePhoneAccessMatches(this.deps, this.appliedPhoneAccess)))
+      return false;
     try {
       const probed = await this.deps.probe(this.currentWebUrl, AbortSignal.timeout(2_000), token);
       // A stop that began during the probe will end the server it answered from.
@@ -417,14 +269,58 @@ export class NativeStackController extends StackLifecycle {
     }
   }
 
+  /** Fetches the next app update's server bundle ahead while this stack is up. */
+  prefetchServerBundle(version: string) {
+    if (version === this.deps.serverBundle.version || version === this.nextVersion) return;
+    this.nextVersion = version;
+    if (this.current.phase === "ready") this.startPrefetch();
+  }
+
+  private startPrefetch() {
+    const version = this.nextVersion;
+    if (version === null || this.prefetch !== null || this.stopInFlight()) return;
+    const abort = new AbortController();
+    const deps: RuntimeDeps = {
+      dir: this.dir("runtime"),
+      run: this.deps.run,
+      fetch: this.deps.fetch,
+      env: this.baseEnv(),
+      signal: abort.signal,
+      onBytes: () => undefined,
+      onLine: () => undefined,
+    };
+    const install = this.deps.installers?.server ?? installServerBundle;
+    const work = this.pruning.then(async () => {
+      const bundle = await fetchServerBundle(deps, this.deps.serverBundle, version);
+      if (bundle !== null) await install(deps, bundle);
+    });
+    const done = bestEffort("download the next server bundle", work).then(() => {
+      if (this.prefetch?.done !== done) return;
+      this.prefetch = null;
+      // A newer update, or a restart that cut this one short, fetches again while the stack runs.
+      if (abort.signal.aborted || this.nextVersion !== version) {
+        if (this.current.phase === "ready") this.startPrefetch();
+      }
+    });
+    this.prefetch = { done, abort };
+  }
+
   /** Stops every process; the database, data and downloads stay for the next start. */
   protected async shutdown() {
-    await this.stopServices();
+    await this.stopServices({ withComputers: true });
+    if (this.reclaimed) {
+      await this.stopOrphans(new AbortController().signal);
+      this.reclaimed = false;
+    }
+    await this.releaseStack();
+    this.appliedPhoneAccess = null;
     this.setState(initialStackState(this.deps.imageTag));
   }
 
   protected async attemptFailed(error: unknown, signal: AbortSignal) {
-    await this.stopServices();
+    // Only a stop or a quit aborts a start.
+    await this.stopServices({ withComputers: signal.aborted });
+    if (!this.reclaimed) await this.releaseStack();
     if (signal.aborted) {
       this.push({ type: "failed", message: startInterrupted() });
     } else if (error instanceof StartFailure) {
@@ -433,7 +329,7 @@ export class NativeStackController extends StackLifecycle {
       this.push({
         type: "failed",
         message: servicesFailed(),
-        output: [error instanceof Error ? error.message : String(error)],
+        output: [errorMessage(error)],
       });
     }
   }
@@ -444,16 +340,21 @@ export class NativeStackController extends StackLifecycle {
 
   protected async attempt(signal: AbortSignal) {
     this.push({ type: "check-start" });
+    if (!this.claimStack()) {
+      throw new StartFailure(servicesFailed(), [
+        "Another Rakazo app manages this Mac’s server. Quit that app before starting it here.",
+      ]);
+    }
     await this.stopServices();
     for (const sub of ["runtime", "logs", "run", "data"]) {
       await mkdir(this.dir(sub), { recursive: true, mode: 0o700 });
     }
     this.push({ type: "prepare" });
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
+    const stackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
-    const stackEnv = parseStackEnv(await readFile(this.dir(STACK_ENV_FILE), "utf8"));
     await this.stopOrphans(signal);
+    this.reclaimed = false;
     await this.rotateLogs();
 
     this.push({ type: "pull-start" });
@@ -465,34 +366,37 @@ export class NativeStackController extends StackLifecycle {
       fetch: this.deps.fetch,
       env: this.baseEnv(),
       signal: AbortSignal.any([signal, installing.signal]),
-      onBytes: (name, bytes) => this.push({ type: "download", name, bytes }),
+      onBytes: (name, bytes, total) => this.push({ type: "download", name, bytes, total }),
       onLine: (line) => this.push({ type: "output", line }),
     };
     const installers = this.deps.installers ?? {};
+    const computerImage = `${stackEnv.get("RAKAZO_COMPUTER_IMAGE") || COMPUTER_IMAGE}:${this.deps.imageTag}`;
     const ports = await this.ports();
     let server: { dir: string; manifest: ServerManifest };
     let runtime: ContainerRuntime;
-    const installs = [
-      (installers.server ?? installServerBundle)(runtimeDeps, this.deps.serverBundle),
-      (installers.containerRuntime ?? resolveContainerRuntime)({
-        ...runtimeDeps,
-        uid: this.deps.uid,
-        exists: this.deps.exists,
-        appRoot: this.dir("vm"),
-        logRoot: this.dir("vm-logs"),
-        keepOurs: ports.database === "ours",
-      }).then(async (resolved) => {
-        await this.pullDatabaseImage(resolved.cli, runtimeDeps.signal);
-        return resolved;
-      }),
-    ] as const;
+    const resolving = (installers.containerRuntime ?? resolveContainerRuntime)({
+      ...runtimeDeps,
+      uid: this.deps.uid,
+      exists: this.deps.exists,
+      appRoot: this.dir("vm"),
+      logRoot: this.dir("vm-logs"),
+      keepOurs: ports.database === "ours",
+    }).then(async (resolved) => {
+      await pruneComputerImages(runtimeDeps, resolved.cli, computerImage);
+      await this.pullDatabaseImage(resolved.cli, runtimeDeps.signal);
+      return resolved;
+    });
+    const install = installers.server ?? installServerBundle;
+    const bundle = () => install(runtimeDeps, this.deps.serverBundle);
+    // After the first start, old computer images go first: they may have filled the disk.
+    const installs = [ports.database ? resolving.then(bundle) : bundle(), resolving] as const;
     try {
       [server, runtime] = await Promise.all(installs);
     } catch (error) {
       installing.abort();
       await Promise.allSettled(installs);
       if (signal.aborted) throw error;
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = errorMessage(error);
       if (error instanceof DownloadError) throw new StartFailure(downloadFailed(), [detail]);
       if (error instanceof RuntimeTooOldError)
         throw new StartFailure(
@@ -576,16 +480,17 @@ export class NativeStackController extends StackLifecycle {
         if (signal.aborted) throw error;
         throw new StartFailure(
           t("Could not move your data from Docker. Check the output below, then retry."),
-          [error instanceof Error ? error.message : String(error)],
+          [errorMessage(error)],
         );
       }
     }
 
     const databaseUrl = at("rakazo_app", appPassword);
-    const migrated = await this.deps.run(
-      this.deps.nodeBinary,
-      [path.join(server.dir, server.manifest.entrypoints.migrate)],
+    const migrated = await runNode(
+      this.deps.forkNode,
       {
+        file: path.join(server.dir, server.manifest.entrypoints.migrate),
+        args: [],
         cwd: server.dir,
         env: {
           ...this.nodeEnv(),
@@ -593,12 +498,14 @@ export class NativeStackController extends StackLifecycle {
           DATABASE_MIGRATION_URL: at(user, password),
           RAKAZO_DB_PACKAGE_DIR: path.join(server.dir, "packages", "db"),
         },
+      },
+      {
         timeoutMs: MIGRATE_TIMEOUT_MS,
         signal,
         onLine: (line) => this.push({ type: "output", line }),
       },
     );
-    if (migrated.code !== 0) throw new StartFailure(servicesFailed());
+    if (migrated !== 0) throw new StartFailure(servicesFailed());
 
     ports.api = await choosePort(ports.api, portFree, allocate, [databasePort]);
     await writePrivateFile(this.dir(NATIVE_PORTS_FILE), JSON.stringify(ports));
@@ -607,25 +514,22 @@ export class NativeStackController extends StackLifecycle {
     if (chosenWeb !== webPort) this.currentWebUrl = `http://127.0.0.1:${chosenWeb}`;
     await writePrivateFile(this.dir(STACK_WEB_URL_FILE), this.currentWebUrl);
 
-    const computerImage = `${stackEnv.get("RAKAZO_COMPUTER_IMAGE") || COMPUTER_IMAGE}:${this.deps.imageTag}`;
+    const phoneNet = await resolveNativePhoneAccessEnv(this.deps, this.currentWebUrl, stackEnv);
     const appEnv = this.appEnv(stackEnv, {
       DATABASE_URL: databaseUrl,
       LOCAL_VM_CLI: runtime.cli,
       LOCAL_VM_COMPUTER_IMAGE: computerImage,
       RAKAZO_DESKTOP_STACK_TOKEN: stackToken,
+      ...phoneNet.apiEnv,
     });
     const entry = (name: keyof ServerManifest["entrypoints"]) =>
       path.join(server.dir, server.manifest.entrypoints[name]);
-    const node = (name: string, args: string[], env: Record<string, string>) =>
-      this.service({
-        name,
-        command: this.deps.nodeBinary,
-        args,
-        cwd: server.dir,
-        env,
-        stopSignal: "SIGTERM",
-      });
-    const api = node("api", [entry("api")], {
+    const node = (name: string, file: string, env: Record<string, string>, execArgv?: string[]) =>
+      this.service(
+        { name, command: file, args: [], cwd: server.dir, env, stopSignal: "SIGTERM" },
+        () => this.deps.forkNode({ file, args: [], cwd: server.dir, env, execArgv }),
+      );
+    const api = node("api", entry("api"), {
       ...appEnv,
       API_HOST: "127.0.0.1",
       API_PORT: String(ports.api),
@@ -634,8 +538,8 @@ export class NativeStackController extends StackLifecycle {
         stackEnv.get("AUTH_BREACHED_PASSWORD_CHECK_ENABLED") || "false",
     });
     // Busy runs allocate fast; a larger young generation cuts the worker's garbage collection.
-    const worker = node("worker", ["--max-semi-space-size=64", entry("worker")], appEnv);
-    const web = node("web", [entry("web")], {
+    const worker = node("worker", entry("worker"), appEnv, ["--max-semi-space-size=64"]);
+    const web = node("web", entry("web"), {
       ...this.nodeEnv(),
       ...Object.fromEntries(
         WEB_ENV.flatMap((name) => {
@@ -645,7 +549,7 @@ export class NativeStackController extends StackLifecycle {
       ),
       API_PROXY_TARGET: `http://127.0.0.1:${ports.api}`,
       SCREEN_PROXY_SECRET: stackEnv.get("SCREEN_PROXY_SECRET") ?? "",
-      WEB_HOST: "127.0.0.1",
+      ...phoneNet.webEnv,
       WEB_PORT: String(chosenWeb),
       RAKAZO_DESKTOP_STACK_TOKEN: stackToken,
       RAKAZO_IMAGE_TAG: this.deps.imageTag,
@@ -657,6 +561,8 @@ export class NativeStackController extends StackLifecycle {
     const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
     const crashed = () => this.services.find((service) => !service.alive);
     let apiHealthy = false;
+    let pollMs = 100;
+    const runtimeRoot = await this.runtimeRoot(runtime.cli);
     while (!signal.aborted) {
       const down = crashed();
       if (down)
@@ -673,17 +579,25 @@ export class NativeStackController extends StackLifecycle {
         const down = crashed();
         if (down)
           throw new StartFailure(servicesFailed(), [...down.tail, `${down.spec.name} exited`]);
+        this.appliedPhoneAccess = phoneNet.identity;
         this.push({ type: "ready" });
-        await pruneRuntimes(this.dir("runtime"), [
-          `container-${CONTAINER_RUNTIME_VERSION}`,
-          path.basename(path.dirname(server.dir)),
-          ...(await this.runtimeRoot(runtime.cli)),
-        ]).catch(() => undefined);
+        // A prefetch in flight keeps its partial files; the next start prunes instead.
+        if (this.prefetch === null) {
+          this.pruning = pruneRuntimes(this.dir("runtime"), [
+            `container-${CONTAINER_RUNTIME_VERSION}`,
+            path.basename(path.dirname(server.dir)),
+            ...(this.nextVersion === null ? [] : [`server-${this.nextVersion}`]),
+            ...runtimeRoot,
+          ]).catch(() => undefined);
+          await this.pruning;
+        }
+        this.startPrefetch();
         this.pullComputerImage(runtime.cli, computerImage);
         return;
       }
       if (Date.now() >= deadline) break;
-      await sleep(HEALTH_POLL_INTERVAL_MS, signal);
+      await sleep(pollMs, signal);
+      pollMs = Math.min(pollMs * 2, HEALTH_POLL_INTERVAL_MS);
     }
     if (signal.aborted) throw new Error("aborted");
     throw new StartFailure(
@@ -746,7 +660,7 @@ export class NativeStackController extends StackLifecycle {
           "--name",
           DATABASE_CONTAINER,
           "--platform",
-          POSTGRES_PLATFORM,
+          VM_PLATFORM,
           "--network",
           DATABASE_CONTAINER,
           "--volume",
@@ -809,15 +723,11 @@ export class NativeStackController extends StackLifecycle {
       timeoutMs: CLI_TIMEOUT_MS,
     });
     if (present.code === 0) return;
-    const pulled = await this.deps.run(
-      cli,
-      ["image", "pull", "--platform", POSTGRES_PLATFORM, "--progress", "plain", POSTGRES_IMAGE],
-      {
-        ...options,
-        timeoutMs: IMAGE_PULL_TIMEOUT_MS,
-        onLine: (line) => this.push({ type: "output", line }),
-      },
-    );
+    const pulled = await this.deps.run(cli, [...PULL_IMAGE, POSTGRES_IMAGE], {
+      ...options,
+      timeoutMs: IMAGE_PULL_TIMEOUT_MS,
+      onLine: (line) => this.push({ type: "output", line }),
+    });
     if (pulled.code !== 0 && !signal.aborted)
       throw new DownloadError(`Pulling the database image exited with code ${pulled.code}`);
   }
@@ -832,7 +742,7 @@ export class NativeStackController extends StackLifecycle {
         if (signal.aborted) throw error;
         if (attempt === DATABASE_ANSWER_ATTEMPTS)
           throw new StartFailure(servicesFailed(), [
-            `Postgres did not answer on 127.0.0.1:${port}: ${error instanceof Error ? error.message : String(error)}`,
+            `Postgres did not answer on 127.0.0.1:${port}: ${errorMessage(error)}`,
           ]);
         await sleep(HEALTH_POLL_INTERVAL_MS, signal);
       }
@@ -902,9 +812,10 @@ export class NativeStackController extends StackLifecycle {
     }
   }
 
-  private service(spec: ServiceSpec): Service {
+  private service(spec: ServiceSpec, launch?: Launch): Service {
     const service = new Service(spec, {
-      spawn: this.deps.spawn ?? spawnProcess,
+      launch:
+        launch ?? ((each) => (this.deps.spawn ?? spawnProcess)(each.command, each.args, each)),
       logDir: this.dir("logs"),
       runDir: this.dir("run"),
       // Before the stack is ready a crash fails the start instead.
@@ -914,16 +825,22 @@ export class NativeStackController extends StackLifecycle {
     return service;
   }
 
-  private async stopServices() {
+  private async stopServices({ withComputers = false } = {}) {
     this.background?.abort();
     this.background = null;
     const services = this.services;
+    const stop = (names: string[], ...how: Parameters<Service["stop"]>) =>
+      Promise.all(
+        services.filter(({ spec }) => names.includes(spec.name)).map((each) => each.stop(...how)),
+      );
+    if (withComputers) {
+      // The API runs chat turns too, and one still going could start a stopped computer again.
+      await stop(["api", "web"]);
+      await stop(["worker"], WORKER_SHUTDOWN_GRACE_MS, STOP_WITH_COMPUTERS_SIGNAL);
+    } else await stop(["api", "worker", "web"]);
+    await stop(["postgres"], 30_000);
+    // A quit during shutdown must still see the database until it stops.
     this.services = [];
-    const database = services.filter((service) => service.spec.name === "postgres");
-    await Promise.all(
-      services.filter((service) => !database.includes(service)).map((service) => service.stop()),
-    );
-    await Promise.all(database.map((service) => service.stop(30_000)));
   }
 
   /** A launch that crashed can leave its processes running; stop any whose command is ours. */
@@ -946,7 +863,7 @@ export class NativeStackController extends StackLifecycle {
             signal,
           },
         );
-        if (command.code === 0 && command.stdout.includes(this.deps.stackDir)) {
+        if (command.code === 0 && command.stdout.includes(this.deps.stackDir + path.sep)) {
           const stopSignal = file === "postgres.pid" ? "SIGINT" : "SIGTERM";
           await this.killAndWait(pid, stopSignal, signal);
         }
@@ -989,7 +906,7 @@ export class NativeStackController extends StackLifecycle {
     const controller = new AbortController();
     this.background = controller;
     void this.deps
-      .run(cli, ["image", "pull", "--progress", "plain", image], {
+      .run(cli, [...PULL_IMAGE, image], {
         cwd: this.deps.stackDir,
         env: this.baseEnv(),
         timeoutMs: IMAGE_PULL_TIMEOUT_MS,
@@ -999,7 +916,20 @@ export class NativeStackController extends StackLifecycle {
   }
 
   private baseEnv(): Record<string, string> {
-    const env: Record<string, string> = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
+    // A GUI launch may omit the directories where the user installs CLIs.
+    const directories = [
+      ...(this.deps.env.PATH ?? "").split(":"),
+      "/usr/bin",
+      "/bin",
+      "/usr/sbin",
+      "/sbin",
+      path.posix.join(this.deps.env.HOME || homedir(), ".local", "bin"),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+    ];
+    const env: Record<string, string> = {
+      PATH: [...new Set(directories.filter(Boolean))].join(":"),
+    };
     for (const name of INHERITED_ENV) {
       const value = this.deps.env[name];
       if (value) env[name] = value;
@@ -1007,11 +937,11 @@ export class NativeStackController extends StackLifecycle {
     return env;
   }
 
-  /** Electron's binary runs as Node, and the server reads no `.env` of its own. */
+  /** The server reads no `.env` of its own. */
   private nodeEnv(): Record<string, string> {
     return {
       ...this.baseEnv(),
-      ELECTRON_RUN_AS_NODE: "1",
+      NODE_COMPILE_CACHE: this.dir("node-compile-cache"),
       RAKAZO_ENV_FILE: "none",
       NODE_ENV: "production",
     };
@@ -1025,23 +955,28 @@ export class NativeStackController extends StackLifecycle {
     const fromFile = Object.fromEntries(
       [...stackEnv].filter(([name, value]) => value !== "" && !COMPOSE_ONLY.test(name)),
     );
+    const configuredPath = stackEnv.get("PATH");
     return {
       ...fromFile,
       ...this.nodeEnv(),
+      ...(configuredPath === undefined ? {} : { PATH: configuredPath }),
       DATA_DIR: this.dir("data"),
       WAKEUP_DRIVER: "graphile",
       AGENT_RUNTIME: "pi",
       SANDBOX_PROVIDER: "local-vm",
       SANDBOX_HOST_URL: this.deps.hostComputer?.url ?? "",
       SANDBOX_HOST_TOKEN: this.deps.hostComputer?.token ?? "",
-      // As on Docker: content stays on this computer, under its own disk encryption.
-      CONTENT_ENCRYPTION: "off",
-      // Only this computer can reach the stack, so its own model and tool servers are fair game.
-      MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+      ...desktopServerEnv(stackEnv, "native"),
       BETTER_AUTH_URL: this.currentWebUrl,
       WEB_ORIGIN: this.currentWebUrl,
       API_URL: this.currentWebUrl,
       ...fixed,
     };
   }
+}
+
+/** Once an app update is downloaded, a native stack fetches the server bundle it will run. */
+export function prefetchForUpdate(stack: unknown, update: DesktopUpdateState) {
+  if (update.phase !== "ready" || update.availableVersion === null) return;
+  if (stack instanceof NativeStackController) stack.prefetchServerBundle(update.availableVersion);
 }

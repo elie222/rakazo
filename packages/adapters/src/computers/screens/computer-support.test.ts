@@ -7,6 +7,7 @@ import {
   resolveBotWorkspacePath,
   teamBotWorkspaceDirectory,
   workspaceCwd,
+  workspacePath,
 } from "./computer-support.js";
 import { teamWorkspaceInstruction } from "./computer-support.prompt.js";
 
@@ -40,6 +41,16 @@ describe("workspaceCwd", () => {
         "Path escapes the computer workspace",
       );
     }
+  });
+});
+
+describe("workspacePath", () => {
+  it("keeps only the tail of a path already under the workspace root", () => {
+    const root = "/home/user/rakazo-home";
+    expect(workspacePath(root, `${root}/shared/x.md`)).toBe(`${root}/shared/x.md`);
+    expect(
+      workspacePath(root, resolveBotWorkspacePath("team", "bot-1", `${root}/shared/x.md`)),
+    ).toBe(`${root}/shared/x.md`);
   });
 });
 
@@ -79,15 +90,29 @@ describe("Team Computer bot folders", () => {
     expect(requested("~/src")).toBe("src");
   });
 
-  it("tells the bot how its shell reaches the same shared folder as the file tools", () => {
+  it("gives the bot one shared-folder path that its shell and file tools both resolve", () => {
     const shellDefaultCwd = resolveBotWorkspaceCwd("team", "bot-1", undefined) ?? "";
-    const sharedForFileTools = resolveBotWorkspacePath("team", "bot-1", "shared/report.xlsx");
-    const instruction = teamWorkspaceInstruction("bot-1");
-    const shellPath = instruction.match(/(\.\.\/)+shared\//)?.[0];
+    const shellPath = teamWorkspaceInstruction("bot-1").match(/(\.\.\/)+shared\//)?.[0];
     expect(shellPath).toBeDefined();
-    expect(path.posix.join(shellDefaultCwd, `${shellPath}report.xlsx`)).toBe(sharedForFileTools);
-    expect(instruction).toContain("shell cwd of shared");
-    expect(resolveBotWorkspaceCwd("team", "bot-1", "shared")).toBe("shared");
+    const taught = `${shellPath}report.xlsx`;
+    expect(path.posix.join(shellDefaultCwd, taught)).toBe("shared/report.xlsx");
+    expect(resolveBotWorkspacePath("team", "bot-1", taught)).toBe("shared/report.xlsx");
+  });
+
+  it("climbs from the bot's home for '..', as the shell does, but never above the Team root", () => {
+    expect(resolveBotWorkspacePath("team", "bot-1", "../../shared/brief.md")).toBe(
+      "shared/brief.md",
+    );
+    expect(resolveBotWorkspacePath("team", "bot-1", "..\\..\\shared")).toBe("shared");
+    expect(resolveBotWorkspacePath("team", "bot-1", "../bot-2/result.md")).toBe(
+      "bots/bot-2/result.md",
+    );
+    expect(resolveBotWorkspaceCwd("team", "bot-1", "../../shared/signals")).toBe("shared/signals");
+    for (const outside of ["../../..", "../../../etc", "notes/../../../../x", "/../etc"]) {
+      expect(() => resolveBotWorkspacePath("team", "bot-1", outside)).toThrow(
+        "Path escapes the computer workspace",
+      );
+    }
   });
 
   it("preserves Windows absolute working directories even when the backend runs on Linux", () => {
@@ -164,6 +189,12 @@ describe("Team Computer bot folders", () => {
     expect(
       displayBotWorkspacePath("team", "bot-1", "bots/bot-1", "bots/bot-1/notes/result.txt"),
     ).toBe("bots/bot-1/notes/result.txt");
+    expect(displayBotWorkspacePath("team", "bot-1", "../../shared", "shared/brief.md")).toBe(
+      "shared/brief.md",
+    );
+    expect(displayBotWorkspacePath("team", "bot-1", "../bot-1/notes", "bots/bot-1/notes/a")).toBe(
+      "notes/a",
+    );
   });
 
   it("leaves Private Computer paths unchanged", () => {

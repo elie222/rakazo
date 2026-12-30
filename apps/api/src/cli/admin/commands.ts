@@ -1,15 +1,56 @@
 import { parseArgs } from "node:util";
+import { accessGrantCommand } from "./access-grant.js";
+import { messagingAccessCommand, serverAdminCommand } from "./account-access.js";
 import { accountDeleteCommand } from "./account-delete.js";
+import { accountPasswordResetCommand } from "./account-password-reset.js";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
+import { billingAnalyticsBackfillCommand } from "./billing-analytics-backfill.js";
 import { billingCancelCommand, billingRefundCommand } from "./billing-commands.js";
 import { botWebhookKeyCommand } from "./bot-webhook-key.js";
+import { computerDeleteCommand } from "./computer-delete.js";
+import { creditsGrantCommand } from "./credits-grant.js";
+import {
+  messagingEnableCommand,
+  messagingPauseCommand,
+  messagingRemoveCommand,
+  messagingSetCommand,
+  messagingStatusCommand,
+} from "./messaging-commands.js";
+import { modelCreditRequeueCommand } from "./model-credit-requeue.js";
+import {
+  pluginRefreshActionsCommand,
+  pluginResendApprovalCommand,
+  pluginReviewCommand,
+} from "./plugin-review.js";
+import { signupSurveyAnalyticsBackfillCommand } from "./signup-survey-analytics-backfill.js";
+import { spacePauseCommand, spaceResumeCommand, spaceStatusCommand } from "./space-pause.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
 
-export const ADMIN_COMMANDS: readonly AdminCommand[] = [
+const ADMIN_COMMANDS: readonly AdminCommand[] = [
+  accessGrantCommand,
   accountDeleteCommand,
+  accountPasswordResetCommand,
+  billingAnalyticsBackfillCommand,
   billingCancelCommand,
   billingRefundCommand,
   botWebhookKeyCommand,
+  computerDeleteCommand,
+  creditsGrantCommand,
+  messagingAccessCommand,
+  messagingEnableCommand,
+  messagingPauseCommand,
+  messagingRemoveCommand,
+  messagingSetCommand,
+  messagingStatusCommand,
+  modelCreditRequeueCommand,
+  pluginRefreshActionsCommand,
+  pluginResendApprovalCommand,
+  pluginReviewCommand,
+  serverAdminCommand,
+  signupSurveyAnalyticsBackfillCommand,
+  spacePauseCommand,
+  spaceResumeCommand,
+  spaceStatusCommand,
   webhooksCheckCommand,
   webhooksUnpublishCommand,
 ];
@@ -18,7 +59,7 @@ export const ADMIN_USAGE = `Usage: admin.js <command> [--json]\n${ADMIN_COMMANDS
   (command) => `  ${[...command.path, command.usage].filter(Boolean).join(" ")}`,
 ).join("\n")}\n`;
 
-export type AdminInvocation = {
+type AdminInvocation = {
   json: boolean;
   run: (context: AdminContext) => Promise<AdminResult>;
 };

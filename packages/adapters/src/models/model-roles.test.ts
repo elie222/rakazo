@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentModelDefaults, MemberMainModel } from "./model-roles.js";
 import {
   deploymentModelRole,
+  effectiveApprovalModel,
   effectiveModelRole,
   resolveMemberMainModel,
   selectConfiguredModel,
@@ -70,11 +71,15 @@ describe("configured model selection", () => {
   }>([
     {
       name: "uses the bot's model with its own credential",
-      input: { override: bot, overrideCredential },
+      input: {
+        override: { ...bot, modelCredentialId: overrideCredential.id },
+        overrideCredential,
+      },
       expected: {
         provider: "bot-provider",
         id: "bot-model",
         credential: overrideCredential,
+        fixedPersonalConnection: true,
         thinkingLevel: "high",
       },
     },
@@ -100,11 +105,16 @@ describe("configured model selection", () => {
     },
     {
       name: "does not select an incomplete or sentinel bot override",
-      input: { override: { ...bot, modelId: "null" }, overrideCredential },
+      input: {
+        override: { ...bot, modelId: "null", modelCredentialId: spaceCredential.id },
+        overrideCredential,
+        main: { ...main, credentialId: spaceCredential.id },
+      },
       expected: {
         provider: "space-provider",
         id: "space-model",
         credential: spaceCredential,
+        connectionId: spaceCredential.id,
         thinkingLevel: "high",
       },
     },
@@ -240,6 +250,62 @@ describe("model roles", () => {
     });
   });
 
+  it("checks actions with the main provider's small model only when the deployment's reviewer cannot run", async () => {
+    const client = (connected: string[], backups: RoleRow[] = []) =>
+      ({
+        ...roleClient([
+          {
+            role: "main",
+            position: 0,
+            provider: "openai-codex",
+            modelId: "gpt-6.2-sol",
+            thinkingLevel: "high",
+          },
+          ...backups,
+        ]),
+        spaceMember: { findUnique: vi.fn(async () => null) },
+        userModelPreference: { findMany: vi.fn(async () => []) },
+        userModelCredential: {
+          findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
+            connected
+              .filter((provider) => !where.provider || where.provider === provider)
+              .map((provider) => credential(provider, null)),
+          ),
+        },
+      }) as unknown as PrismaClient;
+    const deps = (connected: string[], backups?: RoleRow[]) => ({
+      prisma: client(connected, backups),
+      secretStore: { load: async () => "" },
+    });
+    await expect(
+      effectiveApprovalModel(deps(["openai-codex"]), scope, { env: {} }),
+    ).resolves.toEqual({
+      primary: {
+        provider: "openai-codex",
+        modelId: "gpt-6-luna",
+        credentialId: "credential-openai-codex",
+      },
+      backups: [],
+      primarySource: "member",
+    });
+    // The member's own fallbacks stay behind it.
+    const backup = { provider: "b", modelId: "n", thinkingLevel: null };
+    await expect(
+      effectiveApprovalModel(
+        deps(["openai-codex"], [{ role: "approval", position: 1, ...backup }]),
+        scope,
+        { env: {} },
+      ),
+    ).resolves.toMatchObject({
+      primary: { modelId: "gpt-6-luna" },
+      backups: [{ provider: "b", modelId: "n" }],
+    });
+    // The member's own key runs the deployment's reviewer.
+    await expect(
+      effectiveApprovalModel(deps(["openai-codex", "openrouter"]), scope, { env: {} }),
+    ).resolves.toMatchObject({ primary: { provider: "openrouter" }, primarySource: "deployment" });
+  });
+
   it("uses the member's own ordered list, with their effort", async () => {
     const prisma = roleClient([
       { role: "main", position: 0, provider: "a", modelId: "m", thinkingLevel: "high" },
@@ -327,6 +393,7 @@ describe("model roles", () => {
           thinkingLevel: null,
         },
       ]),
+      spaceMember: { findUnique: vi.fn(async () => null) },
       userModelPreference: { findMany: vi.fn(async () => preferences) },
       userModelCredential: { findMany: vi.fn(async () => [connectionA, connectionB]) },
       secret: {
@@ -491,4 +558,54 @@ describe("an admin's default for everyone", () => {
       modelId: "anthropic/claude-haiku-5.5",
     });
   });
+});
+
+it("runs an own-key plan's credit on the cheapest offering, and on the deployment's model without offerings", () => {
+  const offering = (id: string, input: number, output: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider: "approved-provider",
+    modelId: `${id}-model`,
+    price: { input, output, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [offering("frontier", 5, 25), offering("small", 0.5, 2), offering("mid", 1, 4)],
+    }),
+  };
+  expect(deploymentModelRole("main", { ...deploymentDefaults, env }).primary).toEqual({
+    provider: "approved-provider",
+    modelId: "frontier-model",
+  });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
+  ).toEqual({ provider: "approved-provider", modelId: "small-model" });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env: {}, unspentCreditGrant: true }),
+  ).toEqual(deploymentModelRole("main", { ...deploymentDefaults, env: {} }));
+});
+
+it("skips a cheaper offering whose provider the deployment does not allow", () => {
+  vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "allowed-provider");
+  const offering = (id: string, provider: string, price: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider,
+    modelId: `${id}-model`,
+    price: { input: price, output: price, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [
+        offering("frontier", "allowed-provider", 5),
+        offering("mid", "allowed-provider", 1),
+        offering("blocked", "blocked-provider", 0.1),
+      ],
+    }),
+  };
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
+  ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
 });

@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import {
   abortableDelay,
+  ClientError,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
   readJsonObjectWithin,
   recognitionLocaleTag,
@@ -161,12 +163,17 @@ export async function transcribeClip(
   clip: VoiceClip,
   signal: AbortSignal,
   requestContext: ApiRequestContext,
-  currentCallId?: string,
+  {
+    callId,
+    autoLanguage = false,
+    prompt = true,
+  }: { callId?: string; autoLanguage?: boolean; prompt?: boolean } = {},
 ): Promise<string> {
-  await ensureVoiceConsent(requestContext);
+  await ensureVoiceConsent(requestContext, undefined, signal, prompt);
   const { apiBase, headers } = requestContext;
-  // Without a language the provider guesses one, and a short clip can come back in another.
-  const language = recognitionLocaleTag(getActiveUiLocale(), await deviceLanguage());
+  const language = autoLanguage
+    ? undefined
+    : recognitionLocaleTag(getActiveUiLocale(), await deviceLanguage());
   const res = await fetchServer(
     `${apiBase}/api/voice/transcribe`,
     {
@@ -176,7 +183,7 @@ export async function transcribeClip(
         audioBase64: clip.base64,
         mimeType: clip.mimeType,
         language,
-        callId: currentCallId,
+        callId,
       }),
       signal,
     },
@@ -188,6 +195,8 @@ export async function transcribeClip(
     signal,
   });
   if (!res.ok) {
+    if (body.code === "AI_CONSENT_REQUIRED")
+      throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, body.code);
     throw new ExpectedTurnFailure(
       voiceAccountErrorText(body) ?? errorText(body.error ?? "", t`Could not transcribe that.`),
     );

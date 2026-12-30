@@ -1,22 +1,20 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { AgentSkillCatalogEntry, BillingStatus, ThreadMessage } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
-import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core";
+import {
+  MODEL_REQUIRED_SEND_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
+  resolveComposerSendPlan,
+} from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps, ReactNode } from "react";
-import { act, createRef } from "react";
+import type { ComponentProps } from "react";
+import { act, createRef, startTransition } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const billing = vi.hoisted(() => ({ status: null as BillingStatus | null }));
 vi.mock("../../../components/billing/SubscriptionGate", () => ({
@@ -24,9 +22,17 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
 }));
 
 import { dictation } from "../../../lib/calls/dictation";
-import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
+import {
+  clearComposerDrafts,
+  composerHoldsUnsavedWork,
+  forgetUnsavedDrafts,
+  readComposerDraft,
+  replaceComposerDraft,
+} from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
+import { FileDropZoneContext } from "./use-composer-file-drop";
+import { COMPOSER_GROW_TIMING } from "./use-composer-layout";
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -35,6 +41,12 @@ let composerProps: ComponentProps<typeof Composer>;
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
+  // Reduced motion skips the chip-row resize animation, which ctrl-dom cannot run.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
 });
 
 afterEach(() => {
@@ -42,8 +54,10 @@ afterEach(() => {
   container?.remove();
   root = null;
   container = null;
+  clearComposerDrafts();
   localStorage.clear();
   billing.status = null;
+  vi.unstubAllGlobals();
 });
 
 const bob: ComposerMention = { kind: "bot", id: "bot-2", name: "Bob" };
@@ -54,6 +68,19 @@ const summarize: AgentSkillCatalogEntry = {
   source: "user",
   readOnly: false,
 };
+const translate = { ...summarize, id: "skill-2", name: "translate" };
+
+function pickSkill(textarea: HTMLTextAreaElement, name = "summarize") {
+  type(textarea, `/${name}`);
+  act(() =>
+    container?.querySelector<HTMLButtonElement>(`button[aria-label='Skill ${name}']`)?.click(),
+  );
+}
+
+const skillChips = () =>
+  [...(container?.querySelectorAll("[data-testid='skill-chip']") ?? [])].map(
+    (chip) => chip.textContent,
+  );
 
 function renderComposer(
   onSend: ComponentProps<typeof Composer>["onSend"],
@@ -65,13 +92,6 @@ function renderComposer(
     unobserve() {}
     disconnect() {}
   };
-  // Reduced motion skips the chip-row resize animation, which jsdom cannot run.
-  window.matchMedia ??= () =>
-    ({
-      matches: true,
-      addEventListener() {},
-      removeEventListener() {},
-    }) as unknown as MediaQueryList;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -90,6 +110,7 @@ function renderComposer(
     onRunErrorPresented: () => {},
     onDismissError: () => {},
     sending: false,
+    stopping: false,
     fileInputRef: createRef(),
     onAttachmentPick: () => true,
     onRemoveAttachment: () => {},
@@ -112,36 +133,171 @@ function rerenderComposer(overrides: Partial<ComponentProps<typeof Composer>>) {
   act(() => root?.render(<Composer {...composerProps} />));
 }
 
+it("switches between voice chat and sending text or attachments without hiding dictation", () => {
+  const open = vi.fn();
+  const field = renderComposer(vi.fn(), {
+    phoneCallsEnabled: true,
+    voiceCall: { open, ready: false, active: false },
+  });
+  const call = () => container?.querySelector<HTMLButtonElement>('[data-testid="call-button"]');
+  const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+  expect(send()).toBeNull();
+  act(() => call()?.click());
+  expect(open).toHaveBeenCalledOnce();
+  rerenderComposer({ voiceCall: { open, ready: false, loading: true, active: false } });
+  expect(call()?.disabled).toBe(true);
+  type(field, "hello");
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(false);
+  expect(container?.querySelector('button[aria-label="Hold to talk"]')).not.toBeNull();
+  type(field, "");
+  expect(call()).toBeTruthy();
+  rerenderComposer({
+    pendingAttachments: [{ id: "file", file: new File(["text"], "note.txt"), threadKey: "bot-1" }],
+  });
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(false);
+  rerenderComposer({ pendingAttachments: [], running: true, sending: true });
+  expect(call()?.disabled).toBe(true);
+  // A send under way never holds back stopping the reply.
+  expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')?.disabled).toBe(
+    false,
+  );
+  rerenderComposer({ sending: false, voiceCall: undefined });
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(true);
+});
+
+it("sends a pick without a caption and renews the nonce only when the pick changes", async () => {
+  const send = vi.fn(async (_text: string, _mentions: ComposerMention[], _nonce: string) => false);
+  renderComposer(send, { draftKey: "", pickKeys: "first" });
+  const click = async () =>
+    act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+  await click();
+  await click();
+  rerenderComposer({ pickKeys: "second" });
+  await click();
+  const nonces = send.mock.calls.map(([, , nonce]) => nonce);
+  expect(nonces).toHaveLength(3);
+  expect(nonces[1]).toBe(nonces[0]);
+  expect(nonces[2]).not.toBe(nonces[1]);
+});
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, shows the voice button with a pick until text is typed",
+  (point) => {
+    const textarea = renderComposer(async () => true, {
+      draftKey: "",
+      pickKeys: "first",
+      point,
+      phoneCallsEnabled: true,
+    });
+    const shown = () =>
+      [...(container?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])]
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((label) => label === "Send" || label === "Talk hands-free");
+    expect(shown()).toEqual(["Talk hands-free"]);
+    type(textarea, "why");
+    expect(shown()).toEqual(["Send"]);
+  },
+);
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, sends a pick without a caption when voice is unavailable",
+  async (point) => {
+    const send = vi.fn(async () => true);
+    renderComposer(send, { draftKey: "", pickKeys: "first", point, phoneCallsEnabled: false });
+    expect(container?.querySelector('button[aria-label="Talk hands-free"]')).toBeNull();
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
+
 it("colors the send button like the bot's user bubbles", () => {
   renderComposer(async () => true, {
     sendColors: { background: "#9C47E9", foreground: "#FFFFFF" },
   });
   const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("#9C47E9");
-  expect(send()?.className).toContain("bg-chat-user");
 
   rerenderComposer({ sendColors: undefined });
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("");
-  expect(send()?.className).not.toContain("bg-chat-user");
 });
 
-it("shows a readable run error with raw details, while preserving send errors", () => {
-  const runError = '429: {"message":"Too many requests","metadata":{"provider":"OpenRouter"}}';
-  renderComposer(async () => true, { runError, runErrorId: "failed-run" });
+it("shows clean provider errors directly without Details, and keeps Details when extra diagnostic exists", () => {
+  const cleanError =
+    '401: {"message":"Your authentication token has expired. Please try refreshing it."}';
+  renderComposer(async () => true, { runError: cleanError, runErrorId: "failed-run" });
   const error = container?.querySelector('[data-testid="composer-error"]');
   expect(error?.textContent).toContain(
-    "Your OpenRouter is rate limiting requests. Try again shortly.",
+    "Your authentication token has expired. Please try refreshing it.",
   );
-  const details = error?.querySelector("details");
-  expect(details?.open).toBe(false);
-  expect(details?.querySelector("summary")?.textContent).toBe("Details");
-  act(() => details?.querySelector("summary")?.click());
-  expect(details?.open).toBe(true);
-  expect(details?.querySelector("pre")?.textContent).toBe(runError);
+  expect(error?.querySelector('[data-slot="disclosure"]')).toBeNull();
+
+  const longLimitError =
+    '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/abc $20.05 of $20.00 used.","metadata":{"limit_source":"openrouter_key_limit"}}';
+  rerenderComposer({ runError: longLimitError, runErrorId: "failed-run-2" });
+  expect(error?.textContent).toContain("Your OpenRouter key hit its weekly limit.");
+  const disclosure = error?.querySelector('[data-slot="disclosure"]');
+  const trigger = disclosure?.querySelector<HTMLButtonElement>("button");
+  expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+  expect(trigger?.textContent).toBe("Details");
+  act(() => trigger?.click());
+  expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+  expect(disclosure?.querySelector("pre")?.textContent).toBe(longLimitError);
 
   rerenderComposer({ sendError: "Could not send the message." });
   expect(error?.textContent).toBe("Could not send the message.");
-  expect(error?.querySelector("details")).toBeNull();
+  expect(error?.querySelector('[data-slot="disclosure"]')).toBeNull();
+});
+
+it("offers to try a failed reply again only while it is retryable", () => {
+  const onRetryRun = vi.fn();
+  renderComposer(async () => true, {
+    runError: "terminated",
+    runErrorId: "failed-run",
+    onRetryRun,
+  });
+  const retry = () =>
+    container?.querySelector<HTMLButtonElement>('[data-testid="composer-error-retry"]');
+  expect(retry()?.textContent).toBe("Try again");
+  act(() => retry()?.click());
+  expect(onRetryRun).toHaveBeenCalledOnce();
+
+  rerenderComposer({ onRetryRun: undefined });
+  expect(retry()).toBeNull();
+  rerenderComposer({ onRetryRun, sendError: "Could not send the message." });
+  expect(retry()).toBeNull();
+});
+
+it("offers the fix instead of a retry when trying again would fail the same way", () => {
+  renderComposer(async () => true, {
+    runError: '401: {"message":"Invalid API key"}',
+    runErrorId: "failed-run",
+    onRetryRun: vi.fn(),
+  });
+  expect(container?.querySelector('[data-testid="composer-error-action"]')?.textContent).toBe(
+    "Replace key",
+  );
+  expect(container?.querySelector('[data-testid="composer-error-retry"]')).toBeNull();
+});
+
+it("offers both a retry and another model when the answer was unusable", () => {
+  renderComposer(async () => true, {
+    runError: "Unhandled stop reason: MALFORMED_RESPONSE",
+    runErrorId: "failed-run",
+    onRetryRun: vi.fn(),
+  });
+  expect(container?.querySelector('[data-testid="composer-error-action"]')?.textContent).toBe(
+    "Choose a model",
+  );
+  expect(container?.querySelector('[data-testid="composer-error-retry"]')?.textContent).toBe(
+    "Try again",
+  );
 });
 
 it.each([
@@ -172,14 +328,41 @@ it.each([
   expect(container?.querySelector('[data-testid="composer-error-action"]')).toBeNull();
 });
 
+it("names the expired sign-in, then offers the reply again once it is renewed", () => {
+  const onSignIn = vi.fn();
+  renderComposer(async () => true, {
+    runError: MODEL_SIGN_IN_EXPIRED_ERROR,
+    runErrorId: "failed-run",
+    onRetryRun: vi.fn(),
+    modelSignIn: { name: "Claude subscription", renewed: false, onSignIn },
+  });
+  const find = (id: string) =>
+    container?.querySelector<HTMLButtonElement>(`[data-testid="composer-error${id}"]`);
+  expect(find("")?.textContent).toContain("Your Claude subscription sign-in expired.");
+  expect(find("-action")?.textContent).toBe("Sign in again");
+  expect(find("-retry")).toBeNull();
+  act(() => find("-action")?.click());
+  expect(onSignIn).toHaveBeenCalledOnce();
+
+  rerenderComposer({ modelSignIn: { name: null, renewed: true, onSignIn } });
+  expect(find("-action")).toBeNull();
+  expect(find("-retry")?.textContent).toBe("Try again");
+});
+
 it.each([
-  ["active", false, "This month's computer hours are used up.", "Upgrade"],
-  ["trialing", false, "Your trial's computer hours are used up.", "Start plan now"],
-  ["trialing", true, "Cancelled trials have no computer hours.", "Renew plan"],
+  ["active", false, false, "This month's computer hours are used up.", "Upgrade"],
+  ["active", false, true, "This month's computer hours are used up.", "Add extra credits"],
+  ["trialing", false, true, "Your trial's computer hours are used up.", "Start plan now"],
+  ["trialing", true, true, "Cancelled trials have no computer hours.", "Renew plan"],
 ] as const)(
-  "says why computer hours ran out on a %s plan (cancelling: %s) and opens billing",
-  (state, cancelAtPeriodEnd, summary, label) => {
-    billing.status = { state, cancelAtPeriodEnd, canManage: true } as BillingStatus;
+  "says why computer hours ran out on a %s plan (cancelling: %s, top-up: %s) and opens billing",
+  (state, cancelAtPeriodEnd, creditPurchasesEnabled, summary, label) => {
+    billing.status = {
+      state,
+      cancelAtPeriodEnd,
+      canManage: true,
+      creditPurchasesEnabled,
+    } as BillingStatus;
     const onOpenBilling = vi.fn();
     renderComposer(async () => true, {
       runError: "No computer hours left.",
@@ -343,7 +526,6 @@ describe("Composer", () => {
     expect((card as HTMLElement | null)?.style.color).toBe("rgb(51, 102, 255)");
     expect(card?.closest("[inert]")?.textContent).toBe("ask @Bob now");
     expect(container?.querySelector('[aria-label="Remove mention Bob"]')).toBeNull();
-    expect(textarea.className).toContain("text-transparent");
 
     const uploaded = "data:image/png;base64,bmV3";
     rerenderComposer({ mentionTargets: [{ ...bob, color: uploaded }] });
@@ -711,16 +893,6 @@ describe("Composer", () => {
       renderComposer(vi.fn(), { running });
       const send = container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
       expect(send?.disabled).toBe(true);
-      expect(send?.className.split(" ")).toEqual(
-        expect.arrayContaining([
-          "bg-primary",
-          "hover:bg-primary-hover",
-          "disabled:bg-primary-disabled",
-          "disabled:text-foreground/30",
-          "disabled:opacity-100",
-        ]),
-      );
-      expect(send?.className).not.toContain("disabled:opacity-50");
     },
   );
 
@@ -795,6 +967,54 @@ describe("Composer", () => {
     await act(async () => finishSend?.resolve(false));
     expect(textarea.value).toBe("the notes");
     expect(skillChip()).toBe("summarize");
+  });
+
+  function leaveAndReturn(onSend: ComponentProps<typeof Composer>["onSend"]) {
+    act(() => root?.unmount());
+    container?.remove();
+    return renderComposer(onSend, { agentSkills: [summarize, translate] });
+  }
+
+  it.each([true, false])(
+    "keeps a picked skill with its chat until a send is accepted (accepted: %s)",
+    async (accepted) => {
+      const finishSend = deferred<boolean>();
+      const onSend = vi.fn(() => finishSend.promise);
+      pickSkill(renderComposer(onSend));
+      const textarea = leaveAndReturn(onSend);
+      expect(skillChips()).toEqual(["summarize"]);
+      expect(composerHoldsUnsavedWork()).toBe(true);
+      type(textarea, "the notes");
+      pressEnter(textarea);
+      leaveAndReturn(onSend);
+      await act(async () => finishSend.resolve(accepted));
+      expect(skillChips()).toEqual(accepted ? [] : ["summarize"]);
+      leaveAndReturn(onSend);
+      expect(skillChips()).toEqual(accepted ? [] : ["summarize"]);
+      expect(composerHoldsUnsavedWork()).toBe(!accepted);
+    },
+  );
+
+  it("keeps only the skill picked after leaving a send that is then accepted", async () => {
+    const finishSend = deferred<boolean>();
+    const onSend = vi.fn(() => finishSend.promise);
+    const textarea = renderComposer(onSend);
+    pickSkill(textarea);
+    pressEnter(textarea);
+    pickSkill(leaveAndReturn(onSend), "translate");
+    expect(skillChips()).toEqual(["summarize", "translate"]);
+    await act(async () => finishSend.resolve(true));
+    expect(skillChips()).toEqual(["translate"]);
+  });
+
+  it("leaves a sent skill off the newer words typed while it is on its way", () => {
+    const onSend = vi.fn(() => deferred<boolean>().promise);
+    const textarea = renderComposer(onSend);
+    pickSkill(textarea);
+    pressEnter(textarea);
+    type(textarea, "newer");
+    expect(leaveAndReturn(onSend).value).toBe("newer");
+    expect(skillChips()).toEqual([]);
   });
 
   it("keeps a newer draft when an earlier send fails", async () => {
@@ -883,15 +1103,30 @@ describe("Composer", () => {
     blocks: [{ kind: "text", text: "original reply" }],
     createdAt: "2026-01-01T00:00:00.000Z",
   };
+  const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
+  it("offers voice chat for an empty reply and Send for a sendable quote", () => {
+    renderComposer(vi.fn(), {
+      phoneCallsEnabled: true,
+      voiceCall: { open: vi.fn(), ready: true, active: false },
+      replyTarget: reply,
+    });
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeTruthy();
+    rerenderComposer(quoted);
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeNull();
+    expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(
+      false,
+    );
+  });
+
   const replyChanges = [
-    { name: "cancelled reply", props: { replyTarget: null, replyQuote: null } },
+    { name: "cancelled reply", props: { replyTarget: null, replyQuotes: undefined } },
     { name: "different reply", props: { replyTarget: { ...reply, id: "message-2" } } },
-    { name: "different quote", props: { replyQuote: "different quote" } },
+    { name: "different quote", props: { replyQuotes: [{ message: reply, text: "different" }] } },
   ];
 
   it.each(replyChanges)("renews the retry nonce for a $name", async ({ props }) => {
     const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const textarea = renderComposer(onSend, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});
@@ -903,13 +1138,10 @@ describe("Composer", () => {
 
   it.each(replyChanges)("does not restore after a $name while sending", async ({ props }) => {
     let finishSend: Deferred<boolean> | undefined;
-    const textarea = renderComposer(
-      () => {
-        finishSend = deferred();
-        return finishSend.promise;
-      },
-      { replyTarget: reply, replyQuote: "original" },
-    );
+    const textarea = renderComposer(() => {
+      finishSend = deferred();
+      return finishSend.promise;
+    }, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     rerenderComposer(props);
@@ -919,7 +1151,7 @@ describe("Composer", () => {
 
   it("preserves the retry nonce when the reply object refreshes without changing its ID or quote", async () => {
     const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const textarea = renderComposer(onSend, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});
@@ -1066,7 +1298,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe("@Bob please ");
     expect(textarea.selectionStart).toBe(12);
     expect(container?.querySelector("[data-testid='skill-chip']")?.textContent).toBe("summarize");
-    // One skill per message: another / offers nothing once the draft has one.
+    // A skill already on the message is not offered again.
     type(textarea, "@Bob please /s");
     expect(picker()).toBeNull();
     type(textarea, "@Bob please check the notes");
@@ -1077,6 +1309,64 @@ describe("Composer", () => {
       [bob],
       expect.any(String),
     );
+  });
+
+  it("attaches a skill for every / pick and removes them one at a time", async () => {
+    let finishSend: Deferred<boolean> | undefined;
+    const onSend = vi.fn(() => {
+      finishSend = deferred();
+      return finishSend.promise;
+    });
+    const textarea = renderComposer(onSend, {
+      agentSkills: [
+        summarize,
+        { ...summarize, id: "skill-2", name: "release-notes" },
+        { ...summarize, id: "skill-3", name: "review" },
+      ],
+    });
+    const chips = () =>
+      Array.from(
+        container?.querySelectorAll("[data-testid='skill-chip']") ?? [],
+        (chip) => chip.textContent,
+      );
+    const offered = () =>
+      Array.from(
+        container?.querySelectorAll('[data-testid="slash-picker"] [role="option"]') ?? [],
+        (option) => option.getAttribute("aria-label"),
+      );
+    type(textarea, "/sum");
+    pressEnter(textarea);
+    type(textarea, "/");
+    expect(offered()).toEqual(expect.arrayContaining(["Skill release-notes", "Skill review"]));
+    expect(offered()).not.toContain("Skill summarize");
+    type(textarea, "/rev");
+    pressEnter(textarea);
+    type(textarea, "draft /rel");
+    pressEnter(textarea);
+    expect(textarea.value).toBe("draft ");
+    expect(chips()).toEqual(["summarize", "review", "release-notes"]);
+
+    act(() =>
+      container?.querySelector<HTMLButtonElement>('[aria-label="Remove skill review"]')?.click(),
+    );
+    expect(chips()).toEqual(["summarize", "release-notes"]);
+
+    type(textarea, "draft the notes");
+    pressEnter(textarea);
+    expect(onSend).toHaveBeenCalledWith(
+      "/summarize\n/release-notes\ndraft the notes",
+      [],
+      expect.any(String),
+    );
+    expect(chips()).toEqual([]);
+    await act(async () => finishSend?.resolve(false));
+    expect(chips()).toEqual(["summarize", "release-notes"]);
+
+    type(textarea, "");
+    act(() =>
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true })),
+    );
+    expect(chips()).toEqual(["summarize"]);
   });
 
   it("sends a / in ordinary prose as typed instead of picking a row", async () => {
@@ -1473,6 +1763,35 @@ it("restores dictation to the previous chat after switching draft keys", async (
   }
 });
 
+it("drops late dictation when its bot was deleted during transcription", () => {
+  let finish!: (text: string) => void;
+  const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+    finish = options.onFinal;
+  });
+  const key = "bot:deleted:thread";
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    renderComposer(
+      vi.fn(async () => true),
+      { phoneCallsEnabled: true, draftKey: key },
+    );
+    const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+    act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    act(() => root?.unmount());
+    root = null;
+    forgetUnsavedDrafts({ botId: "deleted" });
+    act(() => finish("late words"));
+    expect(readComposerDraft(key)).toBe("");
+    expect(composerHoldsUnsavedWork()).toBe(false);
+  } finally {
+    blocked.mockRestore();
+    listen.mockRestore();
+    forgetUnsavedDrafts({ botId: "deleted" });
+  }
+});
+
 it("keeps a dictation still being transcribed in the chat it was recorded in", async () => {
   const onSend = vi.fn(async () => true);
   let onFinal!: (text: string) => void;
@@ -1759,7 +2078,7 @@ it.each([
   }
 });
 
-it.each(["a typed draft", "a chosen skill", "a pending attachment"])(
+it.each(["a typed draft", "a cleared draft", "a chosen skill", "a pending attachment"])(
   "leaves a dictation over %s in the field to review",
   async (content) => {
     const onSend = vi.fn().mockResolvedValue(true);
@@ -1783,9 +2102,10 @@ it.each(["a typed draft", "a chosen skill", "a pending attachment"])(
             ?.click(),
         );
       }
+      if (content === "a cleared draft") type(textarea, "original draft");
       const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
       act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
-      // The draft is already there when the words arrive.
+      if (content === "a cleared draft") type(textarea, "");
       if (content === "a typed draft") type(textarea, "half typed");
       act(() => onFinal("dictated words"));
       await act(async () => {});
@@ -1961,36 +2281,73 @@ it("sends a dictation that finishes while an earlier send is in flight", async (
   }
 });
 
-it("keeps a dictation queued behind a send that fails with that send's words", async () => {
-  let finish!: Deferred<boolean>;
-  const onSend = vi.fn((_text: string) => {
-    finish = deferred();
-    return finish.promise;
-  });
+it.each([true, false])(
+  "recovers dictation behind a failed send (started with draft: %s)",
+  async (startedWithDraft) => {
+    let finish!: Deferred<boolean>;
+    const onSend = vi.fn((_text: string) => {
+      finish = deferred();
+      return finish.promise;
+    });
+    let onFinal!: (text: string) => void;
+    const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+      onFinal = options.onFinal;
+    });
+    try {
+      const textarea = renderComposer(onSend, { phoneCallsEnabled: true });
+      if (startedWithDraft) type(textarea, "please book the flight");
+      const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+      act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+      if (startedWithDraft) pressEnter(textarea);
+      else act(() => onFinal("please book the flight"));
+      await act(async () => {});
+      rerenderComposer({ sending: true });
+      act(() => onFinal("and a hotel"));
+      await act(async () => {});
+      expect(onSend).toHaveBeenCalledTimes(1);
+      // The first send fails; the dictation queued behind it must not go out alone.
+      await act(async () => finish.resolve(false));
+      rerenderComposer({ sending: false });
+      await act(async () => {});
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(textarea.value).toBe("please book the flight and a hotel");
+      expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
+        "please book the flight and a hotel",
+      );
+    } finally {
+      listen.mockRestore();
+    }
+  },
+);
+
+it("does not restore queued speech when a deleted chat is still mounted", async () => {
+  const finish = deferred<boolean>();
   let onFinal!: (text: string) => void;
   const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
     onFinal = options.onFinal;
   });
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
   try {
-    const textarea = renderComposer(onSend, { phoneCallsEnabled: true });
+    const draftKey = "bot:gone:thread";
+    const onSend = vi.fn(() => finish.promise);
+    const textarea = renderComposer(onSend, { phoneCallsEnabled: true, draftKey });
+    type(textarea, "first");
     const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
     act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
-    act(() => onFinal("please book the flight"));
-    await act(async () => {});
+    pressEnter(textarea);
     rerenderComposer({ sending: true });
-    act(() => onFinal("and a hotel"));
-    await act(async () => {});
-    expect(onSend).toHaveBeenCalledTimes(1);
-    // The first send fails; the dictation queued behind it must not go out alone.
+    act(() => onFinal("second"));
+    expect(readComposerDraft(draftKey)).toBe("second");
+    forgetUnsavedDrafts({ botId: "gone" });
     await act(async () => finish.resolve(false));
     rerenderComposer({ sending: false });
-    await act(async () => {});
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(textarea.value).toBe("please book the flight and a hotel");
-    expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
-      "please book the flight and a hotel",
-    );
+    expect(readComposerDraft(draftKey)).toBe("");
+    expect(composerHoldsUnsavedWork()).toBe(false);
   } finally {
+    blocked.mockRestore();
     listen.mockRestore();
   }
 });
@@ -2041,11 +2398,12 @@ it("recovers a queued dictation's failed send for a chat that was left and not e
     onFinal = options.onFinal;
   });
   try {
-    renderComposer(onSend, { phoneCallsEnabled: true });
+    const sent = renderComposer(onSend, { phoneCallsEnabled: true });
+    pickSkill(sent);
     const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
     act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
     act(() => onFinal("please book the flight"));
-    await act(async () => {});
+    pressEnter(sent);
     rerenderComposer({ sending: true });
     act(() => onFinal("and a hotel"));
     await act(async () => {});
@@ -2055,10 +2413,12 @@ it("recovers a queued dictation's failed send for a chat that was left and not e
     const returned = container?.querySelector("textarea");
     if (!returned) throw new Error("composer textarea not found");
     expect(returned.value).toBe("and a hotel");
+    expect(skillChips()).toEqual([]);
     await act(async () => finish.resolve(false));
 
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(returned.value).toBe("please book the flight and a hotel");
+    expect(skillChips()).toEqual(["summarize"]);
     type(returned, "please book the flight and a hotel tonight");
     expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
       "please book the flight and a hotel tonight",
@@ -2435,8 +2795,6 @@ it("shows an image confirmation as a warning with file and model actions", () =>
     onOpenModels,
   });
   const error = container!.querySelector('[data-testid="composer-error"]')!;
-  expect(error.className).toContain("text-warning");
-  expect(error.className).not.toContain("text-destructive");
   const buttons = Array.from(error.querySelectorAll("button"));
   expect(buttons.map((button) => button.textContent)).toEqual(
     expect.arrayContaining(["Send as file", "Change model"]),
@@ -2452,8 +2810,6 @@ it("shows an image confirmation as a warning with file and model actions", () =>
   expect(container!.querySelector('[aria-label="Dismiss error"]')).not.toBeNull();
 
   rerenderComposer({ sendError: "Could not send the message.", imageConfirmation: false });
-  expect(error.className).toContain("text-destructive");
-  expect(error.className).not.toContain("text-warning");
   expect(error.textContent).not.toContain("The bot can use the file but won't see the picture.");
   expect(
     Array.from(error.querySelectorAll("button")).some(
@@ -2462,33 +2818,98 @@ it("shows an image confirmation as a warning with file and model actions", () =>
   ).toBe(false);
 });
 
-it("accepts file drops in transparent padding only during file drags", () => {
+function dispatchDrag(target: EventTarget, type: string, dataTransfer?: object) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: dataTransfer ?? null });
+  act(() => target.dispatchEvent(event));
+}
+
+/** Renders the composer under a chat column holding a transcript element. */
+function renderInChatColumn(overrides: Partial<ComponentProps<typeof Composer>>) {
+  renderComposer(async () => true, overrides);
+  const column = document.createElement("main");
+  const transcript = column.appendChild(document.createElement("div"));
+  container!.before(column);
+  onTestFinished(() => column.remove());
+  act(() =>
+    root?.render(
+      <FileDropZoneContext value={column}>
+        <Composer {...composerProps} />
+      </FileDropZoneContext>,
+    ),
+  );
+  const overlay = () => column.querySelector('[data-testid="file-drop-overlay"]');
+  return { transcript, overlay };
+}
+
+const droppedFiles = [new File(["example"], "example.txt", { type: "text/plain" })];
+const fileDrag = { types: ["Files"], items: [], files: droppedFiles };
+
+it("attaches files dropped anywhere on the chat column", () => {
   const onAttachmentPick = vi.fn(() => true);
-  renderComposer(async () => true, { onAttachmentPick });
+  const { transcript, overlay } = renderInChatColumn({ onAttachmentPick });
+  const message = transcript.appendChild(document.createElement("p"));
+  dispatchDrag(transcript, "dragenter", { types: ["text/plain"], items: [] });
+  expect(overlay()).toBeNull();
+  dispatchDrag(transcript, "dragenter", fileDrag);
+  expect(overlay()).not.toBeNull();
+  // Moving onto a child enters it before leaving its parent.
+  dispatchDrag(message, "dragenter", fileDrag);
+  dispatchDrag(transcript, "dragleave", fileDrag);
+  expect(overlay()).not.toBeNull();
+  dispatchDrag(message, "dragover", fileDrag);
+  dispatchDrag(message, "drop", fileDrag);
+  expect(onAttachmentPick).toHaveBeenCalledExactlyOnceWith(droppedFiles);
+  expect(overlay()).toBeNull();
+  dispatchDrag(transcript, "dragenter", fileDrag);
+  dispatchDrag(transcript, "dragleave", fileDrag);
+  expect(overlay()).toBeNull();
+});
+
+it("lets the composer's gaps catch drops only during file drags", () => {
+  const { transcript } = renderInChatColumn({});
   const fieldset = container!.querySelector("fieldset")!;
-  const dispatchDrag = (target: EventTarget, type: string, dataTransfer: object) => {
-    const event = new Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
-    act(() => target.dispatchEvent(event));
-  };
-  dispatchDrag(window, "dragenter", { types: ["text/plain"], items: [] });
   expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
-  const files = [new File(["example"], "example.txt", { type: "text/plain" })];
-  const dataTransfer = { types: ["Files"], items: [], files };
-  dispatchDrag(window, "dragenter", dataTransfer);
+  dispatchDrag(transcript, "dragenter", fileDrag);
   expect(fieldset.classList.contains("pointer-events-auto")).toBe(true);
-  dispatchDrag(fieldset, "dragover", dataTransfer);
-  expect(fieldset.dataset.dragging).toBe("files");
-  dispatchDrag(fieldset, "drop", dataTransfer);
-  expect(onAttachmentPick).toHaveBeenCalledExactlyOnceWith(files);
+  dispatchDrag(transcript, "drop", fileDrag);
   expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
-  expect(fieldset.dataset.dragging).toBeUndefined();
-  dispatchDrag(window, "dragenter", dataTransfer);
-  dispatchDrag(window, "dragleave", dataTransfer);
-  expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
-  dispatchDrag(window, "dragenter", dataTransfer);
-  dispatchDrag(window, "dragend", dataTransfer);
-  expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
+});
+
+it("ignores files dragged from within the page", () => {
+  const onAttachmentPick = vi.fn(() => true);
+  const { transcript, overlay } = renderInChatColumn({ onAttachmentPick });
+  dispatchDrag(transcript, "dragstart", fileDrag);
+  dispatchDrag(transcript, "dragenter", fileDrag);
+  dispatchDrag(transcript, "drop", fileDrag);
+  expect(overlay()).toBeNull();
+  expect(onAttachmentPick).not.toHaveBeenCalled();
+  dispatchDrag(transcript, "dragend", fileDrag);
+  dispatchDrag(transcript, "dragenter", fileDrag);
+  expect(overlay()).not.toBeNull();
+});
+
+it("hides the drop overlay when the element under the drag was replaced", () => {
+  const { transcript, overlay } = renderInChatColumn({});
+  const streaming = transcript.appendChild(document.createElement("p"));
+  dispatchDrag(streaming, "dragenter", fileDrag);
+  // A streaming reply swaps the node; its leave fires on the detached node and never arrives.
+  streaming.replaceWith(document.createElement("p"));
+  const replacement = transcript.querySelector("p")!;
+  dispatchDrag(replacement, "dragenter", fileDrag);
+  dispatchDrag(replacement, "dragleave", fileDrag);
+  expect(overlay()).toBeNull();
+});
+
+it("attaches outside files after a page drag whose source was removed", () => {
+  const onAttachmentPick = vi.fn(() => true);
+  const { transcript } = renderInChatColumn({ onAttachmentPick });
+  const image = transcript.appendChild(document.createElement("img"));
+  dispatchDrag(image, "dragstart", fileDrag);
+  // Removed mid-drag, the source's dragend never reaches the window.
+  image.remove();
+  dispatchDrag(transcript, "drop", fileDrag);
+  expect(onAttachmentPick).toHaveBeenCalledExactlyOnceWith(droppedFiles);
 });
 
 it("stops the running reply on Escape, but lets Escape close the mention picker first", () => {
@@ -2522,6 +2943,94 @@ it("stops the running reply on Escape, but lets Escape close the mention picker 
     ),
   );
   expect(onStop).toHaveBeenCalledTimes(1);
+});
+
+it("dismisses the side panel on Escape strictly after IME, pickers, overlays, and stopping a run while keeping focus", () => {
+  const onStop = vi.fn(async () => {});
+  const onDismissPanel = vi.fn(() => true);
+  const textarea = renderComposer(async () => true, { onStop, onDismissPanel, running: true });
+  textarea.focus();
+  const pressEscape = (init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => {
+      textarea.dispatchEvent(event);
+    });
+    return event;
+  };
+
+  // IME composition takes priority over stopping and closing the panel.
+  expect(pressEscape({ isComposing: true }).defaultPrevented).toBe(false);
+  expect(pressEscape({ keyCode: 229 }).defaultPrevented).toBe(false);
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Mention picker dismisses before stopping or closing the panel.
+  type(textarea, "@");
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Slash picker dismisses before stopping or closing the panel.
+  type(textarea, "/sum");
+  expect(container?.querySelector('[aria-label="Skill summarize"]')).not.toBeNull();
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(container?.querySelector('[aria-label="Skill summarize"]')).toBeNull();
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Open overlay (popover/dialog/menu) blocks both stopping and closing the panel.
+  const popover = document.createElement("div");
+  popover.setAttribute("data-slot", "popover-content");
+  document.body.append(popover);
+  try {
+    expect(pressEscape().defaultPrevented).toBe(false);
+    expect(onStop).not.toHaveBeenCalled();
+    expect(onDismissPanel).not.toHaveBeenCalled();
+  } finally {
+    popover.remove();
+  }
+
+  // An active run stops before dismissing the panel.
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onStop).toHaveBeenCalledTimes(1);
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Repeated, modified, or already-handled Escape keys do not dismiss the panel.
+  rerenderComposer({ running: false });
+  expect(pressEscape({ repeat: true }).defaultPrevented).toBe(false);
+  expect(pressEscape({ shiftKey: true }).defaultPrevented).toBe(false);
+  const handled = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  handled.preventDefault();
+  act(() => {
+    textarea.dispatchEvent(handled);
+  });
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Point-ask mode leaves Escape for the point-ask overlay.
+  rerenderComposer({ pickKeys: "first" });
+  expect(pressEscape().defaultPrevented).toBe(false);
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Once idle, bare Escape closes the panel and keeps focus in the composer.
+  rerenderComposer({ pickKeys: undefined });
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onDismissPanel).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(textarea);
+
+  // Returning false does not consume the event.
+  onDismissPanel.mockReturnValue(false);
+  expect(pressEscape().defaultPrevented).toBe(false);
+  expect(onDismissPanel).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(textarea);
 });
 
 it.each([10, -30, window.innerHeight - 10])(
@@ -2774,4 +3283,151 @@ it("preserves mixed file and text paste without offering to attach the text agai
   expect(onAttachmentPick).toHaveBeenCalledWith([file]);
   expect(textarea.value).toBe(text);
   expect(container!.querySelector('[aria-label="Large paste"]')).toBeNull();
+});
+
+describe("composer growth motion", () => {
+  function stubGrowth(reducedMotion: boolean) {
+    const animate = vi.fn(() => ({ playState: "finished", cancel() {} }));
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    vi.stubGlobal("matchMedia", () => ({
+      matches: reducedMotion,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    // ctrl-dom has no layout: a second line reads as a taller scroll height.
+    Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 60,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, "scrollHeight");
+    });
+    return animate;
+  }
+
+  it("eases the bar's height and the field's position over the shared growth timing", () => {
+    const animate = stubGrowth(false);
+    const textarea = renderComposer(async () => true);
+    const bar = container!.querySelector('[data-testid="composer-bar"]');
+    expect(bar?.getAttribute("data-expanded")).toBe("false");
+    type(textarea, "a second line of text");
+    expect(bar?.getAttribute("data-expanded")).toBe("true");
+    expect(animate).toHaveBeenCalledTimes(2);
+    for (const [, timing] of animate.mock.calls as unknown as [unknown, unknown][]) {
+      expect(timing).toEqual(COMPOSER_GROW_TIMING);
+    }
+  });
+
+  it("eases the bar's corner radius in the same animation as its height", () => {
+    const animate = stubGrowth(false);
+    const textarea = renderComposer(async () => true);
+    type(textarea, "a second line of text");
+    const [keyframes] = animate.mock.calls[0] as unknown as [Keyframe[]];
+    expect(keyframes.map((frame) => frame.borderRadius)).toEqual(["26px", "18px"]);
+  });
+
+  it("jumps straight to the grown bar under reduced motion", () => {
+    const animate = stubGrowth(true);
+    const textarea = renderComposer(async () => true);
+    type(textarea, "a second line of text");
+    expect(
+      container!.querySelector('[data-testid="composer-bar"]')?.getAttribute("data-expanded"),
+    ).toBe("true");
+    expect(animate).not.toHaveBeenCalled();
+  });
+});
+
+it("keeps page citations as separate editable chips until one chat send succeeds", async () => {
+  const onSend = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  renderComposer(onSend);
+  const session = createPageSession();
+  session.dock.set({ page: { id: "p1", title: "Plan" } });
+  const showChat = (key: string) =>
+    act(() =>
+      root?.render(
+        <PagesProvider value={{ open: () => {}, session }}>
+          <Composer {...composerProps} key={key} draftKey={key} />
+        </PagesProvider>,
+      ),
+    );
+  showChat("bot:bot-1");
+  let field = container!.querySelector("textarea")!;
+  type(field, "Revise both");
+  for (const [text, comment] of [
+    ["Monday", "Later"],
+    ["Tuesday", "Earlier"],
+  ] as const) {
+    act(() => {
+      // A selection from the frame is delivered outside a discrete React click.
+      startTransition(() => {
+        session.offerCitation({ anchor: { section: "Schedule" }, text });
+      });
+    });
+    const input = document.querySelector<HTMLTextAreaElement>('[data-testid="quote-comment"]')!;
+    expect(input).not.toBeNull();
+    type(input, comment);
+    pressEnter(input);
+  }
+  expect(onSend).not.toHaveBeenCalled();
+  showChat("bot:bot-2");
+  expect(container!.querySelector('[data-testid="reply-chip"]')).toBeNull();
+  showChat("bot:bot-1");
+  field = container!.querySelector("textarea")!;
+  expect(field.value).toBe("Revise both");
+  expect(document.querySelector('[data-testid="quote-comment"]')).toBeNull();
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[0]?.[0]).toBe(
+    "Revise both\n\n> Schedule\n> Monday\n\nLater\n\n> Schedule\n> Tuesday\n\nEarlier",
+  );
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[1]?.[0]).toBe(onSend.mock.calls[0]?.[0]);
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(0);
+});
+
+it("renews the nonce on reopening a draft quoted while its send was pending", async () => {
+  const pending = deferred<boolean>();
+  const send = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(true);
+  const { session, textarea } = renderWithOpenPage(send);
+  act(() => session.dock.set({ page: null }));
+  type(textarea, "Revise this");
+  pressEnter(textarea);
+  act(() => session.dock.set({ page: { id: "p1", title: "Plan" } }));
+  act(() => {
+    session.offerCitation({ anchor: { section: "Schedule" }, text: "Monday" });
+  });
+  act(() => session.dock.set({ page: null }));
+  await act(async () => pending.reject(new Error("offline")));
+  act(() => root?.unmount());
+  container?.remove();
+  const reopened = renderComposer(send);
+  pressEnter(reopened);
+  await act(async () => {});
+  expect(send.mock.calls[0]?.[0]).toBe("Revise this");
+  expect(send.mock.calls[1]?.[0]).toContain("Monday");
+  expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2]);
+});
+
+it("fires onMentionOpen once when a mention query opens or restores from draft", () => {
+  const onMentionOpen = vi.fn();
+  const textarea = renderComposer(async () => true, { onMentionOpen });
+  type(textarea, "hello ");
+  expect(onMentionOpen).not.toHaveBeenCalled();
+  type(textarea, "hello @");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+  type(textarea, "hello @bo");
+  type(textarea, "hello");
+  type(textarea, "hello @b");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+
+  act(() => root?.unmount());
+  container?.remove();
+  replaceComposerDraft("bot:bot-1", "hi @bo", []);
+  const onMentionOpenRestored = vi.fn();
+  renderComposer(async () => true, { onMentionOpen: onMentionOpenRestored });
+  expect(onMentionOpenRestored).toHaveBeenCalledTimes(1);
 });

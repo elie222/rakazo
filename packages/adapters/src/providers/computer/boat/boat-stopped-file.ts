@@ -1,3 +1,5 @@
+import type { SnapshotTreeEntry } from "@boatdev/sdk";
+import type { ComputerFileEntry } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import {
   anySignal,
@@ -7,18 +9,24 @@ import {
   readResponseWithin,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { normalizeWorkspacePath } from "../../../computers/screens/computer-support.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import { BoatApiError } from "./boat-errors.js";
 
 type SnapshotClient = Pick<
   BoatSandboxSdk,
-  "get" | "getStop" | "getLatestSandboxSnapshot" | "getSnapshotFileRaw"
+  "get" | "getStop" | "getLatestSandboxSnapshot" | "getSnapshotFileRaw" | "getSnapshotTree"
 >;
 
 /** A slow snapshot lookup should give way to the normal live read. */
 const STOPPED_READ_TIMEOUT_MS = 30_000;
+const WORKSPACE_TREE_ROOTS = [
+  "home/user/rakazo-home",
+  "home_user/rakazo-home",
+  "rakazo-home",
+] as const;
 
-type Step = "get" | "latest" | "stop" | "file" | "read";
+type Step = "get" | "latest" | "stop" | "file" | "read" | "tree";
 
 function fallBackToLiveRead(
   report: { reason?: string; status?: number },
@@ -31,19 +39,18 @@ function fallBackToLiveRead(
   return undefined;
 }
 
-export async function readBoatStoppedFile(
-  client: SnapshotClient,
+function stoppedRead(
+  client: Pick<SnapshotClient, "get" | "getStop" | "getLatestSandboxSnapshot">,
   sandboxId: string,
-  path: string,
   callerSignal: AbortSignal,
-  { maxBytes, savedAt }: { maxBytes: number; savedAt?: Date },
-): Promise<Uint8Array | undefined> {
+  savedAt?: Date,
+) {
   const signal = deadlineSignal(STOPPED_READ_TIMEOUT_MS, callerSignal);
   const startedAt = Date.now();
   const stepMs: Partial<Record<Step, number>> = {};
   const unfinished = new Map<Step, number>();
   const cutOff = new Set<Step>();
-  const report: { reason?: string; status?: number; bytes?: number } = {};
+  const report: { reason?: string; status?: number; bytes?: number; count?: number } = {};
 
   const timed = <T>(step: Step, call: Promise<T>): Promise<T> => {
     unfinished.set(step, Date.now());
@@ -89,8 +96,11 @@ export async function readBoatStoppedFile(
     };
   };
 
-  let outcome: "read" | "fallback" | "too_large" | "aborted" | "error" = "error";
-  try {
+  async function verified<T>(
+    step: "file" | "tree",
+    load: (snapshotId: string, signal: AbortSignal) => Promise<T>,
+    release?: (value: T) => void,
+  ) {
     // Boat serves the latest snapshot by sandbox id, so it is asked for alongside the sandbox.
     const latest = startAside("latest", (aside) =>
       client.getLatestSandboxSnapshot({ sandboxId }, { signal: aside }),
@@ -116,7 +126,6 @@ export async function readBoatStoppedFile(
       (savedAt && savedAt > snapshotCompletedAt)
     ) {
       latest.drop();
-      outcome = "fallback";
       return fallBackToLiveRead(report, "unverified_stop");
     }
     const snapshot = (await latest.result()).snapshot;
@@ -126,16 +135,12 @@ export async function readBoatStoppedFile(
       snapshot.origin !== "captured" ||
       snapshot.completedAt?.getTime() !== snapshotCompletedAt.getTime()
     ) {
-      outcome = "fallback";
       return fallBackToLiveRead(report, "unverified_snapshot");
     }
 
     // A forced stop can retain an older snapshot. Verify the save was checked during this
     // stop, allowing Boat to reuse an unchanged snapshot when its disk check found no writes.
-    // The file is requested alongside that check but only returned once the check passes.
-    const file = startAside("file", (aside) =>
-      client.getSnapshotFileRaw({ snapshotId: snapshot.id, path }, { signal: aside }),
-    );
+    const pending = startAside(step, (aside) => load(snapshot.id, aside));
     let operation: Awaited<ReturnType<SnapshotClient["getStop"]>>["stop"];
     try {
       ({ stop: operation } = await timed(
@@ -143,7 +148,7 @@ export async function readBoatStoppedFile(
         client.getStop({ sandboxId, stopId: stop.id }, { signal }),
       ));
     } catch (error) {
-      file.drop(({ raw }) => cancelResponseBody(raw));
+      pending.drop(release);
       throw error;
     }
     const verifiedAt = snapshotVerifiedAt ?? snapshotCompletedAt;
@@ -153,12 +158,57 @@ export async function readBoatStoppedFile(
       !operation.requestedAt ||
       verifiedAt < operation.requestedAt
     ) {
-      file.drop(({ raw }) => cancelResponseBody(raw));
-      outcome = "fallback";
+      pending.drop(release);
       return fallBackToLiveRead(report, "unverified_snapshot");
     }
 
-    const { raw } = await file.result();
+    return { snapshotId: snapshot.id, value: await pending.result() };
+  }
+
+  function finish(
+    event: "computer.stopped_file_read" | "computer.stopped_file_list",
+    outcome: string,
+  ) {
+    const now = Date.now();
+    for (const [step, stepStartedAt] of unfinished) stepMs[step] = now - stepStartedAt;
+    getLogger().info(event, {
+      provider: "boat",
+      outcome,
+      ...report,
+      totalMs: now - startedAt,
+      stepMs,
+      unfinishedSteps:
+        unfinished.size + cutOff.size ? [...cutOff, ...unfinished.keys()] : undefined,
+    });
+  }
+  return { signal, report, timed, verified, finish };
+}
+
+export async function readBoatStoppedFile(
+  client: SnapshotClient,
+  sandboxId: string,
+  path: string,
+  callerSignal: AbortSignal,
+  { maxBytes, savedAt }: { maxBytes: number; savedAt?: Date },
+): Promise<Uint8Array | undefined> {
+  const { signal, report, timed, verified, finish } = stoppedRead(
+    client,
+    sandboxId,
+    callerSignal,
+    savedAt,
+  );
+  let outcome: "read" | "fallback" | "too_large" | "aborted" | "error" = "error";
+  try {
+    const result = await verified(
+      "file",
+      (snapshotId, aside) => client.getSnapshotFileRaw({ snapshotId, path }, { signal: aside }),
+      ({ raw }) => cancelResponseBody(raw),
+    );
+    if (!result) {
+      outcome = "fallback";
+      return undefined;
+    }
+    const { raw } = result.value;
     if (raw.headers.get("x-snapshot-entry-kind") !== "file") {
       cancelResponseBody(raw);
       outcome = "fallback";
@@ -190,16 +240,121 @@ export async function readBoatStoppedFile(
     outcome = "error";
     throw error;
   } finally {
-    const now = Date.now();
-    for (const [step, stepStartedAt] of unfinished) stepMs[step] = now - stepStartedAt;
-    getLogger().info("computer.stopped_file_read", {
-      provider: "boat",
-      outcome,
-      ...report,
-      totalMs: now - startedAt,
-      stepMs,
-      unfinishedSteps:
-        unfinished.size + cutOff.size ? [...cutOff, ...unfinished.keys()] : undefined,
-    });
+    finish("computer.stopped_file_read", outcome);
+  }
+}
+
+function cleanTreePath(raw: string): string {
+  return raw.replace(/^\/+/, "").replace(/\/+$/, "");
+}
+
+function findWorkspaceTreeRoot(entries: readonly SnapshotTreeEntry[]): string | undefined {
+  for (const entry of entries) {
+    const cleaned = cleanTreePath(entry.path);
+    for (const root of WORKSPACE_TREE_ROOTS) {
+      if (cleaned === root || cleaned.startsWith(`${root}/`)) return root;
+    }
+  }
+  return undefined;
+}
+
+export async function listBoatStoppedFiles(
+  client: Pick<BoatSandboxSdk, "get" | "getStop" | "getLatestSandboxSnapshot" | "getSnapshotTree">,
+  sandboxId: string,
+  directory: string,
+  callerSignal: AbortSignal,
+  options?: { savedAt?: Date },
+): Promise<ComputerFileEntry[] | undefined> {
+  const { signal, report, verified, finish } = stoppedRead(
+    client,
+    sandboxId,
+    callerSignal,
+    options?.savedAt,
+  );
+  let outcome: "listed" | "fallback" | "aborted" | "error" = "error";
+  try {
+    const result = await verified("tree", (snapshotId, aside) =>
+      client.getSnapshotTree({ snapshotId }, { signal: aside }),
+    );
+    if (!result) {
+      outcome = "fallback";
+      return undefined;
+    }
+    const tree = result.value;
+    if (tree.snapshotId !== result.snapshotId || tree.sandboxId !== sandboxId) {
+      outcome = "fallback";
+      return fallBackToLiveRead(report, "unverified_snapshot");
+    }
+    if (!tree.treeAvailable) {
+      outcome = "fallback";
+      return fallBackToLiveRead(report, "tree_unavailable");
+    }
+    if (tree.truncated) {
+      outcome = "fallback";
+      return fallBackToLiveRead(report, "tree_truncated");
+    }
+    const workspaceRoot = findWorkspaceTreeRoot(tree.entries);
+    if (!workspaceRoot) {
+      outcome = "fallback";
+      return fallBackToLiveRead(report, "workspace_not_found");
+    }
+
+    const normalizedDir = normalizeWorkspacePath(directory);
+    const targetPrefix = normalizedDir ? `${workspaceRoot}/${normalizedDir}` : workspaceRoot;
+    const childPrefix = `${targetPrefix}/`;
+    const byName = new Map<string, ComputerFileEntry>();
+    for (const entry of tree.entries) {
+      const cleaned = cleanTreePath(entry.path);
+      if (
+        entry.kind === "symlink" &&
+        (cleaned === targetPrefix ||
+          (cleaned.startsWith(`${workspaceRoot}/`) && targetPrefix.startsWith(`${cleaned}/`)))
+      ) {
+        outcome = "fallback";
+        return fallBackToLiveRead(report, "symlink_entry");
+      }
+      if (!cleaned.startsWith(childPrefix)) continue;
+      const rest = cleaned.slice(childPrefix.length);
+      if (!rest) continue;
+      const slash = rest.indexOf("/");
+      if (slash === -1) {
+        // Live listing follows symlinks (`find -L`); defer to live listing if a child is a link.
+        if (entry.kind === "symlink") {
+          outcome = "fallback";
+          return fallBackToLiveRead(report, "symlink_entry");
+        }
+        const entryPath = normalizeWorkspacePath(normalizedDir ? `${normalizedDir}/${rest}` : rest);
+        byName.set(rest, {
+          path: entryPath,
+          kind: entry.kind === "dir" ? "dir" : "file",
+          size: entry.size ?? 0,
+        });
+      } else {
+        // Some snapshot trees list only files without explicit parent directory entries.
+        const dirName = rest.slice(0, slash);
+        if (!byName.has(dirName)) {
+          const entryPath = normalizeWorkspacePath(
+            normalizedDir ? `${normalizedDir}/${dirName}` : dirName,
+          );
+          byName.set(dirName, { path: entryPath, kind: "dir", size: 0 });
+        }
+      }
+    }
+
+    const entries = [...byName.values()].sort((a, b) => a.path.localeCompare(b.path));
+    outcome = "listed";
+    report.count = entries.length;
+    return entries;
+  } catch (error) {
+    if (callerSignal.aborted) outcome = "aborted";
+    callerSignal.throwIfAborted();
+    outcome = "fallback";
+    if (signal.aborted) return fallBackToLiveRead(report, "deadline");
+    if (error instanceof BoatApiError)
+      return fallBackToLiveRead(report, "snapshot_request_refused", error.response.status);
+    outcome = "error";
+    throw error;
+  } finally {
+    finish("computer.stopped_file_list", outcome);
   }
 }

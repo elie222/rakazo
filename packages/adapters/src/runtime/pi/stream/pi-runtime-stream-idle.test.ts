@@ -509,11 +509,15 @@ describe.each(["google-generative-ai", "google-vertex"] as const)(
     afterEach(() => vi.useRealTimers());
 
     it.each([false, true])(
-      "preserves caller fetch (supplied: %s) and the idle watchdog",
+      "keeps caller transport (supplied: %s) and the idle watchdog",
       async (supplied) => {
         vi.useFakeTimers();
         const caller = new AbortController();
-        const fetch = supplied ? vi.fn<NonNullable<SimpleStreamOptions["fetch"]>>() : undefined;
+        const transport = vi.fn(
+          async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("ok"),
+        );
+        const fetch = supplied ? transport : undefined;
+        if (!supplied) vi.stubGlobal("fetch", transport);
         const onResponse = vi.fn();
         const inner = new AssistantMessageEventStream();
         const streamSimple = vi.fn(
@@ -528,7 +532,17 @@ describe.each(["google-generative-ai", "google-vertex"] as const)(
           undefined,
         );
         const options = streamSimple.mock.calls[0]![2]!;
-        expect(options.fetch).toBe(fetch);
+        try {
+          const response = await options.fetch!("https://models.invalid");
+          await vi.advanceTimersByTimeAsync(MODEL_STREAM_TIMEOUT_MS);
+          // An SDK retry after backoff cannot start a new request outside the budget.
+          await expect(options.fetch!("https://models.invalid")).rejects.toThrow(/timed out/);
+          expect(transport).toHaveBeenCalledOnce();
+          expect(transport.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+          expect(await response.text()).toBe("ok");
+        } finally {
+          vi.unstubAllGlobals();
+        }
         expect(options.signal).not.toBe(caller.signal);
         expect(options.timeoutMs).toBe(MODEL_STREAM_TIMEOUT_MS);
         await options.onResponse?.({ status: 200, headers: {} }, model);
@@ -548,7 +562,7 @@ describe.each(["google-generative-ai", "google-vertex"] as const)(
 );
 
 it.each(["google-generative-ai", "google-vertex"] as const)(
-  "streams a reply through the real Pi %s provider without a custom fetch",
+  "streams a reply through the real Pi %s provider with the default transport",
   async (api) => {
     const fetch = vi.fn(async () => {
       const chunk = {
@@ -594,9 +608,16 @@ it.each(["google-generative-ai", "google-vertex"] as const)(
   },
 );
 
-it.each([false, true])(
-  "keeps a request deadline distinct from caller cancellation (cancelled: %s)",
-  async (cancelled) => {
+it.each([
+  ["openai-completions", "openrouter", false],
+  ["openai-completions", "openrouter", true],
+  ["google-generative-ai", "google", false],
+  ["google-generative-ai", "google", true],
+  ["google-vertex", "google-vertex", false],
+  ["google-vertex", "google-vertex", true],
+] as const)(
+  "%s (%s) distinguishes a deadline from caller cancellation (cancelled: %s)",
+  async (api, provider, cancelled) => {
     vi.useFakeTimers();
     const caller = new AbortController();
     try {
@@ -607,9 +628,9 @@ it.each([false, true])(
         init?.signal?.throwIfAborted();
         throw new Error("The request should have been interrupted");
       };
-      const model: Model<"openai-completions"> = {
-        provider: "openrouter",
-        api: "openai-completions",
+      const model: Model<typeof api> = {
+        provider,
+        api,
         id: "fixture",
         name: "Fixture",
         baseUrl: "https://models.invalid/v1",

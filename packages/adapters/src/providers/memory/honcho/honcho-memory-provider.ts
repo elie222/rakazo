@@ -8,16 +8,14 @@ import type {
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
 } from "@rakazo/adapter-kit";
-import { byteLength } from "@rakazo/core";
+import { byteLength, withAbort } from "@rakazo/core";
+import type { LocalServicePrepareOptions } from "../../../network/local-service-endpoint.js";
 import {
-  assertLocalServiceBaseUrlSync,
   LocalServiceHost,
-  localServiceTrust,
   localServiceTrustSettings,
-  parseServiceBaseUrl,
-  pinLocalServiceHost,
+  parseLocalOrCloudBaseUrl,
+  preparePinnedLocalService,
 } from "../../../network/local-service-endpoint.js";
-import type { ResolveHostname } from "../../../network/network-address.js";
 import type { HonchoConnectionConfig, HonchoReasoningLevel } from "./honcho-client.js";
 import {
   createHonchoConclusions,
@@ -51,15 +49,6 @@ const MAX_COPIES_PER_SEARCH = 100;
 /** Includes the cited fact; leave it available for retry when cleanup reaches the cap. */
 const MAX_DELETIONS_PER_FORGET = 200;
 
-/**
- * A self-hosted server needs the operator's setting unless it was checked to be public.
- * Fails closed: any mode other than an absent one or "cloud" needs the owner otherwise.
- */
-export function honchoRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  if (settings.mode === undefined || settings.mode === "cloud") return false;
-  return settings.mode !== "local" || localServiceTrust(settings) === "private";
-}
-
 /** Spaces do not share memory implicitly, so each Space gets its own Honcho workspace by default. */
 export function honchoWorkspaceId(settings: Record<string, string>, spaceId: string): string {
   const configured = settings.workspaceId?.trim();
@@ -83,19 +72,12 @@ function parseHonchoConnection(
   credentials: Record<string, string>,
 ): { connection: HonchoConnectionConfig; workspaceId: string; userPeerId: string; local: boolean } {
   // Configurations saved before local mode carry no mode and always meant Honcho Cloud.
-  // Match exactly, as honchoRequiresPrivateEndpoint does, so the owner gate sees the same mode.
-  const mode = settings.mode ?? "cloud";
-  if (mode !== "cloud" && mode !== "local") throw new Error("mode must be cloud or local");
-  const local = mode === "local";
-  const baseUrl = local ? settings.baseUrl?.trim() : HONCHO_CLOUD_BASE_URL;
-  if (!baseUrl) throw new Error("baseUrl is required");
-  if (local) {
-    // The cloud origin takes the unpinned cloud transport, so it cannot be a local endpoint.
-    if (parseServiceBaseUrl(baseUrl).origin === HONCHO_CLOUD_BASE_URL) {
-      throw new Error("Local mode cannot use the Honcho Cloud URL.");
-    }
-    assertLocalServiceBaseUrlSync(baseUrl);
-  }
+  // Match exactly, as localServiceRequiresPrivateEndpoint does, so the owner gate sees the same mode.
+  const { local, baseUrl, trust } = parseLocalOrCloudBaseUrl(settings, {
+    cloudBaseUrl: HONCHO_CLOUD_BASE_URL,
+    cloudLabel: "Honcho Cloud",
+    defaultMode: "cloud",
+  });
   const apiKey = credentials.apiKey?.trim();
   if (!apiKey || apiKey.length < 8 || apiKey.length > 4096) {
     throw new Error("apiKey must contain 8–4096 characters");
@@ -126,7 +108,7 @@ function parseHonchoConnection(
       baseUrl,
       apiKey,
       reasoningLevel,
-      ...(local ? { trust: localServiceTrust(settings) } : {}),
+      ...(trust ? { trust } : {}),
     },
     workspaceId,
     userPeerId,
@@ -137,23 +119,13 @@ function parseHonchoConnection(
 export async function prepareHonchoConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
-  options?: {
-    allowPrivateEndpoint?: boolean;
-    resolveHostname?: ResolveHostname;
-    fetch?: typeof globalThis.fetch;
-  },
+  options?: Omit<LocalServicePrepareOptions, "signal">,
 ): Promise<{ settings: Record<string, string>; credentials: Record<string, string> }> {
   const { connection, workspaceId, userPeerId, local } = parseHonchoConnection(
     settings,
     credentials,
   );
-  const pin = local ? await pinLocalServiceHost(connection.baseUrl, options) : undefined;
-  const probeConnection: HonchoConnectionConfig = {
-    ...connection,
-    fetch: options?.fetch,
-    resolveHostname: options?.resolveHostname,
-    ...pin,
-  };
+  const { pin, probeConnection } = await preparePinnedLocalService(connection, local, options);
   // An explicit workspace must accept this key. Without one, each Space creates its own
   // workspace on first use, which only an admin key may do; listing checks that without writing.
   const probe = workspaceId
@@ -210,7 +182,7 @@ function recallQuery(query: string, subject = "this Space"): string {
 }
 
 export class HonchoMemoryProvider implements SemanticMemoryProvider {
-  private readonly ensured = new Map<string, Promise<boolean>>();
+  private readonly ensured = new Map<string, Promise<SemanticMemoryResponse>>();
   private readonly localHost?: LocalServiceHost;
 
   constructor(
@@ -248,7 +220,11 @@ export class HonchoMemoryProvider implements SemanticMemoryProvider {
     };
   }
 
-  /** Peers are get-or-create; remember success per provider so each run pays for it once. */
+  /**
+   * Peers are get-or-create; remember success per provider so each run pays for it once. The
+   * shared setup runs on each request's own timeout, not one caller's signal, so a caller that
+   * cancels stops waiting without failing the others.
+   */
   private async ensurePeers(
     connection: HonchoConnectionConfig,
     workspaceId: string,
@@ -257,17 +233,24 @@ export class HonchoMemoryProvider implements SemanticMemoryProvider {
   ): Promise<SemanticMemoryResponse> {
     const key = [workspaceId, ...peerIds].join("\n");
     let pending = this.ensured.get(key);
-    let error = "";
     if (!pending) {
-      pending = ensureHonchoPeers(connection, workspaceId, peerIds, signal).then((result) => {
-        if (!result.ok) error = result.error;
-        return result.ok;
+      const setup: Promise<SemanticMemoryResponse> = ensureHonchoPeers(
+        connection,
+        workspaceId,
+        peerIds,
+      ).then((result) => {
+        if (!result.ok && this.ensured.get(key) === setup) this.ensured.delete(key);
+        return result;
       });
-      this.ensured.set(key, pending);
+      pending = setup;
+      this.ensured.set(key, setup);
     }
-    if (await pending) return { ok: true, value: undefined };
-    this.ensured.delete(key);
-    return { ok: false, error: error || "Honcho peers could not be created." };
+    try {
+      return await withAbort(pending, signal, "Honcho request aborted.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Honcho request aborted.";
+      return { ok: false, error: message };
+    }
   }
 
   async recall(

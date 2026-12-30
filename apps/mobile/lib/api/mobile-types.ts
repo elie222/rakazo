@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type {
   Bot,
   BotSection,
@@ -33,26 +34,50 @@ export type MobileBot = Pick<
   | "computerMode"
   | "modelProvider"
   | "modelId"
+  | "modelCredentialId"
   | "thinkingLevel"
   | "autoSpeak"
   | "fleetManagement"
   | "crossSpaceCommunication"
   | "dailyCheckIns"
   | "meetingsEnabled"
+  | "meetingVoiceAvailable"
+  | "speakInInternalMeetings"
+  | "speakInExternalMeetings"
 > &
-  Partial<Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil">>;
+  Partial<
+    Pick<
+      Bot,
+      | "isPrimary"
+      | "canBePrimary"
+      | "proactiveEnabled"
+      | "conversationMode"
+      | "parentBotId"
+      | "spaceId"
+      | "instructions"
+      | "snoozedUntil"
+      | "access"
+      | "canEdit"
+      | "canManageAccess"
+      | "allSkills"
+      | "allowedSkillIds"
+    >
+  >;
 export type MobileBotSection = BotSection;
 export type MobileMe = Pick<
   Me,
+  | "serverAdminSetup"
   | "userId"
   | "name"
   | "email"
   | "spaceId"
   | "defaultProvider"
   | "defaultModel"
+  | "defaultCredentialId"
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
+  | "starterCredits"
   | "isDeploymentOwner"
   | "needsSignupSurvey"
   | "billingEnabled"
@@ -61,6 +86,8 @@ export type MobileMe = Pick<
   | "labsAvailable"
   | "botAvatarSet"
   | "chatPreferences"
+  | "accountCreatedAt"
+  | "dismissedChangelogIds"
 >;
 export type MobileModel = ModelCatalogEntry;
 /** Shared DTO includes headerNames only; header values remain in the server secret. */
@@ -79,12 +106,13 @@ export type MobileGroup = Pick<
   | "updatedAt"
   | "members"
 > &
-  Partial<Pick<Group, "spaceId" | "snoozedUntil">>;
+  Partial<Pick<Group, "spaceId" | "snoozedUntil" | "canDelete">>;
 export type MobileSpace = Space;
 export type MobileSpaceNavigation = SpaceNavigation;
 /**
  * A thread as the screen holds it: live events patch it between refreshes, and a saved chat
- * reopens without its cursor, runs, or computer.
+ * reopens with its event cursor (so a failed fetch can resume without replaying history) but
+ * without its runs or computer.
  */
 export type MobileSnapshot = Omit<
   ThreadSnapshot,
@@ -148,6 +176,11 @@ export function blockText(message: MobileMessage) {
   return message.blocks
     .map((block) => {
       if (block.kind === "channel_message") return channelMessageLine(block);
+      if (block.kind === "skill_draft") {
+        const { name, goal, status } = block;
+        const title = status === "saved" ? t`Saved skill: ${name}` : t`Skill draft: ${name}`;
+        return goal === name ? title : `${title}\n${goal}`;
+      }
       if (block.kind === "cloud_agent")
         return `${block.title}: ${block.status}${block.prUrl ? ` ${block.prUrl}` : ""}`;
       if (block.kind === "subagent") {
@@ -161,6 +194,7 @@ export function blockText(message: MobileMessage) {
       if (block.kind === "tool_question") return `[question: ${block.question.source}]`;
       if (block.kind === "page") return `[page: ${block.title}]`;
       if (block.kind === "image") return `[image: ${block.name ?? "attachment"}]`;
+      if (block.kind === "point_source") return `[${block.app}: ${block.label}]`;
       if (block.kind === "file") {
         return `[file: ${block.name ?? "attachment"}${block.size ? ` (${block.size} bytes)` : ""}]`;
       }

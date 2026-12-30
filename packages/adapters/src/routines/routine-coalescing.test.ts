@@ -22,13 +22,14 @@ function fixture(
             taskId: "task-1",
             leaseFence: 0,
             updatedAt,
-            task: { prompt: config.prompt },
+            prompt: config.prompt,
           },
         ]
       : [],
   );
   const updateMany = vi.fn(async () => ({ count: 1 }));
   const tx = {
+    $queryRaw: vi.fn(async () => []),
     run: { findMany, updateMany },
     computerExecutionLease: { findMany: vi.fn(async () => []) },
   } as unknown as Prisma.TransactionClient;
@@ -47,7 +48,6 @@ describe("pending routine timer coalescing", () => {
           attempts: { none: {} },
           effects: { none: {} },
           steeringMessages: { none: {} },
-          task: { status: "queued" },
           modelPinned: false,
           modelProvider: null,
           modelId: null,
@@ -68,7 +68,7 @@ describe("pending routine timer coalescing", () => {
       leaseFence: 0,
       updatedAt,
       createdAt: updatedAt,
-      task: { prompt: "an earlier prompt" },
+      prompt: "an earlier prompt",
     }));
     findMany.mockResolvedValueOnce(older as never).mockResolvedValueOnce([
       {
@@ -76,7 +76,7 @@ describe("pending routine timer coalescing", () => {
         taskId: "task-1",
         leaseFence: 0,
         updatedAt,
-        task: { prompt: config.prompt },
+        prompt: config.prompt,
       },
     ] as never);
     expect(await findPendingRoutineTick(tx, config)).toEqual({ id: "run-1", taskId: "task-1" });
@@ -94,7 +94,7 @@ describe("pending routine timer coalescing", () => {
       leaseFence: 0,
       updatedAt,
       createdAt: updatedAt,
-      task: { prompt: index === 0 ? config.prompt : "an earlier prompt" },
+      prompt: index === 0 ? config.prompt : "an earlier prompt",
     }));
     findMany.mockResolvedValueOnce(first as never).mockResolvedValueOnce([
       {
@@ -102,7 +102,7 @@ describe("pending routine timer coalescing", () => {
         taskId: "task-1",
         leaseFence: 0,
         updatedAt,
-        task: { prompt: config.prompt },
+        prompt: config.prompt,
       },
     ] as never);
     vi.mocked(tx.computerExecutionLease.findMany).mockResolvedValueOnce([

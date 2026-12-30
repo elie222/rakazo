@@ -8,9 +8,11 @@ import type { PinnedDownload, ResolveRuntimeDeps } from "./mac-runtime.js";
 import {
   DownloadError,
   downloadVerified,
+  fetchServerBundle,
   installContainerRuntime,
   installServerBundle,
   nativeStackEligible,
+  pruneComputerImages,
   pruneRuntimes,
   RuntimeTooOldError,
   readServerBundle,
@@ -106,20 +108,21 @@ describe("downloadVerified", () => {
   const body = new TextEncoder().encode("pinned contents");
 
   it("moves a matching download into place and reports progress", async () => {
-    const progress: number[] = [];
+    const progress: [number, number][] = [];
     const destination = path.join(dir, "file.bin");
     await downloadVerified(
       {
         fetch: bytesFetch(body),
         signal: new AbortController().signal,
-        onBytes: (_, bytes) => progress.push(bytes),
+        onBytes: (_, bytes, total) => progress.push([bytes, total]),
       },
       "file",
       pinnedFor(body),
       destination,
     );
     expect(await readFile(destination, "utf8")).toBe("pinned contents");
-    expect(progress.at(-1)).toBe(body.length);
+    expect(progress[0]).toEqual([0, body.length]);
+    expect(progress.at(-1)).toEqual([body.length, body.length]);
   });
 
   it.each([
@@ -217,6 +220,22 @@ describe("installers", () => {
     await expect(
       installServerBundle(deps, { version: "1.0.0", download: pinnedFor(new Uint8Array()) }),
     ).resolves.toMatchObject({ dir: server });
+  });
+
+  it("unpacks again a version fetched ahead whose hash the app's own pin does not match", async () => {
+    const body = new TextEncoder().encode("signed bundle");
+    await mkdir(path.join(dir, "server-1.1.0"));
+    await writeFile(path.join(dir, "server-1.1.0", ".complete"), "c".repeat(64));
+    const calls: string[][] = [];
+    const run: RunDocker = async (binary, args) => {
+      calls.push([binary, ...args]);
+      return fail();
+    };
+    const { deps } = runtimeDeps(run, { fetch: bytesFetch(body) });
+    await expect(
+      installServerBundle(deps, { version: "1.1.0", download: pinnedFor(body) }),
+    ).rejects.toThrow();
+    expect(calls.map((call) => call.slice(0, 2))).toEqual([["/usr/bin/tar", "-xJf"]]);
   });
 
   it("accepts only the publisher's notarized signature", () => {
@@ -512,6 +531,42 @@ describe("readServerBundle", () => {
   });
 });
 
+describe("fetchServerBundle", () => {
+  const current = {
+    version: "1.0.0",
+    download: pinnedFor(
+      new Uint8Array(),
+      "https://github.com/o/r/releases/download/v1.0.0/rakazo-server-darwin-arm64-1.0.0.tar.xz",
+    ),
+  };
+  const descriptor = (version: string) =>
+    JSON.stringify({
+      url: "https://example.test/b.tar.xz",
+      sha256: "b".repeat(64),
+      size: 1,
+      version,
+    });
+
+  it("reads the descriptor the next release publishes beside its bundle", async () => {
+    const urls: string[] = [];
+    const fetch = async (url: string) => {
+      urls.push(url);
+      return new Response(descriptor("1.1.0"));
+    };
+    const signal = new AbortController().signal;
+    await expect(fetchServerBundle({ fetch, signal }, current, "1.1.0")).resolves.toMatchObject({
+      version: "1.1.0",
+    });
+    expect(urls).toEqual(["https://github.com/o/r/releases/download/v1.1.0/server-bundle.json"]);
+  });
+
+  it("refuses a descriptor for another version", async () => {
+    const fetch = async () => new Response(descriptor("1.2.0"));
+    const signal = new AbortController().signal;
+    await expect(fetchServerBundle({ fetch, signal }, current, "1.1.0")).resolves.toBeNull();
+  });
+});
+
 describe("pruneRuntimes", () => {
   it("keeps only the versions in use", async () => {
     for (const entry of [
@@ -525,5 +580,41 @@ describe("pruneRuntimes", () => {
     }
     await pruneRuntimes(dir, ["postgres-16.15.0", "server-1.0.0"]);
     expect((await readdir(dir)).sort()).toEqual(["postgres-16.15.0", "server-1.0.0"]);
+  });
+});
+
+describe("pruneComputerImages", () => {
+  const computer = "ghcr.io/elie222/rakazo/computer";
+  const names = [
+    `${computer}:v1.0.0`,
+    `${computer}:v1.1.0`,
+    `${computer}:v1.2.0`,
+    `${computer}:v1.3.0`,
+    `${computer}:edge`,
+    "docker.io/library/postgres:16",
+    "docker.io/someone/computer:v1.0.0",
+  ];
+  const prune = async (listCode = 0) => {
+    const removed: string[][] = [];
+    const { deps } = runtimeDeps(async (_cli, args) => {
+      if (!args.includes("ls")) removed.push(args);
+      const entries =
+        args[0] === "ls"
+          ? [{ configuration: { image: { reference: `${computer}:v1.1.0` } } }]
+          : names.map((name) => ({ configuration: { name } }));
+      return { code: args[0] === "ls" ? listCode : 0, stdout: JSON.stringify(entries), stderr: "" };
+    });
+    await pruneComputerImages(deps, "container", `${computer}:v1.3.0`);
+    return removed;
+  };
+
+  it("removes earlier releases no computer uses, and nothing else", async () => {
+    await expect(prune()).resolves.toEqual([
+      ["image", "rm", `${computer}:v1.0.0`, `${computer}:v1.2.0`],
+    ]);
+  });
+
+  it("removes nothing when it cannot tell which images are in use", async () => {
+    await expect(prune(1)).resolves.toEqual([]);
   });
 });

@@ -81,6 +81,8 @@ function matches<T extends object>(
     if (value && typeof value === "object" && "notIn" in value)
       return !(value.notIn as unknown[]).includes(field);
     if (value && typeof value === "object" && "not" in value) return field !== value.not;
+    if (value && typeof value === "object" && "isEmpty" in value)
+      return (((field as string[] | undefined)?.length ?? 0) === 0) === value.isEmpty;
     if (value && typeof value === "object" && "has" in value)
       return ((field as string[] | undefined) ?? []).includes(String(value.has));
     if (value && typeof value === "object" && "startsWith" in value)
@@ -227,8 +229,30 @@ export function fakeDatabase() {
       count: vi.fn(
         async ({ where }: { where: Where }) => bots.filter((b) => matches(b, where)).length,
       ),
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        bots
+          .filter((b) => matches(b, where))
+          .map((b) => ({
+            ...b,
+            name: b.id,
+            color: "#000000",
+            avatarSet: "organic",
+            archivedAt: null,
+          })),
+      ),
+    },
+    // The member belongs to both Spaces the bots are in.
+    spaceMember: {
+      findMany: vi.fn(async ({ where }: { where: { userId: string } }) =>
+        ["space-1", "space-2"].map((spaceId) => ({
+          spaceId,
+          userId: where.userId,
+          space: { name: spaceId },
+        })),
+      ),
     },
     spaceSettingOverride: {
+      findMany: vi.fn(async () => [...ownVaults].map((spaceId) => ({ spaceId }))),
       findUnique: vi.fn(
         async ({ where }: { where: { spaceId_userId_setting: { spaceId: string } } }) =>
           ownVaults.has(where.spaceId_userId_setting.spaceId) ? { setting: "credentials" } : null,

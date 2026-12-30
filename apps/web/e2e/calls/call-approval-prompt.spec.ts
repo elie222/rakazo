@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
-test("a call answers each turn and sends the caller to the screen for an approval", async ({
+test("a caller can review and deny an approval without leaving the call", async ({
   page,
 }, testInfo) => {
   await signup(page, `call-approval-${Date.now()}@rakazo.test`, "password12", "Call Approval");
@@ -16,13 +16,20 @@ test("a call answers each turn and sends the caller to the screen for an approva
   await finishClip(page);
   await expect(call.getByText("Listening", { exact: true })).toBeVisible();
 
+  await page.setViewportSize({ width: 390, height: 770 });
   await say(page, "show a fetch approval card");
-  await expect(call.getByText("Allow Web fetch example.test?", { exact: true })).toBeVisible({
+  await expect(call.getByText("https://docs.example.test/page?q=fixture")).toBeVisible({
     timeout: 60_000,
   });
   await finishClip(page);
-  await expect(call.getByText("Approve or deny it on screen.", { exact: true })).toBeVisible();
+  await expect(call.getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
+  const deny = call.getByRole("button", { name: "Deny", exact: true });
+  await expect(deny).toBeVisible();
+  await expect(call.getByRole("button", { name: "Hang up" })).toBeInViewport();
   await captureScreenshot(page, testInfo, "call-approval-prompt");
+  await deny.click();
+  await expect(deny).toHaveCount(0);
+  await expect(call).toBeVisible();
 });
 
 /** Connects the scripted voice and calls the bot, with the caller's words and playback in the test's hands. */
@@ -65,10 +72,11 @@ async function startCall(page: Page) {
       finishClip: () => clips.at(-1)?.dispatchEvent(new Event("ended")),
     });
   });
-  const voiceStatus = page.waitForResponse((response) => response.url().includes("/voice/status"));
   await page.reload();
-  await voiceStatus;
-  await page.getByTestId("call-button").click();
+  const callButton = page.getByTestId("call-button");
+  // Until the voice status loads, the button opens Voice settings instead.
+  await expect(callButton).toHaveAttribute("data-voice-ready", "");
+  await callButton.click();
   const call = page.getByTestId("call-view");
   await expect(call.getByText("Listening", { exact: true })).toBeVisible();
   return call;

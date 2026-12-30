@@ -1,25 +1,32 @@
-import type { PageComment, PageReview, PageSectionAnchor } from "@rakazo/contracts";
+import type { PageComment, PageImages, PageReview, PageSectionAnchor } from "@rakazo/contracts";
+import { pageLink, quotePageContent } from "../messages/page-links.js";
 import { newClientId } from "../primitives/client-id.js";
+import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 
 type PageCommentDraft = Pick<PageComment, "version" | "body"> & PageSectionAnchor;
 export type PageCommentSubmission = PageCommentDraft & { submissionId: string };
 export type PageReviewSections = { version: number; sections: PageSectionAnchor[] };
+export type PageShown = { code: string; images: PageImages; version: number };
 
 export function pageReviewContent({
   page,
   showingDraft,
-  draftCode,
+  draft,
   reported,
 }: {
   page: PageReview | undefined;
   showingDraft: boolean;
-  draftCode?: string;
+  draft?: { code: string; images: PageImages };
   reported?: PageReviewSections;
-}) {
-  if (!page) return { code: undefined, sections: [] };
-  if (showingDraft) return { code: page.owner ? draftCode : undefined, sections: [] };
+}): { shown: PageShown | undefined; sections: PageSectionAnchor[] } {
+  if (!page) return { shown: undefined, sections: [] };
+  if (showingDraft)
+    return {
+      shown: page.owner && draft ? { ...draft, version: page.version } : undefined,
+      sections: [],
+    };
   return {
-    code: page.code,
+    shown: { code: page.code, images: page.images, version: page.version },
     sections: reported?.version === page.version ? reported.sections : [],
   };
 }
@@ -70,4 +77,59 @@ export function pageSectionChoices(sections: readonly PageSectionAnchor[]) {
       : anchor.section,
     anchor,
   }));
+}
+
+export type PageSelection = { anchor: PageSectionAnchor; text: string };
+
+export function pageCommentTarget(
+  selection: PageSelection | undefined,
+  anchor: PageSectionAnchor | undefined,
+) {
+  const prefix = selection ? `“${selection.text}”\n\n` : "";
+  return { anchor: selection?.anchor ?? anchor, prefix, maxLength: 4000 - prefix.length };
+}
+
+export function selectionComment(selected: string, anchor?: PageSectionAnchor) {
+  const text = selected.length > 1000 ? `${sliceWellFormed(selected, 999).trimEnd()}…` : selected;
+  return { text, ...(anchor ?? { section: sliceWellFormed(text, 200) }) };
+}
+
+export function selectionPlacement(
+  rect: { top: number; bottom: number; left: number; width: number },
+  width: number,
+  height: number,
+  viewportWidth: number,
+  viewportTop = 0,
+  viewportBottom = Infinity,
+) {
+  const above = rect.top >= viewportTop + height + 8;
+  return {
+    top: above
+      ? rect.top - 8
+      : Math.max(viewportTop, Math.min(rect.bottom + 8, viewportBottom - height - 8)),
+    left: Math.min(
+      Math.max(rect.left + rect.width / 2, width / 2 + 8),
+      viewportWidth - width / 2 - 8,
+    ),
+    above,
+  };
+}
+
+export type PageCitation = PageSelection & {
+  page: { id: string; title: string };
+  comment?: string;
+};
+
+export function citationKey({ page, anchor, text }: PageCitation) {
+  return JSON.stringify([page.id, anchor.section, anchor.sectionOccurrence, text]);
+}
+
+// A page passage isn't part of the transcript message that contains its card.
+export function pageCitationText(citations: readonly PageCitation[], pageId?: string) {
+  return citations
+    .map(({ page, anchor, text, comment }) => {
+      const source = page.id === pageId ? anchor.section : `${pageLink(page)} · ${anchor.section}`;
+      return [quotePageContent(`${source}\n${text}`), comment?.trim()].filter(Boolean).join("\n\n");
+    })
+    .join("\n\n");
 }

@@ -1,6 +1,6 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
-import { normalizeRunError } from "@rakazo/core";
+import { normalizeRunError, runErrorDisplay } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
@@ -79,6 +79,25 @@ afterEach(() => {
 });
 
 describe("run error recovery", () => {
+  it("retries the failed reply from its details sheet", () => {
+    const onPress = vi.fn();
+    const node = mount(
+      createElement(RunErrorSheet, {
+        details: "Unhandled stop reason: MALFORMED_RESPONSE",
+        onClose: vi.fn(),
+        action: { label: "Change model", onPress: vi.fn() },
+        retry: { onPress, busy: false },
+      }),
+    );
+    expect(node.textContent).toContain("Change model");
+    act(() => {
+      [...node.querySelectorAll("button")]
+        .find((button) => button.textContent === "Try again")
+        ?.click();
+    });
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
   it("removes the upcoming date while the same saved error remains open", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-20T23:59:59Z"));
@@ -90,18 +109,18 @@ describe("run error recovery", () => {
     act(() => vi.advanceTimersByTime(1000));
     expect(node.textContent).toBe("OpenRouter key hit its weekly limit.");
   });
-  it("shows useful cause and recovery information before diagnostics, and copies only on request", () => {
+  it("shows provider diagnostics immediately on open, and copies only on request", () => {
     const onPress = vi.fn();
     const onClose = vi.fn();
     const node = mount(
       createElement(RunErrorSheet, { details, onClose, action: { label: "Add model", onPress } }),
     );
-    expect(node.textContent).toContain(
-      "This bot's reply stopped at its key's weekly limit. Your own key has its own limits.",
-    );
-    expect(node.textContent).not.toContain("opens connection settings");
-    expect(node.textContent).not.toContain("opens this bot's settings");
-    expect(node.textContent).not.toContain("403:");
+    expect(node.textContent).toContain("Provider message");
+    expect(node.textContent).toContain("OpenRouter weekly key limit exceeded");
+    expect(node.textContent).toContain("403");
+    expect(node.textContent).not.toContain("Technical details");
+    expect(node.textContent).not.toMatch(/[{}"]/);
+    expect(Clipboard.setStringAsync).not.toHaveBeenCalled();
     const click = (label: string) =>
       act(() => {
         Array.from(node.querySelectorAll("button"))
@@ -111,15 +130,8 @@ describe("run error recovery", () => {
     click("Add model");
     expect(onPress).toHaveBeenCalledOnce();
     expect(node.textContent).not.toContain("Change model");
-    click("Technical details");
-    expect(node.textContent).toContain("Provider message");
-    expect(node.textContent).toContain("403");
-    expect(node.textContent).not.toMatch(/[{}"]/);
-    expect(Clipboard.setStringAsync).not.toHaveBeenCalled();
     click("Copy");
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(details);
-    click("Technical details");
-    expect(node.textContent).not.toContain("403:");
     act(() => node.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -146,11 +158,6 @@ describe("run error recovery", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-20T23:59:59Z"));
     const node = mount(createElement(RunErrorSheet, { details, onClose: vi.fn() }));
-    act(() => {
-      Array.from(node.querySelectorAll("button"))
-        .find((button) => button.textContent === "Technical details")
-        ?.click();
-    });
     expect(node.textContent).toContain("Resets");
     act(() => vi.advanceTimersByTime(1000));
     expect(Array.from(node.querySelectorAll("p")).some((p) => p.textContent === "Resets")).toBe(
@@ -164,6 +171,24 @@ describe("run error recovery", () => {
 });
 
 describe("inline error card", () => {
+  it("offers a retry with the fix under it when a reply can run again", () => {
+    const pressed: string[] = [];
+    const node = mount(
+      createElement(ThreadErrorNotice, {
+        error: null,
+        summary: "The model returned an unusable response. Try again.",
+        action: { label: "Change model", onPress: () => pressed.push("fix") },
+        retry: { onPress: () => pressed.push("retry"), busy: false },
+      }),
+    );
+    const buttons = [...node.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Change model"]);
+    act(() => {
+      for (const button of buttons) button.click();
+    });
+    expect(pressed).toEqual(["retry", "fix"]);
+  });
+
   it.each([
     ["403: OpenRouter weekly key limit exceeded", "Add model"],
     ["401: Unauthorized", "Replace key"],
@@ -176,24 +201,25 @@ describe("inline error card", () => {
     const onDetails = vi.fn();
     function Notice() {
       const error = useRunError(details, false);
+      const display = runErrorDisplay(error);
       const actionLabel = error ? runErrorActionLabel(error) : null;
       return createElement(ThreadErrorNotice, {
         error: null,
-        summary: error?.summary ?? null,
+        summary: display?.headline ?? null,
         resetAt: error?.resetAt,
         action: actionLabel ? { label: actionLabel, onPress } : null,
-        onDetails,
+        onDetails: display?.hasMoreDetails ? onDetails : undefined,
       });
     }
     const node = mount(createElement(Notice));
     for (const other of ["Add model", "Replace key", "Change model"]) {
       expect(node.textContent?.includes(other)).toBe(other === label);
     }
-    expect(node.textContent).toContain("Details");
+    expect(node.textContent).not.toContain("Details");
     act(() => {
       for (const button of node.querySelectorAll("button")) button.click();
     });
-    expect(onDetails).toHaveBeenCalledOnce();
+    expect(onDetails).not.toHaveBeenCalled();
     expect(onPress).toHaveBeenCalledTimes(label ? 1 : 0);
   });
   it("puts only future resets in the explanation and expires them while mounted", () => {
@@ -251,11 +277,17 @@ it("offers provider recovery once the chat reaches its live end", () => {
   expect(liveEndRunError(null, null)).toBeNull();
 });
 
-it("says the last loaded messages stay on screen when a refresh fails", () => {
+it("shows the fetch failure with saved-messages context and retry when a refresh fails", () => {
   const node = mount(
-    createElement(ThreadFetchErrorNotice, { error: "Network request failed", showingSaved: true }),
+    createElement(ThreadFetchErrorNotice, {
+      error: "Could not reach the server",
+      showingSaved: true,
+      retry: { onPress: vi.fn(), busy: false },
+    }),
   );
-  expect(node.textContent).toBe("Couldn't refresh. Showing the last loaded messages.");
+  expect(node.textContent).toContain("Could not reach the server");
+  expect(node.textContent).toContain("Showing the last loaded messages.");
+  expect(node.textContent).toContain("Try again");
   expect(
     mount(createElement(ThreadFetchErrorNotice, { error: null, showingSaved: true })).textContent,
   ).toBe("");

@@ -10,15 +10,18 @@ import {
   flushPendingSignOut,
   MAX_MOBILE_AUTH_RESPONSE_BYTES,
   rpc,
+  savePendingSignOut,
   selectedSpaceId,
 } from "../api/api.js";
 import {
+  configureSessionEndHangUp,
   loadApiBase,
   resetApiBase,
   saveApiBase,
   selectInitialSpace,
   selectSpace,
 } from "../api/api-server.js";
+import { loadServerSession, saveServerSession } from "../api/server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -877,6 +880,26 @@ describe("mobile API sign-in and account", () => {
   });
 
   it.each([
+    ["sign-out", () => signOut()],
+    ["a password change", () => changePassword("old-password", "new-password")],
+    ["account deletion", () => deleteAccount("password")],
+  ])("hangs up an active call before %s sends anything", async (_change, end) => {
+    mockSecureStore(new Map([["rakazo.session_token", "session-token"]]));
+    const fetch = vi.fn(async () => jsonResponse({}));
+    vi.stubGlobal("fetch", fetch);
+    let sentBeforeHangUp: number | undefined;
+    configureSessionEndHangUp(async () => {
+      sentBeforeHangUp = fetch.mock.calls.length;
+    });
+    try {
+      await end().catch(() => undefined);
+    } finally {
+      configureSessionEndHangUp(undefined);
+    }
+    expect(sentBeforeHangUp).toBe(0);
+  });
+
+  it.each([
     [
       "an SSO or passkey session",
       () => replaceSessionTokenIfCurrent(currentSessionGeneration(), "fake-other"),
@@ -1002,7 +1025,13 @@ describe("mobile API sign-in and account", () => {
     mockSecureStore(store);
     await selectSpace("space-default");
     vi.mocked(resumeLiveNotifications).mockClear();
-    const { fetchMock, resolveFetch, fetchStarted } = deferredFetch();
+    const { fetchMock: passwordFetch, resolveFetch, fetchStarted } = deferredFetch();
+    // The switch also ends push on the server it leaves; only the password change is held.
+    const fetchMock = vi.fn((url: string) =>
+      url.endsWith("/api/auth/change-password")
+        ? passwordFetch()
+        : Promise.resolve(jsonResponse({})),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const pending = changePassword("old-password", "new-password");
@@ -1161,6 +1190,37 @@ describe("mobile API sign-in and account", () => {
     expect(pendingSignOutRecords(store)).toEqual([
       { apiBase: "http://127.0.0.1:3100", token: "session-token" },
     ]);
+  });
+
+  it("signing out also signs out of a session a rolled-back switch kept for this server", async () => {
+    const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
+    mockSecureStore(store);
+    await saveServerSession(
+      "http://127.0.0.1:3100",
+      {},
+      {
+        token: "kept-token",
+        spaceId: "",
+        organizationSpaces: {},
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new Error("offline"))),
+    );
+
+    await signOut();
+
+    await expect(loadServerSession("http://127.0.0.1:3100")).resolves.toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(pendingSignOutRecords(store)).toEqual(
+      expect.arrayContaining([
+        { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+        { apiBase: "http://127.0.0.1:3100", token: "kept-token" },
+      ]),
+    );
   });
 
   it("preserves the session for retry when sign-out cannot snapshot it", async () => {
@@ -1577,8 +1637,8 @@ describe("mobile API sign-in and account", () => {
     await signOut();
     await flushPendingSignOut(true);
 
-    // The retry of the first record is waiting on the network when a server switch
-    // records a second one on the same server; finishing the first must leave it alone.
+    // The retry of the first record is waiting on the network when a second one is
+    // recorded on the same server; finishing the first must leave it alone.
     const deferred: ((response: Response) => void)[] = [];
     const fetchStarted = new Promise<void>((resolveStarted) => {
       vi.stubGlobal(
@@ -1594,15 +1654,18 @@ describe("mobile API sign-in and account", () => {
     });
     const delivering = flushPendingSignOut(true);
     await fetchStarted;
-    store.set("rakazo.session_token", "token-b");
-    await saveApiBase("https://second-server.example");
+    await savePendingSignOut({
+      apiBase: "http://127.0.0.1:3100",
+      token: "token-b",
+      headers: {},
+      recordedAt: Date.now(),
+    });
     deferred[0]?.(jsonResponse({}));
     await delivering;
 
     expect(pendingSignOutRecords(store)).toEqual([
       { apiBase: "http://127.0.0.1:3100", token: "token-b" },
     ]);
-    await resetApiBase();
   });
 
   it("replaces a stored record list this app cannot read", async () => {

@@ -16,7 +16,7 @@ import {
   SandboxRateLimitError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { anySignal, cancelResponseBody, parseRetryAfter } from "@rakazo/core";
+import { anySignal, cancelResponseBody, deadlineSignal, parseRetryAfter } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import type * as Railway from "railway";
@@ -40,6 +40,7 @@ import {
   shellQuote,
   workspaceCwd,
   workspacePath,
+  workspaceRelativePath,
 } from "../../../computers/screens/computer-support.js";
 import {
   INSTALL_LINUX_BROWSER,
@@ -301,7 +302,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]> {
     const sandbox = await this.connect(computer, context);
-    const relative = normalizeWorkspacePath(directory);
+    const relative = workspaceRelativePath(WORKSPACE, directory);
     const entries = await sandbox.files.list(workspacePath(WORKSPACE, relative));
     return entries.map((entry) => ({
       path: normalizeWorkspacePath(path.posix.join(relative, entry.name)),
@@ -572,13 +573,7 @@ function railwayIdleTimeoutMinutes() {
   return minutes <= MAX_IDLE_TIMEOUT_MINUTES ? minutes : 0;
 }
 
-let railwayModule: Promise<typeof Railway> | undefined;
-
-/** Deferred so deployments that never select this provider do not load the SDK at boot. */
-function loadRailway(): Promise<typeof Railway> {
-  railwayModule ??= import("railway");
-  return railwayModule;
-}
+const loadRailway = () => import("railway");
 
 async function connectSandbox(railway: typeof Railway, id: string, options: ConnectOptions) {
   try {
@@ -671,8 +666,7 @@ async function railwayFetch(
   onCreated?: (id: string) => void,
 ): Promise<Response> {
   if (String(input) !== RAILWAY_API) throw new Error("Invalid Railway API endpoint");
-  const deadline = AbortSignal.timeout(30_000);
-  const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+  const signal = deadlineSignal(30_000, init?.signal ?? undefined);
   const response = await fetch(input, { ...init, signal, redirect: "error" });
   // Railway's own rate limit is a computer limit, not a server failure. It is checked before the
   // body, so a plain-text 429 is classified too, and it is thrown so the SDK never sees a reply.

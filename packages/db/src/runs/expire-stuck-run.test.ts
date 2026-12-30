@@ -1,6 +1,7 @@
-import { stuckWorkStatusMessage } from "@rakazo/core";
+import { stuckWorkStatusMessage, TAKEOVER_COMPUTER_SKIPPED_STATE } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../database/client.js";
+import { TransactionConflictError } from "../database/transaction-retry.js";
 import { expireStuckRun } from "./expire-stuck-run.js";
 
 const updatedAt = new Date("2026-09-27T12:00:00.000Z");
@@ -8,26 +9,30 @@ const now = new Date("2026-09-28T13:00:00.000Z");
 
 function tx(options?: {
   cancelled?: number;
-  sibling?: boolean;
   steering?: boolean;
   openCardEffectId?: string;
+  takeoverCard?: boolean;
   status?: "queued" | "waiting_input" | "waiting_takeover";
 }) {
-  let reads = 0;
+  let cancelled = false;
   const messages: Array<Record<string, unknown>> = [];
   const events: Array<Record<string, unknown>> = [];
   const client = {
     $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(async () => 0),
+    space: { findUnique: vi.fn(async () => null) },
     externalEffect: {
       deleteMany: vi.fn(async () => ({ count: 0 })),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     run: {
-      updateMany: vi.fn(async () => ({ count: options?.cancelled ?? 1 })),
+      updateMany: vi.fn(async () => {
+        const count = options?.cancelled ?? 1;
+        cancelled = count === 1;
+        return { count };
+      }),
       findUnique: vi.fn(async () => {
-        reads += 1;
-        if (reads === 1) {
+        if (!cancelled) {
           return { status: options?.status ?? "queued", updatedAt, startedAt: null };
         }
         return { status: "cancelled", startedAt: null };
@@ -39,39 +44,41 @@ function tx(options?: {
         taskId: "task-1",
       })),
       findMany: vi.fn(async () => [{ id: "run-1", userId: "user-1", spaceId: "space-1" }]),
-      findFirst: vi.fn(async (args: { where?: { taskId?: string } }) =>
-        args.where?.taskId && options?.sibling ? { id: "run-sibling" } : null,
-      ),
+      findFirst: vi.fn(async () => null),
       create: vi.fn(async () => ({ id: "run-next" })),
     },
     attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    task: {
-      updateMany: vi.fn(async () => ({ count: 1 })),
-      create: vi.fn(async () => ({ id: "task-next" })),
-    },
     thread: { update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 9 })) },
     message: {
       findFirst: vi.fn(async () => null),
       findMany: vi.fn(async () =>
-        options?.openCardEffectId
+        options?.takeoverCard
           ? [
               {
-                blocks: [
-                  {
-                    kind: "ask",
-                    approvalEffectId: options.openCardEffectId,
-                    text: "Review before sending",
-                    status: "pending",
-                    actions: [
-                      { id: "allow", label: "Allow once" },
-                      { id: "deny", label: "Deny" },
-                    ],
-                  },
-                ],
+                id: "message-card",
+                blocks: [{ kind: "computer", state: "Needs you", text: "Sign in." }],
               },
             ]
-          : [],
+          : options?.openCardEffectId
+            ? [
+                {
+                  blocks: [
+                    {
+                      kind: "ask",
+                      approvalEffectId: options.openCardEffectId,
+                      text: "Review before sending",
+                      status: "pending",
+                      actions: [
+                        { id: "allow", label: "Allow once" },
+                        { id: "deny", label: "Deny" },
+                      ],
+                    },
+                  ],
+                },
+              ]
+            : [],
       ),
+      update: vi.fn(async () => ({})),
       create: vi.fn(async (args: { data: Record<string, unknown> }) => {
         const row = { id: "message-expired", ...args.data };
         messages.push(row);
@@ -113,6 +120,58 @@ function tx(options?: {
 }
 
 describe("expireStuckRun", () => {
+  it.each([
+    ["a weekly quota reset", 168],
+    ["a reset due now", 0],
+    ["a reset due 23 hours ago", -23],
+  ] as const)("protects a queued run waiting for %s", async (_label, hours) => {
+    const client = tx();
+    const wakeAt = new Date(now.getTime() + hours * 3600000);
+
+    client.run.findUnique.mockResolvedValueOnce({
+      status: "queued",
+      updatedAt,
+      startedAt: null,
+      wakeAt,
+    } as never);
+
+    const result = await expireStuckRun(client as unknown as Prisma.TransactionClient, {
+      runId: "run-1",
+      threadId: "thread-1",
+      status: "queued",
+      updatedAt,
+      now,
+      respectScheduledWake: true,
+    });
+
+    expect(result).toBeNull();
+    expect(client.run.updateMany).not.toHaveBeenCalled();
+    expect(client.externalEffect.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("allows expiration after the scheduled wake and grace period have passed", async () => {
+    const client = tx();
+
+    client.run.findUnique.mockResolvedValueOnce({
+      status: "queued",
+      updatedAt,
+      startedAt: null,
+      wakeAt: new Date(now.getTime() - 25 * 3600000),
+    } as never);
+
+    const result = await expireStuckRun(client as unknown as Prisma.TransactionClient, {
+      runId: "run-1",
+      threadId: "thread-1",
+      status: "queued",
+      updatedAt,
+      now,
+      respectScheduledWake: true,
+    });
+
+    expect(result).not.toBeNull();
+    expect(client.run.updateMany).toHaveBeenCalled();
+  });
+
   it("cancels the wait, leaves the status line, and continues pending steering", async () => {
     const client = tx({ steering: true });
     const result = await expireStuckRun(client as unknown as Prisma.TransactionClient, {
@@ -137,14 +196,14 @@ describe("expireStuckRun", () => {
     expect(client.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         role: "system",
-        clientNonce: "stuck-expired:run-1",
+        runId: undefined,
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
       }),
     });
     expect(client.snapshot().messages).toEqual([
       expect.objectContaining({
         role: "system",
-        clientNonce: "stuck-expired:run-1",
+        runId: undefined,
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
       }),
     ]);
@@ -160,10 +219,6 @@ describe("expireStuckRun", () => {
     expect(client.computerExecutionLease.updateMany).toHaveBeenCalledWith({
       where: { runId: "run-1" },
       data: { expiresAt: new Date(0) },
-    });
-    expect(client.task.updateMany).toHaveBeenCalledWith({
-      where: { id: "task-1" },
-      data: { status: "cancelled" },
     });
     expect(client.secret.deleteMany).toHaveBeenCalledWith({
       where: {
@@ -217,6 +272,21 @@ describe("expireStuckRun", () => {
     });
   });
 
+  it("settles the card that asked for the screen", async () => {
+    const client = tx({ status: "waiting_takeover", takeoverCard: true });
+    await expireStuckRun(client as unknown as Prisma.TransactionClient, {
+      runId: "run-1",
+      threadId: "thread-1",
+      status: "waiting_takeover",
+      updatedAt,
+      now,
+    });
+    expect(client.message.update).toHaveBeenCalledWith({
+      where: { id: "message-card" },
+      data: { blocks: [expect.objectContaining({ state: TAKEOVER_COMPUTER_SKIPPED_STATE })] },
+    });
+  });
+
   it("denies the effect behind an unanswered approval card", async () => {
     const client = tx({ status: "waiting_input", openCardEffectId: "effect-1" });
     await expireStuckRun(client as unknown as Prisma.TransactionClient, {
@@ -227,39 +297,35 @@ describe("expireStuckRun", () => {
       now,
     });
     expect(client.externalEffect.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["effect-1"] }, runId: { in: ["run-1"] }, status: "intended" },
+      where: { id: { in: ["effect-1"] }, runId: { in: ["run-1"] }, status: { in: ["intended"] } },
       data: { status: "denied" },
     });
   });
 
-  it("does nothing when the run already moved on", async () => {
-    const client = tx({ cancelled: 0, status: "waiting_takeover" });
-    const result = await expireStuckRun(client as unknown as Prisma.TransactionClient, {
-      runId: "run-1",
-      threadId: "thread-1",
-      status: "waiting_takeover",
-      updatedAt,
-      now,
-    });
-    expect(result).toBeNull();
-    expect(client.message.create).not.toHaveBeenCalled();
-    expect(client.secret.deleteMany).not.toHaveBeenCalled();
+  it("rolls the card back when a worker claims the run first", async () => {
+    const client = tx({ cancelled: 0, status: "waiting_takeover", takeoverCard: true });
+    await expect(
+      expireStuckRun(client as unknown as Prisma.TransactionClient, {
+        runId: "run-1",
+        threadId: "thread-1",
+        status: "waiting_takeover",
+        updatedAt,
+        now,
+      }),
+    ).rejects.toBeInstanceOf(TransactionConflictError);
   });
 
-  it("leaves the task running when a sibling attempt is still active", async () => {
-    const client = tx({ sibling: true, status: "queued" });
-    await expireStuckRun(client as unknown as Prisma.TransactionClient, {
+  it("does nothing when the run already moved on", async () => {
+    const client = tx({ cancelled: 0, status: "queued" });
+    const result = await expireStuckRun(client as unknown as Prisma.TransactionClient, {
       runId: "run-1",
       threadId: "thread-1",
       status: "queued",
       updatedAt,
       now,
     });
-    expect(client.task.updateMany).not.toHaveBeenCalled();
-    expect(client.message.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
-      }),
-    });
+    expect(result).toBeNull();
+    expect(client.message.create).not.toHaveBeenCalled();
+    expect(client.secret.deleteMany).not.toHaveBeenCalled();
   });
 });

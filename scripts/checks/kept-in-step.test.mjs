@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { count as countKeepInSync } from "./ratchets/no-keep-in-sync-comments.mjs";
+import { violations } from "./ratchets.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -24,6 +26,15 @@ test("Android's recent-runs page size matches the API's", () => {
       /const val RECENT_LIMIT = (\d+)/,
     ),
     capture("apps/api/src/threads/runs.ts", /const RECENT_LIMIT = (\d+);/),
+  );
+});
+
+test("the iOS and watch player knows the longest pause the server gives", () => {
+  const player = "apps/mobile/modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift";
+  const server = "packages/contracts/src/models/voice-live.ts";
+  assert.equal(
+    Number(capture(player, /longestPause: TimeInterval = (\d+)/)) * 1_000,
+    Number(capture(server, /LONGEST_PAUSE_MS = ([\d_]+)/).replace("_", "")),
   );
 });
 
@@ -74,16 +85,6 @@ test("Kubernetes computers use the published Compose image repository", () => {
   );
 });
 
-test("table column widths are capped at the cell's own max-width", () => {
-  assert.equal(
-    `${capture("packages/chat-ui/src/table-utils.ts", /const MAX_WIDTH_CHARS = (\d+);/)}ch`,
-    capture(
-      "packages/chat-ui/src/markdown-table.css",
-      /^\.rk-table-cell-text \{[^}]*max-width: (\S+);/m,
-    ),
-  );
-});
-
 test("Depot's pull request test workflow is the one GitHub runs on main", () => {
   const [depot, github] = [".depot", ".github"].map((folder) =>
     readFileSync(path.join(root, folder, "workflows/test-suites.yml"), "utf8"),
@@ -91,5 +92,47 @@ test("Depot's pull request test workflow is the one GitHub runs on main", () => 
   assert.ok(
     depot === github,
     "copy .github/workflows/test-suites.yml to .depot/workflows/test-suites.yml",
+  );
+});
+
+test("remote computers install the same uv release as the Docker computer image", () => {
+  const dockerfile = "infra/sandboxes/computer/Dockerfile";
+  const desktop = "packages/adapters/src/computers/screens/linux-desktop.ts";
+  assert.equal(
+    capture(desktop, /const UV_VERSION = "([^"]+)";/),
+    capture(dockerfile, /ARG UV_VERSION=(\S+)/),
+  );
+  for (const [arch, dockerArch] of [
+    ["x86_64", "amd64"],
+    ["aarch64", "arm64"],
+  ]) {
+    assert.equal(
+      capture(desktop, new RegExp(`  ${arch}: "([0-9a-f]{64})"`)),
+      capture(dockerfile, new RegExp(`${dockerArch}\\) uv_arch=${arch}; uv_sha256=([0-9a-f]{64})`)),
+    );
+  }
+});
+
+test("flags keep-in-sync comment phrases and ignores string literals", () => {
+  const ts = [
+    "// Keep in sync with the server list.",
+    "/** Must match the schema order. */",
+    "// Items stay in the same order as the header.",
+    "// Kept in step with mobile.",
+    'throw new Error("The invoice must match a settled charge");',
+  ].join("\n");
+  const hits = countKeepInSync(ts, "packages/core/src/example.ts");
+  assert.deepEqual(
+    hits.map((hit) => hit.line),
+    [1, 2, 3, 4],
+  );
+  assert.equal(violations({}, new Map([["packages/core/src/example.ts", hits]])).length, 1);
+
+  const yaml = ["# Keep in sync with the code defaults.", 'message: "must match the server"'].join(
+    "\n",
+  );
+  assert.deepEqual(
+    countKeepInSync(yaml, "infra/compose/docker-compose.yml").map((hit) => hit.line),
+    [1],
   );
 });

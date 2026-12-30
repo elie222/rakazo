@@ -12,10 +12,14 @@ const detail = (id: string, title: string): PageDetail => ({
   visibility: "private",
   currentVersion: 1,
   pinned: false,
+  icon: null,
+  iconColor: null,
   createdAt: "2026-10-30T00:00:00.000Z",
   updatedAt: "2026-10-30T00:00:00.000Z",
   version: 1,
   code: "",
+  images: {},
+  abilities: [],
   owner: { name: "Elie", image: null },
   shareUrl: null,
 });
@@ -39,7 +43,7 @@ describe("pageMutationOptions", () => {
     expect(client.getQueryState(key("B"))?.isInvalidated).toBe(false);
     options.setVisibility.onSuccess(
       { visibility: "link", shareUrl: "https://rakazo.example/p/a-x" },
-      { pageId: "A" },
+      { pageId: "A", visibility: "link" },
     );
 
     expect(client.getQueryData<PageDetail>(key("A"))).toMatchObject({

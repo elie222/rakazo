@@ -12,11 +12,6 @@ import {
   shouldApplyMobileThreadRefresh,
 } from "./mobile-types.js";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -224,6 +219,51 @@ describe("mobile thread event reduction", () => {
     expect(blockText(completed?.messages[0] as MobileMessage)).toBe(
       "Let me check now.\nSlack find channels",
     );
+  });
+
+  it("leaves product cards, which draw their own text, out of the message text", () => {
+    expect(
+      blockText(
+        mobileMessage("products-1", [
+          { kind: "text", text: "Picks" },
+          {
+            kind: "products",
+            items: [
+              { title: "```", images: ["https://images.example.test/photo.png"] },
+              { title: "Kettle", images: ["https://images.example.test/photo.png"] },
+              { title: "```", images: ["https://images.example.test/photo.png"] },
+            ],
+          },
+        ]),
+      ),
+    ).toBe("Picks");
+  });
+
+  it("names a taught skill draft, its goal and whether it is saved", () => {
+    const draft = {
+      kind: "skill_draft" as const,
+      skillId: "skill-1",
+      name: "Weekly report",
+      goal: "File the weekly report",
+      playbook: {
+        whenToUse: "",
+        inputs: [],
+        steps: [],
+        howToCheck: "",
+        whatToReturn: "",
+        approvalBoundaries: "",
+        failureHandling: "",
+      },
+      status: "draft" as const,
+    };
+
+    expect(blockText(mobileMessage("draft-1", [draft]))).toBe(
+      "Skill draft: Weekly report\nFile the weekly report",
+    );
+    // An unnamed skill takes its goal as its name, so the goal is not repeated.
+    expect(
+      blockText(mobileMessage("draft-2", [{ ...draft, name: draft.goal, status: "saved" }])),
+    ).toBe("Saved skill: File the weekly report");
   });
 
   it("formats channel messages with their platform attribution", () => {

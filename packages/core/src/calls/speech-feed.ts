@@ -49,14 +49,16 @@ export function createSpeechFeed<Clip>(voice: SpeechFeedVoice<Clip>): SpeechFeed
 
   const render = (utterance: string) => attempt(() => voice.render(utterance, signal));
 
-  /** Renders the clip playing now and the one after it, never further ahead. */
+  // Only prefetch once the current request succeeds. A refusal should cost one request.
+  let playing = false;
   const renderAhead = () => {
     let ahead = 0;
     for (const item of items) {
+      if ("error" in item) return;
       if (!("utterance" in item)) continue;
       item.clip ??= render(item.utterance);
       ahead += 1;
-      if (ahead === 2) return;
+      if (!playing || ahead === 2) return;
     }
   };
 
@@ -94,19 +96,21 @@ export function createSpeechFeed<Clip>(voice: SpeechFeedVoice<Clip>): SpeechFeed
           return;
         }
         item.clip ??= render(item.utterance);
-        renderAhead();
         const clip = await item.clip;
         if (signal.aborted) return;
         if ("error" in clip) {
           end(clip);
           return;
         }
+        playing = true;
+        renderAhead();
         try {
           await voice.play(clip.value, item.utterance, signal);
         } catch (error) {
           if (!signal.aborted) end({ error });
           return;
         }
+        playing = false;
         items.shift();
       }
     } finally {

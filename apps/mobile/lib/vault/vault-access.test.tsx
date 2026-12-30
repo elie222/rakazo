@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { BotSecretMetadata, VaultUse } from "@rakazo/contracts";
 import type { ReactNode } from "react";
@@ -24,6 +24,7 @@ const { element } = vi.hoisted(() => ({
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../inbox/activity", () => ({ formatActivityRelativeTime: () => "2h ago" }));
@@ -78,6 +79,10 @@ vi.mock("../../components/vault/login-fields-editor", () => ({
       }),
     ),
 }));
+vi.mock(
+  "../../components/native/sheet-bar",
+  () => import("../../components/native/sheet-bar.test-support"),
+);
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
     label,

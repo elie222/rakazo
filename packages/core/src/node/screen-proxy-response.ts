@@ -30,9 +30,14 @@ export function safeScreenProxyResponseHeaders(headers: IncomingHttpHeaders) {
     if (
       value == null ||
       name.startsWith(":") ||
+      name === "__proto__" ||
+      name === "constructor" ||
+      name === "prototype" ||
       SENSITIVE_RESPONSE_HEADERS.has(name) ||
       HOP_BY_HOP_HEADERS.has(name) ||
-      connectionHeaders.has(name)
+      connectionHeaders.has(name) ||
+      // Some computer hosts mark the screen page as a download, so it would not open.
+      name === "content-disposition"
     )
       continue;
     if (name === "content-security-policy") {

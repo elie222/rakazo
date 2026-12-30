@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Routine } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -96,7 +96,6 @@ vi.mock("../api/session", () => ({
 vi.mock("../notifications/live-notifications", () => ({ afterChatNotifyChange }));
 vi.mock("../artifacts/artifacts", () => ({
   listSpaceArtifacts,
-  matchesArtifactQuery: (item: { name: string }, query: string) => item.name.includes(query),
   removeArtifact,
 }));
 vi.mock("expo-router", () => ({
@@ -209,6 +208,7 @@ vi.mock("../native/native", () => ({
   native: color,
   useMobileTokens: () => color,
   useThemedStyles: (createStyles: () => unknown) => createStyles(),
+  useResolvedAppearance: () => "light",
 }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => color }));
 vi.mock("../routines/routine", async (importOriginal) => ({
@@ -244,6 +244,7 @@ vi.mock("../../components/cards/run-error-sheet", () => ({
     details ? createElement("dialog", { open: true }, details) : null,
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/thread/routine-event-row", () => ({ WebhookKeyButton: () => null }));
 vi.mock("../../components/native/native-segmented-control", () => ({
   NativeSegmentedControl: ({
     options,
@@ -284,6 +285,7 @@ const routine = (id: string, name: string, partial: Partial<Routine> = {}) => ({
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   nextRunAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   ...partial,
@@ -380,25 +382,34 @@ const listCalls = () => rpc.mock.calls.filter(([procedure]) => procedure === "ro
 const routinesRow = () => button("Routines");
 
 describe("bot profile", () => {
-  it("links the bot's settings, routines, pages, artifacts and computer", async () => {
-    profileRpc(async () => []);
+  it("links the bot's settings and features in order of priority", async () => {
+    profileRpc(async () => [], { bot: async () => ({ ...fixtureBot, meetingsEnabled: true }) });
     await render(createElement(BotProfile));
 
     expect(container.textContent).toContain("Fixture");
+    const rows = [...container.querySelectorAll("button")].map((node) => node.textContent);
+    expect(rows.slice(0, 6)).toEqual([
+      "Edit",
+      "Computer",
+      "Routines0 on",
+      "Pages",
+      "Artifacts",
+      "Meetings",
+    ]);
     button("Edit").click();
+    button("Computer").click();
     routinesRow().click();
     button("Pages").click();
     button("Artifacts").click();
-    button("Computer").click();
+    button("Meetings").click();
     expect(push.mock.calls).toEqual([
       [{ pathname: "/bot-settings", params: { botId: "bot-fixture" } }],
+      [{ pathname: "/computer", params: { botId: "bot-fixture", name: "Fixture" } }],
       [{ pathname: "/routines", params: { botId: "bot-fixture", name: "Fixture" } }],
       [{ pathname: "/pages", params: { botId: "bot-fixture" } }],
       [{ pathname: "/artifacts", params: { botId: "bot-fixture" } }],
-      [{ pathname: "/computer", params: { botId: "bot-fixture", name: "Fixture" } }],
+      [{ pathname: "/meetings", params: { botId: "bot-fixture" } }],
     ]);
-    const rows = [...container.querySelectorAll("button")].map((node) => node.textContent);
-    expect(rows.slice(0, 5)).toEqual(["Edit", "Routines0 on", "Pages", "Artifacts", "Computer"]);
   });
 
   it("keeps the bot's less common actions in its … menu, and clears the open chat", async () => {
@@ -410,10 +421,16 @@ describe("bot profile", () => {
       }[]
     )();
     const items = menu!.menu.items;
-    expect(items.map((item) => item.label)).toEqual(["Clear conversation", "Archive", "Delete…"]);
+    expect(items.map((item) => item.label)).toEqual([
+      "Duplicate",
+      "Export chat",
+      "Archive",
+      "Clear conversation",
+      "Delete",
+    ]);
     const cleared = vi.fn();
     const stop = onConversationCleared(cleared);
-    items[0]!.onPress();
+    items[3]!.onPress();
     const [, , buttons] = alert.mock.lastCall as [
       string,
       string,
@@ -424,6 +441,19 @@ describe("bot profile", () => {
     expect(rpc).toHaveBeenCalledWith("threads/clear", { botId: "bot-fixture" });
     expect(cleared).toHaveBeenCalledWith("bot-fixture");
     stop();
+
+    rpc.mockRejectedValueOnce(new Error("This chat is too long to export"));
+    await act(async () => items[1]!.onPress());
+    await flush();
+    expect(rpc).toHaveBeenCalledWith(
+      "threads/exportMarkdown",
+      { botId: "bot-fixture" },
+      expect.anything(),
+    );
+    expect(alert).toHaveBeenLastCalledWith(
+      "Could not export chat",
+      "This chat is too long to export",
+    );
   });
 
   it.each([
@@ -552,9 +582,34 @@ describe("bot profile", () => {
 });
 
 describe("bot profile notifications", () => {
-  const footer = "Get notified when this Bot finishes or needs input";
+  const footer = "Get notified when this bot finishes or needs input";
   const notificationsSwitch = () =>
     container.querySelector<HTMLInputElement>('input[aria-label="Notifications"]');
+
+  it("keeps the confirmed switch when a stale read lands during device sync and refresh fails", async () => {
+    const stale = deferred<typeof fixtureBot>();
+    const sync = deferred<undefined>();
+    afterChatNotifyChange.mockImplementationOnce(() => sync.promise);
+    const bot = vi
+      .fn()
+      .mockResolvedValueOnce(fixtureBot)
+      .mockReturnValueOnce(stale.promise)
+      .mockRejectedValueOnce(new Error("offline"));
+    profileRpc(async () => [], {
+      bot,
+      update: async () => ({ ...fixtureBot, notifyOnFinish: false }),
+    });
+    await render(createElement(BotProfile));
+    await act(async () => {
+      for (const effect of focus) effect();
+    });
+    await act(async () => notificationsSwitch()!.click());
+    expect(afterChatNotifyChange).toHaveBeenCalledTimes(1);
+    await act(async () => stale.resolve(fixtureBot));
+    await act(async () => sync.resolve(undefined));
+    expect(bot).toHaveBeenCalledTimes(3);
+    expect(notificationsSwitch()!.checked).toBe(false);
+  });
 
   it("shows no switch until the bot has loaded", async () => {
     let load!: Deferred<unknown>;
@@ -1003,9 +1058,11 @@ describe("routines screen", () => {
     await act(async () => reads[1]!([digest()]));
     expect(switchFor("Morning digest")!.checked).toBe(false);
 
-    // The next read that started after the save shows the server again.
+    // The save restarts the interrupted read. A later signal supersedes that retry.
+    expect(reads).toHaveLength(3);
     await routinesChanged();
-    await act(async () => reads[2]!([{ ...digest(), active: true }]));
+    await act(async () => reads[3]!([{ ...digest(), active: true }]));
+    await act(async () => reads[2]!([{ ...digest(), active: false }]));
     expect(switchFor("Morning digest")!.checked).toBe(true);
   });
 
@@ -1900,4 +1957,43 @@ describe("artifacts opened for one bot", () => {
       expect(container.textContent).toContain("second.md");
     });
   }
+
+  it.each(["live", "filter"])(
+    "allows a new pull once the superseding %s read finishes",
+    async (source) => {
+      const pull = deferred<never>();
+      await render(createElement(ArtifactsScreen));
+      listSpaceArtifacts.mockReturnValueOnce(pull.promise);
+      act(() => button("Refresh files").click());
+      await act(async () => {
+        if (source === "filter") button("Other").click();
+        else {
+          for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
+        }
+      });
+      const reads = listSpaceArtifacts.mock.calls.length;
+      await act(async () => button("Refresh files").click());
+      await act(async () => pull.reject(new Error("Superseded")));
+      expect(listSpaceArtifacts).toHaveBeenCalledTimes(reads + 1);
+    },
+  );
+
+  it("keeps reporting pull failures across consecutive live reads", async () => {
+    const pull = deferred<never>();
+    const firstLive = deferred<never>();
+    await render(createElement(ArtifactsScreen));
+    listSpaceArtifacts.mockReturnValueOnce(pull.promise);
+    listSpaceArtifacts.mockReturnValueOnce(firstLive.promise);
+    listSpaceArtifacts.mockRejectedValueOnce(new Error("Could not load artifacts."));
+    act(() => button("Refresh files").click());
+    act(() => {
+      for (const listener of spaceChangeListeners.get("artifacts") ?? []) void listener();
+    });
+    await act(async () => pull.reject(new Error("Superseded")));
+    await act(async () => {
+      for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
+    });
+    await act(async () => firstLive.reject(new Error("Superseded")));
+    expect(container.textContent).toContain("Could not load artifacts.");
+  });
 });

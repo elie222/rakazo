@@ -12,6 +12,7 @@ describe("attachmentPickerAccept", () => {
     const accept = attachmentPickerAccept("Mozilla/5.0 (X11; Linux x86_64) Chrome/140");
     expect(accept).toContain("text/csv");
     expect(accept).toContain(".csv");
+    expect(accept).toContain(".log");
     expect(accept).toContain("application/pdf");
     expect(accept).toContain(".zip");
     expect(accept).toContain("application/vnd.rar");
@@ -25,6 +26,7 @@ describe("attachmentPickerAccept", () => {
     expect(accept).toContain(".docx");
     expect(accept).toContain(".pptx");
     expect(accept).not.toContain(".docm");
+    expect(accept).toContain(".epub");
     expect(accept).not.toBe("*/*");
   });
 });

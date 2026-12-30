@@ -38,8 +38,9 @@ export function contentKeyProviderFromEnv(
   // Configuration errors surface at startup; local master keys are read on first use.
   const external = keyManagerFromEnv(env);
   if (!external) return undefined;
-  return lazyKeyProvider(() =>
-    withLocalMasterKeys(external, new LocalKeyProvider(masterKeysFromEnv(env))),
+  return lazyKeyProvider(
+    () => withLocalMasterKeys(external, new LocalKeyProvider(masterKeysFromEnv(env))),
+    external.wrapTimeoutMs,
   );
 }
 

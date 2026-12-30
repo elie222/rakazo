@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rakazo_call_channel">Đang trò chuyện</string>
+  <string name="rakazo_call_title">Trò chuyện trong Rakazo</string>
+  <string name="rakazo_call_text">Micro đang bật</string>
+  <string name="rakazo_call_answer">Trả lời</string>
+  <string name="rakazo_call_decline">Từ chối</string>
+</resources>

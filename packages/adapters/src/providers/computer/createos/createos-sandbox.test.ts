@@ -20,14 +20,16 @@ import {
   untilAborted,
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import {
+  MAX_CREATEOS_ERROR_RESPONSE_BYTES,
+  MAX_CREATEOS_SUCCESS_RESPONSE_BYTES,
+} from "./createos-response.js";
+import {
   CHROME_OWNS_DEBUG_PORT_SCRIPT,
   CREATEOS_SCREEN_MAP_SCRIPT,
   CREATEOS_SCREEN_MAP_SENTINEL,
   CreateOSHttpError,
   CreateOSSandboxProvider,
   isAllowedCreateOSScreenUrl,
-  MAX_CREATEOS_ERROR_RESPONSE_BYTES,
-  MAX_CREATEOS_SUCCESS_RESPONSE_BYTES,
 } from "./createos-sandbox.js";
 
 // Status polls wait a second between reads; the fakes below settle on the next read.
@@ -500,6 +502,14 @@ describe("CreateOSSandboxProvider", () => {
     },
   );
 
+  it("gives the image's python3 the unversioned python name while preparing", async () => {
+    const fixture = createosFixture();
+    await provider(fixture).prepare(computer, context);
+    expect(fixture.execs.map((exec) => exec.command).join("\n")).toContain(
+      'ln -s "$(command -v python3)" /usr/local/bin/python',
+    );
+  });
+
   it("launches and links each bot to the Chromium profile hard delete removes", async () => {
     const fixture = createosFixture();
     const target = provider(fixture);
@@ -633,6 +643,18 @@ describe("CreateOSSandboxProvider", () => {
     );
     expect(fixture.calls.some((route) => route.endsWith("/mouse/move"))).toBe(false);
     expect(fixture.calls.some((route) => route.endsWith("/mouse/scroll"))).toBe(true);
+  });
+
+  it("stops the settle pause once the run is cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      provider(createosFixture()).act(
+        computer,
+        { actions: [], settleMs: 5_000, observe: false },
+        { ...context, signal: controller.signal },
+      ),
+    ).rejects.toThrow();
   });
 
   it("exports the workspace after a graphical action alone", async () => {

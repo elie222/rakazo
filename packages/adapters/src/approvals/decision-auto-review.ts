@@ -8,6 +8,7 @@ import type {
   DecisionProvider,
 } from "@rakazo/adapter-kit";
 import { DecisionProviderError } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import {
   autoReviewMinConfidence,
   autoReviewTimeoutMs,
@@ -66,8 +67,6 @@ export class DecisionAutoReviewProvider implements AutoReviewProvider {
               matchKind: rule.matchKind,
               matchValue: rule.matchValue,
             })),
-            ...(request.newSite ? { newSite: true } : {}),
-            ...(request.savedContextWrite ? { savedContextWrite: true } : {}),
             ...(request.ownComputerAction ? { ownComputerAction: true } : {}),
             ...(request.ownerMessages?.length
               ? { ownerEarlierMessages: request.ownerMessages }
@@ -80,10 +79,7 @@ export class DecisionAutoReviewProvider implements AutoReviewProvider {
         },
         {
           ...context,
-          signal: AbortSignal.any([
-            context.signal,
-            AbortSignal.timeout(this.options.timeoutMs ?? autoReviewTimeoutMs()),
-          ]),
+          signal: deadlineSignal(this.options.timeoutMs ?? autoReviewTimeoutMs(), context.signal),
         },
       );
       const answer = result.answers.decision;

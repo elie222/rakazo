@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,10 +12,11 @@ let current: ReturnType<typeof useSidebarResize>;
 let renders = 0;
 const commitCollapsed = vi.fn();
 
-function Harness({ userId = "user" }: { userId?: string }) {
+function Harness({ userId = "user", covered = false }: { userId?: string; covered?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   renders += 1;
   current = useSidebarResize({
+    disabled: covered,
     userId,
     collapsed,
     onCollapsedChange: (value) => {
@@ -24,6 +25,7 @@ function Harness({ userId = "user" }: { userId?: string }) {
     },
     onPreviewCollapsedChange: setCollapsed,
   });
+  if (covered) return null;
   return <hr {...current.handleProps} aria-label="Resize bots" data-collapsed={collapsed} />;
 }
 
@@ -83,7 +85,7 @@ it("snaps a narrow drag to mini and expands a mini drag to the expanded minimum"
   await pointer("pointerdown", 72);
   await pointer("pointermove", 180);
   await pointer("pointerup", 180);
-  expect(current.width).toBe(240);
+  expect(current.width).toBe(256);
 });
 
 it("cancels a drag without changing its saved width", async () => {
@@ -107,9 +109,21 @@ it("resizes pointer and keyboard gestures in the visual direction for RTL", asyn
   expect(current.width).toBe(368);
   await key("Home");
   await key("ArrowLeft");
-  expect(current.width).toBe(240);
+  expect(current.width).toBe(256);
   await key("ArrowRight");
   expect(current.width).toBe(72);
+});
+
+it.each([380, 120])("keeps a keyboard collapse after losing capture at %i", async (x) => {
+  await key("End");
+  await pointer("pointerdown", 480);
+  await pointer("pointermove", x);
+  await key("Home");
+  expect(commitCollapsed).toHaveBeenLastCalledWith(true);
+  await pointer("lostpointercapture", x);
+  expect(current.width).toBe(72);
+  expect(current.resizing).toBe(false);
+  expect(readBotsSidebarWidth("user")).toBe(480);
 });
 
 it("limits the sidebar on viewport resize without discarding the preferred width", async () => {
@@ -157,8 +171,8 @@ it.each(["ltr", "rtl"])("snaps layout and width together while held (%s)", async
   await pointer("pointerdown", physicalX(72));
   for (const [x, expectedWidth, expectedMini] of [
     [120, 72, true],
-    [180, 240, false],
-    [165, 240, false],
+    [180, 256, false],
+    [165, 256, false],
     [140, 72, true],
     [165, 72, true],
     [260, 260, false],
@@ -192,4 +206,14 @@ it("restores the starting mode and width when a snap is cancelled or capture is 
   expect(host.querySelector("hr")?.getAttribute("data-collapsed")).toBe("true");
   expect(commitCollapsed).not.toHaveBeenCalled();
   expect(readBotsSidebarWidth("user")).toBe(316);
+});
+
+it("abandons the preview when the overlay removes the separator", async () => {
+  await pointer("pointerdown", 316);
+  await pointer("pointermove", 120);
+  await act(async () => root.render(<Harness covered />));
+  await act(async () => root.render(<Harness />));
+  expect(current.resizing).toBe(false);
+  expect(current.width).toBe(316);
+  expect(commitCollapsed).not.toHaveBeenCalled();
 });

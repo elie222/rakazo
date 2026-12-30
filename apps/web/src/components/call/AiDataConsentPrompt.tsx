@@ -4,9 +4,9 @@ import {
   pendingVoiceConsent,
   subscribeVoiceConsent,
 } from "../../lib/calls/voice-consent";
-import { lazyComponent } from "../../lib/platform/preload-recovery";
+import { lazyOverlay } from "../ErrorBoundary";
 
-const AiDataConsentDialog = lazyComponent(() =>
+const AiDataConsentDialog = lazyOverlay(() =>
   import("./AiDataConsentDialog").then((module) => module.AiDataConsentDialog),
 );
 
@@ -15,7 +15,7 @@ export function AiDataConsentPrompt() {
   useEffect(() => cancelVoiceConsent, []);
   return request ? (
     <Suspense fallback={null}>
-      <AiDataConsentDialog request={request} />
+      <AiDataConsentDialog request={request} onClose={() => request.finish(false)} />
     </Suspense>
   ) : null;
 }

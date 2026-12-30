@@ -1,17 +1,12 @@
 import { createHash } from "node:crypto";
 import type { ToolCallStreak } from "@rakazo/core";
-import { trackToolCallStreak } from "@rakazo/core";
+import { errorMessage, trackToolCallStreak } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { toolResultError } from "./tool-result-error.js";
 
 const LOOP_GUARD_STOP_PREFIX = "I got stuck calling ";
-const LOOP_GUARD_STOP_COUNT_PATTERN =
-  " with (?:(?:nearly )?the same input|the same result|too many actions) ";
 const LOOP_GUARD_STOP_SUFFIX =
   " times in a row without making progress, so I stopped early. Try rephrasing this, or ask me to try a different approach.";
-const LOOP_GUARD_STOP_PATTERN = new RegExp(
-  `^${LOOP_GUARD_STOP_PREFIX}.+${LOOP_GUARD_STOP_COUNT_PATTERN}\\d+${LOOP_GUARD_STOP_SUFFIX.replaceAll(".", "\\.")}$`,
-);
 
 /**
  * Which run stopped the loop and the count its stop message gives: one call repeated exactly,
@@ -45,10 +40,6 @@ export function loopGuardStopText(toolName: string, streak: LoopGuardStreak): st
 
 export function overLimitStopText(toolName: string, count: number): string {
   return `${LOOP_GUARD_STOP_PREFIX}${toolName} with too many actions ${count}${LOOP_GUARD_STOP_SUFFIX}`;
-}
-
-export function isLoopGuardStopText(text: string): boolean {
-  return LOOP_GUARD_STOP_PATTERN.test(text);
 }
 
 // Same tool, same arguments, failing this many times in a row means the agent is stuck.
@@ -116,9 +107,7 @@ export function toolResultFingerprint(result: unknown, error?: unknown): string 
   const frameId = (record.details as { frameId?: unknown } | undefined)?.frameId;
   const seen =
     error !== undefined
-      ? error instanceof Error
-        ? error.message
-        : String(error)
+      ? errorMessage(error)
       : typeof frameId === "string"
         ? frameId
         : "content" in record

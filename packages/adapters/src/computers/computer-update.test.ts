@@ -14,6 +14,7 @@ import { announceUnsavedHome } from "./computer-idle.js";
 import type * as ComputerLifecycleModule from "./computer-lifecycle.js";
 import { replaceComputer } from "./computer-lifecycle.js";
 import {
+  computerUpdateView,
   performComputerUpdate,
   queueComputerUpdate,
   reconcileComputerUpdates,
@@ -106,6 +107,21 @@ function fixture(status = "queued") {
   const deps = { prisma, jobs, events } as unknown as Parameters<typeof performComputerUpdate>[0];
   return { row, rows, computer, computerUpdate, deps, jobs, events };
 }
+describe("computerUpdateView", () => {
+  it("names a member's own computer after its private bot", () => {
+    expect(
+      computerUpdateView({
+        action: "update",
+        id: "update-1",
+        botId: "bot-1",
+        status: "queued",
+        stage: "preparing",
+        computer: { scope: "member", bots: [], memberBot: { id: "bot-1", name: "Helper" } },
+      }),
+    ).toMatchObject({ botId: "bot-1", name: "Helper" });
+  });
+});
+
 describe("background computer maintenance", () => {
   it("persists stages and releases its reservation only after completion; redelivery is harmless", async () => {
     const { row, computer, deps, jobs } = fixture();
@@ -523,6 +539,18 @@ describe("background computer maintenance", () => {
     });
   });
 
+  it("keeps the takeover disk reference when a pending backup's guest is gone", async () => {
+    const harness = takeoverQueue({ homeBackupPendingAt: new Date() });
+    harness.setScreenControl.mockRejectedValue(
+      Object.assign(new Error("No such container"), { name: "SandboxNotFoundError" }),
+    );
+    await queueComputerUpdate(harness.deps, "computer-1", "bot-1");
+    expect(harness.computer.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ providerRef: null }) }),
+    );
+    expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+  });
+
   it("queues the handback when the takeover's sandbox is already gone", async () => {
     const harness = takeoverQueue();
     harness.setScreenControl.mockRejectedValue(
@@ -540,7 +568,13 @@ describe("background computer maintenance", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: expect.any(String),
       },
-      data: { state: "stopped", providerRef: null },
+      data: {
+        state: "stopped",
+        awakeUntil: null,
+        lastForegroundAt: null,
+        runningSince: null,
+        providerRef: null,
+      },
     });
     expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
   });
@@ -658,6 +692,20 @@ describe("background computer maintenance", () => {
     expect(harness.computerUpdate.deleteMany).toHaveBeenCalledWith({
       where: { id: "update-1", status: { in: ["reserving", "revoking", "revoked"] } },
     });
+  });
+
+  it("keeps the parked lease until Recover destroys the guest", async () => {
+    const harness = takeoverQueue({
+      controlHolder: "none",
+      controlBotId: null,
+      state: "suspended",
+      controlLeaseExpiresAt: new Date(0),
+    });
+    await queueComputerUpdate(harness.deps, "computer-1", "bot-1", "recover");
+    expect(harness.computer.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ controlLeaseId: "lease-1" }) }),
+    );
+    expect(harness.setScreenControl).not.toHaveBeenCalled();
   });
 
   it("refuses maintenance while a failed revoke still holds a lease", async () => {
@@ -929,8 +977,11 @@ describe("background computer maintenance", () => {
 
 function takeoverQueue(
   overrides: {
+    state?: string;
+    controlLeaseExpiresAt?: Date;
     controlHolder?: string;
     controlBotId?: string | null;
+    homeBackupPendingAt?: Date;
     providerRef?: string | null;
   } = {},
 ) {
@@ -973,6 +1024,7 @@ function takeoverQueue(
         return { count: 1 };
       },
     ),
+    findUnique: vi.fn(async () => computerRow),
     findUniqueOrThrow: vi.fn(async () => computerRow),
   };
   const run = {

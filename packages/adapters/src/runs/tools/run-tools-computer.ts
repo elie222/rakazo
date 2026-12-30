@@ -1,18 +1,32 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { BrowserProvider, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  BrowserProvider,
+  ComputerObservation,
+  ComputerRef,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
+import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import {
+  classifyShellCommand,
+  READ_ONLY_GIT_ENVIRONMENT,
+  redactSecrets,
+  shellCommandArg,
+} from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { RunHistoryWriteError, releasePayment } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { recordPagePayment } from "../../billing/spending-gate.js";
 import { getActiveTeachingSession } from "../../bots/teaching-session.js";
+import { hydrateSyncedBrowserSession } from "../../browser/browser-sync-hydrate.js";
 import {
   browserActFromTool,
   browserNavigateFromTool,
   browserResultForModel,
+  browserRunFromTool,
   browserSnapshotFromTool,
   redactBrowserResult,
 } from "../../browser/browser-tools.js";
@@ -25,6 +39,7 @@ import {
   observeShellCommand,
   SHELL_STILL_RUNNING_NOTICE,
 } from "../../computers/sandbox/shell-command-stream.js";
+import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
 import {
   displayBotWorkspacePath,
   resolveBotUploadPath,
@@ -41,6 +56,8 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
+import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
+import { credentialProxyEnvironment } from "../../credential-proxy/credential-proxy-shell.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,
@@ -48,10 +65,11 @@ import {
 } from "../../payments/purchase-service.js";
 import {
   desktopGuardApplies,
-  desktopProtectionGuardMessage,
+  desktopGuardRefusalMessage,
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
 import {
+  findSiteLogins,
   LOGIN_CODE_CHANGED,
   loginCodeClaim,
   resolveCodeFill,
@@ -73,6 +91,8 @@ import { DESKTOP_HELD_FOR_TAKEOVER_MESSAGE } from "../turn/takeover-resume.promp
 import { settleMsArg } from "../turn/tool-text.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import { screenOpeningTool } from "./run-tool-selection.js";
+import { shellCwdMissingError, shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
 
 function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
   const { deps, run, runId, bot, thread } = ctx;
@@ -158,7 +178,10 @@ function formatObservation(
  */
 async function screenBlocked(ctx: RunContext, look = false): Promise<string | undefined> {
   if (ctx.computer.heldForTakeover) return DESKTOP_HELD_FOR_TAKEOVER_MESSAGE;
-  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId)) {
+  // A member's own computer is held only by that member's lesson.
+  const { stored } = ctx.computer;
+  const teacher = stored.scope === "member" ? stored.userId : null;
+  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId, teacher)) {
     return "Teaching is in progress. Stop teaching before using the computer.";
   }
   const { signal } = ctx.context;
@@ -246,14 +269,19 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       ? browserNavigateFromTool
       : name === "browser_snapshot"
         ? browserSnapshotFromTool
-        : null;
+        : name === "browser_run"
+          ? browserRunFromTool
+          : null;
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
+  const previous = ctx.state.pageUrlUncertain ? undefined : URL.parse(ctx.state.pageUrl ?? "");
   const raw = ctx.providers.browser;
-  const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean }>(result: T) => {
+  const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean; error?: string }>(
+    result: T,
+  ) => {
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.
-    const unsure = result.ok === false || result.uncertain === true;
+    const unsure = result.ok === false || result.uncertain === true || !!result.error;
     if (result.url) ctx.state.pageUrl = result.url;
     if (unsure) ctx.state.pageUrlUncertain = true;
     else if (result.url) ctx.state.pageUrlUncertain = false;
@@ -264,190 +292,190 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     navigate: async (...args) => seen(await raw.navigate(...args)),
     snapshot: async (...args) => seen(await raw.snapshot(...args)),
     act: async (...args) => seen(await raw.act(...args)),
+    ...(raw.run && { run: async (...args) => seen(await raw.run!(...args)) }),
     ...(raw.purchaseCheck && { purchaseCheck: (...args) => raw.purchaseCheck!(...args) }),
   };
   return computerScreenToolResult(async () => {
+    const computerRef = await ctx.computer.get("tool", name);
+    await reconcileBotBrowserSync(ctx, computerRef);
     // A call that presses an approved purchase spends it: a card it types leaves no pass for the next one.
     const paying = purchaseApprovalOf(args.purchaseApproval);
     // The sites of the saved logins this call fills, and the one each was sent for.
     const loginFills: { origin: string; sites: string[]; index: number }[] = [];
     const result = tool
       ? redactBrowserResult(
-          await tool(pageUrlTrackingBrowser, await ctx.computer.get("tool", name), context, args, {
+          await tool(pageUrlTrackingBrowser, computerRef, context, args, {
             desktopTools,
             downloads,
           }),
           redactions(),
         )
-      : await browserActFromTool(
-          pageUrlTrackingBrowser,
-          await ctx.computer.get("tool", name),
-          context,
-          args,
-          {
-            desktopTools,
-            downloads,
-            redactions,
-            approvedPurchase: paying,
-            countPurchase: () => countPayment(ctx, call),
-            releasePurchase: () => releaseUnpressedPayment(ctx, call),
-            // Team bots may send only their own folder or shared/ off the computer; a
-            // private computer's helper already confines uploads to its home folder.
-            uploadRoots:
-              ctx.computer.mode === "team"
-                ? [teamBotWorkspaceDirectory(bot.id), "shared"]
-                : undefined,
-            resolveUploadPath: (path) =>
-              ctx.computer.mode === "team"
-                ? resolveBotUploadPath(ctx.computer.mode, bot.id, path)
-                : path,
-            resolveSecretFill: async (step, index) => {
+      : await browserActFromTool(pageUrlTrackingBrowser, computerRef, context, args, {
+          desktopTools,
+          downloads,
+          redactions,
+          approvedPurchase: paying,
+          countPurchase: () => countPayment(ctx, call),
+          releasePurchase: () => releaseUnpressedPayment(ctx, call),
+          // Team bots may send only their own folder or shared/ off the computer; a
+          // private computer's helper already confines uploads to its home folder.
+          uploadRoots:
+            ctx.computer.mode === "team"
+              ? [teamBotWorkspaceDirectory(bot.id), "shared"]
+              : undefined,
+          resolveUploadPath: (path) =>
+            ctx.computer.mode === "team"
+              ? resolveBotUploadPath(ctx.computer.mode, bot.id, path)
+              : path,
+          resolveSecretFill: async (step, index) => {
+            const resolved = await resolveLoginFill({
+              prisma: deps.prisma,
+              secretStore: deps.secretStore,
+              scope: run,
+              runId: run.id,
+              name: step.secret,
+              field: step.field,
+              approval: vaultLoginUseOf(args.loginApproval),
+              pageUrl: ctx.state.pageUrl,
+              external: providerFillFor(ctx, call),
+            });
+            if ("error" in resolved) return resolved;
+            addRunSecrets(ctx, resolved.redactions);
+            loginFills.push({ ...resolved, index });
+            const { used } = resolved;
+            return {
+              text: resolved.text,
+              origin: resolved.origin,
+              hidden: resolved.hidden,
+              ...(used && { typed: () => recordVaultUse(ctx, name, used, resolved.origin) }),
+            };
+          },
+          resolveCardFill: async (step) => {
+            if ("card" in step) {
+              // Only the card and checkout the person approved for this call.
+              const approvedCard = vaultCardUseOf(args.cardApproval);
+              if (approvedCard?.card !== step.card || approvedCard.site !== step.site)
+                return { error: "The user has not approved typing this card here." };
+              const resolved = await resolveVaultCardFill({
+                prisma: deps.prisma,
+                secretStore: deps.secretStore,
+                scope: run,
+                name: step.card,
+                field: step.field,
+                site: step.site,
+                savedAt: approvedCard.savedAt,
+              });
+              if ("error" in resolved) return resolved;
+              addRunSecrets(ctx, resolved.redactions);
+              // No pass for the pay click: approving the card named no amount, so the click
+              // that places the order still asks, showing what the page charges.
+              return {
+                text: resolved.text,
+                origin: resolved.origin,
+                typed: () => recordVaultUse(ctx, name, resolved.used, resolved.origin),
+              };
+            }
+            const paymentWallet = deps.paymentWallet;
+            if (!paymentWallet) return { error: "Card fills are unavailable here." };
+            const resolved = await resolvePurchaseCardFill(
+              {
+                prisma: deps.prisma,
+                secretStore: deps.secretStore,
+                jobs: deps.jobs,
+                paymentWallet,
+              },
+              run,
+              step.purchase,
+              step.field,
+            );
+            if ("error" in resolved) return resolved;
+            addRunSecrets(ctx, resolved.redactions);
+            if (!paying) ctx.state.walletHosts.add(new URL(resolved.origin).host);
+            return { text: resolved.text, origin: resolved.origin };
+          },
+          resolveCodeFill: async (step, index) => {
+            if (step.secret) {
               const resolved = await resolveLoginFill({
                 prisma: deps.prisma,
                 secretStore: deps.secretStore,
                 scope: run,
                 runId: run.id,
                 name: step.secret,
-                field: step.field,
+                field: LOGIN_CODE_FIELD,
+                code: true,
                 approval: vaultLoginUseOf(args.loginApproval),
                 pageUrl: ctx.state.pageUrl,
+                externalCode: providerCodeFor(ctx, call),
               });
               if ("error" in resolved) return resolved;
+              if (!resolved.used || !resolved.login)
+                return {
+                  error:
+                    "This login has no authenticator key. Use request_secret with oneTimeCode.",
+                };
               addRunSecrets(ctx, resolved.redactions);
               loginFills.push({ ...resolved, index });
-              const { used } = resolved;
-              return {
-                text: resolved.text,
-                origin: resolved.origin,
-                hidden: resolved.hidden,
-                ...(used && { typed: () => recordVaultUse(ctx, name, used, resolved.origin) }),
-              };
-            },
-            resolveCardFill: async (step) => {
-              if ("card" in step) {
-                // Only the card and checkout the person approved for this call.
-                const approvedCard = vaultCardUseOf(args.cardApproval);
-                if (approvedCard?.card !== step.card || approvedCard.site !== step.site)
-                  return { error: "The user has not approved typing this card here." };
-                const resolved = await resolveVaultCardFill({
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  scope: run,
-                  name: step.card,
-                  field: step.field,
-                  site: step.site,
-                  savedAt: approvedCard.savedAt,
-                });
-                if ("error" in resolved) return resolved;
-                addRunSecrets(ctx, resolved.redactions);
-                // No pass for the pay click: approving the card named no amount, so the click
-                // that places the order still asks, showing what the page charges.
-                return {
-                  text: resolved.text,
-                  origin: resolved.origin,
-                  typed: () => recordVaultUse(ctx, name, resolved.used, resolved.origin),
-                };
-              }
-              const paymentWallet = deps.paymentWallet;
-              if (!paymentWallet) return { error: "Card fills are unavailable here." };
-              const resolved = await resolvePurchaseCardFill(
-                {
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  jobs: deps.jobs,
-                  paymentWallet,
-                },
-                run,
-                step.purchase,
-                step.field,
-              );
-              if ("error" in resolved) return resolved;
-              addRunSecrets(ctx, resolved.redactions);
-              if (!paying) ctx.state.walletHosts.add(new URL(resolved.origin).host);
-              return { text: resolved.text, origin: resolved.origin };
-            },
-            resolveCodeFill: async (step, index) => {
-              if (step.secret) {
-                const resolved = await resolveLoginFill({
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  scope: run,
-                  runId: run.id,
-                  name: step.secret,
-                  field: LOGIN_CODE_FIELD,
-                  code: true,
-                  approval: vaultLoginUseOf(args.loginApproval),
-                  pageUrl: ctx.state.pageUrl,
-                });
-                if ("error" in resolved) return resolved;
-                if (!resolved.used || !resolved.login)
-                  return {
-                    error:
-                      "This login has no authenticator key. Use request_secret with oneTimeCode.",
-                  };
-                addRunSecrets(ctx, resolved.redactions);
-                loginFills.push({ ...resolved, index });
-                const { used, codeEnds } = resolved;
-                // Counted and taken just before the page is asked, as one step.
-                const code = loginCodeClaim({
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  scope: run,
-                  runId: run.id,
-                  login: resolved.login,
-                  origin: resolved.origin,
-                  code: resolved.text,
-                });
-                return {
-                  text: resolved.text,
-                  origin: resolved.origin,
-                  // The rest of the call was resolved since the code was made. One the
-                  // authenticator has moved on from is neither typed nor counted.
-                  claim: async () =>
-                    codeEnds !== undefined && Date.now() >= codeEnds
-                      ? LOGIN_CODE_CHANGED
-                      : code.claim(),
-                  restore: code.restore,
-                  typed: () => recordVaultUse(ctx, name, used, resolved.origin),
-                };
-              }
-              const resolved = await resolveCodeFill({
+              const { used, codeEnds } = resolved;
+              // Counted and taken just before the page is asked, as one step.
+              const code = loginCodeClaim({
                 prisma: deps.prisma,
                 secretStore: deps.secretStore,
                 scope: run,
                 runId: run.id,
+                login: resolved.login,
+                origin: resolved.origin,
+                code: resolved.text,
               });
-              if ("error" in resolved) return resolved;
-              addRunSecrets(ctx, resolved.redactions);
-              const { text, origin, claim, restore } = resolved;
-              // A code the person entered for this run was never in the vault: no item, no use.
-              return { text, origin, claim, restore };
-            },
-            resolvePayTokenFill: async (step) => {
-              const paymentWallet = deps.paymentWallet;
-              if (!paymentWallet) return { error: "Pay tokens are unavailable here." };
-              const resolved = await resolvePurchasePayTokenFill(
-                {
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  jobs: deps.jobs,
-                  paymentWallet,
-                },
-                run,
-                step.purchase,
-              );
-              if ("error" in resolved) return resolved;
-              addRunSecrets(ctx, resolved.redactions);
-              const { text, origin, merchantAccountId } = resolved;
-              if (!paying) ctx.state.walletHosts.add(new URL(origin).host);
-              return { text, origin, merchantAccountId };
-            },
+              return {
+                text: resolved.text,
+                origin: resolved.origin,
+                // The rest of the call was resolved since the code was made. One the
+                // authenticator has moved on from is neither typed nor counted.
+                claim: async () =>
+                  codeEnds !== undefined && Date.now() >= codeEnds
+                    ? LOGIN_CODE_CHANGED
+                    : code.claim(),
+                restore: code.restore,
+                typed: () => recordVaultUse(ctx, name, used, resolved.origin),
+              };
+            }
+            const resolved = await resolveCodeFill({
+              prisma: deps.prisma,
+              secretStore: deps.secretStore,
+              scope: run,
+              runId: run.id,
+            });
+            if ("error" in resolved) return resolved;
+            addRunSecrets(ctx, resolved.redactions);
+            const { text, origin, claim, restore } = resolved;
+            // A code the person entered for this run was never in the vault: no item, no use.
+            return { text, origin, claim, restore };
           },
-        );
+          resolvePayTokenFill: async (step) => {
+            const paymentWallet = deps.paymentWallet;
+            if (!paymentWallet) return { error: "Pay tokens are unavailable here." };
+            const resolved = await resolvePurchasePayTokenFill(
+              {
+                prisma: deps.prisma,
+                secretStore: deps.secretStore,
+                jobs: deps.jobs,
+                paymentWallet,
+              },
+              run,
+              step.purchase,
+            );
+            if ("error" in resolved) return resolved;
+            addRunSecrets(ctx, resolved.redactions);
+            const { text, origin, merchantAccountId } = resolved;
+            if (!paying) ctx.state.walletHosts.add(new URL(origin).host);
+            return { text, origin, merchantAccountId };
+          },
+        });
     // The run saw the page on one of a login's sites, but it had moved to another: now that the run
     // knows where it is, the same call fills there.
     // Only when that fill itself was refused, surely and with no word of its own from the page.
-    const now = URL.canParse(ctx.state.pageUrl ?? "") ? new URL(ctx.state.pageUrl!).origin : "";
+    const current = URL.parse(ctx.state.pageUrl ?? "");
+    const now = current?.origin ?? "";
     const stopped = result as {
       ok?: unknown;
       uncertain?: unknown;
@@ -477,23 +505,63 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     if (name === "browser_snapshot" && !(result as { error?: unknown } | null)?.error) {
       ctx.state.screen.turn.mustLook = false;
     }
+    if (
+      now !== previous?.origin &&
+      current?.protocol === "https:" &&
+      !ctx.state.pageUrlUncertain &&
+      result &&
+      typeof result === "object" &&
+      "url" in result &&
+      ctx.tools.builtins?.some((tool) => tool.name === "list_secrets")
+    ) {
+      const logins = await bestEffort(
+        "look up saved site logins",
+        findSiteLogins(deps.prisma, run, now),
+      );
+      if (logins?.length)
+        return browserResultForModel({
+          ...result,
+          savedLogins: logins.map((login) => redactSecrets(login.name, ctx.secrets)),
+        });
+    }
     return browserResultForModel(result);
   }, call.finish);
+}
+
+function reconcileBotBrowserSync(ctx: RunContext, computer: ComputerRef): Promise<unknown> {
+  return hydrateSyncedBrowserSession(
+    {
+      browserSyncEnabled: ctx.deps.browserSyncEnabled,
+      prisma: ctx.deps.prisma,
+      secrets: ctx.deps.secretStore,
+      sandbox: ctx.deps.sandbox,
+    },
+    computer,
+    ctx.context,
+    { botId: ctx.bot.id },
+  );
+}
+
+/** Capture only the screen assigned to this run, subject to its screen turn. */
+export async function captureBotScreen(
+  ctx: RunContext,
+  toolName: string,
+): Promise<ComputerObservation | { error: string }> {
+  const blocked = await screenBlocked(ctx, true);
+  if (blocked) return { error: blocked };
+  return withComputerScreenAvailability(async () => {
+    const computer = await ctx.computer.get("tool", toolName);
+    await reconcileBotBrowserSync(ctx, computer);
+    ctx.context.signal.throwIfAborted();
+    return ctx.deps.sandbox.observe(computer, ctx.context);
+  });
 }
 
 /** Tools that drive the bot's computer: screen, page browser and shell. */
 export const computerTools: ToolHandlers = {
   async computer_observe(ctx, call) {
-    const { deps, context } = ctx;
-    const { name } = call;
-    const blocked = await screenBlocked(ctx, true);
-    if (blocked) return { error: blocked };
-    return computerScreenToolResult(async () =>
-      formatObservation(
-        ctx,
-        await deps.sandbox.observe(await ctx.computer.get("tool", name), context),
-      ),
-    );
+    const observation = await captureBotScreen(ctx, call.name);
+    return "error" in observation ? observation : formatObservation(ctx, observation);
   },
   async computer_act(ctx, call) {
     const { deps, context } = ctx;
@@ -508,6 +576,7 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       const computer = await ctx.computer.get("tool", name);
+      await reconcileBotBrowserSync(ctx, computer);
       // Counted just before the press; a desktop press is never known not to have happened.
       const refused = await countPayment(ctx, call);
       if (refused) return { error: refused };
@@ -533,10 +602,10 @@ export const computerTools: ToolHandlers = {
   async shell(ctx, call) {
     const { deps, run, runId, bot, context } = ctx;
     const { name, args, executionId, observer } = call;
-    const command = String(args.command ?? args.cmd ?? "");
+    const command = shellCommandArg(args) ?? "";
     const refusal = protectedComputerLifecycleRefusal(command);
     if (desktopGuardApplies(ctx.computer) && refusal) {
-      return call.finish({ error: desktopProtectionGuardMessage(refusal, command) });
+      return call.finish({ error: desktopGuardRefusalMessage() });
     }
     const cwd = resolveBotWorkspaceCwd(
       ctx.computer.mode,
@@ -618,6 +687,15 @@ export const computerTools: ToolHandlers = {
         (sandboxKindCapabilities(computer.kind).nativeShell
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
+      // Only a Linux shell goes through the credential proxy, never a person's own desktop.
+      // A command that skipped approval must not start a program the repository's config names.
+      const env =
+        classifyShellCommand(command).tier === "safe"
+          ? { ...commandEnvironment.env, ...READ_ONLY_GIT_ENVIRONMENT }
+          : commandEnvironment.env;
+      const proxied: Awaited<ReturnType<typeof credentialProxyEnvironment>> = shellEnvironment
+        ? { env }
+        : await credentialProxyEnvironment(ctx, computer, env, commandEnvironment.unsetEnv);
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(
@@ -636,11 +714,11 @@ export const computerTools: ToolHandlers = {
                   ctx.computer.stored.id,
                   runId,
                   randomUUID(),
-                  command,
+                  // The login shell runs the proxy's prelude after its startup files.
+                  proxied.prelude === undefined ? command : `${proxied.prelude}\n${command}`,
                 ],
             cwd,
-            env:
-              Object.keys(commandEnvironment.env).length > 0 ? commandEnvironment.env : undefined,
+            env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
             unsetEnv: commandEnvironment.unsetEnv,
             timeoutMs: sandboxCommandTimeoutMs(),
           },
@@ -682,7 +760,7 @@ export const computerTools: ToolHandlers = {
           stderr: observed.result.stderr,
           code: null,
           running: true,
-          notice: SHELL_STILL_RUNNING_NOTICE,
+          notice: [SHELL_STILL_RUNNING_NOTICE, proxied.notice].filter(Boolean).join(" "),
         });
         if (isRunningShellCommand(returned)) observer?.onShellStillRunning?.(completion);
         return returned;
@@ -695,9 +773,24 @@ export const computerTools: ToolHandlers = {
         exitCode: redacted.code,
         output: commandOutput(redacted, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
       });
-      return call.finish(redacted);
+      const screenTool =
+        redacted.code && NO_DISPLAY_OUTPUT.test(`${redacted.stderr}\n${redacted.stdout}`)
+          ? screenOpeningTool(ctx.tools.offered)
+          : undefined;
+      const notice = [screenTool && shellNoDisplayNotice(screenTool), proxied.notice]
+        .filter(Boolean)
+        .join(" ");
+      return call.finish(notice ? { ...redacted, notice } : redacted);
     } catch (error) {
       await recordFailure(error);
+      if (error instanceof SandboxCwdMissingError) {
+        const home =
+          ctx.computer.mode === "team"
+            ? path.posix.join(error.workspace, teamBotWorkspaceDirectory(bot.id))
+            : error.workspace;
+        const requested = redactSecrets(String(args.cwd ?? "."), ctx.secrets);
+        return call.finish({ error: shellCwdMissingError(requested, home) });
+      }
       throw error;
     }
   },
@@ -710,8 +803,10 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       try {
+        const computer = await ctx.computer.get("tool", name);
+        await reconcileBotBrowserSync(ctx, computer);
         const result = await deps.sandbox.act(
-          await ctx.computer.get("tool", name),
+          computer,
           {
             actions: [
               {
@@ -747,8 +842,10 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       try {
+        const computer = await ctx.computer.get("tool", name);
+        await reconcileBotBrowserSync(ctx, computer);
         const result = await deps.sandbox.act(
-          await ctx.computer.get("tool", name),
+          computer,
           {
             actions: [
               {
@@ -775,3 +872,7 @@ export const computerTools: ToolHandlers = {
     }, call.finish);
   },
 };
+
+/** What X clients and the browsers' own launchers print when they find no display to use. */
+const NO_DISPLAY_OUTPUT =
+  /\b(?:can'?t|cannot|could not|unable to) (?:open|connect to) (?:the )?(?:X )?display\b|\bmissing X server\b|\bno \$DISPLAY\b/i;

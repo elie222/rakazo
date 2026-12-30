@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
+import { Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
@@ -21,9 +22,10 @@ describe("routine live Codex model validation", () => {
         timezone: "UTC",
         active: false,
         notify: false,
-        webhookEnabled: false,
-        githubEnabled: false,
+        subscriptions: [] as { kind: string }[],
         messageProvider: null,
+        emailSenders: null,
+        watch: null,
         modelProvider: null,
         modelId: null,
         thinkingLevel: null,
@@ -144,9 +146,9 @@ describe("routines.list", () => {
     timezone: "UTC",
     active: true,
     notify: false,
-    webhookEnabled: false,
-    githubEnabled: false,
+    subscriptions: [] as { kind: string }[],
     messageProvider: null,
+    emailSenders: null,
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -284,9 +286,10 @@ describe("routines.update", () => {
     timezone: "UTC",
     active: false,
     notify: false,
-    webhookEnabled: false,
-    githubEnabled: false,
+    subscriptions: [] as { kind: string }[],
     messageProvider: null,
+    emailSenders: null,
+    watch: null,
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -315,6 +318,9 @@ describe("routines.update", () => {
     const enqueue = vi.fn(async () => undefined);
     const cancel = vi.fn(async () => undefined);
     const prisma = {
+      space: { findFirst: async () => null, findUnique: async () => null },
+      connection: { findMany: async () => [] },
+      spacePolicy: { findUnique: async () => null },
       spaceMember: {
         findMany: vi.fn(async () => [
           { userId: "user-1", member: { user: { name: "Riley", email: "riley@example.test" } } },
@@ -349,6 +355,15 @@ describe("routines.update", () => {
       },
     };
     const handler = appHandler({
+      connectors: {
+        discoverTools: async () => [
+          {
+            name: "list_items",
+            readOnly: true,
+            route: { connectorId: "installed", resourceId: "first", toolName: "list_items" },
+          },
+        ],
+      },
       prisma,
       env: { sandboxProvider: "fake" },
       events: { append: vi.fn(async () => undefined) },
@@ -419,10 +434,194 @@ describe("routines.update", () => {
     expect(data.active).toBe(false);
   });
 
+  it("keeps each trigger's condition until that trigger goes, and refuses one without it", async () => {
+    const limited = {
+      crons: ["0 9 * * *"],
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+      subscriptions: [
+        { kind: "webhook", contains: ["invoice"] },
+        { kind: "git", contains: ["release"] },
+      ],
+    };
+    const edit = { active: undefined, runAt: undefined };
+    const renamed = fixture(false, false, limited);
+    expect((await renamed.call({ ...edit, name: "Renamed" })).status).toBe(200);
+    expect(renamed.update.mock.calls[0]![0].data.eventFilters).toBeUndefined();
+
+    const unhooked = fixture(false, false, limited);
+    expect((await unhooked.call({ ...edit, webhookEnabled: false })).status).toBe(200);
+    expect(unhooked.update.mock.calls[0]![0].data.subscriptions).toEqual([
+      { kind: "git", contains: ["release"] },
+    ]);
+    const refused = fixture(false, false, limited);
+    const email = { email: { contains: ["invoice"] } };
+    expect((await refused.call({ ...edit, eventFilters: email })).status).toBe(400);
+    expect(refused.update).not.toHaveBeenCalled();
+  });
+
+  it("preserves app and Space events on a legacy edit and honors an explicit replacement", async () => {
+    const app = {
+      kind: "app",
+      provider: "example",
+      app: "calendar",
+      event: "created",
+      accountId: "account",
+      config: { folder: "team" },
+    };
+    const topic = { kind: "event", topic: "build", contains: ["deploy"] };
+    const saved = { crons: ["0 9 * * *"], subscriptions: [{ kind: "webhook" }, topic, app] };
+    const legacy = fixture(false, false, saved);
+    const edit = { active: undefined, runAt: undefined, webhookEnabled: false };
+    expect((await legacy.call(edit)).status).toBe(200);
+    expect(legacy.update.mock.calls[0]![0].data.subscriptions).toEqual([topic, app]);
+    const stale = fixture(false, false, saved);
+    expect(
+      (
+        await stale.call({
+          ...edit,
+          subscriptions: [],
+          expectedSubscriptions: [{ kind: "webhook" }, topic],
+        })
+      ).status,
+    ).toBe(409);
+    expect(stale.update).not.toHaveBeenCalled();
+    const replacement = fixture(false, false, saved);
+    expect(
+      (await replacement.call({ ...edit, subscriptions: [], webhookEnabled: true })).status,
+    ).toBe(200);
+    expect(replacement.update.mock.calls[0]![0].data.subscriptions).toEqual([]);
+    expect(replacement.update.mock.calls[0]![0].where.subscriptions).toEqual({
+      equals: saved.subscriptions,
+    });
+  });
+
+  it("pauses, renames or clears a change trigger whose settings no longer read", async () => {
+    // The watch tick pauses such a routine; the owner must still be able to edit or fix it.
+    const broken = {
+      crons: [],
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+      subscriptions: [{ kind: "webhook", contains: ["deploy"] }],
+      watch: { kind: "teleport", filter: { contains: ["refund"] } },
+    };
+    const edit = { active: undefined, runAt: undefined };
+    for (const patch of [{ active: false }, { name: "Renamed" }]) {
+      const { call, update } = fixture(false, false, broken);
+      expect((await call({ ...edit, ...patch })).status).toBe(200);
+      const data = update.mock.calls[0]![0].data;
+      expect(data).not.toHaveProperty("watch");
+      expect(data.eventFilters).toBeUndefined();
+      if ("name" in patch) expect(data).not.toHaveProperty("nextRunAt");
+    }
+
+    const cleared = fixture(false, false, broken);
+    expect((await cleared.call({ ...edit, watch: null })).status).toBe(200);
+    expect(cleared.update.mock.calls[0]![0].data.watch).toEqual(Prisma.DbNull);
+    // Turned back on after the watch tick paused it, it checks again so the tick can report it.
+    const resumed = fixture(false, false, { ...broken, active: false, nextRunAt: null });
+    expect((await resumed.call({ runAt: undefined })).status).toBe(200);
+    expect(resumed.update.mock.calls[0]![0].data.nextRunAt).toBeInstanceOf(Date);
+
+    const ending = fixture(false, false, {
+      ...broken,
+      subscriptions: [],
+      endsAt: new Date(Date.now() + 86_400_000),
+    });
+    expect((await ending.call({ ...edit, name: "Renamed" })).status).toBe(200);
+
+    const scheduled = fixture(false, false, broken);
+    expect((await scheduled.call({ ...edit, crons: ["0 9 * * *"] })).status).toBe(400);
+    expect(scheduled.update).not.toHaveBeenCalled();
+  });
+
   it("keeps its watch baseline when the owner edits it", async () => {
     const { call, update } = fixture(false);
     expect((await call({ name: "Renamed" })).status).toBe(200);
     expect(update.mock.calls[0]![0].data).not.toHaveProperty("watchState");
+  });
+
+  it("keeps a restock watch's last stock until it watches another page or variant", async () => {
+    const restock = {
+      kind: "restock",
+      url: "https://shop.example.com/boots",
+      variant: "Blue / M",
+      everyMinutes: 30,
+      loud: false,
+    };
+    const watching = {
+      crons: [],
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+      watch: restock,
+      watchState: { restock: { lastKnownAvailability: "unavailable" } },
+    };
+    const edit = { active: undefined, runAt: undefined };
+    const saved = async (watch: Record<string, unknown>) => {
+      const { call, update } = fixture(false, false, watching);
+      expect((await call({ ...edit, watch: { ...restock, ...watch } })).status).toBe(200);
+      return update.mock.calls[0]![0].data;
+    };
+    expect(await saved({ everyMinutes: 60 })).not.toHaveProperty("watchState");
+    expect(await saved({ loud: true })).not.toHaveProperty("watchState");
+    expect((await saved({ url: "https://shop.example.com/hats" })).watchState).toBe(Prisma.DbNull);
+    expect((await saved({ variant: "Red / L" })).watchState).toBe(Prisma.DbNull);
+  });
+
+  it("binds a replacement tool before the first scheduled check", async () => {
+    const { call, update } = fixture(false, false, {
+      crons: [],
+      watch: { kind: "tool", tool: "list_old", installId: "old" },
+    });
+    const watch = { kind: "tool", tool: "list_items", everyMinutes: 30 };
+    expect((await call({ runAt: undefined, watch })).status).toBe(200);
+    expect(update.mock.calls[0]![0].data.watch).toMatchObject({ installId: "first" });
+  });
+
+  it("re-arms a watch when its condition changes without clearing the last reading", async () => {
+    const nextRunAt = new Date(Date.now() + 60_000);
+    const { call, update } = fixture(false, false, {
+      crons: [],
+      active: true,
+      nextRunAt,
+      watch: {
+        kind: "tool",
+        tool: "list_items",
+        track: ["id", "status"],
+        filter: { contains: ["invoice"] },
+      },
+    });
+    expect(
+      (await call({ runAt: undefined, eventFilters: { watch: { contains: ["refund"] } } })).status,
+    ).toBe(200);
+    const [{ where, data }] = update.mock.calls[0]!;
+    expect(where.nextRunAt).toEqual(nextRunAt);
+    expect(data.nextRunAt).toBeInstanceOf(Date);
+    expect(data.nextRunAt).not.toEqual(nextRunAt);
+    expect(data).not.toHaveProperty("watchState");
+    expect(data.watch).toMatchObject({ filter: { contains: ["refund"] } });
+  });
+
+  it("treats a nested watch filter edit as a recheck without losing the cursor", async () => {
+    const watch = {
+      kind: "mcp",
+      mcpEvent: { serverId: "server", name: "build" },
+      everyMinutes: 15,
+      loud: false,
+    };
+    const { call, update } = fixture(false, false, {
+      crons: [],
+      watch,
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+    });
+    const filter = { contains: ["failed"] };
+    expect((await call({ runAt: undefined, watch: { ...watch, filter } })).status).toBe(200);
+    const data = update.mock.calls[0]![0].data;
+    expect(data.watch).toMatchObject({ filter });
+    expect(data.nextRunAt).toBeInstanceOf(Date);
+    expect(data).not.toHaveProperty("watchState");
+    expect(data).not.toHaveProperty("subscriptions");
   });
 
   const ownModel = {
@@ -523,12 +722,46 @@ describe("routines.update", () => {
     nextRunAt: new Date("2026-09-02T09:00:00.000Z"),
   };
 
+  it("renames a routine on its last run without resuming its schedule", async () => {
+    const { call, update } = fixture(false, false, {
+      ...recurring,
+      nextRunAt: null,
+      endsAt: new Date(Date.now() + 60 * 60_000),
+    });
+    expect((await call({ name: "Renamed", runAt: undefined })).status).toBe(200);
+    expect(update.mock.calls[0]![0].data).not.toHaveProperty("nextRunAt");
+  });
+
+  it("resumes a routine on its last run when its end is removed", async () => {
+    const { call, update, enqueue } = fixture(false, false, {
+      ...recurring,
+      nextRunAt: null,
+      endsAt: new Date(Date.now() + 60 * 60_000),
+    });
+    expect((await call({ endsAt: null, runAt: undefined })).status).toBe(200);
+    expect(update.mock.calls[0]![0].data).toMatchObject({
+      endsAt: null,
+      nextRunAt: expect.any(Date),
+    });
+    expect(enqueue).toHaveBeenCalledOnce();
+  });
+
   it("leaves the schedule alone when an edit does not change it", async () => {
     const { call, update, enqueue } = fixture(false, false, recurring);
     expect((await call({ name: "Renamed", runAt: undefined })).status).toBe(200);
     expect(update.mock.calls[0]![0].data).not.toHaveProperty("nextRunAt");
     expect(update.mock.calls[0]![0].where).not.toHaveProperty("nextRunAt");
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("saves an end and refuses one that leaves the routine no run", async () => {
+    const { call, update } = fixture(false, false, recurring);
+    const endsAt = "2031-01-01T00:00:00.000Z";
+    expect((await call({ endsAt, runAt: undefined })).status).toBe(200);
+    expect(update.mock.calls[0]![0].data).toMatchObject({ endsAt: new Date(endsAt) });
+    const refused = await call({ endsAt: "2026-01-01T00:00:00.000Z", runAt: undefined });
+    expect(refused.status).toBe(400);
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a schedule that a concurrent enable armed while renaming", async () => {
@@ -609,10 +842,25 @@ describe("routines.remove", () => {
     const cancel = vi.fn(async () => undefined);
     const router = createRouter({
       prisma: {
+        bot: {
+          findFirst: vi.fn(async ({ where }: { where: { id?: string; spaceId?: string } }) =>
+            where.id === routine.botId && where.spaceId === routine.spaceId
+              ? {
+                  id: routine.botId,
+                  userId: routine.userId,
+                  conversationMode: "shared",
+                  access: "space",
+                  spaceRole: "editor",
+                }
+              : null,
+          ),
+        },
         routine: {
           findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
             Object.entries(where).every(
-              ([key, value]) => routine[key as keyof typeof routine] === value,
+              ([key, value]) =>
+                // The visibility filter is checked against real rows in the Postgres suites.
+                key === "AND" || routine[key as keyof typeof routine] === value,
             )
               ? routine
               : null,
@@ -669,6 +917,7 @@ describe("routine watch creation boundaries", () => {
       botId: "bot-1",
       userId: "user-1",
       crons: [],
+      subscriptions: [],
       watch: null,
     }));
     const deps = {
@@ -775,5 +1024,182 @@ describe("routine watch creation boundaries", () => {
     );
     expect(create).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe("creator-only inbound event triggers", () => {
+  function fixture(botOwner: string, caller: string, routineOwner = caller) {
+    const saved = (data: Record<string, unknown>) => ({
+      id: "routine-1",
+      spaceId: "space-1",
+      botId: "bot-1",
+      userId: routineOwner,
+      name: "Inbound",
+      prompt: "Handle event.",
+      crons: [],
+      timezone: "UTC",
+      active: true,
+      notify: false,
+      subscriptions: [] as { kind: string }[],
+      messageProvider: null,
+      emailSenders: null,
+      watch: null,
+      nextRunAt: null,
+      lastRunAt: null,
+      endsAt: null,
+      maxRuns: null,
+      runsCompleted: 0,
+      modelProvider: null,
+      modelId: null,
+      thinkingLevel: null,
+      threadId: null,
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+      ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
+    });
+    const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => saved(data));
+    const update = vi.fn(async ({ data }: { data: Record<string, unknown> }) => saved(data));
+    const existing = saved({ crons: ["0 9 * * *"] });
+    const deps = {
+      prisma: {
+        spaceMember: { findMany: vi.fn(async () => []) },
+        bot: {
+          findFirst: vi.fn(async () => ({
+            id: "bot-1",
+            spaceId: "space-1",
+            userId: botOwner,
+            archivedAt: null,
+            thread: { id: "thread-1" },
+          })),
+        },
+        botEmailAddress: {
+          findUnique: vi.fn(async () => ({ name: "scout" })),
+        },
+        routine: {
+          findFirst: vi.fn(async () => existing),
+          create,
+          update,
+          count: vi.fn(async () => 0),
+        },
+        run: { updateManyAndReturn: vi.fn(async () => []) },
+      },
+      env: { sandboxProvider: "fake", inboundEmailDomain: "bots.rakazo.test" },
+      events: { append: vi.fn(async () => undefined) },
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
+    } as unknown as RouterDeps;
+    const actor = {
+      spaceId: "space-1",
+      userId: caller,
+      email: `${caller}@rakazo.test`,
+      isDeploymentOwner: false,
+    } satisfies Actor;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+    return { client, create, update };
+  }
+
+  it.each([
+    ["webhook", { webhookEnabled: true }],
+    ["GitHub", { githubEnabled: true }],
+    ["email", { emailSenders: "owner" as const }],
+  ])(
+    "refuses a non-creator enabling a %s trigger on create and update",
+    async (_label, triggerPatch) => {
+      const member = fixture("user-1", "user-2");
+      await expect(
+        member.client.routines.create({
+          botId: "bot-1",
+          name: "Inbound",
+          prompt: "Handle event.",
+          crons: [],
+          timezone: "UTC",
+          ...triggerPatch,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        member.client.routines.update({ routineId: "routine-1", ...triggerPatch }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(member.create).not.toHaveBeenCalled();
+      expect(member.update).not.toHaveBeenCalled();
+
+      const creator = fixture("user-1", "user-1");
+      await creator.client.routines.create({
+        botId: "bot-1",
+        name: "Inbound",
+        prompt: "Handle event.",
+        crons: [],
+        timezone: "UTC",
+        ...triggerPatch,
+      });
+      await creator.client.routines.update({ routineId: "routine-1", ...triggerPatch });
+      expect(creator.create).toHaveBeenCalledOnce();
+      expect(creator.update).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("reports canUseInboundTriggers from bot ownership independently of routine editability", async () => {
+    const legacyMemberRow = {
+      id: "routine-legacy",
+      spaceId: "space-1",
+      botId: "bot-1",
+      userId: "user-2",
+      threadId: null,
+      name: "Legacy GitHub",
+      prompt: "Handle push.",
+      crons: [],
+      timezone: "UTC",
+      active: true,
+      notify: true,
+      inChat: false,
+      subscriptions: [{ kind: "git" }],
+      messageProvider: null,
+      emailSenders: null,
+      modelProvider: null,
+      modelId: null,
+      thinkingLevel: null,
+      watch: null,
+      watchState: null,
+      lastRunAt: null,
+      nextRunAt: null,
+      endsAt: null,
+      computerPromptHash: null,
+      createdAt: new Date("2026-11-01T00:00:00.000Z"),
+    };
+    const makeListClient = (caller: string) =>
+      createRouterClient(
+        createRouter({
+          prisma: {
+            spaceMember: { findMany: vi.fn(async () => []) },
+            bot: {
+              findFirst: vi.fn(async () => ({
+                id: "bot-1",
+                spaceId: "space-1",
+                userId: "user-1",
+                archivedAt: null,
+                thread: { id: "thread-1" },
+              })),
+            },
+            routine: {
+              findMany: vi.fn(async () => [legacyMemberRow]),
+            },
+          },
+          env: { sandboxProvider: "fake" },
+        } as unknown as RouterDeps),
+        {
+          context: {
+            actor: {
+              spaceId: "space-1",
+              userId: caller,
+              email: `${caller}@rakazo.test`,
+              isDeploymentOwner: false,
+            } satisfies Actor,
+          } as never,
+        },
+      );
+
+    const [asCreator] = await makeListClient("user-1").routines.list({ botId: "bot-1" });
+    expect(asCreator).toMatchObject({ editable: false, canUseInboundTriggers: true });
+
+    const [asMember] = await makeListClient("user-2").routines.list({ botId: "bot-1" });
+    expect(asMember).toMatchObject({ editable: true, canUseInboundTriggers: false });
   });
 });

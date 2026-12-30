@@ -47,6 +47,12 @@
   animation-name: logo-avatar-breathe;
 }
 
+/* use-avatar-gaze.ts turns a resting head toward the pointer; this eases the body with the eyes. */
+@media (prefers-reduced-motion: no-preference) {
+  .logo-avatar-body {
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
 .logo-avatar-layer:where([data-activity="reading"]) .logo-avatar-gaze {
   transform: translate(-10px, -5px);
 }
@@ -499,6 +505,11 @@
   .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-gaze,
   .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-eye-lid {
     transition: none;
+  }
+  /* Generic working relies on breathing motion; show a static ring when motion is reduced. */
+  .rakazo-logo-avatar[data-activity="working"] .logo-avatar-outline {
+    stroke: var(--status-working);
+    stroke-width: 3;
   }
 }
 

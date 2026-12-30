@@ -7,13 +7,36 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  deadlineSignal,
+  ResponseTooLargeError,
+  readResponseWithin,
+} from "@rakazo/core";
 import { z } from "zod";
 import type { ResolveHostname } from "../web/web-ssrf.js";
 import { fetchSafeWebBytes } from "../web/web-ssrf.js";
 import { FAKE_VIDEO_BASE64 } from "./fake-media-assets.js";
 
+export function mediaHttpError(status: number, submitting = false): MediaGenerationError {
+  if (submitting && (status === 400 || status === 422))
+    return new MediaGenerationError("invalid_input", `http_${status}`);
+  return new MediaGenerationError(
+    status === 429
+      ? "rate_limit"
+      : [401, 403].includes(status)
+        ? "authentication"
+        : "provider_failure",
+    `http_${status}`,
+  );
+}
+
+/** Generated images stay within the inline image cap regardless of chunked file uploads. */
+export const GENERATED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export const GENERATED_IMAGE_MAX_BASE64_LENGTH = Math.ceil(GENERATED_IMAGE_MAX_BYTES / 3) * 4;
+/** Generated clips are server-side artifacts, not base64 chat uploads. */
+export const GENERATED_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+export const videoDurationSchema = z.number().int().positive();
 export const mediaPromptSchema = z.object({ prompt: z.string().trim().min(1).max(4000) });
 /** The image formats a generated image may arrive in; anything else is refused. */
 export const GENERATED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set<GeneratedMedia["mimeType"]>([
@@ -29,33 +52,29 @@ export function validateGeneratedMedia(output: GeneratedMedia, kind: "image" | "
   if (!supported || !output.bytes.byteLength) {
     throw new MediaGenerationError("provider_failure");
   }
-  if (output.bytes.byteLength > ATTACHMENT_MAX_BYTES) {
+  if (
+    output.bytes.byteLength >
+    (kind === "video" ? GENERATED_VIDEO_MAX_BYTES : GENERATED_IMAGE_MAX_BYTES)
+  ) {
     throw new MediaGenerationError("output_limit");
   }
 }
 
 async function boundedBytes(response: Response, limit: number): Promise<Uint8Array> {
   if (Number(response.headers.get("content-length")) > limit) {
-    await response.body?.cancel();
+    cancelResponseBody(response);
     throw new MediaGenerationError("output_limit");
   }
-  const reader = response.body?.getReader();
-  if (!reader) throw new MediaGenerationError("provider_failure");
-  const chunks: Uint8Array[] = [];
-  let length = 0;
+  if (!response.body) throw new MediaGenerationError("provider_failure");
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.length;
-      if (length > limit) throw new MediaGenerationError("output_limit");
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
+    return await readResponseWithin(response, {
+      maxBytes: limit,
+      tooLargeMessage: "Media response is too large",
+    });
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError) throw new MediaGenerationError("output_limit");
+    throw error;
   }
-  return Buffer.concat(chunks, length);
 }
 
 const queueJob = z.object({
@@ -70,10 +89,27 @@ const queueStatus = z.object({
 });
 const fileResult = z.object({ url: z.string().url() });
 
+/**
+ * What a generation from a model an adapter has no price for is assumed to cost, in micro-dollars:
+ * as much as the dearer common models, so the balance is never checked against too little.
+ */
+export const UNKNOWN_MODEL_PRICES = { imageMicros: 200_000, videoMicros: 800_000 };
+
+/** fal's prices at the defaults this adapter requests, in micro-dollars. */
+const FAL_IMAGE_MICROS = new Map([
+  // Billed per megapixel, rounded up; the default 1024x768 is one.
+  ["fal-ai/flux/schnell", 3_000],
+  ["fal-ai/flux/dev", 25_000],
+]);
+// The 65 frames requested, billed at 16 per second and 480p's per-second rate, rounded up.
+const FAL_VIDEO_MICROS = new Map([["fal-ai/wan/v2.2-a14b/text-to-video", 163_000]]);
+
 /** fal queue HTTP protocol; model-specific parameters stay within this adapter. */
 export class FalMediaGenerationProvider implements MediaGenerationProvider {
   readonly id = "fal";
   readonly capabilities;
+  readonly prices;
+  readonly pricesListed;
   private readonly baseUrl: string;
   constructor(
     private readonly options: {
@@ -104,6 +140,16 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
       video: Boolean(options.videoModel),
       offline: false,
     };
+    this.prices = {
+      imageMicros:
+        FAL_IMAGE_MICROS.get(options.imageModel ?? "") ?? UNKNOWN_MODEL_PRICES.imageMicros,
+      videoMicros:
+        FAL_VIDEO_MICROS.get(options.videoModel ?? "") ?? UNKNOWN_MODEL_PRICES.videoMicros,
+    };
+    this.pricesListed = {
+      image: FAL_IMAGE_MICROS.has(options.imageModel ?? ""),
+      video: FAL_VIDEO_MICROS.has(options.videoModel ?? ""),
+    };
   }
   private path(raw: string) {
     const url = new URL(raw, `${this.baseUrl}/`);
@@ -127,18 +173,12 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
           ...(body ? { "Content-Type": "application/json" } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.any([context.signal, AbortSignal.timeout(30_000)]),
+        signal: deadlineSignal(30_000, context.signal),
         redirect: "error",
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new MediaGenerationError(
-          response.status === 429
-            ? "rate_limit"
-            : [401, 403].includes(response.status)
-              ? "authentication"
-              : "provider_failure",
-        );
+        throw mediaHttpError(response.status, body !== undefined);
       }
       return JSON.parse(new TextDecoder().decode(await boundedBytes(response, 100_000)));
     } catch (error) {
@@ -200,7 +240,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
         fetch: this.options.fetch,
         resolveHostname: this.options.resolveHostname,
         signal: context.signal,
-        maxBytes: ATTACHMENT_MAX_BYTES,
+        maxBytes: video ? GENERATED_VIDEO_MAX_BYTES : GENERATED_IMAGE_MAX_BYTES,
         maxRedirects: 0,
         timeoutMs: 60_000,
       });
@@ -235,10 +275,18 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
     }
     throw new MediaGenerationError("provider_failure");
   }
+  async videoDurations() {
+    return [4] as const;
+  }
+  async quoteVideo(seconds = 4) {
+    return seconds === 4 ? this.prices.videoMicros : undefined;
+  }
   async generateVideo(
     input: MediaGenerationInput,
     context: AdapterContext,
   ): Promise<MediaVideoJob> {
+    if (input.durationSeconds !== undefined && input.durationSeconds !== 4)
+      throw new MediaGenerationError("unsupported");
     return { id: await this.submit(input, true, context), status: "queued" };
   }
   async pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob> {
@@ -252,7 +300,8 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
 /** Deterministic provider; no network or billing. */
 export class FakeMediaGenerationProvider implements MediaGenerationProvider {
   readonly id = "fake";
-  readonly capabilities = { images: true, video: true, offline: true };
+  readonly capabilities = { images: true, video: true, offline: true, imageEdits: true };
+  readonly prices = { imageMicros: 0, videoMicros: 0 };
   async generateImage(
     _input: MediaGenerationInput,
     context: AdapterContext,

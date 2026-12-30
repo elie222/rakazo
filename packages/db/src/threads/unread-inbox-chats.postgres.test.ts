@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
-import { countUnreadInboxChats } from "./unread-inbox-chats.js";
+import { countUnreadInboxChats, organizationsWithUnread } from "./unread-inbox-chats.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -48,7 +48,9 @@ describePostgres("unread inbox chat count (PostgreSQL)", () => {
     }
     for (const [index, id] of spaceIds.entries()) {
       const organizationId = organizationIds[index === 2 ? 1 : 0]!;
-      await fixture.space.create({ data: { id, organizationId, name: "Badge fixture" } });
+      await fixture.space.create({
+        data: { id, organizationId, name: "Badge fixture", isDefault: index === 0 || index === 2 },
+      });
       for (const member of index === 3 ? [otherUserId] : [userId, otherUserId]) {
         await fixture.spaceMember.create({
           data: {
@@ -163,8 +165,9 @@ describePostgres("unread inbox chat count (PostgreSQL)", () => {
     }
     await expect(
       runAsTenant({ spaceId, userId }, () => countUnreadInboxChats(prisma, { spaceId, userId })),
-    ).resolves.toBe(7);
-    // Another organization's chats count only there, like its Spaces in the sidebar.
+    ).resolves.toBe(8);
+    await asSystem(prisma).user.update({ where: { id: userId }, data: { unifiedInbox: false } });
+    await expect(countUnreadInboxChats(prisma, { spaceId, userId })).resolves.toBe(7);
     await expect(countUnreadInboxChats(prisma, { spaceId: spaceIds[2]!, userId })).resolves.toBe(1);
     // A Space shared with them as a guest shows, and counts, wherever they are.
     await asSystem(prisma).member.updateMany({
@@ -172,5 +175,19 @@ describePostgres("unread inbox chat count (PostgreSQL)", () => {
       data: { role: "guest" },
     });
     await expect(countUnreadInboxChats(prisma, { spaceId, userId })).resolves.toBe(8);
+  });
+
+  it("names each organization with an unread chat, leaving out Spaces being deleted", async () => {
+    const spaceId = spaceIds[2]!;
+    const hasUnread = async () =>
+      (await organizationsWithUnread(prisma, userId)).has(organizationIds[1]!);
+    await bot(spaceId);
+    expect(await hasUnread()).toBe(true);
+    await asSystem(prisma).space.update({
+      where: { id: spaceId },
+      data: { deletingAt: new Date() },
+    });
+    expect(await hasUnread()).toBe(false);
+    await asSystem(prisma).space.update({ where: { id: spaceId }, data: { deletingAt: null } });
   });
 });

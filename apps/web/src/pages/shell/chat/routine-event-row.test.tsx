@@ -1,19 +1,11 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred } from "@rakazo/core/test-async";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { RoutineEventRow } from "./routine-event-row";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 const identity = vi.hoisted(() => ({ cancel: vi.fn(), confirm: vi.fn(async () => true) }));
 // The real retry rule from contracts, with the dialog replaced by `identity.confirm`.
@@ -147,4 +139,27 @@ it("starts one reveal however many times the key is asked for while it runs", as
   expect(reveal).toHaveBeenCalledOnce();
   await act(async () => pending.resolve({ secret: "key-123" }));
   expect(container.textContent).toContain("Authorization: Bearer key-123");
+});
+
+it("shows the Git webhook URL and raw signing secret for a Git event routine", async () => {
+  reveal.mockReset().mockResolvedValue({ secret: "git-secret-456" });
+  act(() =>
+    root.render(
+      <RoutineEventRow
+        block={{
+          kind: "routine_event",
+          change: "created",
+          name: "Repair CI",
+          github: true,
+        }}
+        botId="bot-1"
+        rpc={rpc}
+      />,
+    ),
+  );
+  await act(async () => button("Show webhook key")!.click());
+  expect(reveal).toHaveBeenCalledWith({ botId: "bot-1" });
+  expect(container.textContent).toContain("/api/v1/bots/bot-1/github");
+  expect(container.textContent).toContain("git-secret-456");
+  expect(container.textContent).not.toContain("Authorization: Bearer");
 });

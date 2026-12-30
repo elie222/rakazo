@@ -12,6 +12,7 @@ import {
 } from "@rakazo/ui-web";
 import { ArchiveRestore, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useRef } from "react";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { SidebarShelf } from "./sidebar-shelf";
 
@@ -34,25 +35,33 @@ export function ArchivedChats({
   setDeleteGroupTarget: (group: Group) => void;
 }) {
   const { t } = useLingui();
+  const restoring = useRef(new Set<string>());
   if (archivedBots.length + archivedGroups.length === 0 || showSpaceSearch) return null;
   const row = (
     key: string,
     name: string,
     avatar: ReactNode,
     restore: () => Promise<unknown>,
-    remove: () => void,
+    /** Absent when the viewer may restore the chat but not delete it. */
+    remove: (() => void) | undefined,
+    canManage = true,
   ) => {
     const onRestore = async () => {
+      if (restoring.current.has(key)) return;
+      restoring.current.add(key);
+      let restored = false;
       try {
         await restore();
-      } catch {
-        toast.error(t`Could not restore chat. Try again.`);
-        return;
-      }
-      try {
+        restored = true;
         await refreshBots(true);
       } catch {
-        toast.error(t`Chat restored, but the list could not refresh.`);
+        toast.error(
+          restored
+            ? t`Chat restored, but the list could not refresh.`
+            : t`Could not restore chat. Try again.`,
+        );
+      } finally {
+        restoring.current.delete(key);
       }
     };
     return (
@@ -62,26 +71,32 @@ export function ArchivedChats({
           <span className="min-w-0 flex-1 truncate text-body text-foreground/75" dir="auto">
             {name}
           </span>
-          <Button
-            variant="ghost"
-            size="xs"
-            className="sr-only focus-visible:not-sr-only group-hover/shelf:not-sr-only"
-            aria-label={t`Restore ${name}`}
-            onClick={onRestore}
-          >
-            <Trans>Restore</Trans>
-          </Button>
+          {canManage ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="sr-only focus-visible:not-sr-only group-hover/shelf:not-sr-only"
+              aria-label={t`Restore ${name}`}
+              onClick={onRestore}
+            >
+              <Trans>Restore</Trans>
+            </Button>
+          ) : null}
         </ContextMenuTrigger>
-        <ContextMenuContent aria-label={t`Actions for ${name}`} className="w-[180px]">
-          <ContextMenuItem onClick={onRestore}>
-            <ArchiveRestore />
-            <Trans>Restore</Trans>
-          </ContextMenuItem>
-          <ContextMenuItem variant="destructive" onClick={remove}>
-            <Trash2 />
-            <Trans>Delete</Trans>
-          </ContextMenuItem>
-        </ContextMenuContent>
+        {canManage ? (
+          <ContextMenuContent aria-label={t`Actions for ${name}`} className="w-[180px]">
+            <ContextMenuItem onClick={onRestore}>
+              <ArchiveRestore />
+              <Trans>Restore</Trans>
+            </ContextMenuItem>
+            {remove ? (
+              <ContextMenuItem variant="destructive" onClick={remove}>
+                <Trash2 />
+                <Trans>Delete</Trans>
+              </ContextMenuItem>
+            ) : null}
+          </ContextMenuContent>
+        ) : null}
       </ContextMenu>
     );
   };
@@ -95,6 +110,7 @@ export function ArchivedChats({
           `bot:${bot.id}`,
           bot.name,
           <BotAvatar
+            isPrimary={bot.isPrimary}
             avatarSet={bot.avatarSet}
             color={bot.color}
             identity={bot.id}
@@ -103,6 +119,7 @@ export function ArchivedChats({
           />,
           () => rpc.bots.restore({ botId: bot.id }),
           () => setDeleteTarget(bot),
+          bot.canManageAccess ?? true,
         ),
       )}
       {archivedGroups.map((group) =>
@@ -111,7 +128,7 @@ export function ArchivedChats({
           group.name,
           <GroupAvatar members={group.members} size={28} />,
           () => rpc.groups.restore({ groupId: group.id }),
-          () => setDeleteGroupTarget(group),
+          (group.canDelete ?? true) ? () => setDeleteGroupTarget(group) : undefined,
         ),
       )}
     </SidebarShelf>

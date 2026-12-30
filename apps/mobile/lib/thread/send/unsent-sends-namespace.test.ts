@@ -12,23 +12,12 @@ import { prepareUnsentSends } from "./unsent-sends";
 const state = vi.hoisted(() => ({
   token: "fake-a",
   generation: 1,
-  keychain: new Map<string, string>(),
   saved: [] as SendAttempt[],
-}));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async (key: string) => state.keychain.get(key) ?? null),
-  setItemAsync: vi.fn(async (key: string, value: string) => {
-    state.keychain.set(key, value);
-  }),
-  deleteItemAsync: vi.fn(async (key: string) => {
-    state.keychain.delete(key);
-  }),
 }));
 vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
-vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("../../api/api", () => ({
   captureApiRequestContext: async () => ({ headers: {} }),
   currentApiBase: () => "https://api.example.test",

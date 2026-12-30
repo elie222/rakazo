@@ -49,6 +49,7 @@ A routine runs either in its chat, as a turn with the whole conversation that wa
 The bot chooses when it creates the routine: alongside for reports, digests, reminders and alerts whose prompt can say everything they need; in the chat for follow-ups that continue work the conversation is doing, such as updating a draft or fixing a deploy started there.
 A routine running alongside reads the chat's latest messages and its own earlier results, so it can say what changed instead of repeating itself, and searches the rest of the chat when it needs more.
 A routine in the chat that is still waiting after five minutes is handed to the running turn, so a run that goes on for hours does not hold it back; one that watches for changes always runs alongside, because what it read is not the user's words.
+A repeating routine or watch can end on a date: its last run before then is told it is the last, and the routine deletes itself once that run is done and says so in its chat, so a limited stretch such as "every day until Friday" is one routine rather than one per run.
 
 ## Computers
 
@@ -64,6 +65,8 @@ While a person has control the bot's screen actions are refused rather than queu
 A bot that needs a person for a sign-in, CAPTCHA, passkey or payment asks in the chat and continues when they press Done.
 Taking control of one bot's screen never blocks other bots on their own screens.
 Maintenance such as updating or resetting a computer lives in settings rather than on the screen.
+Bots get a full shell on their computer and are trusted to use it, so loops, substitutions, variables and scripts all run.
+The only commands refused are ones that reach beyond the bot's own work on a shared computer, such as stopping browser or desktop processes by name, stopping system services, or deleting the shared browser profile, because a bot cannot undo that damage to other bots, and a bot's own browser restarts by itself at its next screen action.
 
 ## Connections, skills, and plugins
 
@@ -107,10 +110,16 @@ A run nobody is watching (a routine, webhook, ticket or another bot) still posts
 Every mode is shaped by two lists of exact tools or sites, Allow and Block, which grow from approval cards and settings rather than from guessed categories.
 The deployment picks the default approval mode, so a self-hosted server works without any model and a hosted one can default to Auto.
 
+## Billing
+
+Every paid action, from a chat reply to an image, a call or computer time, is charged to the organization's one credit balance at the provider's cost times a multiple the deployment sets for that kind, so one balance, one usage view and member budgets cover all of it.
+Each plan's included credits carry a monthly limit per kind, so a trial is spread across several things instead of spent on one, while bought credits pay for any kind.
+Actions of unknown length, such as calls, meeting bots and computers, show how long the balance allows before they start, count down near the end, and end cleanly at the limit.
+
 ## Deployment administration and host access
 
 App accounts never administer the server.
 Signup order, email address, and workspace ownership do not grant deployment privileges or billing exemptions.
-The only admins are verified accounts the operator lists in `RAKAZO_ADMIN_EMAILS`; nothing in the app can add one, and they can only review plugin submissions, add stdio MCP servers, and give capped credits or free own-key months, never change the server or read other accounts.
+Only the operator can grant server admin access to a verified account through the server CLI or `RAKAZO_ADMIN_EMAILS`. Settings explains how to request access. Server admins can review plugin submissions and shared bots, add stdio MCP servers, manage server defaults and chat apps, and grant capped credits or free own-key months. The role grants no access to other accounts’ private data.
 Operators configure the server through environment variables and manage updates, logs, and shared credentials through deployment tooling.
 Desktop host access is a separate local capability that requires native confirmation, is restricted to the app-managed local instance, and can be revoked locally.

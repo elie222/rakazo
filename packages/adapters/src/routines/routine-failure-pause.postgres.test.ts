@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import { COMPUTER_ALLOWANCE_USED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  failurePausedRunErrors,
   pauseRoutineAfterRepeatedFailures,
   ROUTINE_FAILURE_PAUSE_AFTER,
+  resumeCreditPausedRoutines,
 } from "./routine-failure-pause.js";
 
 const url = process.env.DATABASE_URL;
@@ -57,20 +60,21 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
       events: { notify: vi.fn(async () => undefined), publishSpaceChange: vi.fn() },
     };
     let at = Date.now() - 60 * 60_000;
-    const record = async (status: "completed" | "failed" | "cancelled", error?: string) => {
-      const task = await system.task.create({
-        data: { ...identity, prompt: "fixture", status: "completed" },
-      });
+    const record = async (
+      status: "completed" | "failed" | "cancelled",
+      error?: string,
+      createdAt?: Date,
+    ) => {
       at += 60_000;
       await system.run.create({
         data: {
           ...identity,
           routineId: routine.id,
-          taskId: task.id,
+          prompt: "fixture",
           trigger: "routine",
           status,
           error: error ?? null,
-          createdAt: new Date(at),
+          createdAt: createdAt ?? new Date(at),
         },
       });
     };
@@ -149,5 +153,69 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
     await fail();
     expect(await read()).toMatchObject({ active: false });
     expect(await pauseMessages()).toBe(2);
+  });
+
+  it("reports a failed test after an unmarked pause without reviving earlier errors", async () => {
+    const { routine, record } = await fixture();
+    const off = await system.routine.update({
+      where: { id: routine.id },
+      data: { active: false, failurePausedAt: new Date(), failurePaused: false },
+    });
+    const errors = () => failurePausedRunErrors(system, [off]);
+    await record("failed", TIMEOUT, new Date(off.updatedAt.getTime() - 1));
+    expect(await errors()).toEqual(new Map());
+    await record("failed", TIMEOUT, new Date(off.updatedAt.getTime() + 1));
+    expect((await errors()).has(off.id)).toBe(true);
+    await record("completed", undefined, new Date(off.updatedAt.getTime() + 2));
+    expect(await errors()).toEqual(new Map());
+  });
+
+  it("stops reading as paused by failures once turned back on", async () => {
+    const { routine, fail } = await fixture();
+    for (let index = 0; index < ROUTINE_FAILURE_PAUSE_AFTER; index += 1) await fail();
+    const lastRunErrors = async () =>
+      failurePausedRunErrors(system, await system.routine.findMany({ where: { id: routine.id } }));
+    expect((await lastRunErrors()).has(routine.id)).toBe(true);
+
+    await system.routine.update({ where: { id: routine.id }, data: { active: true } });
+    await system.routine.update({ where: { id: routine.id }, data: { active: false } });
+    expect(await lastRunErrors()).toEqual(new Map());
+  });
+
+  it("pauses on the first failure when the model sign-in expired", async () => {
+    const { deps, fail, read, pauseMessages } = await fixture();
+    await fail(MODEL_SIGN_IN_EXPIRED_ERROR);
+    expect(await read()).toEqual({ active: false, nextRunAt: null });
+    expect(deps.events.publishSpaceChange).toHaveBeenCalledTimes(1);
+    expect(await pauseMessages()).toBe(1);
+
+    await fail(MODEL_SIGN_IN_EXPIRED_ERROR);
+    expect(await pauseMessages()).toBe(1);
+  });
+
+  it("pauses on the first failure when computer hours are exhausted and resumes on top-up", async () => {
+    const { routine, deps, fail, read, pauseMessages } = await fixture();
+    await fail(COMPUTER_ALLOWANCE_USED_ERROR);
+    expect(await read()).toEqual({ active: false, nextRunAt: null });
+    expect(deps.events.publishSpaceChange).toHaveBeenCalledTimes(1);
+    expect(await pauseMessages()).toBe(1);
+
+    await fail(COMPUTER_ALLOWANCE_USED_ERROR);
+    expect(await pauseMessages()).toBe(1);
+
+    const space = await system.space.findUniqueOrThrow({
+      where: { id: routine.spaceId },
+      select: { organizationId: true },
+    });
+    const enqueue = vi.fn(async () => undefined);
+    const resumed = await resumeCreditPausedRoutines(
+      { ...deps, jobs: { enqueue } },
+      space.organizationId,
+    );
+    expect(resumed).toBe(1);
+    const after = await read();
+    expect(after.active).toBe(true);
+    expect(after.nextRunAt).not.toBeNull();
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 });

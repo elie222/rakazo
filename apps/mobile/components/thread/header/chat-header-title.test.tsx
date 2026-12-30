@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
@@ -11,7 +11,35 @@ import type { ChatTitle } from "./chat-header-title";
 import { ChatHeaderTitle, publishChatTitle } from "./chat-header-title";
 
 const push = vi.hoisted(() => vi.fn());
+const env = vi.hoisted(() => ({
+  insets: { top: 62, bottom: 34, left: 0, right: 0 },
+  rtl: false,
+}));
 vi.mock("react-native", () => ({
+  I18nManager: {
+    get isRTL() {
+      return env.rtl;
+    },
+  },
+  Platform: { OS: "ios" },
+  View: ({
+    children,
+    style,
+    pointerEvents,
+  }: {
+    children?: ReactNode;
+    style?: unknown;
+    pointerEvents?: string;
+  }) =>
+    createElement(
+      "div",
+      {
+        "data-header-wrapper": "true",
+        "data-pointer-events": pointerEvents,
+        "data-style": JSON.stringify(style ?? {}),
+      },
+      children,
+    ),
   Pressable: ({
     children,
     disabled,
@@ -37,7 +65,23 @@ vi.mock("react-native", () => ({
       children,
     ),
 }));
-vi.mock("expo-router", () => ({ useRouter: () => ({ push }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => env.insets,
+}));
+const navigation = vi.hoisted(() => ({ focused: true }));
+vi.mock("expo-router", () => ({
+  useRouter: () => ({ push }),
+  useNavigation: () => ({ isFocused: () => navigation.focused }),
+}));
+vi.mock("../../../lib/bots/avatar-life", () => ({
+  AvatarScreenFocus: ({
+    navigation: nav,
+    children,
+  }: {
+    navigation: { isFocused(): boolean };
+    children?: ReactNode;
+  }) => createElement("section", { "data-focused": String(nav.isFocused()) }, children),
+}));
 vi.mock("../../native/glass-surface", () => ({
   GlassSurface: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
 }));
@@ -83,6 +127,9 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   push.mockClear();
+  navigation.focused = true;
+  env.insets = { top: 62, bottom: 34, left: 0, right: 0 };
+  env.rtl = false;
   setSearchInbox([]);
   container = document.createElement("div");
   root = createRoot(container);
@@ -114,6 +161,16 @@ it("draws the inbox's bot from the route alone, before the chat publishes anythi
   expect(name()?.getAttribute("data-placeholder")).toBe("false");
   expect(button().getAttribute("aria-label")).toBe("Helper");
   expect(button().getAttribute("aria-description")).toBe("Profile");
+});
+
+it("hands the avatar its route's focus, so a chat covered by another screen stops its avatar", () => {
+  setSearchInbox(inbox([helper]));
+  render({ botId: "bot-1" });
+  expect(container.querySelector("section")?.getAttribute("data-focused")).toBe("true");
+  navigation.focused = false;
+  render({ botId: "bot-1" });
+  expect(container.querySelector("section i")).not.toBeNull();
+  expect(container.querySelector("section")?.getAttribute("data-focused")).toBe("false");
 });
 
 it("reserves the avatar for an unknown bot and marks a missing name as a placeholder", () => {
@@ -250,4 +307,23 @@ it("shows a group identity even with no roster, and never on a one-to-one chat",
   act(() => setSearchInbox(inbox([helper], [{ id: "group-1", members: [member("b1")] }])));
   render({ botId: "bot-1" });
   expect(seats()).toBeNull();
+});
+
+it("adds rail-side padding around the pill only when a side status rail is active", () => {
+  render({ botId: "bot-1", name: "Helper" });
+  expect(container.querySelector("[data-header-wrapper]")).toBeNull();
+
+  env.insets = { top: 0, bottom: 0, left: 0, right: 84 };
+  render({ botId: "bot-1", name: "Helper" });
+  const wrapper = container.querySelector("[data-header-wrapper]");
+  expect(wrapper?.getAttribute("data-pointer-events")).toBe("box-none");
+  expect(JSON.parse(wrapper?.getAttribute("data-style") ?? "{}")).toEqual({ paddingEnd: 20 });
+
+  env.rtl = true;
+  render({ botId: "bot-1", name: "Helper" });
+  expect(
+    JSON.parse(
+      container.querySelector("[data-header-wrapper]")?.getAttribute("data-style") ?? "{}",
+    ),
+  ).toEqual({ paddingStart: 20 });
 });

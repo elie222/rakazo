@@ -2,6 +2,8 @@ import type { DesktopMenuCommand } from "@rakazo/contracts";
 import { isDesktopMenuCommand } from "@rakazo/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { hasOpenDialog } from "../../lib/platform/has-open-dialog";
+import { shortcutLetter } from "../../lib/platform/shortcut-letter";
 import { useEventListener } from "../../lib/use-event-listener";
 
 export type ShellShortcut =
@@ -66,7 +68,7 @@ export function quoteShortcutKeys(host: ShortcutHost) {
 export function isQuoteShortcut(event: KeyboardEvent, host: ShortcutHost) {
   if (!primaryModifier(event, host.apple) || event.altKey || event.repeat) return false;
   const chord = quoteChord(host);
-  return event.key.toUpperCase() === chord.key && event.shiftKey === chord.shift;
+  return shortcutLetter(event).toUpperCase() === chord.key && event.shiftKey === chord.shift;
 }
 
 /** The chord `isQuoteShortcut` answers, written the way the pill shows it. */
@@ -79,6 +81,38 @@ export function isComposingKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
+const DISMISS_EDITABLE_SELECTOR =
+  "input, textarea, select, [contenteditable]:not([contenteditable=false])";
+const OPEN_POPOVER_SELECTOR = [
+  '[data-slot="popover-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="dropdown-menu-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="context-menu-content"]:not([hidden]):not([data-closed])',
+  '[data-slot="select-content"]:not([hidden]):not([data-closed])',
+].join(", ");
+
+/** True while a dialog, menu, select list, or popover is open above the page or panel. */
+export function hasOpenDismissOverlay(doc: Pick<Document, "querySelector"> = document): boolean {
+  return hasOpenDialog(doc, true) || doc.querySelector(OPEN_POPOVER_SELECTOR) !== null;
+}
+
+/**
+ * True when an Escape press belongs to an editable field, an IME composition, an already-handled
+ * control, or an open dialog, menu or popover rather than closing the underlying panel or preview.
+ */
+export function shouldIgnoreDismissEscape(event: KeyboardEvent): boolean {
+  if (event.key !== "Escape" || event.repeat || event.defaultPrevented || isComposingKey(event)) {
+    return true;
+  }
+  const focused = document.activeElement;
+  if (
+    (event.target instanceof Element && event.target.closest(DISMISS_EDITABLE_SELECTOR)) ||
+    (focused instanceof Element && focused.closest(DISMISS_EDITABLE_SELECTOR))
+  ) {
+    return true;
+  }
+  return hasOpenDismissOverlay(document);
+}
+
 /**
  * The shell shortcut a key press asks for. Next and previous bot are Ctrl-Tab in the desktop app and
  * Cmd/Ctrl-Shift-ArrowDown/Up in a browser, which owns Ctrl-Tab; arrows rather than brackets because
@@ -86,7 +120,7 @@ export function isComposingKey(event: KeyboardEvent) {
  */
 export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellShortcut | null {
   if (event.repeat || !event.key || isComposingKey(event)) return null;
-  const key = event.key.toLowerCase();
+  const key = shortcutLetter(event);
   if (key === "l" && isQuoteShortcut(event, host)) {
     return { type: "quote-selection" };
   }

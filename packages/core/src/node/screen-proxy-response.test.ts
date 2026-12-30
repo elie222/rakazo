@@ -5,6 +5,17 @@ import {
 } from "./screen-proxy-response.js";
 
 describe("screen proxy response isolation", () => {
+  it("opens the screen page when the computer's host marks it as a download", () => {
+    const headers = safeScreenProxyResponseHeaders({
+      "content-type": "text/html",
+      "Content-Disposition": "attachment",
+    });
+    expect(headers).toMatchObject({ "content-type": "text/html" });
+    expect(Object.keys(headers).map((name) => name.toLowerCase())).not.toContain(
+      "content-disposition",
+    );
+  });
+
   it("removes connection-specific headers before enforcing the screen sandbox", () => {
     const headers = safeScreenProxyResponseHeaders({
       Connection: [
@@ -96,5 +107,19 @@ describe("screen proxy response isolation", () => {
       "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: fake-accept\r\n\r\n\u0082\u0001x",
     );
     expect(stripSensitiveHandshakeHeaders(Buffer.from("HTTP/1.1 101"))).toBeNull();
+  });
+
+  it("ignores prototype-mutating upstream header names", () => {
+    const raw = {
+      ["__proto__"]: ["polluted"],
+      constructor: "bad",
+      prototype: "bad",
+      "content-type": "text/plain",
+    };
+    const headers = safeScreenProxyResponseHeaders(raw);
+    expect(Object.getPrototypeOf(headers)).toBe(Object.prototype);
+    expect(Object.hasOwn(headers, "constructor")).toBe(false);
+    expect(Object.hasOwn(headers, "prototype")).toBe(false);
+    expect(headers["content-type"]).toBe("text/plain");
   });
 });

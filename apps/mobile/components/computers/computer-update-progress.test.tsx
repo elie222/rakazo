@@ -1,6 +1,7 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComputerUpdate } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -162,14 +163,31 @@ describe("computer update progress", () => {
     },
   );
 
+  it("keeps pending recovery and late errors on the original update", async () => {
+    const recovery = deferred();
+    start.mockReturnValueOnce(recovery.promise);
+    await click("Restore last save");
+    expect(button("Restore last save")?.disabled).toBe(true);
+
+    const other = { ...failedRecover, id: "update-2", botId: "bot-2" };
+    store.snapshot = { updates: [failedRecover, other], openId: other.id };
+    act(() => root.render(<ComputerUpdateProgress />));
+    expect.soft(button("Restore last save")?.disabled).toBe(false);
+
+    await act(async () => {
+      recovery.reject(new Error("offline"));
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("announces each failed Recover, including a repeated one", async () => {
-    await click("Recover computer");
+    await click("Restore last save");
     await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       "Could not complete action",
     );
 
-    await click("Recover computer");
+    await click("Restore last save");
     await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
     expect(announce).toHaveBeenNthCalledWith(2, "Could not complete action");
   });
@@ -182,7 +200,7 @@ describe("computer update progress", () => {
 
   it("stays silent when Recover succeeds", async () => {
     start.mockResolvedValue(undefined);
-    await click("Recover computer");
+    await click("Restore last save");
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(announce).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')).toBeNull();

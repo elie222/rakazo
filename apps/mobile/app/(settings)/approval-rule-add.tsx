@@ -1,16 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ApprovalRuleChoice } from "@rakazo/core";
-import { approvalRuleChoices, listSearch } from "@rakazo/core";
+import { approvalRuleChoiceGroups, approvalRuleChoices, listSearch } from "@rakazo/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { EmptyState } from "../../components/ui/empty-state";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { settingsTarget } from "../../lib/query/settings-target";
@@ -26,7 +26,6 @@ export default function AddApprovalRule() {
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope });
   // Shows the list the rules screen holds, and reads it again as the picker opens.
@@ -63,7 +62,7 @@ export default function AddApprovalRule() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: {
-        placeholder: t`Search tools`,
+        placeholder: t`Search tools or commands`,
         hideWhenScrolling: false,
         autoCapitalize: "none",
         onChangeText: (event: { nativeEvent: { text: string } }) =>
@@ -77,50 +76,45 @@ export default function AddApprovalRule() {
   const { visible } = listSearch(choices ?? [], query, {
     text: (choice) => [choice.label, choice.matchValue],
   });
-  const row = (choice: ApprovalRuleChoice) => (
-    <SettingsRow
-      key={`${choice.matchKind}:${choice.matchValue}`}
-      accessibilityRole="button"
-      disabled={pending}
-      onPress={() => add.run(choice)}
-      title={choice.label}
-    />
-  );
+  const groups = approvalRuleChoiceGroups(visible);
+  const labels: Record<ApprovalRuleChoice["matchKind"], string> = {
+    command: t`Shell commands`,
+    tool: t`Tools`,
+  };
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-      >
-        {error && !choices ? (
-          <LoadFailure
-            message={error}
-            onRetry={() => void queryClient.resetQueries({ queryKey: rulesRead.queryKey })}
-          />
-        ) : error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {choices && visible.length === 0 ? (
-          <Text style={styles.empty}>{t`No matches`}</Text>
-        ) : (
-          <SettingsGroup>{visible.map(row)}</SettingsGroup>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+    <SettingsScreen keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      {error && !choices ? (
+        <LoadFailure
+          message={error}
+          onRetry={() => void queryClient.resetQueries({ queryKey: rulesRead.queryKey })}
+        />
+      ) : error ? (
+        <ErrorText>{error}</ErrorText>
+      ) : null}
+      {choices && groups.length === 0 ? (
+        <EmptyState message={t`No matches`} />
+      ) : (
+        groups.map((group) => (
+          <SettingsGroup key={group.kind} label={labels[group.kind]}>
+            {group.choices.map((choice) => (
+              <SettingsRow
+                key={`${choice.matchKind}:${choice.matchValue}`}
+                accessibilityRole="button"
+                disabled={pending}
+                onPress={() => add.run(choice)}
+                title={choice.label}
+              />
+            ))}
+          </SettingsGroup>
+        ))
+      )}
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
-    error: { color: tokens.destructive, fontSize: 14 },
-    empty: { color: tokens.mutedForeground, fontSize: 15, textAlign: "center", paddingTop: 24 },
   });
 }

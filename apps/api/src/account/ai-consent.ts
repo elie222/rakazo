@@ -1,13 +1,13 @@
-import { createHash } from "node:crypto";
 import {
   aiRecipient,
-  cloudAgentForActor,
   cloudAgentsEnabled,
   cloudAgentsForActor,
-  parseModelSecret,
+  findEffectiveMemoryProvider,
+  modelAiRecipient,
+  OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
+  ORGANIZATION_MODEL_CONNECTION_PREFIX,
   resolveMemberMainModel,
   selectConfiguredModel,
-  toStringRecord,
 } from "@rakazo/adapters";
 import type {
   Actor,
@@ -17,7 +17,6 @@ import type {
   SettingsScope,
 } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION, AI_PRIVACY_URL } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
 import {
   findDefaultVoiceCredential,
   findModelCredential,
@@ -30,8 +29,12 @@ import {
 import { includedVoice, voiceCredentialServer } from "../calls/voice.js";
 import { getPageRevisionRecipient } from "../content/page-revisions.js";
 import type { RouterDeps } from "../router.js";
+import { deploymentModelAccess } from "../routes/shared.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import { deploymentVoiceRecipients } from "../voice/deployment-consent.js";
+import { consentChanged, readAiDecisions, writeAiDecision } from "./ai-decisions.js";
+
+type SelectedModel = ReturnType<typeof selectConfiguredModel>;
 
 export async function aiConsentStatus(
   deps: RouterDeps,
@@ -40,25 +43,18 @@ export async function aiConsentStatus(
 ): Promise<AiConsentStatus> {
   if (query.pageId) {
     const recipient = await getPageRevisionRecipient(deps, actor, query.pageId);
-    const allowed =
-      recipient &&
-      (await deps.prisma.aiDataConsent.findFirst({
-        where: {
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          recipientKey: recipient.key,
-          version: AI_DISCLOSURE_VERSION,
-        },
-        select: { recipientKey: true },
-      }));
+    const { scope, choices } = await readAiDecisions(deps.prisma, actor, query.pageId);
+    const allowed = recipient && choices.get(recipient.key) === "ALLOWED";
     return {
-      scope: consentScope(actor, query.pageId),
+      scope,
       version: AI_DISCLOSURE_VERSION,
       privacyUrl: deps.env.privacyPolicyUrl ?? AI_PRIVACY_URL,
       recipients: recipient ? [{ ...recipient, allowed: Boolean(allowed) }] : [],
     };
   }
   const uses = query.uses ?? ["model", "memory", "voice"];
+  const transcribeOnly = query.voiceOperation === "transcribe";
+  const synthesizeOnly = query.voiceOperation === "synthesize";
   const modelsEnabled = uses.includes("model") && deps.env.agentRuntime !== "scripted";
   const target =
     query.botId || query.groupId ? await resolveThreadTarget(deps.prisma, actor, query) : null;
@@ -67,98 +63,133 @@ export async function aiConsentStatus(
       ? [target.botId]
       : target.memberBotIds
     : undefined;
-  const [preferences, roleChoices, main, bots, routines, voices, memory, settings, consents] =
-    await Promise.all([
-      modelsEnabled
-        ? deps.prisma.userModelPreference.findMany({
-            where: { userId: actor.userId },
-            include: { credential: true },
-          })
-        : [],
-      modelsEnabled
-        ? modelRoleTarget(deps.prisma, actor).then((roles) =>
-            listModelRoleChoices(deps.prisma, roles),
+  const [
+    preferences,
+    roleChoices,
+    main,
+    bots,
+    routines,
+    voices,
+    memory,
+    settings,
+    { scope, choices },
+  ] = await Promise.all([
+    modelsEnabled
+      ? deps.prisma.userModelPreference.findMany({
+          where: { userId: actor.userId },
+          include: { credential: true },
+        })
+      : [],
+    modelsEnabled
+      ? modelRoleTarget(deps.prisma, actor).then((roles) =>
+          listModelRoleChoices(deps.prisma, roles),
+        )
+      : [],
+    modelsEnabled
+      ? resolveMemberMainModel({ prisma: deps.prisma, secretStore: deps.secrets }, actor)
+      : null,
+    modelsEnabled
+      ? // Any bot in the space runs on this member's credentials when they message it.
+        deps.prisma.bot.findMany({
+          where: {
+            spaceId: actor.spaceId,
+            archivedAt: null,
+            ...(botIds ? { id: { in: botIds } } : {}),
+          },
+          select: {
+            modelProvider: true,
+            modelId: true,
+            modelCredentialId: true,
+            thinkingLevel: true,
+          },
+        })
+      : [],
+    // An active routine with its own model is another recipient for this bot.
+    // A paused routine is included only when this check is for that routine,
+    // so it does not block an ordinary chat message.
+    modelsEnabled
+      ? deps.prisma.routine.findMany({
+          where: {
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            modelProvider: { not: null },
+            modelId: { not: null },
+            bot: { archivedAt: null },
+            ...(botIds ? { botId: { in: botIds } } : {}),
+            OR: query.routineId ? [{ active: true }, { id: query.routineId }] : [{ active: true }],
+          },
+          select: { modelProvider: true, modelId: true, thinkingLevel: true },
+        })
+      : [],
+    uses.includes("voice")
+      ? query.uses || query.voiceOperation
+        ? findDefaultVoiceCredential(deps.prisma, actor, query.settingsScope).then((credential) =>
+            credential ? [{ credential, isDefault: true }] : [],
           )
-        : [],
-      modelsEnabled
-        ? resolveMemberMainModel({ prisma: deps.prisma, secretStore: deps.secrets }, actor)
-        : null,
-      modelsEnabled
-        ? // Any bot in the space runs on this member's credentials when they message it.
-          deps.prisma.bot.findMany({
-            where: {
-              spaceId: actor.spaceId,
-              archivedAt: null,
-              ...(botIds ? { id: { in: botIds } } : {}),
-            },
-            select: { modelProvider: true, modelId: true, thinkingLevel: true },
-          })
-        : [],
-      // An active routine with its own model is another recipient for this bot.
-      // A paused routine is included only when this check is for that routine,
-      // so it does not block an ordinary chat message.
-      modelsEnabled
-        ? deps.prisma.routine.findMany({
-            where: {
-              userId: actor.userId,
-              spaceId: actor.spaceId,
-              modelProvider: { not: null },
-              modelId: { not: null },
-              bot: { archivedAt: null },
-              ...(botIds ? { botId: { in: botIds } } : {}),
-              OR: query.routineId
-                ? [{ active: true }, { id: query.routineId }]
-                : [{ active: true }],
-            },
-            select: { modelProvider: true, modelId: true, thinkingLevel: true },
-          })
-        : [],
-      uses.includes("voice")
-        ? query.uses
-          ? findDefaultVoiceCredential(deps.prisma, actor, query.settingsScope).then(
-              (credential) => (credential ? [{ credential, isDefault: true }] : []),
-            )
-          : voicePreferenceTarget(deps.prisma, actor, query.settingsScope).then((target) =>
-              listVoicePreferences(deps.prisma, target),
-            )
-        : [],
-      uses.includes("memory")
-        ? deps.prisma.spaceMemoryConfig.findUnique({ where: { spaceId: actor.spaceId } })
-        : null,
-      modelsEnabled
-        ? deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } })
-        : null,
-      deps.prisma.aiDataConsent.findMany({
-        where: { userId: actor.userId, spaceId: actor.spaceId, version: AI_DISCLOSURE_VERSION },
-      }),
-    ]);
-  const allowed = new Set(consents.map((row) => row.recipientKey));
+        : voicePreferenceTarget(deps.prisma, actor, query.settingsScope).then((target) =>
+            listVoicePreferences(deps.prisma, target),
+          )
+      : [],
+    uses.includes("memory")
+      ? findEffectiveMemoryProvider(deps.prisma, deps.secrets, actor.spaceId)
+      : null,
+    modelsEnabled ? deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } }) : null,
+    readAiDecisions(deps.prisma, actor),
+  ]);
   const recipients = new Map<string, AiRecipient>();
-  const add = (recipient: ReturnType<typeof aiRecipient>) => {
-    if (recipient)
-      recipients.set(recipient.key, { ...recipient, allowed: allowed.has(recipient.key) });
+  const add = (recipient: ReturnType<typeof aiRecipient>, optional = false) => {
+    if (!recipient) return;
+    // A recipient the request needs anywhere is needed, whatever else can also use it.
+    const existing = recipients.get(recipient.key);
+    const required = !optional || (existing !== undefined && !existing.optional);
+    recipients.set(recipient.key, {
+      ...recipient,
+      allowed: choices.get(recipient.key) === "ALLOWED",
+      ...(required ? {} : { optional: true, declined: choices.get(recipient.key) === "DECLINED" }),
+    });
   };
   if (modelsEnabled) {
-    const deployment = deps.env.deploymentModelConfigured
-      ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
-      : null;
-    const selected = await Promise.all(
+    // Only consider the deployment's default model when this account can actually run on it;
+    // a BYOK user with no model connected must not be asked to consent to an unavailable default.
+    const deploymentAccess = await deploymentModelAccess(deps, actor, settings);
+    const deployment =
+      deploymentAccess.hasDeployment && deps.env.deploymentModelConfigured
+        ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
+        : null;
+    const selected: Array<SelectedModel & { optional?: boolean }> = await Promise.all(
       (target ? [...bots, ...routines] : [null, ...bots, ...routines]).map(async (override) => {
+        const pinnedId =
+          override && "modelCredentialId" in override ? override.modelCredentialId : null;
+        const pinned =
+          typeof pinnedId === "string"
+            ? await findModelCredentialById(
+                deps.prisma,
+                actor,
+                pinnedId,
+                override?.modelProvider ?? undefined,
+              )
+            : null;
         const overrideCredential =
-          override?.modelProvider && override.modelId
+          pinned ??
+          (override?.modelProvider && override.modelId
             ? await findModelCredential(
                 deps.prisma,
                 actor,
                 override.modelProvider,
                 override.modelId,
               )
-            : null;
+            : null);
         return selectConfiguredModel({
           override,
           overrideCredential,
           main,
-          hostedProvider: deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
-          defaults: { settings, deployment },
+          hostedProvider:
+            deploymentAccess.creditsAvailable && deps.billing?.modelCreditsEnabled
+              ? deps.env.defaultProvider
+              : undefined,
+          defaults: deploymentAccess.hasDeployment
+            ? { settings, deployment }
+            : { settings: null, deployment: null, env: {} },
         });
       }),
     );
@@ -173,6 +204,7 @@ export async function aiConsentStatus(
           thinkingLevel: preference.thinkingLevel,
         },
         thinkingLevel: null,
+        optional: true,
       });
     // Every purpose's models, fallbacks included, can receive a run's content.
     const roleModels = await Promise.all(
@@ -181,7 +213,13 @@ export async function aiConsentStatus(
           ? await findModelCredentialById(deps.prisma, actor, choice.credentialId)
           : await findModelCredential(deps.prisma, actor, choice.provider, choice.modelId);
         return credential
-          ? { provider: choice.provider, id: choice.modelId, credential, thinkingLevel: null }
+          ? {
+              provider: choice.provider,
+              id: choice.modelId,
+              credential,
+              thinkingLevel: null,
+              optional: choice.role === "main" && choice.position > 0,
+            }
           : null;
       }),
     );
@@ -199,74 +237,57 @@ export async function aiConsentStatus(
         thinkingLevel: null,
       });
     }
-    const models = [
-      ...new Map(
-        selected
-          .filter((model) => model.provider)
-          .map((model) => [
-            JSON.stringify([model.provider, model.id, model.credential?.secretId]),
-            model,
-          ]),
-      ).values(),
-    ];
-    const secrets = models.length
-      ? await deps.prisma.secret.findMany({
-          where: {
-            userId: actor.userId,
-            spaceId: null,
-            id: {
-              in: models.flatMap((model) => (model.credential ? [model.credential.secretId] : [])),
-            },
-          },
-        })
-      : [];
-    const baseUrls = new Map(
-      await Promise.all(
-        secrets.map(async (secret): Promise<[string, string | undefined]> => {
-          try {
-            const parsed = parseModelSecret(await deps.secrets.load(secret.ciphertext, secret.id));
-            return [secret.id, parsed.kind === "openai_compatible" ? parsed.baseUrl : undefined];
-          } catch {
-            // Unreadable credentials still disclose by provider; the base URL is unknown.
-            return [secret.id, undefined];
-          }
-        }),
-      ),
-    );
-    for (const model of models) {
+    const models = new Map<string, SelectedModel & { provider: string; optional?: boolean }>();
+    for (const model of selected) {
+      if (!model.provider) continue;
+      const key = JSON.stringify([
+        model.provider,
+        model.id,
+        model.credential?.secretId,
+        model.connectionId,
+      ]);
+      const optional = Boolean(model.optional && (models.get(key)?.optional ?? true));
+      models.set(key, { ...model, provider: model.provider, optional });
+    }
+    for (const model of models.values()) {
+      // Connecting a service yourself is consent; an organization's connection is not yours.
+      if (model.credential && !model.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX))
+        continue;
       add(
-        aiRecipient({
-          provider: model.provider!,
-          baseUrl: model.credential ? baseUrls.get(model.credential.secretId) : undefined,
-          use: "model",
-        }),
+        await modelAiRecipient({ prisma: deps.prisma, secretStore: deps.secrets }, actor, model),
+        model.optional,
       );
     }
   }
-  if (uses.includes("voice") && !voices.some((voice) => voice.isDefault)) {
-    const included = await includedVoice(deps, actor, query.settingsScope);
-    if (included)
-      for (const recipient of deploymentVoiceRecipients(included.deployment, included))
-        add(recipient);
+  const personalVoice = voices.find((voice) => voice.isDefault)?.credential;
+  // A personal connection already covers audio. Live still needs the recipient
+  // to scope the separate desktop approval for sharing and controlling windows.
+  if (query.liveVoice && personalVoice) {
+    const { provider } = personalVoice;
+    const server = await voiceCredentialServer(deps, actor, personalVoice);
+    if (provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID || server?.endpoint) {
+      const recipient = aiRecipient({ provider, use: "voice", baseUrl: server?.endpoint });
+      if (recipient) recipients.set(recipient.key, { ...recipient, allowed: true });
+    }
   }
-  for (const voice of voices) {
-    // A self-hosted server is disclosed by its own origin, like a custom model endpoint.
-    const server = await voiceCredentialServer(deps, actor, voice.credential);
-    add(
-      aiRecipient({
-        provider: voice.credential.provider,
-        use: "voice",
-        ...(server?.endpoint ? { baseUrl: server.endpoint } : {}),
-      }),
-    );
-    if (server?.sttEndpoint) {
-      add(
-        aiRecipient({
-          provider: voice.credential.provider,
-          use: "voice",
-          baseUrl: server.sttEndpoint,
-        }),
-      );
+  if (uses.includes("voice") && !personalVoice) {
+    const included = await includedVoice(deps, actor, query.settingsScope);
+    if (included) {
+      for (const recipient of deploymentVoiceRecipients(included.deployment, {
+        synthesize: included.synthesize && !transcribeOnly,
+        transcribe: included.transcribe && !synthesizeOnly,
+      }))
+        add(recipient);
+      if (
+        included.synthesize &&
+        included.transcribe &&
+        (!query.uses || query.liveVoice) &&
+        !query.voiceOperation
+      ) {
+        for (const backup of included.deployment.liveFallbacks ?? []) {
+          add(aiRecipient({ provider: backup.provider, use: "voice" }), true);
+        }
+      }
     }
   }
   if (memory)
@@ -274,25 +295,32 @@ export async function aiConsentStatus(
       aiRecipient({
         provider: memory.provider,
         use: "memory",
-        baseUrl: toStringRecord(memory.settings).baseUrl,
+        baseUrl: memory.settings.baseUrl,
       }),
     );
-  // Each target agent's own connection and the deployment's, which takes over once that one
-  // stops answering; without a target, every one any agent may use, so allowing what a
-  // targeted check showed always finds it.
+  // Existing agents can send follow-ups to any authorized environment, even when
+  // another connection handles new launches. The deployment is also a fallback.
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const cloudAgents = !uses.includes("model")
     ? []
     : botIds
       ? [
-          ...(await Promise.all(
-            botIds.map((botId) => cloudAgentForActor(deps, { ...owner, botIds: [botId] })),
-          )),
+          ...(
+            await Promise.all(
+              botIds.map((botId) =>
+                cloudAgentsForActor(
+                  { userCloudAgents: deps.userCloudAgents },
+                  { ...owner, botIds: [botId] },
+                ),
+              ),
+            )
+          ).flat(),
           cloudAgentsEnabled(deps.cloudAgent, actor.spaceId) ? deps.cloudAgent : null,
         ]
       : await cloudAgentsForActor(deps, owner);
   for (const cloudAgent of cloudAgents) {
-    if (!cloudAgent || cloudAgent.provider.describe().capabilities.offline) continue;
+    if (!cloudAgent || cloudAgent.personal || cloudAgent.provider.describe().capabilities.offline)
+      continue;
     add(
       aiRecipient({
         provider: cloudAgent.provider.describe().id,
@@ -302,17 +330,11 @@ export async function aiConsentStatus(
     );
   }
   return {
-    scope: consentScope(actor),
+    scope,
     version: AI_DISCLOSURE_VERSION,
     privacyUrl: deps.env.privacyPolicyUrl ?? AI_PRIVACY_URL,
     recipients: [...recipients.values()],
   };
-}
-
-function consentScope(actor: Actor, pageId?: string) {
-  return createHash("sha256")
-    .update(JSON.stringify([actor.userId, actor.spaceId, ...(pageId ? [pageId] : [])]))
-    .digest("hex");
 }
 
 export async function allowAiConsent(
@@ -324,45 +346,41 @@ export async function allowAiConsent(
     keys: string[];
     settingsScope?: SettingsScope;
     pageId?: string;
+    routineId?: string;
   },
 ) {
   // Checked against the same settings copy the member reviewed.
-  const current = await aiConsentStatus(deps, actor, {
+  const query = {
     settingsScope: input.settingsScope,
     pageId: input.pageId,
-  });
-  const known = new Set(current.recipients.map((recipient) => recipient.key));
-  if (
-    input.scope !== current.scope ||
-    input.version !== current.version ||
-    input.keys.some((key) => !known.has(key))
-  ) {
-    throw new ClientError("CONFLICT", "AI data sharing changed. Review it again.");
-  }
-  // Interactive rather than a batch: a batch cannot carry the request's database context.
-  await deps.prisma.$transaction(async (tx) => {
-    for (const recipientKey of input.keys)
-      await tx.aiDataConsent.upsert({
-        where: {
-          userId_spaceId_recipientKey: {
-            userId: actor.userId,
-            spaceId: actor.spaceId,
-            recipientKey,
-          },
-        },
-        create: {
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          recipientKey,
-          version: current.version,
-        },
-        update: { version: current.version, grantedAt: new Date() },
-      });
-  });
-  return {
-    ...current,
-    recipients: current.recipients.map((recipient) =>
-      input.keys.includes(recipient.key) ? { ...recipient, allowed: true } : recipient,
-    ),
+    routineId: input.routineId,
   };
+  const current = await aiConsentStatus(deps, actor, query);
+  const known = new Set(current.recipients.map((recipient) => recipient.key));
+  if (input.keys.some((key) => !known.has(key))) consentChanged();
+  await writeAiDecision(deps.prisma, actor, { ...input, decision: "ALLOWED" });
+  return aiConsentStatus(deps, actor, query);
+}
+
+/** "Not now" for recipients only helpers and backup models use, so they skip them here. */
+export async function declineAiConsent(
+  deps: RouterDeps,
+  actor: Actor,
+  input: {
+    scope: string;
+    version: string;
+    keys: string[];
+    botId?: string;
+    groupId?: string;
+    routineId?: string;
+  },
+) {
+  const { botId, groupId, routineId } = input;
+  const current = await aiConsentStatus(deps, actor, { botId, groupId, routineId });
+  const optional = new Set(
+    current.recipients.filter((recipient) => recipient.optional).map((recipient) => recipient.key),
+  );
+  if (input.keys.some((key) => !optional.has(key))) consentChanged();
+  await writeAiDecision(deps.prisma, actor, { ...input, decision: "DECLINED" });
+  return { ok: true as const };
 }

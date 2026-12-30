@@ -5,6 +5,7 @@ import {
   pruneComputerScreenshotContext,
   pruneForRebuild,
   pruneStalePageStateContext,
+  requiredRebuildImageCount,
 } from "./context-pruning.js";
 import { SCREENSHOT_REMOVED_NOTE, TOOL_IMAGE_REMOVED_NOTE } from "./runtime-context.prompt.js";
 
@@ -61,6 +62,21 @@ describe("context pruning on rebuild", () => {
       { type: "text", text: expect.stringContaining("page s1") },
     ]);
     expect(pruned[1]).toMatchObject({ toolCallId: "s1", toolName: "browser_snapshot" });
+  });
+
+  it("does not charge backup image capacity for page state the rebuild discards", () => {
+    const image = { type: "image", data: "Zml4dHVyZQ==", mimeType: "image/png" } as const;
+    const oldest = pageResult("s1", "computer_observe");
+    const latest = pageResult("s4", "computer_observe");
+    expect(
+      requiredRebuildImageCount([
+        { role: "user", content: "Inspect the page", timestamp: 1 },
+        { ...oldest, content: [...oldest.content, image] },
+        pageResult("s2", "browser_snapshot"),
+        pageResult("s3", "browser_snapshot"),
+        { ...latest, content: [...latest.content, image] },
+      ]),
+    ).toBe(1);
   });
 
   it("neither trims nor counts small page-state results such as errors and receipts", () => {
@@ -211,9 +227,7 @@ describe("context pruning on rebuild", () => {
       },
     ];
 
-    expect(() => pruneComputerScreenshotContext(messages, 1)).toThrow(
-      "the prompt contains 2 user images",
-    );
+    expect(() => pruneComputerScreenshotContext(messages, 1)).toThrow("image limit is 1.");
   });
 
   it("does not apply the default screenshot retention to user images", () => {
@@ -340,14 +354,14 @@ describe("context pruning on rebuild", () => {
       false,
       false,
     ]);
-    expect(() => pruneComputerScreenshotContext([userImage("u")], 0)).toThrow("image limit is 0");
+    expect(() => pruneComputerScreenshotContext([userImage("u")], 0)).toThrow("image limit is 0.");
   });
 
   it("accepts user images exactly at the limit and rejects one more", () => {
     const atLimit = [userImage("u1"), userImage("u2"), screenshot("a")];
     expect(kept(pruneComputerScreenshotContext(atLimit, 2))).toEqual([true, true, false]);
     expect(() => pruneComputerScreenshotContext([...atLimit, userImage("u3")], 2)).toThrow(
-      "contains 3 user images",
+      "image limit is 2.",
     );
   });
 
@@ -375,7 +389,7 @@ describe("context pruning on rebuild", () => {
         { type: "text", text: TOOL_IMAGE_REMOVED_NOTE },
       ],
     });
-    expect(() => pruneComputerScreenshotContext(messages, 0)).toThrow("contains 1 user images");
+    expect(() => pruneComputerScreenshotContext(messages, 0)).toThrow("image limit is 0.");
   });
 
   it("treats a non-finite limit as no limit", () => {

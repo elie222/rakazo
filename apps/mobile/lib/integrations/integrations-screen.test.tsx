@@ -1,15 +1,18 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
-import { act, createElement, useEffect } from "react";
+import { act, createElement, useEffect, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Integrations from "../../app/(settings)/integrations";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
+// Preload the react-native wrapper before ctrl-dom's VirtualClock runs so the dynamic
+// import in browser-auth resolves on the next microtask instead of racing Vite's first transform.
+import "../platform/browser-auth-native";
 import { queryClient, rpcQuery } from "../query/query";
 
 const state = vi.hoisted(() => ({
@@ -20,12 +23,22 @@ const state = vi.hoisted(() => ({
   space: "space-a",
   focused: true,
   authSession: vi.fn(),
+  openURL: vi.fn(),
+  urlListeners: new Set<(event: { url: string }) => void>(),
+  appStateListeners: new Set<(state: string) => void>(),
   headerMenu: false,
   navigation: { setOptions: vi.fn() },
+  headerRight: null as (() => ReactNode) | null,
+  headerChanged: null as (() => void) | null,
+  search: null as { onChangeText: (event: { nativeEvent: { text: string } }) => void } | null,
+  organization: null as { name: string; role: string; memberCount: number } | null,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/content-bottom-inset", () => ({ useContentBottomInset: () => 0 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+vi.mock("../api/roster-signals", () => ({ useLiveStream: () => {} }));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => state.focused,
   useRouter: () => ({ push: state.push, setParams: vi.fn() }),
   useLocalSearchParams: () => ({}),
   useNavigation: () => state.navigation,
@@ -48,6 +61,10 @@ vi.mock("../api/api", () => ({
     proc === "marketplace/catalog" ? state.marketplace() : state.rpc(proc, ...args),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../spaces/organizations", () => ({
+  useOrganizations: () => ({ data: state.organization }),
+  activeOrganization: (organization: typeof state.organization) => organization ?? undefined,
+}));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: state.authSession }));
 vi.mock("../../components/integrations/plugin-icon", () => ({
   PluginIcon: ({ name }: { name: string }) => <span>{name[0]}</span>,
@@ -58,6 +75,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green", warning: "orange" }),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -176,8 +194,16 @@ vi.mock("react-native", () => {
       ) : (
         <span>{children}</span>
       ),
-    Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
-      <button type="button" onClick={onPress}>
+    Pressable: ({
+      children,
+      onPress,
+      testID,
+    }: {
+      children: ReactNode;
+      onPress: () => void;
+      testID?: string;
+    }) => (
+      <button type="button" data-testid={testID} onClick={onPress}>
         {children}
       </button>
     ),
@@ -204,7 +230,23 @@ vi.mock("react-native", () => {
     StyleSheet: { create: (styles: unknown) => styles },
     useWindowDimensions: () => ({ width: 390 }),
     Alert: { alert: vi.fn() },
-    Linking: { openURL: vi.fn() },
+    Linking: {
+      openURL: state.openURL,
+      addEventListener: (_event: string, listener: (event: { url: string }) => void) => {
+        state.urlListeners.add(listener);
+        return { remove: () => state.urlListeners.delete(listener) };
+      },
+    },
+    AppState: {
+      addEventListener: (_event: string, listener: (nextState: string) => void) => {
+        state.appStateListeners.add(listener);
+        return { remove: () => state.appStateListeners.delete(listener) };
+      },
+    },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 
@@ -237,9 +279,33 @@ beforeEach(() => {
   state.focused = true;
   state.lastBot.mockReset().mockResolvedValue("");
   state.authSession.mockReset().mockResolvedValue({ type: "cancel" });
+  state.urlListeners.clear();
+  state.appStateListeners.clear();
+  state.openURL.mockReset().mockImplementation(async () => {
+    for (const listener of [...state.urlListeners]) {
+      listener({ url: "rakazo://mcp-oauth?error=access_denied&state=mobile-session" });
+    }
+  });
   queryClient.clear();
   state.headerMenu = false;
-  state.navigation.setOptions.mockReset();
+  state.organization = null;
+  state.headerRight = null;
+  state.search = null;
+  state.navigation.setOptions
+    .mockReset()
+    .mockImplementation(
+      (options: {
+        headerRight?: () => ReactNode;
+        headerSearchBarOptions?: typeof state.search;
+      }) => {
+        if ("headerSearchBarOptions" in options)
+          state.search = options.headerSearchBarOptions ?? null;
+        if ("headerRight" in options) {
+          state.headerRight = options.headerRight ?? null;
+          state.headerChanged?.();
+        }
+      },
+    );
   state.push.mockReset();
   state.marketplace
     .mockReset()
@@ -250,7 +316,11 @@ beforeEach(() => {
     .mockImplementation((proc: string) =>
       proc === "connections/catalog"
         ? catalog.promise
-        : Promise.resolve(proc === "connections/list" ? [account] : []),
+        : proc === "capabilities/catalogSearch"
+          ? Promise.resolve({ enabled: true, results: [] })
+          : proc === "mcp/servers/spaceAccess"
+            ? Promise.resolve({ servers: [], spaces: [] })
+            : Promise.resolve(proc === "connections/list" ? [account] : []),
     );
   container = document.createElement("div");
   document.body.append(container);
@@ -260,7 +330,22 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
 });
-async function render(node: ReactNode = <Integrations />) {
+function subscribeToHeader(onChange: () => void) {
+  state.headerChanged = onChange;
+  return () => {
+    state.headerChanged = null;
+  };
+}
+function IntegrationsWithHeader() {
+  const headerRight = useSyncExternalStore(subscribeToHeader, () => state.headerRight);
+  return (
+    <>
+      {headerRight?.()}
+      <Integrations />
+    </>
+  );
+}
+async function render(node: ReactNode = <IntegrationsWithHeader />) {
   await act(async () => root.render(node));
   await act(flush);
 }
@@ -273,6 +358,11 @@ function cached(catalog: unknown[], connections: unknown[]) {
   queryClient.setQueryData(rpcQuery("connections/list").queryKey, connections as never);
 }
 const listed = () => queryClient.getQueryData(rpcQuery("connections/list").queryKey);
+/** A connected app's row, which opens it. */
+const appRow = (name = "Example app") =>
+  [...container.querySelectorAll("button")].find(
+    (entry) => entry.textContent === `${name}Connected`,
+  );
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((entry) => entry.textContent === label);
 async function typeLabel(value: string) {
@@ -286,12 +376,12 @@ async function typeLabel(value: string) {
 
 it("keeps Search visible and shows rows on a cold load until the first success", async () => {
   await render();
-  expect(container.querySelector('input[placeholder="Search apps"]')).not.toBeNull();
+  expect(state.search).not.toBeNull();
   expect(container.querySelector('[data-testid="integrations-loading"]')?.children).toHaveLength(8);
   await act(async () => catalog.resolve([item]));
   await settle();
   expect(container.querySelector('[data-testid="integrations-loading"]')).toBeNull();
-  expect(container.textContent).toContain("Example appAdded");
+  expect(container.textContent).toContain("Example appConnected");
 });
 it("leads from an app that is also a chat app here to messaging", async () => {
   state.rpc.mockImplementation((proc: string) =>
@@ -316,18 +406,18 @@ it("leads from an app that is also a chat app here to messaging", async () => {
 it("paints the cached list and Added state before replacing it in the background", async () => {
   cached([item], [account]);
   await render();
-  expect(container.textContent).toContain("Example appAdded");
+  expect(container.textContent).toContain("Example appConnected");
   expect(container.querySelector('[data-testid="integrations-loading"]')).toBeNull();
   await act(async () => catalog.resolve([{ ...item, name: "Refreshed app" }]));
   await settle();
-  expect(container.textContent).toContain("Refreshed appAdded");
+  expect(container.textContent).toContain("Refreshed appConnected");
 });
 it("keeps cached rows after a refresh failure and offers Retry", async () => {
   cached([item], [account]);
   await render();
   await act(async () => catalog.reject(new Error("Unavailable")));
   await settle();
-  expect(container.textContent).toContain("Example appAdded");
+  expect(container.textContent).toContain("Example appConnected");
   expect(button("Retry")).toBeDefined();
   state.rpc.mockImplementation((proc: string) =>
     Promise.resolve(
@@ -348,7 +438,9 @@ it("offers Retry on a cold failure without leaving a loading placeholder", async
 it("never shows an answer for a Space that is no longer selected", async () => {
   await render();
   state.space = "space-b";
-  state.rpc.mockResolvedValue([]);
+  state.rpc.mockImplementation((proc: string) =>
+    Promise.resolve(proc === "capabilities/catalogSearch" ? { enabled: true, results: [] } : []),
+  );
   await act(async () => catalog.resolve([item]));
   await settle();
   expect(container.textContent).not.toContain("Example app");
@@ -369,7 +461,7 @@ it("shows the newly selected Space's apps when the screen is opened again", asyn
   expect(container.querySelector('[data-testid="integrations-loading"]')).not.toBeNull();
   await act(async () => pending.resolve([{ ...item, name: "New space app", connected: false }]));
   await settle();
-  expect(container.textContent).toContain("New space appAdd");
+  expect(container.textContent).toContain("New space appConnect");
 });
 it.each(["https://example.test/logo.svg?version=1", "https://example.test/logo.SVG#icon"])(
   "renders SVG catalog artwork: %s",
@@ -438,7 +530,7 @@ it("falls back for absent logos and empty names", async () => {
 it("keeps a rename when a refresh sent before it answers", async () => {
   cached([item], [account]);
   await render();
-  await act(async () => button("Added")?.click());
+  await act(async () => appRow()?.click());
   const renamed = { ...account, displayName: "Renamed" };
   const lists = () => state.rpc.mock.calls.filter(([proc]) => proc === "connections/list").length;
   const before = lists();
@@ -476,13 +568,13 @@ it("stops a connection waiting on the browser, and any app tapped after it, on l
   });
   const begins = () => state.rpc.mock.calls.filter(([proc]) => proc === "connections/begin");
   const adds = () =>
-    [...container.querySelectorAll("button")].filter((b) => b.textContent === "Add");
+    [...container.querySelectorAll("button")].filter((b) => b.textContent === "Connect");
   await act(async () => adds()[0]?.click());
   expect(container.textContent).toContain("Working…");
   await act(async () => {
     adds()[0]?.click();
     state.focused = false;
-    root.render(<Integrations />);
+    root.render(<IntegrationsWithHeader />);
   });
   await settle();
   expect(begins()).toHaveLength(1);
@@ -503,7 +595,7 @@ it("stops polling a connection once another Space is selected", async () => {
     if (proc === "connections/catalog") return Promise.resolve([{ ...item, connected: false }]);
     return Promise.resolve([]);
   });
-  await act(async () => button("Add")?.click());
+  await act(async () => button("Connect")?.click());
   await settle();
   expect(container.textContent).toContain("Working…");
   state.space = "space-b";
@@ -516,12 +608,46 @@ it("stops polling a connection once another Space is selected", async () => {
   expect(state.rpc.mock.calls.filter(([proc]) => proc === "connections/complete")).toHaveLength(1);
 });
 
+it("shows tool permissions loading until the app returns an empty catalog", async () => {
+  cached([item], [account]);
+  const tools = deferred<unknown>();
+  state.rpc.mockImplementation((proc: string) => {
+    if (proc === "connections/tools") return tools.promise;
+    if (proc === "connections/catalog") return Promise.resolve([item]);
+    if (proc === "connections/list") return Promise.resolve([account]);
+    return Promise.resolve([]);
+  });
+  await render();
+  await act(async () => appRow()?.click());
+  const loading = '[role="progressbar"][aria-label="Loading tool permissions…"]';
+  expect(container.querySelector(loading)).not.toBeNull();
+  await act(async () => tools.resolve([]));
+  await settle();
+  expect(container.querySelector(loading)).toBeNull();
+  expect(container.textContent).not.toContain("Tool permissions");
+});
+
+it("shows when the connected app's tool permissions cannot load", async () => {
+  cached([item], [account]);
+  state.rpc.mockImplementation((proc: string) => {
+    if (proc === "connections/tools") return Promise.reject(new Error("Internal server error"));
+    if (proc === "connections/catalog") return Promise.resolve([item]);
+    if (proc === "connections/list") return Promise.resolve([account]);
+    return Promise.resolve([]);
+  });
+  await render();
+  await act(async () => appRow()?.click());
+  await settle();
+
+  expect(container.textContent).toContain("Could not load permissions");
+});
+
 it.each(["Remove", "Uninstall"])(
   "keeps the revoked Added state after %s even if the following refresh fails",
   async (action) => {
     cached([item], [account]);
     await render();
-    await act(async () => button("Added")?.click());
+    await act(async () => appRow()?.click());
     await settle();
     state.rpc.mockImplementation((proc: string) =>
       proc === "connections/catalog" ? Promise.reject(new Error()) : Promise.resolve([]),
@@ -532,7 +658,7 @@ it.each(["Remove", "Uninstall"])(
     expect(container.textContent).toContain("Could not load integrations");
     expect(container.textContent).not.toContain("Could not revoke connection");
     if (action === "Uninstall") {
-      expect(container.querySelector('input[placeholder="Search apps"]')).not.toBeNull();
+      expect(button("Back")).toBeUndefined();
     } else {
       expect(state.rpc.mock.calls.filter(([proc]) => proc === "connections/tools")).toHaveLength(
         toolsCalls + 1,
@@ -554,10 +680,10 @@ it("shows a completed connection before refreshing", async () => {
     if (proc === "connections/catalog") return Promise.reject(new Error());
     return Promise.resolve([]);
   });
-  await act(async () => button("Add")?.click());
+  await act(async () => button("Connect")?.click());
   await settle();
   expect(queryClient.getQueryData(rpcQuery("connections/catalog").queryKey)).toEqual([item]);
-  expect(container.textContent).toContain("Example appAdded");
+  expect(container.textContent).toContain("Example appConnected");
   expect(container.textContent).toContain("Could not load integrations");
   expect(container.textContent).not.toContain("Could not connect");
 });
@@ -567,7 +693,7 @@ it.each(["Add another", "Remove", "Uninstall"])(
   async (action) => {
     cached([item], [account]);
     await render();
-    await act(async () => button("Added")?.click());
+    await act(async () => appRow()?.click());
     state.rpc.mockImplementation((proc: string) => {
       if (proc === "connections/begin" || proc === "connections/revoke")
         return Promise.reject(new Error("Operation rejected"));
@@ -577,7 +703,7 @@ it.each(["Add another", "Remove", "Uninstall"])(
     expect(button(action)).toBeDefined();
     await act(async () => button(action)?.click());
     await settle();
-    expect(container.querySelector('input[placeholder="Search apps"]')).toBeNull();
+    expect(button("Back")).toBeDefined();
     expect(container.textContent).not.toContain("Could not load integrations");
     expect(container.textContent).toContain("Operation rejected");
   },
@@ -591,7 +717,7 @@ it("keeps sources loading when a rename cancels the catalog refresh", async () =
     proc === "capabilities/list" ? sources.promise : original(proc),
   );
   await render();
-  await act(async () => button("Added")?.click());
+  await act(async () => appRow()?.click());
   state.rpc.mockImplementation((proc: string) =>
     proc === "connections/rename"
       ? Promise.resolve({ ...account, displayName: "Renamed" })
@@ -606,10 +732,10 @@ it("keeps sources loading when a rename cancels the catalog refresh", async () =
     ]),
   );
   await act(async () => button("Back")?.click());
-  expect(container.querySelector('[data-testid="tool-source"]')?.textContent).toContain(
-    "Installed source",
-  );
-  expect(button("Remove")).toBeDefined();
+  const source = container.querySelector<HTMLElement>('[data-testid="tool-source"]');
+  expect(source?.textContent).toContain("Installed source");
+  await act(async () => source?.click());
+  expect(state.push).toHaveBeenCalledWith({ pathname: "/tool-source", params: { id: "source-a" } });
 });
 
 it("keeps loaded plugins showing while the screen reads them again", async () => {
@@ -627,27 +753,29 @@ it("keeps loaded plugins showing while the screen reads them again", async () =>
 });
 
 it("waits for the new Space's plugins after a switch with a cached empty catalog", async () => {
-  const guidance = "Managed apps haven’t been enabled on this server.";
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
-  expect(container.textContent).toContain(guidance);
+  await searchFor("missing");
+  await vi.waitFor(() => expect(container.textContent).toContain("No apps match your search."));
   state.focused = false;
   await render();
   state.space = "space-b";
   cached([], []);
   const finishPlugins = deferred<unknown>();
   state.marketplace.mockReturnValue(finishPlugins.promise);
-  state.rpc.mockResolvedValue([]);
+  state.rpc.mockImplementation((proc: string) =>
+    Promise.resolve(proc === "capabilities/catalogSearch" ? { enabled: true, results: [] } : []),
+  );
   state.focused = true;
   await render();
   expect(container.querySelector('[data-testid="integrations-loading"]')).toBeNull();
-  expect(container.textContent).not.toContain(guidance);
+  expect(container.textContent).not.toContain("No apps match your search.");
   await act(async () =>
     finishPlugins.resolve({ entries: [], unavailableRegistries: [], skippedEntries: 0 }),
   );
   await settle();
-  expect(container.textContent).toContain(guidance);
+  await vi.waitFor(() => expect(container.textContent).toContain("No apps match your search."));
 });
 
 it.each(["rename", "revoke", "uninstall", "connect"])(
@@ -655,7 +783,7 @@ it.each(["rename", "revoke", "uninstall", "connect"])(
   async (action) => {
     cached([item], [account]);
     await render();
-    await act(async () => button("Added")?.click());
+    await act(async () => appRow()?.click());
     const pending = deferred<unknown>();
     const original = state.rpc.getMockImplementation()!;
     state.rpc.mockImplementation((proc: string) => {
@@ -698,14 +826,14 @@ it.each(["rename", "revoke", "uninstall", "connect"])(
     state.focused = true;
     await render();
     await settle();
-    expect(container.textContent).toContain("New space appAdd");
+    expect(container.textContent).toContain("New space appConnect");
     await act(async () =>
       pending.resolve({ ...account, displayName: "Old space rename", status: "connected" }),
     );
     await settle();
     expect(listed()).toEqual([]);
     expect(container.textContent).not.toContain("Old space rename");
-    expect(container.textContent).toContain("New space appAdd");
+    expect(container.textContent).toContain("New space appConnect");
   },
 );
 
@@ -758,7 +886,8 @@ it("shows registered MCP servers with connector initials and sentence case statu
     "BBroken serverNot working",
     "EExpired serverNeeds sign-inReconnect",
   ]);
-  for (const row of [...rows].slice(0, 4)) expect(row.querySelector("button")).toBeNull();
+  // The row itself opens the server; only a server waiting on sign-in adds Connect beside it.
+  for (const row of [...rows].slice(0, 4)) expect(row.querySelectorAll("button")).toHaveLength(1);
   expect(rows[0]?.querySelector('[data-symbol="checkmark"]')?.getAttribute("data-color")).toBe(
     "green",
   );
@@ -773,18 +902,14 @@ it("shows registered MCP servers with connector initials and sentence case statu
     rows[4]?.querySelector('[data-symbol="exclamationmark.triangle"]')?.getAttribute("data-color"),
   ).toBe("orange");
 
-  const search = container.querySelector('input[placeholder="Search apps"]') as HTMLInputElement;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
-      search,
-      "saved",
-    );
-    search.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await searchFor("saved");
   const matches = container.querySelectorAll('[data-testid="registered-mcp-server"]');
   expect([...matches].map((row) => row.textContent)).toEqual(["SSaved serverConnected"]);
   expect(container.textContent?.match(/Saved server/g)).toHaveLength(1);
   expect(container.textContent).not.toContain("No apps match your search.");
+
+  await act(async () => matches[0]?.querySelector("button")?.click());
+  expect(state.push).toHaveBeenCalledWith({ pathname: "/mcp-server", params: { id: "saved" } });
 });
 
 const plugin = {
@@ -921,7 +1046,7 @@ it("lists a plugin connector under Apps, with its servers kept under the plugin"
   await settle();
   // An install from before parts could be chosen has both; its skills are listed in Skills.
   expect(container.querySelector('[data-testid="connected-apps"]')?.textContent).toBe(
-    "AppsCCalcom1 connectorSign in",
+    "AppsExample appConnectedCCalcom1 connectorSign in",
   );
   expect(container.querySelector('[data-testid="connected-skills"]')).toBeNull();
   expect(container.querySelectorAll('[data-testid="registered-mcp-server"]')).toHaveLength(0);
@@ -997,7 +1122,7 @@ it.each([
     await act(async () => catalog.resolve([item]));
     await settle();
     expect(container.querySelector('[data-testid="connected-apps"]')?.textContent).toBe(
-      `AppsCCalcom1 connector${action}`,
+      `AppsExample appConnectedCCalcom1 connector${action}`,
     );
   },
 );
@@ -1014,10 +1139,78 @@ async function openMcpSource() {
   expect(container.querySelector('input[placeholder="https://example.com/mcp"]')).not.toBeNull();
 }
 
+it("adds an MCP server for the organization when its admin chooses it", async () => {
+  state.organization = { name: "Acme", role: "admin", memberCount: 3 };
+  const fallback = state.rpc.getMockImplementation();
+  state.rpc.mockImplementation((proc: string, args: unknown) =>
+    proc === "mcp/servers/createForOrganization"
+      ? Promise.resolve({ id: "org-server", name: "Custom connector", enabled: true })
+      : fallback?.(proc, args),
+  );
+  await openMcpSource();
+  await press("Everyone in Acme Organization");
+  await press("Bearer");
+  const input = (placeholder: string) =>
+    container.querySelector(`input[placeholder="${placeholder}"]`) as HTMLInputElement;
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setValue?.call(input("https://example.com/mcp"), "https://tracker.example.test/mcp");
+    input("https://example.com/mcp").dispatchEvent(new Event("input", { bubbles: true }));
+    setValue?.call(input("Bearer token"), "demo-secret-not-real");
+    input("Bearer token").dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Verify and add");
+
+  expect(state.rpc).toHaveBeenCalledWith(
+    "mcp/servers/createForOrganization",
+    expect.objectContaining({
+      endpoint: "https://tracker.example.test/mcp",
+      secret: "demo-secret-not-real",
+    }),
+    expect.anything(),
+  );
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "capabilities/install",
+    expect.anything(),
+    expect.anything(),
+  );
+});
+
+it("offers no organization choice to a member who is not an admin", async () => {
+  state.organization = { name: "Acme", role: "member", memberCount: 3 };
+  await openMcpSource();
+  expect(container.textContent).not.toContain("Just me");
+});
+
+it("marks an organization's server and offers its sign-in only to who can manage it", async () => {
+  const fallback = state.rpc.getMockImplementation();
+  state.rpc.mockImplementation((proc: string, args: unknown) =>
+    proc === "mcp/servers/list"
+      ? Promise.resolve([
+          {
+            id: "org-server",
+            name: "Tracker",
+            enabled: true,
+            organization: true,
+            manageable: false,
+            oauthStatus: "reconnect",
+            health: { status: "unknown" },
+          },
+        ])
+      : fallback?.(proc, args),
+  );
+  await render();
+  await act(async () => catalog.resolve([]));
+  await settle();
+  const row = container.querySelector('[data-testid="registered-mcp-server"]');
+  expect(row?.textContent).toContain("Organization");
+  expect(row?.textContent).not.toContain("Reconnect");
+});
+
 it("saves native MCP API key auth as a named encrypted header", async () => {
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install"
+    proc === "mcp/servers/create"
       ? Promise.resolve({ id: "source-key", kind: "mcp", name: "Custom connector" })
       : fallback?.(proc, args),
   );
@@ -1041,14 +1234,33 @@ it("saves native MCP API key auth as a named encrypted header", async () => {
       ?.click();
   });
   expect(state.rpc).toHaveBeenCalledWith(
-    "capabilities/install",
+    "mcp/servers/create",
     expect.objectContaining({
-      kind: "mcp",
-      credential: "demo-secret-not-real",
-      config: { preset: "custom", auth: { type: "header", name: "x-api-key" } },
+      headers: { "x-api-key": "demo-secret-not-real" },
     }),
     expect.anything(),
   );
+});
+
+it("opens the saved server for client setup when registration is restricted", async () => {
+  const fallback = state.rpc.getMockImplementation();
+  state.rpc.mockImplementation((proc: string, args: unknown) => {
+    if (proc === "mcp/servers/create") return Promise.resolve({ id: "restricted" });
+    if (proc === "mcp/oauth/begin")
+      return Promise.reject(
+        Object.assign(new Error("missing client"), { code: MCP_OAUTH_CLIENT_REQUIRED }),
+      );
+    return fallback?.(proc, args);
+  });
+  await openMcpSource();
+  await press("OAuth");
+  await press("Verify and add");
+  await settle();
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/mcp-server",
+    params: { id: "restricted" },
+  });
+  expect(state.openURL).not.toHaveBeenCalled();
 });
 
 it("registers an OAuth MCP server and starts the existing browser callback flow", async () => {
@@ -1079,8 +1291,7 @@ it("registers an OAuth MCP server and starts the existing browser callback flow"
     }
     return fallback?.(proc, args);
   });
-  const browser = deferred<{ type: "success"; url: string }>();
-  state.authSession.mockReturnValue(browser.promise);
+  state.openURL.mockResolvedValueOnce(undefined);
   await openMcpSource();
   await act(async () => {
     [...container.querySelectorAll("button")]
@@ -1104,20 +1315,16 @@ it("registers an OAuth MCP server and starts the existing browser callback flow"
     { serverId: "oauth-server", client: "mobile" },
     expect.anything(),
   );
-  expect(state.authSession).toHaveBeenCalledWith(
-    "https://identity.example.test/authorize",
-    "rakazo://mcp-oauth",
-  );
+  expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize");
 
   const row = () => container.querySelector('[data-testid="registered-mcp-server"]');
   expect(row()?.textContent).toBe("TTestNot connectedConnect");
 
-  await act(async () =>
-    browser.resolve({
-      type: "success",
-      url: "rakazo://mcp-oauth?code=code-1&state=mobile-session",
-    }),
-  );
+  await act(async () => {
+    for (const listener of [...state.urlListeners]) {
+      listener({ url: "rakazo://mcp-oauth?code=code-1&state=mobile-session" });
+    }
+  });
   await settle();
   expect(state.rpc).toHaveBeenCalledWith(
     "mcp/oauth/complete",
@@ -1174,10 +1381,7 @@ it("saves a sign-in preset at its default address and signs in through the in-ap
     { serverId: "gateway-server", client: "mobile" },
     expect.anything(),
   );
-  expect(state.authSession).toHaveBeenCalledWith(
-    "https://gateway.example.test/authorize",
-    "rakazo://mcp-oauth",
-  );
+  expect(state.openURL).toHaveBeenCalledWith("https://gateway.example.test/authorize");
 });
 
 const expiredServer = {
@@ -1257,16 +1461,15 @@ it("starts the browser sign-in for a new OAuth server when the following refresh
   await press("Verify and add");
   expect(container.querySelector('input[placeholder="https://example.com/mcp"]')).toBeNull();
   expect(container.textContent).toContain("Could not load integrations");
-  expect(state.authSession).toHaveBeenCalledWith(
+  expect(state.openURL).toHaveBeenCalledWith(
     "https://identity.example.test/authorize-after-failed-refresh",
-    "rakazo://mcp-oauth",
   );
 });
 
 it("keeps the form open and reports a source that could not be added", async () => {
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install" ? Promise.reject(new Error()) : fallback?.(proc, args),
+    proc === "mcp/servers/create" ? Promise.reject(new Error()) : fallback?.(proc, args),
   );
   await openMcpSource();
   await press("Verify and add");
@@ -1292,7 +1495,7 @@ it("does not start an OAuth source's sign-in once the screen is left", async () 
     expect.anything(),
     expect.anything(),
   );
-  expect(state.authSession).not.toHaveBeenCalled();
+  expect(state.openURL).not.toHaveBeenCalled();
 });
 
 it.each(["Space", "form"])(
@@ -1301,7 +1504,7 @@ it.each(["Space", "form"])(
     const fallback = state.rpc.getMockImplementation();
     const installed = deferred<unknown>();
     state.rpc.mockImplementation((proc: string, args: unknown) =>
-      proc === "capabilities/install" ? installed.promise : fallback?.(proc, args),
+      proc === "mcp/servers/create" ? installed.promise : fallback?.(proc, args),
     );
     await openMcpSource();
     await press("Verify and add");
@@ -1324,7 +1527,7 @@ it("adds a source once when tapped again while a sign-in is still starting", asy
   const unanswered = new Promise(() => undefined);
   state.rpc.mockImplementation((proc: string, args: unknown) => {
     if (proc === "mcp/servers/list") return Promise.resolve([expiredServer]);
-    if (proc === "mcp/oauth/begin" || proc === "capabilities/install") return unanswered;
+    if (proc === "mcp/oauth/begin" || proc === "mcp/servers/create") return unanswered;
     return fallback?.(proc, args);
   });
   await render();
@@ -1334,7 +1537,7 @@ it("adds a source once when tapped again while a sign-in is still starting", asy
   await press("MCP server");
   await press("Verify and add");
   await press("Verify and add");
-  expect(state.rpc.mock.calls.filter(([proc]) => proc === "capabilities/install")).toHaveLength(1);
+  expect(state.rpc.mock.calls.filter(([proc]) => proc === "mcp/servers/create")).toHaveLength(1);
 });
 
 it("keeps a failed MCP sign-in through a refresh until Retry", async () => {
@@ -1372,7 +1575,7 @@ it("starts the next app at once when a waiting connection is replaced, without r
     return new Promise(() => undefined);
   });
   const adds = () =>
-    [...container.querySelectorAll("button")].filter((b) => b.textContent === "Add");
+    [...container.querySelectorAll("button")].filter((b) => b.textContent === "Connect");
   await act(async () => adds()[0]?.click());
   const catalogReads = () =>
     state.rpc.mock.calls.filter(([proc]) => proc === "connections/catalog").length;
@@ -1396,7 +1599,7 @@ it("does not tell onboarding about an app once another Space is selected", async
   });
   const lastBotRead = deferred<string>();
   state.lastBot.mockReturnValue(lastBotRead.promise);
-  await act(async () => button("Add")?.click());
+  await act(async () => button("Connect")?.click());
   await settle();
   state.space = "space-b";
   lastBotRead.resolve("bot-a");
@@ -1420,7 +1623,7 @@ it("does not tell onboarding about an app once the screen is left", async () => 
   });
   const lastBotRead = deferred<string>();
   state.lastBot.mockReturnValue(lastBotRead.promise);
-  await act(async () => button("Add")?.click());
+  await act(async () => button("Connect")?.click());
   await settle();
   state.focused = false;
   await render();
@@ -1433,7 +1636,7 @@ it("shows what a partial uninstall revoked without reading the lists again", asy
   const second = { ...account, id: "account-b", displayName: "Second" };
   cached([item], [account, second]);
   await render();
-  await act(async () => button("Added")?.click());
+  await act(async () => appRow()?.click());
   state.rpc.mockImplementation((proc: string, input?: { connectionId?: string }) =>
     proc === "connections/revoke" && input?.connectionId === second.id
       ? Promise.reject(new Error("Operation rejected"))
@@ -1452,7 +1655,7 @@ it("shows what a partial uninstall revoked without reading the lists again", asy
 it("keeps an app open when its uninstall finishes on a later visit", async () => {
   cached([item], [account]);
   await render();
-  await act(async () => button("Added")?.click());
+  await act(async () => appRow()?.click());
   const revoked = deferred<unknown>();
   state.rpc.mockImplementation((proc: string) =>
     proc === "connections/revoke"
@@ -1466,31 +1669,67 @@ it("keeps an app open when its uninstall finishes on a later visit", async () =>
   await render();
   await act(async () => revoked.resolve({ ok: true }));
   await settle();
-  expect(container.querySelector('input[placeholder="Search apps"]')).toBeNull();
+  expect(button("Back")).toBeDefined();
+});
+
+it("lists a connected app once, under Apps, until a search", async () => {
+  cached([item, { ...item, slug: "other", name: "Other app", connected: false }], [account]);
+  await render();
+  const apps = container.querySelector('[data-testid="connected-apps"]');
+  expect(apps?.textContent).toBe("AppsExample appConnected");
+  expect(container.textContent?.match(/Example app/g)).toHaveLength(1);
+  expect(button("Connect")).toBeDefined();
+  await searchFor("example");
+  expect(container.querySelector('[data-testid="connected-apps"]')).toBeNull();
+  expect(appRow()).toBeDefined();
 });
 
 it("closes an open app for good when another Space is selected", async () => {
   cached([item], [account]);
   await render();
-  await act(async () => button("Added")?.click());
-  expect(container.querySelector('input[placeholder="Search apps"]')).toBeNull();
+  await act(async () => appRow()?.click());
+  expect(button("Back")).toBeDefined();
   state.space = "space-b";
   await render();
   state.space = "space-a";
   cached([item], [account]);
   await render();
-  expect(container.querySelector('input[placeholder="Search apps"]')).not.toBeNull();
+  expect(button("Back")).toBeUndefined();
+});
+
+it("restores connected apps when search text is cleared before the next render", async () => {
+  cached([item], [account]);
+  await render();
+  const search = state.search!;
+  await act(async () => {
+    search.onChangeText({ nativeEvent: { text: "example" } });
+    search.onChangeText({ nativeEvent: { text: "" } });
+  });
+  expect(container.querySelector('[data-testid="connected-apps"]')).not.toBeNull();
+});
+
+it("keeps the search over an open app and returns to the results on a new search", async () => {
+  cached([item], [account]);
+  await render();
+  await searchFor("example");
+  await act(async () => appRow()?.click());
+  expect(button("Back")).toBeDefined();
+  expect(state.search).not.toBeNull();
+  await searchFor("exam");
+  expect(button("Back")).toBeUndefined();
+  expect(container.textContent).toContain("Example app");
 });
 
 it("clears a failed add when another type is picked from the header menu", async () => {
   state.headerMenu = true;
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install" ? Promise.reject(new Error()) : fallback?.(proc, args),
+    proc === "mcp/servers/create" ? Promise.reject(new Error()) : fallback?.(proc, args),
   );
   const pick = (label: string) =>
     act(async () =>
-      state.navigation.setOptions.mock.lastCall?.[0]
+      state.navigation.setOptions.mock.calls
+        .findLast(([options]) => options.unstable_headerRightItems)?.[0]
         .unstable_headerRightItems()[0]
         .menu.items.find((entry: { label: string }) => entry.label === label)
         .onPress(),
@@ -1506,11 +1745,7 @@ it("clears a failed add when another type is picked from the header menu", async
 });
 
 async function searchFor(text: string) {
-  const search = container.querySelector('input[placeholder="Search apps"]') as HTMLInputElement;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, text);
-    search.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await act(async () => state.search?.onChangeText({ nativeEvent: { text } }));
 }
 
 const catalogResult = (auth: { type: string } | null) => ({
@@ -1569,23 +1804,21 @@ function mockCatalogConnect() {
   });
 }
 
-it("looks a search up in the public catalog only when asked, and signs in from there", async () => {
+it("auto-searches the public catalog when nothing matches locally, and signs in from there", async () => {
   mockCatalogConnect();
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
   await searchFor("tracker");
-  expect(container.textContent).toContain("No apps match your search.");
-  expect(state.rpc).not.toHaveBeenCalledWith("capabilities/catalogSearch", expect.anything());
-
-  await press("Search public MCP directory");
-  expect(state.rpc).toHaveBeenCalledWith(
-    "capabilities/catalogSearch",
-    { query: "tracker", usePublicCatalog: true },
-    expect.anything(),
+  await vi.waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "capabilities/catalogSearch",
+      { query: "tracker", usePublicCatalog: true },
+      expect.anything(),
+    ),
   );
   const rows = () => container.querySelector('[data-testid="integration-catalog-search"]');
-  expect(rows()?.textContent).toBe("TTrackerConnect");
+  await vi.waitFor(() => expect(rows()?.textContent).toBe("TTrackerConnect"));
   expect(container.textContent).not.toContain("No apps match your search.");
 
   await press("Connect");
@@ -1594,10 +1827,7 @@ it("looks a search up in the public catalog only when asked, and signs in from t
     { name: "Tracker", endpoint: "https://mcp.tracker.example/mcp", client: "mobile" },
     expect.anything(),
   );
-  expect(state.authSession).toHaveBeenCalledWith(
-    "https://identity.example.test/authorize",
-    "rakazo://mcp-oauth",
-  );
+  expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize");
   expect(state.rpc).not.toHaveBeenCalledWith(
     "mcp/oauth/complete",
     expect.anything(),
@@ -1609,6 +1839,7 @@ it("looks a search up in the public catalog only when asked, and signs in from t
 
 it("offers Connect on a catalog server whose sign-in failed", async () => {
   mockCatalogConnect();
+  state.openURL.mockRejectedValue(new Error("The browser could not open"));
   state.authSession.mockRejectedValue(new Error("The browser could not open"));
   await render();
   await act(async () => catalog.resolve([]));
@@ -1629,8 +1860,7 @@ it("shows a catalog server added while another category was open", async () => {
     skippedEntries: 0,
   });
   mockCatalogConnect();
-  const browser = deferred<{ type: "cancel" }>();
-  state.authSession.mockReturnValue(browser.promise);
+  state.openURL.mockResolvedValueOnce(undefined);
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
@@ -1638,7 +1868,11 @@ it("shows a catalog server added while another category was open", async () => {
   await press("Search public MCP directory");
   await press("Connect");
   await press("Security & Ops");
-  await act(async () => browser.resolve({ type: "cancel" }));
+  await act(async () => {
+    for (const listener of [...state.urlListeners]) {
+      listener({ url: "rakazo://mcp-oauth?error=access_denied&state=mobile-session" });
+    }
+  });
   await settle();
   await press("All");
 
@@ -1685,4 +1919,58 @@ it("does not say nothing matched when the screen lists a match but the catalog f
 
   expect(container.textContent).toContain("Example app");
   expect(container.textContent).not.toContain("No apps match your search.");
+});
+
+it("installs a self-hosted Postiz API preset with an API key instead of MCP OAuth", async () => {
+  const fallback = state.rpc.getMockImplementation();
+  state.rpc.mockImplementation((proc: string, args: unknown) => {
+    if (proc === "capabilities/sourcePresets") {
+      return Promise.resolve([
+        {
+          id: "postiz-api",
+          name: "Postiz",
+          kind: "api",
+          description: "Schedule and publish social media posts",
+          site: "https://postiz.com",
+          url: "https://api.postiz.com/public/v1",
+          credentialHelpUrl: "https://platform.postiz.com/settings",
+        },
+      ]);
+    }
+    if (proc === "capabilities/install") return Promise.resolve({ id: "cap-postiz" });
+    return fallback?.(proc, args);
+  });
+  await render();
+  await act(async () => catalog.resolve([]));
+  await settle();
+
+  await press("Connect");
+  expect(container.querySelector('input[placeholder="API key"]')).not.toBeNull();
+  expect(container.querySelector('input[aria-label="API key header name"]')).toBeNull();
+  expect(container.textContent).toContain("Get your API key");
+
+  const keyInput = container.querySelector<HTMLInputElement>('input[placeholder="API key"]')!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(keyInput, "synthetic-mobile-postiz-key");
+    keyInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Verify and add");
+
+  expect(state.rpc).toHaveBeenCalledWith(
+    "capabilities/install",
+    {
+      kind: "api",
+      name: "Postiz",
+      source: "https://api.postiz.com/public/v1",
+      credential: "synthetic-mobile-postiz-key",
+      config: { preset: "postiz-api" },
+    },
+    expect.anything(),
+  );
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "mcp/servers/create",
+    expect.anything(),
+    expect.anything(),
+  );
 });

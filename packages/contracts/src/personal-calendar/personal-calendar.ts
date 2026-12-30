@@ -146,15 +146,14 @@ export const CalendarResults = {
   create_reminder: z.object({ id: key, list: ReminderList }),
   complete_reminder: z.object({ id: key, list: ReminderList }),
 };
-export type CalendarResult<Action extends keyof typeof CalendarActions> = z.infer<
-  (typeof CalendarResults)[Action]
->;
 export type CalendarRef = z.infer<typeof CalendarRef>;
 export type CalendarInfo = z.infer<typeof CalendarInfo>;
 export type CalendarEvent = z.infer<typeof Occurrence>;
 
 export const CalendarFailure = z.object({
   status: z.enum(["denied", "cancelled", "unavailable", "unsupported", "expired", "uncertain"]),
+  /** What the provider said went wrong and what fixes it, when it said. */
+  detail: z.string().max(1000).optional(),
 });
 export const CalendarResponse = z.discriminatedUnion("status", [
   z.object({ status: z.literal("ok"), data: z.unknown() }),
@@ -167,15 +166,18 @@ export function calendarOperationSource(operation: CalendarOperation) {
   return "calendar" in operation.input ? operation.input.calendar.source : "device";
 }
 
-export const NativeCalendarDeviceKey = z.uuidv4();
+/** Reminders live in their own app on Apple devices, apart from event calendars. */
+export function isReminderOperation(
+  operation: CalendarOperation,
+): operation is Extract<
+  CalendarOperation,
+  { action: "list_reminders" | "create_reminder" | "complete_reminder" }
+> {
+  const { action } = operation;
+  return (
+    action === "list_reminders" || action === "create_reminder" || action === "complete_reminder"
+  );
+}
 
 export const NATIVE_CALENDAR_WINDOW_MS = 90_000;
-
-export const NativeCalendarRequest = z.object({
-  id: key,
-  runId: key,
-  threadId: key,
-  remainingMs: z.number().int().min(0).max(NATIVE_CALENDAR_WINDOW_MS),
-  operation: CalendarOperation,
-});
-export type NativeCalendarRequest = z.infer<typeof NativeCalendarRequest>;
+export const NATIVE_DEVICE_START_WINDOW_MS = 15_000;

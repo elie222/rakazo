@@ -231,12 +231,12 @@ describe("voiceAccountIssue", () => {
   it.each([
     ["a rate limit", 429, { error: { message: "Slow down", code: "rate_limit_exceeded" } }],
     [
-      "an OpenAI per-minute limit",
+      "an OpenAI per-minute limit that points to billing",
       429,
       {
         error: {
           message:
-            "Rate limit reached for tts-1 on requests per min (RPM). Please try again in 20s.",
+            "Rate limit reached for tts-1 on requests per min (RPM). Please try again in 20s. Visit https://platform.openai.com/account/billing to add a payment method.",
           code: "rate_limit_exceeded",
         },
       },

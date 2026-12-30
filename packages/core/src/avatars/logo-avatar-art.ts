@@ -1,4 +1,4 @@
-import { botEyeColor } from "@rakazo/ui-tokens";
+import { botEyeColor, lightTokens } from "@rakazo/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import { contrastRatio } from "./bot-avatar-colors.js";
 
@@ -19,7 +19,7 @@ export const LOGO_AVATAR_EYES: AvatarEyes = {
 /** Dark eyes while they read on the body, otherwise whichever page color contrasts more. */
 export function logoAvatarEyeInk(
   bodyColor: string,
-  page: { background: string; foreground: string },
+  page: { background: string; foreground: string } = lightTokens,
 ): string {
   if (contrastRatio(bodyColor, botEyeColor) >= 3.5) return botEyeColor;
   return contrastRatio(bodyColor, page.foreground) >= contrastRatio(bodyColor, page.background)

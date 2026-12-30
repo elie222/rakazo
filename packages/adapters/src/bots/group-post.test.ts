@@ -12,7 +12,7 @@ const run = {
 const group = { id: "group-1", name: "Launch" };
 
 function harness(options: { member?: boolean; existing?: { id: string } } = {}) {
-  const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1" }));
+  const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1", seq: 3 }));
   const tx = {
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async (..._args: unknown[]) => [{ id: "group-1" }]),
@@ -27,7 +27,6 @@ function harness(options: { member?: boolean; existing?: { id: string } } = {}) 
       findUnique: vi.fn(async () => ({ status: "running", userId: "user-1" })),
       create: vi.fn(),
     },
-    task: { create: vi.fn() },
     message: {
       findUnique: vi.fn(async (_args: unknown) => options.existing ?? null),
       create: messageCreate,
@@ -75,7 +74,11 @@ describe("posting into a group", () => {
     });
     expect(tx.event.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ type: "thread.message.created", threadId: "thread-group" }),
+        data: expect.objectContaining({
+          type: "thread.message.created",
+          threadId: "thread-group",
+          payload: expect.objectContaining({ messageId: "message-1", seq: 3 }),
+        }),
       }),
     );
     expect(deps.events.notify).toHaveBeenCalledWith("thread-group", expect.any(Number));
@@ -87,7 +90,6 @@ describe("posting into a group", () => {
     await postToGroup(deps as never, run, group, { message: "@B take a look" });
 
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
   });
 
   it("returns the first post when the same call runs again", async () => {

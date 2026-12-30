@@ -9,8 +9,11 @@ const { rpc, alert, removeFromSearchInbox, captureApiRequestContext } = vi.hoist
   alert: vi.fn(),
   removeFromSearchInbox: vi.fn(),
 }));
-const session = vi.hoisted(() => ({ generation: 2 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => session.generation }));
+const session = vi.hoisted(() => ({ generation: 2, account: undefined as number | undefined }));
+vi.mock("../api/session", () => ({
+  currentSessionGeneration: () => session.generation,
+  currentSessionAccountGeneration: () => session.account ?? session.generation,
+}));
 vi.mock("../api/api", () => ({ rpc, captureApiRequestContext }));
 vi.mock("../search/search-inbox", () => ({ removeFromSearchInbox }));
 vi.mock("react-native", () => ({ Alert: { alert } }));
@@ -20,13 +23,16 @@ import {
   confirmDeleteBot,
   confirmDeleteGroup,
   deleteGroup,
+  hasPendingBotDeletion,
   restoreArchivedBot,
+  subscribeBotDeletion,
 } from "./bot-lifecycle";
 
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
   session.generation = 2;
+  session.account = undefined;
   vi.resetAllMocks();
   rpc.mockResolvedValue([]);
   captureApiRequestContext.mockResolvedValue({
@@ -56,23 +62,115 @@ describe("archived bot lifecycle", () => {
       "destructive",
     ]);
   });
-  it("removes the row only after the selected deletion succeeds", async () => {
+  it("shows progress while deleting and removes the row after success", async () => {
     const deleted = vi.fn();
-    rpc.mockResolvedValueOnce([]).mockResolvedValueOnce({ ok: true });
-    await confirmDeleteBot({ id: "bot-fixture", name: "Fixture" }, deleted);
-    await alert.mock.calls[0]![2][1].onPress();
-    await Promise.resolve();
-    expect(rpc).toHaveBeenCalledWith(
-      "bots/remove",
-      {
-        botId: "bot-fixture",
-        deleteMemories: false,
-      },
-      expect.objectContaining({ skipSpaceAuthRecovery: true }),
-    );
+    const progress = vi.fn(() => hasPendingBotDeletion());
+    const unsubscribe = subscribeBotDeletion(progress);
+    const removal = deferred<{ ok: true }>();
+    rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
+    try {
+      await confirmDeleteBot({ id: "bot-fixture", name: "Fixture" }, deleted);
+      expect(progress).not.toHaveBeenCalled();
+      alert.mock.calls[0]![2][1].onPress();
+      expect(progress).toHaveReturnedWith(true);
+      expect(deleted).not.toHaveBeenCalled();
+      expect(removeFromSearchInbox).not.toHaveBeenCalled();
+
+      removal.resolve({ ok: true });
+      await removal.promise;
+      expect(progress).toHaveLastReturnedWith(false);
+    } finally {
+      removal.resolve({ ok: true });
+      unsubscribe();
+    }
     expect(removeFromSearchInbox).toHaveBeenCalledWith("bot-fixture");
     expect(deleted).toHaveBeenCalledOnce();
   });
+});
+
+it.each(["succeeded", "failed"] as const)(
+  "settles a deletion that %s for a reopened visit without asking again",
+  async (outcome) => {
+    const bot = { id: "bot-fixture", name: "Fixture" };
+    const result = { ok: true, removedGroupIds: ["removed-group"] };
+    const removal = deferred<typeof result>();
+    const firstDeleted = vi.fn();
+    const repeatedDeleted = vi.fn();
+    const reopenedDeleted = vi.fn();
+    const firstFinished = vi.fn();
+    const reopenedFinished = vi.fn();
+    let firstCurrent = true;
+    const firstVisit = () => firstCurrent;
+    rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
+    await confirmDeleteBot(bot, firstDeleted, firstVisit, undefined, firstFinished);
+    alert.mock.calls[0]![2][1].onPress();
+    expect(firstFinished).toHaveBeenCalledOnce();
+    try {
+      await confirmDeleteBot(bot, repeatedDeleted, firstVisit);
+      firstCurrent = false;
+      await confirmDeleteBot(bot, reopenedDeleted, () => true, undefined, reopenedFinished);
+      expect(alert).toHaveBeenCalledOnce();
+      expect(rpc.mock.calls.map(([procedure]) => procedure)).toEqual([
+        "bots/removePreview",
+        "bots/remove",
+      ]);
+      expect(hasPendingBotDeletion()).toBe(true);
+      expect(reopenedFinished).toHaveBeenCalledOnce();
+    } finally {
+      if (outcome === "failed") removal.reject(new Error("offline"));
+      else removal.resolve(result);
+      await removal.promise.catch(() => undefined);
+    }
+
+    if (outcome === "failed") {
+      expect(alert).toHaveBeenCalledTimes(2);
+      expect(alert).toHaveBeenLastCalledWith("Could not delete bot", "Try again.");
+      expect(firstDeleted).not.toHaveBeenCalled();
+      expect(reopenedDeleted).not.toHaveBeenCalled();
+    } else {
+      expect(alert).toHaveBeenCalledOnce();
+      expect(firstDeleted).toHaveBeenCalledExactlyOnceWith(result.removedGroupIds);
+      expect(reopenedDeleted).toHaveBeenCalledExactlyOnceWith(result.removedGroupIds);
+    }
+    expect(firstFinished).toHaveBeenCalledOnce();
+    expect(repeatedDeleted).not.toHaveBeenCalled();
+    expect(reopenedFinished).toHaveBeenCalledOnce();
+    expect(hasPendingBotDeletion()).toBe(false);
+  },
+);
+
+it("joins a matching in-flight deletion after the same account rotates its token", async () => {
+  const bot = { id: "bot-fixture", name: "Fixture" };
+  const originalContext = {
+    apiBase: "https://example.test",
+    headers: { "x-rakazo-space-id": "space-a" },
+    sessionGeneration: 2,
+  };
+  const rotatedContext = { ...originalContext, sessionGeneration: 3 };
+  const result = { ok: true, alreadyRemoved: true, removedGroupIds: ["removed-group"] };
+  const removal = deferred<typeof result>();
+  const firstDeleted = vi.fn();
+  const rotatedDeleted = vi.fn();
+  rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
+  await confirmDeleteBot(bot, firstDeleted, () => true, originalContext);
+  alert.mock.lastCall?.[2][1].onPress();
+  try {
+    session.account = session.generation;
+    session.generation += 1;
+    expect(hasPendingBotDeletion()).toBe(true);
+    await confirmDeleteBot(bot, rotatedDeleted, () => true, rotatedContext);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls.map(([procedure]) => procedure)).toEqual([
+      "bots/removePreview",
+      "bots/remove",
+    ]);
+  } finally {
+    removal.resolve(result);
+    await removal.promise;
+  }
+  expect(firstDeleted).not.toHaveBeenCalled();
+  expect(rotatedDeleted).toHaveBeenCalledExactlyOnceWith(result.removedGroupIds, rotatedContext);
+  expect(hasPendingBotDeletion()).toBe(false);
 });
 
 describe("group deletion", () => {
@@ -121,6 +219,7 @@ it("keeps deletion bound to the archived bot's space through confirmation", asyn
     {
       requestContext,
       skipSpaceAuthRecovery: true,
+      timeoutMs: 120_000,
     },
   );
   expect(deleted).toHaveBeenCalledOnce();
@@ -132,6 +231,82 @@ it("keeps deletion bound to the archived bot's space through confirmation", asyn
 });
 
 describe("bot deletion preview", () => {
+  it.each([false, true])(
+    "warns before an overlapping delete can affect more groups (first delete in flight=%s)",
+    async (alreadyDeleting) => {
+      const first = { id: "first-bot", name: "First" };
+      const second = { id: "second-bot", name: "Second" };
+      const groups = [{ id: "shared-group", name: "Shared group" }];
+      const removal = deferred<{ ok: true }>();
+      const chooseKeep = (dialog: number) => alert.mock.calls[dialog]![2][1].onPress();
+      const removeCount = () =>
+        rpc.mock.calls.filter(([method]) => method === "bots/remove").length;
+      await confirmDeleteBot(first, vi.fn());
+      try {
+        if (alreadyDeleting) {
+          rpc.mockReturnValueOnce(removal.promise);
+          chooseKeep(0);
+          rpc.mockResolvedValueOnce(groups);
+          await confirmDeleteBot(second, vi.fn());
+        } else {
+          rpc.mockResolvedValueOnce(groups);
+          await confirmDeleteBot(second, vi.fn());
+          expect(alert.mock.lastCall?.[1]).toContain("Shared group");
+          rpc.mockReturnValueOnce(removal.promise);
+          chooseKeep(0);
+          chooseKeep(1);
+        }
+        expect(removeCount()).toBe(1);
+        expect(alert.mock.lastCall?.[1]).toContain("Groups left with fewer than two active bots");
+        expect(alert.mock.lastCall?.[1]).not.toContain("Shared group");
+        rpc.mockResolvedValueOnce({ ok: true });
+        chooseKeep(alreadyDeleting ? 1 : 2);
+        expect(removeCount()).toBe(2);
+      } finally {
+        removal.resolve({ ok: true });
+        await removal.promise;
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "keeps a named preview for another Space (first delete in flight=%s)",
+    async (alreadyDeleting) => {
+      const first = { id: "first-bot", name: "First" };
+      const second = { id: "second-bot", name: "Second" };
+      const otherSpace = {
+        apiBase: "https://example.test",
+        headers: { "x-rakazo-space-id": "space-b" },
+      };
+      const firstRemoval = deferred<{ ok: true }>();
+      const chooseKeep = (dialog: number) => alert.mock.calls[dialog]![2][1].onPress();
+      const startFirst = () => {
+        rpc.mockReturnValueOnce(firstRemoval.promise);
+        chooseKeep(0);
+      };
+      await confirmDeleteBot(first, vi.fn());
+      try {
+        if (alreadyDeleting) startFirst();
+        rpc.mockResolvedValueOnce([{ id: "other-group", name: "Other group" }]);
+        await confirmDeleteBot(second, vi.fn(), () => true, otherSpace);
+        expect(alert.mock.lastCall?.[1]).toContain("The group Other group will be deleted");
+        if (!alreadyDeleting) startFirst();
+
+        rpc.mockResolvedValueOnce({ ok: true });
+        chooseKeep(1);
+        expect(alert).toHaveBeenCalledTimes(2);
+        expect(rpc).toHaveBeenLastCalledWith(
+          "bots/remove",
+          { botId: second.id, deleteMemories: false },
+          expect.objectContaining({ requestContext: otherSpace }),
+        );
+      } finally {
+        firstRemoval.resolve({ ok: true });
+        await firstRemoval.promise;
+      }
+    },
+  );
+
   it.each([
     [
       [{ id: "g1", name: "Alpha" }],
@@ -162,6 +337,40 @@ describe("bot deletion preview", () => {
     );
   });
 
+  it("warns in the affected Space after a timed-out deletion until a retry succeeds", async () => {
+    const first = { id: "first-bot", name: "First" };
+    const second = { id: "second-bot", name: "Second" };
+    const warning = "Groups left with fewer than two active bots";
+    const chooseKeep = () => alert.mock.lastCall?.[2][1].onPress();
+
+    await confirmDeleteBot(first, vi.fn());
+    rpc.mockRejectedValueOnce(
+      Object.assign(new Error("Request timed out"), { name: "TimeoutError" }),
+    );
+    chooseKeep();
+    await Promise.resolve();
+    expect(hasPendingBotDeletion()).toBe(false);
+    expect(alert).toHaveBeenLastCalledWith("Could not delete bot", "Try again.");
+
+    const otherSpace = {
+      apiBase: "https://example.test",
+      headers: { "x-rakazo-space-id": "space-b" },
+    };
+    await confirmDeleteBot(second, vi.fn(), () => true, otherSpace);
+    expect(alert.mock.lastCall?.[1]).not.toContain(warning);
+    await confirmDeleteBot(second, vi.fn());
+    expect(alert.mock.lastCall?.[1]).toContain(warning);
+
+    const deleted = vi.fn();
+    await confirmDeleteBot(first, deleted);
+    rpc.mockResolvedValueOnce({ ok: true });
+    chooseKeep();
+    await Promise.resolve();
+    expect(deleted).toHaveBeenCalledOnce();
+    await confirmDeleteBot(second, vi.fn());
+    expect(alert.mock.lastCall?.[1]).not.toContain(warning);
+  });
+
   it("waits for the preview before offering destructive choices", async () => {
     let held!: Deferred<unknown[]>;
     rpc.mockImplementationOnce(() => {
@@ -182,7 +391,7 @@ describe("bot deletion preview", () => {
     const deleted = vi.fn();
     await confirmDeleteBot({ id: "bot-fixture", name: "Fixture" }, deleted);
     expect(alert.mock.calls[0]![1]).toContain(
-      "Groups left with fewer than two bots are deleted too, including their messages, files, and pages.",
+      "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages.",
     );
     alert.mock.calls[0]![2][2].onPress();
     await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
@@ -239,6 +448,7 @@ it.each(["cancel", "dismiss", "success", "failure", "stale"] as const)(
       alert.mock.calls[0]![2][1].onPress();
     }
     await vi.waitFor(() => expect(finished).toHaveBeenCalledOnce());
+    expect(hasPendingBotDeletion()).toBe(false);
   },
 );
 

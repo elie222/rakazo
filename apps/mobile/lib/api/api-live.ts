@@ -1,11 +1,28 @@
-import type { IncomingBotCall } from "@rakazo/contracts";
-import { IncomingBotCallSchema, SpaceChangeKind } from "@rakazo/contracts";
+import type {
+  IncomingBotCall,
+  NotificationResumeReason,
+  PageAskEvent,
+  PageCollectionsTick,
+  PageSourceTick,
+} from "@rakazo/contracts";
+import {
+  IncomingBotCallSchema,
+  PageAskEventSchema,
+  PageCollectionsTickSchema,
+  PageSourceTickSchema,
+  SpaceChangeKind,
+} from "@rakazo/contracts";
 import {
   cancelResponseBody,
   displayIdentityEvent,
   IDLE_TIMEOUT_MS,
   isServerUnreachable,
   isUnreachableStatus,
+  MAX_RPC_RESPONSE_BYTES,
+  newClientId,
+  readBoundedJsonResponse,
+  requestDeadline,
+  withAbort,
 } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import {
@@ -14,13 +31,7 @@ import {
   syncMobileAvatarSession,
 } from "../bots/logo-avatar-activity";
 import type { ApiRequestContext } from "./api";
-import {
-  captureApiRequestContext,
-  currentApiBase,
-  httpError,
-  MAX_MOBILE_RPC_RESPONSE_BYTES,
-  noteServerReachable,
-} from "./api";
+import { captureApiRequestContext, currentApiBase, httpError, noteServerReachable } from "./api";
 import { fetchServer } from "./server-headers";
 import { currentSessionGeneration } from "./session";
 
@@ -29,13 +40,15 @@ type ThreadEvent = {
   createdAt?: string;
   botId?: string;
   type: string;
+  chatOnly?: boolean;
+  cursor?: string;
   seq?: number;
   runId?: string;
   threadId?: string;
   payload?: Record<string, unknown>;
 };
 export async function subscribeThread(
-  target: { botId: string } | { groupId: string },
+  target: { botId: string; sideThreadId?: string } | { groupId: string },
   cursor: number,
   onEvent: (event: ThreadEvent) => void,
   signal: AbortSignal,
@@ -88,32 +101,144 @@ export async function subscribeIncomingCallEvents(
  * kind once when the stream opens, then once per change. Kinds this build does not know are skipped.
  */
 export async function subscribeRosterSignals(
-  onSignal: () => void,
+  onSignal: (chatOnly: boolean) => void,
   signal: AbortSignal,
   onSpaceChange: (kind: SpaceChangeKind) => void = () => {},
   onOrganizationsChange: () => void = () => {},
+  resume?: {
+    cursor: string;
+    telemetry?: { attempt?: number; reason?: NotificationResumeReason };
+  },
 ) {
   const context = await captureApiRequestContext();
   return subscribeRpcEvents(
     "notifications/subscribe",
-    {},
+    resume
+      ? { cursor: resume.cursor, ...(resume.telemetry ? { resume: resume.telemetry } : {}) }
+      : {},
     (event) => {
-      if (event.type === "roster") onSignal();
+      if (resume && event.cursor && !signal.aborted) resume.cursor = event.cursor;
+      if (event.type === "roster") onSignal(event.chatOnly === true);
       if (event.type === "organizations") onOrganizationsChange();
       const kind = SpaceChangeKind.safeParse(event.type);
       if (kind.success) onSpaceChange(kind.data);
     },
     signal,
     context,
+    undefined,
+    (frame) => frame,
   );
 }
-async function subscribeRpcEvents(
+/** A page's question to its bot: the text of the bot's reply, or null when there is none. */
+export async function askPage(
+  pageId: string,
+  text: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const context = await captureApiRequestContext();
+  let answer: string | null = null;
+  await subscribeRpcEvents<PageAskEvent>(
+    "pages/ask",
+    { pageId, text, clientNonce: newClientId() },
+    (event) => {
+      if (event.kind === "answer") answer = event.text;
+    },
+    signal,
+    context,
+    undefined,
+    (json) => PageAskEventSchema.safeParse(json).data ?? null,
+  );
+  return answer;
+}
+/** A server stream as an async iterator. Ends when the stream does; a refusal throws. */
+async function* rpcEvents<T extends { type: string }>(
   procedure: string,
   input: Record<string, unknown>,
-  onEvent: (event: ThreadEvent) => void,
+  parse: (json: unknown) => T | null,
+  signal: AbortSignal,
+  viewerSpaceId: string | undefined,
+): AsyncGenerator<T> {
+  const context = await captureApiRequestContext(viewerSpaceId);
+  const queue: T[] = [];
+  let wake: (() => void) | undefined;
+  let ended = false;
+  let failure: unknown;
+  void subscribeRpcEvents<T>(
+    procedure,
+    input,
+    (event) => {
+      queue.push(event);
+      wake?.();
+    },
+    signal,
+    context,
+    undefined,
+    parse,
+  )
+    .catch((error: unknown) => {
+      failure = error;
+    })
+    .finally(() => {
+      ended = true;
+      wake?.();
+    });
+  for (;;) {
+    const event = queue.shift();
+    if (event) yield event;
+    else if (ended) break;
+    else
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+  }
+  if (failure !== undefined) throw failure;
+}
+
+/**
+ * The server's signals for one live source of a page, as this viewer: a content-free tick at the
+ * interval the page declares, and heartbeats between.
+ */
+export function pageSourceTicks(
+  page: { id: string; version: number; viewerSpaceId?: string },
+  sourceId: string,
+  signal: AbortSignal,
+): AsyncGenerator<PageSourceTick> {
+  return rpcEvents(
+    "pages/followSource",
+    { pageId: page.id, version: page.version, sourceId },
+    (json) => PageSourceTickSchema.safeParse(json).data ?? null,
+    signal,
+    page.viewerSpaceId,
+  );
+}
+
+/** The server's content-free signals that a list this page shows may have changed. */
+export function pageListTicks(
+  page: { id: string; viewerSpaceId?: string },
+  signal: AbortSignal,
+): AsyncGenerator<PageCollectionsTick> {
+  return rpcEvents(
+    "pages/followCollections",
+    { pageId: page.id },
+    (json) => PageCollectionsTickSchema.safeParse(json).data ?? null,
+    signal,
+    page.viewerSpaceId,
+  );
+}
+// Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
+const threadEventFrame = (json: ThreadEvent) =>
+  json.type && json.type !== "heartbeat" ? json : null;
+
+async function subscribeRpcEvents<Event = ThreadEvent>(
+  procedure: string,
+  input: Record<string, unknown>,
+  onEvent: (event: Event) => void,
   signal: AbortSignal,
   context: ApiRequestContext,
   onClose: () => void = () => {},
+  read: (json: ThreadEvent) => Event | null = threadEventFrame as (
+    json: ThreadEvent,
+  ) => Event | null,
 ) {
   const current = () =>
     context.apiBase === currentApiBase() &&
@@ -144,8 +269,25 @@ async function subscribeRpcEvents(
   if (current()) noteServerReachable(!isUnreachableStatus(res.status));
   if (!res.ok || !res.body) {
     onClose();
-    cancelResponseBody(res);
-    throw httpError(`rpc ${procedure} failed (${res.status})`, res);
+    const refusal = (code?: string) =>
+      httpError(`rpc ${procedure} failed (${res.status})`, res, code);
+    if (res.status === 403 && res.body) {
+      const deadline = requestDeadline(IDLE_TIMEOUT_MS, "Subscription response timed out", signal);
+      try {
+        const body = await readBoundedJsonResponse<{ json?: { code?: unknown } }>(
+          res,
+          MAX_RPC_RESPONSE_BYTES,
+          deadline.signal,
+        ).catch((error: unknown) => {
+          if (deadline.signal.aborted) throw error;
+          throw refusal();
+        });
+        if (body?.json?.code === "SPACE_PAUSED") throw refusal(body.json.code);
+      } finally {
+        deadline.dispose();
+      }
+    } else cancelResponseBody(res);
+    throw refusal();
   }
   const reader = res.body.getReader();
   let finished = false;
@@ -158,7 +300,7 @@ async function subscribeRpcEvents(
       const required = used + bytes.byteLength;
       if (!scratch || scratch.byteLength < required) {
         const capacity = Math.min(
-          MAX_MOBILE_RPC_RESPONSE_BYTES,
+          MAX_RPC_RESPONSE_BYTES,
           Math.max(required, scratch ? scratch.byteLength * 2 : 1024),
         );
         const grown = new Uint8Array(capacity);
@@ -178,13 +320,12 @@ async function subscribeRpcEvents(
       if (!data || data === "[DONE]") return;
       try {
         const parsed = JSON.parse(data) as { json?: ThreadEvent; error?: { message?: string } };
-        // Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
-        if (parsed.json?.type && parsed.json.type !== "heartbeat") {
+        const event = parsed.json ? read(parsed.json) : null;
+        if (event) {
           if (!current()) {
             onClose();
             return;
           }
-          const event = parsed.json;
           onEvent(event);
         }
       } catch {
@@ -193,25 +334,23 @@ async function subscribeRpcEvents(
     };
     while (!signal.aborted) {
       // A half-open socket never reports done, so let the caller reconnect after silence.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let onAbort: (() => void) | undefined;
-      const read = await Promise.race([
-        reader.read().catch((error) => {
-          if (current() && !signal.aborted && isServerUnreachable(error))
-            noteServerReachable(false);
-          throw error;
-        }),
-        new Promise<"idle" | "aborted">((resolve) => {
-          timer = setTimeout(() => resolve("idle"), IDLE_TIMEOUT_MS);
-          onAbort = () => resolve("aborted");
-          signal.addEventListener("abort", onAbort, { once: true });
-          if (signal.aborted) onAbort();
-        }),
-      ]).finally(() => {
-        clearTimeout(timer);
-        if (onAbort) signal.removeEventListener("abort", onAbort);
-      });
-      if (read === "idle" || read === "aborted") return;
+      const deadline = requestDeadline(IDLE_TIMEOUT_MS, "Subscription idle", signal);
+      let read: ReadableStreamReadResult<Uint8Array>;
+      try {
+        read = await withAbort(
+          reader.read().catch((error) => {
+            if (current() && !signal.aborted && isServerUnreachable(error))
+              noteServerReachable(false);
+            throw error;
+          }),
+          deadline.signal,
+        );
+      } catch (error) {
+        if (deadline.signal.aborted) return;
+        throw error;
+      } finally {
+        deadline.dispose();
+      }
       const { done, value } = read;
       if (done) {
         finished = true;
@@ -219,8 +358,8 @@ async function subscribeRpcEvents(
       }
       let start = 0;
       for (let index = 0; index < value.byteLength; index += 1) {
-        if (used + index - start >= MAX_MOBILE_RPC_RESPONSE_BYTES) {
-          throw new RangeError(`Thread SSE frame exceeds ${MAX_MOBILE_RPC_RESPONSE_BYTES} bytes`);
+        if (used + index - start >= MAX_RPC_RESPONSE_BYTES) {
+          throw new RangeError(`Thread SSE frame exceeds ${MAX_RPC_RESPONSE_BYTES} bytes`);
         }
         const isLf = value[index] === 10;
         if (previousLf && isLf) {
@@ -229,11 +368,13 @@ async function subscribeRpcEvents(
             appendFrameBytes(frame);
             frame = scratch!.subarray(0, used);
           }
+          if (signal.aborted) return;
           emitFrame(frame);
           used = 0;
           previousLf = false;
           start = index + 1;
-        } else {
+        } else if (value[index] !== 13) {
+          // Skip CR so \r\n\r\n ends a frame like \n\n.
           previousLf = isLf;
         }
       }

@@ -10,14 +10,19 @@ keep their computer. Private Computers count toward `SANDBOX_MAX_COMPUTERS_PER_U
 
 ## Quick pick
 
-| Goal                                                    | Set                                                                      | Also need                                                                                                                             |
-| ------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
-| UI only, no computers                                   | `SANDBOX_PROVIDER=none`                                                  | No provider credential; published-images Compose still requires `SANDBOX_SUPERVISOR_TOKEN`                                            |
-| Managed remote desktop                                  | `e2b` / `novita` / `daytona` / `createos` / `boat` / `boxd` / `instabox` | `SANDBOX_SUPERVISOR_TOKEN` (published-images Compose), matching API key (and optional URL knobs for Daytona/CreateOS/Boat)            |
-| One pod per computer on your own cluster                | `SANDBOX_PROVIDER=kubernetes`                                            | API and worker running in the cluster, a namespace and a Role that can create, read, delete and exec into pods                        |
-| One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                 | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
-| One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                              | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
+Use local Docker computers only for personal, single-user installs. For shared or production
+instances, choose a remote provider such as [Boat](https://boat.dev) and verify that its isolation
+and resource limits meet your needs. Bots on the same Team Computer still share that computer.
+
+| Goal                                                    | Set                                                                                       | Also need                                                                                                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                 | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
+| UI only, no computers                                   | `SANDBOX_PROVIDER=none`                                                                   | No provider credential; published-images Compose still requires `SANDBOX_SUPERVISOR_TOKEN`                                            |
+| Managed remote desktop                                  | `e2b` / `novita` / `daytona` / `createos` / `boat` / `boxd` / `instabox` / `digitalocean` | `SANDBOX_SUPERVISOR_TOKEN` (published-images Compose), matching API key (and optional URL knobs for Daytona/CreateOS/Boat)            |
+| One pod per computer on your own cluster                | `SANDBOX_PROVIDER=kubernetes`                                                             | API and worker running in the cluster, a namespace and a Role that can create, read, delete and exec into pods                        |
+| One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                                  | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
+| One VM per computer on exe.dev                          | `SANDBOX_PROVIDER=exe`                                                                    | A tag-scoped exe.dev API token or SSH private key                                                                                     |
+| One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                                               | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
 
 Published-images [Compose](../infra/compose/docker-compose.images.yml) defaults to **`docker`**.
 It always starts the supervisor and requires `SANDBOX_SUPERVISOR_TOKEN`, including for `none`
@@ -26,15 +31,31 @@ and remote providers. This stack credential does not replace a remote provider's
 ## Settings configuration
 
 Set `COMPUTER_SETTINGS_ENABLED=true` on the API to turn this on. Admins can then choose
-**Settings → Computers → New computers run on** and save a supported provider's fields.
+**Admin → Server defaults → Bot computers** and save a supported provider's fields.
 The API supplies the provider's field descriptors and validates values server-side. Credentials are encrypted in the secret store and
 never returned; a blank secret field keeps its saved value for the same provider and destination.
 Changing a URL requires credentials again. **Default** uses `SANDBOX_PROVIDER`.
-Docker, Kubernetes, Incus, desktop, fake, and none remain environment-only. Settings overrides are disabled
+Docker, Kubernetes, Incus, exe.dev, desktop, fake, and none remain environment-only. Settings overrides are disabled
 for desktop and fake deployments.
 
-The account form offers only providers that declare support for account-owned computers.
+The account form under **Settings → Computers → Cloud computer → Provider** offers only providers that declare support for account-owned computers.
 Team Computers follow their owner's account choice; Private Computers use the deployment choice. See [Wuying setup](./wuying-computers.md) for that adapter's fields and requirements.
+
+A computer on an account's own provider connection is billed by that provider to the account.
+Its running time is still recorded, but it costs nothing against the organization's computer
+allowance.
+
+### Signing in instead of pasting keys
+
+A provider can offer OAuth sign-in for accounts. Once the deployment registers an app with that
+provider, the account form shows **Sign in to <provider>** in place of the key fields. Rakazo
+keeps the tokens encrypted, refreshes them once across all processes, and ends the sign-in at the
+provider when the account switches away from it.
+
+Boat supports this. Register an app with the redirect URI `<WEB_ORIGIN>/computers/sign-in/callback`
+(`boat app create "<name>" --redirect-uri <that URI>`), then set `BOAT_OAUTH_CLIENT_ID` and
+`BOAT_OAUTH_CLIENT_SECRET` on the API and worker. Rakazo asks only for the scopes it uses, and may
+delete only sandboxes it created.
 
 ## Choosing a provider
 
@@ -44,7 +65,7 @@ Native file reads and workspace exports are limited to 8 MiB per file. A larger 
 
 - **Published images** (`docker-compose.images.yml`) default to `SANDBOX_PROVIDER=docker` with a
   local supervisor and published `ghcr.io/elie222/rakazo/computer` image. No E2B account required.
-  Optional: set `e2b`, `novita`, `daytona`, `createos`, or `boat` plus the matching API key for remote computers.
+  Optional: set `e2b`, `novita`, `daytona`, `createos`, `boat`, or `digitalocean` plus the matching API key for remote computers.
 - **Docker** is the quick-start default for published images and for a source checkout / full local
   Compose stack. Workspace bots share a persistent Team Computer by default; Private computers are
   optional. Keep the supervisor private, as the included Compose files do.
@@ -108,15 +129,17 @@ Resource ceilings, network isolation and shared folders for these computers are 
 
 ### Bot browser
 
-The published computer image uses Chromium. To use Google Chrome or Brave instead, build the image
-with `BROWSER=chrome` or `BROWSER=brave` and point Compose at it:
+The computer image picks its browser with the `BROWSER` build argument. The default, `auto`,
+installs Google Chrome on amd64 and Chromium on other platforms, because Google publishes Chrome
+for amd64 only. To choose one, build the image with `BROWSER=chromium`, `BROWSER=chrome` or
+`BROWSER=brave` and point Compose at it:
 
 ```bash
-docker build --build-arg BROWSER=chrome -t rakazo-computer-chrome infra/sandboxes/computer
+docker build --build-arg BROWSER=brave -t rakazo-computer-brave infra/sandboxes/computer
 ```
 
 ```env
-RAKAZO_COMPUTER_IMAGE=rakazo-computer-chrome
+RAKAZO_COMPUTER_IMAGE=rakazo-computer-brave
 RAKAZO_COMPUTER_IMAGE_TAG=latest
 ```
 
@@ -125,9 +148,26 @@ image is not on a registry, so start the stack with `bash install-images.sh --pu
 pulling the other images once. Brave's Rewards, Wallet, Leo, VPN and News are disabled by managed
 policy.
 
-`BROWSER=chrome` installs Google Chrome stable from Google's apt repository and checks Google's
-signing key by fingerprint. Google publishes Chrome for amd64 only, so the build fails on other
-platforms; build those with the default. Chrome identifies itself as Google Chrome and ships the
+Space owners can select [Camouwolf](https://github.com/CamouBrowser/camouwolf) under
+**Computer browser** on supported managed Linux computers, including Docker and Boat.
+**Default** uses the browser already installed. The choice takes effect on the next computer
+start. Each browser keeps separate sign-ins.
+
+Only computers in opted-in spaces download Camouwolf. The installer runs as the computer user
+and caches the browser under `/var/tmp`, outside workspace backups. Changing back to Default
+keeps the cache. Interrupted downloads resume on the same disk. Hosts that delete the guest
+on stop must finish setup in one start (up to three minutes). A replacement machine, an
+empty cache or an updated recipe needs a new download.
+The installer requires Linux amd64 or arm64, Python 3, an executable cache directory, access
+to GitHub releases with HTTP range support and access to PyPI. It uses system fonts.
+Camouwolf is experimental. Security updates require updating the pinned recipe, and websites
+may still ask for verification or block access.
+
+Chrome is installed from Google's apt repository (stable channel), and Google's signing key is
+checked by fingerprint. `BROWSER=chrome` fails on platforms other than amd64; `auto` uses Chromium
+there. Chrome can sign in to a Google account at the browser level and sync. Debian's Chromium has
+no Google API keys, so a Chromium-only policy turns its browser sign-in off: signing in to Google
+on a page still works and survives a restart. Chrome identifies itself as Google Chrome and ships the
 Widevine module that some sites expect, where Debian's Chromium reports a plain Chromium brand and
 has no Widevine. Some payment and sign-in risk checks may count that profile against the device.
 
@@ -149,10 +189,13 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_COMPUTER_IMAGE`                  | `ghcr.io/elie222/rakazo/computer:edge` | Pin a digest in production                                            |
 | `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME`              | unset                                  | For example `kata` or `gvisor` for a VM or user-space kernel boundary |
 | `KUBERNETES_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT`     | unset                                  | Container limits, such as `2` and `4Gi`                               |
+| `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
+| `KUBERNETES_SANDBOX_NETWORK_CHECK`                   | unset                                  | `host:allowed port:blocked port`; see below                           |
 
-Each pod runs the image's own user (uid 1000) with no service account token and no service links,
+Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
+with no service account token and no service links,
 with all Linux capabilities dropped, privilege escalation off and the runtime's default seccomp
 profile, like a Docker computer (these apply to newly created pods; a pod that was already running
 keeps its old spec until it is stopped and recreated),
@@ -165,6 +208,25 @@ saved workspace is the persistence boundary, as with the remote providers. Kuber
 not bill while running, so `COMPUTER_MAX_ACTIVE_MS` does not apply to them;
 `COMPUTER_MAX_ACTIVE_UNBILLED_MS` caps them when set.
 
+Kubernetes evicts a pod that writes more than its storage limit, and files changed since the last
+save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
+the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
+namespace's `LimitRange`.
+
+Some network plugins apply a pod's network policies a moment after it starts. Until then the pod can
+reach what they block, such as a cloud's metadata address, and a connection it opens can outlast that
+moment. With `KUBERNETES_SANDBOX_NETWORK_CHECK` set, a computer runs nothing, not even a program saved in
+its home, until its policies let it reach the first port of that host and not the second. If that takes a
+minute, the computer does not start. Name a service that always answers on both ports, and whose own pods
+no network policy selects: some plugins close such a port before the new pod's policies apply. The cluster's
+DNS often fits: `kube-dns.kube-system.svc.cluster.local:53:9153`. The computer image must be from a release
+that has this setting; older images ignore it.
+
+When a node stops answering, Kubernetes removes its computers one minute after marking the node lost.
+The next start uses another node and the last saved files. A computer with a mounted home waits for its
+node instead: if the node is gone for good, first make sure it is powered off, then run
+`kubectl delete node <name>`.
+
 ### Mounted home (optional)
 
 A bot can finish its reply while its computer is still saving a large workspace. Without a
@@ -175,7 +237,8 @@ If the computer writes directly to the server's workspace directory, those files
 saved. This is a **mounted home**: only `DATA_DIR/homes/<home key>` is mounted at `/home/rakazo`.
 Run checkpoints record a revision without exporting files or changing the computer to
 `suspending`, so they do not interrupt its screen. An intentional stop or idle shutdown still
-closes the screen.
+closes the screen. A stop closes the browsers and waits for the pod to finish, so a new pod
+never writes to the same home at the same time.
 
 This option applies to the local home store. With `OBJECT_STORAGE_BUCKET` configured, Rakazo
 ignores the home claim and continues copying workspaces. A mounted home retains the latest files;
@@ -381,6 +444,67 @@ allowed by Incus before any ACL rule. The IP filtering options stop
 a computer from spoofing addresses or sending router advertisements to the host. Set
 `INCUS_SANDBOX_PROJECT=rakazo` and the certificate and key from `rakazo.crt` and `rakazo.key`.
 
+## `exe`
+
+Each computer is an [exe.dev](https://exe.dev) VM booted from the published computer image. The
+API and worker use exe.dev's [HTTPS API](https://exe.dev/docs/https-api), through its SDK, to
+create and delete VMs and to run commands in them; screens go through exe.dev's HTTPS proxy, which
+lets in only requests carrying a token for that VM. No supervisor, Docker socket or open port on
+the Rakazo host is involved, so Rakazo itself can run anywhere that reaches `exe.dev` and
+`*.exe.xyz` over HTTPS.
+
+| Variable                     | Default                                | Notes                                                                                                                |
+| ---------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `EXE_SANDBOX_KEY`            | none                                   | An exe.dev API token, or an unencrypted SSH private key on the account; see [the key](#the-key). API and worker only |
+| `EXE_SANDBOX_TAG`            | none                                   | Optional: a tag to give every computer VM                                                                            |
+| `EXE_SANDBOX_COMPUTER_IMAGE` | `ghcr.io/elie222/rakazo/computer:edge` | Pin a release tag or digest that starts the desktop as uid 1000                                                      |
+| `EXE_SANDBOX_CPUS`           | exe.dev's default                      | CPUs of each VM                                                                                                      |
+| `EXE_SANDBOX_MEMORY`         | exe.dev's default                      | Memory of each VM, such as `8GB`                                                                                     |
+
+Computers without the key fall back to `none`.
+
+Each start creates a standalone VM (`new --sandbox`) named `rakazo-<16 hex digits>` with the
+comment `rakazo computer for bot <bot id>`; Rakazo never reuses or deletes a VM with another name,
+another bot's comment or, when `EXE_SANDBOX_TAG` is set, without that tag. The computer image
+must start its desktop as uid 1000 even when the VM starts its entrypoint as root. Rakazo runs
+bot commands as uid 1000 with no privilege escalation. VMs are deleted when their computer stops:
+the saved workspace is the
+persistence boundary, copied in when a computer starts and saved back when it stops, as on Incus.
+Standalone VMs accrue charges while running, so `COMPUTER_MAX_ACTIVE_MS` applies to them as to
+the other hosted providers. The first start pulls the image, which takes a minute or two.
+
+Each VM is isolated from the account's other VMs and reaches the internet. Integrations attached
+to the computers' tag or to all VMs reach them too, and new exe.dev accounts attach the `llm`
+integration to all VMs, so a bot could spend the account's model allowance from its computer;
+attach integrations to other tags to keep them away.
+
+### The key
+
+Give Rakazo a key limited to the commands it runs and to VMs with one tag. exe.dev puts a
+tag-limited key's tag on every VM it creates, so such a key reaches only Rakazo's computers and
+none of the account's other VMs or settings, and `EXE_SANDBOX_TAG` can stay unset. Standalone VMs
+need a plan that includes them.
+
+An API token is one line, which suits a `.env` file. On a computer signed in to exe.dev:
+
+```bash
+ssh exe.dev 'ssh-key generate-api-key --label=rakazo --tag=rakazo --exp=1y --cmds="new,ls,ssh,rm,ssh-key generate-api-key"'
+```
+
+Set `EXE_SANDBOX_KEY` to the `exe1.` token it prints. With a token, Rakazo asks exe.dev for each
+VM's screen token (`ssh-key generate-api-key --vm`), which lasts a day.
+
+An SSH key needs no extra command: Rakazo signs short-lived API tokens and the VMs' screen tokens
+with it.
+
+```bash
+ssh-keygen -t ed25519 -N "" -C rakazo -f rakazo-exe
+ssh exe.dev ssh-key add --tag=rakazo --cmds=new,ls,ssh,rm < rakazo-exe.pub
+```
+
+Set `EXE_SANDBOX_KEY` to the contents of `rakazo-exe`, as they are, with `\n` escapes, or on one
+line (`tr -d '\n' < rakazo-exe`).
+
 ## `local-vm`
 
 Each computer is one lightweight Linux VM on the Mac running Rakazo, started from the published
@@ -400,6 +524,10 @@ Each start creates a VM and a network of its own, both named `rakazo-<uuid>`, la
 start command and every command run as uid 1000 with no capabilities and no privilege escalation.
 As with Incus, VMs are removed when they stop: the saved workspace is copied in when a computer
 starts and saved back when it stops. The API, worker and web reach the screen on the VM's address.
+When the VMs that are up or starting and the one about to start would need all of the Mac's memory
+or more, and another bot's VM is among them, the start is refused: the computer stays as it was and
+the run tries again later. The API and the worker each know only their own starts in progress, so
+two at the same moment, one in each, can both go ahead.
 
 Before a computer is used, Rakazo loads an nftables firewall into the VM as root and checks it is
 in place; if that fails, the VM is removed and the start fails. The firewall allows the public
@@ -454,31 +582,36 @@ Runs API/web without provisioning bot computers.
 
 Set `SANDBOX_PROVIDER` to exactly one of:
 
-| Value      | Credential                                       | Notes                                                                                                                                                                                                                                                     |
-| ---------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `e2b`      | `E2B_API_KEY`                                    | Hosted sandboxes                                                                                                                                                                                                                                          |
-| `novita`   | `NOVITA_API_KEY`                                 | Build the desktop template first; optional `SANDBOX_TEMPLATE`                                                                                                                                                                                             |
-| `daytona`  | `DAYTONA_API_KEY`                                | Optional `DAYTONA_API_URL`, `DAYTONA_TARGET`, `DAYTONA_SNAPSHOT`                                                                                                                                                                                          |
-| `boat`     | `BOAT_API_KEY`                                   | Optional `BOAT_API_URL` (see `.env.example`)                                                                                                                                                                                                              |
-| `boxd`     | `BOXD_API_KEY`                                   | Optional `BOXD_ORG` to create computers in a boxd organization                                                                                                                                                                                            |
-| `instabox` | `INSTABOX_API_KEY`                               | Computers start in the key's organization; see [instabox computers](#instabox-computers)                                                                                                                                                                  |
-| `createos` | `CREATEOS_SANDBOX_API_KEY`                       | Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, `CREATEOS_SANDBOX_ROOTFS`                                                                                                                                                                 |
-| `railway`  | `RAILWAY_API_TOKEN` and `RAILWAY_ENVIRONMENT_ID` | Optional `RAILWAY_SANDBOX_REGION`; `RAILWAY_MAX_WORKSPACE_FILE_BYTES` (default 64 MiB) caps each workspace file Rakazo reads or saves. Railway supplies the environment ID when Rakazo runs there; see the [Railway template](../infra/railway/README.md) |
-| `wuying`   | `WUYING_*` (below)                               | One existing Wuying cloud computer (Windows)                                                                                                                                                                                                              |
+| Value          | Credential                                       | Notes                                                                                                                                                                                                                                                     |
+| -------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `e2b`          | `E2B_API_KEY`                                    | Hosted sandboxes                                                                                                                                                                                                                                          |
+| `novita`       | `NOVITA_API_KEY`                                 | Build the desktop template first; optional `SANDBOX_TEMPLATE`                                                                                                                                                                                             |
+| `daytona`      | `DAYTONA_API_KEY`                                | Optional `DAYTONA_API_URL`, `DAYTONA_TARGET`, `DAYTONA_SNAPSHOT`                                                                                                                                                                                          |
+| `boat`         | `BOAT_API_KEY`                                   | Optional `BOAT_API_URL` (see `.env.example`)                                                                                                                                                                                                              |
+| `boxd`         | `BOXD_API_KEY`                                   | Optional `BOXD_ORG` to create computers in a boxd organization                                                                                                                                                                                            |
+| `instabox`     | `INSTABOX_API_KEY`                               | Computers start in the key's organization; see [instabox computers](#instabox-computers)                                                                                                                                                                  |
+| `createos`     | `CREATEOS_SANDBOX_API_KEY`                       | Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, `CREATEOS_SANDBOX_ROOTFS`                                                                                                                                                                 |
+| `digitalocean` | `DIGITALOCEAN_TOKEN`                             | DigitalOcean Harness Runtime sandboxes; see [DigitalOcean computers](#digitalocean-computers)                                                                                                                                                             |
+| `railway`      | `RAILWAY_API_TOKEN` and `RAILWAY_ENVIRONMENT_ID` | Optional `RAILWAY_SANDBOX_REGION`; `RAILWAY_MAX_WORKSPACE_FILE_BYTES` (default 64 MiB) caps each workspace file Rakazo reads or saves. Railway supplies the environment ID when Rakazo runs there; see the [Railway template](../infra/railway/README.md) |
+| `wuying`       | `WUYING_*` (below)                               | One existing Wuying cloud computer (Windows)                                                                                                                                                                                                              |
 
 Remote paths still need a working API/worker; they do not replace Postgres or
 the web UI. They require egress to the provider. For air-gapped hosts prefer
 `docker` with pre-loaded images, or `none`.
 
 A run starts its computer only when it first uses a computer tool. With idle sleep on,
-a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running
-(E2B, Daytona, Boat, boxd, instabox, CreateOS, Railway), it also suspends after `COMPUTER_MAX_ACTIVE_MS`
-(default 2 hours) up in one stretch, even with background work or an open screen, unless
-a run is executing on it, a user is in control of its screen, or a coding agent CLI (Codex,
-Claude Code, OpenCode) wrote its session within the last `SANDBOX_IDLE_MS`. An agent waiting
-at its prompt writes nothing, so it does not hold the computer. `0` turns the cap off.
-That exception lifts only the uptime cap; idle suspension after `SANDBOX_IDLE_MS` still
-applies once nothing holds the computer.
+a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running,
+`COMPUTER_MAX_ACTIVE_MS` limits passive viewing to two hours by default. Set it to
+`0` to disable that cap. Active runs, recent desktop input while in control, and
+coding agents writing session data can keep working past the cap. A coding agent
+waiting at a prompt stops counting as active after `SANDBOX_IDLE_MS`.
+
+Detected background commands get up to two hours from the latest foreground activity.
+`COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS` sets this window, bounded by a positive
+`COMPUTER_MAX_ACTIVE_MS`. Setting the background window to `0` removes the separate
+window and leaves the uptime cap in effect. A timed Keep awake selection allows
+1, 4, 8 or 24 hours of billed uptime. The organization's usage allowance still applies.
+
 Docker, Kubernetes and Incus computers are capped only when `COMPUTER_MAX_ACTIVE_UNBILLED_MS` is set
 (off by default; minimum 60000), with the same exceptions, so an abandoned background command
 cannot keep one running for days. Like every cap, it needs idle sleep on: `SANDBOX_IDLE_MS=0`
@@ -592,6 +725,80 @@ A missing key disables computers without preventing startup. A present but inval
 a missing template, or a quota failure surfaces when a computer starts; an authentication
 or network error does not authorize replacing an existing computer.
 
+### Restoring a Boat workspace
+
+When the saved workspace is newer than the Boat snapshot, Rakazo restores the saved files.
+A verified, cleanly stopped disk can supply unchanged files after their paths and contents
+match. Failed or forced snapshots are skipped in favor of a fresh machine.
+Local and object-backed saves transfer as independently compressed parts. The guest
+checks a staged copy before swapping it into place. Leave room on the guest for the
+compressed parts and the restored files alongside any existing workspace.
+
+After a failed workspace restore, the next start can retry once. If that restore
+also fails, the computer stops until its owner uses Recover. Check
+`computer.provision_failed` and `computer.restore_command_failed` for the failure
+phase and error number. Preserve the saved workspace while investigating.
+
+Use disposable dev sandboxes for temporary checkouts and build output. Files left
+on the persistent computer, including runtime archives, can increase restore time.
+
+To test active use across a Boat deadline outside CI, supply a development
+`BOAT_API_KEY` and run the command below. It creates a billable disposable
+computer, sets a one-minute deadline and verifies that a passive status check
+leaves it unchanged. The execution check must renew the deadline and a single
+process must survive past the original cutoff. The test removes the guest afterward.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-renewal.ts
+```
+
+To test full and incremental restore, stop and resume on the same disk, and
+verify a new checkpoint outside CI, supply a development
+`BOAT_API_KEY` and run the following command. This creates a billable test machine
+and deletes it afterward. The test checks that the incremental restore skips the
+unchanged random payload. The default run also makes a one-byte edit and reports
+both checkpoint archive sizes when Boat supplies the download lengths. These
+measure transfers between Boat and the test runner, excluding object storage.
+The default run also saves both exports as independently compressed, encrypted
+blocks in a temporary local directory. It reports the bytes written for each
+revision and restores both from their ordered block lists. This experiment
+does not change the hosted storage format or reduce the guest download.
+Add `--cold-recovery` to delete the first guest before restoring the latest
+encrypted revision to a second billable guest. The test exports that guest's
+workspace into an empty checkout, compares the full digest and removes the guest.
+Use this option with the default fixture or `--low-space`.
+
+Add `--low-space` to test batched exports with two 32 MiB random files. The test
+reports 48 MiB free to the guest archive command and enforces a 48 MiB file
+size limit for that command. It checks both files and the small fixtures after
+a stop and resume without filling the guest disk. Run this separately from the
+other size options.
+
+Add `--large` to generate 80,000 files and a random
+payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
+an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
+data onto a new guest, then verify the payload after stop, resume and export.
+Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to this test.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
+```
+
+### Check development sandbox templates
+
+With a disposable account's `BOAT_API_KEY`, this paid check creates two small
+guests in sequence. It saves a local Python dependency, deletes the source guest,
+then checks that a fresh guest can import the dependency with its own bot identity.
+It stops and resumes that guest, then verifies the dependency, a file created after
+the template, the bot identity and the short idle deadline. It deletes both guests
+and confirms removal of the named template. The timings include
+startup and the first command. A tiny test dependency does not predict the cost of
+setting up a real project.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-template.ts
+```
+
 ### Boat computer snapshot
 
 Boat computers start from a named snapshot, `rakazo-computer-<hash>`, that already has the
@@ -642,6 +849,28 @@ Large and xlarge need an instabox plan that offers that size; otherwise the comp
 the size it can have. A stopped computer moves to its plan's size when it next starts, which
 restarts it, so its running programs end. A running computer keeps its size.
 
+### DigitalOcean computers
+
+DigitalOcean computers are Harness Runtime sandboxes with no agent harness, on DigitalOcean's
+stock Ubuntu image; the first start installs the desktop tools and Chrome. Every computer of
+one size starts from one environment config named `rakazo-computer-…`, which Rakazo creates in
+the team on first use and keeps for later computers.
+
+DigitalOcean publishes no address for a sandbox's ports, so the web server reaches each screen
+and terminal through DigitalOcean's port tunnel, with the token in `DIGITALOCEAN_TOKEN`. Every
+page load and socket of a screen opens a tunnel, and all of them, with every command and file
+transfer, count toward the token's API rate limit, so a deployment with many active computers
+can see them slow down.
+
+Stopping a computer pauses it with its memory. Rakazo's own idle sleep decides when; the
+sandboxes are created with DigitalOcean's idle pause off. New
+computers start at 4 vCPUs and 8 GB, or 16 vCPUs and 32 GB on an xlarge plan; DigitalOcean has
+no large size, so those start at standard. A command runs for at most 15 minutes.
+
+`DIGITALOCEAN_TOKEN` also turns on Action Gateway integrations and DigitalOcean models, but it
+never picks the computer provider: computers stay on `SANDBOX_PROVIDER`. See
+[Everything on DigitalOcean](./self-host.md#everything-on-digitalocean).
+
 ## Verify a provider change
 
 After changing provider or keys (from the published-images drop directory that
@@ -652,7 +881,7 @@ docker compose --env-file .env -f docker-compose.images.yml up -d
 curl -fsS http://127.0.0.1:3100/internal/health
 ```
 
-Confirm `sandbox` equals the intended provider (`e2b`, `novita`, `daytona`, `boat`, `boxd`, or `instabox`).
+Confirm `sandbox` equals the intended provider (`e2b`, `novita`, `daytona`, `boat`, `boxd`, `instabox`, or `digitalocean`).
 HTTP 200 alone does not verify a remote provider: a missing API key falls back to `sandbox: "none"`.
 A present but invalid key still reports the selected provider. Open a bot's computer to verify
 provisioning and desktop access.

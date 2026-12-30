@@ -1,12 +1,15 @@
 export const messageMenuSymbols = [
   "reply",
   "copy",
+  "copyId",
   "react",
   "quote",
   "speak",
   "select",
   "selectMessages",
   "unread",
+  "pin",
+  "unpin",
 ] as const;
 
 export type MessageMenuSymbol = (typeof messageMenuSymbols)[number];
@@ -33,8 +36,10 @@ export function buildMessageContextMenu({
   labels,
   reactions,
   include,
+  pin,
 }: {
-  labels: Record<MessageMenuSymbol, string>;
+  labels: Record<Exclude<MessageMenuSymbol, "pin" | "unpin">, string>;
+  pin?: { name: "pin" | "unpin"; text: string };
   reactions: readonly string[];
   include: {
     reply?: boolean;
@@ -44,6 +49,7 @@ export function buildMessageContextMenu({
     select: boolean;
     selectMessages?: boolean;
     unread?: boolean;
+    copyId?: boolean;
   };
 }): MessageMenuEntry[] {
   const secondary: MessageMenuEntry[] = [
@@ -51,10 +57,12 @@ export function buildMessageContextMenu({
     ...(include.speak ? [entry("speak", labels.speak)] : []),
     ...(include.select ? [entry("select", labels.select)] : []),
     ...(include.selectMessages ? [entry("selectMessages", labels.selectMessages)] : []),
+    ...(include.copyId ? [entry("copyId", labels.copyId)] : []),
   ];
   return [
     ...(include.reply !== false ? [entry("reply", labels.reply)] : []),
     ...(include.unread ? [entry("unread", labels.unread)] : []),
+    ...(pin ? [entry(pin.name, pin.text)] : []),
     entry("copy", labels.copy),
     ...(include.react
       ? [

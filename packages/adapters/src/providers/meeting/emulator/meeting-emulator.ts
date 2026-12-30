@@ -9,6 +9,7 @@ export class MeetingEmulator implements MeetingProvider {
       capabilities: {
         offline: true,
         platforms: ["zoom", "google_meet", "microsoft_teams"] as const,
+        attendees: true,
       },
     };
   }
@@ -47,6 +48,18 @@ export class MeetingEmulator implements MeetingProvider {
       { speaker: "Alex Rivera", startMs: 0, text: "We agreed to send the launch draft on Friday." },
       { speaker: "Sam Chen", startMs: 14200, text: "I will check the final copy." },
     ];
+  }
+
+  /** Jordan joins late and never speaks, so they appear only here. */
+  async downloadAttendees() {
+    return {
+      attendees: [
+        { name: "Alex Rivera", host: true, intervals: [{ joinedMs: 0 }] },
+        { name: "Sam Chen", intervals: [{ joinedMs: 0 }] },
+        { name: "Jordan Lee", intervals: [{ joinedMs: 312_000, leftMs: 1_140_000 }] },
+      ],
+      complete: true,
+    };
   }
 
   async deleteRecording() {}

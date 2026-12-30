@@ -10,8 +10,16 @@ const channels: [string, IpcChannel][] = Object.entries(ipcChannels);
 /** The preload of the window whose page may call: one for an app window, replaced or not. */
 const PRELOADS = {
   app: "preload/preload.cjs",
+  appOrBackground: "preload/preload.cjs",
   appOrReplaced: "preload/preload.cjs",
+  appOrPoint: "preload/preload.cjs",
+  backgroundOrPoint: "preload/preload.cjs",
+  pointAsk: "preload/preload.cjs",
+  pointPermission: "preload/point-permission.cjs",
+  pointOverlay: "preload/point-overlay-preload.cjs",
+  offline: "preload/preload.cjs",
   setup: "preload/setup-preload.cjs",
+  pageApp: "preload/page-app-preload.cjs",
 } as const satisfies Record<IpcWindow, string>;
 type Preload = (typeof PRELOADS)[IpcWindow];
 
@@ -48,18 +56,21 @@ describe("desktop IPC channels", () => {
     expect(handledChannels()).toEqual(channels.map(([name]) => name).sort());
   });
 
-  it.each(["preload/preload.cjs", "preload/setup-preload.cjs"] as const)(
-    "exposes in %s exactly its window's channels",
-    (file) => {
-      const mapped = (sync: boolean) =>
-        channels
-          .filter(
-            ([, channel]) => PRELOADS[channel.from] === file && (channel.sync === true) === sync,
-          )
-          .map(([name]) => name)
-          .sort();
-      expect(preloadChannels(file, "invoke")).toEqual(mapped(false));
-      expect(preloadChannels(file, "sendSync")).toEqual(mapped(true));
-    },
-  );
+  it.each([
+    "preload/preload.cjs",
+    "preload/setup-preload.cjs",
+    "preload/page-app-preload.cjs",
+    "preload/point-permission.cjs",
+    "preload/point-overlay-preload.cjs",
+  ] as const)("exposes in %s exactly its window's channels", (file) => {
+    const mapped = (sync: boolean) =>
+      channels
+        .filter(
+          ([, channel]) => PRELOADS[channel.from] === file && (channel.sync === true) === sync,
+        )
+        .map(([name]) => name)
+        .sort();
+    expect(preloadChannels(file, "invoke")).toEqual(mapped(false));
+    expect(preloadChannels(file, "sendSync")).toEqual(mapped(true));
+  });
 });

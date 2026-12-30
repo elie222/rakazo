@@ -1,9 +1,19 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BillingStatus, ByokInterval } from "@rakazo/contracts";
-import { DEFAULT_MONTHLY_CREDIT_AMOUNT, ModelCreditAmountSchema } from "@rakazo/contracts";
-import { formatBillingAmount, formatMonthlyPrice } from "@rakazo/i18n/billing";
+import { ORPCError } from "@orpc/client";
+import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
+import { billingPortalOffered, SELF_HOST_URL } from "@rakazo/contracts";
+import { formatBillingAmount, tierAiUsageLabel } from "@rakazo/i18n/billing";
+import { tierComputerLabel, tierComputerSummary } from "@rakazo/i18n/computer-usage";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button, Card, CardContent, CardFooter, CardHeader } from "@rakazo/ui-web";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  SectionHeading,
+  toast,
+} from "@rakazo/ui-web";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -13,8 +23,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { rpc } from "../../lib/query/rpc";
 import { AccountMenu } from "../account/AccountMenu";
 import { InfoTooltip } from "../InfoTooltip";
-import type { CreditAmount } from "./PlanControls";
-import { ByokIntervalToggle, CreditAmountSelect } from "./PlanControls";
+import { ByokIntervalToggle } from "./PlanControls";
 
 /** A checked line on a plan, with more about it behind an info button when it needs it. */
 type PlanFeature = string | { text: string; info: { label: string; text: string } };
@@ -22,6 +31,7 @@ type PlanFeature = string | { text: string; info: { label: string; text: string 
 /** One plan to choose: its name, price, what it includes and the button that picks it. */
 function PlanCard({
   title,
+  titleAction,
   price,
   detail,
   features,
@@ -29,6 +39,8 @@ function PlanCard({
   highlighted = false,
 }: {
   title: ReactNode;
+  /** Beside the title, in a row as tall as a segmented toggle so cards side by side line up. */
+  titleAction?: ReactNode;
   price: ReactNode;
   detail?: ReactNode;
   features: PlanFeature[];
@@ -37,8 +49,11 @@ function PlanCard({
 }) {
   return (
     <Card className={highlighted ? "ring-2 ring-primary" : undefined}>
-      <CardHeader>
-        <h2 className="text-heading3 font-medium">{title}</h2>
+      <CardHeader className="flex min-h-9 flex-wrap items-center justify-between gap-3">
+        <SectionHeading as="h2" variant="heading">
+          {title}
+        </SectionHeading>
+        {titleAction}
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
         {price}
@@ -63,43 +78,67 @@ function PlanCard({
   );
 }
 
-/** "$12 / month", the way a plan card shows its price. */
-function MonthlyPrice({ cents }: { cents: number }) {
+/** "$20 / month" (or "$16.67 / month" with "Billed $200 yearly" beneath it). */
+function PlanPrice({
+  monthlyCents,
+  annualCents,
+  interval,
+}: {
+  monthlyCents: number;
+  annualCents: number | null;
+  interval: ByokInterval;
+}) {
   const { i18n } = useLingui();
+  const yearly = interval === "year" && annualCents !== null;
+  const displayCents = yearly ? Math.round(annualCents / 12) : monthlyCents;
   return (
-    <p className="flex items-baseline gap-1">
-      <span className="text-display font-medium tracking-tight">
-        {formatBillingAmount(cents, "usd", i18n.locale)}
-      </span>
-      <span className="text-body text-muted-foreground">
-        <Trans>/ month</Trans>
-      </span>
-    </p>
+    <div className="flex flex-col gap-0.5">
+      <p className="flex items-baseline gap-1">
+        <span className="text-display font-medium tracking-tight">
+          {formatBillingAmount(displayCents, "usd", i18n.locale)}
+        </span>
+        <span className="text-body text-muted-foreground">
+          <Trans>/ month</Trans>
+        </span>
+      </p>
+      {yearly ? (
+        <p className="text-label text-muted-foreground">
+          <Trans>Billed {formatBillingAmount(annualCents, "usd", i18n.locale)} yearly</Trans>
+        </p>
+      ) : null}
+    </div>
   );
 }
+
+export type BillingTarget = "checkout" | "portal" | { monthlyAmountCents: number };
 
 export function CreditChoice({
   status,
   client,
+  openBilling = (url) => window.location.assign(url),
   dismissible = false,
+  initialTier = "standard",
+  initialInterval = "year",
 }: {
   status: BillingStatus;
   client: RpcClient;
+  openBilling?: (url: string, target: BillingTarget) => void;
   dismissible?: boolean;
+  initialTier?: ByokTier;
+  initialInterval?: ByokInterval;
 }) {
   const { t, i18n } = useLingui();
-  const features = [
-    t`Bots and browser automation`,
-    t`Scheduled routines`,
-    t`Web, desktop and mobile`,
-  ];
   const trialDays = status.trialDays;
-  const [amount, setAmount] = useState<CreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
-  const [interval, setByokInterval] = useState<ByokInterval>("month");
-  const credit = formatBillingAmount(amount, "usd", i18n.locale);
+  const [chosenInterval, setByokInterval] = useState(initialInterval);
+  const tiers = status.byokTiers ?? [];
+  const tier = tiers.some((candidate) => candidate.tier === initialTier) ? initialTier : "standard";
+  const offer = tiers.find((candidate) => candidate.tier === tier);
+  const monthlyCents = offer?.monthlyPriceCents ?? status.byokPriceCents;
+  const annualCents = offer ? offer.annualPriceCents : status.byokAnnualPriceCents;
+  // A tier offered monthly only bills monthly whatever was picked before.
+  const interval = annualCents ? chosenInterval : "month";
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { logOut, signingOut } = useSignOut("/sign-in", setError);
+  const { logOut, signingOut } = useSignOut("/sign-in", toast.error);
   // A choice that answers after the plans were closed must not leave the app.
   const closed = useRef(false);
   useEffect(() => {
@@ -108,8 +147,9 @@ export function CreditChoice({
       closed.current = true;
     };
   }, []);
-  function go(url: string) {
-    if (!closed.current) window.location.assign(url);
+  const target = desktopBridge() ? { client: "desktop" as const } : undefined;
+  function go(url: string, destination: BillingTarget = "checkout") {
+    if (!closed.current) openBilling(url, destination);
   }
   // Reported once, as first shown, and only when required: opened from the app it is not a
   // first plan choice.
@@ -125,122 +165,220 @@ export function CreditChoice({
       ),
     );
   }, []);
-  async function choose(ownKey: boolean) {
+
+  async function startPlan(selectedTier: ByokTier) {
     setPending(true);
-    setError(null);
-    const terms = { interval };
+    const picked = tiers.find((candidate) => candidate.tier === selectedTier);
+    const effectiveInterval = picked?.annualPriceCents ? chosenInterval : "month";
+    const terms = {
+      ...target,
+      interval: effectiveInterval,
+      ...(picked ? { tier: selectedTier } : {}),
+    };
     try {
-      if (ownKey && status.byokFreeUntil) {
+      if (status.byokFreeUntil) {
         go((await client.billing.checkout(terms)).url);
-      } else if (ownKey) {
-        const { url } = await client.billing.selectFunding({ funding: "byok", ...terms });
-        go(url ?? "/onboarding");
       } else {
-        const { url } = await client.billing.purchaseCredits({
-          amountCents: amount,
-          monthly: true,
-        });
-        go(url);
+        const { url } = await client.billing.selectFunding({ funding: "byok", ...terms });
+        if (url) go(url);
+        else if (!closed.current) window.location.assign("/onboarding");
       }
-    } catch {
-      setError(t`Could not open billing`);
+    } catch (error) {
+      // A second attempt can discover that the first checkout already completed.
+      if (!dismissible && error instanceof ORPCError && error.code === "CONFLICT") {
+        const current = await bestEffort(
+          "check access after a checkout conflict",
+          client.billing.refresh(),
+        );
+        if (closed.current) return;
+        if (current?.access) {
+          window.location.assign("/onboarding");
+          return;
+        }
+      }
+      toast.error(t`Could not open billing`);
     } finally {
       // Desktop opens the URL in the system browser and this page stays, so re-enable.
       setPending(false);
     }
   }
+
+  async function openPortal() {
+    setPending(true);
+    try {
+      go((await client.billing.portal(target)).url, "portal");
+    } catch {
+      toast.error(t`Could not open billing`);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const ctaLabel = !status.byokPriceCents ? (
+    <Trans>Continue</Trans>
+  ) : status.trialAvailable ? (
+    <Trans>Start {trialDays}-day free trial</Trans>
+  ) : (
+    <Trans>Subscribe</Trans>
+  );
+
+  const cardsLayout = tiers.length > 1;
+  const standardOffer = tiers.find((candidate) => candidate.tier === "standard");
+  const toggleMonthlyCents = standardOffer?.monthlyPriceCents ?? monthlyCents;
+  const toggleAnnualCents = standardOffer?.annualPriceCents ?? annualCents;
+  const computerFeature = (candidate: (typeof tiers)[number]): PlanFeature => ({
+    text: tierComputerLabel(candidate.computerSize),
+    info: {
+      label: t`${candidate.name} computer details`,
+      text: tierComputerSummary(candidate),
+    },
+  });
+  const selectedAiLabel = tierAiUsageLabel(offer?.aiUsageMultiple, i18n.locale);
+  const pickerFeatures: PlanFeature[] = [
+    selectedAiLabel ?? t`AI included`,
+    t`Bring your ChatGPT, Claude, or API key (unlimited)`,
+    offer ? computerFeature(offer) : t`Bots and browser automation`,
+    t`Scheduled routines`,
+    t`Web, desktop and mobile`,
+  ];
+
   return (
     <div
       data-testid="billing-paywall"
-      className="mx-auto flex min-h-dvh max-w-3xl flex-col justify-center gap-8 px-6 py-12"
+      className={`mx-auto flex min-h-dvh flex-col justify-center gap-8 px-6 py-12 ${
+        cardsLayout ? "max-w-5xl" : "max-w-lg"
+      }`}
     >
       {dismissible ? null : (
         <AccountMenu disabled={pending} signingOut={signingOut} onLogOut={() => void logOut()} />
       )}
-      <h1 className="text-heading1 font-medium">
-        <Trans>Choose how to use Rakazo</Trans>
-      </h1>
-      <div className="grid gap-4 min-[480px]:grid-cols-2">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-heading1 font-medium">
+            <Trans>Choose a plan</Trans>
+          </h1>
+          <p className="text-body text-muted-foreground">
+            <Trans>
+              AI included. Bring your ChatGPT, Claude, or API key anytime for unlimited usage.
+            </Trans>
+          </p>
+          {status.freePeriodEnded ? (
+            <p className="text-body text-muted-foreground">
+              <Trans>
+                Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's
+                now paid. It's still free if you{" "}
+                <a
+                  className="whitespace-nowrap underline underline-offset-4 hover:text-foreground"
+                  href={SELF_HOST_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  self-host
+                </a>
+                .
+              </Trans>
+            </p>
+          ) : null}
+        </div>
+        {cardsLayout && toggleMonthlyCents && toggleAnnualCents ? (
+          <ByokIntervalToggle
+            monthlyCents={toggleMonthlyCents}
+            annualCents={toggleAnnualCents}
+            value={chosenInterval}
+            onChange={setByokInterval}
+          />
+        ) : null}
+      </div>
+
+      {cardsLayout ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {tiers.map((candidate) => {
+            const cardInterval = candidate.annualPriceCents ? chosenInterval : "month";
+            const aiUsage = tierAiUsageLabel(candidate.aiUsageMultiple, i18n.locale);
+            const highlighted =
+              candidate.tier === (initialTier === "standard" ? "pro" : initialTier);
+            return (
+              <PlanCard
+                key={candidate.tier}
+                title={candidate.name}
+                highlighted={highlighted}
+                price={
+                  <PlanPrice
+                    monthlyCents={candidate.monthlyPriceCents}
+                    annualCents={candidate.annualPriceCents}
+                    interval={cardInterval}
+                  />
+                }
+                features={[
+                  aiUsage ?? t`AI included`,
+                  t`Bring your ChatGPT, Claude, or API key`,
+                  computerFeature(candidate),
+                ]}
+                action={
+                  <Button
+                    className="w-full"
+                    variant={highlighted ? "default" : "outline"}
+                    disabled={pending || !status.canManage}
+                    aria-label={t`Choose ${candidate.name}`}
+                    onClick={() => void startPlan(candidate.tier)}
+                  >
+                    {ctaLabel}
+                  </Button>
+                }
+              />
+            );
+          })}
+        </div>
+      ) : (
         <PlanCard
-          title={<Trans>Your subscription or API key</Trans>}
-          price={
-            status.byokPriceCents && status.byokAnnualPriceCents ? (
-              <div className="flex h-12 items-center justify-between gap-3">
-                <MonthlyPrice
-                  cents={
-                    interval === "year"
-                      ? Math.round(status.byokAnnualPriceCents / 12)
-                      : status.byokPriceCents
-                  }
-                />
-                <ByokIntervalToggle
-                  monthlyCents={status.byokPriceCents}
-                  annualCents={status.byokAnnualPriceCents}
-                  value={interval}
-                  onChange={setByokInterval}
-                />
-              </div>
-            ) : (
-              <p className="flex h-12 items-center text-display font-medium tracking-tight">
-                {status.byokPriceCents ? (
-                  formatMonthlyPrice(status.byokPriceCents, i18n.locale)
-                ) : (
-                  <Trans>Free</Trans>
-                )}
-              </p>
-            )
+          title={<Trans>Rakazo Cloud</Trans>}
+          titleAction={
+            monthlyCents && annualCents ? (
+              <ByokIntervalToggle
+                monthlyCents={monthlyCents}
+                annualCents={annualCents}
+                value={interval}
+                onChange={setByokInterval}
+              />
+            ) : null
           }
-          detail={<Trans>Works with your ChatGPT or Claude plan.</Trans>}
-          features={features}
-          action={
-            <Button
-              className="w-full bg-background dark:bg-transparent"
-              variant="outline"
-              disabled={pending || !status.canManage}
-              aria-label={
-                status.byokPriceCents && !status.trialAvailable
-                  ? t`Subscribe with your own AI`
-                  : undefined
-              }
-              onClick={() => void choose(true)}
-            >
-              {!status.byokPriceCents ? (
-                <Trans>Connect my own</Trans>
-              ) : status.trialAvailable ? (
-                <Trans>Start {trialDays}-day free trial</Trans>
+          price={
+            <div className="flex min-h-12 items-center">
+              {monthlyCents ? (
+                <PlanPrice
+                  monthlyCents={monthlyCents}
+                  annualCents={annualCents ?? null}
+                  interval={interval}
+                />
               ) : (
-                <Trans>Subscribe</Trans>
+                <p className="text-display font-medium tracking-tight">
+                  <Trans>Free</Trans>
+                </p>
               )}
-            </Button>
+            </div>
           }
-        />
-        <PlanCard
-          title={<Trans>Credits</Trans>}
-          price={
-            <CreditAmountSelect
-              monthly
-              value={amount}
-              onChange={(next) => setAmount(ModelCreditAmountSchema.parse(next))}
-            />
-          }
-          detail={<Trans>All {credit} goes to model usage.</Trans>}
-          features={[...features, t`Models at provider cost`]}
+          features={pickerFeatures}
           action={
             <Button
               className="w-full"
-              disabled={pending || !status.canManage || !status.creditPurchasesEnabled}
-              aria-label={t`Subscribe to credits`}
-              onClick={() => void choose(false)}
+              disabled={pending || !status.canManage}
+              onClick={() => void startPlan(tier)}
             >
-              <Trans>Subscribe</Trans>
+              {ctaLabel}
             </Button>
           }
         />
-      </div>
-      {error ? (
-        <p role="alert" className="text-body text-destructive">
-          {error}
-        </p>
+      )}
+
+      {billingPortalOffered(status) ? (
+        <Button
+          className="self-center"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => void openPortal()}
+        >
+          <Trans>Manage billing</Trans>
+        </Button>
       ) : null}
     </div>
   );

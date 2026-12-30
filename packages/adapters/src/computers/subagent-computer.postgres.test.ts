@@ -44,23 +44,13 @@ describePostgres("subagent computer coordination", () => {
             create: { spaceId: identity.spaceId, userId: identity.userId, botId },
             update: {},
           });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: identity.spaceId,
-        userId: identity.userId,
-        botId,
-        threadId: thread.id,
-        prompt: "Complete the delegated task",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId: identity.spaceId,
         userId: identity.userId,
         botId,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Complete the delegated task",
         trigger,
         status: "running",
         leaseOwner: "worker",
@@ -96,7 +86,7 @@ describePostgres("subagent computer coordination", () => {
     expect(parentClaimed).toBe(false);
     expect(
       (await prisma.run.findUniqueOrThrow({ where: { id: parent.runId } })).computerUseStartedAt,
-    ).toBeNull();
+    ).not.toBeNull();
     expect(
       (await prisma.run.findUniqueOrThrow({ where: { id: helper.runId } })).computerUseStartedAt,
     ).not.toBeNull();
@@ -106,6 +96,10 @@ describePostgres("subagent computer coordination", () => {
     expect(next!.fence).toBeGreaterThan(first!.fence);
     await releaseComputerExecutionLease(prisma, next);
     await releaseComputerExecutionLease(prisma, peerLease);
+    await prisma.run.updateMany({
+      where: { id: { in: [helper.runId, parent.runId, other.runId] } },
+      data: { status: "completed" },
+    });
   });
 
   it("serializes a Private Computer with the same fencing protocol", async () => {
@@ -120,7 +114,7 @@ describePostgres("subagent computer coordination", () => {
     checked.mockRestore();
     expect(
       (await prisma.run.findUniqueOrThrow({ where: { id: parent.runId } })).computerUseStartedAt,
-    ).toBeNull();
+    ).not.toBeNull();
     await releaseComputerExecutionLease(prisma, first);
     const second = await next;
     expect(second!.fence).toBeGreaterThan(first!.fence);

@@ -4,8 +4,12 @@ import type { PrismaClient } from "../generated/prisma/client.js";
 import {
   hasFinalModelCost,
   RECONCILED_ESTIMATE_COST_SOURCE,
-  settleModelCreditsTx,
+  settleCreditsTx,
 } from "./model-credits.js";
+
+// Settling a call waits for the organization's wallet lock, which its other calls hold in turn.
+// Prisma's 5s default counts that wait, and expiring fails a run whose reply already finished.
+const USAGE_TRANSACTION_OPTIONS = { timeout: 20_000 };
 
 type UsageEvent = Extract<AgentRuntimeEvent, { type: "usage" }>;
 export interface UsageAttribution {
@@ -76,7 +80,7 @@ export async function recordUsage(
         return;
       }
       const entry = event.callId
-        ? await tx.modelCreditEntry.findUnique({ where: { callId: event.callId } })
+        ? await tx.billingEntry.findUnique({ where: { callId: event.callId } })
         : null;
       if (!entry) return;
       if (
@@ -119,9 +123,9 @@ export async function recordUsage(
           data: observation,
         });
       }
-      await settleModelCreditsTx(tx, entry.id, usage.costUsd, reconcile || correctsEstimate);
+      await settleCreditsTx(tx, entry.id, usage.costUsd, reconcile || correctsEstimate);
       const complete = correctsEstimate || hasFinalModelCost(usage);
-      await tx.modelCreditEntry.update({
+      await tx.billingEntry.update({
         where: { id: entry.id },
         data: {
           reconciliationState: complete ? "complete" : "pending",
@@ -129,6 +133,6 @@ export async function recordUsage(
           ...(complete ? { nextReconcileAt: null } : {}),
         },
       });
-    }),
+    }, USAGE_TRANSACTION_OPTIONS),
   );
 }

@@ -1,30 +1,56 @@
 import { t } from "@lingui/core/macro";
-import type { Routine, RoutineWatch, RoutineWatchInput } from "@rakazo/contracts";
-import { ROUTINE_WATCH_DEFAULT_MINUTES, RoutineWatchSchema } from "@rakazo/contracts";
+import type {
+  Routine,
+  RoutineEventFilters,
+  RoutineEventTrigger,
+  RoutineEventWhere,
+  RoutineSubscription,
+  RoutineWatch,
+  RoutineWatchInput,
+} from "@rakazo/contracts";
+import {
+  McpRoutineEventSchema,
+  RESTOCK_VARIANT_MAX,
+  ROUTINE_EVENT_CONTAINS_MAX,
+  ROUTINE_EVENT_PHRASE_MAX_LENGTH,
+  ROUTINE_WATCH_DEFAULT_MINUTES,
+  RoutineWatchSchema,
+  routineEventTriggers,
+} from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
-import { draftFromRoutine, emptyRoutineDraft, isOneShotRoutineCrons } from "@rakazo/core";
+import {
+  defaultArmRunAtLocal,
+  draftFromRoutine,
+  emptyRoutineDraft,
+  routineEventTriggered,
+  routineNeedsOneShotArm,
+} from "@rakazo/core";
+import type { AppTriggerDraft, SpaceEventDraft } from "@rakazo/core/routine-presets";
+import { buildRoutineEventFilters, buildRoutineSubscriptions } from "@rakazo/core/routine-presets";
 import { modelOptionKey } from "../models/model-catalog";
 
-function toDatetimeLocalValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** Core's `ROUTINE_DEFAULT_NAME` and `ROUTINE_DEFAULT_PROMPT`, translated. */
+export function routineDefaults(): { name: string; prompt: string } {
+  return { name: t`Routine`, prompt: t`Check in.` };
 }
 
-function defaultArmRunAtLocal(): string {
-  return toDatetimeLocalValue(new Date(Date.now() + 60 * 60 * 1000));
-}
-
-export function routineNeedsOneShotArm(
-  routine: Pick<Routine, "nextRunAt" | "lastRunAt">,
-  crons: string[],
-) {
-  return isOneShotRoutineCrons(crons) && !routine.nextRunAt && !routine.lastRunAt;
-}
+export type { AppTriggerDraft } from "@rakazo/core/routine-presets";
+export { routineNeedsOneShotArm };
 
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
+  /** Space event subscriptions (`kind: "event"`). */
+  spaceEvents: SpaceEventDraft[];
+  /** External app push trigger subscriptions (`kind: "app"`). */
+  appTriggers: AppTriggerDraft[];
+  /** Each trigger's comma-separated words or phrases; see Routine.eventFilters. */
+  eventContains: Partial<Record<RoutineEventTrigger, string>>;
+  /** The conditions the draft was opened with, kept whole while a field is untouched. */
+  savedEventFilters: RoutineEventFilters;
+  /** Each trigger's field conditions; set in chat, removed here. */
+  eventWhere: Partial<Record<RoutineEventTrigger, RoutineEventWhere>>;
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
   modelKey: string;
@@ -36,11 +62,97 @@ export type RoutineDraftState = RoutineDraft & {
   watch: RoutineWatchDraft | null;
 };
 
-/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
+/** Whether outside events start it (webhook, Git, chat app, email, Space event, or app trigger), so it can't use the computer. */
 export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
-  return Boolean(
-    draft.webhookEnabled || draft.githubEnabled || draft.messageProvider || draft.emailSenders,
+  return (
+    routineEventTriggered(draft) || draft.spaceEvents.length > 0 || draft.appTriggers.length > 0
   );
+}
+
+export function subscriptionsFromDraft(
+  draft: RoutineDraftState,
+  eventFilters: RoutineEventFilters,
+): { subscriptions: RoutineSubscription[] } | { error: string } {
+  const result = buildRoutineSubscriptions(draft, eventFilters, [
+    ...draft.spaceEvents,
+    ...draft.appTriggers.map(({ config, ...item }) => ({
+      ...item,
+      config: Object.fromEntries(
+        Object.entries(config ?? {}).filter(
+          ([, value]) => value != null && (typeof value !== "string" || value.trim() !== ""),
+        ),
+      ),
+    })),
+  ]);
+  if (!("error" in result)) return result;
+  switch (result.error) {
+    case "topic":
+      return {
+        error: t`Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores).`,
+      };
+    case "duplicateTopic":
+      return { error: t`Each Space event topic can only be added once.` };
+    case "app":
+      return { error: t`Connect an account and choose an app event before saving.` };
+    case "duplicateApp":
+      return { error: t`Each app event can only be added once.` };
+  }
+}
+
+/** Which of the draft's triggers can carry a condition; a watch needs tracked fields. */
+export function draftEventTriggers(
+  draft: Pick<
+    RoutineDraftState,
+    "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders" | "watch"
+  >,
+) {
+  const track = draft.watch?.track
+    .split(",")
+    .map((field) => field.trim())
+    .filter(Boolean);
+  return routineEventTriggers({
+    ...draft,
+    watch: draft.watch && { kind: draft.watch.kind, track },
+  });
+}
+
+export function eventFiltersFromDraft(
+  draft: Pick<
+    RoutineDraftState,
+    | "eventContains"
+    | "savedEventFilters"
+    | "eventWhere"
+    | "webhookEnabled"
+    | "githubEnabled"
+    | "messageProvider"
+    | "emailSenders"
+    | "watch"
+  >,
+): { filters: RoutineEventFilters; edited: boolean } | { error: string } {
+  const result = buildRoutineEventFilters({
+    active: draftEventTriggers(draft),
+    saved: draft.savedEventFilters,
+    text: draft.eventContains,
+    fields: draft.eventWhere,
+  });
+  return "invalidPhrases" in result
+    ? {
+        error: t`Use up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each.`,
+      }
+    : result;
+}
+
+/**
+ * The draft without its chat app trigger. Its condition goes too: it names that app's senders and
+ * channels, so another app added in its place starts without it.
+ */
+export function withoutMessageTrigger(draft: RoutineDraftState): RoutineDraftState {
+  return {
+    ...draft,
+    messageProvider: null,
+    eventContains: { ...draft.eventContains, chat: "" },
+    eventWhere: { ...draft.eventWhere, chat: {} },
+  };
 }
 
 /** The change trigger as the editor holds it: free text until saved. */
@@ -50,7 +162,11 @@ export type RoutineWatchDraft = {
   paths: string;
   command: string;
   url: string;
+  /** restock: the option or size to watch; empty for any. */
+  variant: string;
   tool: string;
+  mcpServerId: string;
+  mcpEventName: string;
   /** JSON object of arguments for the tool. */
   args: string;
   /** Comma-separated field names; see RoutineWatch.track. */
@@ -65,7 +181,10 @@ export function emptyWatchDraft(): RoutineWatchDraft {
     paths: "",
     command: "",
     url: "",
+    variant: "",
     tool: "",
+    mcpServerId: "",
+    mcpEventName: "",
     args: "{}",
     track: "",
     everyMinutes: ROUTINE_WATCH_DEFAULT_MINUTES,
@@ -75,14 +194,20 @@ export function emptyWatchDraft(): RoutineWatchDraft {
 
 function watchDraftFromRoutine(watch: RoutineWatch | null): RoutineWatchDraft | null {
   if (!watch) return null;
+  const event = watch.kind === "mcp" ? watch.mcpEvent : undefined;
   return {
     kind: watch.kind,
-    paths: (watch.paths ?? []).join("\n"),
-    command: watch.command ?? "",
-    url: watch.url ?? "",
-    tool: watch.tool ?? "",
-    args: JSON.stringify(watch.args ?? {}),
-    track: (watch.track ?? []).join(", "),
+    paths: watch.kind === "files" ? watch.paths.join("\n") : "",
+    command: watch.kind === "command" ? watch.command : "",
+    url: "url" in watch ? watch.url : "",
+    variant: watch.variant ?? "",
+    tool: watch.kind === "tool" ? watch.tool : "",
+    mcpServerId: event?.serverId ?? "",
+    mcpEventName: event?.name ?? "",
+    args: JSON.stringify(
+      event?.arguments ?? (watch.kind === "tool" ? watch.args : undefined) ?? {},
+    ),
+    track: watch.track?.join(", ") ?? "",
     everyMinutes: watch.everyMinutes,
     loud: watch.loud,
   };
@@ -92,7 +217,7 @@ function watchDraftFromRoutine(watch: RoutineWatch | null): RoutineWatchDraft | 
 export function watchFromDraft(
   draft: RoutineWatchDraft,
 ): { watch: RoutineWatchInput } | { error: string } {
-  const base = { kind: draft.kind, everyMinutes: draft.everyMinutes, loud: draft.loud };
+  const base = { everyMinutes: draft.everyMinutes, loud: draft.loud };
   const fields = draft.track
     .split(",")
     .map((field) => field.trim())
@@ -104,29 +229,71 @@ export function watchFromDraft(
       .map((path) => path.trim())
       .filter(Boolean);
     if (!paths.length) return { error: t`Add a file or folder to watch` };
-    return { watch: { ...base, paths } };
+    return { watch: { ...base, kind: "files", paths } };
   }
   if (draft.kind === "command") {
     if (!draft.command.trim()) return { error: t`Add a command to run` };
-    return { watch: { ...base, command: draft.command.trim(), ...track } };
+    return { watch: { ...base, kind: "command", command: draft.command.trim(), ...track } };
   }
   if (draft.kind === "http") {
     const parsed = RoutineWatchSchema.safeParse({ kind: "http", url: draft.url.trim() });
-    if (!parsed.success) return { error: t`Enter an HTTPS URL` };
-    return { watch: { ...base, url: parsed.data.url, ...track } };
+    if (!parsed.success || parsed.data.kind !== "http") return { error: t`Enter an HTTPS URL` };
+    return { watch: { ...base, kind: "http", url: parsed.data.url, ...track } };
   }
-  if (!draft.tool.trim()) return { error: t`Pick a tool to check` };
+  if (draft.kind === "restock") {
+    const variant = draft.variant.trim();
+    const parsed = RoutineWatchSchema.safeParse({
+      kind: "restock",
+      url: draft.url.trim(),
+      ...(variant ? { variant } : {}),
+    });
+    if (!parsed.success)
+      return parsed.error.issues.some((issue) => issue.path[0] === "variant")
+        ? { error: t`Variant must be at most ${RESTOCK_VARIANT_MAX} characters` }
+        : { error: t`Enter an HTTPS URL` };
+    return {
+      watch: {
+        ...base,
+        kind: "restock",
+        url: draft.url.trim(),
+        ...(variant ? { variant: parsed.data.variant } : {}),
+      },
+    };
+  }
+  const mcp = draft.kind === "mcp";
+  if (mcp && !draft.mcpServerId) return { error: t`Pick an MCP server` };
+  if (mcp && !draft.mcpEventName) return { error: t`Pick an MCP event` };
+  if (!mcp && !draft.tool.trim()) return { error: t`Pick a tool to check` };
   let args: unknown;
   try {
     args = JSON.parse(draft.args.trim() || "{}");
   } catch {
-    return { error: t`Tool arguments must be JSON` };
+    return { error: mcp ? t`Event arguments must be JSON` : t`Tool arguments must be JSON` };
   }
   if (!args || typeof args !== "object" || Array.isArray(args)) {
-    return { error: t`Tool arguments must be a JSON object` };
+    return {
+      error: mcp
+        ? t`Event arguments must be a JSON object`
+        : t`Tool arguments must be a JSON object`,
+    };
+  }
+  if (mcp) {
+    const parsed = McpRoutineEventSchema.safeParse({
+      serverId: draft.mcpServerId,
+      name: draft.mcpEventName,
+      arguments: args,
+    });
+    if (!parsed.success) return { error: t`Check the MCP event arguments` };
+    return { watch: { ...base, kind: "mcp", loud: false, mcpEvent: parsed.data } };
   }
   return {
-    watch: { ...base, tool: draft.tool.trim(), args: args as Record<string, unknown>, ...track },
+    watch: {
+      ...base,
+      kind: "tool",
+      tool: draft.tool.trim(),
+      args: args as Record<string, unknown>,
+      ...track,
+    },
   };
 }
 
@@ -136,6 +303,11 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     webhookEnabled: false,
     githubEnabled: false,
     messageProvider: null,
+    spaceEvents: [],
+    appTriggers: [],
+    eventContains: {},
+    savedEventFilters: {},
+    eventWhere: {},
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -146,12 +318,37 @@ export function emptyRoutineDraftState(): RoutineDraftState {
 }
 
 export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
+  const spaceEvents: SpaceEventDraft[] = (routine.subscriptions ?? [])
+    .filter((sub): sub is Extract<RoutineSubscription, { kind: "event" }> => sub.kind === "event")
+    .map(({ topic, contains, where }) => ({
+      topic,
+      ...(contains ? { contains } : {}),
+      ...(where ? { where } : {}),
+    }));
+  const appTriggers: AppTriggerDraft[] = (routine.subscriptions ?? [])
+    .filter((sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app")
+    .map(({ provider, app, event, accountId, config, contains, where }) => ({
+      provider,
+      app,
+      event,
+      accountId,
+      ...(config && Object.keys(config).length > 0 ? { config } : {}),
+      ...(contains ? { contains } : {}),
+      ...(where ? { where } : {}),
+    }));
   return {
     ...draftFromRoutine(routine),
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
-    runAtLocal: routineNeedsOneShotArm(routine, routine.crons) ? defaultArmRunAtLocal() : "",
+    spaceEvents,
+    appTriggers,
+    eventContains: {},
+    savedEventFilters: routine.eventFilters,
+    eventWhere: {},
+    runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
+      ? defaultArmRunAtLocal(routine.timezone)
+      : "",
     modelKey:
       routine.modelProvider && routine.modelId
         ? modelOptionKey(routine.modelProvider, routine.modelId)

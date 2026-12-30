@@ -1,6 +1,6 @@
 import { withSandboxedArtifactCsp } from "@rakazo/core";
 import { useRef } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
 
 function isPreviewDocument(url: string): boolean {
@@ -31,6 +31,7 @@ export function SandboxedHtmlPreview({
   background = "white",
   scrollEnabled,
   onMessage,
+  onFailure,
   appShell = false,
 }: {
   html: string;
@@ -44,6 +45,8 @@ export function SandboxedHtmlPreview({
   scrollEnabled?: boolean;
   /** A message the document posted; `answer` posts a reply back into the document. */
   onMessage?: (data: string, answer: (message: object) => void) => void;
+  /** The document failed to load or its renderer exited. */
+  onFailure?: () => void;
 }) {
   const view = useRef<WebView<object>>(null);
   // JSON is a valid script literal for any message, so nothing in it can break out of the call.
@@ -56,10 +59,16 @@ export function SandboxedHtmlPreview({
         source={{ html: appShell ? html : withSandboxedArtifactCsp(html), baseUrl: "about:blank" }}
         style={[styles.webview, { backgroundColor: background }]}
         scrollEnabled={scrollEnabled}
+        // iOS needs an explicit rate for normal momentum. Android forwards the string
+        // to a native prop that expects a number.
+        decelerationRate={Platform.OS === "ios" ? "normal" : undefined}
         injectedJavaScriptBeforeContentLoaded={
           onMessage && !appShell ? FORWARD_WINDOW_MESSAGES : undefined
         }
         onMessage={(event) => onMessage?.(event.nativeEvent.data, answer)}
+        onError={onFailure}
+        onRenderProcessGone={onFailure}
+        onContentProcessDidTerminate={onFailure}
         javaScriptEnabled
         domStorageEnabled={false}
         allowFileAccess={false}

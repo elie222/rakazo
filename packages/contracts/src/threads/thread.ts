@@ -14,8 +14,16 @@ export const ChatAlertSchema = z.object({
   botId: Id,
   threadId: Id,
   groupId: Id.optional(),
+  /** Set when the thread is a team-chat conversation's, which opens on its own page. */
+  externalConversationId: Id.optional(),
+  /** False for a reminder that is ordinary news: muting the chat hides it. */
+  attention: z.boolean().optional(),
 });
 export type ChatAlert = z.infer<typeof ChatAlertSchema>;
+
+export function chatAlertNeedsAttention(kind: ChatAlert["kind"]): boolean {
+  return kind === "help" || kind === "takeover" || kind === "failure";
+}
 
 /** Selected-text excerpt carried by a reply; capped so a quote stays a quote. */
 export const REPLY_QUOTE_MAX_LENGTH = 2_000;
@@ -46,8 +54,16 @@ export const ThreadMessagePageSchema = z.object({
 });
 export type ThreadMessagePage = z.infer<typeof ThreadMessagePageSchema>;
 
+const PendingVideoSchema = z.object({
+  id: Id,
+  botId: Id,
+  createdAt: z.string(),
+});
+export type PendingVideo = z.infer<typeof PendingVideoSchema>;
+
 export const ThreadSnapshotSchema = z.object({
   threadId: Id,
+  spaceId: Id.optional(),
   cursor: z.number().int().min(-1),
   messages: z.array(ThreadMessageSchema),
   olderCursor: z.number().int().nonnegative().nullable(),
@@ -57,6 +73,9 @@ export const ThreadSnapshotSchema = z.object({
   members: z.array(GroupMemberSchema).optional(),
   run: RunSchema.nullable(),
   activeRuns: z.array(RunSchema).optional(),
+  /** Group event delivery can lag the run's end, including after a success cleared the banner. */
+  latestTerminal: RunSchema.pick({ id: true, createdAt: true, completedAt: true }).optional(),
   computer: ComputerStatusSchema.optional(),
+  pendingVideos: z.array(PendingVideoSchema).optional(),
 });
 export type ThreadSnapshot = z.infer<typeof ThreadSnapshotSchema>;

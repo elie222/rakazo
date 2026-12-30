@@ -1,17 +1,22 @@
-import type { AgentContextStrategy } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy, ComputerRef } from "@rakazo/adapter-kit";
 import type { RunStatus } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isTerminal } from "@rakazo/core";
 import {
   accountDeactivated,
   appendEventInTransaction,
   cancelDeactivatedAccountRuns,
+  cancelPausedSpaceRuns,
   cancelRunsInTransaction,
   createPendingSteeringRun,
   databaseOutage,
+  isSpaceMember,
+  lockRows,
   RunHistoryWriteError,
-  readRunTimingFields,
   retryWhileDatabaseUnavailable,
+  runTimingFields,
   settleReleasedTakeoverCards,
+  spacePaused,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, enrichLogContext, getLogger } from "@rakazo/logging";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
@@ -23,6 +28,8 @@ import {
   releaseComputerExecutionLease,
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
+import { runComputerTarget } from "../../computers/member-computers.js";
+import { billedComputerTimeLeft } from "../../computers/sandbox/sandbox-billing.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -37,12 +44,13 @@ import type { resolveConnectedRunModel } from "../turn/run-model.js";
 import type { TakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { takeoverContinuePlan } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import { passCancelledChatTurn } from "./chat-wait.js";
 import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
 
 const RUN_HEARTBEAT_MS = 60_000;
 
 /** What createRunExecutor builds once; every run it continues shares these. */
-export interface RunExecutorServices extends Omit<RunProviders, "cloudAgent"> {
+export interface RunExecutorServices extends Omit<RunProviders, "cloudAgent" | "media"> {
   /** The dependencies as they were passed in, before createRunExecutor wraps run finalization. */
   executorDeps: ExecutorDeps;
   contextStrategy: AgentContextStrategy;
@@ -61,17 +69,36 @@ export async function findContinuableRun(
   // A stopping process must not claim work it cannot finish. The row stays
   // queued or expired for a worker that is still running.
   if (deps.stoppingSignal?.aborted || deps.shutdownSignal?.aborted) return;
-  const run = await deps.prisma.run.findUnique({
-    where: { id: runId },
-    include: { routine: { select: { name: true, inChat: true } } },
-  });
-  if (!run) return;
+  const row = await deps.prisma.run.findUnique({ where: { id: runId } });
+  if (!row) return;
+  // Prisma loads included relations serially, even for a null routine id.
+  // The timestamp and routine are independent of the initial admission check.
+  const [sourceMessage, routine, eligible] = await Promise.all([
+    row.sourceMessageId
+      ? deps.prisma.message.findUnique({
+          where: { id: row.sourceMessageId },
+          select: { createdAt: true },
+        })
+      : null,
+    row.routineId
+      ? deps.prisma.routine.findUnique({
+          where: { id: row.routineId },
+          select: { name: true, inChat: true, computerPromptHash: true },
+        })
+      : null,
+    row.trigger === "user" && row.status === "queued" && row.leaseFence === 0
+      ? isSpaceMember(deps.prisma, row, { activeAccount: true, notPaused: true })
+      : false,
+  ]);
+  const run = { ...row, sourceMessage, routine };
   // Logs and security events raised by this run's tools name its account and space.
   enrichLogContext({
     "run.id": runId,
     "bot.id": run.botId,
     "thread.id": run.threadId,
     "space.id": run.spaceId,
+    "run.trigger": run.trigger,
+    ...(run.routineId ? { "routine.id": run.routineId } : {}),
     ...(run.userId ? { "user.id": run.userId } : {}),
   });
   if (isTerminal(run.status as RunStatus)) {
@@ -79,14 +106,37 @@ export async function findContinuableRun(
     // worker's run-scoped state for it may end now; until a next touch, the
     // connector's own idle bound holds it.
     endRunConnectorState(runId);
+    if (run.status === "cancelled") await passCancelledChatTurn(deps, run);
     return;
   }
+  // A miss still needs the individual checks and the cancellation locks below.
+  if (eligible) return run;
+  // A Space being deleted holds follow-ups queued until deletion commits or rolls back; only a
+  // departed member's runs are cancelled here.
+  const membership = () => isSpaceMember(deps.prisma, run, { includeDeleting: true });
+  const [deactivated, paused, member] = await Promise.all([
+    accountDeactivated(deps.prisma, run.userId),
+    spacePaused(deps.prisma, run.spaceId),
+    membership(),
+  ]);
   // Every way work reaches a bot ends here, so a deactivated account's run stops before it starts.
-  if (await accountDeactivated(deps.prisma, run.userId)) {
+  if (deactivated) {
     // Nothing cancelled: the owner is back (or the run already ended), so carry on.
-    if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) return;
+    if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) {
+      await passCancelledChatTurn(deps, run);
+      return;
+    }
   }
-  if (await cancelRunOfFormerMember(deps, run)) return;
+  // A run that slipped in as its Space was paused stops instead of starting.
+  if (deactivated ? await spacePaused(deps.prisma, run.spaceId) : paused) {
+    if (await cancelPausedSpaceRuns(deps.prisma, deps.events, run.spaceId, runId)) return;
+  }
+  // Recheck after racing a reactivation or unpause.
+  if (!(deactivated || paused ? await membership() : member)) {
+    await cancelRunOfFormerMember(deps, run);
+    await passCancelledChatTurn(deps, run);
+    return;
+  }
   return run;
 }
 
@@ -149,21 +199,38 @@ type ClaimedRun = NonNullable<Awaited<ReturnType<typeof claimRun>>> & {
 /** Undefined when the run went back to waiting for its computer, or a newer claim owns it. */
 async function startClaimedAttempt(
   deps: ExecutorDeps,
-  { run, runId, workerId, fence, current, takeover }: ClaimedRun,
+  {
+    run,
+    runId,
+    workerId,
+    fence,
+    current,
+    takeover,
+    stampedStartedAt,
+    computerSwitching,
+  }: ClaimedRun,
 ) {
   const { resumeCheckpoint, heldForTakeover, takeoverResume } = takeover;
-  await deps.events.publishSpaceChange?.(run.spaceId, "runs");
-  const leaseTarget = await deps.prisma.bot.findUniqueOrThrow({
-    where: { id: run.botId },
-    select: {
-      computerId: true,
-      computerSwitching: true,
-      computer: { select: { scope: true } },
-    },
-  });
-  if (!leaseTarget.computerId) throw new Error("Bot has no computer");
   // Only takeover resumes need the computer before model work starts.
   const needsComputerNow = heldForTakeover || Boolean(takeoverResume);
+  const [leaseTarget] = await Promise.all([
+    needsComputerNow
+      ? runComputerTarget(deps.prisma, run)
+      : computerSwitching !== undefined
+        ? Promise.resolve({ computerSwitching, computerId: null, scope: null })
+        : deps.prisma.bot
+            .findUniqueOrThrow({
+              where: { id: run.botId },
+              select: { computerSwitching: true },
+            })
+            .then(({ computerSwitching: switching }) => ({
+              computerSwitching: switching,
+              computerId: null,
+              scope: null,
+            })),
+    deps.events.publishSpaceChange?.(run.spaceId, "runs"),
+  ]);
+  if (!leaseTarget.computerId && needsComputerNow) throw new Error("Bot has no computer");
   if (leaseTarget.computerSwitching) {
     await requeueComputerRun(deps, runId, workerId, fence, resumeCheckpoint, heldForTakeover);
     return;
@@ -190,7 +257,7 @@ async function startClaimedAttempt(
   }
   let computerLease: ComputerExecutionLease | null = null;
   try {
-    computerLease = !needsComputerNow
+    computerLease = !(needsComputerNow && leaseTarget.computerId)
       ? null
       : await acquireComputerExecutionLease(deps.prisma, {
           computerId: leaseTarget.computerId,
@@ -199,7 +266,12 @@ async function startClaimedAttempt(
           workerId,
           runFence: fence,
         });
-    if (!computerLease && needsComputerNow && leaseTarget.computer?.scope === "dedicated") {
+    if (
+      !computerLease &&
+      needsComputerNow &&
+      leaseTarget.computerId &&
+      leaseTarget.scope !== "team"
+    ) {
       computerLease = await acquireDedicatedScreenLeaseFence(deps.prisma, {
         computerId: leaseTarget.computerId,
         runId,
@@ -213,7 +285,7 @@ async function startClaimedAttempt(
     // Maintenance or suspension sends no release, so only a held lease waits for one.
     const heldByAnotherRun = await deps.prisma.computerExecutionLease.findFirst({
       where: {
-        computerId: leaseTarget.computerId,
+        computerId: leaseTarget.computerId ?? undefined,
         botId: run.botId,
         runId: { not: runId },
         expiresAt: { gt: new Date() },
@@ -233,7 +305,7 @@ async function startClaimedAttempt(
   }
   let attempt: { id: string };
   // Resumed attempts keep the first start, so lateness reflects when the run began.
-  const executionStartedAt = current.startedAt ?? new Date();
+  const executionStartedAt = current.startedAt ?? stampedStartedAt ?? new Date();
   // Classified with the first start, so a retry, resume or later schedule edit keeps it.
   let firstLateSince: Date | undefined;
   if (!current.startedAt && run.trigger === "routine" && run.routineId && run.clientNonce) {
@@ -248,20 +320,22 @@ async function startClaimedAttempt(
     }
   }
   try {
-    // Ordinary turns start now and claim their computer when a tool first needs it.
-    const executionStarted = await deps.prisma.run.updateMany({
-      where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-      data: { startedAt: executionStartedAt, lateSince: firstLateSince },
-    });
-    if (executionStarted.count !== 1) {
-      await bestEffort(
-        "release computer execution lease",
-        releaseComputerExecutionLease(deps.prisma, computerLease),
-      );
-      return;
+    // Ordinary first-turn user chats already stamped startedAt atomically inside claimRun.
+    if (!stampedStartedAt || firstLateSince !== undefined || computerLease !== null) {
+      const executionStarted = await deps.prisma.run.updateMany({
+        where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
+        data: { startedAt: executionStartedAt, lateSince: firstLateSince },
+      });
+      if (executionStarted.count !== 1) {
+        await bestEffort(
+          "release computer execution lease",
+          releaseComputerExecutionLease(deps.prisma, computerLease),
+        );
+        return;
+      }
     }
     getLogger().info("run.execution_started", {
-      ...(await readRunTimingFields(deps.prisma, runId)),
+      ...(run.createdAt ? runTimingFields({ ...run, startedAt: executionStartedAt }) : {}),
     });
     attempt = await deps.prisma.attempt.create({
       data: { runId, fence, status: "running" },
@@ -291,14 +365,29 @@ export interface RunHold extends RunClaim {
   settleHelpers: () => Promise<void>;
   heartbeat: ReturnType<typeof setInterval>;
   stopHeartbeatAfterCompletion: () => void;
+  /** Stops renewing the computer's lease and waits out any renewal already started. */
+  pauseComputerLeaseRenewal: () => Promise<void>;
   /** Every value redacted from what the run shows or stores. Grows during setup and the turn. */
   secrets: string[];
+  /** Setup starts live recall before the runtime can take responsibility for closing it. */
+  closeLiveMemory?: () => void;
   /** Replaced when a takeover is released while the turn is being assembled. */
   takeover: TakeoverContinuePlan;
   /** Empty until assembly opens the run's abort signal; a lost lease aborts whatever is there. */
   abort: { controller: AbortController | null };
   detachShutdown: (() => void) | undefined;
   dispatchHandedOff: boolean;
+}
+
+// Only the drain deadline changes. Lease loss and cancellation still abort the same controller.
+export function bindRunShutdown(hold: RunHold, signal: AbortSignal | undefined) {
+  hold.detachShutdown?.();
+  hold.deps.shutdownSignal = signal;
+  if (!signal) return;
+  const onShutdown = () => hold.abort.controller?.abort(signal.reason);
+  if (signal.aborted) onShutdown();
+  else signal.addEventListener("abort", onShutdown, { once: true });
+  hold.detachShutdown = () => signal.removeEventListener("abort", onShutdown);
 }
 
 export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
@@ -313,7 +402,6 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const lease: RunLeaseState = {
     valid: true,
     completed: false,
-    lastCheckAt: 0,
     retainComputer: false,
     renewedAt: Date.now(),
     handedBack: false,
@@ -327,16 +415,50 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const runningHelpers = new Map<string, RunningHelper>();
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
+  const renewProvider = async (ref: ComputerRef) => {
+    // Out of credit, the computer is left to stop on its own check.
+    if ((await billedComputerTimeLeft(deps, ref))?.usedUp) return;
+    if (
+      lease.valid &&
+      !lease.completed &&
+      !computerRenewalPaused &&
+      computerUse.screenRelease?.computer === ref
+    )
+      await deps.sandbox.keepAlive?.(ref);
+  };
+  let lastProviderHeartbeat = Date.now();
+  let computerRenewalPaused = false;
+  let computerRenewals = Promise.resolve();
+  const renewComputerLease = () => {
+    if (computerRenewalPaused) return true;
+    const renewal = renewComputerExecutionLease(deps.prisma, hold.computerLease);
+    // Renewals overlap when the database is slow, so wait for the earlier ones too.
+    computerRenewals = Promise.allSettled([computerRenewals, renewal]).then(() => undefined);
+    return renewal;
+  };
+  const pauseComputerLeaseRenewal = () => {
+    computerRenewalPaused = true;
+    return computerRenewals;
+  };
+
   const heartbeat = setInterval(() => {
     if (lease.completed) return;
-    void Promise.all([
-      renewRunLease(deps, runId, workerId, fence),
-      renewComputerExecutionLease(deps.prisma, hold.computerLease),
-    ])
+    void Promise.all([renewRunLease(deps, runId, workerId, fence), renewComputerLease()])
       .then(([runRenewed, computerRenewed]) => {
         if (lease.completed) return;
         if (runRenewed && computerRenewed) {
           lease.renewedAt = Date.now();
+          const ref = computerUse.screenRelease?.computer;
+          // A single command can outlast a provider deadline even with idle sleep disabled.
+          if (
+            ref &&
+            hold.computerLease &&
+            !computerRenewalPaused &&
+            lease.renewedAt - lastProviderHeartbeat >= 10 * 60_000
+          ) {
+            lastProviderHeartbeat = lease.renewedAt;
+            void bestEffort("extend executing computer", renewProvider(ref));
+          }
           return;
         }
         lease.valid = false;
@@ -371,6 +493,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
     settleHelpers,
     heartbeat,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
     secrets: runSecrets,
     abort,
     detachShutdown: undefined,
@@ -380,6 +503,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
 }
 
 export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId: string) => void) {
+  hold.closeLiveMemory?.();
   const {
     deps,
     run,
@@ -399,6 +523,9 @@ export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId
     reason: computerUse.reason,
     tool: computerUse.tool,
     ready: Boolean(computerUse.screenRelease),
+    leaseWaitMs: computerUse.leaseWaitMs,
+    firstUseMs: computerUse.firstUseMs,
+    afterProvisionMs: computerUse.afterProvisionMs,
   });
   hold.detachShutdown?.();
   clearInterval(heartbeat);
@@ -406,7 +533,7 @@ export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId
     deps,
     run,
     { id: attempt.id, workerId, fence },
-    { lease, computerUse, computerLease },
+    { lease, computerUse, computerLease, heldForTakeover: hold.takeover.heldForTakeover },
     { endRunConnectorState, settleHelpers },
   );
 }
@@ -424,13 +551,9 @@ async function cancelRunOfFormerMember(
     threadId: string;
     botId: string;
   },
-): Promise<boolean> {
-  const member = await deps.prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-    select: { id: true },
-  });
-  if (member) return false;
+): Promise<void> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
+    await lockRows(tx, { threads: run.threadId }, { mode: "noKeyUpdate" });
     const current = await tx.run.findUnique({
       where: { id: run.id },
       select: {
@@ -455,9 +578,8 @@ async function cancelRunOfFormerMember(
     // Remaining members' messages waited behind this run; give them their own.
     const continuationId = await createPendingSteeringRun(tx, run);
     return { seq: event.seq, continuationId };
-  });
-  if (!cancelled) return true;
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
+  if (!cancelled) return;
   await deps.events.notify(run.threadId, cancelled.seq);
   if (cancelled.continuationId) await wakeRun(deps.jobs, cancelled.continuationId);
-  return true;
 }

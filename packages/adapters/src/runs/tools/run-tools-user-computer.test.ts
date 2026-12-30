@@ -7,7 +7,6 @@ import type { ToolCall } from "./run-tool-gate.js";
 import {
   userComputerAct,
   userComputerCwd,
-  userComputerGate,
   userComputerList,
   userComputerObserve,
   userComputerOwner,
@@ -57,33 +56,6 @@ function setup(execute: (signal: AbortSignal) => AsyncIterable<unknown>, secrets
     }) as unknown as ToolCall;
   return { ctx, call, controller, requests, signals, deviceIds, onShellStillRunning };
 }
-
-describe("userComputerGate", () => {
-  it("finds an app approved before hundreds of later screen actions", async () => {
-    const effects = [
-      ...Array.from({ length: 450 }, (_, index) => ({ id: `e${450 - index}`, app: "TextEdit" })),
-      { id: "e0", app: "Mail" },
-    ].map(({ id, app }) => ({ id, request: { app } }));
-    const findMany = vi.fn(async ({ take, cursor }: { take: number; cursor?: { id: string } }) => {
-      const start = cursor ? effects.findIndex((effect) => effect.id === cursor.id) + 1 : 0;
-      return effects.slice(start, start + take);
-    });
-    const ctx = {
-      deps: {
-        userDevices: { pairedSince: async () => new Date(0) },
-        prisma: { externalEffect: { findMany } },
-      },
-      run: { spaceId: "space-1", userId: "user-1" },
-    } as unknown as RunContext;
-    await expect(
-      userComputerGate(ctx, false, "user_computer_observe", { app: "mail" }, "ask"),
-    ).resolves.toBe("allow");
-    expect(findMany).toHaveBeenCalledTimes(3);
-    await expect(
-      userComputerGate(ctx, false, "user_computer_observe", { app: "Notes" }, "ask"),
-    ).resolves.toBe("ask");
-  });
-});
 
 describe("userComputerOwner", () => {
   const own = {
@@ -214,6 +186,40 @@ describe("userComputerShell", () => {
     });
   });
 
+  it("refuses without a request while the computer is offline", async () => {
+    const { ctx, call, requests } = setup(async function* () {});
+    ctx.deps.userDevices!.connected = async () => null;
+    expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
+      error: expect.stringContaining("not connected"),
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it("does not ask the user to reconnect when the lookup fails", async () => {
+    const { ctx, call, requests } = setup(async function* () {});
+    ctx.deps.userDevices!.connected = async () => {
+      throw new Error("database unavailable");
+    };
+    expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
+      error: expect.stringContaining("Could not reach"),
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it("refuses commands on a computer that offers only its screen", async () => {
+    const { ctx, call, requests } = setup(async function* () {});
+    ctx.deps.userDevices!.connected = async () => ({
+      deviceId: "this-computer",
+      name: "This computer",
+      platform: "darwin",
+      screenOnly: true,
+    });
+    expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
+      error: expect.stringContaining("screen control only"),
+    });
+    expect(requests).toEqual([]);
+  });
+
   it("passes the run's abort to the device and rethrows it", async () => {
     const { ctx, call, controller, signals } = setup(async function* (signal) {
       yield* [];
@@ -283,7 +289,7 @@ describe("explicit computer targeting", () => {
     },
   );
 
-  it.each(["", null, 42])(
+  it.each(["", " device-1 ", null, 42])(
     "rejects malformed ids (%s) instead of using the default",
     async (computerId) => {
       const { ctx, call, requests } = setup(async function* () {});

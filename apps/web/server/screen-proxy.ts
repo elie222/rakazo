@@ -1,5 +1,7 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { connect } from "node:net";
+import type { Duplex } from "node:stream";
+import tls from "node:tls";
 import type { ScreenProxyTarget } from "@rakazo/core/node/screen-capability";
 import {
   isScreenProxyTarget,
@@ -8,6 +10,9 @@ import {
   SCREEN_UNCONFIRMED_MAX_MS,
 } from "@rakazo/core/node/screen-capability";
 import { SCREEN_PROBE_PARAM } from "@rakazo/core/screen-reconnect";
+import WebSocket, { createWebSocketStream } from "ws";
+
+const TUNNEL_HANDSHAKE_TIMEOUT_MS = 10_000;
 
 /**
  * The computer is untrusted, so only what noVNC's pages and socket need reaches it. Anything else,
@@ -106,16 +111,50 @@ export function screenProbePath(url: string | undefined): string | null {
   return rest.length ? `${url.slice(0, queryAt)}?${rest.join("&")}` : url.slice(0, queryAt);
 }
 
+/**
+ * One connection to the screen, reached directly or through its provider's tunnel. Bytes written
+ * before a tunnel opens wait for it. It emits `ready` once it can carry them.
+ */
+export function openScreenUpstream(target: ScreenProxyTarget): Duplex {
+  if (target.tunnel) {
+    const socket = new WebSocket(target.tunnel, {
+      headers: target.headers,
+      handshakeTimeout: TUNNEL_HANDSHAKE_TIMEOUT_MS,
+      followRedirects: false,
+    });
+    const stream = createWebSocketStream(socket);
+    socket.once("open", () => stream.emit("ready"));
+    // The stream never emits close itself, so the proxy would never learn the tunnel ended.
+    socket.once("close", () => {
+      stream.destroy();
+      stream.emit("close");
+    });
+    return stream;
+  }
+  const socket =
+    target.protocol === "https:"
+      ? tls.connect({ port: target.port, host: target.hostname, servername: target.hostname })
+      : connect(target.port, target.hostname);
+  socket.once(target.protocol === "https:" ? "secureConnect" : "connect", () =>
+    socket.emit("ready"),
+  );
+  return socket;
+}
+
 /** Whether the screen's computer accepts a connection at all; nothing is sent to it. */
 export function screenUpstreamReachable(target: ScreenProxyTarget, timeoutMs = 1_000) {
   return new Promise<boolean>((resolve) => {
-    const socket = connect({ host: target.hostname, port: target.port });
+    // A tunnel's handshake has its own timeout and fails the stream with an error.
+    const socket = target.tunnel
+      ? openScreenUpstream(target)
+      : connect({ host: target.hostname, port: target.port }).setTimeout(timeoutMs, () =>
+          done(false),
+        );
     const done = (reachable: boolean) => {
       socket.destroy();
       resolve(reachable);
     };
-    socket.setTimeout(timeoutMs, () => done(false));
-    socket.once("connect", () => done(true));
+    socket.once("ready", () => done(true));
     socket.once("error", () => done(false));
   });
 }
@@ -156,7 +195,7 @@ export type ScreenTargetFailure =
  */
 export function safeProxyHeaders(
   headers: IncomingHttpHeaders,
-  target?: Pick<ScreenProxyTarget, "protocol" | "hostname" | "port" | "headers">,
+  target?: Pick<ScreenProxyTarget, "protocol" | "hostname" | "port" | "headers" | "tunnel">,
 ) {
   const forwarded: IncomingHttpHeaders = Object.fromEntries(
     Object.entries(headers).filter(([key, value]) => {
@@ -164,7 +203,8 @@ export function safeProxyHeaders(
     }),
   );
   if (target && forwarded.origin) forwarded.origin = screenTargetOrigin(target);
-  return { ...forwarded, ...target?.headers };
+  // A tunnel's headers authenticate the tunnel; the screen inside it never sees them.
+  return target?.tunnel ? forwarded : { ...forwarded, ...target?.headers };
 }
 
 function screenTargetOrigin(target: Pick<ScreenProxyTarget, "protocol" | "hostname" | "port">) {
@@ -201,6 +241,7 @@ function sameScreenTarget(a: ScreenProxyTarget, b: ScreenProxyTarget) {
     a.hostname === b.hostname &&
     a.port === b.port &&
     a.path === b.path &&
+    a.tunnel === b.tunnel &&
     a.interactive === b.interactive
   );
 }

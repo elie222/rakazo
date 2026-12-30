@@ -2,11 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import type { ConnectionCatalogItem, PluginMarketplaceEntry } from "@rakazo/contracts";
 import { OTHER_PLUGINS, pluginSite } from "@rakazo/core";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import { pluginParams } from "../../lib/integrations/plugin-marketplace";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
+import { LoadFailure } from "../ui/load-failure";
+import { LoadingIndicator } from "../ui/loading-indicator";
 import { Chevron } from "../ui/row-accessories";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
 import { PluginIcon } from "./plugin-icon";
@@ -54,21 +56,11 @@ export function PluginSection({
   const styles = useThemedStyles(createIntegrationsStyles);
   const { t } = useLingui();
   if (pluginsState === "loading") {
-    return catalogReady ? (
-      <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-    ) : null;
+    return catalogReady ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null;
   }
   const failed =
     pluginsState === "partial" ? (
-      <View style={styles.catalogStack}>
-        <Text style={styles.secondary}>{t`Some plugins could not be loaded.`}</Text>
-        <NativeActionButton
-          label={t`Retry`}
-          fill={false}
-          onPress={onRetry}
-          prominence="secondary"
-        />
-      </View>
+      <LoadFailure message={t`Some plugins could not be loaded.`} onRetry={onRetry} />
     ) : null;
   if (filtering) {
     return (

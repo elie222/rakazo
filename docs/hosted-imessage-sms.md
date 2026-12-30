@@ -31,21 +31,22 @@ uses bearer project keys under `/v1/projects/{projectId}`, explicitly recommends
 production, and warns of incomplete feature parity. Migrating requires a separate adapter change,
 event/credential translation and a plan for existing stored thread IDs, not a package rename.
 
-| Capability                     | Existing Photon connection                                                  | Existing Sendblue connection                                                                                     |
-| ------------------------------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Direct text and typing         | Enabled                                                                     | Enabled                                                                                                          |
-| Groups                         | Explicitly disabled, even on paid projects                                  | Personal group linking enabled; actual plan must permit replies                                                  |
-| SMS/RCS                        | No separate adapter/channel or transport reporting; fallback unverified     | Inbound iMessage/SMS/RCS allowed and transport reported; ordinary outbound sends let the service choose fallback |
-| Incoming photo/file/voice memo | SDK exposes metadata but no `url` or `fetchData`; bytes never reach the bot | Adapter exposes media URL and lazy download; still requires live media checks                                    |
-| Outgoing files                 | Generic file posting delegated to SDK; not live verified                    | Generic file posting delegated to SDK; not live verified                                                         |
-| Native outgoing voice notes    | SDK has `sendVoice`, wrapper does not expose it                             | Provider supports `.caf` voice memos; generic file send is not an audio conversion pipeline                      |
-| Delivery status                | No `peekStatuses` mapping; accepted send is not delivery evidence           | Callback status mapping present; validate callback authentication                                                |
+| Capability                     | Existing Photon connection                                                      | Existing Sendblue connection                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Direct text and typing         | Enabled                                                                         | Enabled                                                                                                          |
+| Groups                         | Explicitly disabled, even on paid projects                                      | Personal group linking enabled; actual plan must permit replies                                                  |
+| SMS/RCS                        | No separate adapter/channel or transport reporting; fallback unverified         | Inbound iMessage/SMS/RCS allowed and transport reported; ordinary outbound sends let the service choose fallback |
+| Incoming photo/file/voice memo | Stream: wrapper passes Spectrum `read()` as `fetchData`; webhook: metadata only | Adapter exposes media URL and lazy download; still requires live media checks                                    |
+| Outgoing files                 | Generic file posting delegated to SDK; not live verified                        | Generic file posting delegated to SDK; not live verified                                                         |
+| Native outgoing voice notes    | SDK has `sendVoice`, wrapper does not expose it                                 | Provider supports `.caf` voice memos; generic file send is not an audio conversion pipeline                      |
+| Delivery status                | No `peekStatuses` mapping; accepted send is not delivery evidence               | Callback status mapping present; validate callback authentication                                                |
 
-Photon [Stable webhook payloads](https://photon.codes/docs/webhooks/events) contain attachment IDs
-and metadata, not download URLs or bytes; out-of-band `getAttachment(id, space.phone)` retrieval is
-required. Rakazo's wrapper does not expose that retrieval. Do not advertise media ingestion or
-voice-note understanding on this connection. Fixing it safely needs explicit SDK byte access and
-tests for line routing, size bounds and deleted attachments.
+Photon's SDK drops each inbound file's `read()`
+([upstream fix](https://github.com/photon-hq/vercel-chat-adapter-imessage/pull/31)), so Rakazo's
+wrapper hands it on as `fetchData` for messages from the default stream; photos, files and voice
+memos then use the shared download path. [Stable webhook payloads](https://photon.codes/docs/webhooks/events)
+contain attachment IDs and metadata, not download URLs or bytes, so a project configured with
+`PHOTON_WEBHOOK_SECRET` still receives no media. Remove this bridge once the SDK passes `fetchData` itself.
 
 Sendblue [sending documentation](https://docs.sendblue.com/getting-started/sending-messages) permits
 ordinary fallback, lists 100 MB maximum iMessage files (20 MB recommended) and 5 MB SMS files, and
@@ -174,8 +175,8 @@ no automatic reconciliation or replay tool was introduced.
    fallback and delivery status. Confirm actual sender identity after restart. Do not infer SMS
    readiness from iMessage success or API acceptance.
 5. Exercise selected-plan media and an incoming audio memo, and a permitted existing iMessage
-   group on Sendblue. SMS remains direct-only in Rakazo; Photon groups remain disabled. Do not
-   promise Photon media or native voice-note output with the current wrapper.
+   group on Sendblue. SMS remains direct-only in Rakazo; Photon groups remain disabled. Photon media
+   needs the stream (no webhook secret); do not promise native voice-note output.
 6. Fail an inbound request before storage, redeliver, restart the API, and check exactly one stored
    inbound/run. Simulate an outage longer than the provider retry budget and document recovery.
    Outbound network timeouts can still duplicate a send where no provider idempotency key exists.

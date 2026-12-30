@@ -38,7 +38,7 @@ const card = item({
   auth: { type: "card" },
   title: "Visa ·· 4242",
   note: "For travel",
-  preview: { card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2028, billing: "home" } },
+  preview: { card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2099, billing: "home" } },
 });
 const home = item({
   name: "home",
@@ -69,7 +69,7 @@ describe("vault list", () => {
 
   it("shows the same subtitles as the web vault", () => {
     expect(vaultItemSubtitle(login)).toBe("octo@example.com");
-    expect(vaultItemSubtitle(card)).toBe("Expires 08/28 · For travel");
+    expect(vaultItemSubtitle(card)).toBe("Expires 08/99 · For travel");
     expect(vaultItemSubtitle(home)).toBe("Alex Rivera · 12 Elm St, Springfield");
     expect(vaultItemSubtitle(item({}))).toBe("API key");
     expect(vaultItemSubtitle(item({ title: "GitHub" }))).toBe("API key · api.github.com");
@@ -83,6 +83,14 @@ describe("vault list", () => {
     expect(filterVaultItems(all, "card", "")).toEqual([card]);
     expect(filterVaultItems(all, "all", "springfield")).toEqual([home]);
     expect(filterVaultItems(all, "all", "  ")).toEqual(all);
+  });
+
+  it("finds accented titles whether the query or the title is composed or decomposed", () => {
+    const decomposed = item({ title: "José" });
+    expect(filterVaultItems([decomposed], "all", "JOSÉ")).toEqual([decomposed]);
+    expect(filterVaultItems([decomposed], "all", "josé")).toEqual([decomposed]);
+    const composed = item({ title: "José" });
+    expect(filterVaultItems([composed], "all", "José")).toEqual([composed]);
   });
 
   it("offers contacts to bill a card to, and replaces a saved item by name", () => {

@@ -49,12 +49,18 @@ export function useUnreadJumpPills<Item>({
   listRef,
   topInset,
   bottomInset,
+  restingOffset = -topInset,
+  enabled = true,
 }: {
   signals: readonly InboxSignal[];
   keys: readonly string[];
   listRef: RefObject<FlatList<Item> | null>;
   topInset: number;
   bottomInset: number;
+  /** The list's scroll offset at rest: `-topInset` for a native inset, `0` for padded content. */
+  restingOffset?: number;
+  /** Skip scroll/layout tracking when a native list renders jump pills itself. */
+  enabled?: boolean;
 }) {
   // Measured rows by key, so a row keeps its layout when rows above it come or go.
   const layouts = useRef(new Map<string, RowLayout>());
@@ -67,8 +73,8 @@ export function useUnreadJumpPills<Item>({
     landedAt?: number;
     until?: number;
   } | null>(null);
-  // At rest the list sits at its top inset: content y 0 shows just under the header.
-  const scroll = useRef({ offset: -topInset, viewportHeight: 0, contentHeight: 0 });
+  // At rest the list sits at `restingOffset`: `-topInset` under a native inset, `0` when padded.
+  const scroll = useRef({ offset: restingOffset, viewportHeight: 0, contentHeight: 0 });
   const [range, setRange] = useState<VisibleRange>();
   const hasMeasuredRows = useRef(false);
   const animateEntering = hasMeasuredRows.current;
@@ -79,12 +85,20 @@ export function useUnreadJumpPills<Item>({
   const keysRef = useRef(keys);
   keysRef.current = keys;
 
+  const rowsBuf = useRef<Array<RowLayout | undefined>>([]);
+
   const refresh = useCallback(() => {
+    if (!enabled) return;
     const { offset, viewportHeight } = scroll.current;
     if (viewportHeight === 0) return;
-    const rows = keysRef.current.slice(0, count).map((key) => layouts.current.get(key));
+    const rows = rowsBuf.current;
+    rows.length = count;
+    const currentKeys = keysRef.current;
+    for (let i = 0; i < count; i += 1) {
+      rows[i] = layouts.current.get(currentKeys[i]!);
+    }
     const next =
-      offset < -topInset - 1
+      offset < restingOffset - 1
         ? undefined
         : visibleRange(rows, {
             top: offset + topInset,
@@ -93,13 +107,14 @@ export function useUnreadJumpPills<Item>({
     setRange((current) =>
       current?.first === next?.first && current?.last === next?.last ? current : next,
     );
-  }, [count, topInset, bottomInset]);
+  }, [enabled, count, topInset, bottomInset, restingOffset]);
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   // A row that moved in the list (a section collapsed or rows came in above it) drops its
   // layout: a rendered row reports its new one, and an unrendered one is estimated until then.
   const indexes = useRef(new Map<string, number>());
   useLayoutEffect(() => {
+    if (!enabled) return;
     if (pendingJump.current && !keys.includes(pendingJump.current.key)) pendingJump.current = null;
     const next = new Map(keys.map((key, index) => [key, index]));
     for (const [key, index] of indexes.current) {
@@ -107,7 +122,7 @@ export function useUnreadJumpPills<Item>({
     }
     indexes.current = next;
     refresh();
-  }, [refresh, keys]);
+  }, [enabled, refresh, keys]);
 
   const scrollTo = (direction: JumpDirection, key: string, layout: RowLayout) => {
     const { viewportHeight, contentHeight } = scroll.current;
@@ -129,6 +144,7 @@ export function useUnreadJumpPills<Item>({
         bottomInset,
         pillSpace: PILL_GAP + UNREAD_JUMP_PILL_HEIGHT + PILL_GAP,
         isLast: key === keysRef.current[keysRef.current.length - 1],
+        minOffset: restingOffset,
       }),
     });
   };
@@ -211,15 +227,13 @@ export function useUnreadJumpPills<Item>({
   const jump = (direction: JumpDirection, pill: JumpPill) => {
     const key = keys[pill.index];
     if (key === undefined) return;
-    const layout = layouts.current.get(key);
-    if (layout) {
-      pendingJump.current = null;
-      scrollTo(direction, key, layout);
+    pendingJump.current = { key, direction };
+    if (layouts.current.has(key)) {
+      finishJump();
       return;
     }
     // Far rows aren't rendered yet: scroll to where the row should be so it renders, then
     // land on it exactly once it has laid out.
-    pendingJump.current = { key, direction };
     scrollTo(
       direction,
       key,

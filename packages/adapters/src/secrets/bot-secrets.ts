@@ -55,6 +55,7 @@ export {
   defaultVaultItemTitle,
   findBotSecret,
   findSiteLogin,
+  findSiteLogins,
   forgetBotSecret,
   listBotSecretMetadata,
   listBotSecrets,
@@ -86,3 +87,4 @@ export {
   SAVED_LOGIN_UNREADABLE,
   storeBotSecret,
 } from "./vault/vault-save.js";
+export { accountVaultSpaces } from "./vault/vault-spaces.js";

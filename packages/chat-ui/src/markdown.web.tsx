@@ -13,10 +13,12 @@ import {
 } from "react";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
 import remarkParse from "remark-parse";
+import type { PluggableList } from "unified";
 import { unified } from "unified";
 import type { HastNode } from "./table-utils";
+import type { LinkifiedTextProps, UserPart } from "./user-markdown";
 import "./markdown.web.css";
 import "./markdown-table.css";
 import { droppedTableHtmlText, linkLabel } from "@rakazo/contracts";
@@ -34,9 +36,11 @@ import {
   useCopyText,
 } from "@rakazo/ui-web";
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
-import type { ChatMarkdownProps } from "./markdown";
+import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
+  chatGfm,
   closeUnterminatedFence,
+  hasDocumentDefinition,
   inlineMarkdownImageSrc,
   isProseFence,
   LinkFaviconsPausedContext,
@@ -52,15 +56,20 @@ import {
   RemoteImagesContext,
   remoteImageRenders,
   remoteMarkdownImage,
+  withBlockMentions as rewriteBlockMentions,
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
+import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
+import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
+import { MarkdownMath } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
 import { useMermaidSvg } from "./mermaid.web";
 import { PAGE_ICON } from "./page-icon";
+import { majorityDirection } from "./text-direction";
 
 function preserveSkippedTableText() {
   return (tree: HastNode) => {
@@ -75,6 +84,46 @@ function preserveSkippedTableText() {
         walk(child, insideCell);
         return child;
       });
+    };
+    walk(tree);
+  };
+}
+
+/** Count visible inline content, including emphasis and the shortened labels of bare URLs. */
+function directionText(node: HastNode): string {
+  if (node.type === "text") return node.value ?? "";
+  if (node.tagName === "a") {
+    const href = hastString(node.properties?.href);
+    const label = href && plainLinkLabel(node, href);
+    if (label !== undefined) return label;
+  }
+  return (node.children ?? [])
+    .filter((child) => !/^(?:ol|ul|blockquote|pre|table|h[1-6])$/.test(child.tagName ?? ""))
+    .map(directionText)
+    .join("");
+}
+
+function setMarkdownDirection() {
+  return (tree: HastNode) => {
+    const walk = (node: HastNode, parentTag?: string) => {
+      const tag = node.tagName ?? "";
+      if (tag === "code" && parentTag !== "pre") {
+        node.properties ??= {};
+        node.properties.dir = "ltr";
+      } else if (/^(?:p|li|h[1-6])$/.test(tag)) {
+        node.properties ??= {};
+        node.properties.dir = majorityDirection(directionText(node));
+      }
+      if (tag === "li" || tag === "blockquote") {
+        // CSS :first-child ignores a tight item's leading text, e.g. "Setup" before a heading.
+        const first = node.children?.find((child) => child.type !== "text" || child.value?.trim());
+        if (first && /^(?:p|h[1-6]|blockquote)$/.test(first.tagName ?? "")) {
+          first.properties ??= {};
+          first.properties["data-direction-source"] =
+            first.tagName === "blockquote" ? "quote" : "text";
+        }
+      }
+      for (const child of node.children ?? []) walk(child, tag);
     };
     walk(tree);
   };
@@ -182,12 +231,9 @@ function MarkdownPre({
 }: React.ComponentPropsWithoutRef<"pre"> & { node?: MarkdownHast }) {
   const streamingSource = useContext(StreamingSourceContext);
   const diagram = mermaidFenceSource(node);
-  // Prose an author wrote in a fence reads as prose; code keeps the monospaced font.
-  const prose = diagram === undefined && isProseFence(fenceLanguage(node));
-  // An empty fence has nothing to copy.
-  const codeBlock = (
-    <CodeBlock {...props} copyable={/\S/.test(codeText(codeElement(node)))} prose={prose} />
-  );
+  const code = codeText(codeElement(node));
+  const prose = isProseFence(fenceLanguage(node), code);
+  const codeBlock = <CodeBlock {...props} copyable={/\S/.test(code)} prose={prose} />;
   if (diagram === undefined) return codeBlock;
   // Parser offsets identify the fence inside quotes and lists too. Inspect the original source,
   // since a display-only closing fence must never trigger a diagram render.
@@ -226,7 +272,7 @@ function pageOrigin() {
 function holdExternalLink(
   event: MouseEvent<HTMLAnchorElement>,
   request: (url: string) => void,
-  trustedSites: readonly string[],
+  trustedSites: TrustedLinkSites,
 ) {
   if (event.button !== 0 && event.button !== 1) return;
   const destination = event.currentTarget.href;
@@ -333,7 +379,9 @@ export function useLinkPrompt(container: RefObject<HTMLElement | null>): ReactNo
       const href = anchor && element.contains(anchor) ? anchor.getAttribute("href") : null;
       if (!href) return;
       event.preventDefault();
-      open(new URL(href, document.baseURI).href);
+      // A drawn link skips the renderer's protocol check, so it gets the same allowlist here.
+      const target = sanitizeMarkdownUrl(new URL(href, document.baseURI).href);
+      if (target) open(target);
     };
     element.addEventListener("click", hold);
     element.addEventListener("auxclick", hold);
@@ -510,6 +558,11 @@ function hastText(node: MarkdownHast | undefined): string | undefined {
   return children.map((child) => child.value ?? "").join("");
 }
 
+function plainLinkLabel(node: MarkdownHast | undefined, href: string): string | undefined {
+  const text = hastText(node);
+  return text === undefined ? undefined : linkLabel(text, href);
+}
+
 function hastHasImage(node: MarkdownHast | undefined): boolean {
   return (node?.children ?? []).some((child) => child.tagName === "img" || hastHasImage(child));
 }
@@ -589,12 +642,13 @@ function MarkdownAnchor({
   }
   // urlTransform blanks unsafe URLs. Keep their text without a link that opens the app again.
   const opens = Boolean(props.href);
-  const text = hastText(node);
   const link =
     opens && linkFaviconOrigin(href) && !hastHasImage(node) ? (
       <WebsiteLink {...props} href={href}>
-        {text === undefined ? props.children : linkLabel(text, href)}
+        {plainLinkLabel(node, href) ?? props.children}
       </WebsiteLink>
+    ) : href.startsWith("#") ? (
+      <InReplyAnchor {...props} href={href} />
     ) : opens ? (
       <ConfirmableAnchor {...props} />
     ) : (
@@ -680,6 +734,14 @@ const components: Components = {
     );
   },
   pre: MarkdownPre,
+  span({ node, children, ...props }) {
+    const display = node?.properties["data-math"];
+    const source = node?.properties["data-math-source"];
+    if ((display === "inline" || display === "block") && typeof source === "string") {
+      return <MarkdownMath tex={codeText(node)} source={source} display={display === "block"} />;
+    }
+    return <span {...props}>{children}</span>;
+  },
   table({ node, children, ...props }) {
     return (
       <MarkdownTable node={node} tableProps={props}>
@@ -705,37 +767,48 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
 
   override render() {
     return this.state.failed ? (
-      <p className="whitespace-pre-wrap">{this.props.text}</p>
+      <p dir={majorityDirection(this.props.text)} className="whitespace-pre-wrap">
+        {this.props.text}
+      </p>
     ) : (
       this.props.children
     );
   }
 }
 
-export function LinkifiedText({
-  children,
-  onOpenPage,
-}: {
-  children: string;
-  onOpenPage?: (pageId: string) => void;
-}) {
+function userText(part: UserPart, renderText?: (text: string) => ReactNode) {
+  if (part.literal) return part.value;
+  if (part.code) return <code>{part.value}</code>;
+  let content =
+    part.type === "link"
+      ? linkLabel(part.value, part.href)
+      : renderText
+        ? renderText(part.value)
+        : part.value;
+  if (part.bold) content = <strong>{content}</strong>;
+  if (part.italic) content = <em>{content}</em>;
+  if (part.strike) content = <s>{content}</s>;
+  return content;
+}
+
+export function LinkifiedText({ parts, renderText, children, onOpenPage }: LinkifiedTextProps) {
   const { request, dialog } = useExternalLinkConfirm();
   return (
     <ConfirmLinkContext.Provider value={request}>
-      {plainTextLinkParts(children).map((part, index) =>
+      {(parts ?? plainTextLinkParts(children)).map((part, index) =>
         part.type === "text" ? (
-          part.value
+          <Fragment key={index}>{userText(part, renderText)}</Fragment>
         ) : part.type === "page" ? (
           <PageChip key={index} pageId={part.pageId} openPage={onOpenPage}>
-            {part.value}
+            {userText(part)}
           </PageChip>
         ) : linkFaviconOrigin(part.href) ? (
           <WebsiteLink key={index} href={part.href} className="rk-chat-link-in-bubble">
-            {linkLabel(part.value, part.href)}
+            {userText(part)}
           </WebsiteLink>
         ) : (
           <ConfirmableAnchor key={index} href={part.href} className="underline">
-            {part.value}
+            {userText(part)}
           </ConfirmableAnchor>
         ),
       )}
@@ -744,8 +817,17 @@ export function LinkifiedText({
   );
 }
 
-const remarkPlugins = [remarkGfm];
-const rehypePlugins = [preserveSkippedTableText];
+const remarkPlugins: PluggableList = [chatGfm, ...chatMathSyntax, remarkBreaks];
+const blockParser = unified().use(remarkParse).use(remarkPlugins);
+
+export function withBlockMentions(
+  blocks: Parameters<typeof rewriteBlockMentions>[0],
+  mentions: Parameters<typeof rewriteBlockMentions>[1],
+) {
+  return rewriteBlockMentions(blocks, mentions, blockParser);
+}
+
+const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath, setMarkdownDirection];
 
 // MarkdownImage decides what an image source may do, so it receives the source as written.
 function urlTransform(url: string, key: string) {
@@ -813,17 +895,13 @@ const MarkdownBlock = memo(function MarkdownBlock({
 type SourceBlock = { start: number; source: string; type: string; key: string };
 type SplitSource = { text: string; blocks: SourceBlock[] };
 
-const blockParser = unified().use(remarkParse).use(remarkGfm);
-// Link and footnote definitions apply to the whole document, so such text is never split.
-const definition = /\]:/;
-
 /**
  * Top-level blocks of streamed text. Appended text can still change the last block, or join the
  * one before it (a list continued after a blank line), so only those two are parsed again.
  */
 function splitSource(text: string, previous: SplitSource | undefined): SplitSource {
   const whole = { text, blocks: [{ start: 0, source: text, type: "root", key: "root-0" }] };
-  if (definition.test(text)) return whole;
+  if (hasDocumentDefinition(text)) return whole;
   const kept = previous && text.startsWith(previous.text) ? previous.blocks.slice(0, -2) : [];
   const from = previous?.blocks[kept.length]?.start ?? 0;
   const tail = text.slice(from);
@@ -910,9 +988,10 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   LinkFaviconsContext,
+  markRemoteImageLoaded,
   RemoteImagesContext,
+  remoteImageRenders,
   useLinkFavicon,
-  withBlockMentions,
 } from "./markdown";
 export type { MarkdownCopy } from "./markdown-copy";
 export { defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown-copy";

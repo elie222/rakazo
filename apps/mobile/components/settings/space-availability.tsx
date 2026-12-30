@@ -4,10 +4,11 @@ import type { AvailabilityKind, SpaceAvailability } from "@rakazo/contracts";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { announceToScreenReader } from "../../lib/native/announce";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { ErrorText } from "../ui/error-text";
 import { MenuPicker } from "../ui/menu-picker";
 
 export { reachesOtherSpaces } from "@rakazo/core";
@@ -28,27 +29,37 @@ export function SpaceAvailabilityPicker({
   kind,
   id,
   availability,
+  options,
   stale,
 }: {
   kind: AvailabilityKind;
   id: string;
   availability?: SpaceAvailability;
+  /** Offer only these spaces, such as an organization's for its own item. */
+  options?: readonly { id: string; name: string }[];
   /** The reads that show this item's availability. */
   stale: readonly QueryKey[];
 }) {
   const { t } = useLingui();
-  const spaces = useOwnSpaces();
+  const own = useOwnSpaces();
+  const spaces = options ?? own;
+  const saveFailure = (failure: Error) =>
+    errorText(failure, t`Could not change where this is available`);
   // A refused choice, such as a name already used in another space, says why; choosing again retries.
   const change = useSave({
     save: (next: { allSpaces: boolean; spaceIds: string[] }, send) =>
       send("availability/set", { kind, id, ...next }),
     stale,
+    onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
-  const error = change.error
-    ? errorText(change.error, t`Could not change where this is available`)
-    : null;
-  if (spaces.length < 2 || !availability) return null;
-  const several = !availability.allSpaces && availability.spaceIds.length > 1;
+  const error = change.error ? saveFailure(change.error) : null;
+  if (
+    !availability ||
+    !spaces.length ||
+    (spaces.length < 2 && (!options || availability.allSpaces))
+  )
+    return null;
+  const several = !availability.allSpaces && availability.spaceIds.length !== 1;
   const value = availability.allSpaces ? "all" : several ? "several" : availability.spaceIds[0]!;
   const severalLabel = t`${plural(availability.spaceIds.length, { one: "# space", other: "# spaces" })}`;
   const choices = [
@@ -59,23 +70,19 @@ export function SpaceAvailabilityPicker({
   return (
     <View>
       <MenuPicker
-        label={t`Available in`}
+        label={kind === "skill" ? t`Available in` : t`Spaces`}
         choices={choices}
         value={value}
         onChange={(key) => {
           if (key === value || key === "several") return;
           const next =
             key === "all"
-              ? { allSpaces: true, spaceIds: availability.spaceIds }
+              ? { allSpaces: true, spaceIds: options ? [spaces[0]!.id] : availability.spaceIds }
               : { allSpaces: false, spaceIds: [key] };
           change.run(next);
         }}
       />
-      {error ? (
-        <Text accessibilityRole="alert" style={{ color: mobileTokens().destructive, fontSize: 13 }}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
     </View>
   );
 }

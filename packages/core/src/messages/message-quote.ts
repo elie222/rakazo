@@ -1,20 +1,22 @@
 import type { MessageBlock, ReplyPreview } from "@rakazo/contracts";
-import { droppedTableHtmlText, linkLabel, truncateReplyQuote } from "@rakazo/contracts";
+import {
+  droppedTableHtmlText,
+  linkLabel,
+  truncateReplyQuote,
+  visibleTranscriptBlock,
+} from "@rakazo/contracts";
 import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
+import { chatParser, plainTextLinkParts, userMarkdown } from "../user-markdown/user-markdown.js";
 import { blocksToAgentHistoryText } from "./attachments.js";
 import {
   compactReplyExcerpt,
   MAX_QUOTABLE_SOURCE_LENGTH,
+  quotableTextBlocks,
   replyAttachment,
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
-
-const markdownParser = unified().use(remarkParse).use(remarkGfm);
 
 export { MAX_QUOTABLE_SOURCE_LENGTH } from "./message-replies.js";
 
@@ -58,10 +60,17 @@ type NormalizedText = {
  * `shortLinks` shows bare URLs as the labels the apps draw; the default keeps the address.
  */
 export function visibleTextFromMarkdown(markdown: string, shortLinks = false): string {
-  const mdast = markdownParser.parse(markdown);
+  const mdast = chatParser.parse(markdown);
   salvageSkippedTableHtml(mdast as MdastNode);
   if (shortLinks) shortenBareLinks(mdast as MdastNode);
   return toText(toHast(mdast));
+}
+
+// A human message can be selected from the formatted bubble or from Show original.
+export function visibleUserText(source: string): string {
+  return (userMarkdown(source) ?? plainTextLinkParts(source))
+    .map((part) => (part.type === "link" ? linkLabel(part.value, part.href) : part.value))
+    .join("");
 }
 
 function normalizeWithOffsets(value: string): NormalizedText {
@@ -111,26 +120,15 @@ export function deriveMessageQuote(
   quoteHint: string,
   format: "markdown" | "plain-text",
 ): string | undefined {
-  // A delivery's text is the bot's hidden prompt, never quoted.
-  if (isDeliveryMessage(blocks)) return undefined;
   const hint = normalizeWithOffsets(truncateReplyQuote(quoteHint.trim())).text;
   if (!hint) return undefined;
 
-  const textBlocks = blocks.filter(
-    (block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text",
-  );
-  let sourceLength = 0;
-  for (const block of textBlocks) {
-    sourceLength += block.text.length;
-    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) return undefined;
-  }
-
-  for (const block of textBlocks) {
+  for (const block of quotableTextBlocks(blocks)) {
     // A selection holds the label the apps draw for a bare URL; the address itself still counts.
     const forms =
       format === "markdown"
         ? [visibleTextFromMarkdown(block.text, true), visibleTextFromMarkdown(block.text)]
-        : [block.text];
+        : [block.text, visibleUserText(block.text)];
     for (const form of new Set(forms)) {
       const visible = form.normalize("NFC");
       const canonical = normalizeWithOffsets(visible);
@@ -159,7 +157,10 @@ export function messageReplyExcerpt(blocks: MessageBlock[], role: string): strin
         block.kind !== "text" && block.kind !== "channel_message" && !isQuestionAskBlock(block),
     ),
   ]) {
-    const source = replyBlockText(block).slice(0, MAX_QUOTABLE_SOURCE_LENGTH);
+    const source = replyBlockText(visibleTranscriptBlock(block)).slice(
+      0,
+      MAX_QUOTABLE_SOURCE_LENGTH,
+    );
     const visible =
       block.kind === "text" && role !== "user" ? visibleTextFromMarkdown(source) : source;
     const excerpt = compactReplyExcerpt(visible);
@@ -186,12 +187,16 @@ function replyBlockText(block: MessageBlock): string {
       return block.lines.map((line) => `${line.k}: ${line.v}`).join(", ");
     case "steps":
       return block.steps.map((step) => step.label).join(", ");
+    case "thinking":
+      return "";
     case "voice_call":
     case "cloud_agent":
     case "page":
       return block.title;
     case "call_request":
       return block.reason;
+    case "phone_call":
+      return `Call to ${block.toLabel}`;
     case "subagent":
       return block.name || block.task;
     case "child_bot":
@@ -202,10 +207,18 @@ function replyBlockText(block: MessageBlock): string {
     case "chart":
     case "routine_event":
       return block.name;
+    case "products":
+      return block.items.map((item) => item.title).join(", ");
     case "app":
       return block.server;
+    case "point_source":
+      return `${block.app}: ${block.label}`;
     case "tool_question":
       return block.question.source;
+    case "feedback_receipt":
+      return block.description;
+    case "trial_upgrade":
+      return "Start plan now";
     case "import_setup":
       if (block.undone) return "";
       return block.items.map((item) => ("name" in item ? item.name : item.title)).join(", ");

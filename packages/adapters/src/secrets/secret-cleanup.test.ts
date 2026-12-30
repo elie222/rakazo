@@ -146,6 +146,19 @@ describe("secret cleanup", () => {
     }
   });
 
+  it("logs which kind of cleanup failed", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const f = fixture();
+      f.secrets.delete.mockRejectedValue(new Error("secret store unavailable"));
+      await expect(retrySecretCleanup(f.deps, cleanup)).rejects.toThrow("unavailable");
+      expect(JSON.stringify(sink.events)).toContain('"cleanup.kind":"secret_row"');
+    } finally {
+      installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+    }
+  });
+
   it("still does not reject when the queue is unreachable too", async () => {
     const f = fixture();
     f.secrets.delete.mockRejectedValueOnce(new Error("secret store unavailable"));

@@ -3,21 +3,22 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { normalizeRunError } from "@rakazo/core";
 import { translateRunError } from "@rakazo/i18n/run-error";
 import * as Clipboard from "expo-clipboard";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useMemo, useReducer } from "react";
 import { Platform, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { runErrorDiagnostic, runErrorWhatHappened } from "../../lib/cards/run-error-presentation";
-import { useUiLocale } from "../../lib/i18n/i18n";
+import { runErrorDiagnostic } from "../../lib/cards/run-error-presentation";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 import { SheetCloseButton } from "../native/sheet-close-button";
-import { RunErrorAction, RunErrorTextAction } from "./run-error-actions";
+import type { RunErrorRecoveryActionsProps } from "./run-error-actions";
+import { RunErrorRecoveryActions, RunErrorTextAction } from "./run-error-actions";
 import { RunErrorSheetContainer } from "./run-error-sheet-container";
 
 /** Saved provider diagnostics do not identify the credential owner. */
 export function useRunError(details: string | null, includeReset = true) {
   const { t } = useLingui();
-  const locale = useUiLocale();
+  const dateLocale = useDateLocale();
   const [clockVersion, refreshClock] = useReducer((version: number) => version + 1, 0);
   const error = details
     ? normalizeRunError(
@@ -31,7 +32,7 @@ export function useRunError(details: string | null, includeReset = true) {
           if (message === "Your model provider") return t`Model provider`;
           return translateRunError(message, values);
         },
-        locale,
+        dateLocale,
         Date.now(),
       )
     : null;
@@ -49,28 +50,24 @@ export function RunErrorSheet({
   summary,
   onClose,
   action,
+  retry,
 }: {
   details: string | null;
   /** A headline that knows more than the error text, such as why computer hours ran out. */
   summary?: string;
   onClose: () => void;
-  /** The one action that fixes the failure. */
-  action?: { label: string; onPress: () => void } | null;
-}) {
+} & RunErrorRecoveryActionsProps) {
   const { t } = useLingui();
-  const locale = useUiLocale();
+  const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
   const insets = useSafeAreaInsets();
   const { fontScale, height } = useWindowDimensions();
   const error = useRunError(details, false);
-  const [technical, setTechnical] = useState(false);
-  useEffect(() => setTechnical(false), [details]);
   if (!error) return null;
-  const diagnostic = runErrorDiagnostic(error, locale);
-  const whatHappened = runErrorWhatHappened(error);
+  const diagnostic = runErrorDiagnostic(error, dateLocale);
   const textStyle = { color: tokens.foreground, fontSize: 16, lineHeight: 24 };
   return (
-    <RunErrorSheetContainer onClose={onClose} expanded={technical} label={summary ?? error.summary}>
+    <RunErrorSheetContainer onClose={onClose} expanded={false} label={summary ?? error.summary}>
       <View
         accessibilityViewIsModal
         style={{
@@ -122,42 +119,28 @@ export function RunErrorSheet({
               <SheetCloseButton onPress={onClose} />
             </View>
           </View>
-          {whatHappened ? (
-            <Text style={{ color: tokens.mutedForeground, fontSize: 15, lineHeight: 21 }}>
-              {whatHappened}
-            </Text>
-          ) : null}
-          {action ? <RunErrorAction label={action.label} onPress={action.onPress} /> : null}
+          {[
+            [t`Provider message`, diagnostic.message],
+            [t`Status`, diagnostic.status],
+            [t`Limit`, diagnostic.limit],
+            [t`Resets`, diagnostic.resets],
+          ].map(([label, value]) =>
+            value ? (
+              <View key={label} style={{ gap: 4 }}>
+                <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{label}</Text>
+                <Text selectable style={textStyle}>
+                  {value}
+                </Text>
+              </View>
+            ) : null,
+          )}
+          <RunErrorRecoveryActions action={action} retry={retry} />
           <RunErrorTextAction
-            label={t`Technical details`}
-            expanded={technical}
-            onPress={() => setTechnical(!technical)}
+            label={t`Copy`}
+            onPress={() => {
+              void Clipboard.setStringAsync(details ?? "");
+            }}
           />
-          {technical ? (
-            <>
-              {[
-                [t`Status`, diagnostic.status],
-                [t`Provider message`, diagnostic.message],
-                [t`Limit`, diagnostic.limit],
-                [t`Resets`, diagnostic.resets],
-              ].map(([label, value]) =>
-                value ? (
-                  <View key={label} style={{ gap: 4 }}>
-                    <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{label}</Text>
-                    <Text selectable style={textStyle}>
-                      {value}
-                    </Text>
-                  </View>
-                ) : null,
-              )}
-              <RunErrorTextAction
-                label={t`Copy`}
-                onPress={() => {
-                  void Clipboard.setStringAsync(details ?? "");
-                }}
-              />
-            </>
-          ) : null}
         </ScrollView>
       </View>
     </RunErrorSheetContainer>

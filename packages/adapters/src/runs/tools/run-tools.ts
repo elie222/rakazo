@@ -1,35 +1,63 @@
 import type { AgentToolExecutionObserver } from "@rakazo/adapter-kit";
-import { BACKGROUND_HELPER_TRIGGER, toolResultTaintsRun } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import {
   isInternalTermination,
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
+import { isOwnUsageChat, readUsage, readUsageRefusal } from "../../billing/read-usage.js";
+import {
+  READ_USAGE,
+  READ_USAGE_ARGS_ERROR,
+  readUsageArgs,
+} from "../../billing/read-usage.tool-definition.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import { credentialProxyTools } from "../../credential-proxy/credential-proxy-tools.js";
+import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
 import {
   meetingTranscriptArgs,
   READ_MEETING_TRANSCRIPT,
 } from "../../meetings/meeting-chat.tool-definition.js";
+import { teamChatTools } from "../../messaging/team-chat/team-chat-tools.js";
+import {
+  BROADCAST_TEAM_CHAT_REPLY,
+  REPLY_BUSINESS_CHAT,
+} from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
-import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
+import { macAppTool } from "../../personal-calendar/run-mac-app-tool.js";
+import {
+  isPersonalCheckIn,
+  strategicInitiativeToolAllowed,
+} from "../../routines/strategic-initiative.js";
+import { macAppTools } from "../../tools/builtin.tool-definition.js";
+import { EMAIL_ADDRESS_SETUP } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent } from "../assembly/run-context.js";
+import { recordOutsideText } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
-import { refusal } from "../turn/tool-refusal.js";
+import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
 import { prepareToolRequest, resolveToolRequest } from "./run-tool-request.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  COMPUTER_TOOL_NAMES,
   PAGE_BROWSER_TOOL_NAMES,
+  PRIVATE_CHAT_HIDDEN_TOOLS,
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
+import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
+import { approvalRuleTools } from "./run-tools-approval-rules.js";
+import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
+import { devSandboxTools } from "./run-tools-dev-sandbox.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
@@ -38,6 +66,7 @@ import { cloudAgentTool, connectorTool, integrationTools } from "./run-tools-int
 import { memoryTools } from "./run-tools-memory.js";
 import { messagingTools } from "./run-tools-messaging.js";
 import { pageTools } from "./run-tools-pages.js";
+import { phoneCallTools } from "./run-tools-phone-calls.js";
 import { preferenceTools } from "./run-tools-preferences.js";
 import { purchaseTools } from "./run-tools-purchases.js";
 import { secretTools } from "./run-tools-secrets.js";
@@ -46,19 +75,15 @@ import {
   USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
   USER_COMPUTER_SHELL_TOOL,
-  USER_COMPUTER_TOOLS,
   userComputerAct,
   userComputerList,
   userComputerObserve,
   userComputerShell,
 } from "./run-tools-user-computer.js";
 
-/** The owner's own computer: its shell, screen and computer list. */
-const ownComputerResult = (tool: string) =>
-  USER_COMPUTER_TOOLS.has(tool) || tool === "user_computer_list";
-
 const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(computerTools),
+  ...Object.entries(devSandboxTools),
   ...Object.entries(fileTools),
   ...Object.entries(pageTools),
   ...Object.entries(memoryTools),
@@ -78,8 +103,12 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ],
   ...Object.entries(integrationTools),
   ...Object.entries(taskTools),
+  ...Object.entries(collectionTools),
   ...Object.entries(messagingTools),
+  ...Object.entries(teamChatTools),
+  ...Object.entries(phoneCallTools),
   ...Object.entries(secretTools),
+  ...Object.entries(credentialProxyTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
   [USER_COMPUTER_SHELL_TOOL, userComputerShell],
@@ -88,8 +117,25 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(purchaseTools),
   ...Object.entries(preferenceTools),
   ...Object.entries(feedbackTools),
+  ...Object.entries(approvalRuleTools),
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
+  [PHONE_APP_USAGE_TOOL, phoneAppUsage],
+  [
+    READ_USAGE,
+    async (ctx, call) => {
+      const input = readUsageArgs.safeParse(call.args);
+      if (!input.success) return call.finish({ error: READ_USAGE_ARGS_ERROR });
+      const refused = readUsageRefusal(
+        ctx.source,
+        await isOwnUsageChat(ctx.deps.prisma, ctx),
+        await ctx.trust.receivedOutsideMessage(),
+      );
+      if (refused) return call.finish({ error: refused });
+      return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
+    },
+  ],
+  ...macAppTools.map(({ name }) => [name, macAppTool] as const),
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 
@@ -108,8 +154,29 @@ export async function applyTool(
   _route?: unknown,
   observer?: AgentToolExecutionObserver,
 ) {
-  // Refused there: a routine with its owner's computer is never offered update_bot.
-  if (ctx.source.ownerComputerRoutine) return dispatchTool(ctx, name, args, executionId, observer);
+  ctx.state.toolStarted = true;
+  // Resolve before approval and effect recording. A remote server is a write even
+  // though asking to sign in to a catalog app only posts a card.
+  if (
+    name === "connect_app" &&
+    typeof args.app === "string" &&
+    /^https?:\/\//i.test(args.app.trim()) &&
+    URL.canParse(args.app)
+  ) {
+    if (
+      !["connect_app", "add_mcp_server"].every((required) =>
+        ctx.tools.offered.some((tool) => tool.name === required),
+      )
+    )
+      return { error: "Remote app connections are unavailable." };
+    const endpoint = args.app.trim();
+    name = "add_mcp_server";
+    args = {
+      endpoint,
+      name: args.name ?? new URL(endpoint).hostname,
+      transport: args.transport ?? "streamable_http",
+    };
+  }
   // A bot naming itself in bot_id means its own settings. Dropping it here sends the call down
   // the own path everywhere: preparation, the stored approval, the handler and its taint check.
   if (
@@ -171,7 +238,7 @@ async function applyOwnUpdateWithInstructions(
       );
   if (profile && isInternalTermination(profile)) return profile;
   if (profile && isToolError(profile))
-    return { error: `${errorText(profile)} Your instructions were not saved either.` };
+    return wrapError(profile, `${errorText(profile)} Your instructions were not saved either.`);
   const set = await dispatchTool(
     ctx,
     "update_bot",
@@ -186,10 +253,16 @@ async function applyOwnUpdateWithInstructions(
     profile && "ok" in (profile as object) ? (profile as Record<string, unknown>) : {};
   const saved = !profile || "ok" in changed ? others : [];
   if (isToolError(set))
-    return {
-      error: `${saved.length ? `Your ${saved.join(", ")} changes were saved, but your instructions were not: ` : ""}${errorText(set)}`,
-    };
+    return wrapError(
+      set,
+      `${saved.length ? `Your ${saved.join(", ")} changes were saved, but your instructions were not: ` : ""}${errorText(set)}`,
+    );
   return { ...changed, ...(set as Record<string, unknown>), saved: [...saved, "instructions"] };
+}
+
+function wrapError(result: unknown, error: string): { error: string } {
+  const code = refusalCode(result);
+  return code ? refusal(code, error) : { error };
 }
 
 function errorText(result: unknown): string {
@@ -204,10 +277,47 @@ async function dispatchTool(
   executionId: string,
   observer: AgentToolExecutionObserver | undefined,
 ) {
+  return withQueryTiming(async () => {
+    const started = performance.now();
+    let last = started;
+    const phases: Record<string, number> = {};
+    let phase = "prepare";
+    function advance(next: string) {
+      const now = performance.now();
+      phases[`tool.${phase}_ms`] = Math.round(now - last);
+      phase = next;
+      last = now;
+    }
+    try {
+      return await dispatchTimedTool(ctx, name, args, executionId, observer, advance);
+    } finally {
+      advance("done");
+      const queries = finishQueryTiming();
+      getLogger().info("run.tool_timing", {
+        "run.id": ctx.runId,
+        ...phases,
+        "tool.total_ms": Math.round(last - started),
+        "tool.driver_calls": queries?.["run.setup_driver_calls"],
+        "tool.driver_active_ms": queries?.["run.setup_driver_active_ms"],
+        "tool.pool_max_wait_ms": queries?.["run.pool_max_wait_ms"],
+        "tool.pool_max_session_ms": queries?.["run.pool_max_session_ms"],
+      });
+    }
+  });
+}
+
+async function dispatchTimedTool(
+  ctx: RunContext,
+  name: string,
+  args: Record<string, unknown>,
+  executionId: string,
+  observer: AgentToolExecutionObserver | undefined,
+  advance: (phase: string) => void,
+) {
   ctx.context.signal.throwIfAborted();
   // A call turned away before its tool runs is logged by its refusal code. `target` is the
   // connector tool a catalog call resolved to.
-  const refuse = <T>(refused: T, target?: string): T => {
+  const logRefusal = <T>(refused: T, target?: string): T => {
     const logged = logToolRefusal(
       {
         spaceId: ctx.run.spaceId,
@@ -227,7 +337,22 @@ async function dispatchTool(
     }
     return refused;
   };
-  if (!strategicInitiativeToolAllowed(name, ctx.run)) {
+  const refuse = logRefusal;
+  if (isPersonalCheckIn(ctx.run)) {
+    if (
+      ctx.privateMemberUserId !== ctx.run.userId ||
+      ctx.bot.userId !== ctx.run.userId ||
+      toolHandler(name) !== connectorTool ||
+      !ctx.tools.connector.has(name)
+    ) {
+      return refuse(
+        refusal(
+          "check_in_unavailable",
+          "Only connected app reads and draft previews are available.",
+        ),
+      );
+    }
+  } else if (!strategicInitiativeToolAllowed(name, ctx.run)) {
     return refuse(
       refusal(
         "daily_check_in_tool_not_allowed",
@@ -243,13 +368,8 @@ async function dispatchTool(
       ),
     );
   }
-  if (ctx.tools.disabled.has(name)) {
+  if (ctx.tools.disabled.has(name) || (name === "browser_run" && ctx.tools.disabled.has("shell"))) {
     return refuse(refusal("tool_disabled", "This tool is disabled for this bot."));
-  }
-  // A routine with its owner's computer may run only what it was offered, whatever name the
-  // runtime emits. It is offered no catalog or connector tool, so no call of its remaps either.
-  if (ctx.source.ownerComputerRoutine && !ctx.tools.offered.some((tool) => tool.name === name)) {
-    return refuse(refusal("tool_not_offered", `${name} is not available in this run.`));
   }
   // Only offered tools reach the model, but a runtime can still emit any name, and a connector
   // tool named like a local one still runs the local handler.
@@ -265,10 +385,14 @@ async function dispatchTool(
       ),
     );
   }
-  if (Object.hasOwn(memoryTools, name) && !ctx.tools.offered.some((tool) => tool.name === name)) {
+  // Offered nowhere in a private chat. A catalog call cannot reach these local handlers either.
+  if (ctx.privateMemberUserId && PRIVATE_CHAT_HIDDEN_TOOLS.has(name)) {
     return refuse(
-      refusal("memory_tool_unavailable", "This memory tool is unavailable in this run."),
+      refusal("private_chat_tool_unavailable", `${name} is not available in a private chat.`),
     );
+  }
+  if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
+    return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
   }
   if (PAGE_BROWSER_TOOL_NAMES.has(name) && !ctx.computer.pageBrowserAllowed) {
     return refuse(
@@ -278,6 +402,9 @@ async function dispatchTool(
   if (IMAGE_RETURNING_COMPUTER_TOOLS.has(name) && !ctx.computer.acceptsImages) {
     return refuse(refusal("model_cannot_see_images", MODEL_CANNOT_SEE_MESSAGE));
   }
+  // Even read-only discovery and search can send their arguments to another service.
+  const blocked = locationInputRefusal(ctx, args);
+  if (blocked) return refuse(blocked);
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
   // A catalog call resolves to a connector tool after the checks above; one named like a local
@@ -288,32 +415,49 @@ async function dispatchTool(
       request.name,
     );
   }
-  const refused = await prepareToolRequest(ctx, request);
+  // A claim can finish in this run. Check before asking the owner to approve a send.
+  if (
+    name === "send_email" &&
+    ctx.tools.builtins.some((tool) => tool.name === "claim_email_address") &&
+    !(await ctx.deps.prisma.botEmailAddress.findUnique({
+      where: { botId: ctx.bot.id },
+      select: { name: true },
+    }))
+  ) {
+    return { sent: false, next: EMAIL_ADDRESS_SETUP };
+  }
+  const refused = await prepareToolRequest(
+    ctx,
+    request,
+    toolHandler(request.name) !== connectorTool,
+  );
   if (refused) return refuse(refused, request.name);
   noteComputerTaskStep(ctx.state.reply, request.name);
+  advance("gate");
   const gate = await gateToolCall(ctx, request, observer);
+  if (request.resolvedTool && ("call" in gate || gate.replayed))
+    observer?.onConnectorToolResolved?.(request.name);
   if ("result" in gate) {
-    const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
-    if (gate.replayed && toolResultTaintsRun(request.name) && !ownProfile) {
-      await markReadOutsideContent(ctx, gate.result, {
-        ownComputer: ownComputerResult(request.name),
-      });
-    }
-    return refuse(gate.result, request.name);
+    advance("short_circuit");
+    if (gate.replayed) recordOutsideText(ctx, gate.result);
+    // A replayed broadcast already answered in the channel, as a fresh one does.
+    if (
+      gate.replayed &&
+      (request.name === BROADCAST_TEAM_CHAT_REPLY || request.name === REPLY_BUSINESS_CHAT) &&
+      (gate.result as { ok?: unknown } | null)?.ok === true
+    )
+      ctx.state.teamChatBroadcastSent = true;
+    // A held call may still run and a replayed one already did, so neither read nothing.
+    return logRefusal(gate.result, request.name);
   }
-  // Only a call that ran can have taken in outside content; one refused above, or whose approval
-  // was denied, never did. A call that failed partway still counts.
   const runHandler = async () => {
+    advance("handler");
     let result: unknown;
     try {
       result = await toolHandler(gate.call.name)(ctx, gate.call);
       return result;
     } finally {
-      // Editing its own profile returns only what this run wrote; a child's profile is another
-      // bot's.
-      const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
-      if (toolResultTaintsRun(name) && !ownProfile)
-        await markReadOutsideContent(ctx, result, { ownComputer: ownComputerResult(name) });
+      recordOutsideText(ctx, result);
     }
   };
   if (!gate.call.applied) return runHandler();
@@ -323,6 +467,7 @@ async function dispatchTool(
     if (!isToolError(result)) outcome = "success";
     return result;
   } finally {
+    advance("audit");
     const route = gate.call.connectorCall.route;
     await auditToolCall(ctx, gate.call.name, outcome, {
       effectId: gate.call.applied.effect.id,

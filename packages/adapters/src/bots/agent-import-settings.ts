@@ -1,14 +1,18 @@
 import type {
+  AgentImportFile,
   AgentImportNeed,
   AgentImportStatus,
   AgentImportWarning,
+  BotAvatarSet,
   CreateRoutineInput,
   McpServerConfigInput,
+  RakazoBotImport,
 } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_MAX_FILE_LENGTH,
   isValidTimeZone,
   McpServerConfigInput as McpServerConfigSchema,
+  RAKAZO_BOT_EXPORT_PATH,
 } from "@rakazo/contracts";
 import type { GrokBot, RoutineTriggersAvailable } from "@rakazo/core";
 import {
@@ -21,7 +25,12 @@ import {
   nextCronDateAcrossStrict,
   normalizeImportProvider,
   parseDotEnv,
+  rakazoRoutineName,
+  rakazoRoutineSchedulable,
   readAgentImportConfig,
+  readGrokBotExportJson,
+  readRakazoBotImportJson,
+  replaceHermesSilentToken,
 } from "@rakazo/core";
 import { isCatalogProviderBaseUrl, listPiCatalog } from "../runtime/pi/models/pi-models.js";
 
@@ -58,7 +67,7 @@ export type ImportedRoutineTrigger = Pick<CreateRoutineInput, "crons"> &
   Partial<
     Pick<
       CreateRoutineInput,
-      "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders"
+      "endsAt" | "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders"
     >
   >;
 export type ImportedRoutine = {
@@ -79,6 +88,7 @@ export type AgentImportSettings = {
   routines: ImportedRoutine[];
   apiKeys: ImportedApiKey[];
   skipped: Skipped[];
+  appearance?: { color?: string; avatarSet?: BotAvatarSet };
 };
 
 export { normalizeImportProvider, parseDotEnv };
@@ -131,7 +141,8 @@ export function readAgentImportSettings(
     if (!isRecord(job)) continue;
     // A job bound to another OpenClaw agent belongs to that agent's import.
     if (text(job.agentId) && text(job.agentId) !== agentId) continue;
-    const result = folder.source === "hermes" ? hermesJob(job) : openClawJob(job);
+    const result =
+      folder.source === "hermes" ? hermesJob(job, text(config.timezone)) : openClawJob(job);
     const label = `cron/jobs.json: ${text(job.name) || text(job.id) || index + 1}`;
     if ("reason" in result) skipped.push({ path: label, reason: result.reason });
     else routines.push({ ...result, id: `routine:${text(job.id) || index}` });
@@ -187,6 +198,51 @@ export function readAgentImportSettings(
 
 /** A path segment this long and mixed reads as a key: the address would carry it. */
 const KEY_LIKE_SEGMENT = /^(?=.*\d)(?=.*[a-zA-Z])[A-Za-z0-9_-]{24,}$/;
+
+export function readBotExportImportSettings(
+  file: AgentImportFile,
+  triggers: RoutineTriggersAvailable,
+): (AgentImportSettings & { keyValues: Map<string, string> }) | null {
+  if (file.path === RAKAZO_BOT_EXPORT_PATH) {
+    const exported = readRakazoBotImportJson(file.content);
+    return exported ? readRakazoBotImportSettings(exported) : null;
+  }
+  const [bot] = readGrokBotExportJson(file.content);
+  return bot ? readGrokBotImportSettings(bot, triggers) : null;
+}
+
+/** A Rakazo bot's routines on schedules a save accepts; the others go to its chat. */
+function readRakazoBotImportSettings(
+  exported: RakazoBotImport,
+): AgentImportSettings & { keyValues: Map<string, string> } {
+  const routines = exported.routines.flatMap((source, index): ImportedRoutine[] => {
+    if (!source.prompt.trim() || !rakazoRoutineSchedulable(source)) return [];
+    const timezone = isValidTimeZone(source.timezone) ? source.timezone : null;
+    const name = rakazoRoutineName(source, index);
+    return [
+      {
+        id: `routine:${index}`,
+        title: name,
+        name,
+        prompt: source.prompt,
+        trigger: { crons: source.crons, endsAt: source.endsAt },
+        timezone,
+        warnings: timezone ? [] : ["changed_schedule"],
+        content: source.prompt,
+      },
+    ];
+  });
+  const { color, avatarSet } = exported.bot;
+  return {
+    model: null,
+    mcpServers: [],
+    routines,
+    apiKeys: [],
+    skipped: [],
+    keyValues: new Map(),
+    appearance: { color, avatarSet },
+  };
+}
 
 /**
  * A Grok Bot's routines and connected apps, from the export it wrote. It has no model to
@@ -549,7 +605,8 @@ function openClawJob(job: Json): JobResult {
   return routine(job, message, cron, text(schedule.tz), dropped, schedule.kind === "every");
 }
 
-function hermesJob(job: Json): JobResult {
+// A job runs in its own time zone, else the profile's `timezone`.
+function hermesJob(job: Json, profileTimezone: string): JobResult {
   if (text(job.script) || job.no_agent === true) return { reason: "unsupported" };
   const schedule = isRecord(job.schedule) ? job.schedule : {};
   const cron =
@@ -565,7 +622,14 @@ function hermesJob(job: Json): JobResult {
     Boolean(text(job.model) || text(job.provider) || text(job.base_url)) ||
     list(job.enabled_toolsets) ||
     Boolean(text(job.workdir));
-  return routine(job, text(job.prompt), cron, "", dropped, schedule.kind === "interval");
+  return routine(
+    job,
+    replaceHermesSilentToken(text(job.prompt)),
+    cron,
+    text(job.timezone) || profileTimezone,
+    dropped,
+    schedule.kind === "interval",
+  );
 }
 
 function routine(

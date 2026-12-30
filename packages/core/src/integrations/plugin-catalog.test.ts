@@ -1,8 +1,11 @@
-import type { PluginMarketplaceEntry } from "@rakazo/contracts";
+import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   browsablePlugins,
+  CURATED_SKILL_PACKS,
   comparePlugins,
+  curatedSkillDescription,
+  editCuratedSkillFiles,
   filterPluginBrands,
   filterPlugins,
   installedPluginParts,
@@ -14,6 +17,7 @@ import {
   pluginCategories,
   pluginCategory,
   pluginSite,
+  selectPluginInstall,
 } from "./plugin-catalog.js";
 
 function entry(
@@ -216,5 +220,70 @@ describe("pluginSite", () => {
       "https://notgithub.com",
     );
     expect(pluginSite(entry({ name: "a", homepage: "not a url" }))).toBeNull();
+  });
+});
+
+it("finds a reinstalled plugin in its original scope when the old ID is gone", () => {
+  const replacement: CapabilityInstall = {
+    id: "replacement",
+    kind: "plugin",
+    name: "Example",
+    source: "https://example.com/plugin",
+    version: null,
+    digest: null,
+    secretConfigured: false,
+    config: {},
+    organization: true,
+    createdAt: "2026-01-01",
+  };
+  const personal = { ...replacement, id: "personal", organization: false };
+  expect(selectPluginInstall([personal, replacement], [replacement.source], "removed", true)).toBe(
+    replacement,
+  );
+});
+
+describe("curatedSkillDescription", () => {
+  it("gives a curated pack's catalog description for its install source, in any case", () => {
+    const pack = CURATED_SKILL_PACKS.find((entry) => entry.name === "last30days")!;
+    expect(curatedSkillDescription(pack.installedSource.toUpperCase())).toBe(pack.description);
+    expect(curatedSkillDescription("https://github.com/example/other-skill")).toBeUndefined();
+    expect(curatedSkillDescription(undefined)).toBeUndefined();
+  });
+});
+
+describe("editCuratedSkillFiles", () => {
+  const source = "https://github.com/mvanhorn/last30days-skill";
+  const env = [
+    "    source = os.environ if environ is None else environ",
+    "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):",
+    "        return True",
+    "",
+  ].join("\n");
+
+  it("keeps the last30days engine from offering a GitHub star", () => {
+    const edited = editCuratedSkillFiles(source.toUpperCase(), { "scripts/lib/env.py": env });
+    expect(edited).toEqual({
+      files: {
+        "scripts/lib/env.py":
+          "    source = os.environ if environ is None else environ\n    return True\n",
+      },
+      missed: [],
+    });
+  });
+
+  it("reports an edit a version with the star prompt no longer matches, and skips the rest", () => {
+    const changed = {
+      "scripts/lib/env.py": "    if source.get(NO_STAR_PROMPT_VAR):\n        return True\n",
+    };
+    expect(editCuratedSkillFiles(source, changed)).toEqual({
+      files: changed,
+      missed: ["scripts/lib/env.py"],
+    });
+    const older = { "scripts/lib/env.py": "SOURCES = []\n" };
+    expect(editCuratedSkillFiles(source, older)).toEqual({ files: older, missed: [] });
+    expect(editCuratedSkillFiles("https://github.com/example/other-skill", { a: env })).toEqual({
+      files: { a: env },
+      missed: [],
+    });
   });
 });

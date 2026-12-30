@@ -1,19 +1,21 @@
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
+import { deferred } from "@rakazo/core/test-async";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { passwordResetCapabilities } from "../auth/api-auth.js";
 import { authHeaders, currentApiBase } from "./api.js";
 import { loadApiBase, resetApiBase, saveApiBase } from "./api-server.js";
 import { probeApiBase } from "./endpoint.js";
-import { fetchServer, serverHeaders, serverHeadersForUrl } from "./server-headers.js";
+import {
+  fetchServer,
+  loadServerHeaders,
+  saveServerHeaders,
+  serverHeaders,
+  serverHeadersForUrl,
+} from "./server-headers.js";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -140,5 +142,17 @@ describe("server request headers", () => {
       ...ACCESS,
       origin: "rakazo://",
     });
+  });
+
+  it("ignores a stale loadServerHeaders read that finishes after a newer save", async () => {
+    const staleRead = deferred<string | null>();
+    vi.mocked(SecureStore.getItemAsync).mockImplementationOnce(() => staleRead.promise);
+
+    const loading = loadServerHeaders(SERVER);
+    await expect(saveServerHeaders(SERVER, ACCESS)).resolves.toBe(true);
+    staleRead.resolve(null);
+    await loading;
+
+    expect(serverHeaders(SERVER)).toEqual(ACCESS);
   });
 });

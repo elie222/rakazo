@@ -72,23 +72,13 @@ describePostgres("tenant-scoped background jobs (PostgreSQL)", () => {
           status: "connected",
         },
       });
-      const task = await o.task.create({
-        data: {
-          spaceId: t.spaceId,
-          botId: t.botId,
-          threadId: t.threadId,
-          userId: t.userId,
-          prompt: "p",
-          status: "queued",
-        },
-      });
       await o.run.create({
         data: {
           id: t.runId,
           spaceId: t.spaceId,
           botId: t.botId,
           threadId: t.threadId,
-          taskId: task.id,
+          prompt: "p",
           userId: t.userId,
           status: "queued",
           trigger: "created",
@@ -131,7 +121,7 @@ describePostgres("tenant-scoped background jobs (PostgreSQL)", () => {
             "threadId",
           ),
           connections: ours(
-            connections.map((row) => row.spaceId),
+            connections.flatMap((row) => (row.spaceId ? [row.spaceId] : [])),
             "spaceId",
           ),
         });
@@ -179,6 +169,7 @@ describePostgres("tenant-scoped background jobs (PostgreSQL)", () => {
       cancel: vi.fn(),
       close: vi.fn(),
       pendingUntil: vi.fn(async () => ({ until: null, own: false })),
+      lockQueueIn: vi.fn(),
       releaseFollowersIn: vi.fn(),
     };
     const starter = new RunStarter(realtime);

@@ -12,18 +12,21 @@ import { CONTEXT_POLICY_SETTINGS } from "../../runtime/context/runtime-context.j
 import { HISTORY_FORMAT_VERSION } from "../../runtime/pi/pi-runtime-history.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-definition.js";
+import { messageUserFromDelegatedTurn } from "../../tools/builtin-conversation.tool-definition.js";
 import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
 import { messageToAgentHistoryText } from "./reply-context.js";
 import {
   botEmailInstruction,
   COMPUTER_USE_INSTRUCTION,
-  desktopGuardShellInstruction,
   dockerComputerToolInstruction,
   hostComputerInstruction,
   PRIVATE_WORKSPACE_INSTRUCTION,
   persistentComputerInstruction,
+  RESUMABLE_SERVICES_INSTRUCTION,
   runIdentityInstruction,
   userTurnInstructions,
+  VOICE_CALL_RESULT_INSTRUCTION,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
 import { GROUP_UNADDRESSED_REPLY_GUIDANCE, runReplyGuidance } from "./run-replies.prompt.js";
@@ -49,12 +52,14 @@ export function promptVersionParts() {
         : promptSourceVersion(fileURLToPath(new URL("../../../../../", import.meta.url))),
     historyFormat: HISTORY_FORMAT_VERSION,
     context: CONTEXT_POLICY_SETTINGS,
-    tools: [...builtinAgentTools, searchHistoryThisChat].map((tool) => [
-      tool.name,
-      tool.description,
-      tool.inputSchema,
-    ]),
+    tools: [
+      ...builtinAgentTools,
+      searchHistoryThisChat,
+      attachFileWithScreenshot,
+      messageUserFromDelegatedTurn,
+    ].map((tool) => [tool.name, tool.description, tool.inputSchema]),
     computerUse: COMPUTER_USE_INSTRUCTION,
+    resumableServices: RESUMABLE_SERVICES_INSTRUCTION,
     computers: toolSets.flatMap((disabled) =>
       [true, false].flatMap((heldForTakeover) =>
         [true, false].flatMap((graphicalToolsAllowed) =>
@@ -70,7 +75,6 @@ export function promptVersionParts() {
       ),
     ),
     hosts: ["wuying", "local"].map((kind) => hostComputerInstruction(kind, host)),
-    desktopGuardShell: desktopGuardShellInstruction(allTools),
     dockerComputer: toolSets.map((disabled) => dockerComputerToolInstruction("docker", disabled)),
     workspaces: [PRIVATE_WORKSPACE_INSTRUCTION, teamWorkspaceInstruction("bot")],
     taskCatalog: TASK_CATALOG_GUIDANCE,
@@ -79,7 +83,10 @@ export function promptVersionParts() {
       messagingChannelPrivacyBlock(),
       nonOwnerChatPrivacyBlock(),
     ],
-    voiceCall: toolSets.map((disabled) => voiceCallInstruction(disabled)),
+    voiceCall: [
+      ...toolSets.map((disabled) => voiceCallInstruction(disabled, true)),
+      VOICE_CALL_RESULT_INSTRUCTION,
+    ],
     identity: ["user", "created"].map((trigger) => runIdentityInstruction(bot, trigger)),
     email: botEmailInstruction("bot@example.com", { read: true, send: true, delete: true }),
     groupReply: GROUP_UNADDRESSED_REPLY_GUIDANCE,
@@ -94,15 +101,25 @@ export function promptVersionParts() {
       blocks: [{ kind: "text", text: "Reply." }],
       replyTo: { id: "m1", threadId: "t", role: "bot", blocks: [{ kind: "text", text: "Hi." }] },
     }),
+    replyQuotes: messageToAgentHistoryText({
+      id: "m3",
+      threadId: "t",
+      role: "user",
+      blocks: [{ kind: "text", text: "Why?\n\nReply." }],
+      replyQuote: "Hi.",
+      replyQuotes: [
+        { messageId: "m1", quote: "Hi.", comment: "Why?" },
+        { messageId: "m0", quote: "Hello." },
+      ],
+      replyTo: { id: "m1", threadId: "t", role: "bot", blocks: [{ kind: "text", text: "Hi." }] },
+    }),
     instructions: toolSets.flatMap((disabledBuiltinTools) =>
-      (["connected", "offline"] as const).flatMap((userComputer) =>
+      (["paired", "unpaired"] as const).flatMap((userComputer) =>
         [true, false].map((historyMyChats) =>
           userTurnInstructions({
             botInstructions: "",
             groupContext: undefined,
             messagingContext: undefined,
-            redactedMemoryContext: undefined,
-            redactedScratchpadContext: undefined,
             hasHistoricalContext: true,
             historyRetrievalEnabled: true,
             historyMyChats,

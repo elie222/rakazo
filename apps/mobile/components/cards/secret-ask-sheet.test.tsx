@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { BLOCKED_ITEM_ANSWER, UNCHOSEN_ITEM_ANSWER } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -14,6 +14,17 @@ const insets = vi.hoisted(() => ({ top: 0, bottom: 0, left: 0, right: 0 }));
 const native = vi.hoisted(() => ({
   commands: [] as string[],
   endEditing: {} as Record<string, (event: { nativeEvent: { text: string } }) => void>,
+}));
+
+vi.mock("../native/sheet-bar", () => ({
+  SheetBar: ({ leading, trailing }: { leading?: ReactNode; trailing?: ReactNode }) => (
+    <div>
+      {leading}
+      {trailing}
+    </div>
+  ),
+  SheetBarClose: () => null,
+  SheetBarConfirm: () => null,
 }));
 
 vi.mock("react-native", async () => {
@@ -47,7 +58,7 @@ vi.mock("react-native", async () => {
       modal.show = onShow;
       return <div data-presentation={presentationStyle}>{children}</div>;
     },
-    Platform: { OS: "ios" },
+    Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
     View,
     ScrollView: ({
       children,
@@ -122,6 +133,8 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../../lib/native/native", () => ({
+  native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../native/native-action-button", () => ({
@@ -376,13 +389,13 @@ it("focuses Username once the sheet has been shown", async () => {
   expect(document.activeElement).toBe(field("Username"));
 });
 
-it("shows the site right under a title capped at two lines, before the fields", async () => {
+it("shows the full title and site before the login fields", async () => {
   await render();
 
   const texts = [...container.querySelectorAll("span")];
   const title = texts.find((item) => item.textContent === "Example sign-in")!;
   const site = texts.find((item) => item.textContent === "https://login.example.test")!;
-  expect(title.dataset.lines).toBe("2");
+  expect(title.dataset.lines).toBeUndefined();
   expect(site.dataset.lines).toBeUndefined();
   expect(title.compareDocumentPosition(site) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(

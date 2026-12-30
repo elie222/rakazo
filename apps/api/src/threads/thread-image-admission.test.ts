@@ -1,8 +1,11 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MessageBlock } from "@rakazo/contracts";
+import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { sendThreadMessage } from "./thread-dispatch.js";
+import { assertThreadImageInput } from "./thread-image-admission.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { sendThreadMessage } from "./thread-target.js";
 
 // Exercise the shared production send entrypoint with an owned stored image.
 // No model transport or credential material is needed to reject known text-only input.
@@ -10,6 +13,7 @@ function fixture(group = false) {
   const model = { modelProvider: "openrouter", modelId: "deepseek/deepseek-v4-pro" };
   const tx = {
     space: { findUnique: vi.fn(async () => null) },
+    spaceMember: { findUnique: vi.fn(async () => null) },
     user: { findMany: vi.fn().mockResolvedValue([]) },
     secret: { findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "synthetic" }) },
     $executeRaw: vi.fn(async () => 0),
@@ -65,7 +69,6 @@ function fixture(group = false) {
       findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null }),
       create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1", status: "queued" }),
     },
-    task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
     steeringMessage: { create: vi.fn(), findFirst: vi.fn().mockResolvedValue(null) },
     event: {
       create: vi.fn().mockResolvedValue({ seq: 1 }),
@@ -82,6 +85,7 @@ function fixture(group = false) {
   const send = (
     imageAdmission?: Parameters<typeof sendThreadMessage>[0]["imageAdmission"],
     imageHandling: "confirm" | "file" | null = "confirm",
+    replyToMessageId?: string,
   ) =>
     sendThreadMessage(
       {
@@ -106,6 +110,7 @@ function fixture(group = false) {
         clientNonce: "image-send-1",
         imageHandling: imageHandling ?? undefined,
         mentions: group ? ["bot-1", "bot-2"] : undefined,
+        replyToMessageId,
       } as Parameters<typeof sendThreadMessage>[3],
       releaseTakeover,
     );
@@ -113,6 +118,28 @@ function fixture(group = false) {
 }
 
 describe("current image send admission", () => {
+  it("wakes a fresh run without checking takeover or waiting for realtime delivery", async () => {
+    const { tx, send, notify, enqueue, releaseTakeover } = fixture();
+    tx.run.create.mockResolvedValueOnce({
+      id: "run-1",
+      taskId: "task-1",
+      status: "queued",
+      trigger: "user",
+      userId: "user-1",
+    });
+    const delivery = deferred();
+    notify.mockReturnValueOnce(delivery.promise);
+    const sending = send(undefined, null);
+    try {
+      await vi.waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
+      expect(notify).toHaveBeenCalledOnce();
+      expect(releaseTakeover).not.toHaveBeenCalled();
+    } finally {
+      delivery.resolve();
+      await sending;
+    }
+  });
+
   it("preserves legacy clients that omit image handling", async () => {
     const { tx, send } = fixture();
     await expect(send(undefined, null)).resolves.toMatchObject({ runId: "run-1" });
@@ -167,17 +194,16 @@ describe("current image send admission", () => {
             kind: "openai_compatible",
             baseUrl: "https://model.example.test/v1",
             enabledModelIds: ["custom-model"],
-            visionModelIds: images ? ["custom-model"] : [],
+            models: { "custom-model": { images } },
           }),
         ),
       },
     };
     if (images) await expect(send(configuration)).resolves.toMatchObject({ runId: "run-1" });
-    // A custom endpoint is never known to be text-only; image input is just not turned on.
     else
       await expect(send(configuration)).rejects.toMatchObject({
         code: "CONFLICT",
-        message: "Image input is not configured for this model.",
+        message: "This model cannot read images. Choose a model that supports images.",
       });
   });
 
@@ -307,7 +333,7 @@ describe("current image send admission", () => {
     );
   });
 
-  it("asks to configure image input for a legacy custom connection that never set it", async () => {
+  it("lets a custom model that never set image input read images", async () => {
     const { tx, send } = fixture();
     tx.bot.findFirst.mockResolvedValue({
       id: "bot-1",
@@ -332,10 +358,7 @@ describe("current image send admission", () => {
         ),
       },
     };
-    await expect(send(configuration)).rejects.toMatchObject({
-      code: "CONFLICT",
-      message: "Image input is not configured for this model.",
-    });
+    await expect(send(configuration)).resolves.toMatchObject({ runId: "run-1" });
   });
 
   it("follows a listed-only model's own image setting, but never over the catalog", async () => {
@@ -394,7 +417,7 @@ describe("current image send admission", () => {
     await expect(send()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(tx.bot.findFirst).toHaveBeenCalledTimes(2);
     expect(tx.message.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
+    expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });
 
@@ -403,8 +426,11 @@ describe("current image send admission", () => {
     tx.message.findUnique.mockResolvedValue({
       id: "accepted",
       seq: 7,
-      sourceRuns: [{ id: "accepted-run", taskId: "accepted-task", status: "done" }],
-    } as never);
+    });
+    tx.run.findMany.mockResolvedValue([
+      { id: "accepted-run", taskId: "accepted-task", status: "done" },
+    ]);
+
     await expect(send()).resolves.toMatchObject({ seq: 7, runId: "accepted-run" });
     expect(tx.artifact.findMany).not.toHaveBeenCalled();
     expect(tx.bot.findFirst).not.toHaveBeenCalled();
@@ -521,6 +547,42 @@ describe("current image send admission", () => {
     expect(tx.message.create).not.toHaveBeenCalled();
   });
 
+  it("uses a quoted waiting question's pinned run although newer messages follow it", async () => {
+    const { tx, send } = fixture();
+    const question = { kind: "ask", text: "Question", status: "pending" };
+    tx.message.findMany = vi.fn().mockResolvedValue([{ id: "ask-1", blocks: [question] }]);
+    tx.message.findFirst.mockImplementation((async ({ where }: { where: { id?: string } }) =>
+      where.id === "ask-1"
+        ? { id: "ask-1", role: "bot", botId: "bot-1", runId: "waiting", blocks: [question] }
+        : {
+            id: "newer",
+            seq: 9,
+            role: "user",
+            runId: null,
+            blocks: [{ kind: "text", text: "Something else" }],
+          }) as never);
+    tx.bot.findFirst.mockResolvedValue({
+      id: "bot-1",
+      modelProvider: "openrouter",
+      modelId: "openai/gpt-4o",
+    });
+    tx.run.findMany.mockResolvedValue([
+      {
+        id: "waiting",
+        taskId: "task-waiting",
+        status: "waiting_input",
+        trigger: "routine",
+        userId: "user-1",
+        modelProvider: "openrouter",
+        modelId: "deepseek/deepseek-v4-pro",
+        modelPinned: true,
+      },
+    ] as never);
+    // The quote makes the text answer the question, so its text-only run decides admission.
+    await expect(send(undefined, "confirm", "ask-1")).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(tx.message.create).not.toHaveBeenCalled();
+  });
+
   it("does not use an obsolete waiting pin when the actual send starts a new turn", async () => {
     const { tx, send } = fixture();
     tx.bot.findFirst.mockResolvedValue({
@@ -582,12 +644,199 @@ describe("current image send admission", () => {
     await expect(send()).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
     expect(tx.message.create).not.toHaveBeenCalled();
     expect(tx.thread.update).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.steeringMessage.create).not.toHaveBeenCalled();
     expect(tx.event.create).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
     expect(releaseTakeover).not.toHaveBeenCalled();
+  });
+});
+
+const actor = { userId: "member", spaceId: "space" } as Actor;
+const image = [{ kind: "image" }] as MessageBlock[];
+
+function organizationModel(supportsImages: boolean | null) {
+  return {
+    bot: {
+      findFirst: async () => ({ modelProvider: null, modelId: null, thinkingLevel: null }),
+    },
+    spaceMember: {
+      findUnique: async () => ({
+        organizationModelConnectionId: "shared",
+        organizationModelProvider: "openai-compatible",
+        organizationModelId: "fixture-vision-model",
+      }),
+    },
+    organizationModelConnection: {
+      findFirst: vi.fn(async () => ({ secretId: "fixture", ciphertext: "sealed", supportsImages })),
+    },
+    deploymentSettings: { findUnique: async () => null },
+  };
+}
+
+it("uses the organization image setting without runtime configuration", async () => {
+  const prisma = organizationModel(true);
+  await expect(
+    assertThreadImageInput(prisma as unknown as PrismaClient, actor, "bot", image),
+  ).resolves.toBeUndefined();
+  expect(prisma.organizationModelConnection.findFirst).toHaveBeenCalledOnce();
+});
+
+it("uses the selected connection's per-model image setting when secrets are available", async () => {
+  const prisma = organizationModel(true);
+  await expect(
+    assertThreadImageInput(prisma as unknown as PrismaClient, actor, "bot", image, undefined, {
+      deployment: null,
+      secrets: {
+        load: async () =>
+          JSON.stringify({
+            kind: "openai_compatible",
+            baseUrl: "https://models.example.test",
+            apiKey: "fixture-key",
+            models: { "fixture-vision-model": { images: false } },
+          }),
+      },
+    }),
+  ).rejects.toMatchObject({ code: "CONFLICT" });
+});
+
+it("reports unknown image capability when the selected organization key cannot be read", async () => {
+  const prisma = organizationModel(null);
+  await expect(
+    assertThreadImageInput(prisma as unknown as PrismaClient, actor, "bot", image, undefined, {
+      deployment: null,
+      secrets: { load: vi.fn().mockRejectedValue(new Error("fixture key unavailable")) },
+    }),
+  ).rejects.toMatchObject({
+    code: "CONFLICT",
+    message: MODEL_IMAGE_INPUT_UNKNOWN,
+  });
+});
+
+describe("hosted model credit offering image admission", () => {
+  const offering = {
+    id: "hosted-vision-offering",
+    connectionId: "operator-connection-1",
+    provider: "openai-compatible",
+    modelId: "vendor/hosted-vision-model",
+  };
+  const creditEnv = JSON.stringify({ defaultOfferingId: offering.id, offerings: [offering] });
+
+  function creditOfferingFixture(supportsImages: boolean) {
+    let rlsBypass = false;
+    const tx = {
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const sql = strings.join("?");
+        if (sql.includes("current_setting")) {
+          return [{ bypass: rlsBypass ? "on" : "off", key: "", login: "app" }];
+        }
+        if (sql.includes("set_config")) {
+          rlsBypass = sql.includes("'on'") || values[0] === "on";
+        }
+        return [];
+      }),
+      bot: {
+        findFirst: async () => ({ modelProvider: null, modelId: null, thinkingLevel: null }),
+      },
+      spaceMember: { findUnique: async () => null },
+      userModelPreference: { findFirst: async () => null },
+      userModelRoleChoice: { findMany: async () => [] },
+      spaceSettingOverride: { findUnique: async () => null },
+      userModelCredential: {
+        findFirst: async () => null,
+        // Under RLS, only readable while runAsSystemInTransaction has enabled bypass on tx.
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+          rlsBypass && where.id === offering.connectionId
+            ? {
+                id: offering.connectionId,
+                userId: "operator",
+                provider: offering.provider,
+                secretId: "operator-secret-1",
+                supportsImages,
+              }
+            : null,
+        ),
+      },
+      secret: {
+        findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
+          rlsBypass && where.id === "operator-secret-1"
+            ? { id: "operator-secret-1", ciphertext: "operator-sealed" }
+            : null,
+        ),
+      },
+      deploymentSettings: { findUnique: async () => null },
+    };
+    const secrets = {
+      load: vi.fn(async () =>
+        JSON.stringify({
+          kind: "openai_compatible",
+          baseUrl: "https://models.example.test/v1",
+          apiKey: "fixture-operator-key",
+          models: { [offering.modelId]: { images: supportsImages } },
+        }),
+      ),
+    };
+    return { tx, secrets, isBypassActive: () => rlsBypass };
+  }
+
+  it("admits images on the existing transaction connection via runAsSystemInTransaction", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, secrets, isBypassActive } = creditOfferingFixture(true);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: "openrouter",
+        }),
+      ).resolves.toBeUndefined();
+      expect(tx.userModelCredential.findUnique).toHaveBeenCalledWith({
+        where: { id: offering.connectionId },
+      });
+      expect(isBypassActive()).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("rejects images with MODEL_IMAGE_INPUT_ERROR when the hosted credit offering is text-only", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, secrets, isBypassActive } = creditOfferingFixture(false);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: "openrouter",
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: MODEL_IMAGE_INPUT_ERROR,
+      });
+      expect(isBypassActive()).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("does not admit via hosted credit offering when the caller has no hosted credits", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, secrets } = creditOfferingFixture(true);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: undefined,
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: MODEL_IMAGE_INPUT_UNKNOWN,
+      });
+      expect(tx.userModelCredential.findUnique).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

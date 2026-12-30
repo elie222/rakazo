@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -6,10 +6,11 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
+  cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: toastError },
   Label: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
@@ -61,45 +62,45 @@ async function render(props: React.ComponentProps<typeof LabsSettingsPanel>) {
   return container;
 }
 
-it("turns Board on by saving the whole Labs list", async () => {
-  const onLabsChange = vi.fn(async () => undefined);
-  const container = await render({ labs: [], available: ["board"], onLabsChange });
-  expect(container.textContent).toContain("Board");
-  const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-board-toggle"]');
+it("turns Calendar on by toggling the single feature", async () => {
+  const onLabToggle = vi.fn(async () => undefined);
+  const container = await render({ labs: [], available: ["calendar"], onLabToggle });
+  expect(container.textContent).toContain("Calendar");
+  const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-calendar-toggle"]');
   expect(toggle?.getAttribute("aria-checked")).toBe("false");
 
   await act(async () => toggle?.click());
 
-  expect(onLabsChange).toHaveBeenCalledExactlyOnceWith(["board"], client);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(onLabToggle).toHaveBeenCalledExactlyOnceWith("calendar", true, client);
+  expect(toastError).not.toHaveBeenCalled();
 });
 
-it("turns Board off and shows an error when the save fails", async () => {
-  const onLabsChange = vi.fn(async () => {
-    throw new Error("offline");
+it("turns Calendar off and shows an error when the save fails", async () => {
+  const onLabToggle = vi.fn(async () => {
+    throw new Error("");
   });
-  const container = await render({ labs: ["board"], available: ["board"], onLabsChange });
+  const container = await render({ labs: ["calendar"], available: ["calendar"], onLabToggle });
 
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('[data-testid="lab-board-toggle"]')?.click(),
+    container.querySelector<HTMLButtonElement>('[data-testid="lab-calendar-toggle"]')?.click(),
   );
 
-  expect(onLabsChange).toHaveBeenCalledExactlyOnceWith([], client);
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Couldn't update Labs");
+  expect(onLabToggle).toHaveBeenCalledExactlyOnceWith("calendar", false, client);
+  expect(toastError).toHaveBeenCalledExactlyOnceWith("Couldn't update Labs");
 });
 
 it("holds the switch while the save is in flight and sends one save for a double click", async () => {
   const pending = deferred<void>();
-  const onLabsChange = vi.fn(() => pending.promise);
-  const container = await render({ labs: [], available: ["board"], onLabsChange });
-  const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-board-toggle"]');
+  const onLabToggle = vi.fn(() => pending.promise);
+  const container = await render({ labs: [], available: ["calendar"], onLabToggle });
+  const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-calendar-toggle"]');
 
   await act(async () => {
     toggle?.click();
     toggle?.click();
   });
 
-  expect(onLabsChange).toHaveBeenCalledTimes(1);
+  expect(onLabToggle).toHaveBeenCalledTimes(1);
   expect(toggle?.disabled).toBe(true);
   await act(async () => pending.resolve());
   expect(toggle?.disabled).toBe(false);

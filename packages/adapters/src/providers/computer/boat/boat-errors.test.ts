@@ -1,6 +1,7 @@
 import type * as TimersPromises from "node:timers/promises";
 import { FetchError, ResponseError } from "@boatdev/sdk";
 import {
+  isSandboxProviderOutage,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -9,7 +10,13 @@ import {
 import { COMPUTER_PROVIDER_UNAVAILABLE_ERROR } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
-import { BoatApiError, BoatRequestGate, boatResponseError, wrapBoatCall } from "./boat-errors.js";
+import {
+  BoatApiError,
+  BoatRequestGate,
+  boatCwdMissing,
+  boatResponseError,
+  wrapBoatCall,
+} from "./boat-errors.js";
 import { BoatSandboxProvider } from "./boat-sandbox.js";
 
 // Waits run on the global timer, so a test on fake timers passes Boat's minute at once. An abort
@@ -80,6 +87,16 @@ describe("Boat API errors", () => {
     ).rejects.toThrow(
       "Boat API request failed (HTTP 400, sandbox_direct_failed): File is too large for read_file. Use artifact download instead. (request req_example)",
     );
+  });
+
+  it("recognizes a command refused for a working directory that does not exist", async () => {
+    const refusal = (message: string) =>
+      boatResponseError(
+        Response.json({ code: "invalid_request", message }, { status: 400 }),
+        "fake-boat-key",
+      );
+    expect(boatCwdMissing(await refusal("cwd must be an existing directory"))).toBe(true);
+    expect(boatCwdMissing(await refusal("command is required"))).toBe(false);
   });
 
   it("reports a sandbox that no longer exists as gone, but not a missing file", async () => {
@@ -173,6 +190,20 @@ describe("Boat API errors", () => {
     });
     const error = await wrapBoatCall(call, "fake-key")().catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(SandboxUnavailableError);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a sandbox node Boat cannot reach as a provider outage with nothing run", async () => {
+    const call = vi.fn(async () => {
+      throw new ResponseError(
+        Response.json({ code: "node_unreachable", message: "Node unreachable" }, { status: 409 }),
+      );
+    });
+    const error = await wrapBoatCall(call, "fake-key")().catch((failure: unknown) => failure);
+    // Work waits out an outage and tries again rather than treating the start as a failure.
+    expect(error).toBeInstanceOf(SandboxUnresponsiveError);
+    expect(isSandboxProviderOutage(error)).toBe(true);
+    expect((error as Error).cause).toMatchObject({ code: "node_unreachable" });
     expect(call).toHaveBeenCalledTimes(1);
   });
 
@@ -507,5 +538,97 @@ describe("Boat API errors", () => {
       message: "Boat API request failed (HTTP 504)",
     });
     expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "sandbox_restoring",
+      "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+      6_000,
+    ],
+    [
+      "sandbox_starting",
+      "Sandbox is still starting (current state: provisioned). Retry when the sandbox is ready.",
+      undefined,
+    ],
+    ["publication_conflict", "Publication changed during route registration", undefined],
+  ])(
+    "marks HTTP 409 %s as a retryable refusal even without a retryable flag",
+    async (code, message, retryAfterMs) => {
+      const error = await boatResponseError(
+        Response.json({ code, message }, { status: 409 }),
+        "fake-key",
+      );
+      expect(error).toMatchObject({ code, retryable: true, retryAfterMs });
+    },
+  );
+
+  it("falls back to the Retry-After header when a body retryAfter number is invalid", async () => {
+    const error = await boatResponseError(
+      Response.json(
+        { code: "sandbox_restoring", message: "Restoring disk", retryAfter: -5 },
+        { status: 409, headers: { "Retry-After": "7" } },
+      ),
+      "fake-key",
+    );
+    expect(error).toMatchObject({
+      code: "sandbox_restoring",
+      retryable: true,
+      retryAfterMs: 7_000,
+    });
+  });
+
+  it("reads a 409 retry hint past the 512-character display excerpt", async () => {
+    const error = await boatResponseError(
+      Response.json(
+        {
+          code: "sandbox_restoring",
+          message: `${"x".repeat(600)} Try again in 8 s.`,
+        },
+        { status: 409 },
+      ),
+      "fake-key",
+    );
+    expect(error).toMatchObject({
+      code: "sandbox_restoring",
+      retryable: true,
+      retryAfterMs: 8_000,
+    });
+    expect(error.message.length).toBeLessThan(600);
+  });
+
+  it("propagates the caller's abort reason when cancelled during a restore retry wait", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () =>
+      Response.json(
+        {
+          code: "sandbox_restoring",
+          message:
+            "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+        },
+        { status: 409 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new BoatSandboxProvider({ apiKey: "fake-boat-key" });
+    const caller = new AbortController();
+    const reason = new DOMException("timed out", "TimeoutError");
+    const outcome = provider
+      .writeFile(
+        { id: "boat-test", providerRef: "boat-test", botId: "bot-test", kind: "boat" },
+        { path: "notes.txt", content: new TextEncoder().encode("hi") },
+        {
+          operationId: "test",
+          traceId: "test",
+          spaceId: "test",
+          userId: "test",
+          signal: caller.signal,
+        },
+      )
+      .catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1_000);
+    caller.abort(reason);
+    expect(await outcome).toBe(reason);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

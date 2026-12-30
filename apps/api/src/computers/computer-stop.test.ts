@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
@@ -15,11 +16,13 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { handleRpcError } from "../rpc-errors.js";
 
 // The plan's size is read from billing, which these Prisma doubles do not model.
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   planComputerSize: vi.fn(async () => "standard"),
+  planComputerStart: vi.fn(async () => ({ size: "standard", trial: false })),
 }));
 
 describe("Stop during a computer reconnect", () => {
@@ -65,6 +68,7 @@ describe("Stop during a computer reconnect", () => {
       });
       const stop = vi.spyOn(sandbox, "stop");
       const prisma = {
+        space: { findUnique: vi.fn(async () => null) },
         spaceMember: { count: vi.fn(async () => 1) },
         bot: {
           findFirst: vi.fn(async () => ({
@@ -134,7 +138,9 @@ describe("Stop during a computer reconnect", () => {
       try {
         await entered.promise;
         expect(row.state).toBe("booting");
-        const handler = new RPCHandler(createRouter(deps));
+        const handler = new RPCHandler(createRouter(deps), {
+          clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+        });
         const requestStop = async () => {
           const { response } = await handler.handle(
             new Request("https://api.example.test/rpc/computer/stop", {

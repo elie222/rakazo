@@ -5,15 +5,18 @@ import {
   pageRevisionRequestSelect,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, DAY_MS } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   canPageRequestRevision,
   IsolationError,
+  pageImagesNamedIn,
   pageRevisionPendingCutoff,
+  pageVersionImages,
   signalPage,
   verifiedPageAccount,
 } from "@rakazo/db";
+import { pageAbilities } from "@rakazo/page-kit/validate";
 import type { RouterDeps } from "../router.js";
 import { readPageReview, StalePageReviewError, writePageReview } from "./page-collaboration.js";
 
@@ -23,7 +26,6 @@ type Services = { prisma: PrismaClient; events: ThreadEvents };
 const MAX_OWNER_REQUESTS_PER_DAY = 10;
 const MAX_SHARED_REQUESTS_PER_DAY = 5;
 const MAX_REQUESTS_PER_REVIEWER_PER_DAY = 3;
-const DAY_MS = 86_400_000;
 
 export async function getPageRevisionRecipient(deps: RouterDeps, actor: Actor, pageId: string) {
   if (!deps.pageRevisions)
@@ -63,6 +65,8 @@ export async function askPageRevision(
       },
     });
     if (!comment || comment.version < (grant?.firstVersion ?? 1)) throw new IsolationError();
+    if (grant?.id === null)
+      throw new ClientError("FORBIDDEN", "Only people added to this page can ask its bot");
     const previous = comment.requests[0];
     if (previous && !retryOf) return null;
     if (retryOf && retryOf !== previous?.id) {
@@ -171,7 +175,17 @@ async function requireReadyDraft(
   if (!(await pageRevisionAuthorized(tx, request))) throw new IsolationError();
   if (request.status !== "ready" || !request.draftCode || !request.draftSource)
     throw new ClientError("CONFLICT", "The bot draft isn't ready");
-  return { code: request.draftCode, source: request.draftSource };
+  const base = await tx.pageVersion.findUnique({
+    where: {
+      pageId_version: { pageId: request.comment.page.id, version: request.comment.version },
+    },
+    select: { id: true, images: true },
+  });
+  const images = pageImagesNamedIn(
+    base ? pageVersionImages(base, "reject") : {},
+    request.draftSource,
+  );
+  return { code: request.draftCode, source: request.draftSource, images };
 }
 
 export function getPageDraft(prisma: PrismaClient, actor: Actor, input: DraftInput) {
@@ -181,7 +195,7 @@ export function getPageDraft(prisma: PrismaClient, actor: Actor, input: DraftInp
     input.pageId,
     async (tx) => {
       const draft = await requireReadyDraft(tx, await loadDraft(tx, input));
-      return { code: draft.code };
+      return { code: draft.code, images: draft.images };
     },
     true,
   );
@@ -202,7 +216,13 @@ export async function publishPageDraft(
       const draft = await requireReadyDraft(tx, request);
       const version = page.currentVersion + 1;
       await tx.pageVersion.create({
-        data: { ...draft, pageId: page.id, version, title: page.title },
+        data: {
+          ...draft,
+          abilities: pageAbilities(draft.source),
+          pageId: page.id,
+          version,
+          title: page.title,
+        },
       });
       await tx.page.update({
         where: { id: page.id },

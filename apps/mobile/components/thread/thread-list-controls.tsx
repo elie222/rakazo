@@ -18,13 +18,14 @@ export function ThreadWorkingFooter({
 }) {
   const { t } = useLingui();
   if (bots.length === 0) return null;
+  const working =
+    bots.length === 1
+      ? t`${ph({ name: bots[0]?.name ?? t`Agent` })} is working`
+      : t`${ph({ count: bots.length })} agents working`;
   return (
     <View
-      accessibilityLabel={
-        bots.length === 1
-          ? t`${ph({ name: bots[0]?.name ?? t`Agent` })} is working`
-          : t`${ph({ count: bots.length })} agents working`
-      }
+      accessible
+      accessibilityLabel={`${working}. ${label}`}
       accessibilityRole="text"
       style={{ minHeight: 40, marginTop: 12, justifyContent: "center" }}
     >

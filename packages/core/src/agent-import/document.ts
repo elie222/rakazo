@@ -34,6 +34,7 @@ type Section = (typeof SECTIONS)[number];
 const SECTION_HEADING = /^#\s+(name|instructions|memory|skills)\s*$/i;
 const SUBSECTION_HEADING = /^##\s+(.+?)(?:\s+#+)?\s*$/;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 type Block = { heading: string; lines: string[] };
 
@@ -107,11 +108,15 @@ function documentSections(text: string): Partial<Record<Section, Block>> | null 
 function withFences(lines: string[]): { text: string; inFence: boolean }[] {
   let fence: string | null = null;
   return lines.map((text) => {
-    const marker = FENCE.exec(text)?.[1];
     const inFence = fence !== null;
-    if (marker && fence === null) fence = marker;
-    else if (marker && fence && marker[0] === fence[0] && marker.length >= fence.length) {
-      fence = null;
+    if (fence === null) {
+      const marker = FENCE.exec(text)?.[1];
+      if (marker) fence = marker;
+    } else {
+      const closing = CLOSING_FENCE.exec(text)?.[1];
+      if (closing && closing[0] === fence[0] && closing.length >= fence.length) {
+        fence = null;
+      }
     }
     return { text, inFence: inFence || fence !== null };
   });

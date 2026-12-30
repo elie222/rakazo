@@ -82,17 +82,46 @@ describe("createSecretMatcher", () => {
 
   it("stays linear in the text with many values", () => {
     const next = random(7);
-    const secrets = Array.from({ length: 5_000 }, () =>
-      Array.from({ length: 40 }, () => String.fromCharCode(97 + next(26))).join(""),
-    );
-    const text = Array.from({ length: 2_000_000 }, () => String.fromCharCode(97 + next(26)))
-      .join("")
-      .concat(secrets[1_234]!);
+    const secrets = Array.from({ length: 5_000 }, () => {
+      const buf = Buffer.allocUnsafe(40);
+      for (let i = 0; i < 40; i += 1) buf[i] = 97 + next(26);
+      return buf.toString("ascii");
+    });
+    const textBuf = Buffer.allocUnsafe(2_000_000);
+    for (let i = 0; i < textBuf.length; i += 1) textBuf[i] = 97 + next(26);
+    const text = textBuf.toString("ascii").concat(secrets[1_234]!);
     const nested = Array.from({ length: 2_000 }, (_, length) => "a".repeat(length + 1));
     expectLinearTime(() => {
       expect(redactedRanges(text, secrets)).toEqual([[2_000_000, 2_000_040]]);
       expect(redactSecrets("a".repeat(1_000_000), nested)).toBe("[redacted]");
     });
+  });
+
+  it("stays linear in scanningMatcher on long repetitive secrets", () => {
+    const repeated = "q".repeat(50_000);
+    const overlappingText = "q".repeat(300_000);
+    const nearMissText = `${"q".repeat(49_999)}x`.repeat(8);
+    // Single scans stay under BUILD_COST (300k/400k <= 50k * 8), and maxStates = 3 forces scanningMatcher.
+    const budgetedOverlap = createSecretMatcher([repeated]);
+    const budgetedNearMiss = createSecretMatcher([repeated]);
+    const budgetedTest = createSecretMatcher([repeated]);
+    const capped = createIndexedMatcher([repeated], 3);
+    expectLinearTime(() => {
+      expect(budgetedOverlap.ranges(overlappingText)).toEqual([[0, 300_000]]);
+      expect(budgetedNearMiss.ranges(nearMissText)).toEqual([]);
+      expect(budgetedTest.test(nearMissText)).toBe(false);
+      expect(capped.ranges(overlappingText)).toEqual([[0, 300_000]]);
+      expect(capped.ranges(nearMissText)).toEqual([]);
+      expect(capped.test(nearMissText)).toBe(false);
+    });
+    // Values right on both sides of the native/KMP cutoff agree with scanning on overlaps and touching edges.
+    for (const secret of [`${"ab".repeat(64)}`, `${"ab".repeat(64)}a`, `${"\uD83D".repeat(130)}`]) {
+      const sample = `x${secret}${secret}y${secret.slice(0, -1)}z${secret.slice(0, 2)}${secret}`;
+      const expected = scannedRanges(sample, [secret]);
+      const matcher = createIndexedMatcher([secret], 3);
+      expect(matcher.ranges(sample)).toEqual(expected);
+      expect(matcher.test(sample)).toBe(true);
+    }
   });
 });
 

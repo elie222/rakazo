@@ -1,6 +1,6 @@
 import { McpServerConfigInput } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { buildMcpUpdateMaterial as buildFromParsed } from "./mcp-material.js";
+import { buildMcpUpdateMaterial as buildFromParsed, mcpUpdateMoves } from "./mcp-material.js";
 
 // The router parses an update before building its material, so the tests do too.
 const buildMcpUpdateMaterial = (
@@ -152,6 +152,48 @@ describe("buildMcpUpdateMaterial", () => {
       action: "store",
       material: { headers: { Authorization: "stored-header", "X-Team": "t" } },
     });
+  });
+
+  it("does not store a blank header value when nothing is stored to keep", () => {
+    expect(
+      buildMcpUpdateMaterial(
+        {},
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: { Authorization: "" },
+        },
+      ),
+    ).toEqual({ action: "keep" });
+    expect(
+      buildMcpUpdateMaterial(
+        { secret: "stored-bearer" },
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: { Authorization: "" },
+        },
+      ),
+    ).toEqual({ action: "store", material: { secret: "stored-bearer" } });
+  });
+
+  it("clears a stored blob whose only header values are blank instead of re-storing them", () => {
+    expect(
+      buildMcpUpdateMaterial(
+        { headers: { Authorization: "" } },
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: { Authorization: "" },
+        },
+      ),
+    ).toEqual({ action: "store", material: {} });
   });
 
   it("never carries a stored header over to a new endpoint", () => {
@@ -790,5 +832,31 @@ describe("buildMcpUpdateMaterial", () => {
         ),
       ).toEqual({ action: "store", material: { args: ["serve"] } });
     });
+  });
+});
+
+describe("mcpUpdateMoves", () => {
+  const existing = { command: "npx", args: null, transport: "stdio" };
+  const stored = {
+    oauthClient: { client_id: "client", authorization_server: "https://auth.example.test/" },
+  };
+  const config = McpServerConfigInput.parse({
+    transport: "stdio",
+    slug: "x",
+    name: "x",
+    command: "npx",
+  });
+  const withIssuer = (issuer: string) => ({
+    action: "store" as const,
+    material: { oauthClient: { client_id: "client", authorization_server: issuer } },
+  });
+
+  it("treats a stdio server's new sign-in authority as a move, and the same one as none", () => {
+    expect(
+      mcpUpdateMoves(existing, stored, config, withIssuer("https://other.example.test/"), false),
+    ).toBe(true);
+    expect(
+      mcpUpdateMoves(existing, stored, config, withIssuer("https://auth.example.test/"), false),
+    ).toBe(false);
   });
 });

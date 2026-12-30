@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,6 +87,8 @@ describe("page words", () => {
     expect(pageLocaleOf("pt-PT")).toBe("pt-BR");
     expect(pageLocaleOf("JA")).toBe("ja");
     expect(pageLocaleOf("pl-PL")).toBe("pl");
+    expect(pageLocaleOf("in")).toBe("id");
+    expect(pageLocaleOf("in-ID")).toBe("id");
     expect(pageLocaleOf("sw")).toBe("en");
     expect(pageLocaleOf("not a tag")).toBe("en");
     expect(pageLocaleOf(undefined)).toBe("en");

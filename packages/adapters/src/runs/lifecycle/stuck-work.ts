@@ -14,16 +14,22 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  botChatThreadId,
+  chatHoldsFor,
+  chatMutedByDefault,
   expireStuckRun,
+  lockRows,
+  runAttentionHears,
   runHoldsOwnSecrets,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import { publishChatAlert } from "./run-notifications.js";
+import { notificationChat, publishChatAlert } from "./run-notifications.js";
 
 type StuckCursor = { at: Date; id: string };
 
@@ -31,26 +37,45 @@ const STUCK_CANDIDATE_SELECT = {
   id: true,
   status: true,
   updatedAt: true,
+  wakeAt: true,
   spaceId: true,
   threadId: true,
   botId: true,
   userId: true,
   taskId: true,
-  bot: { select: { name: true, color: true, avatarSet: true, notifyOnFinish: true } },
-  thread: { select: { groupId: true } },
+  bot: {
+    select: {
+      name: true,
+      color: true,
+      avatarSet: true,
+      notifyOnFinish: true,
+      conversationMode: true,
+      // A member's mute of the bot covers its connected conversations too.
+      thread: { select: { id: true } },
+    },
+  },
+  thread: { select: { groupId: true, externalConversationId: true } },
 } as const;
 
 type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
   id: string;
   status: Status;
   updatedAt: Date;
+  wakeAt?: Date | null;
   spaceId: string;
   threadId: string;
   botId: string;
   userId: string;
   taskId: string;
-  bot: { name: string; color: string; avatarSet: string; notifyOnFinish: boolean };
-  thread: { groupId: string | null };
+  bot: {
+    name: string;
+    color: string;
+    avatarSet: string;
+    notifyOnFinish: boolean;
+    conversationMode?: string;
+    thread?: { id: string } | null;
+  };
+  thread: { groupId: string | null; externalConversationId: string | null };
 };
 
 /**
@@ -87,10 +112,16 @@ export async function reconcileStuckWork(deps: {
     where: {
       AND: [
         {
-          OR: STUCK_WORK_STATUSES.map((status) => ({
-            status,
-            updatedAt: { lte: new Date(deps.now.getTime() - stuckWorkDueAfterMs(status)) },
-          })),
+          OR: STUCK_WORK_STATUSES.map((status) => {
+            const cutoff = new Date(deps.now.getTime() - stuckWorkDueAfterMs(status));
+            return {
+              status,
+              updatedAt: { lte: cutoff },
+              ...(status === "queued"
+                ? { OR: [{ wakeAt: null }, { wakeAt: { lte: cutoff } }] }
+                : {}),
+            };
+          }),
         },
         ...(cursorFilter ? [cursorFilter] : []),
       ],
@@ -121,7 +152,7 @@ export async function reconcileStuckWork(deps: {
     );
     const action = stuckWorkAction({
       status: run.status,
-      ageMs: stuckWorkAgeMs(run.updatedAt, deps.now),
+      ageMs: stuckWorkAgeMs(stuckSince(run), deps.now),
       alreadyNotified,
     });
     try {
@@ -137,19 +168,33 @@ export async function reconcileStuckWork(deps: {
   return { at: last.updatedAt, id: last.id };
 }
 
+// A scheduled run is not stuck before it becomes eligible to execute.
+function stuckSince(run: { status: string; updatedAt: Date; wakeAt?: Date | null }): Date {
+  return run.status === "queued" && run.wakeAt && run.wakeAt > run.updatedAt
+    ? run.wakeAt
+    : run.updatedAt;
+}
+
 function readyStuckRun(
   run: Omit<Partial<StuckCandidate>, "status"> & { id: string; status?: string },
   now: Date,
 ): StuckCandidate | null {
   if (!run.status || !isStuckWorkStatus(run.status)) return null;
   if (!(run.updatedAt instanceof Date)) return null;
-  if (stuckWorkAgeMs(run.updatedAt, now) < stuckWorkDueAfterMs(run.status)) return null;
+  if (
+    stuckWorkAgeMs(
+      stuckSince({ status: run.status, updatedAt: run.updatedAt, wakeAt: run.wakeAt }),
+      now,
+    ) < stuckWorkDueAfterMs(run.status)
+  )
+    return null;
   if (!run.spaceId || !run.threadId || !run.botId || !run.userId || !run.taskId) return null;
   if (!run.bot || !run.thread) return null;
   return {
     id: run.id,
     status: run.status,
     updatedAt: run.updatedAt,
+    wakeAt: run.wakeAt,
     spaceId: run.spaceId,
     threadId: run.threadId,
     botId: run.botId,
@@ -160,8 +205,36 @@ function readyStuckRun(
   };
 }
 
-function noticesEnabled(run: StuckCandidate<ExpirableWaitStatus>): boolean {
-  return Boolean(run.thread.groupId || run.bot.notifyOnFinish);
+/** Reminders are for the person whose run it is, as its questions are. */
+async function noticesEnabled(
+  prisma: PrismaClient,
+  run: StuckCandidate<ExpirableWaitStatus>,
+  /** The notice asks the owner to act, so a mute they chose does not hide it. */
+  ownerAttention = false,
+): Promise<boolean> {
+  // A connected conversation reads the bot chat's mute, as its push does. A private bot's mute
+  // lives on the member's own chat, so the shared thread is not a safe stand-in for it.
+  const privateChat =
+    Boolean(run.thread.externalConversationId) && run.bot.conversationMode === "private";
+  const botThreadId = run.thread.externalConversationId
+    ? privateChat
+      ? await bestEffort("private bot chat lookup", botChatThreadId(prisma, run.botId, run.userId))
+      : run.bot.thread?.id
+    : undefined;
+  // An unreadable private chat keeps an ordinary reminder quiet; an attention notice still asks.
+  if (privateChat && !botThreadId && !ownerAttention) return false;
+  const holds = await chatHoldsFor(prisma, run.threadId, [run.userId], botThreadId).catch(
+    (error) => {
+      getLogger().error("chat hold lookup", error);
+      return undefined;
+    },
+  );
+  const mutedByDefault = chatMutedByDefault(run.bot, run.thread.groupId);
+  // Unread: an expiry must not wait on a retry, while a reminder can afford to stay quiet. A
+  // bot silent by its own switch stays silent, as it does for the push.
+  if (!holds) return ownerAttention && !mutedByDefault;
+  const muted = holds.get(run.userId)?.muted;
+  return ownerAttention ? runAttentionHears({ muted, mutedByDefault }) : !(muted ?? mutedByDefault);
 }
 
 type StuckNoticePayload = {
@@ -215,8 +288,10 @@ async function remindStuckRun(
 ) {
   // A skipped push (notices off, no provider, or no push token yet) stays unmarked
   // so a later sweep can still remind during this same wait.
-  if (!deps.notifications || !noticesEnabled(run)) return;
-  if (!(await pushCanDeliver(deps.notifications, run.userId))) return;
+  // A takeover reminder asks the owner to act, so their own mute does not hide it.
+  const ownerAttention = run.status === "waiting_takeover";
+  if (!deps.notifications || !(await noticesEnabled(deps.prisma, run, ownerAttention))) return;
+  if (!(await pushCanDeliver(deps.notifications, run.userId, run.spaceId))) return;
   const claimId = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       (tx) => claimStuckReminder(tx, run, deps.now),
@@ -231,11 +306,19 @@ async function remindStuckRun(
     body: reminder.body,
     botId: run.botId,
     threadId: run.threadId,
+    // A queued reminder is ordinary news; muting the chat hides it, unlike a question.
+    ...(ownerAttention ? {} : { attention: false }),
   };
   const delivery = await sendStuckNotice(deps.notifications, run, message);
   if (delivery === "delivered") {
     // After the push, so a failed push that is retried does not alert open apps twice.
-    publishChatAlert(deps.events, run, message, run.thread.groupId);
+    publishChatAlert(
+      deps.events,
+      run,
+      message,
+      run.thread.groupId,
+      run.thread.externalConversationId,
+    );
     await withTransactionRetry(() =>
       deps.prisma.$transaction(
         (tx) => markStuckNoticeDelivered(tx, claimId, run),
@@ -250,9 +333,10 @@ async function remindStuckRun(
 async function pushCanDeliver(
   notifications: NotificationProvider,
   userId: string,
+  spaceId: string,
 ): Promise<boolean> {
   if (!(notifications instanceof ExpoPushProvider)) return true;
-  return notifications.hasPushRecipient(userId);
+  return notifications.hasPushRecipient(userId, spaceId);
 }
 
 async function claimStuckReminder(
@@ -260,7 +344,7 @@ async function claimStuckReminder(
   run: StuckCandidate,
   now: Date,
 ): Promise<string | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: run.threadId });
   const current = await tx.run.findUnique({
     where: { id: run.id },
     select: { status: true, updatedAt: true },
@@ -316,10 +400,58 @@ async function markStuckNoticeDelivered(
   eventId: string,
   run: StuckCandidate,
 ) {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
-  await tx.event.update({
+  await lockRows(tx, { threads: run.threadId });
+  const payload = deliveredNotice(run);
+  const updated = await tx.event.updateMany({
     where: { id: eventId },
-    data: { payload: deliveredNotice(run) },
+    data: { payload },
+  });
+  if (updated.count > 0) return;
+  // A slower push can finish after another sweep expired and deleted its pending claim,
+  // or after the chat was cleared / run moved on. Only record delivery if the run is still
+  // in the same stuck episode.
+  const current = await tx.run.findUnique({
+    where: { id: run.id },
+    select: { status: true, updatedAt: true },
+  });
+  if (
+    !current ||
+    current.status !== run.status ||
+    current.updatedAt.getTime() !== run.updatedAt.getTime()
+  ) {
+    return;
+  }
+  const existing = await tx.event.findMany({
+    where: {
+      runId: run.id,
+      type: "thread.meta",
+      payload: { path: ["notice"], equals: STUCK_WORK_NOTICE },
+    },
+    select: { payload: true },
+  });
+  if (existing.some((notice) => noticeIsDelivered(notice.payload, run.updatedAt))) return;
+  await tx.event.deleteMany({
+    where: {
+      runId: run.id,
+      type: "thread.meta",
+      AND: [
+        { payload: { path: ["notice"], equals: STUCK_WORK_NOTICE } },
+        { payload: { path: ["updatedAt"], equals: run.updatedAt.toISOString() } },
+        { payload: { path: ["state"], equals: "pending" } },
+      ],
+    },
+  });
+  await appendEventInTransaction(tx, {
+    spaceId: run.spaceId,
+    threadId: run.threadId,
+    botId: run.botId,
+    type: "thread.meta",
+    runId: run.id,
+    payload: {
+      notice: STUCK_WORK_NOTICE,
+      updatedAt: run.updatedAt.toISOString(),
+      state: "delivered",
+    },
   });
 }
 
@@ -373,6 +505,7 @@ async function expireOne(
           status: run.status,
           updatedAt: run.updatedAt,
           now: deps.now,
+          respectScheduledWake: true,
         }),
       THREAD_LOCK_TRANSACTION_OPTIONS,
     ),
@@ -381,7 +514,11 @@ async function expireOne(
   await deps.events?.notify(run.threadId, expired.seq);
   await deps.events?.publishSpaceChange?.(run.spaceId, "runs");
   if (expired.continuationRunId) await wakeRun(deps.jobs, expired.continuationRunId);
-  if (!noticesEnabled(run)) return;
+  // Expiring the run comes first: a slow mute lookup must not hold a secret-holding wait open.
+  // Only a run that asked the member to act bypasses their mute; a queued run is ordinary news.
+  const ownerAttention = run.status !== "queued";
+  const hears = await noticesEnabled(deps.prisma, run, ownerAttention);
+  if (!hears) return;
   const stopped = stuckWorkStoppedNotification(run.status, run.bot.name);
   const message = {
     kind: stopped.kind,
@@ -389,8 +526,15 @@ async function expireOne(
     body: stopped.body,
     botId: run.botId,
     threadId: run.threadId,
+    ...(ownerAttention ? {} : { attention: false }),
   };
-  publishChatAlert(deps.events, run, message, run.thread.groupId);
+  publishChatAlert(
+    deps.events,
+    run,
+    message,
+    run.thread.groupId,
+    run.thread.externalConversationId,
+  );
   if (deps.notifications) await sendStuckNotice(deps.notifications, run, message);
 }
 
@@ -413,7 +557,7 @@ async function sendStuckNotice(
     const notice = {
       ...message,
       sender: await notificationIdentity({ id: run.botId, ...run.bot }),
-      ...(run.thread.groupId ? { groupId: run.thread.groupId } : {}),
+      ...notificationChat(message.kind, run.thread.groupId, run.thread.externalConversationId),
     };
     if (notifications instanceof ExpoPushProvider) {
       return await notifications.deliver(notice, context);

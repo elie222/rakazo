@@ -1,9 +1,10 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useUiLocale } from "../../lib/i18n/i18n";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { native, useMobileTokens } from "../../lib/native/native";
-import { RunErrorAction, RunErrorTextAction } from "../cards/run-error-actions";
+import type { RunErrorRecoveryActionsProps } from "../cards/run-error-actions";
+import { RunErrorRecoveryActions, RunErrorTextAction } from "../cards/run-error-actions";
 import { NativeSymbol } from "../native/native-symbol";
 
 /** A list item: its full height participates in scrolling above the composer. */
@@ -12,31 +13,38 @@ export function ThreadErrorNotice({
   summary,
   resetAt,
   onDetails,
+  onDismiss,
   action,
+  retry,
 }: {
   error: string | null;
   summary: string | null;
   resetAt?: number;
   onDetails?: () => void;
-  /** The one action that fixes the failure. */
-  action?: { label: string; onPress: () => void } | null;
-}) {
+  onDismiss?: () => void;
+} & RunErrorRecoveryActionsProps) {
   const { t } = useLingui();
-  const locale = useUiLocale();
+  const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
   const { fontScale } = useWindowDimensions();
   if (!error && !summary) return null;
   const upcomingReset =
     resetAt && resetAt > Date.now()
       ? t`Resets ${ph({
-          date: new Intl.DateTimeFormat(locale, {
+          date: new Intl.DateTimeFormat(dateLocale, {
             month: "short",
             day: "numeric",
             timeZone: "UTC",
           }).format(resetAt),
         })}.`
       : null;
-  const hasBody = (summary && error) || upcomingReset || action || (summary && onDetails);
+  const hasBody =
+    (summary && error) ||
+    upcomingReset ||
+    action ||
+    retry ||
+    (summary && onDetails) ||
+    (summary && onDismiss);
   return (
     <View
       accessibilityRole="alert"
@@ -57,19 +65,28 @@ export function ThreadErrorNotice({
             color={tokens.warning}
           />
         </View>
-        <Text style={[styles.headline, { color: tokens.foreground }]}>{summary ?? error}</Text>
+        <Text selectable style={[styles.headline, { color: tokens.foreground }]}>
+          {summary ?? error}
+        </Text>
       </View>
       {hasBody ? (
         <View style={[styles.body, { marginLeft: 18 * fontScale + 8 }]}>
           {summary && error ? (
-            <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{error}</Text>
+            <Text
+              numberOfLines={3}
+              style={{ color: tokens.mutedForeground, fontSize: 14, lineHeight: 20 }}
+            >
+              {error}
+            </Text>
           ) : null}
           {upcomingReset ? (
             <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{upcomingReset}</Text>
           ) : null}
-          {action ? <RunErrorAction label={action.label} onPress={action.onPress} /> : null}
+          <RunErrorRecoveryActions action={action} retry={retry} />
           {summary && onDetails ? (
             <RunErrorTextAction label={t`Details`} onPress={onDetails} />
+          ) : summary && onDismiss ? (
+            <RunErrorTextAction label={t`Dismiss`} onPress={onDismiss} />
           ) : null}
         </View>
       ) : null}
@@ -81,17 +98,20 @@ export function ThreadErrorNotice({
 export function ThreadFetchErrorNotice({
   error,
   showingSaved,
+  retry,
 }: {
   error: string | null;
   showingSaved: boolean;
+  retry?: { onPress: () => void; busy: boolean } | null;
 }) {
   const { t } = useLingui();
   if (!error) return null;
   return (
     <View style={{ paddingBottom: 24 }}>
       <ThreadErrorNotice
-        error={showingSaved ? t`Couldn't refresh. Showing the last loaded messages.` : error}
-        summary={null}
+        summary={showingSaved ? error : null}
+        error={showingSaved ? t`Showing the last loaded messages.` : error}
+        retry={retry}
       />
     </View>
   );

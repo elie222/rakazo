@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   canDeleteOrganization,
   canManageOrganizationMembers,
+  filterOrganizationMembers,
+  invitationAddresses,
   organizationLandingSpaceId,
   organizationOfSpace,
   spaceInvitee,
@@ -29,6 +31,9 @@ const home = {
 describe("organizationLandingSpaceId", () => {
   it("opens the Space last used there, else the default", () => {
     expect(organizationLandingSpaceId(home, { "org-home": "b2" })).toBe("b2");
+    const paused = { ...home, pausedSpaceIds: ["b2"] };
+    expect(organizationLandingSpaceId(paused, { "org-home": "b2" })).toBe("b1");
+    expect(organizationOfSpace([paused], "b2")).toBe(paused);
     expect(organizationLandingSpaceId(home, { "org-home": "deleted" })).toBe("b1");
     expect(organizationLandingSpaceId(home, { "org-work": "a2" })).toBe("b1");
   });
@@ -87,4 +92,47 @@ describe("spaceInvitee", () => {
     expect(spaceInvitee(list, "cy@example.test")).toEqual({ kind: "outside" });
     expect(spaceInvitee({ members: [] }, "ben@example.test")).toEqual({ kind: "outside" });
   });
+});
+
+it("matches names and pending addresses within the selected role or status", () => {
+  const roster = {
+    members: [
+      {
+        name: "Ada",
+        email: "a@example.test",
+        role: "admin" as const,
+        userId: "a",
+        image: null,
+        manageable: true,
+        roleChangeable: true,
+      },
+    ],
+    invitations: [
+      { email: "ada@example.test", id: "i", url: "https://example.test", expiresAt: "later" },
+    ],
+    canManage: true,
+    allowedDomains: [],
+  };
+  expect(filterOrganizationMembers(roster, " ADA ", "admin")).toEqual({
+    members: roster.members,
+    invitations: [],
+  });
+  expect(filterOrganizationMembers(roster, "example", "invited")).toEqual({
+    members: [],
+    invitations: roster.invitations,
+  });
+  expect(filterOrganizationMembers(roster, "a@", "member").members).toEqual([]);
+  const guest = {
+    ...roster.members[0]!,
+    role: "member" as const,
+    guest: true,
+    roleChangeable: false,
+  };
+  const withGuest = { ...roster, members: [guest] };
+  expect(filterOrganizationMembers(withGuest, "ada", "guest").members).toEqual([guest]);
+  expect(filterOrganizationMembers(withGuest, "", "member").members).toEqual([]);
+  expect(invitationAddresses(" Ada@example.test, b@example.test;\nADA@example.test ")).toEqual([
+    "ada@example.test",
+    "b@example.test",
+  ]);
 });

@@ -86,7 +86,7 @@ for (const plan of plans) {
     await action.click();
     const settings = page.getByTestId("user-settings");
     await expect(settings).toHaveAttribute("data-settings-section", "billing");
-    await expect(settings.getByText("Computer hours left", { exact: true })).toBeVisible();
+    await expect(settings.getByText("Hours by computer", { exact: true })).toBeVisible();
     await captureScreenshot(page, testInfo, `computer-hours-out-${plan.name}-billing`);
   });
 }

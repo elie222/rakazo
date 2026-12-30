@@ -344,30 +344,6 @@ describePostgres("row-level security (PostgreSQL)", () => {
     );
   });
 
-  it("keeps operator computer allowance grants out of tenant reach", async () => {
-    const id = `rls-allowance-grant-${suffix}`;
-    await runAsSystem("row-level security test", () =>
-      db.computerAllowanceGrant.create({ data: { id, organizationId, amountCents: 500 } }),
-    );
-    await expect(
-      runAsTenant(a, () =>
-        db.computerAllowanceGrant.create({ data: { organizationId, amountCents: 500 } }),
-      ),
-    ).rejects.toThrow(/row-level security/);
-    await runAsTenant(a, async () => {
-      expect(await db.computerAllowanceGrant.count({ where: { id } })).toBe(0);
-      expect(
-        await db.$executeRaw`UPDATE computer_allowance_grants SET "amountCents" = 1 WHERE id = ${id}`,
-      ).toBe(0);
-      expect(await db.$executeRaw`DELETE FROM computer_allowance_grants WHERE id = ${id}`).toBe(0);
-    });
-    expect(
-      await runAsSystem("row-level security test", () =>
-        db.computerAllowanceGrant.delete({ where: { id }, select: { amountCents: true } }),
-      ),
-    ).toEqual({ amountCents: 500 });
-  });
-
   it("applies the same rules to the remaining Space-owned tables", async () => {
     const created = new Map<string, Record<string, string[]>>();
     const seed = async (t: (typeof tenants)[0]) => {
@@ -378,17 +354,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
         ids[model] = [...(ids[model] ?? []), row.id];
         return row;
       };
-      const task = await o.task.create({
-        data: {
-          spaceId: t.spaceId,
-          botId: t.botId,
-          threadId: t.threadId,
-          userId: t.userId,
-          prompt: "p",
-          status: "queued",
-        },
-      });
-      keep("task", task);
+
       keep(
         "run",
         await o.run.create({
@@ -396,10 +362,29 @@ describePostgres("row-level security (PostgreSQL)", () => {
             spaceId: t.spaceId,
             botId: t.botId,
             threadId: t.threadId,
-            taskId: task.id,
+            prompt: "p",
             userId: t.userId,
             status: "queued",
             trigger: "created",
+          },
+        }),
+      );
+      keep(
+        "attempt",
+        await o.attempt.create({
+          data: { runId: ids.run![0]!, fence: 1, status: "setup_failed", error: tag },
+        }),
+      );
+      keep(
+        "externalEffect",
+        await o.externalEffect.create({
+          data: {
+            spaceId: t.spaceId,
+            runId: ids.run![0]!,
+            kind: "media_generation_job",
+            idempotencyKey: `rls-effect-${tag}`,
+            status: "media_submitting",
+            request: {},
           },
         }),
       );
@@ -471,19 +456,6 @@ describePostgres("row-level security (PostgreSQL)", () => {
             homeKey: `rls-${tag}`,
             kind: "fake",
           },
-        }),
-      );
-      const board = keep("board", await o.board.create({ data: { spaceId: t.spaceId } }));
-      const ticket = keep(
-        "ticket",
-        await o.ticket.create({
-          data: { spaceId: t.spaceId, boardId: board.id, number: 1, title: "t" },
-        }),
-      );
-      keep(
-        "ticketComment",
-        await o.ticketComment.create({
-          data: { spaceId: t.spaceId, ticketId: ticket.id, body: "b" },
         }),
       );
       const identity = keep(
@@ -876,13 +848,117 @@ describePostgres("row-level security (PostgreSQL)", () => {
             ),
           ).rejects.toThrow(/row-level security/);
         }
-        // New code can still enforce the restrictions and read the rows itself.
+        // v1 binaries enforce policy and limits, but must not see providerBotIds-restricted rows
+        // or overwrite provider catalogs that carry `sharing` state.
+        await owner.prisma.vaultCredential.create({
+          data: {
+            id: vaultId("provider-bots"),
+            userId: a.userId,
+            name: vaultId("provider-bots"),
+            origin: "https://example.test",
+            auth: {},
+            ciphertext: "fake-provider-restricted",
+            providerBotIds: ["bot-1"],
+          },
+        });
+        await owner.prisma.secret.createMany({
+          data: [
+            {
+              id: `${tag}-provider-unshared-conn`,
+              userId: a.userId,
+              spaceId: null,
+              kind: "credential-provider:conn-unshared",
+              ciphertext: "fake-unshared-conn",
+            },
+            {
+              id: `${tag}-provider-catalog`,
+              userId: a.userId,
+              spaceId: null,
+              kind: "credential-provider-catalog:conn-unshared",
+              ciphertext: "fake-unshared-catalog",
+            },
+            {
+              id: `${tag}-provider-shared-conn`,
+              userId: a.userId,
+              spaceId: null,
+              kind: "credential-provider:conn-shared",
+              ciphertext: "fake-shared-conn",
+            },
+            {
+              id: `${tag}-provider-shared-catalog`,
+              userId: a.userId,
+              spaceId: null,
+              kind: "credential-provider-shared-catalog:conn-shared",
+              ciphertext: "fake-shared-catalog",
+            },
+          ],
+        });
         await client.query("SELECT set_config('app.vault_access_version', '1', false)");
         expect((await read(vaultId("off"))).rowCount).toBe(1);
         expect((await runs()).rowCount).toBe(kinds.length);
+        expect((await read(vaultId("provider-bots"))).rows).toEqual([]);
+        expect(
+          (
+            await client.query(
+              `UPDATE vault_credentials SET ciphertext = 'fake-overwrite' WHERE id = $1 RETURNING id`,
+              [vaultId("provider-bots")],
+            )
+          ).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await client.query("DELETE FROM vault_credentials WHERE id = $1 RETURNING id", [
+              vaultId("provider-bots"),
+            ])
+          ).rowCount,
+        ).toBe(0);
+        // Unshared providers stay readable for v1 binaries during rolling deploys.
+        expect(
+          (
+            await client.query("SELECT id FROM secrets WHERE id IN ($1, $2)", [
+              `${tag}-provider-unshared-conn`,
+              `${tag}-provider-catalog`,
+            ])
+          ).rowCount,
+        ).toBe(2);
+        // Shared connections and catalogs are hidden from v1 binaries so they cannot refresh, mirror, or fill.
+        expect(
+          (
+            await client.query("SELECT id FROM secrets WHERE id IN ($1, $2)", [
+              `${tag}-provider-shared-conn`,
+              `${tag}-provider-shared-catalog`,
+            ])
+          ).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await client.query(
+              `UPDATE secrets SET ciphertext = 'fake-strip-sharing' WHERE id = $1 RETURNING id`,
+              [`${tag}-provider-shared-catalog`],
+            )
+          ).rowCount,
+        ).toBe(0);
+        await expect(
+          client.query(
+            `INSERT INTO secrets (id, "userId", "spaceId", kind, ciphertext) VALUES ($1, $2, NULL, 'credential-provider-catalog:conn-shared', 'fake')`,
+            [`${tag}-provider-catalog-insert`, a.userId],
+          ),
+        ).rejects.toThrow(/row-level security/);
+        // v2 binaries enforce providerBotIds and see shared connections and catalogs.
+        await client.query("SELECT set_config('app.vault_access_version', '2', false)");
+        expect((await read(vaultId("provider-bots"))).rowCount).toBe(1);
+        expect(
+          (
+            await client.query("SELECT id FROM secrets WHERE id IN ($1, $2)", [
+              `${tag}-provider-shared-conn`,
+              `${tag}-provider-shared-catalog`,
+            ])
+          ).rowCount,
+        ).toBe(2);
+        expect((await runs()).rowCount).toBe(kinds.length);
         await client.query("RESET app.vault_access_version");
         await owner.prisma.vaultCredential.deleteMany({
-          where: { id: { in: ["off", "ask", "allow"].map(vaultId) } },
+          where: { id: { in: ["off", "ask", "allow", "provider-bots"].map(vaultId) } },
         });
         expect((await runs()).rowCount).toBe(kinds.length);
         expect(
@@ -974,6 +1050,26 @@ describePostgres("row-level security (PostgreSQL)", () => {
     } finally {
       await provisionRuntimeRole(migrationUrl!, runtimeUrl!);
     }
+  });
+
+  it("repairs the organization capability grant when provisioning after restore", async () => {
+    const canExecute = async () => {
+      const { rows } = await owner.pool.query<{ allowed: boolean }>(
+        "SELECT has_function_privilege($1, 'public.app_manage_organization_item(text)', 'EXECUTE') AS allowed",
+        [RUNTIME_ROLE],
+      );
+      return rows[0]?.allowed;
+    };
+
+    await owner.pool.query(
+      `REVOKE EXECUTE ON FUNCTION app_manage_organization_item(text) FROM ${RUNTIME_ROLE}`,
+    );
+    try {
+      expect(await canExecute()).toBe(false);
+    } finally {
+      await provisionRuntimeRole(migrationUrl!, runtimeUrl!);
+    }
+    expect(await canExecute()).toBe(true);
   });
 
   it("gives the runtime login the job queue, replacing a hand-made policy", async () => {
@@ -1174,6 +1270,51 @@ describePostgres("row-level security (PostgreSQL)", () => {
     const all = await runAsSystem("row-level security test", visible);
     expect(all.threads.sort()).toEqual(threadIds().sort());
     expect(all.secrets).toHaveLength(6);
+  });
+
+  it("enforces personal and organization capability ownership with the runtime role", async () => {
+    const memberId = `${b.userId}-member`;
+    await owner.prisma.member.update({ where: { id: memberId }, data: { role: "member" } });
+    const data = { kind: "plugin", name: "Example", source: "https://example.test/plugin" };
+    try {
+      const [personal, shared] = await runAsTenant(a, async () => [
+        await db.capabilityInstall.create({
+          data: { ...data, spaceId: a.spaceId, userId: a.userId },
+        }),
+        await db.capabilityInstall.create({ data: { ...data, organizationId } }),
+      ]);
+      const where = { id: { in: [personal.id, shared.id] } };
+      await runAsTenant(b, async () => {
+        expect(await db.capabilityInstall.findMany({ where, select: { id: true } })).toEqual([
+          { id: shared.id },
+        ]);
+        expect(await db.capabilityInstall.updateMany({ where, data: { name: "Denied" } })).toEqual({
+          count: 0,
+        });
+        expect(await db.capabilityInstall.deleteMany({ where })).toEqual({ count: 0 });
+        await expect(
+          db.capabilityInstall.create({ data: { ...data, organizationId, source: "other" } }),
+        ).rejects.toThrow(/row-level security/);
+      });
+      await runAsTenant({ ...b, spaceId: "another-organization-space" }, async () => {
+        expect(await db.capabilityInstall.count({ where })).toBe(0);
+      });
+      expect(
+        await runAsSystem("inspect capability ownership fixture", () =>
+          db.capabilityInstall.count({ where }),
+        ),
+      ).toBe(2);
+      await runAsTenant(a, async () => {
+        expect(await db.capabilityInstall.updateMany({ where, data: { name: "Updated" } })).toEqual(
+          {
+            count: 2,
+          },
+        );
+        expect(await db.capabilityInstall.deleteMany({ where })).toEqual({ count: 2 });
+      });
+    } finally {
+      await owner.prisma.member.update({ where: { id: memberId }, data: { role: "owner" } });
+    }
   });
 
   it("protects exactly the tables the client treats as protected", async () => {

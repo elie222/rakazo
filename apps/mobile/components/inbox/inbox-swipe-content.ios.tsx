@@ -10,7 +10,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { useContext, useEffect, useId, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ColorValue } from "react-native";
 import { I18nManager, PlatformColor, Pressable, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -22,7 +22,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
-import type { InboxRowAction, inboxRowActions } from "../../lib/inbox/inbox-swipe";
+import type { InboxRowAction, InboxSwipeActions } from "../../lib/inbox/inbox-swipe";
 import { INBOX_ROW_ACTIONS } from "../../lib/inbox/inbox-swipe";
 import { hapticSelection } from "../../lib/native/haptics";
 import { useMobileTokens } from "../../lib/native/native";
@@ -49,7 +49,7 @@ export function InboxSwipeContent({
   children,
   onAction,
 }: {
-  actions: ReturnType<typeof inboxRowActions>;
+  actions: InboxSwipeActions;
   children: ReactNode;
   onAction: (action: InboxRowAction) => void;
 }) {
@@ -65,8 +65,12 @@ export function InboxSwipeContent({
   const armed = useSharedValue(false);
   const [showActions, setShowActions] = useState(false);
   const [open, setOpen] = useState(false);
-  const trailingWidth = LEADING_WIDTH + (actions.trailing.length - 1) * ACTION_STEP;
   const { leading } = actions;
+  const hasLeading = leading !== undefined;
+  const hasTrailing = actions.trailing.length > 0;
+  const trailingWidth = hasTrailing
+    ? LEADING_WIDTH + (actions.trailing.length - 1) * ACTION_STEP
+    : 0;
 
   useEffect(
     () => () => {
@@ -109,58 +113,96 @@ export function InboxSwipeContent({
     onAction(action);
   }
 
-  const pan = Gesture.Pan()
-    // Let vertical drags go to the native list and hold the row still until intent is clear.
-    .activeOffsetX([-10, 10])
-    .failOffsetY([-8, 8])
-    .maxPointers(1)
-    .onBegin(() => {
-      scheduleOnRN(closeOtherSwipe);
-    })
-    .onStart(() => {
-      cancelAnimation(offset);
-      dragStart.value = offset.value;
-      dragging.value = true;
-      armed.value = false;
-      scheduleOnRN(begin);
-    })
-    .onUpdate(({ translationX }) => {
-      if (!dragging.value) return;
-      const distance = dragStart.value + translationX * DIRECTION;
-      const rail = distance > 0 ? LEADING_WIDTH : trailingWidth;
-      const fullSwipe =
-        resting.value === 0 &&
-        width.value > 0 &&
-        Math.abs(distance) >= Math.max(width.value * 0.55, rail + OPEN_DISTANCE);
-      if (fullSwipe && !armed.value) scheduleOnRN(hapticSelection);
-      armed.value = fullSwipe;
-      const travel = Math.abs(distance);
-      const extra = Math.max(0, travel - rail);
-      const overshoot = (MAX_OVERSHOOT * extra) / (extra + MAX_OVERSHOOT * 4);
-      offset.value = Math.sign(distance) * (Math.min(travel, rail) + overshoot);
-    })
-    .onEnd(({ translationX }, success) => {
-      if (!dragging.value) return;
-      dragging.value = false;
-      if (!success) {
-        armed.value = false;
-        settleOffset(resting.value);
-        return;
-      }
-      const distance = offset.value;
-      if (armed.value) {
-        scheduleOnRN(activate, distance > 0 ? leading : actions.trailing[0]);
-        return;
-      }
-      const towardCenter = Math.sign(resting.value) * translationX * DIRECTION < -OPEN_DISTANCE;
-      let target = 0;
-      if (distance > OPEN_DISTANCE && !(resting.value > 0 && towardCenter)) target = LEADING_WIDTH;
-      if (distance < -OPEN_DISTANCE && !(resting.value < 0 && towardCenter))
-        target = -trailingWidth;
-      resting.value = target;
-      settleOffset(target);
-      scheduleOnRN(setOpen, target !== 0);
-    });
+  const firstTrailing = actions.trailing[0];
+  const callbacksRef = useRef({ closeOtherSwipe, begin, activate });
+  callbacksRef.current = { closeOtherSwipe, begin, activate };
+  const runCloseOtherSwipe = useCallback(() => callbacksRef.current.closeOtherSwipe(), []);
+  const runBegin = useCallback(() => callbacksRef.current.begin(), []);
+  const runActivate = useCallback(
+    (picked: InboxRowAction) => callbacksRef.current.activate(picked),
+    [],
+  );
+
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        // Let vertical drags go to the native list and hold the row still until intent is clear.
+        .activeOffsetX([-10, 10])
+        .failOffsetY([-8, 8])
+        .maxPointers(1)
+        .onBegin(() => {
+          scheduleOnRN(runCloseOtherSwipe);
+        })
+        .onStart(() => {
+          cancelAnimation(offset);
+          dragStart.value = offset.value;
+          dragging.value = true;
+          armed.value = false;
+          scheduleOnRN(runBegin);
+        })
+        .onUpdate(({ translationX }) => {
+          if (!dragging.value) return;
+          const rawDistance = dragStart.value + translationX * DIRECTION;
+          const distance =
+            (rawDistance > 0 && !hasLeading) || (rawDistance < 0 && !hasTrailing) ? 0 : rawDistance;
+          if (distance === 0) {
+            armed.value = false;
+            offset.value = 0;
+            return;
+          }
+          const rail = distance > 0 ? LEADING_WIDTH : trailingWidth;
+          const fullSwipe =
+            resting.value === 0 &&
+            width.value > 0 &&
+            Math.abs(distance) >= Math.max(width.value * 0.55, rail + OPEN_DISTANCE);
+          if (fullSwipe && !armed.value) scheduleOnRN(hapticSelection);
+          armed.value = fullSwipe;
+          const travel = Math.abs(distance);
+          const extra = Math.max(0, travel - rail);
+          const overshoot = (MAX_OVERSHOOT * extra) / (extra + MAX_OVERSHOOT * 4);
+          offset.value = Math.sign(distance) * (Math.min(travel, rail) + overshoot);
+        })
+        .onEnd(({ translationX }, success) => {
+          if (!dragging.value) return;
+          dragging.value = false;
+          if (!success) {
+            armed.value = false;
+            settleOffset(resting.value);
+            return;
+          }
+          const distance = offset.value;
+          if (armed.value) {
+            const action = distance > 0 ? leading : firstTrailing;
+            if (action) scheduleOnRN(runActivate, action);
+            return;
+          }
+          const towardCenter = Math.sign(resting.value) * translationX * DIRECTION < -OPEN_DISTANCE;
+          let target = 0;
+          if (distance > OPEN_DISTANCE && hasLeading && !(resting.value > 0 && towardCenter))
+            target = LEADING_WIDTH;
+          if (distance < -OPEN_DISTANCE && hasTrailing && !(resting.value < 0 && towardCenter))
+            target = -trailingWidth;
+          resting.value = target;
+          settleOffset(target);
+          scheduleOnRN(setOpen, target !== 0);
+        }),
+    [
+      offset,
+      dragStart,
+      dragging,
+      armed,
+      resting,
+      width,
+      hasLeading,
+      hasTrailing,
+      trailingWidth,
+      leading,
+      firstTrailing,
+      runCloseOtherSwipe,
+      runBegin,
+      runActivate,
+    ],
+  );
   const foreground = useAnimatedStyle(() => ({
     transform: [{ translateX: offset.value * DIRECTION }],
   }));
@@ -180,16 +222,18 @@ export function InboxSwipeContent({
             pointerEvents="box-none"
             accessibilityElementsHidden
           >
-            <SwipeActionButton
-              action={leading}
-              label={i18n._(INBOX_ROW_ACTIONS[leading].label)}
-              fill={READ_FILL}
-              offset={offset}
-              armed={armed}
-              edge="start"
-              index={0}
-              onPress={() => activate(leading)}
-            />
+            {leading ? (
+              <SwipeActionButton
+                action={leading}
+                label={i18n._(INBOX_ROW_ACTIONS[leading].label)}
+                fill={READ_FILL}
+                offset={offset}
+                armed={armed}
+                edge="start"
+                index={0}
+                onPress={() => activate(leading)}
+              />
+            ) : null}
             {actions.trailing.map((action, index) => (
               <SwipeActionButton
                 key={action}

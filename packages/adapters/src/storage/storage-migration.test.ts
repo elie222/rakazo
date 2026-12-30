@@ -56,6 +56,7 @@ async function artifactFixture() {
       findMany,
       updateMany,
     },
+    pageImage: { findMany: vi.fn(async () => []), updateMany },
   } as unknown as PrismaClient;
   const storage = new MemoryObjectStorage();
   const key = { id: "key-1", spaceId: context.spaceId, version: 1, key: randomBytes(32) };
@@ -86,6 +87,22 @@ it("verifies an artifact before moving its pointer and keeps the local original"
     migrated: 0,
     pending: 0,
   });
+});
+
+it("moves a page's picture the same way as a chat file", async () => {
+  const f = await artifactFixture();
+  f.findMany.mockResolvedValue([]);
+  const { id, storageKey, spaceId, mimeType } = f.row;
+  const picture = { id, storageKey, spaceId, mimeType, page: { userId: context.userId } };
+  (f.prisma.pageImage.findMany as ReturnType<typeof vi.fn>).mockImplementation(
+    async ({ where }: { where: { id?: { gt: string } } }) =>
+      f.row.storageKey.startsWith("object:") || where.id ? [] : [{ ...picture }],
+  );
+  expect(await migrateLocalArtifacts(f.prisma, f.local, f.target)).toEqual({
+    migrated: 1,
+    pending: 0,
+  });
+  expect(await f.target.get(f.row.storageKey, context)).toEqual(new Uint8Array(f.bytes));
 });
 
 it("does not change the pointer when uploaded bytes fail verification", async () => {
@@ -174,7 +191,8 @@ it("does not let legacy files reclaim a device already owned by another account"
 
 it("continues past files on another original volume and reports unfinished rows", async () => {
   const f = await artifactFixture();
-  const missing = { ...f.row, id: "artifact-0", storageKey: "not-on-this-volume" };
+  const missingKey = "00000000-0000-4000-8000-000000000000";
+  const missing = { ...f.row, id: "artifact-0", storageKey: missingKey };
   const rows = [missing, f.row];
   f.findMany.mockImplementation(async ({ where }) =>
     rows
@@ -192,7 +210,7 @@ it("continues past files on another original volume and reports unfinished rows"
     pending: 1,
   });
   expect(f.row.storageKey).toMatch(/^object:/);
-  expect(missing.storageKey).toBe("not-on-this-volume");
+  expect(missing.storageKey).toBe(missingKey);
   expect(await migrateLocalArtifacts(f.prisma, f.local, f.target, { dryRun: true })).toEqual({
     migrated: 0,
     pending: 1,

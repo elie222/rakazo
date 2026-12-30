@@ -5,11 +5,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../query/rpc", () => ({ onRpcResponse: () => () => {} }));
 vi.mock("../calls/call-session", () => ({ getSnapshot: () => null }));
 
+import {
+  composerBlocksRequiredReload,
+  writeComposerDraft,
+  writeDraftCitations,
+} from "../composer/composer-draft";
 import type { ClientUpdateDeps } from "./client-update";
 import {
   CLIENT_UPDATE_CHECK_SPACING_MS,
   CLIENT_UPDATE_IDLE_MS,
   CLIENT_UPDATE_REQUIRED_RETRIES,
+  CLIENT_UPDATE_SPREAD_MS,
   createClientUpdates,
 } from "./client-update";
 
@@ -25,6 +31,7 @@ function setup(overrides: Partial<ClientUpdateDeps> = {}) {
   let tick: () => void = () => {};
   const doc = {
     visibilityState: "visible" as DocumentVisibilityState,
+    focused: false,
     activeElement: null as unknown as Element | null,
     dialog: false,
   };
@@ -38,6 +45,7 @@ function setup(overrides: Partial<ClientUpdateDeps> = {}) {
         return doc.activeElement;
       },
       querySelector: (() => (doc.dialog ? {} : null)) as unknown as Document["querySelector"],
+      hasFocus: () => doc.focused,
     },
     storage: {
       getItem: (key) => store.get(key) ?? null,
@@ -55,10 +63,11 @@ function setup(overrides: Partial<ClientUpdateDeps> = {}) {
     servedBuild: vi.fn(async () => NEW as string | null),
     reload: vi.fn(() => true),
     holdsUnsavedWork: vi.fn(() => false),
-    holdsWorkInFlight: vi.fn(() => false),
+    blocksRequiredReload: vi.fn(() => false),
     offerReload: vi.fn(),
     hasUnsentDraft: vi.fn(() => false),
     now: () => now,
+    random: () => 0,
     setInterval: (callback) => {
       tick = callback;
       return 1;
@@ -100,9 +109,10 @@ describe("client updates", () => {
   it("reloads a tab that stays hidden after the web server confirms the newer build", async () => {
     const build = deferred<string | null>();
     const servedBuild = vi.fn(() => build.promise);
-    const { deps, doc, updates } = setup({ servedBuild });
+    const { deps, doc, updates, idleTick } = setup({ servedBuild });
     doc.visibilityState = "hidden";
     updates.noteServerBuild(NEW);
+    idleTick();
     expect(servedBuild).toHaveBeenCalledOnce();
     expect(deps.reload).not.toHaveBeenCalled();
     build.resolve(NEW);
@@ -110,12 +120,29 @@ describe("client updates", () => {
     expect(deps.reload).toHaveBeenCalledOnce();
   });
 
+  it("reloads tabs left hidden or idle at their own moment after a deploy", async () => {
+    for (const visibilityState of ["hidden", "visible"] as const) {
+      const { deps, doc, reply, idleTick, advance } = setup({ random: () => 0.9 });
+      doc.visibilityState = visibilityState;
+      reply(200, NEW);
+      advance(CLIENT_UPDATE_SPREAD_MS * 0.9 - 1);
+      idleTick();
+      await flush();
+      expect(deps.servedBuild).not.toHaveBeenCalled();
+      advance(1);
+      idleTick();
+      await flush();
+      expect(deps.reload).toHaveBeenCalledOnce();
+    }
+  });
+
   it("defers the update when the tab becomes visible during the build check", async () => {
     const build = deferred<string | null>();
     const servedBuild = vi.fn(async () => NEW as string | null).mockReturnValueOnce(build.promise);
     const { deps, doc, reply, fire, store, advance } = setup({ servedBuild });
-    doc.visibilityState = "hidden";
     reply(200, NEW);
+    doc.visibilityState = "hidden";
+    fire("visibilitychange");
     expect(servedBuild).toHaveBeenCalledOnce();
 
     doc.visibilityState = "visible";
@@ -143,29 +170,30 @@ describe("client updates", () => {
     expect(deps.reload).not.toHaveBeenCalled();
   });
 
-  it("reloads on navigation, never while a field holds typed text, a dialog is open, or work is unsaved", async () => {
+  it("never reloads while a field holds typed text, a dialog is open, or work is unsaved", async () => {
     const holdsUnsavedWork = vi.fn(() => true);
-    const { deps, doc, updates, advance } = setup({ holdsUnsavedWork });
+    const { deps, doc, updates, fire } = setup({ holdsUnsavedWork });
+    doc.visibilityState = "hidden";
     updates.noteServerBuild(NEW);
-    updates.navigated();
+    fire("visibilitychange");
     holdsUnsavedWork.mockReturnValue(false);
     doc.activeElement = { value: "half a sentence" } as unknown as Element;
-    updates.navigated();
+    fire("visibilitychange");
     doc.activeElement = { value: "" } as unknown as Element;
     doc.dialog = true;
-    updates.navigated();
+    fire("visibilitychange");
     await flush();
     expect(deps.reload).not.toHaveBeenCalled();
     doc.dialog = false;
-    advance(1);
-    updates.navigated();
+    fire("visibilitychange");
     await flush();
     expect(deps.reload).toHaveBeenCalledOnce();
   });
 
-  it("reloads after idle only with no unsent draft", async () => {
+  it("reloads after idle only when unfocused and with no unsent draft", async () => {
     const hasUnsentDraft = vi.fn(() => true);
-    const { deps, updates, advance, idleTick, fire } = setup({ hasUnsentDraft });
+    const { deps, doc, updates, advance, idleTick, fire } = setup({ hasUnsentDraft });
+    doc.focused = true;
     updates.noteServerBuild(NEW);
     advance(CLIENT_UPDATE_IDLE_MS - 1);
     idleTick();
@@ -174,6 +202,10 @@ describe("client updates", () => {
     await flush();
     expect(deps.reload).not.toHaveBeenCalled();
     hasUnsentDraft.mockReturnValue(false);
+    idleTick();
+    await flush();
+    expect(deps.reload).not.toHaveBeenCalled();
+    doc.focused = false;
     fire("keydown");
     advance(CLIENT_UPDATE_IDLE_MS - 1);
     idleTick();
@@ -185,27 +217,43 @@ describe("client updates", () => {
     expect(deps.reload).toHaveBeenCalledOnce();
   });
 
+  it("defers an idle update when the window gains focus during the build check", async () => {
+    const build = deferred<string | null>();
+    const servedBuild = vi.fn(() => build.promise);
+    const { deps, doc, updates, advance, idleTick } = setup({ servedBuild });
+    updates.noteServerBuild(NEW);
+    advance(CLIENT_UPDATE_IDLE_MS);
+    idleTick();
+    expect(servedBuild).toHaveBeenCalledOnce();
+    doc.focused = true;
+    build.resolve(NEW);
+    await flush();
+    expect(deps.reload).not.toHaveBeenCalled();
+  });
+
   it("waits while the web server still serves the old build, checking at most every 30s", async () => {
     const servedBuild = vi.fn(async () => OLD as string | null);
-    const { deps, updates, advance } = setup({ servedBuild });
+    const { deps, doc, updates, advance, fire } = setup({ servedBuild });
+    doc.visibilityState = "hidden";
     updates.noteServerBuild(NEW);
-    updates.navigated();
+    fire("visibilitychange");
     await flush();
-    updates.navigated();
+    fire("visibilitychange");
     await flush();
     expect(servedBuild).toHaveBeenCalledOnce();
     expect(deps.reload).not.toHaveBeenCalled();
     servedBuild.mockResolvedValue(NEW);
     advance(CLIENT_UPDATE_CHECK_SPACING_MS);
-    updates.navigated();
+    fire("visibilitychange");
     await flush();
     expect(deps.reload).toHaveBeenCalledOnce();
   });
 
   it("never reloads twice for the same build pair, even across the reload", async () => {
     const first = setup();
+    first.doc.visibilityState = "hidden";
     first.updates.noteServerBuild(NEW);
-    first.updates.navigated();
+    first.fire("visibilitychange");
     await flush();
     expect(first.deps.reload).toHaveBeenCalledOnce();
     // The page came back on the same old bundle (a cache, or a desktop bundled renderer).
@@ -219,6 +267,7 @@ describe("client updates", () => {
     });
     again.doc.visibilityState = "hidden";
     again.updates.noteServerBuild(NEW);
+    again.idleTick();
     again.updates.updateRequired();
     await flush();
     expect(again.deps.reload).not.toHaveBeenCalled();
@@ -226,6 +275,7 @@ describe("client updates", () => {
     vi.mocked(again.deps.servedBuild).mockResolvedValue(NEWER);
     again.advance(CLIENT_UPDATE_CHECK_SPACING_MS);
     again.updates.noteServerBuild(NEWER);
+    again.fire("visibilitychange");
     await flush();
     expect(again.deps.reload).toHaveBeenCalledOnce();
   });
@@ -239,15 +289,15 @@ describe("client updates", () => {
   });
 
   it("holds a refused build's reload while work is in flight, then reloads once it is gone", async () => {
-    const holdsWorkInFlight = vi.fn(() => true);
-    const { deps, doc, reply, idleTick } = setup({ holdsWorkInFlight });
+    const blocksRequiredReload = vi.fn(() => true);
+    const { deps, doc, reply, idleTick } = setup({ blocksRequiredReload });
     reply(426);
     await flush();
     expect(deps.offerReload).toHaveBeenCalled();
     // Held work longer than the rollout retries does not use them up.
     for (let i = 0; i <= CLIENT_UPDATE_REQUIRED_RETRIES; i++) idleTick();
     await flush();
-    holdsWorkInFlight.mockReturnValue(false);
+    blocksRequiredReload.mockReturnValue(false);
     doc.activeElement = { value: "typing" } as unknown as Element;
     idleTick();
     await flush();
@@ -262,6 +312,37 @@ describe("client updates", () => {
     expect(deps.reload).toHaveBeenCalledOnce();
   });
 
+  it.each(["text", "citation"])(
+    "offers a manual reload while an unfocused %s draft exists only in memory",
+    async (kind) => {
+      const { deps, reply, idleTick } = setup({
+        blocksRequiredReload: composerBlocksRequiredReload,
+      });
+      if (kind === "text") writeComposerDraft("unsaved", "keep me", null);
+      else
+        writeDraftCitations("unsaved", [
+          {
+            page: { id: "p1", title: "Plan" },
+            anchor: { section: "Schedule" },
+            text: "Monday",
+            comment: "Later",
+          },
+        ]);
+      try {
+        reply(426);
+        await flush();
+        expect(deps.reload).not.toHaveBeenCalled();
+        expect(deps.offerReload).toHaveBeenCalledOnce();
+      } finally {
+        writeComposerDraft("unsaved", "", null);
+        writeDraftCitations("unsaved", []);
+      }
+      idleTick();
+      await flush();
+      expect(deps.reload).toHaveBeenCalledOnce();
+    },
+  );
+
   it("reloads a refused build despite attachments, which the refused build cannot send", async () => {
     const { deps, reply } = setup({ holdsUnsavedWork: vi.fn(() => true) });
     reply(426);
@@ -275,9 +356,10 @@ describe("client updates", () => {
       build = deferred();
       return build.promise;
     });
-    const { deps, doc, updates } = setup({ servedBuild });
+    const { deps, doc, updates, fire } = setup({ servedBuild });
+    doc.visibilityState = "hidden";
     updates.noteServerBuild(NEW);
-    updates.navigated();
+    fire("visibilitychange");
     doc.dialog = true;
     build.resolve(NEW);
     await flush();
@@ -287,8 +369,8 @@ describe("client updates", () => {
   it("keeps a refused build's retry when work appears during its last check", async () => {
     let build!: Deferred<string | null>;
     const servedBuild = vi.fn(async () => OLD as string | null);
-    const holdsWorkInFlight = vi.fn(() => false);
-    const { deps, reply, idleTick } = setup({ servedBuild, holdsWorkInFlight });
+    const blocksRequiredReload = vi.fn(() => false);
+    const { deps, reply, idleTick } = setup({ servedBuild, blocksRequiredReload });
     reply(426);
     await flush();
     for (let i = 1; i < CLIENT_UPDATE_REQUIRED_RETRIES; i++) {
@@ -300,10 +382,10 @@ describe("client updates", () => {
       return build.promise;
     });
     idleTick();
-    holdsWorkInFlight.mockReturnValue(true);
+    blocksRequiredReload.mockReturnValue(true);
     build.resolve(NEW);
     await flush();
-    holdsWorkInFlight.mockReturnValue(false);
+    blocksRequiredReload.mockReturnValue(false);
     servedBuild.mockResolvedValue(NEW);
     idleTick();
     await flush();
@@ -312,13 +394,14 @@ describe("client updates", () => {
 
   it("tries the same build pair again when the recovery guard refused the reload", async () => {
     const reload = vi.fn(() => false);
-    const { updates, advance } = setup({ reload });
+    const { doc, updates, advance, fire } = setup({ reload });
+    doc.visibilityState = "hidden";
     updates.noteServerBuild(NEW);
-    updates.navigated();
+    fire("visibilitychange");
     await flush();
     reload.mockReturnValue(true);
     advance(CLIENT_UPDATE_CHECK_SPACING_MS);
-    updates.navigated();
+    fire("visibilitychange");
     await flush();
     expect(reload).toHaveBeenCalledTimes(2);
   });
@@ -350,5 +433,21 @@ describe("client updates", () => {
     updates.updateRequired();
     await flush();
     expect(deps.servedBuild).not.toHaveBeenCalled();
+  });
+
+  it("does not block updates when a checkbox, select, or button retains focus", async () => {
+    for (const active of [
+      { tagName: "INPUT", type: "checkbox", value: "on" },
+      { tagName: "SELECT", value: "option-a" },
+      { tagName: "BUTTON", value: "save" },
+    ]) {
+      const { deps, doc, reply, fire } = setup();
+      doc.activeElement = active as unknown as Element;
+      doc.visibilityState = "hidden";
+      reply(200, NEW);
+      fire("visibilitychange");
+      await flush();
+      expect(deps.reload).toHaveBeenCalledOnce();
+    }
   });
 });

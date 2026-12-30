@@ -105,6 +105,13 @@ describe("provisionMessagingIdentity", () => {
   });
 });
 
+const workspaceSetup = {
+  $transaction<T>(run: (tx: unknown) => Promise<T>) {
+    return run(this);
+  },
+  $queryRaw: async () => [{ id: "active-user" }],
+};
+
 describe("provisionMessagingIdentity create race", () => {
   it("resolves the thread for the winning identity's bot, not the loser's", async () => {
     const winner = {
@@ -127,6 +134,7 @@ describe("provisionMessagingIdentity create race", () => {
             { code: "P2002" },
           );
         }),
+        updateMany: vi.fn(async () => ({ count: 1 })),
       },
       user: {
         findUnique: vi.fn(async () => ({
@@ -134,6 +142,7 @@ describe("provisionMessagingIdentity create race", () => {
           email: "msg-sendbluex@messaging.invalid",
         })),
       },
+      ...workspaceSetup,
       spaceMember: { findFirst: vi.fn(async () => ({ spaceId: "ws-1" })) },
       bot: { findFirst: vi.fn(async () => ({ id: "bot-loser" })) },
       thread: {
@@ -168,6 +177,7 @@ describe("provisionMessagingIdentity create race", () => {
             { code: "P2002" },
           );
         }),
+        updateMany: vi.fn(async () => ({ count: 1 })),
       },
       user: {
         findUnique: vi.fn(async () => ({
@@ -175,6 +185,7 @@ describe("provisionMessagingIdentity create race", () => {
           email: "msg-sendblue15551234567@messaging.invalid",
         })),
       },
+      ...workspaceSetup,
       spaceMember: { findFirst: vi.fn(async () => ({ spaceId: "ws-1" })) },
       bot: { findFirst: vi.fn(async () => ({ id: "bot-1" })) },
       thread: { findFirst: vi.fn(async () => ({ id: "thread-1" })) },
@@ -195,6 +206,7 @@ describe("messaging link codes", () => {
     const { normalizeMessagingLinkCode } = await import("./messaging.js");
     expect(normalizeMessagingLinkCode("abcd-2345")).toBe("ABCD2345");
     expect(normalizeMessagingLinkCode("  ABCD 2345 ")).toBe("ABCD2345");
+    expect(normalizeMessagingLinkCode("/start ABCD2345")).toBe("ABCD2345");
     expect(normalizeMessagingLinkCode("hello there")).toBeNull();
     expect(normalizeMessagingLinkCode("ABCD2345 please")).toBeNull();
     expect(normalizeMessagingLinkCode("ABCD234")).toBeNull();
@@ -248,6 +260,7 @@ describe("messaging identity isolation", () => {
           return data;
         }),
       },
+      ...workspaceSetup,
       spaceMember: {
         findFirst: vi.fn(async ({ where }: { where: { userId: string } }) => ({
           spaceId: `space-${where.userId}`,

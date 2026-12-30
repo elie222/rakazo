@@ -72,6 +72,10 @@ export async function settleMachineCleanup(work: () => Promise<unknown>) {
         settled = true;
       });
     while (!settled) await vi.advanceTimersByTimeAsync(1_000);
+    // A zero delay asked for during a tick is stored 1ms later, so it can sit just past the
+    // window that let the work finish. Run it before the real clock returns, or its callback
+    // is dropped and a time it recorded stays ahead of Date.now().
+    await vi.advanceTimersByTimeAsync(1);
     const left = sink.events
       .filter((event) => event.level === "error" && event.message === "sandbox.cleanup_failed")
       .map(({ provider, machineId }) => ({ provider, machineId }));

@@ -2,7 +2,6 @@ import type * as DbModule from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { ComputerBusyError } from "../../computers/computer-lifecycle.js";
 import { createRunExecutor } from "./executor.js";
 
@@ -19,12 +18,13 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   settleReleasedTakeoverCards: settleTakeoverCards,
 }));
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: leases.acquire,
-  acquireDedicatedScreenLeaseFence: leases.dedicated,
-  releaseComputerExecutionLease: leases.release,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    acquireComputerExecutionLease: leases.acquire,
+    acquireDedicatedScreenLeaseFence: leases.dedicated,
+    releaseComputerExecutionLease: leases.release,
+  }),
+);
 
 const lease = {
   computerId: "computer-1",
@@ -46,6 +46,8 @@ function fixture(
 ) {
   const run = {
     id: "run-1",
+    createdAt: new Date(),
+    trigger: "user",
     botId: "bot-1",
     status: "queued",
     leaseFence: 0,
@@ -55,7 +57,7 @@ function fixture(
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     user: { findUnique: vi.fn(async () => null) },
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     run: {
@@ -77,6 +79,7 @@ function fixture(
     },
     // Stop at attempt setup so the fixture exercises only the real startup path.
     attempt: {
+      updateMany: vi.fn(async () => ({ count: 0 })),
       create: vi.fn(async () => Promise.reject(new Error("attempt setup failed"))),
       findFirst: vi.fn(async (): Promise<{ id: string } | null> => null),
     },
@@ -112,6 +115,15 @@ describe("execution start timing", () => {
     expect(leases.acquire).not.toHaveBeenCalled();
     expect(leases.dedicated).not.toHaveBeenCalled();
     expect(prisma.attempt.create).toHaveBeenCalledTimes(2);
+    expect(prisma.run.updateMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({ status: "queued", leaseFence: 0, checkpoint: null }),
+        data: expect.objectContaining({ status: "running", leaseOwner: "worker-1", leaseFence: 1 }),
+      }),
+    );
+    expect(prisma.run.findUnique).toHaveBeenCalledOnce();
+    expect(prisma.run.findUniqueOrThrow).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
     expect(sink.events.some((event) => event.message === "run.execution_started")).toBe(true);
   });
@@ -135,15 +147,29 @@ describe("execution start timing", () => {
         return lease;
       });
       await expect(start()).rejects.toThrow("attempt setup failed");
-      expect(prisma.run.updateMany).toHaveBeenLastCalledWith({
-        where: {
-          id: "run-1",
-          status: "running",
-          leaseOwner: "worker-1",
-          leaseFence: 1,
-        },
-        data: { startedAt: startedAt ?? expect.any(Date), lateSince: undefined },
-      });
+      if (startedAt) {
+        expect(prisma.run.updateMany).toHaveBeenLastCalledWith({
+          where: {
+            id: "run-1",
+            status: "running",
+            leaseOwner: "worker-1",
+            leaseFence: 1,
+          },
+          data: { startedAt, lateSince: undefined },
+        });
+      } else {
+        expect(prisma.run.updateMany).toHaveBeenCalledTimes(1);
+        expect(prisma.run.updateMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: "running",
+              leaseOwner: "worker-1",
+              leaseFence: 1,
+              startedAt: expect.any(Date),
+            }),
+          }),
+        );
+      }
       expect(sink.events.filter((event) => event.message === "run.execution_started")).toHaveLength(
         1,
       );

@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest";
 import { authErrorText, errorText } from "./user-error.js";
 
 describe("authErrorText", () => {
+  it("asks for a valid email when the server rejects its format", () => {
+    expect(authErrorText({ code: "INVALID_EMAIL" }, "Fallback")).toBe("Enter a valid email");
+  });
+
   it("maps PASSWORD_AUTH_DISABLED before the server message", () => {
     expect(
       authErrorText({ code: "PASSWORD_AUTH_DISABLED", message: "Server message" }, "Fallback"),
@@ -19,6 +23,15 @@ describe("authErrorText", () => {
         "Request a new code",
       );
     }
+  });
+
+  it("replaces Better Auth's raw too-short password message with the limit", () => {
+    expect(
+      authErrorText({ code: "PASSWORD_TOO_SHORT", message: "Password too short" }, "Fallback"),
+    ).toBe("Password must be at least 8 characters");
+    expect(authErrorText({ code: "PASSWORD_TOO_SHORT", minLength: 12 }, "Fallback")).toBe(
+      "Password must be at least 12 characters",
+    );
   });
 
   it("replaces Better Auth's raw too-long password message with the limit", () => {
