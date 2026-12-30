@@ -87,6 +87,7 @@ export function mcpOAuthPlugins(
               const consent = await prisma.oauthConsent.findFirst({
                 where: {
                   userId: user.id,
+                  user: { deactivatedAt: null },
                   clientId: client.clientId,
                   resources: { has: resource },
                   scopes: { has: MCP_SCOPE },

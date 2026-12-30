@@ -88,17 +88,12 @@ import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-stor
 import { CODE_SIGN_IN_PATH, SEND_SIGN_IN_CODE_PATH, unprovenAddress } from "./unproven-address.js";
 
 export { hashPassword, verifyPassword } from "better-auth/crypto";
+export { revokeAccountWideGrants, revokeMcpOAuthGrants } from "./account-security.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT } from "./api-keys.js";
 export { checkBreachedPassword } from "./breached-password.js";
 export type { DirectoryAccountChange } from "./directory.js";
 export { createDirectory } from "./directory.js";
-export {
-  emailLocale,
-  passwordResetEmail,
-  signInCodeEmail,
-  verificationEmail,
-} from "./email.js";
 export { emailCopyAvailable } from "./email-copy/deployment-copy.js";
 export type { HomeDeletionReason } from "./home-deletion-email.js";
 export { homeDeletionEmail } from "./home-deletion-email.js";
@@ -123,6 +118,7 @@ export type { SocialAuthConfig } from "./social.js";
 export { publicSignInProviders, socialAuthFromFields } from "./social.js";
 export { unprovenAddressRecord } from "./unproven-address.js";
 export { welcomeEmail } from "./welcome-email.js";
+export { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail };
 
 export interface AuthEnv {
   mcpOAuthPlugins?: ReturnType<typeof mcpOAuthPlugins>;

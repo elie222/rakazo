@@ -170,7 +170,7 @@ export async function allThenThrow(work: readonly (Promise<unknown> | undefined)
   if (failed) throw failed.reason;
 }
 
-async function revokeMcpOAuthGrants(
+export async function revokeMcpOAuthGrants(
   prisma: Pick<PrismaClient, "oauthConsent" | "oauthRefreshToken" | "oauthAccessToken">,
   userId: string,
 ) {
