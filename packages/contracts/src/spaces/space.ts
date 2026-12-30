@@ -103,6 +103,8 @@ export const SpaceMembersSchema = z.object({
   addable: z.array(PersonSchema).optional(),
   /** For the owner: the Space's organization, which anyone invited from outside does not join. */
   organizationName: z.string().optional(),
+  /** Only for eligible solo owners. Null until enabled, renewed on every opt-in. */
+  sharedPointAskGrant: z.string().uuid().nullable().optional(),
   /** A non-default Space owner can stop enrollment. Starting it also requires organization management. */
   enrollOrganizationMembers: z.boolean().optional(),
 });

@@ -24,8 +24,11 @@ import {
   OwnedOrganizationHasMembersError,
   publishOrganizationChange,
   revokeOrganizationMember,
+  runAsTenant,
 } from "@rakazo/db";
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mountArtifactHttpRoutes } from "../content/artifact-routes.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -1233,6 +1236,299 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       { actorId: owner.id, ...target, metadata: { previousRole: "member", newRole: "admin" } },
       { actorId: owner.id, ...target, metadata: { previousRole: "admin", newRole: "member" } },
     ]);
+  });
+
+  it("skips a reserved default Space on organization and guest acceptance", async () => {
+    const owner = await person("default");
+    const guest = await person("visitor");
+    const peer = await person("member");
+    const team = await sharedSpace(owner, "Team");
+    expect(
+      (
+        await call(owner.actor, "spaces/members/setSharedPointAsk", {
+          spaceId: owner.id,
+          spaceName: "Personal",
+          decision: { action: "enable" },
+        })
+      ).status,
+    ).toBe(200);
+    const link = await call({ ...owner.actor, spaceId: team }, "spaces/invites/create", {
+      spaceId: team,
+    });
+    const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
+    expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
+    await join(owner, peer);
+    expect(await system.spaceMember.count({ where: { spaceId: owner.id } })).toBe(1);
+    expect(await system.spaceMember.count({ where: { spaceId: team, userId: guest.id } })).toBe(1);
+  });
+
+  it("revokes every membership without transferring a removed owner's reserved history", async () => {
+    const owner = await person("manager");
+    const member = await person("departing");
+    const actor = await join(owner, member);
+    const { spaceId } = actor;
+    const space = await system.space.findUniqueOrThrow({ where: { id: spaceId } });
+    expect(
+      (
+        await call(actor, "spaces/members/setSharedPointAsk", {
+          spaceId,
+          spaceName: space.name,
+          decision: { action: "enable" },
+        })
+      ).status,
+    ).toBe(200);
+    const grant = (await call(actor, "spaces/members/list", { spaceId })).json.sharedPointAskGrant;
+    const team = await sharedSpace(owner, "Team");
+    expect(
+      (
+        await call({ ...owner.actor, spaceId: team }, "spaces/members/add", {
+          spaceId: team,
+          userId: member.id,
+        })
+      ).status,
+    ).toBe(200);
+    // An older handler would commit the downgrade before its handover fails.
+    const membership = { organizationId: owner.id, userId: member.id };
+    await expect(
+      system.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL app.point_ask_version = ''");
+        await tx.member.updateMany({ where: membership, data: { role: "guest" } });
+      }),
+    ).rejects.toThrow(/Reserved Space removal/);
+    expect(await system.member.findFirst({ where: membership })).toMatchObject({ role: "member" });
+    expect(await system.spaceMember.count({ where: membership })).toBe(2);
+    expect(
+      (await system.space.findUniqueOrThrow({ where: { id: spaceId } })).sharedPointAskGrant,
+    ).toBe(grant);
+    const { id: botId } = await system.bot.create({
+      data: { spaceId, userId: member.id, name: "Solo", color: "blue" },
+    });
+    const { id: expectedThreadId } = await system.thread.create({
+      data: { spaceId, userId: member.id, botId },
+    });
+    expect(
+      (
+        await call(owner.actor, "organizations/members/remove", {
+          organizationId: owner.id,
+          userId: member.id,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      await system.spaceMember.count({ where: { organizationId: owner.id, userId: member.id } }),
+    ).toBe(0);
+    expect(await system.spaceMember.count({ where: { spaceId } })).toBe(0);
+    const kept = await system.space.findUniqueOrThrow({ where: { id: spaceId } });
+    expect(kept.pausedAt).toBeTruthy();
+    expect(kept.sharedPointAskGrant).toBeTruthy();
+    expect(kept.sharedPointAskGrant).not.toBe(grant);
+    expect(
+      (
+        await call(actor, "threads/send", {
+          botId,
+          expectedThreadId,
+          sharedPointAskGrant: grant,
+          pointSources: [{ app: "Maps", role: "text", label: "Area" }],
+        })
+      ).status,
+    ).not.toBe(200);
+    expect(
+      (await call({ ...actor, spaceId: team }, "spaces/members/list", { spaceId: team })).status,
+    ).not.toBe(200);
+  });
+
+  it("checks the same solo grant on upload, commit and send to the existing bot thread", async () => {
+    const owner = await person("point");
+    const { actor, id: spaceId } = owner;
+    const { id: botId } = await system.bot.create({
+      data: { spaceId, userId: owner.id, name: "Scout", color: "blue" },
+    });
+    const { id: expectedThreadId } = await system.thread.create({
+      data: { spaceId, botId, userId: owner.id },
+    });
+    const app = new Hono();
+    const remove = vi.fn(async () => {});
+    let duringUpload: (() => Promise<unknown>) | undefined;
+    const putStream = vi.fn(async ({ bytes }: { bytes: AsyncIterable<Uint8Array> }) => {
+      for await (const _chunk of bytes) {
+        /* consume the request */
+      }
+      await duringUpload?.();
+      return { id: randomUUID() };
+    });
+    mountArtifactHttpRoutes(
+      app,
+      { prisma, artifacts: { putStream, remove }, env: {} } as never,
+      async () => actor,
+      { webOrigin } as never,
+    );
+    const upload = (grant?: string, nonce = randomUUID()) =>
+      app.request(
+        `/api/artifacts?botId=${botId}&expectedThreadId=${expectedThreadId}&pointSource=1&mimeType=image/png&clientNonce=${nonce}`,
+        {
+          method: "POST",
+          body: "crop",
+          headers: {
+            "content-type": "application/octet-stream",
+            "x-rakazo-file-name": "screen.png",
+            ...(grant ? { "x-rakazo-point-grant": grant } : {}),
+          },
+        },
+      );
+    const set = (grant?: string) =>
+      call(actor, "spaces/members/setSharedPointAsk", {
+        spaceId,
+        spaceName: "Personal",
+        decision: grant ? { action: "allowSharing", grant } : { action: "enable" },
+      });
+    expect((await upload()).status).toBe(400);
+    expect((await set()).status).toBe(200);
+    const grant = (await call(actor, "spaces/members/list", { spaceId })).json
+      .sharedPointAskGrant as string;
+    expect((await upload()).status).toBe(400);
+    expect((await upload(randomUUID())).status).toBe(400);
+    expect(putStream).not.toHaveBeenCalled();
+    const response = await upload(grant);
+    expect(response.status).toBe(200);
+    const { id } = (await response.json()) as { id: string };
+    const visible = () => runAsTenant(actor, () => prisma.artifact.count({ where: { spaceId } }));
+    expect(await visible()).toBe(0);
+    const send = (change: object) =>
+      call(actor, "threads/send", {
+        botId,
+        expectedThreadId,
+        sharedPointAskGrant: grant,
+        artifactIds: [id],
+        pointSources: [{ app: "Maps", role: "region", label: "Area", imageArtifactId: id }],
+        ...change,
+      });
+    expect((await send({ sharedPointAskGrant: undefined })).status).toBe(404);
+    expect((await send({ pointSources: undefined, sharedPointAskGrant: undefined })).status).toBe(
+      404,
+    );
+    const textOnly = {
+      artifactIds: undefined,
+      pointSources: [{ app: "Text", role: "text", label: "Note" }],
+    };
+    expect((await send({ ...textOnly, sharedPointAskGrant: randomUUID() })).status).toBe(400);
+    const other = await system.bot.create({
+      data: { spaceId, userId: owner.id, name: "Other", color: "blue" },
+    });
+    const thread = await system.thread.create({
+      data: { spaceId, botId: other.id, userId: owner.id },
+    });
+    expect((await send({ botId: other.id, expectedThreadId: thread.id })).status).not.toBe(200);
+    expect((await send({ ...textOnly, botId: other.id })).status).not.toBe(200);
+    expect((await send({ expectedThreadId: undefined })).status).toBe(400);
+    expect((await send({ expectedThreadId: randomUUID() })).status).not.toBe(200);
+    expect((await send({})).status).toBe(200);
+    expect(
+      await system.message.count({ where: { threadId: expectedThreadId, role: "user" } }),
+    ).toBe(1);
+    expect(await visible()).toBe(1);
+    await runAsTenant(actor, () =>
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL app.point_ask_version = ''");
+        expect(await tx.artifact.count({ where: { spaceId } })).toBe(0);
+      }),
+    );
+    const nonce = randomUUID();
+    const staged = (await (await upload(grant, nonce)).json()) as { id: string };
+    expect(await (await upload(grant, nonce)).json()).toMatchObject({ id: staged.id });
+    expect(await visible()).toBe(1);
+    remove.mockClear();
+    duringUpload = () => set(grant);
+    expect((await upload(grant)).status).toBe(400);
+    expect(remove).toHaveBeenCalledOnce();
+    expect((await send({})).status).toBe(400);
+    duringUpload = undefined;
+    expect((await set()).status).toBe(200);
+    const next = (await call(actor, "spaces/members/list", { spaceId })).json
+      .sharedPointAskGrant as string;
+    expect((await upload(next, nonce)).status).toBe(409);
+    expect((await send({ sharedPointAskGrant: next })).status).toBe(400);
+    expect(
+      (
+        await send({
+          sharedPointAskGrant: next,
+          artifactIds: [staged.id],
+          pointSources: [
+            { app: "Maps", role: "region", label: "Area", imageArtifactId: staged.id },
+          ],
+        })
+      ).status,
+    ).toBe(400);
+    expect(await visible()).toBe(1);
+    expect(await system.artifact.count({ where: { spaceId } })).toBe(2);
+  });
+
+  it("reserves the Space until its owner acknowledges sharing past screen picks", async () => {
+    const owner = await person("solo");
+    const other = await person("peer");
+    await join(owner, other);
+    const spaceId = await sharedSpace(owner, "Solo");
+    const actor = { ...owner.actor, spaceId };
+    const set = (grant?: string) =>
+      call(actor, "spaces/members/setSharedPointAsk", {
+        spaceId,
+        spaceName: "Solo",
+        decision: grant ? { action: "allowSharing", grant } : { action: "enable" },
+      });
+    const grant = async () =>
+      (await call(actor, "spaces/members/list", { spaceId })).json.sharedPointAskGrant as string;
+    const add = () => call(actor, "spaces/members/add", { spaceId, userId: other.id });
+    expect(await grant()).toBeNull();
+    expect((await call(actor, "spaces/invites/create", { spaceId })).status).toBe(200);
+    expect((await set()).status).toBe(409);
+    await call(actor, "spaces/invites/cancel", { spaceId });
+    expect((await set()).status).toBe(200);
+    const first = await grant();
+    expect(first).toBeTruthy();
+    expect((await add()).status).toBe(409);
+    expect((await call(actor, "spaces/invites/create", { spaceId })).status).toBe(409);
+    expect(
+      (
+        await call(actor, "spaces/members/setEnrollment", {
+          spaceId,
+          spaceName: "Solo",
+          enabled: true,
+        })
+      ).status,
+    ).toBe(409);
+    await expect(
+      system.spaceMember.create({
+        data: {
+          id: randomUUID(),
+          spaceId,
+          organizationId: owner.id,
+          userId: other.id,
+          createdAt: new Date(),
+        },
+      }),
+    ).rejects.toThrow();
+    expect((await set(first)).status).toBe(200);
+    expect((await set()).status).toBe(200);
+    expect((await set(first)).status).toBe(409);
+    expect((await set(await grant())).status).toBe(200);
+    expect((await add()).status).toBe(200);
+    expect((await set()).status).toBe(409);
+    expect(await grant()).toBeUndefined();
+  });
+
+  it("serializes enabling shared picks with a concurrent join", async () => {
+    const owner = await person("race");
+    const other = await person("join");
+    await join(owner, other);
+    const spaceId = await sharedSpace(owner, "Race");
+    const results = await Promise.all([
+      call(owner.actor, "spaces/members/setSharedPointAsk", {
+        spaceId,
+        spaceName: "Race",
+        decision: { action: "enable" },
+      }),
+      call(owner.actor, "spaces/members/add", { spaceId, userId: other.id }),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
   });
 
   it("lets a Space owner stop sharing after losing their organization admin role", async () => {

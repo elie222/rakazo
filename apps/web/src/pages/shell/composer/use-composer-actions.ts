@@ -772,6 +772,7 @@ export function useComposerActions({
           mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
           artifactIds: artifactIds.length ? artifactIds : undefined,
           pointSources,
+          sharedPointAskGrant: pointPicks?.sharedPointAskGrant,
           ...reply,
           replyQuotes: sentQuotes.length ? sentQuotes : undefined,
           expectedThreadId,

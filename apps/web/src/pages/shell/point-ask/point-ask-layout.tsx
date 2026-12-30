@@ -158,7 +158,37 @@ export function PointAskLayout({
             "point-muted",
           )}
         >
-          {state.startLive || bots.length ? (
+          {pointAsk.awaitingDestination ? (
+            <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-body-sm">
+              <div className="min-w-0 flex-1">
+                {!pointAsk.retryDestination
+                  ? t`Loading…`
+                  : pointAsk.destinationError
+                    ? t`Couldn’t check Space membership.`
+                    : t`Point and Ask is unavailable in this chat. Enable it in Members if you’re the only member, or choose a private chat.`}
+                <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                  {bots
+                    .filter((bot) => bot.conversationMode === "private")
+                    .map((bot) => (
+                      <Button
+                        key={bot.id}
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => pointAsk.choosePrivate(bot.id)}
+                      >
+                        <span className="truncate">{t`Ask ${bot.name} privately`}</span>
+                      </Button>
+                    ))}
+                </div>
+              </div>
+              {pointAsk.retryDestination && (
+                <Button variant="ghost" onClick={pointAsk.retryDestination}>{t`Try again`}</Button>
+              )}
+              <Button variant="ghost" size="icon" aria-label={t`Close`} onClick={close}>
+                <X />
+              </Button>
+            </div>
+          ) : state.startLive || bots.length ? (
             <div className="flex items-center">
               {!state.startLive && <div className="point-composer min-w-0 flex-1">{composer}</div>}
               {pointAsk.live &&
@@ -202,7 +232,7 @@ export function PointAskLayout({
             </div>
           ) : (
             <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-body-sm">
-              <span className="flex-1">{t`Point and Ask needs a private chat. For voice control, choose Live control from the Rakazo menu.`}</span>
+              <span className="flex-1">{t`Use a private chat or enable Point and Ask in Members if you’re the only member. For voice control, choose Live control from the Rakazo menu.`}</span>
               <Button variant="ghost" size="icon" aria-label={t`Close`} onClick={close}>
                 <X />
               </Button>

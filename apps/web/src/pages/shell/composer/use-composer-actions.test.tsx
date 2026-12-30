@@ -37,6 +37,7 @@ vi.mock("../../../lib/pages/artifact-open", async (importOriginal) => ({
 }));
 
 type Rpc = {
+  spaces: { members: { list: ReturnType<typeof vi.fn> } };
   routines: { testRun: ReturnType<typeof vi.fn> };
   artifacts: { create: ReturnType<typeof vi.fn> };
   threads: {
@@ -50,6 +51,7 @@ type Rpc = {
 
 let rpc: Rpc;
 let me: Me | null;
+let sharedPointAskGrant: string | undefined;
 let navigate: ReturnType<typeof vi.fn<(path: string) => void>>;
 let root: ReturnType<typeof createQueryRoot>;
 let latest: ReturnType<typeof useComposerActions>;
@@ -79,7 +81,13 @@ function ref<T>(current: T) {
 function Harness({ extras }: { extras?: Record<string, unknown> }) {
   latest = useComposerActions({
     ...extras,
-    pointAsk: usePointAsk({ bots: botsRef.current, activeBotId: activeChat, navigate, me }),
+    pointAsk: usePointAsk({
+      live: true,
+      bots: botsRef.current,
+      activeBotId: activeChat,
+      navigate,
+      me,
+    }),
     rpc: rpc as unknown as ReturnType<typeof createSpaceRpc>,
     queries: spaceQueries(me?.userId ?? null, me?.spaceId ?? null),
     spaceId: me?.spaceId ?? null,
@@ -123,6 +131,7 @@ beforeEach(() => {
   i18n.loadAndActivate({ locale: "en", messages: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   me = null;
+  sharedPointAskGrant = undefined;
   navigate = vi.fn();
   activeChat = "bot-1";
   refreshThread = async () => ({}) as ThreadSnapshot;
@@ -135,6 +144,16 @@ beforeEach(() => {
   pageSession = createPageSession();
   vi.mocked(uploadArtifactFile).mockReset();
   rpc = {
+    spaces: {
+      members: {
+        list: vi.fn(async () => ({
+          spaceName: "Home",
+          members: [],
+          canManage: true,
+          sharedPointAskGrant,
+        })),
+      },
+    },
     routines: { testRun: vi.fn() },
     artifacts: { create: vi.fn() },
     threads: {
@@ -984,8 +1003,19 @@ describe("in the Point and Ask window", () => {
     },
   ] as const;
 
+  function seedMembers() {
+    root.queryClient.setQueriesData(
+      {
+        queryKey: spaceQueries("user-1", "space-1").spaces.members.list.queryKey({
+          input: { spaceId: "space-1" },
+        }),
+      },
+      { spaceName: "Home", members: [], canManage: true, sharedPointAskGrant },
+    );
+  }
+
   async function mountPointAsk(shared = false) {
-    me = { userId: "user-1", spaceId: "space-1" } as Me;
+    me = { userId: "user-1", spaceId: "space-1", phoneCallsEnabled: true } as Me;
     botsRef.current = [
       {
         id: "bot-1",
@@ -1005,6 +1035,7 @@ describe("in the Point and Ask window", () => {
     (window as { rakazoDesktop?: unknown }).rakazoDesktop = { pointAsk: bridge };
     act(() => root.unmount());
     root = createQueryRoot(document.createElement("div"));
+    seedMembers();
     act(() => root.render(<Harness />));
     await act(async () => void (await loadPointAskUi()));
     return bridge;
@@ -1056,6 +1087,51 @@ describe("in the Point and Ask window", () => {
     expect(latest.pointAsk?.since).toBe(7);
     switchChat("bot-2");
     expect(latest.pointAsk?.since).toBeNull();
+  });
+
+  it("sends shared picks to the same thread with its grant and no live control", async () => {
+    sharedPointAskGrant = crypto.randomUUID();
+    const bridge = await mountPointAsk(true);
+    await flush();
+    expect(bridge.setBots).toHaveBeenNthCalledWith(1, [], null, expect.any(String));
+    // The desktop already selected bot-1. A roster update must preserve it.
+    expect(latest.pointAsk?.state.botId).toBe("bot-1");
+    expect(bridge.setBots).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ id: "bot-1" })],
+      null,
+      expect.any(String),
+    );
+    expect(latest.pointAsk?.live).toBeFalsy();
+    vi.mocked(uploadArtifactFile).mockResolvedValue({ id: "crop" });
+    rpc.threads.send.mockResolvedValue({ seq: 3 });
+    await act(async () => {
+      expect(await latest.sendMessage("What?", [], "nonce")).toBe(true);
+    });
+    const target = { sharedPointAskGrant, expectedThreadId: "thread-1" };
+    expect(vi.mocked(uploadArtifactFile).mock.calls[0]?.[2]).toMatchObject(target);
+    expect(rpc.threads.send.mock.calls[0]?.[0]).toMatchObject({
+      ...target,
+      botId: "bot-1",
+      artifactIds: ["crop"],
+    });
+  });
+
+  it.each(["thread", "grant"])("drops pending shared picks when the %s changes", async (change) => {
+    sharedPointAskGrant = crypto.randomUUID();
+    const bridge = await mountPointAsk(true);
+    await flush();
+    if (change === "thread") botsRef.current = [{ ...botsRef.current[0]!, threadId: "thread-2" }];
+    else {
+      sharedPointAskGrant = crypto.randomUUID();
+      seedMembers();
+    }
+    act(() => root.render(<Harness />));
+    await act(async () => {
+      expect(await latest.sendMessage("What?", [], "nonce")).toBe(false);
+    });
+    expect(bridge.close).toHaveBeenCalled();
+    expect(uploadArtifactFile).not.toHaveBeenCalled();
+    expect(rpc.threads.send).not.toHaveBeenCalled();
   });
 
   it("blocks a shared chat before uploading anything", async () => {

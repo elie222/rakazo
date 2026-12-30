@@ -42,6 +42,18 @@ export const spacesRpc = {
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
     members: {
       list: oc.input(z.object({ spaceId: Id })).output(SpaceMembersSchema),
+      setSharedPointAsk: oc
+        .input(
+          z.object({
+            spaceId: Id,
+            spaceName,
+            decision: z.discriminatedUnion("action", [
+              z.object({ action: z.literal("enable") }),
+              z.object({ action: z.literal("allowSharing"), grant: z.string().uuid() }),
+            ]),
+          }),
+        )
+        .output(z.object({ ok: z.literal(true) })),
       setEnrollment: oc
         .input(z.object({ spaceId: Id, spaceName, enabled: z.boolean() }))
         .output(z.object({ ok: z.literal(true) })),

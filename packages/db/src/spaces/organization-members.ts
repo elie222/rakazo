@@ -18,6 +18,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { quarantinePointSpaces } from "./point-spaces.js";
 import {
   createOwnSpace,
   lockOrganizationSpaces,
@@ -910,6 +911,7 @@ export async function revokeOrganizationMember(
       });
       if (!target) throw new OrganizationMemberNotFoundError();
       if (isOwnerRole(target.role)) throw new OrganizationOwnerUnchangeableError();
+      await quarantinePointSpaces(tx, input.organizationId, input.memberUserId);
       if (target.role !== GUEST_ROLE)
         await tx.member.update({
           where: {

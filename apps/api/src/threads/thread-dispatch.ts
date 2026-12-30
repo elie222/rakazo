@@ -69,7 +69,12 @@ import {
   resolveSendAttachments,
 } from "../content/artifacts.js";
 import { sendHelperReply } from "./helper-reply.js";
-import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
+import {
+  assertPointChat,
+  lockSharedPointBot,
+  PointSourcesNeedPrivateChatError,
+  publishPointCrops,
+} from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import {
   cancelSupersededQueuedRuns,
@@ -231,6 +236,8 @@ export async function sendThreadMessage(
     replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
     pointSources?: PointSourceInput[];
+    expectedThreadId?: string;
+    sharedPointAskGrant?: string;
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
@@ -385,6 +392,11 @@ export async function sendThreadMessage(
         const mentionTargets = splitMentionTargets(input.mentions);
         const { alertUserIds, wakeBot } = botChatRecipients(target.botId, mentionTargets);
         if (alertUserIds) await assertBotChatRecipients(tx, actor, target, alertUserIds);
+        if (input.sharedPointAskGrant && sourceBlocks.length) {
+          if (input.expectedThreadId !== target.threadId)
+            throw new PointSourcesNeedPrivateChatError();
+          await lockSharedPointBot(tx, actor, target.botId);
+        }
         const { blocks: attachmentBlocks, artifacts } = await resolveSendAttachments(
           { prisma: tx, maxAttachmentsPerMessage: deps.maxAttachmentsPerMessage },
           actor,
@@ -397,18 +409,47 @@ export async function sendThreadMessage(
           actor,
           mentionTargets.connectorMentionIds,
         );
+        // A saved screen crop cannot be reattached as an ordinary file to bypass consent.
+        for (const file of artifacts) {
+          if (
+            file.pointThreadId &&
+            (!input.sharedPointAskGrant ||
+              file.pointGrantId !== input.sharedPointAskGrant ||
+              file.userId !== actor.userId ||
+              file.pointThreadId !== target.threadId ||
+              !sourceBlocks.some((source) => source.imageArtifactId === file.id))
+          )
+            throw new PointSourcesNeedPrivateChatError();
+        }
         // Match message counter locking before inspecting runs, without changing counters on rejection.
         await lockRows(tx, { threads: target.threadId });
         if (sourceBlocks.length) {
-          await assertPointChat(tx, actor, target.botId, target.threadId);
+          await assertPointChat(
+            tx,
+            actor,
+            target.botId,
+            target.threadId,
+            input.sharedPointAskGrant,
+          );
           for (const { imageArtifactId } of sourceBlocks) {
             if (
               imageArtifactId &&
-              !attachmentBlocks.some(
-                (block) => block.kind === "image" && block.artifactId === imageArtifactId,
-              )
+              ((input.sharedPointAskGrant &&
+                !artifacts.some((file) => file.id === imageArtifactId && file.pointThreadId)) ||
+                !attachmentBlocks.some(
+                  (block) => block.kind === "image" && block.artifactId === imageArtifactId,
+                ))
             )
               throw new ClientError("BAD_REQUEST", "The picked image is missing.");
+          }
+          if (input.sharedPointAskGrant && artifacts.length) {
+            await publishPointCrops(
+              tx,
+              actor.userId,
+              target.threadId,
+              input.sharedPointAskGrant,
+              artifacts,
+            );
           }
         }
         routineRuns = (await startRoutines?.(tx)) ?? [];

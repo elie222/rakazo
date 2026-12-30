@@ -150,6 +150,7 @@ export function createPointController(host: PointHost) {
   let firstUseHint = false;
   let noticeTimer: NodeJS.Timeout | undefined;
   let bots: RakazoDesktopPointBot[] = [];
+  let destinations = new Map<string, string>();
   let botId: string | null = null;
   let composerAbove = false;
   let anchor: { rect: Rect; display: PointDisplay } | null = null;
@@ -306,6 +307,7 @@ export function createPointController(host: PointHost) {
 
   function forget() {
     owner = null;
+    destinations.clear();
     bots = [];
     botId = null;
   }
@@ -898,7 +900,14 @@ export function createPointController(host: PointHost) {
       if (!Array.isArray(list) || typeof scope !== "string" || !scope || scope.length > 512) return;
       if (owner && owner !== scope) return invalidate();
       owner = scope;
-      const wanted = typeof current === "string" ? current : botId;
+      const next = new Map<string, string>();
+      for (const bot of list)
+        if (typeof bot?.destination === "string") next.set(bot.id, bot.destination);
+      if (phase !== null && botId && !liveLaunch && destinations.get(botId) !== next.get(botId))
+        return invalidate();
+      destinations = next;
+      const wanted =
+        typeof current === "string" && (!botId || phase !== "picking") ? current : botId;
       const chosen = list.findIndex((bot) => bot?.id === wanted);
       const shown = chosen < MAX_BOTS ? list : [list[chosen], ...list];
       bots = shown.slice(0, MAX_BOTS).flatMap((bot): RakazoDesktopPointBot[] => {
@@ -911,9 +920,8 @@ export function createPointController(host: PointHost) {
         sendState();
         return;
       }
-      if (wanted && bots.some((bot) => bot.id === wanted)) botId = wanted;
-      else if (botId && !bots.some((bot) => bot.id === botId)) return invalidate();
-      else botId ??= bots[0]?.id ?? null;
+      if (wanted && !bots.some((bot) => bot.id === wanted)) return invalidate();
+      botId = wanted ?? bots[0]?.id ?? null;
       render();
       sendState();
     },

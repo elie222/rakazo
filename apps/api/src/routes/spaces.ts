@@ -34,6 +34,7 @@ import {
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
   saveSpacePolicy,
+  setSharedPointAsk,
   setSpaceEnrollment,
   setSpaceSettingOverride,
   spaceSettingOverrides,
@@ -268,6 +269,16 @@ export function spacesRoutes(ctx: RouterContext) {
               userId: context.actor.userId,
             }),
           ),
+        ),
+        setSharedPointAsk: authed.spaces.members.setSharedPointAsk.handler(({ context, input }) =>
+          asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
+            await setSharedPointAsk(deps.prisma, { ...input, userId: context.actor.userId });
+            void deps.events?.publishRosterChange?.({
+              spaceIds: [input.spaceId],
+              userIds: [context.actor.userId],
+            });
+            return { ok: true as const };
+          }),
         ),
         setEnrollment: authed.spaces.members.setEnrollment.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {

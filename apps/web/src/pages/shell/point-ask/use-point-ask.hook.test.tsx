@@ -1,9 +1,11 @@
 // @vitest-environment ctrl-dom
 
 import type { Bot, Me, RakazoDesktopPointAskState } from "@rakazo/contracts";
+import { onlineManager } from "@tanstack/react-query";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { spaceQueries } from "../../../lib/query/query";
+import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import { loadPointAskUi } from "./point-ask-lazy";
 import { usePointAsk } from "./use-point-ask";
 
@@ -44,7 +46,7 @@ it("gives the desktop its owner and bots before the panel chunk loads, then catc
     return null;
   }
   const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
+  const root = createQueryRoot(host);
   const push = (state: RakazoDesktopPointAskState) =>
     act(async () => {
       for (const listener of listeners) listener(state);
@@ -53,7 +55,7 @@ it("gives the desktop its owner and bots before the panel chunk loads, then catc
     await act(async () => root.render(<Probe />));
     expect(seen!.Column).toBeUndefined();
     expect(setBots).toHaveBeenCalledWith(
-      [{ id: "a", name: "A", color: "#123456" }],
+      [{ id: "a", name: "A", color: "#123456", destination: '[null,"private",null]' }],
       "a",
       '["u","s"]',
     );
@@ -76,3 +78,82 @@ it("gives the desktop its owner and bots before the panel chunk loads, then catc
     vi.unstubAllGlobals();
   }
 });
+
+it.each([false, true])(
+  "registers Live ownership while waiting for shared eligibility (cached %s)",
+  async (cached) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const setBots = vi.fn(async () => {});
+    const close = vi.fn(async () => {});
+    let push!: (state: RakazoDesktopPointAskState) => void;
+    vi.stubGlobal("rakazoDesktop", {
+      pointAsk: {
+        state: async () => null,
+        onState: (listener: typeof push) => {
+          push = listener;
+          return () => {};
+        },
+        setBots,
+        close,
+      },
+    });
+    window.rakazoDesktop = (
+      globalThis as { rakazoDesktop?: Window["rakazoDesktop"] }
+    ).rakazoDesktop;
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createQueryRoot(host);
+    const me = { userId: "cold", spaceId: "s" } as Me;
+    const key = spaceQueries("cold", "s").spaces.members.list.queryKey({ input: { spaceId: "s" } });
+    const grant = crypto.randomUUID();
+    function Probe({ mode = "private" }: { mode?: string }) {
+      const bots = [
+        { id: "a", name: "A", conversationMode: mode, color: "#123456", threadId: "1" },
+        { id: "b", name: "B", conversationMode: "shared", color: "#123456", threadId: "2" },
+      ] as Bot[];
+      usePointAsk({ bots, activeBotId: "b", navigate: vi.fn(), me });
+      return null;
+    }
+    if (cached)
+      root.queryClient.setQueryData(key, {
+        spaceName: "Home",
+        members: [],
+        canManage: true,
+        sharedPointAskGrant: null,
+      });
+    onlineManager.setOnline(false);
+    try {
+      await act(async () => root.render(<Probe />));
+      expect(setBots).toHaveBeenCalledWith([], null, '["cold","s"]');
+      expect(setBots).not.toHaveBeenCalledWith(expect.anything(), "a", expect.anything());
+      await act(async () =>
+        push({ phase: "composing", startLive: true, botId: null, session: 1, sources: [] }),
+      );
+      expect(close).not.toHaveBeenCalled();
+      await act(async () => push({ phase: "picking", botId: null, session: 2, sources: [] }));
+      await act(async () => {
+        await root.queryClient.cancelQueries({ queryKey: key });
+        root.queryClient.setQueriesData(
+          { queryKey: key },
+          {
+            spaceName: "Home",
+            members: [],
+            canManage: true,
+            sharedPointAskGrant: grant,
+          },
+        );
+        root.render(<Probe />);
+      });
+      expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), "b", expect.any(String));
+      await act(async () => push({ phase: "picking", botId: "a", session: 2, sources: [] }));
+      expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), null, expect.any(String));
+      await act(async () => root.render(<Probe mode="shared" />));
+      expect(close).toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      root.queryClient.clear();
+      onlineManager.setOnline(true);
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);

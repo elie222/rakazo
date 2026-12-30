@@ -43,6 +43,7 @@ import { matchesIfNoneMatch } from "../http/conditional-request.js";
 import { LEGACY_RPC_ATTACHMENT_MAX_BYTES } from "../http/request-body-limit.js";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
+import type { PointUpload } from "../threads/point-chat.js";
 import { lockPointUpload } from "../threads/point-chat.js";
 import {
   lockedPrivateMember,
@@ -98,21 +99,18 @@ export async function createOwnedArtifact(
 export async function createOwnedArtifactStream(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore; maxUploadSizeBytes: number },
   actor: Actor,
-  input: {
-    botId: string;
-    groupId?: string;
+  input: PointUpload & {
     name: string;
     mimeType: string;
     bytes: AsyncIterable<Uint8Array>;
     clientNonce?: string;
-    expectedThreadId?: string;
-    pointSource?: boolean;
     signal: AbortSignal;
   },
 ) {
   const memberUserId = input.groupId ? null : await uploadMember(deps.prisma, actor, input);
   const replayed = await findReplayedArtifact(deps.prisma, actor, input, memberUserId);
-  if (replayed) return { ...createdArtifact(replayed), replayed: true };
+  if (replayed && !input.sharedPointAskGrant)
+    return { ...createdArtifact(replayed), replayed: true };
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
   const storedName = attachmentStoredName(input.name, mimeType);
   const context = {
@@ -320,15 +318,11 @@ export async function storeOwnedArtifact(
 async function persistOwnedArtifactRow(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: ArtifactOwner,
-  input: {
-    botId: string;
-    groupId?: string;
+  input: PointUpload & {
     name: string;
     description?: string;
     mimeType: string;
     clientNonce?: string;
-    expectedThreadId?: string;
-    pointSource?: boolean;
     standalone?: boolean;
     memberUserId?: string;
   },
@@ -375,6 +369,9 @@ async function persistOwnedArtifactRow(
           groupId: input.groupId,
           memberUserId,
           name: input.name,
+          pointGrantId: input.sharedPointAskGrant,
+          pointPending: Boolean(input.sharedPointAskGrant),
+          pointThreadId: input.sharedPointAskGrant ? input.expectedThreadId : undefined,
           description: input.description?.trim() || null,
           mimeType: input.mimeType,
           size: stored.size,
@@ -402,7 +399,7 @@ async function persistOwnedArtifactRow(
 export async function findReplayedArtifact(
   db: Pick<Prisma.TransactionClient, "artifact">,
   actor: ArtifactOwner,
-  input: { botId: string; groupId?: string; clientNonce?: string },
+  input: PointUpload & { clientNonce?: string },
   expectedMemberUserId: string | null | (() => Promise<string | null>),
 ) {
   if (!input.clientNonce) return null;
@@ -414,6 +411,13 @@ export async function findReplayedArtifact(
   const sameTarget = input.groupId
     ? row.groupId === input.groupId
     : row.botId === input.botId && row.groupId === null;
+  if (
+    (row.pointThreadId || input.sharedPointAskGrant) &&
+    (!input.pointSource ||
+      row.pointGrantId !== input.sharedPointAskGrant ||
+      row.pointThreadId !== input.expectedThreadId)
+  )
+    throw new ChatMovedError();
   if (!sameTarget) throw new IsolationError();
   // A bot that switched between shared and private chats moved this upload's audience: refuse the
   // stale replay rather than returning a file from the other chat.
@@ -884,6 +888,9 @@ async function deleteArtifactRowIfPresent(
 }
 
 type SendAttachmentRow = {
+  pointGrantId?: string | null;
+  pointThreadId?: string | null;
+  userId?: string;
   id: string;
   name: string;
   mimeType: string;
@@ -952,6 +959,7 @@ export async function resolveGroupSendAttachments(
       id: { in: ids },
       spaceId: actor.spaceId,
       memberUserId: null,
+      pointThreadId: null,
       OR: [
         { groupId },
         // Uploads from before group ownership was stored, still tied to a current member.

@@ -11,7 +11,7 @@ import {
   organizationRole,
 } from "./organization-members.js";
 import type { SpaceRef } from "./space-members.js";
-import { requireSpaceOwner } from "./space-members.js";
+import { PointAskSharingError, requireSpaceOwner } from "./space-members.js";
 import {
   lockSpaceDeletion,
   MAX_SPACES_PER_MEMBER,
@@ -43,13 +43,19 @@ export async function setSpaceEnrollment(
         await lockSpaceDeletion(tx, spaceId);
         await requireSpaceOwner(tx, input);
         const [space] = await tx.$queryRaw<
-          Array<{ name: string; isDefault: boolean; enrollOrganizationMembers: boolean }>
+          Array<{
+            name: string;
+            sharedPointAskGrant: string | null;
+            isDefault: boolean;
+            enrollOrganizationMembers: boolean;
+          }>
         >`
-          SELECT name, "isDefault", "enrollOrganizationMembers" FROM spaces
+          SELECT name, "sharedPointAskGrant", "isDefault", "enrollOrganizationMembers" FROM spaces
           WHERE id = ${spaceId} AND "organizationId" = ${organizationId}
             AND "deletingAt" IS NULL AND "pausedAt" IS NULL FOR UPDATE
         `;
         if (!space) throw new SpaceNotFoundError();
+        if (enabled && space.sharedPointAskGrant) throw new PointAskSharingError();
         const full = await tx.$queryRaw<Array<{ userId: string; role: string }>>`
           SELECT m."userId", m.role FROM "member" m
           JOIN "user" u ON u.id = m."userId" AND u."deactivatedAt" IS NULL

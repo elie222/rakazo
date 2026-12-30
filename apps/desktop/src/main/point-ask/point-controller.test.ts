@@ -201,6 +201,18 @@ describe("Point and Ask controller", () => {
     expect(liveWindowTarget(grant!)).toBeUndefined();
   });
 
+  it("confirms Live with an owner while the bot roster is loading", async () => {
+    const { point, confirmLive } = setup({ mac: true });
+    await point.activate(false, "pointer");
+    await flush();
+    const { session } = point.state()!;
+    expect(await point.shareWindow(session, true)).toBeUndefined();
+    expect(confirmLive).not.toHaveBeenCalled();
+    point.setBots([], null, "me");
+    await point.shareWindow(session, true);
+    expect(confirmLive).toHaveBeenCalledWith(expect.any(String), true, "me", undefined);
+  });
+
   it("binds hands-free mode to the approved desktop grant only", async () => {
     const { point, confirmLive } = setup({ mac: true });
     point.setBots([], null, "me");
@@ -467,6 +479,22 @@ describe("Point and Ask controller", () => {
     expect(opened[0]!.destroyed).toBe(true);
   });
 
+  it.each(["new thread", "shared mode", "new consent"])(
+    "drops unfinished multi-picks on %s",
+    async (destination) => {
+      const { point } = setup();
+      await point.activate();
+      const roster = (key: string) => bots(2).map((bot) => ({ ...bot, destination: key }));
+      point.setBots(roster("original"), null, "me");
+      point.pointer(display, 320, 110, true);
+      await flush();
+      expect(point.state()).toMatchObject({ phase: "picking", sources: [] });
+      point.setBots(roster(destination), null, "me");
+      point.key("Enter", undefined);
+      expect(point.phase).toBeNull();
+    },
+  );
+
   it("fades a panel the user closed, and drops at once one whose account changed", async () => {
     const closed = setup();
     closed.point.sent((await closed.ask(320)).session);
@@ -540,6 +568,15 @@ describe("Point and Ask controller", () => {
     reopened.shot.resolve([]);
     await flush();
     expect(reopened.restore).not.toHaveBeenCalled();
+  });
+
+  it("never substitutes the first private bot for an unavailable target", async () => {
+    const { point } = setup();
+    await point.activate();
+    point.setBots([], null, "me");
+    expect(point.state()?.botId).toBeNull();
+    point.setBots(bots(2), "missing", "me");
+    expect(point.state()).toBeNull();
   });
 
   it("keeps the chosen bot when it sits beyond the roster limit", async () => {
