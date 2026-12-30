@@ -112,14 +112,13 @@ export async function legacyComputerAllowanceLeft(
     const rows = await prisma.$queryRaw<Array<{ size: string | null; seconds: number }>>`
       SELECT cr.size,
              COALESCE(SUM(GREATEST(0, EXTRACT(EPOCH FROM (
-               LEAST(COALESCE(cr."endedAt", ${now}), ${now}) - GREATEST(cr."startedAt", ${window.start})
+               LEAST(COALESCE(cr."billedFrom", cr."endedAt", ${now}), ${now}) - GREATEST(cr."startedAt", ${window.start})
              )))), 0)::double precision AS seconds
       FROM computer_runs cr
       JOIN spaces s ON s.id = cr."spaceId"
       WHERE s."organizationId" = ${organizationId}
         AND cr."ownConnection" = false
-        AND cr."hourlyPriceMicros" IS NULL
-        AND COALESCE(cr."endedAt", ${now}) > ${window.start}
+        AND COALESCE(cr."billedFrom", cr."endedAt", ${now}) > ${window.start}
         AND cr."startedAt" < ${now}
       GROUP BY cr.size`;
 
