@@ -36,7 +36,6 @@
   "stored hashed see verification storeidentifier so the table never holds a usable code": 3,
   "tests point this at a local server": 4,
   "the chat the client shows": 4,
-  "the cloud origin takes the unpinned cloud transport so it cannot be a local endpoint": 3,
   "the connection is lost and the call is being taken back": 3,
   "the key belongs to this address so a refresh must not swap it": 4,
   "the loser hits the unique key": 3,

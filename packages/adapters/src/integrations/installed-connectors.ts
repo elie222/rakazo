@@ -30,7 +30,6 @@ import {
   catalogEntries,
   catalogGroupLabel,
   disambiguateInstalledToolNames,
-  executeLazyCatalogControl,
   isLazyCatalogControlRoute,
   MAX_DESCRIPTION_LENGTH,
   resolveCatalogCall,
@@ -38,6 +37,7 @@ import {
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
 import { applyMcpSourcePreset, prepareApiSourcePreset } from "./api-source-presets.js";
+import { executeLazyCatalogControlSafe } from "./connector-accounts.js";
 
 export { applyMcpSourcePreset };
 
@@ -313,15 +313,11 @@ export class InstalledConnectorProvider implements ConnectorProvider {
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
     if (call.route?.connectorId === "installed" && isLazyCatalogControlRoute(call.route)) {
-      try {
-        yield* executeLazyCatalogControl(
-          call,
-          catalogEntries(await this.authorizedTools(context)),
-          (resolved) => this.execute(resolved, context),
-        );
-      } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
-      }
+      yield* executeLazyCatalogControlSafe(
+        call,
+        () => this.authorizedTools(context),
+        (resolved) => this.execute(resolved, context),
+      );
       return;
     }
     const installId = call.route?.resourceId;

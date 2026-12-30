@@ -1,6 +1,6 @@
 import type { HttpInstance } from "@larksuiteoapi/node-sdk";
 import type { MessagingSurface } from "@rakazo/adapter-kit";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { ClientOptions as SendblueClientOptions } from "sendblue";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
 
@@ -93,4 +93,50 @@ export async function shutdownCachedMessagingSurfaces(
   cached.clear();
   await Promise.all(surfaces.map((surface) => bestEffort(label, surface.shutdown?.())));
   await fallback?.shutdown?.();
+}
+
+/** Reads `<PREFIX><NAME>` env entries, returning them sorted by lowercased `name`. */
+export function readNamedEnvEntries<T extends { name: string }>(
+  env: Record<string, string | undefined>,
+  primaryPattern: RegExp,
+  parse: (suffix: string, primaryValue: string) => Omit<T, "name"> | undefined,
+): T[] {
+  const entries: T[] = [];
+  for (const [key, value] of Object.entries(env)) {
+    const suffix = primaryPattern.exec(key)?.[1];
+    if (!suffix) continue;
+    const primary = value?.trim();
+    if (!primary) continue;
+    const parsed = parse(suffix, primary);
+    if (!parsed) continue;
+    entries.push({ ...parsed, name: suffix.toLowerCase() } as T);
+  }
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  return entries;
+}
+
+/** Mounts extra named platforms while skipping any entry reusing an already-mounted key. */
+export function mountNamedPlatforms<T extends { name: string }>(options: {
+  prefix: string;
+  defaultMounted: boolean;
+  defaultKey?: string;
+  entries: readonly T[] | undefined;
+  keyOf: (entry: T) => string;
+  duplicateWarning: string;
+  mount: (provider: string, entry: T) => MessagingPlatform;
+}): MessagingPlatform[] {
+  const seen = new Set<string>();
+  if (options.defaultMounted && options.defaultKey) seen.add(options.defaultKey);
+  const platforms: MessagingPlatform[] = [];
+  for (const entry of options.entries ?? []) {
+    const provider = `${options.prefix}-${entry.name}`;
+    const key = options.keyOf(entry);
+    if (seen.has(key)) {
+      getLogger().warn(options.duplicateWarning, { provider });
+      continue;
+    }
+    seen.add(key);
+    platforms.push(options.mount(provider, entry));
+  }
+  return platforms;
 }
