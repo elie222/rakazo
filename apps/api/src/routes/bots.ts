@@ -90,6 +90,7 @@ import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
 import { botUpdateAccess } from "../bots/bot-update-access.js";
 import {
   botUpdateData,
+  copyBotMcpAssignments,
   expectedModelFor,
   ownMuteWrite,
   shouldEmitBotUpdated,
@@ -381,29 +382,12 @@ export function botsRoutes(ctx: RouterContext) {
           computerMode: source.computer?.scope === "dedicated" ? "dedicated" : "team",
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
-          ...{ allSkills: source.allSkills, allowedSkillIds: source.allowedSkillIds },
+          allSkills: source.allSkills,
+          allowedSkillIds: source.allowedSkillIds,
           replyMode: source.replyMode,
           conversationMode: conversationModeOf(source),
         });
-        const assignments = await deps.prisma.botMcpServer.findMany({
-          where: {
-            botId: source.id,
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-          },
-        });
-        if (assignments.length) {
-          await deps.prisma.botMcpServer.createMany({
-            data: assignments.map((assignment) => ({
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              botId: duplicate.id,
-              serverId: assignment.serverId,
-              allowAllTools: assignment.allowAllTools,
-              allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
-            })),
-          });
-        }
+        await copyBotMcpAssignments(deps.prisma, context.actor, source.id, duplicate.id);
         deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "duplicate" });
         return duplicate;
       }),
