@@ -277,7 +277,6 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
   constructor(
     private readonly prisma: EffectiveMemoryClient,
     private readonly secrets: Pick<SecretStore, "load">,
-    /** The instance flag (`MCP_ALLOW_PRIVATE_ENDPOINT`). */
     private readonly allowPrivateEndpoint: boolean,
   ) {}
 
