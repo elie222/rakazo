@@ -7,7 +7,7 @@ import { MCP_IMAGE_ATTACHED, MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.
 type ToolResultImage = Extract<AgentToolResultContent, { type: "image" }>;
 
 /** Inline MCP tool result images stay within the 10 MiB model-image cap. */
-export const MCP_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+const MCP_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const MCP_IMAGE_MAX_BASE64_LENGTH = Math.ceil(MCP_IMAGE_MAX_BYTES / 3) * 4;
 
 /**
