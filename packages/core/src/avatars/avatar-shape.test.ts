@@ -55,4 +55,10 @@ describe("organic avatar looks", () => {
       expect(organicAvatarSampleIdentity(family)).toBe(identity);
     }
   });
+
+  it("allows overriding the organic family while keeping the seed phase", () => {
+    const seed = 360 * 2;
+    expect(organicAvatarPath(seed, 0, 6)).toBe(organicAvatarPath(366, (-6 * Math.PI) / 180));
+    expect(organicAvatarPath(seed, 0, 6)).not.toBe(organicAvatarPath(seed, 0));
+  });
 });

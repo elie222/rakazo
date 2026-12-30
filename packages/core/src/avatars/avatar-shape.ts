@@ -81,9 +81,12 @@ export function organicAvatarSampleIdentity(family: number): string {
   }
 }
 
-export function organicAvatarPath(seed: number, phaseOffset = 0): string {
+export function organicAvatarPath(seed: number, phaseOffset = 0, familyOverride?: number): string {
   const angleMod = seed % 360;
-  const family = seed % ORGANIC_AVATAR_FAMILY_COUNT;
+  const family =
+    typeof familyOverride === "number" && Number.isInteger(familyOverride)
+      ? Math.abs(familyOverride) % ORGANIC_AVATAR_FAMILY_COUNT
+      : seed % ORGANIC_AVATAR_FAMILY_COUNT;
   const cacheKey = `${angleMod}:${family}:${phaseOffset}`;
   const cached = organicPathCache.get(cacheKey);
   if (cached !== undefined) return cached;
