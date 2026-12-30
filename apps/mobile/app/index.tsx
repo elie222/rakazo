@@ -748,13 +748,9 @@ function Home({
     userId,
     enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot),
   });
-  const refreshInbox = useCallback(
-    () =>
-      Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]).then(
-        () => undefined,
-      ),
-    [refreshBots, loadActivity, checklist.refresh, accounts.refresh],
-  );
+  const refreshInbox = useCallback(async () => {
+    await Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]);
+  }, [refreshBots, loadActivity, checklist.refresh, accounts.refresh]);
 
   if (!ready) {
     return (
