@@ -1,5 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { BrowserEgressApproval, Id } from "@rakazo/contracts";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { z } from "zod";
 
 const browserTicket = BrowserEgressApproval.extend({
@@ -37,8 +38,7 @@ export function browserEgressTickets(secret: string) {
       if (!match) return undefined;
       const encoded = match[1]!;
       const signature = match[2]!;
-      const supplied = Buffer.from(signature, "base64url");
-      if (supplied.length !== 32 || !timingSafeEqual(supplied, mac(encoded))) return undefined;
+      if (!secretEquals(Buffer.from(signature, "base64url"), mac(encoded))) return undefined;
       try {
         const { data } = ticketSchema.safeParse(
           JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")),

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type {
   PhoneCallObservation,
   PhoneStreamTarget,
@@ -6,6 +6,7 @@ import type {
   TelephonyProvider,
 } from "@rakazo/adapter-kit";
 import { cancelResponseBody, deadlineSignal, readBoundedJsonResponse } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { z } from "zod";
 import {
   observation,
@@ -234,11 +235,7 @@ function verifyTwilioSignature(
   params: URLSearchParams,
   headers: Headers,
 ) {
-  const signature = headers.get("x-twilio-signature");
-  if (!signature) return false;
-  const expected = Buffer.from(twilioSignature(secret, url, params));
-  const actual = Buffer.from(signature);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+  return secretEquals(headers.get("x-twilio-signature"), twilioSignature(secret, url, params));
 }
 
 function streamTwiml({ url, parameters }: PhoneStreamTarget) {

@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type {
   AdapterContext,
   AppTriggerDescriptor,
@@ -12,6 +12,7 @@ import {
   RoutineSubscriptionsSchema,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { readJsonColumn, runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -229,9 +230,7 @@ export class AppTriggerService {
     if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
     const [encoded, sig] = parts;
     const expected = createHmac("sha256", this.oauthStateKey).update(encoded).digest("base64url");
-    const sigBuf = Buffer.from(sig, "utf8");
-    const expBuf = Buffer.from(expected, "utf8");
-    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return null;
+    if (!secretEquals(sig, expected)) return null;
     try {
       const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as Record<
         string,

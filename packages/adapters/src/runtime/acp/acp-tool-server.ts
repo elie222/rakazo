@@ -1,10 +1,11 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { getLogger } from "@rakazo/logging";
 
 export interface ToolServerTool {
@@ -35,11 +36,7 @@ export async function startToolServer(
   call: (tool: string, args: Record<string, unknown>) => Promise<CallToolResult>,
 ): Promise<ToolServer> {
   const token = randomBytes(32).toString("base64url");
-  const expected = Buffer.from(`Bearer ${token}`);
-  const authorized = (header: string | undefined) => {
-    const given = Buffer.from(header ?? "");
-    return given.length === expected.length && timingSafeEqual(given, expected);
-  };
+  const authorized = (header: string | undefined) => secretEquals(header, `Bearer ${token}`);
   const protocol = () => {
     const server = new Server({ name, version: "1.0.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...tools] }));

@@ -1,9 +1,10 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { UserDeviceSummary } from "@rakazo/contracts";
 import { PAIRED_DEVICE_KIND, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -160,7 +161,7 @@ export class UserDeviceHub {
       }),
     );
     // The lookup is by hash; compare again in constant time so a lookup quirk never authorizes.
-    if (!device || !timingSafeEqual(Buffer.from(device.tokenHash), Buffer.from(hash))) return {};
+    if (!device || !secretEquals(hash, device.tokenHash)) return {};
     if (device.revokedAt) return { reason: revokeReason(device.revokedBy) };
     if ((await revokeSignedOut(this.deps.prisma, [device])).length)
       return { reason: "session-ended" };

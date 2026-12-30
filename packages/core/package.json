@@ -351,6 +351,11 @@
       "development": "./src/node/aes-gcm.ts",
       "default": "./src/node/aes-gcm.ts"
     },
+    "./node/secret-equals": {
+      "types": "./src/node/secret-equals.ts",
+      "development": "./src/node/secret-equals.ts",
+      "default": "./src/node/secret-equals.ts"
+    },
     "./node/sealed-box": {
       "types": "./src/node/sealed-box.ts",
       "development": "./src/node/sealed-box.ts",

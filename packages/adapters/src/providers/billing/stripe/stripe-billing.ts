@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type {
   BillingByokCheckoutRequest,
   BillingByokPlan,
@@ -26,6 +26,7 @@ import {
   ModelCreditAmountSchema,
 } from "@rakazo/contracts";
 import { parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
+import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import { z } from "zod";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
@@ -1173,14 +1174,9 @@ export function parseStripeWebhook(
   const timestamp = Number(parts.find(([key]) => key === "t")?.[1]);
   if (!Number.isFinite(timestamp)) return null;
   if (Math.abs(nowMs / 1000 - timestamp) > WEBHOOK_TOLERANCE_SECONDS) return null;
-  const expected = Buffer.from(
-    createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex"),
+  const valid = parts.some(
+    ([key, value]) => key === "v1" && verifyHexHmac(value, secret, `${timestamp}.${rawBody}`),
   );
-  const valid = parts.some(([key, value]) => {
-    if (key !== "v1" || !value) return false;
-    const candidate = Buffer.from(value);
-    return candidate.length === expected.length && timingSafeEqual(candidate, expected);
-  });
   if (!valid) return null;
 
   let event: { type?: unknown; data?: { object?: Record<string, unknown> } };

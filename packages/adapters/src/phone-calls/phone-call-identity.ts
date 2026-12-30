@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -6,9 +7,7 @@ export function hashToken(token: string): string {
 
 /** Whether `token` is the call's current media secret. */
 export function phoneCallTokenMatches(token: string, storedHash: string): boolean {
-  const given = Buffer.from(hashToken(token), "hex");
-  const stored = Buffer.from(storedHash, "hex");
-  return given.length === stored.length && timingSafeEqual(given, stored);
+  return secretEquals(Buffer.from(hashToken(token), "hex"), Buffer.from(storedHash, "hex"));
 }
 
 /** The call's id, derived from the approved tool call so a retried step finds the same call. */
