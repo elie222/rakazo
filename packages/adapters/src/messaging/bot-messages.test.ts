@@ -554,8 +554,8 @@ describe("messaging another bot", () => {
       { returnFrom: "ended" },
     );
     expect(sent.ok).toBe(true);
-    // The Space's lock, then both thread rows.
-    expect(harness.tx.$queryRaw).toHaveBeenCalledTimes(3);
+    // The Space's lock, then both thread rows together.
+    expect(harness.tx.$queryRaw).toHaveBeenCalledTimes(2);
     expect(harness.tx.message.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
@@ -189,7 +189,7 @@ export function mobilePasskeySignIn(webOrigin: string): BetterAuthPlugin {
               ?.split(";")[0]
               ?.slice(name.length + 1);
             if (!token) return;
-            const code = randomBytes(32).toString("base64url");
+            const code = mintToken();
             await ctx.context.internalAdapter.createVerificationValue({
               identifier: `${MOBILE_PASSKEY_CODE_PREFIX}${code}`,
               value: JSON.stringify({
@@ -211,7 +211,7 @@ export function mobilePasskeySignIn(webOrigin: string): BetterAuthPlugin {
         "/mobile-passkey/start",
         { method: "POST" },
         async (ctx) => {
-          const verifier = randomBytes(32).toString("base64url");
+          const verifier = mintToken();
           const url = new URL(MOBILE_PASSKEY_SIGN_IN_PATH, webOrigin);
           url.searchParams.set("challenge", challengeOf(verifier));
           return ctx.json({ url: url.href, verifier });

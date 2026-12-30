@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -14,7 +15,6 @@ import type { HostComputerRequest } from "./host-computer-protocol.js";
 import type { UserDeviceSocket } from "./user-device-gateway.js";
 import {
   createUserDeviceToken,
-  hashUserDeviceToken,
   USER_DEVICE_FORWARD_PATH,
   USER_DEVICE_OFFLINE_MESSAGE,
   UserDeviceHub,
@@ -219,7 +219,7 @@ function setup() {
   const db = fakePrisma();
   db.deviceRows.set(device.id, {
     ...device,
-    tokenHash: hashUserDeviceToken("a".repeat(64)),
+    tokenHash: hashToken("a".repeat(64)),
     createdAt: new Date(0),
     revokedAt: null,
     lastSeenAt: null,
@@ -247,8 +247,8 @@ describe("device tokens", () => {
     const token = createUserDeviceToken();
     expect(token).toMatch(/^[a-f0-9]{64}$/);
     expect(createUserDeviceToken()).not.toBe(token);
-    expect(hashUserDeviceToken(token)).toMatch(/^[a-f0-9]{64}$/);
-    expect(hashUserDeviceToken(token)).not.toBe(token);
+    expect(hashToken(token)).toMatch(/^[a-f0-9]{64}$/);
+    expect(hashToken(token)).not.toBe(token);
   });
 
   it("accepts only a well-formed bearer", () => {
@@ -330,7 +330,7 @@ describe("user device gateway in the holding process", () => {
         name,
         platform: "linux",
         kind: "computer",
-        tokenHash: hashUserDeviceToken(createUserDeviceToken()),
+        tokenHash: hashToken(createUserDeviceToken()),
         revokedAt: null,
         lastSeenAt: null,
         createdAt,

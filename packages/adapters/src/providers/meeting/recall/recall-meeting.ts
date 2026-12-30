@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { MeetingJoinRequest, MeetingObservation, MeetingProvider } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { MeetingAttendance, MeetingAttendee, MeetingTurn } from "@rakazo/contracts";
@@ -9,6 +9,7 @@ import {
   ResponseBodyTooLargeError,
   readBoundedJsonResponse,
 } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { z } from "zod";
 
 export function checkReservationRetry(response: Response) {
@@ -527,8 +528,7 @@ export function verifyRecallSignature(
   const digest = createHmac("sha256", key).update(`${id}.${timestamp}.${body}`).digest();
   return signatures.split(" ").some((signature) => {
     if (!signature.startsWith("v1,")) return false;
-    const candidate = Buffer.from(signature.slice(3), "base64");
-    return candidate.length === digest.length && timingSafeEqual(digest, candidate);
+    return secretEquals(Buffer.from(signature.slice(3), "base64"), digest);
   });
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
+import { lockRows } from "../database/row-locks.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import type { ThreadEvents } from "../threads/events.js";
@@ -83,7 +84,7 @@ async function cancelInThread(
   threadId: string,
   where: Prisma.RunWhereInput & { spaceId: string },
 ): Promise<{ seq: number; count: number } | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: threadId });
   // A resume can land between the caller's read and this lock.
   if (!(await spacePaused(tx, where.spaceId))) return null;
   const runs = await tx.run.findMany({
@@ -156,7 +157,7 @@ export async function queueSteeringAfterResume(
   for (const { threadId, botId } of chats.values()) {
     const runId = await withTransactionRetry(() =>
       prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+        await lockRows(tx, { threads: threadId });
         return createPendingSteeringRun(tx, { spaceId, threadId, botId });
       }),
     );

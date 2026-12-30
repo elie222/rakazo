@@ -9,6 +9,7 @@ import {
   restoreBotUnderComputerQuota,
 } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { pageImageStorageKeys } from "../pages/page-images.js";
@@ -596,7 +597,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           },
         });
         if (!current?.thread) throw new IsolationError();
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${current.thread.id} FOR UPDATE`;
+        await lockRows(tx, { threads: current.thread.id });
         if (members) {
           await lockAndRevalidateGroupBots(
             tx,
@@ -701,7 +702,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           select: { archivedAt: true, thread: { select: { id: true } } },
         });
         if (!current?.thread) throw new IsolationError();
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${current.thread.id} FOR UPDATE`;
+        await lockRows(tx, { threads: current.thread.id });
         if (current.archivedAt) return resumeArchivedGroupTeardown(tx, current.thread.id);
 
         const activeRuns = await tx.run.findMany({
@@ -797,7 +798,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           select: { id: true, historyCompactionGeneration: true },
         });
         if (thread) {
-          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+          await lockRows(tx, { threads: thread.id });
         }
         // Exclusive from here, so no upload can reference the group after the snapshot below.
         await lockSpaceGroup(tx, actor, groupId, { forDelete: true });
