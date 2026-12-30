@@ -39,7 +39,14 @@ describe("parseNavLinks", () => {
     expect(
       parseNavLinks(
         JSON.stringify([
-          { id: "console", label: "Console", path: "/ext/console/", adminOnly: true, newTab: true },
+          {
+            id: "console",
+            label: "Console",
+            path: "/ext/console/",
+            trusted: true,
+            adminOnly: true,
+            newTab: true,
+          },
         ]),
       ),
     ).toEqual([
@@ -47,7 +54,7 @@ describe("parseNavLinks", () => {
         id: "console",
         label: "Console",
         path: "/ext/console/",
-        trusted: false,
+        trusted: true,
         adminOnly: true,
         newTab: true,
       },
@@ -55,6 +62,15 @@ describe("parseNavLinks", () => {
     expect(() =>
       parseNavLinks(JSON.stringify([{ id: "x", label: "X", path: "/x", newTab: "yes" }])),
     ).toThrow("RAKAZO_NAV_LINKS");
+  });
+
+  it("refuses a new-tab link that is not trusted, because a tab has no sandbox", () => {
+    const link = { id: "x", label: "X", path: "/x", newTab: true };
+    for (const untrusted of [link, { ...link, trusted: false }]) {
+      expect(() => parseNavLinks(JSON.stringify([untrusted]))).toThrow(
+        'Invalid RAKAZO_NAV_LINKS: 0.newTab: needs "trusted": true',
+      );
+    }
   });
 
   it.each([

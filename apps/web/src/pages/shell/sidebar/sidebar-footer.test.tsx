@@ -235,7 +235,7 @@ it("omits Board when unavailable", async () => {
 it("opens a new-tab menu link in its own tab and others inside the app", async () => {
   const onLink = vi.fn();
   const onOpenChange = vi.fn();
-  const link = { trusted: false, adminOnly: false };
+  const link = { trusted: true, adminOnly: false };
   await render("Demo User", undefined, vi.fn(), undefined, undefined, {
     links: [
       { ...link, id: "clients", label: "Clients", path: "/ext/clients/", newTab: false },

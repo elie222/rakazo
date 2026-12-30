@@ -49,13 +49,18 @@ export const NavLinkSchema = z.object({
   trusted: z.boolean().default(false),
   /** Listed only for server admins. */
   adminOnly: z.boolean().default(false),
-  /** Opens the path in a new browser tab instead of inside the app. */
+  /** Opens the path in a new browser tab, where no sandbox applies, so it needs `trusted`. */
   newTab: z.boolean().default(false),
 });
 export type NavLink = z.infer<typeof NavLinkSchema>;
 
 const NavLinksSchema = z
-  .array(NavLinkSchema.strict())
+  .array(
+    NavLinkSchema.strict().refine((link) => link.trusted || !link.newTab, {
+      path: ["newTab"],
+      message: 'needs "trusted": true',
+    }),
+  )
   .max(10)
   .refine((links) => new Set(links.map((link) => link.id)).size === links.length);
 
