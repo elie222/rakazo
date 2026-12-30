@@ -47,6 +47,46 @@ export interface AcpHandlers {
 
 const STDERR_TAIL_CHARS = 2_000;
 const METHOD_NOT_FOUND = -32601;
+/** The Agent Client Protocol's error code for a request that needs the agent signed in. */
+export const ACP_AUTH_REQUIRED = -32000;
+/** The ACP protocol version this client speaks. */
+const ACP_PROTOCOL_VERSION = 1;
+
+interface AcpInitialization {
+  capabilities: Record<string, unknown>;
+  sessionCapabilities: Record<string, unknown>;
+  endSession?: "session/delete" | "session/close";
+}
+
+/** Performs the ACP `initialize` handshake and extracts the agent's session capabilities. */
+export async function initializeAcpConnection(
+  agent: AcpConnection,
+  label: string,
+  step: <T>(work: Promise<T>) => Promise<T>,
+): Promise<AcpInitialization> {
+  const init = await step(
+    agent.request<Record<string, unknown>>("initialize", {
+      protocolVersion: ACP_PROTOCOL_VERSION,
+      clientCapabilities: {
+        fs: { readTextFile: false, writeTextFile: false },
+        terminal: false,
+      },
+    }),
+  );
+  if (init.protocolVersion !== ACP_PROTOCOL_VERSION) {
+    throw new Error(
+      `${label} speaks Agent Client Protocol version ${String(init.protocolVersion)}, not ${ACP_PROTOCOL_VERSION}.`,
+    );
+  }
+  const capabilities = record(init.agentCapabilities);
+  const sessionCapabilities = record(capabilities.sessionCapabilities);
+  const endSession = sessionCapabilities.delete
+    ? "session/delete"
+    : sessionCapabilities.close
+      ? "session/close"
+      : undefined;
+  return { capabilities, sessionCapabilities, endSession };
+}
 
 /**
  * Starts an agent that speaks the Agent Client Protocol over stdio: newline-delimited JSON-RPC

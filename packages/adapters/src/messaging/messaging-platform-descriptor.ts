@@ -1,4 +1,6 @@
 import type { HttpInstance } from "@larksuiteoapi/node-sdk";
+import type { MessagingSurface } from "@rakazo/adapter-kit";
+import { bestEffort } from "@rakazo/logging";
 import type { ClientOptions as SendblueClientOptions } from "sendblue";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
 
@@ -79,4 +81,16 @@ export function arrayField(
 export function stringField(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === "string" && value ? value : undefined;
+}
+
+/** Shuts down a cache of mounted messaging surfaces and their optional fallback surface. */
+export async function shutdownCachedMessagingSurfaces(
+  cached: Map<string, { surface: Pick<MessagingSurface, "shutdown"> }>,
+  label: string,
+  fallback?: Pick<MessagingSurface, "shutdown">,
+): Promise<void> {
+  const surfaces = [...cached.values()].map((entry) => entry.surface);
+  cached.clear();
+  await Promise.all(surfaces.map((surface) => bestEffort(label, surface.shutdown?.())));
+  await fallback?.shutdown?.();
 }

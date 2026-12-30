@@ -750,6 +750,46 @@ export type PreloadedRunMetadata = {
   runningSubagents: Awaited<ReturnType<typeof runningHelpers>> | undefined;
 };
 
+export function loadRunTeammates(
+  prisma: RunHold["deps"]["prisma"],
+  spaceId: string,
+  botId: string,
+  groupId: string | null | undefined,
+) {
+  return groupId
+    ? Promise.resolve([])
+    : prisma.bot.findMany({
+        where: {
+          spaceId,
+          archivedAt: null,
+          id: { not: botId },
+          thread: { isNot: null },
+        },
+        select: { id: true, name: true, description: true },
+        orderBy: { createdAt: "asc" },
+        take: BOT_DIRECTORY_LIMIT,
+      });
+}
+
+export function loadRunOtherGroups(
+  prisma: RunHold["deps"]["prisma"],
+  spaceId: string,
+  botId: string,
+  groupId: string | null | undefined,
+) {
+  return prisma.chatGroup.findMany({
+    where: {
+      spaceId,
+      archivedAt: null,
+      thread: { isNot: null },
+      members: { some: { botId } },
+      ...(groupId ? { id: { not: groupId } } : {}),
+    },
+    select: { id: true },
+    take: 1,
+  });
+}
+
 export async function preloadRunMetadata(
   hold: RunHold,
   records: RunRecords,
@@ -765,30 +805,8 @@ export async function preloadRunMetadata(
             select: { name: true },
           })
         : null,
-      conversationThread.groupId
-        ? []
-        : deps.prisma.bot.findMany({
-            where: {
-              spaceId: run.spaceId,
-              archivedAt: null,
-              id: { not: bot.id },
-              thread: { isNot: null },
-            },
-            select: { id: true, name: true, description: true },
-            orderBy: { createdAt: "asc" },
-            take: BOT_DIRECTORY_LIMIT,
-          }),
-      deps.prisma.chatGroup.findMany({
-        where: {
-          spaceId: run.spaceId,
-          archivedAt: null,
-          thread: { isNot: null },
-          members: { some: { botId: bot.id } },
-          ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-        },
-        select: { id: true },
-        take: 1,
-      }),
+      loadRunTeammates(deps.prisma, run.spaceId, bot.id, conversationThread.groupId),
+      loadRunOtherGroups(deps.prisma, run.spaceId, bot.id, conversationThread.groupId),
       helperToolAllowed("stop_subagent", run.trigger) && !records.nonOwnerChatRun
         ? bestEffort(
             "load running subagents",
