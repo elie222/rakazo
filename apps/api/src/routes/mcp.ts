@@ -36,7 +36,6 @@ import {
   mcpServerToolKeys,
   OrganizationAdminRequiredError,
   personalOrManagedOrganizationItemIn,
-  recordSecurityEvent,
   serverSecretIn,
   serverSecretOwner,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -650,20 +649,9 @@ export function mcpRoutes(ctx: RouterContext) {
         save: authed.mcp.servers.save.handler(({ context, input }) =>
           updateMcpServer(context.actor, input, input.access),
         ),
-        reveal: authed.mcp.servers.reveal.handler(async ({ context, input }) => {
-          const revealed = await revealMcpCredential(deps, context.actor, input.id);
-          await recordSecurityEvent({
-            type: "credential.revealed",
-            userId: context.actor.userId,
-            spaceId: context.actor.spaceId,
-            metadata: {
-              procedure: "mcp.servers.reveal",
-              kind: "mcp_server",
-              mcpServerId: input.id,
-            },
-          });
-          return revealed;
-        }),
+        reveal: authed.mcp.servers.reveal.handler(({ context, input }) =>
+          revealMcpCredential(deps, context.actor, input.id),
+        ),
         test: authed.mcp.servers.test.handler(async ({ context, input }) => {
           const { actor } = context;
           const scopeFor = (organizationId: string | null) => ({

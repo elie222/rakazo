@@ -5,6 +5,7 @@ import {
   IsolationError,
   managedOrganizationId,
   personalOrManagedOrganizationItemIn,
+  recordSecurityEvent,
   serverSecretIn,
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
@@ -32,5 +33,11 @@ export async function revealMcpCredential(deps: RouterDeps, actor: Actor, id: st
   const headers = Object.fromEntries(
     Object.entries(material.headers ?? {}).filter(([, value]) => typeof value === "string"),
   ) as Record<string, string>;
+  await recordSecurityEvent({
+    type: "credential.revealed",
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    metadata: { procedure: "mcp.servers.reveal", kind: "mcp_server", mcpServerId: server.id },
+  });
   return { headers, secret: typeof material.secret === "string" ? material.secret : "" };
 }
