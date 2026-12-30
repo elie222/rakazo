@@ -90,7 +90,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const previous = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, "utf8")) : [];
   const { keys, added, remaining } = diffBaseline(findings, previous);
   console.log(
-    `Scanned ${sources} files. Found ${findings.length} cross-file matches, ${keys.length} above the nightly threshold.`,
+    `Scanned ${sources} files. Found ${findings.length} cross-file matches, ${keys.length} above the CI threshold.`,
   );
   if (process.argv.includes("--report")) {
     for (const { large, detail } of findings.sort((a, b) => b.tokens - a.tokens)) {

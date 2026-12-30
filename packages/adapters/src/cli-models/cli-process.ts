@@ -1,4 +1,5 @@
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { Stats } from "node:fs";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -178,4 +179,29 @@ export async function writeFilteredTomlConfig(options: {
     stringify({ ...kept, ...options.overrides }),
     { mode: 0o600 },
   );
+}
+
+/**
+ * Spawns a CLI process in its own process group (on POSIX) with piped stdio and a bounded
+ * UTF-8 stderr tail buffer so callers can attach exit/line handling without duplicating setup.
+ */
+export function spawnDetachedPiped(
+  command: string,
+  args: readonly string[],
+  options: { cwd: string; env: Record<string, string> },
+  stderrTailChars: number,
+): { child: ChildProcessWithoutNullStreams; stderrTail: () => string } {
+  const child = spawn(command, [...args], {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+    windowsHide: true,
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => {
+    stderr = (stderr + chunk).slice(-stderrTailChars);
+  });
+  return { child, stderrTail: () => stderr.trim() };
 }
