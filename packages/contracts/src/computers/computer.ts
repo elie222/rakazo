@@ -110,6 +110,7 @@ export const ComputerStatusSchema = z.object({
   /** Set only while the user should see that the disk is nearly full. */
   diskFullPercent: z.number().int().min(0).max(100).optional(),
   backup: ComputerBackupSchema.optional(),
+  backupUnreadable: z.literal(true).optional(),
   backupLimit: z
     .object({
       unit: z.enum(["bytes", "files"]),

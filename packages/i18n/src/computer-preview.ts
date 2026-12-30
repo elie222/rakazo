@@ -18,7 +18,17 @@ export function computerPreviewPlaceholder(
   return t`Computer is stopped`;
 }
 
-export function backupLimitNotice(limit: NonNullable<ComputerStatus["backupLimit"]>) {
+export function backupNotice(
+  computer: Pick<ComputerStatus, "backupUnreadable" | "backupLimit"> | null | undefined,
+) {
+  if (computer?.backupUnreadable)
+    return {
+      summary: t`Backup skipped. Some workspace files couldn’t be read.`,
+      start: t`Check file permissions before replacing this computer. Recent changes may be missing from the backup.`,
+      prompt: t`Check which workspace files the backup cannot read. Report only file types and ownership, without showing private data. Suggest a safe fix. Ask before changing files, permissions or services.`,
+    };
+  const limit = computer?.backupLimit;
+  if (!limit) return undefined;
   const { maximum, selected, unit } = limit;
   const excess = maximum !== undefined && selected !== undefined ? selected - maximum : 0;
   const archives = limit.groups?.find((group) => group.kind === "archives");

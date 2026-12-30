@@ -22,13 +22,13 @@ import { skillsRpc } from "../skills/skills-rpc.js";
 import { spacesRpc } from "../spaces/spaces-rpc.js";
 import { threadsRpc } from "../threads/threads-rpc.js";
 
-const routes = {
+// Split the declaration so TypeScript can emit the router without expanding every schema inline.
+const otherRpc = {
   ...accountRpc,
   ...billingRpc,
   ...spacesRpc,
   ...serverRpc,
   ...browserSyncRpc,
-  ...computersRpc,
   ...devicesRpc,
   ...modelsRpc,
   ...threadsRpc,
@@ -42,9 +42,8 @@ const routes = {
   ...runsRpc,
 };
 
-// Keep the declaration emitter from expanding every bot response into the combined router.
-export type AppContract = typeof routes & typeof botsRpc;
-export const appContract: AppContract = { ...routes, ...botsRpc };
+export type AppContract = typeof otherRpc & typeof computersRpc & typeof botsRpc;
+export const appContract: AppContract = { ...otherRpc, ...computersRpc, ...botsRpc };
 
 type ProcedurePaths<Router, Prefix extends string = ""> = {
   [Key in keyof Router & string]: Router[Key] extends AnyContractProcedure

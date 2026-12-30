@@ -361,6 +361,11 @@
       "development": "./src/node/opaque-token.ts",
       "default": "./src/node/opaque-token.ts"
     },
+    "./node/signed-token": {
+      "types": "./src/node/signed-token.ts",
+      "development": "./src/node/signed-token.ts",
+      "default": "./src/node/signed-token.ts"
+    },
     "./node/sealed-box": {
       "types": "./src/node/sealed-box.ts",
       "development": "./src/node/sealed-box.ts",

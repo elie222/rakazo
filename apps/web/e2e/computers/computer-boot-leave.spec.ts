@@ -27,6 +27,25 @@ async function routeScreen(page: Page) {
   );
 }
 
+test("an unreadable backup offers a permission check instead of cleanup", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `backup-read-${Date.now()}@rakazo.test`, "password12", "Backup Read");
+  await completeOnboarding(page);
+  await createNamedBot(page, "Workspace helper");
+  await page.route("**/rpc/threads/get", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { json?: { computer?: object } };
+    if (body.json?.computer) Object.assign(body.json.computer, { backupUnreadable: true });
+    await route.fulfill({ response, json: body });
+  });
+  await openBotPanel(page);
+  const warning = page.getByTestId("computer-backup-warning");
+  await warning.getByRole("button", { name: /Backup skipped/ }).click();
+  await expect(warning.getByRole("button", { name: "Ask bot to check permissions" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "computer-backup-permissions");
+});
+
 test("a retrying computer can be closed and keeps booting without a stale error label", async ({
   page,
 }, testInfo) => {

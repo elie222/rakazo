@@ -87,8 +87,10 @@ export function exportFailure(result: BoatCommandResult) {
   const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
   const reason = result.timedOut
     ? "timed_out"
-    : result.exitCode === BOAT_LISTING_UNREADABLE || result.stdoutTruncated
+    : result.exitCode === BOAT_LISTING_UNREADABLE
       ? "unreadable"
-      : diskFailure(result.stderr);
+      : result.stdoutTruncated
+        ? "incomplete_output"
+        : diskFailure(result.stderr);
   return reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
 }
