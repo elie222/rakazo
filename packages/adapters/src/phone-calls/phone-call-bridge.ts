@@ -16,6 +16,7 @@ import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
   LeaseHeldError,
   LeaseLostError,
+  lockRows,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
@@ -332,7 +333,7 @@ export class PhoneCallBridge {
       if (!lockThreadId) return read(this.deps.prisma);
       // Join any finish transaction that checked for a lease before this stream acquired it.
       return this.deps.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${lockThreadId} FOR SHARE`;
+        await lockRows(tx, { threads: lockThreadId }, { mode: "share" });
         return read(tx);
       }, THREAD_LOCK_TRANSACTION_OPTIONS);
     });

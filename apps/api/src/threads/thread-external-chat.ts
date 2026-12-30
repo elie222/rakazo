@@ -41,7 +41,7 @@ export async function lockDirectChatRoute(
   await lockRows(tx, { threads: target.threadId });
   // Binding changes hold the thread. An archive can also change a bound bot without it.
   if (!hasExternalChat(await readDirectChatRoute(tx, actor, target))) return;
-  await lockRows(tx, { bots: target.botId }, "share");
+  await lockRows(tx, { bots: target.botId }, { mode: "share" });
   const row = await readDirectChatRoute(tx, actor, target);
   if (!row || !hasExternalChat(row)) return;
   const { externalChatId, externalChatRevision, ownerChat } = row;

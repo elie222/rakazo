@@ -13,6 +13,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   botRunStatuses,
   isPrivateBot,
+  lockRows,
   memberComputerScopeKey,
   Prisma,
   spaceIsShared,
@@ -96,7 +97,7 @@ export async function threadSnapshot(
     const sharedComputerId = sharedComputer?.id;
     const core = await deps.prisma.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
+        await lockRows(tx, { threads: target.threadId }, { mode: "share" });
         const [
           messagePage,
           last,
@@ -229,7 +230,7 @@ export async function threadSnapshot(
 
   const core = await deps.prisma.$transaction(
     async (tx) => {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
+      await lockRows(tx, { threads: target.threadId }, { mode: "share" });
       const [messagePage, last, activeRuns, [terminalRun], memberStatuses, pendingVideos] =
         await Promise.all([
           loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),

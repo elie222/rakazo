@@ -55,20 +55,23 @@ describePostgres("lockRows (PostgreSQL)", () => {
     const descending = prisma.$transaction((tx) => lockRows(tx, { spaces: [second, first] }));
     await untilWaitingOnRowLock();
     resume.resolve();
-    await expect(Promise.all([ascending, descending])).resolves.toEqual([undefined, undefined]);
+    await expect(Promise.all([ascending, descending])).resolves.toEqual([
+      undefined,
+      [first, second],
+    ]);
   });
 
   it("allows another shared lock and prevents an exclusive lock on the same row", async () => {
     const holding = deferred<void>();
     const resume = deferred<void>();
     const reader = prisma.$transaction(async (tx) => {
-      await lockRows(tx, { spaces: first }, "share");
+      await lockRows(tx, { spaces: first }, { mode: "share" });
       holding.resolve();
       await resume.promise;
     });
     await holding.promise;
     try {
-      await prisma.$transaction((tx) => lockRows(tx, { spaces: first }, "share"));
+      await prisma.$transaction((tx) => lockRows(tx, { spaces: first }, { mode: "share" }));
       await expect(prisma.$queryRaw`
         SELECT id FROM spaces WHERE id = ${first} FOR UPDATE NOWAIT
       `).rejects.toThrow(/could not obtain lock/);

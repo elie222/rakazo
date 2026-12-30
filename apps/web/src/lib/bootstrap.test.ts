@@ -1,3 +1,4 @@
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +31,7 @@ describe("bootstrap upload configuration", () => {
       } as Awaited<ReturnType<typeof rpc.bootstrap>>);
       const { takeInitialBootstrap, getMaxUploadSizeBytes } = await import("./bootstrap");
       await takeInitialBootstrap();
-      expect(getMaxUploadSizeBytes()).toBe(maxUploadSizeBytes ?? 10 * 1024 * 1024);
+      expect(getMaxUploadSizeBytes()).toBe(maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES);
     },
   );
 });

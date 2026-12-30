@@ -111,7 +111,7 @@ export async function updateBotExternalChat(
       where: { botId, spaceId, userId, serverId: change.id },
       select: { id: true },
     });
-    await lockRows(tx, { bot_mcp_servers: assignment?.id }, "share");
+    await lockRows(tx, { bot_mcp_servers: assignment?.id }, { mode: "share" });
   }
   const server =
     change &&
