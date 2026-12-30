@@ -60,10 +60,11 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   const preview = page.getByTestId("computer-preview");
   await expect(preview).toContainText("Computer failed to boot");
   const warning = page.getByRole("button", { name: /Backup skipped/ });
-  await expect(warning).toContainText("Move at least 2 GB");
+  await expect(warning).toContainText("14\u00a0GB / 12\u00a0GB");
   await captureScreenshot(page, testInfo, "computer-backup-limit");
   await warning.click();
-  await expect(page.getByText(/Start with old archives/)).toBeVisible();
+  await expect(page.getByText(/Free at least 2\u00a0GB, starting with old archives/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask bot to clean up" })).toBeVisible();
   expect(held).toHaveLength(0);
   await warning.click();
   await expect(page.getByText("error", { exact: true })).toHaveCount(0);

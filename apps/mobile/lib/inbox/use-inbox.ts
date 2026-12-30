@@ -22,6 +22,7 @@ import { offerPasskeyOnce } from "../auth/passkey";
 import { isPaywallShown } from "../billing/billing";
 
 import { offerSelfHostedSupportOnce } from "../billing/self-hosted-support";
+import { setIncomingCallRoster } from "../calls/incoming-calls";
 import { checkDeviceTimezone } from "../i18n/device-timezone";
 import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
@@ -130,6 +131,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
       if (!isCurrent() || navigation.current.id !== selectedSpaceId()) return;
       dispatch({ type: "refreshed" });
       publish(navigation);
+      setIncomingCallRoster(navigation);
       const cacheKey = accountKey({ apiBase, userId: nextMe.userId });
       const cacheEpoch =
         startCacheKey === cacheKey && startCacheEpoch !== null

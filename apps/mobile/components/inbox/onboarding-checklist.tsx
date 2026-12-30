@@ -127,27 +127,39 @@ export function useOnboardingChecklist({
   const expanded = Boolean(userPrefs?.expanded);
   const queryEnabled = Boolean(userId && enabled && loaded && !dismissed);
 
+  const checklistRead = rpcQuery("onboarding/checklist");
   const checklist = useQuery(
     {
-      ...rpcQuery("onboarding/checklist"),
+      ...checklistRead,
       enabled: queryEnabled,
       staleTime: 30_000,
     },
     queryClient,
   );
   const { refetch } = checklist;
+  const refetchIfStale = useCallback(() => {
+    const state = queryClient.getQueryState(checklistRead.queryKey);
+    if (
+      state?.data !== undefined &&
+      !state.isInvalidated &&
+      Date.now() - state.dataUpdatedAt < 30_000
+    ) {
+      return;
+    }
+    void refetch();
+  }, [checklistRead.queryKey, refetch]);
 
   // Refresh whenever the inbox returns to focus so milestones completed in chat,
-  // integrations, routines or new-bot immediately check off and grant rewards.
+  // integrations, routines or new-bot check off without hammering the server on rapid bounces.
   useFocusEffect(
     useCallback(() => {
       if (!queryEnabled) return;
-      void refetch();
-    }, [queryEnabled, refetch]),
+      refetchIfStale();
+    }, [queryEnabled, refetchIfStale]),
   );
 
   // In split view the inbox stays mounted beside the active route, so route or bot
-  // switches in the adjacent pane also refresh checklist progress.
+  // switches in the adjacent pane also refresh checklist progress when stale.
   const pathname = usePathname();
   const { botId } = useGlobalSearchParams<{ botId?: string }>();
   const routeKey = `${pathname}:${typeof botId === "string" ? botId : ""}`;
@@ -155,9 +167,9 @@ export function useOnboardingChecklist({
   useEffect(() => {
     if (previousRouteKey.current !== routeKey) {
       previousRouteKey.current = routeKey;
-      if (queryEnabled) void refetch();
+      if (queryEnabled) refetchIfStale();
     }
-  }, [routeKey, queryEnabled, refetch]);
+  }, [routeKey, queryEnabled, refetchIfStale]);
 
   const refresh = useCallback(async () => {
     if (!queryEnabled) return;

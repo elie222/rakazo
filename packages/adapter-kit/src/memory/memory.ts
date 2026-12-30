@@ -101,6 +101,8 @@ export interface SemanticMemoryCapabilities {
   recallOnRequestOnly?: true;
   /** purgeHistory removes what was learned in a chat by thread, so clearing any chat calls it. */
   purgesByThread?: true;
+  /** purgeHistory with `botDeleted` deletes the bot's whole store, facts saved on request included. */
+  deletesBotStore?: true;
 }
 
 export interface SemanticMemoryResult {
@@ -158,6 +160,8 @@ export interface SemanticMemoryPurgeHistoryRequest {
   botId: string;
   threadId: string;
   generations: number[];
+  /** The bot is gone too: a provider that keeps a store per bot deletes the bot's whole store. */
+  botDeleted?: true;
 }
 
 export interface SemanticMemoryConversationTurn {

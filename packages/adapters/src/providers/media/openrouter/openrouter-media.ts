@@ -139,15 +139,17 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       context,
     );
   }
+  async videoDurations(): Promise<readonly number[] | undefined> {
+    if (this.options.baseUrl) return undefined;
+    const listed = await bestEffort(
+      "read the video model catalog",
+      openRouterMediaCatalog("video", this.options.fetch),
+    );
+    return listed?.find((entry) => entry.id === this.options.videoModel)?.durations;
+  }
   async quoteVideo(seconds = VIDEO_SECONDS) {
-    if (!this.options.baseUrl) {
-      const listed = await bestEffort(
-        "read the video model catalog",
-        openRouterMediaCatalog("video", this.options.fetch),
-      );
-      const model = listed?.find((entry) => entry.id === this.options.videoModel);
-      if (model?.durations && !model.durations.includes(seconds)) return undefined;
-    }
+    const durations = await this.videoDurations();
+    if (durations && !durations.includes(seconds)) return undefined;
     return Math.ceil((this.prices.videoMicros * seconds) / VIDEO_SECONDS);
   }
   async generateVideo(

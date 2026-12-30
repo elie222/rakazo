@@ -222,6 +222,33 @@ suite("operator speech costs (PostgreSQL)", () => {
     }
   });
 
+  it.each([false, true])(
+    "records zero-priced live speech without holding credits (billing configured: %s)",
+    async (billing) => {
+      if (!billing) vi.stubEnv("BILLING_CONFIGURATION", undefined);
+      const free = { ...livePrice, microsPerUnit: 0 };
+      const { id, seconds } = await runAsTenant(actor, () =>
+        admitLiveSpeech(db.prisma, actor, "test-provider", free, 600, 60),
+      );
+      expect(seconds).toBe(600);
+      expect(await system.speechCost.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        state: "pending",
+        reservedMicros: 0n,
+        accountedMicros: 0n,
+      });
+      await runAsTenant(actor, () =>
+        settleSpeech(db.prisma, id, { model: free.model, unit: "seconds", units: 42 }),
+      );
+      expect(await system.speechCost.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        state: "estimated",
+        units: 42,
+        costMicros: 0n,
+      });
+      expect(await holds(id)).toEqual([]);
+      expect(await balance()).toBe(1_500_000n);
+    },
+  );
+
   it("limits a live session to what is funded, renews it and settles the exact duration", async () => {
     const { id, seconds } = await runAsTenant(actor, () =>
       admitLiveSpeech(db.prisma, actor, "test-provider", livePrice, 600, 60),
@@ -278,27 +305,6 @@ suite("operator speech costs (PostgreSQL)", () => {
       pending: false,
     });
     expect(await balance()).toBe(1_180_000n);
-  });
-
-  it("settles speech the previous release admitted against its allowance only where it was admitted", async () => {
-    // compat-shim(after v0.46.0): the previous release writes the row without a ledger hold.
-    const id = crypto.randomUUID();
-    await system.$executeRaw`
-      INSERT INTO speech_costs (id, "userId", "spaceId", "organizationId", provider, operation,
-        model, unit, "reservedMicros", "accountedMicros", "pricingSource", "pricingVersion",
-        "microsPerUnit")
-      VALUES (${id}, ${actor.userId}, ${actor.spaceId}, ${organizationId}, 'test-provider',
-        'synthesize', ${price.model}, ${price.unit}, 100000, 100000, ${price.source},
-        ${price.version}, ${price.microsPerUnit})`;
-    await runAsTenant(actor, () =>
-      settleSpeech(db.prisma, id, { model: price.model, unit: price.unit, units: 10 }),
-    );
-    expect(await system.speechCost.findUniqueOrThrow({ where: { id } })).toMatchObject({
-      state: "estimated",
-      accountedMicros: 20n,
-    });
-    expect(await holds(id)).toEqual([]);
-    expect(await balance()).toBe(1_500_000n);
   });
 
   it("refuses direct tenant writes and other accounts' admission or settlement", async () => {

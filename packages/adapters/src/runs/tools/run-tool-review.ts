@@ -7,6 +7,7 @@ import {
   HELPER_RESULT_TRIGGER,
   lastingWriteKind,
   redactSecrets,
+  replyTextWithComments,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { AutoReviewChecker } from "../../approvals/auto-review.js";
@@ -59,7 +60,8 @@ export async function reviewToolCall(
     const continuation = run.trigger === "follow_up" || run.trigger === "messaging";
     const userTask = delegated
       ? await ctx.trust.loadOwnerWords()
-      : (continuation && (await ctx.trust.loadOwnerWords()).trim()) || ctx.task.prompt;
+      : (continuation && (await ctx.trust.loadOwnerWords()).trim()) ||
+        replyTextWithComments([ctx.trust.quoteComments], ctx.task.prompt);
     // Older helpers and deleted origins cannot establish authorization from their brief.
     if (delegated && !userTask.trim()) return { decision: "ask", reason: undefined };
     const botDescription = redactSecrets(`${bot.name}\n${bot.description}`, ctx.secrets);

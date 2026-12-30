@@ -141,13 +141,4 @@ dbTests("kind limits", () => {
       },
     ]);
   });
-
-  // compat-shim(after v0.46.0): the previous release writes paid service calls without a kind.
-  it("classifies a paid service call written without a kind", async () => {
-    const id = `service:${organizationId}`;
-    await prisma.billingEntry.create({
-      data: { id, callId: id, source: `call:${id}`, organizationId, amountMicros: -1n },
-    });
-    expect(await funding(id)).toMatchObject({ kind: "paid_service" });
-  });
 });

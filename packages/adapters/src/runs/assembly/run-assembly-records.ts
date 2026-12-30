@@ -837,6 +837,7 @@ async function loadRunSourceMessage({ deps, run }: RunHold) {
             clientNonce: true,
             role: true,
             blocks: true,
+            replyQuotes: true,
             threadId: true,
           },
         })

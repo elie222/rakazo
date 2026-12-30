@@ -101,5 +101,8 @@ describe("MCP OAuth env references", () => {
       "redirect_uri",
     );
     expect(() => parseMcpOAuthAuthorizationParams("scope=a")).toThrow("scope");
+    expect(() => parseMcpOAuthAuthorizationParams("resource=https://evil.example")).toThrow(
+      "resource",
+    );
   });
 });

@@ -309,4 +309,25 @@ suite("computer holds (PostgreSQL)", () => {
     });
     expect(await balance()).toBe(charged);
   });
+
+  it("still settles a pending hold that reconciliation flagged for review", async () => {
+    const startedAt = new Date(Date.now() - minutes(2));
+    await start(startedAt);
+    const [hold] = await holds(startedAt);
+    await system.billingEntry.update({
+      where: { id: hold!.id },
+      data: { reconciliationState: "needs_review", nextReconcileAt: null },
+    });
+
+    await recordComputerRunEnd(
+      system,
+      { id: computerId, runningSince: startedAt },
+      "idle",
+      new Date(startedAt.getTime() + 50_000),
+    );
+    expect(await holds(startedAt)).toMatchObject([
+      { amountMicros: -5_000n, pending: false, reconciliationState: "complete" },
+    ]);
+    expect(await balance()).toBe(1_495_000n);
+  });
 });

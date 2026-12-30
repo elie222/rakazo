@@ -47,7 +47,11 @@ import {
 } from "./account-export-token.js";
 import {
   accountSecurity,
+  allThenThrow,
   oidcProofKey,
+  revokeAccountWideGrants,
+  revokeUnprovenCredentials,
+  sendVerificationEmailOrWarn,
   sessionForAuthHook,
   signedBearer,
 } from "./account-security.js";
@@ -84,7 +88,6 @@ import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-stor
 import { CODE_SIGN_IN_PATH, SEND_SIGN_IN_CODE_PATH, unprovenAddress } from "./unproven-address.js";
 
 export { hashPassword, verifyPassword } from "better-auth/crypto";
-export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT } from "./api-keys.js";
 export { checkBreachedPassword } from "./breached-password.js";
@@ -99,8 +102,8 @@ export {
 export { emailCopyAvailable } from "./email-copy/deployment-copy.js";
 export type { HomeDeletionReason } from "./home-deletion-email.js";
 export { homeDeletionEmail } from "./home-deletion-email.js";
+export { agentImportEmail, modelCreditEmail, noteEmail } from "./lifecycle-emails.js";
 export { MOBILE_PASSKEY_SIGN_IN_PATH } from "./mobile-passkey.js";
-export { modelCreditEmail } from "./model-connection-email.js";
 export type { OidcConfig } from "./oidc.js";
 export { oidcAuthorizationParams } from "./oidc.js";
 export {
@@ -126,6 +129,7 @@ export interface AuthEnv {
   analytics?: ProductAnalytics;
   partnerProgram?: PartnerProgram;
   passwordAuth?: boolean;
+  passwordHasher?: NonNullable<BetterAuthOptions["emailAndPassword"]>["password"];
   /** Opt-in: rejects new passwords found in Have I Been Pwned. Calls an outside service. */
   breachedPasswordCheck?: boolean;
   oidc?: OidcConfig;
@@ -193,23 +197,12 @@ const REVOCATION_PATHS = new Set([
 
 /**
  * Whether a successful request ends every other sign-in, as someone does after losing a device.
- * Installed page apps hold their own tokens, so those end with it even when no session was left.
+ * Installed page apps and MCP OAuth clients hold their own tokens, so those end with it even
+ * when no session was left.
  */
 function signsOutEverywhere(path: string, body: unknown): boolean {
   if (path === "/revoke-sessions" || path === "/revoke-other-sessions") return true;
   return path === "/change-password" && isRecord(body) && body.revokeOtherSessions === true;
-}
-
-/** Runs every cleanup even when one fails, then reports the first failure. */
-async function allThenThrow(work: readonly (Promise<unknown> | undefined)[]) {
-  const failed = (await Promise.allSettled(work)).find((outcome) => outcome.status === "rejected");
-  if (failed) throw failed.reason;
-}
-
-function revokePageApps(prisma: PrismaClient, userId: string) {
-  return runAsSystem("revoke page apps with every sign-in", () =>
-    prisma.pageApp.deleteMany({ where: { userId } }),
-  );
 }
 
 /** Successful account changes worth an audit row. Sign-in, sign-up, sign-out and deletion use hooks. */
@@ -330,14 +323,13 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     database: prismaAdapter(prisma, { provider: "postgresql" }),
     emailAndPassword: {
       enabled: env.passwordAuth !== false,
-      // Signup policy is mutable deployment state, so the request hook below
-      // enforces it instead of freezing an environment value at process start.
-      disableSignUp: false,
+      ...(env.passwordHasher ? { password: env.passwordHasher } : {}),
+      disableSignUp: false, // Signup policy is mutable deployment state; enforced in request hook.
       minPasswordLength: MIN_PASSWORD_LENGTH,
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       revokeSessionsOnPasswordReset: true,
       onPasswordReset: async ({ user }) => {
-        await revokePageApps(prisma, user.id);
+        await revokeAccountWideGrants(prisma, user.id);
         await recordSecurityEvent({
           type: "auth.password.changed",
           userId: user.id,
@@ -368,9 +360,8 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               new URL("/sign-in", env.webOrigin).href,
             );
             const locale = await emailLocaleOf({ id: user.id }, request?.headers);
-            await env.email!.send(
-              await verificationEmail(user.email, verificationUrl.href, locale),
-            );
+            const msg = await verificationEmail(user.email, verificationUrl.href, locale);
+            await sendVerificationEmailOrWarn(env.email!, msg, env.onEmailError);
           }
         : undefined,
     },
@@ -739,7 +730,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           signsOutEverywhere(ctx.path, ctx.body) &&
           !(ctx.context.returned instanceof APIError)
         )
-          await revokePageApps(prisma, signedIn);
+          await revokeAccountWideGrants(prisma, signedIn);
         const returned = ctx.context.returned;
         // These routes fall back to the stored ID token, which is sealed at rest.
         if (
@@ -1032,21 +1023,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
-
-async function revokeUnprovenCredentials(prisma: PrismaClient, userId: string) {
-  // Auth requests carry a database context, which a batch $transaction([...]) cannot.
-  await prisma.$transaction(async (tx) => {
-    await tx.passkey.deleteMany({ where: { userId } });
-    await tx.account.deleteMany({ where: { userId, providerId: { not: "credential" } } });
-    await tx.messagingIdentity.deleteMany({ where: { userId } });
-    await tx.messagingLinkCode.deleteMany({ where: { userId } });
-    await tx.pageApp.deleteMany({ where: { userId } });
-    await tx.userDevice.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  });
-}
 
 /**
  * Changing the password with revokeOtherSessions deletes every session, then signs the

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type * as CoreModule from "@rakazo/core";
 import { reduceThreadSnapshot, signalSpaceAvailabilityChange } from "@rakazo/core";

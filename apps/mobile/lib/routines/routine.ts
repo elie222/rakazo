@@ -122,3 +122,14 @@ export function deviceTimeZone(): string | undefined {
     return undefined;
   }
 }
+
+/**
+ * The zone a new routine starts in: the account's, so travel doesn't move its schedule, or the
+ * device's when the account has none.
+ */
+export function newRoutineTimeZone(
+  accountZone: string | null | undefined,
+  deviceZone: string | null | undefined = deviceTimeZone(),
+): string {
+  return accountZone?.trim() || deviceZone?.trim() || "UTC";
+}

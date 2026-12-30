@@ -1,12 +1,54 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { isApprovalAskBlock } from "../runs/action-approval.js";
 
 type InteractiveCardState = "pending" | "answered" | "expired" | "dismissed" | "ended";
+
+type InteractiveCardEvent = "answer" | "dismiss" | "expire" | "end_run" | "reopen";
 
 type InteractiveCardLifecycleContext = {
   runId: string | null;
   runStatus: string | null;
   nowMs?: number;
 };
+
+/**
+ * Explicit lifecycle state machine for interactive thread cards. Terminal states (`dismissed`,
+ * `expired`, `ended`) never return to `pending`; `answered` can only reopen when an MCP
+ * assignment is explicitly removed.
+ */
+const INTERACTIVE_CARD_TRANSITIONS: Readonly<
+  Record<
+    InteractiveCardState,
+    Readonly<Partial<Record<InteractiveCardEvent, InteractiveCardState>>>
+  >
+> = {
+  pending: {
+    answer: "answered",
+    dismiss: "dismissed",
+    expire: "expired",
+    end_run: "ended",
+  },
+  answered: {
+    reopen: "pending",
+  },
+  dismissed: {},
+  expired: {},
+  ended: {},
+};
+
+export function transitionInteractiveCard(
+  from: InteractiveCardState,
+  event: InteractiveCardEvent,
+): InteractiveCardState | null {
+  return INTERACTIVE_CARD_TRANSITIONS[from][event] ?? null;
+}
+
+export function canTransitionInteractiveCard(
+  from: InteractiveCardState,
+  event: InteractiveCardEvent,
+): boolean {
+  return transitionInteractiveCard(from, event) !== null;
+}
 
 /** True while a tool_question block is still pending and has not passed its expiresAt deadline. */
 export function isToolQuestionOpen(
@@ -59,7 +101,45 @@ export function resolveInteractiveCardState(
       return "pending";
     }
     case "app_connect": {
-      return block.status === "connected" ? "answered" : "pending";
+      if (block.status === "connected") return "answered";
+      if (block.status === "dismissed") return "dismissed";
+      return "pending";
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Applies the `pending -> dismissed` transition to a stored interactive card block.
+ * Returns the updated block, or `null` when the block is not dismissible or already settled.
+ */
+export function dismissInteractiveCardBlock(block: MessageBlock): MessageBlock | null {
+  switch (block.kind) {
+    case "ask": {
+      if (block.status === "answered" || block.expired || block.dismissed) return null;
+      return {
+        ...block,
+        status: "answered",
+        dismissed: true,
+        ...(isApprovalAskBlock(block) ? { answer: "deny" } : {}),
+      };
+    }
+    case "tool_question": {
+      if (block.status !== "pending") return null;
+      return { ...block, status: "declined" };
+    }
+    case "choice": {
+      if (block.answerId) return null;
+      return { ...block, answerId: "_dismissed" };
+    }
+    case "mcp_approval": {
+      if (block.status === "connected" || block.status === "dismissed") return null;
+      return { ...block, status: "dismissed" };
+    }
+    case "app_connect": {
+      if (block.status === "connected" || block.status === "dismissed") return null;
+      return { ...block, status: "dismissed" };
     }
     default:
       return null;

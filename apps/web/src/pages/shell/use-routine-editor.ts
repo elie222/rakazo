@@ -20,7 +20,7 @@ import { botChatApps, routineMessagingApp } from "@rakazo/core/messaging-provide
 import { toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
+import { REVEAL_MS } from "../../components/vault/vault-constants";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { sharedInflight } from "../../lib/query/shared-inflight";
 import { errorCode, errorText } from "../../lib/query/user-error";

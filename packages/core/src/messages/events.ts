@@ -322,7 +322,21 @@ export function needsThreadSnapshotAfterEvent(event: {
     event.type === "run.waiting_input" ||
     // Without the saved message sequence a live post cannot advance the reader's position.
     (event.type === "thread.message.created" && typeof event.payload?.seq !== "number") ||
+    // A delivered video clears any pending-video skeleton tracked on the snapshot.
+    (event.type === "thread.message.created" && hasVideoFileBlock(event.payload?.blocks)) ||
     (event.type === "thread.meta" && event.payload?.retryQueued === true)
+  );
+}
+
+function hasVideoFileBlock(blocks: unknown): boolean {
+  if (!Array.isArray(blocks)) return false;
+  return blocks.some(
+    (block) =>
+      typeof block === "object" &&
+      block !== null &&
+      (block as { kind?: unknown }).kind === "file" &&
+      typeof (block as { mimeType?: unknown }).mimeType === "string" &&
+      (block as { mimeType: string }).mimeType.toLowerCase().startsWith("video/"),
   );
 }
 

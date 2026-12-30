@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { afterEach, expect, it, vi } from "vitest";
 import { reportReplyTime } from "./monitoring";
 import { endReply, replyRendered, trackSend } from "./reply-timing";

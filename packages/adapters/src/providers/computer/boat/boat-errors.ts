@@ -71,8 +71,13 @@ export function boatRetryAfterMs(error: unknown): number | undefined {
   return refusal instanceof BoatApiError ? refusal.retryAfterMs : undefined;
 }
 
-// Boat refuses commands without running them while a sandbox finishes booting or restoring its disk.
-const BOAT_RETRYABLE_CONFLICT_CODES = new Set(["sandbox_restoring", "sandbox_starting"]);
+// Boat refuses commands without running them while a sandbox finishes booting, restoring its disk,
+// or updating a route publication concurrently.
+const BOAT_RETRYABLE_CONFLICT_CODES = new Set([
+  "sandbox_restoring",
+  "sandbox_starting",
+  "publication_conflict",
+]);
 
 /** Boat's limit on API requests per minute from one IP address, across every endpoint. */
 const BOAT_IP_RATE_LIMIT = "IP_RATE_LIMIT_EXCEEDED";

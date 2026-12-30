@@ -192,6 +192,7 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
+| `KUBERNETES_SANDBOX_NETWORK_CHECK`                   | unset                                  | `host:allowed port:blocked port`; see below                           |
 
 Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
 with no service account token and no service links,
@@ -211,6 +212,15 @@ Kubernetes evicts a pod that writes more than its storage limit, and files chang
 save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
 the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
 namespace's `LimitRange`.
+
+Some network plugins apply a pod's network policies a moment after it starts. Until then the pod can
+reach what they block, such as a cloud's metadata address, and a connection it opens can outlast that
+moment. With `KUBERNETES_SANDBOX_NETWORK_CHECK` set, a computer runs nothing, not even a program saved in
+its home, until its policies let it reach the first port of that host and not the second. If that takes a
+minute, the computer does not start. Name a service that always answers on both ports, and whose own pods
+no network policy selects: some plugins close such a port before the new pod's policies apply. The cluster's
+DNS often fits: `kube-dns.kube-system.svc.cluster.local:53:9153`. The computer image must be from a release
+that has this setting; older images ignore it.
 
 When a node stops answering, Kubernetes removes its computers one minute after marking the node lost.
 The next start uses another node and the last saved files. A computer with a mounted home waits for its

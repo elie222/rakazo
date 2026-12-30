@@ -270,7 +270,7 @@ export function routineSaveRequest(
   draft: MobileRoutineDraft,
   routine: Routine | null,
   botId: string,
-  /** The device's zone, for a new routine that isn't a copy. */
+  /** The account's zone (or the device's when unset), for a new routine that isn't a copy. */
   timezone: string,
   /**
    * A copy keeps the triggers but starts on the bot's model, since the copier has their own connections.
