@@ -1671,9 +1671,12 @@ describe("model role lists", () => {
     leaveModels();
     mocks.backups = [model(3)];
     await renderModels();
-    expect(mainLoads()).toBe(1);
-    expect(container.textContent).not.toContain("Main model");
-    await act(async () => first.resolve());
+    try {
+      expect(mainLoads()).toBe(1);
+      expect(rowButton("Main model", "Model 2").disabled).toBe(true);
+    } finally {
+      await act(async () => first.resolve());
+    }
     expect(mainLoads()).toBe(2);
     expect(rowTitles()).toEqual(["Model 3"]);
   });
@@ -1692,10 +1695,12 @@ describe("model role lists", () => {
   });
 
   it("hides the list while loading and offers no manage action without a connection", async () => {
-    mocks.backups = new Promise(() => undefined);
+    const loading = deferred<unknown>();
+    mocks.backups = loading.promise;
     await renderModels();
     expect(container.textContent).not.toContain("Main model");
     leaveModels();
+    await act(async () => loading.resolve([]));
     mocks.backups = [model(2)];
     mocks.connected = false;
     await renderModels();

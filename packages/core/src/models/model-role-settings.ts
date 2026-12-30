@@ -8,7 +8,7 @@ import type {
   SettingsScope,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import { canAddModelRoleChoice, modelRoleChoiceKey } from "@rakazo/contracts";
+import { canAddModelRoleChoice, modelRoleChoiceKey, modelSupportsRole } from "@rakazo/contracts";
 
 /** The same model on another connection is another row. */
 export function sameModelRoleChoice(left: ModelRoleChoice, right: ModelRoleChoice): boolean {
@@ -40,6 +40,69 @@ export type ModelRoleState = {
 
 type SaveQueue = { tail: Promise<void>; failures: number };
 const pendingWrites = new Map<string, SaveQueue>();
+
+export const MODEL_ROLE_CATALOG_STALE_MS = 5 * 60_000;
+
+/** Approval includes decision models; computer reuses the main catalogue filtered to image models. */
+export function modelRoleCatalogRole(role: ModelRole): "approval" | "main" {
+  return role === "approval" ? "approval" : "main";
+}
+
+function filterModelRoleCatalog(
+  role: ModelRole,
+  entries: ModelCatalogEntry[],
+): ModelCatalogEntry[] {
+  return role === "computer"
+    ? entries.filter((entry) => !entry.cliSetup && modelSupportsRole(entry, role))
+    : entries;
+}
+
+/**
+ * Wraps `createModelRoleSettings` with shared catalogue reuse, role filtering, and stale-cache
+ * fallback so web and mobile stay identical.
+ */
+export function createCachedModelRoleSettings(options: {
+  role: ModelRole;
+  scopeKey: string;
+  cachedSettings: ModelRoleView | undefined;
+  cachedCatalog: ModelCatalogEntry[] | undefined;
+  loadSettings: () => Promise<ModelRoleView>;
+  loadCatalog: () => Promise<ModelCatalogEntry[]>;
+  getCachedCatalog: () => ModelCatalogEntry[] | undefined;
+  saveSettings: (patch: Partial<ModelRoleSettings>) => Promise<ModelRoleView>;
+}) {
+  const { role, scopeKey, cachedSettings, cachedCatalog } = options;
+  let catalogFailed = false;
+  const forRole = (entries: ModelCatalogEntry[]) => filterModelRoleCatalog(role, entries);
+  const controller = createModelRoleSettings(
+    {
+      load: options.loadSettings,
+      catalog: async () => {
+        catalogFailed = false;
+        try {
+          return forRole(await options.loadCatalog());
+        } catch (error) {
+          const cached = options.getCachedCatalog();
+          catalogFailed = !cached;
+          if (!cached) throw error;
+          return forRole(cached);
+        }
+      },
+      save: options.saveSettings,
+    },
+    scopeKey,
+    cachedSettings && cachedCatalog
+      ? { settings: cachedSettings, catalog: forRole(cachedCatalog) }
+      : undefined,
+  );
+  return {
+    controller,
+    /** Reloads when another role's retry restores a shared catalogue that failed on this row. */
+    onCatalogUpdated(updatedAt: number) {
+      if (updatedAt && catalogFailed && controller.snapshot().stale) void controller.load();
+    },
+  };
+}
 
 /**
  * Shared web/native lifecycle. Writes finish in their original scope; stale loads cannot win.

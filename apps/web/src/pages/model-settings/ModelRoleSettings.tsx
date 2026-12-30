@@ -16,15 +16,16 @@ import {
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
-  modelSupportsRole,
   roleModelLabel,
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
   connectionForModelChoice,
-  createModelRoleSettings,
+  createCachedModelRoleSettings,
+  MODEL_ROLE_CATALOG_STALE_MS,
   modelDefaultThinkingLevel,
   modelMark,
+  modelRoleCatalogRole,
   modelRoleFallbackPatch,
   modelRoleListPatch,
   modelRolePrimaryPatch,
@@ -155,57 +156,36 @@ export function ModelRoleSettings({
   const rpc = useSpaceRpc();
   const queryClient = useQueryClient();
   const { t } = useLingui();
-  const { controller, catalogQuery, catalogueFailed } = useMemo(() => {
+  const { controller, catalogQuery, onCatalogUpdated } = useMemo(() => {
     const queries = spaceQueries(userId, spaceId);
-    // Approval includes decision models. Computer can use the main catalogue without
-    // the main-only CLI setup entries or models that explicitly lack image input.
-    const catalogInput = {
-      role: role === "approval" ? "approval" : "main",
-      expectedUserId: userId,
-    } as const;
+    const catalogInput = { role: modelRoleCatalogRole(role), expectedUserId: userId } as const;
     const catalogQuery = {
       queryKey: queries.models.forRole.queryKey({ input: catalogInput }),
       queryFn: () => rpc.models.forRole(catalogInput, { context: { spaceId } }),
-      staleTime: 5 * 60_000,
+      staleTime: MODEL_ROLE_CATALOG_STALE_MS,
     };
     const input = { role, expectedUserId: userId, scope };
     const settingsKey = queries.models.role.queryKey({ input });
-    const settings = queryClient.getQueryData(settingsKey);
-    const catalog = queryClient.getQueryData(catalogQuery.queryKey);
-    let catalogFailed = false;
-    const forRole = (entries: NonNullable<typeof catalog>) =>
-      role === "computer"
-        ? entries.filter((entry) => !entry.cliSetup && modelSupportsRole(entry, role))
-        : entries;
-    const controller = createModelRoleSettings(
-      {
-        load: () =>
-          queryClient.fetchQuery({
-            queryKey: settingsKey,
-            queryFn: () => rpc.models.role(input, { context: { spaceId } }),
-            staleTime: 0,
-          }),
-        catalog: async () => {
-          catalogFailed = false;
-          try {
-            return forRole(await queryClient.fetchQuery(catalogQuery));
-          } catch (error) {
-            const cached = queryClient.getQueryData(catalogQuery.queryKey);
-            catalogFailed = !cached;
-            if (!cached) throw error;
-            return forRole(cached);
-          }
-        },
-        save: async (patch) => {
-          const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
-          queryClient.setQueryData(settingsKey, saved);
-          return saved;
-        },
+    const { controller, onCatalogUpdated } = createCachedModelRoleSettings({
+      role,
+      scopeKey: JSON.stringify([window.location.origin, userId, spaceId, scope, role]),
+      cachedSettings: queryClient.getQueryData(settingsKey),
+      cachedCatalog: queryClient.getQueryData(catalogQuery.queryKey),
+      loadSettings: () =>
+        queryClient.fetchQuery({
+          queryKey: settingsKey,
+          queryFn: () => rpc.models.role(input, { context: { spaceId } }),
+          staleTime: 0,
+        }),
+      loadCatalog: () => queryClient.fetchQuery(catalogQuery),
+      getCachedCatalog: () => queryClient.getQueryData(catalogQuery.queryKey),
+      saveSettings: async (patch) => {
+        const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
+        queryClient.setQueryData(settingsKey, saved);
+        return saved;
       },
-      JSON.stringify([window.location.origin, userId, spaceId, scope, role]),
-      settings && catalog ? { settings, catalog: forRole(catalog) } : undefined,
-    );
-    return { controller, catalogQuery, catalogueFailed: () => catalogFailed };
+    });
+    return { controller, catalogQuery, onCatalogUpdated };
   }, [queryClient, rpc, userId, spaceId, scope, role]);
   const { dataUpdatedAt: catalogUpdatedAt } = useQuery({ ...catalogQuery, enabled: false });
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
@@ -283,11 +263,9 @@ export function ModelRoleSettings({
   useEffect(() => {
     void controller.load();
   }, [controller, credentials, organizationId]);
-  // A retry from another role can restore the catalogue for a row that failed.
   useEffect(() => {
-    if (catalogUpdatedAt && catalogueFailed() && controller.snapshot().stale)
-      void controller.load();
-  }, [controller, catalogUpdatedAt, catalogueFailed]);
+    onCatalogUpdated(catalogUpdatedAt);
+  }, [onCatalogUpdated, catalogUpdatedAt]);
   const organizationOptions: RoleModelOption[] = organizationConnections.map((connection) => ({
     provider: connection.provider,
     id: connection.modelId,
