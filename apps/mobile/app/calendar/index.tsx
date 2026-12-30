@@ -127,11 +127,12 @@ export default function CalendarScreen() {
   }, [query.data, range.toDate, windowStart, dateLocale]);
 
   const allDayLabel = t`All day`;
+  const doneLabel = t`Done`;
 
   function openEntry(entry: CalendarEntry) {
-    const detail = [formatEntryDetails(entry, allDayLabel, dateLocale).join("\n"), entry.notes]
-      .filter(Boolean)
-      .join("\n\n");
+    const when = formatEntryDetails(entry, allDayLabel, dateLocale);
+    if (entry.status === "done") when.push(doneLabel);
+    const detail = [when.join("\n"), entry.notes].filter(Boolean).join("\n\n");
     const buttons: Array<{
       text: string;
       style?: "default" | "cancel" | "destructive";
@@ -227,7 +228,13 @@ export default function CalendarScreen() {
             style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
           >
             <View style={styles.rowBody}>
-              <Text numberOfLines={1} style={styles.rowTitle}>
+              <Text
+                numberOfLines={1}
+                style={[styles.rowTitle, item.entry.status === "done" && styles.rowTitleDone]}
+                accessibilityLabel={
+                  item.entry.status === "done" ? `${item.entry.title}, ${doneLabel}` : undefined
+                }
+              >
                 {item.entry.title}
               </Text>
               {item.entry.notes ? (
@@ -310,6 +317,10 @@ function createStyles() {
       fontSize: 16,
       fontWeight: "500",
       color: native.label,
+    },
+    rowTitleDone: {
+      color: native.secondaryLabel,
+      textDecorationLine: "line-through",
     },
     rowNotes: {
       fontSize: 13,
