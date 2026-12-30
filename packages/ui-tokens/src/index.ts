@@ -7,6 +7,7 @@ export const proactiveStar = {
 } as const;
 
 export const APPEARANCE_PREFERENCES = ["system", "light", "dark"] as const;
+export * from "./chat-density.js";
 
 export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
 
