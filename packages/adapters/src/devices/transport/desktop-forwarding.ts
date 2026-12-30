@@ -1,7 +1,7 @@
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
 import { networkInterfaces } from "node:os";
-import { isTimeoutError } from "@rakazo/core";
+import { cancelResponseBody, isTimeoutError } from "@rakazo/core";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { deriveKey } from "@rakazo/core/node/signed-token";
 import { getLogger } from "@rakazo/logging";
@@ -168,7 +168,7 @@ export class DesktopDeviceForwarder {
       throw new Error(FORWARD_FAILED_MESSAGE, { cause: error });
     }
     if (!response.ok || !response.body) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       if (response.status === 409) throw new UserDeviceOfflineError();
       getLogger().warn("user device request forward failed", {
         "device.id": route.deviceId,
@@ -204,7 +204,7 @@ export class DesktopDeviceForwarder {
             ...(reason ? { revokeReason: reason } : {}),
             durationMs: Math.round(performance.now() - started),
           });
-        await response.body?.cancel();
+        cancelResponseBody(response);
       })
       .catch((error) =>
         getLogger().warn("user device disconnect forward failed", {

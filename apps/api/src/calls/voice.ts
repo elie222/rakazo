@@ -37,12 +37,11 @@ import {
   isDatabaseUnavailable,
   lockSpaceSettings,
   newestVoiceCredentialOrder,
-  Prisma,
   runAsSystemInTransaction,
   runAsTenant,
   selectVoicePreference,
+  transaction,
   voicePreferenceTarget,
-  withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
@@ -581,94 +580,90 @@ export async function persistVoiceCredential(
     : voiceCatalogEntry(input.provider)?.optionalTranscription
       ? input.transcriptionEnabled
       : undefined;
-  const cred = await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        const existing = await tx.userVoiceCredential.findFirst({
-          where: { userId: actor.userId, provider: input.provider },
-          orderBy: newestVoiceCredentialOrder,
-        });
-        const secret = await tx.secret.create({
-          data: {
-            id: stored.id,
-            userId: actor.userId,
-            spaceId: null,
-            kind: "voice",
-            ciphertext: stored.ciphertext,
-          },
-        });
-        const credential = !existing
-          ? await tx.userVoiceCredential.create({
-              data: {
-                userId: actor.userId,
-                provider: input.provider,
-                secretId: secret.id,
-                transcriptionEnabled,
-              },
-            })
-          : await tx.userVoiceCredential.update({
-              where: { id: existing.id },
-              data: { secretId: secret.id, transcriptionEnabled },
-            });
-        await lockSpaceSettings(tx, actor);
-        const target = await voicePreferenceTarget(tx, actor, input.scope);
-        const previousPreference = existing
-          ? await findVoicePreference(tx, target, existing.id)
-          : null;
-        const selectedVoiceId =
-          voiceId || (choicesChanged ? "" : previousPreference?.voiceId) || "";
-        const speechModel =
-          requestedSpeechModel !== undefined
-            ? requestedSpeechModel
-            : previousPreference?.speechModel;
-        await selectVoicePreference(tx, target, credential.id, selectedVoiceId, speechModel);
-        if (existing && choicesChanged) {
-          // The credential is account-wide but the account and each Space that overrides
-          // voice keep their own voice. Move every other copy whose voice the new server
-          // or model lacks onto the new default.
-          const stale = {
-            userId: actor.userId,
-            credentialId: existing.id,
-            voiceId: { notIn: validVoiceIds },
-          };
-          if (target.scope === "space") {
-            await tx.userVoicePreference.updateMany({
-              where: stale,
-              data: { voiceId: selectedVoiceId },
-            });
-          }
-          await runAsSystemInTransaction(
-            tx,
-            "move a voice connection's other Spaces onto its new server",
-            () =>
-              tx.spaceVoicePreference.updateMany({
-                where: {
-                  ...stale,
-                  spaceMember: { settingOverrides: { some: { setting: "voice" } } },
-                  ...(target.scope === "space" ? { spaceId: { not: actor.spaceId } } : {}),
-                },
-                data: { voiceId: selectedVoiceId },
-              }),
-          );
-        }
-        if (existing) {
-          await deleteUnreferencedCredentialSecret(tx, {
-            credentialKind: "voice",
-            credentialId: existing.id,
-            secretId: existing.secretId,
+  const cred = await transaction(
+    deps.prisma,
+    async (tx) => {
+      const existing = await tx.userVoiceCredential.findFirst({
+        where: { userId: actor.userId, provider: input.provider },
+        orderBy: newestVoiceCredentialOrder,
+      });
+      const secret = await tx.secret.create({
+        data: {
+          id: stored.id,
+          userId: actor.userId,
+          spaceId: null,
+          kind: "voice",
+          ciphertext: stored.ciphertext,
+        },
+      });
+      const credential = !existing
+        ? await tx.userVoiceCredential.create({
+            data: {
+              userId: actor.userId,
+              provider: input.provider,
+              secretId: secret.id,
+              transcriptionEnabled,
+            },
+          })
+        : await tx.userVoiceCredential.update({
+            where: { id: existing.id },
+            data: { secretId: secret.id, transcriptionEnabled },
+          });
+      await lockSpaceSettings(tx, actor);
+      const target = await voicePreferenceTarget(tx, actor, input.scope);
+      const previousPreference = existing
+        ? await findVoicePreference(tx, target, existing.id)
+        : null;
+      const selectedVoiceId = voiceId || (choicesChanged ? "" : previousPreference?.voiceId) || "";
+      const speechModel =
+        requestedSpeechModel !== undefined ? requestedSpeechModel : previousPreference?.speechModel;
+      await selectVoicePreference(tx, target, credential.id, selectedVoiceId, speechModel);
+      if (existing && choicesChanged) {
+        // The credential is account-wide but the account and each Space that overrides
+        // voice keep their own voice. Move every other copy whose voice the new server
+        // or model lacks onto the new default.
+        const stale = {
+          userId: actor.userId,
+          credentialId: existing.id,
+          voiceId: { notIn: validVoiceIds },
+        };
+        if (target.scope === "space") {
+          await tx.userVoicePreference.updateMany({
+            where: stale,
+            data: { voiceId: selectedVoiceId },
           });
         }
-        return {
-          ...credential,
-          isDefault: true,
-          voiceId: selectedVoiceId,
-          speechModel: speechModel ?? "",
-          realtimeModel: previousPreference?.realtimeModel,
-          server,
-        };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
+        await runAsSystemInTransaction(
+          tx,
+          "move a voice connection's other Spaces onto its new server",
+          () =>
+            tx.spaceVoicePreference.updateMany({
+              where: {
+                ...stale,
+                spaceMember: { settingOverrides: { some: { setting: "voice" } } },
+                ...(target.scope === "space" ? { spaceId: { not: actor.spaceId } } : {}),
+              },
+              data: { voiceId: selectedVoiceId },
+            }),
+        );
+      }
+      if (existing) {
+        await deleteUnreferencedCredentialSecret(tx, {
+          credentialKind: "voice",
+          credentialId: existing.id,
+          secretId: existing.secretId,
+        });
+      }
+      return {
+        ...credential,
+        isDefault: true,
+        voiceId: selectedVoiceId,
+        speechModel: speechModel ?? "",
+        realtimeModel: previousPreference?.realtimeModel,
+        server,
+      };
+    },
+    { serializable: true },
   );
   return toVoiceCredential({ ...cred, ...voiceLinkOf(plaintext) });
 }

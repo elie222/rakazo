@@ -9,7 +9,7 @@ import type {
   WorkspaceDirectoryRequest,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import { deadlineSignal } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { describeDesktopSandbox } from "../../providers/computer/desktop/desktop-sandbox.js";
 import { shouldSkipPortableWorkspaceFile } from "../../storage/workspace-save-policy.js";
@@ -50,7 +50,7 @@ export class HostComputerSandbox implements SandboxProvider {
       redirect: "error",
     });
     if (!response.ok || !response.body) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(
         "Local computer unavailable. Open the desktop app and enable local computer access.",
       );

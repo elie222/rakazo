@@ -14,7 +14,7 @@ import {
   WorkspaceSaveFailedError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { deadlineSignal, parseRetryAfter, retry } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal, parseRetryAfter, retry } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   RestoreFiles,
@@ -449,7 +449,7 @@ export class BoatFiles {
       throw new SandboxUnresponsiveError("Boat file upload failed");
     }
     const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
-    await response.body?.cancel().catch(() => undefined);
+    cancelResponseBody(response);
     if (!response.ok) throw transferError("upload", response.status, retryAfterMs);
   }
 
@@ -610,7 +610,7 @@ export class BoatFiles {
           }
           if (!response.ok) {
             const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
-            await response.body?.cancel().catch(() => undefined);
+            cancelResponseBody(response);
             throw new BoatDownloadAttemptError({
               publicError: transferError("download", response.status, retryAfterMs),
               retryable:

@@ -27,6 +27,7 @@ import {
   splitErrorToolResultImages,
   transformMessages,
 } from "@earendil-works/pi-ai/api/transform-messages";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeSensitiveText } from "../../../runtime/pi/pi-runtime-errors.js";
 import { modelStreamIdleTimeoutMs } from "../../../runtime/pi/pi-runtime-limits.js";
@@ -237,26 +238,19 @@ class Aborted extends Error {}
  * something at least on every retry and every streamed token and reads its input as it comes, so
  * a long silence means it is stuck.
  */
-function exchange<T>(step: Promise<T>, signal: AbortSignal | undefined, idleMs: number) {
-  let timer: NodeJS.Timeout | undefined;
-  let onAbort: (() => void) | undefined;
-  return Promise.race([
-    step,
-    new Promise<never>((_, reject) => {
-      if (idleMs > 0) {
-        timer = setTimeout(
-          () => reject(new Error("Claude Code stopped responding. Try again.")),
-          idleMs,
-        );
-      }
-      onAbort = () => reject(new Aborted("Request was aborted"));
-      if (signal?.aborted) onAbort();
-      signal?.addEventListener("abort", onAbort, { once: true });
-    }),
-  ]).finally(() => {
-    clearTimeout(timer);
-    if (onAbort) signal?.removeEventListener("abort", onAbort);
-  });
+async function exchange<T>(step: Promise<T>, signal: AbortSignal | undefined, idleMs: number) {
+  const deadline =
+    idleMs > 0
+      ? requestDeadline(idleMs, "Claude Code stopped responding. Try again.", signal)
+      : undefined;
+  try {
+    return await withAbort(step, deadline?.signal ?? signal);
+  } catch (error) {
+    if (signal?.aborted) throw new Aborted("Request was aborted");
+    throw error;
+  } finally {
+    deadline?.dispose();
+  }
 }
 
 /** Reads the CLI's next stream-json event. */

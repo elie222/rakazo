@@ -1,7 +1,6 @@
 import type { AdapterContext, GeneratedMedia, MediaSourceImage } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { cancelResponseBody, deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { z } from "zod";
 import type { ResolveHostname } from "../web/web-ssrf.js";
 import { fetchSafeWebBytes, readBodyCapped } from "../web/web-ssrf.js";
@@ -112,8 +111,7 @@ export async function requestImagesApiImage(
       redirect: "error",
     });
     if (!response.ok) {
-      // Not awaited: a cancel that never settles must not hold the error back.
-      void bestEffort("cancel media response", response.body?.cancel());
+      cancelResponseBody(response);
       throw mediaHttpError(response.status);
     }
     body = JSON.parse(

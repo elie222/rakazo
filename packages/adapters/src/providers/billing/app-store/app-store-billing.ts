@@ -11,7 +11,7 @@ import {
   APP_STORE_TOKEN_PREFIX,
   appStorePlanForProduct,
 } from "@rakazo/contracts";
-import { readBoundedJsonResponse } from "@rakazo/core";
+import { cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { storeSubscriptionSnapshot } from "../../../billing/store-snapshot.js";
 
@@ -146,7 +146,7 @@ export class AppStoreBillingProvider implements StoreBillingProvider {
     });
     if (response.ok)
       return statusesSchema.parse(await readBoundedJsonResponse(response, MAX_RESPONSE_BYTES));
-    await response.body?.cancel();
+    cancelResponseBody(response);
     if (response.status === 404 || response.status === 400) return null;
     throw new Error(`App Store subscription read failed with ${response.status}`);
   }

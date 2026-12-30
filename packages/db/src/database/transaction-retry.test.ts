@@ -1,7 +1,12 @@
 import { ClientError } from "@rakazo/core";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { TransactionConflictError, withTransactionRetry } from "./transaction-retry.js";
+import { Prisma } from "../generated/prisma/client.js";
+import {
+  TransactionConflictError,
+  transaction,
+  withTransactionRetry,
+} from "./transaction-retry.js";
 
 const conflict = (code: string) => Object.assign(new Error("transaction failed"), { code });
 const driverConflict = (originalCode: string) =>
@@ -92,5 +97,63 @@ describe("withTransactionRetry", () => {
 
     await expect(withTransactionRetry(operation)).rejects.toBe(error);
     expect(operation).toHaveBeenCalledOnce();
+  });
+});
+
+describe("transaction", () => {
+  it("runs Serializable isolation with automatic retry and logs the caller frame", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
+
+    const fakeTx = {} as Prisma.TransactionClient;
+    let calls = 0;
+    const $transaction = vi.fn(async (fn: (tx: Prisma.TransactionClient) => Promise<string>) => {
+      calls += 1;
+      if (calls === 1) throw driverConflict("40001");
+      return fn(fakeTx);
+    });
+    const prisma = { $transaction } as unknown as Parameters<typeof transaction>[0];
+
+    async function saveConfig() {
+      return transaction(prisma, async () => "saved", { serializable: true });
+    }
+
+    await expect(saveConfig()).resolves.toBe("saved");
+    expect($transaction).toHaveBeenCalledTimes(2);
+    expect($transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
+    expect(sink.events).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        message: "db.transaction.conflict_retried",
+        operation: expect.stringContaining("saveConfig"),
+        code: "40001",
+        attempt: 1,
+      }),
+    ]);
+  });
+
+  it("omits the options argument when none are provided", async () => {
+    const $transaction = vi.fn(async (fn: (tx: Prisma.TransactionClient) => Promise<number>) =>
+      fn({} as Prisma.TransactionClient),
+    );
+    const prisma = { $transaction } as unknown as Parameters<typeof transaction>[0];
+
+    await expect(transaction(prisma, async () => 42)).resolves.toBe(42);
+    expect($transaction).toHaveBeenCalledWith(expect.any(Function));
+  });
+
+  it("delegates retries to an enclosing withTransactionRetry without multiplying attempts", async () => {
+    const error = new TransactionConflictError("Changed while saving");
+    const $transaction = vi.fn().mockRejectedValue(error);
+    const prisma = { $transaction } as unknown as Parameters<typeof transaction>[0];
+
+    await expect(
+      withTransactionRetry(() => transaction(prisma, async () => "never", { serializable: true })),
+    ).rejects.toBe(error);
+    expect($transaction).toHaveBeenCalledTimes(3);
   });
 });
