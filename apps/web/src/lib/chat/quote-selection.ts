@@ -23,7 +23,7 @@ export function quoteDraftForSelection(
       : undefined;
   const text = truncateReplyQuote(selection.text.trim());
   // A send not stored yet has no message a reply can point at.
-  if (!message || !text || isPendingSendMessage(message)) return null;
+  if (!message || message.externalChat || !text || isPendingSendMessage(message)) return null;
   return { message, text };
 }
 

@@ -223,7 +223,13 @@ export class Speaker {
     await ensureVoiceConsent(spaceId, opts.scope, signal);
     signal.throwIfAborted();
     const body = await rpc.voice.prepare(
-      { text, voiceId: opts.voiceId, botId: opts.botId, scope: opts.scope },
+      {
+        text,
+        voiceId: opts.voiceId,
+        botId: opts.botId,
+        messageId: opts.messageId,
+        scope: opts.scope,
+      },
       { signal, context: { spaceId } },
     );
     if (!body.ready) {
@@ -253,6 +259,7 @@ export class Speaker {
             text,
             voiceId: opts.voiceId,
             botId: opts.botId,
+            messageId: opts.messageId,
             scope: opts.scope,
             callId: opts.callId,
           }),

@@ -30,7 +30,8 @@ export const ACCOUNT_EXPORT_PAGE_PATH = "/account-data/export";
 export const ACCOUNT_IMPORT_PAGE_PATH = "/account-data/import";
 
 export const ACCOUNT_EXPORT_FORMAT = "rakazo-account-export";
-export const ACCOUNT_EXPORT_VERSION = 1;
+// Version 1 readers would import direct chat messages without their privacy marker.
+export const ACCOUNT_EXPORT_VERSION = 2;
 export const ACCOUNT_EXPORT_MANIFEST_PATH = "manifest.json";
 /** Larger workspace files stay behind, matching the workspace export limit elsewhere. */
 export const ACCOUNT_EXPORT_MAX_HOME_FILE_BYTES = 8 * 1024 * 1024;
@@ -48,7 +49,7 @@ export type AccountExportExecutables = z.infer<typeof AccountExportExecutablesSc
 
 export const AccountExportManifestSchema = z.object({
   format: z.literal(ACCOUNT_EXPORT_FORMAT),
-  version: z.literal(ACCOUNT_EXPORT_VERSION),
+  version: z.literal([1, ACCOUNT_EXPORT_VERSION]),
   exportedAt: IsoDate,
   user: z.object({ name: z.string(), email: z.string(), timezone: z.string().nullable() }),
   spaces: z.array(z.object({ id: Id, name: z.string(), createdAt: IsoDate })),

@@ -136,6 +136,7 @@ export function latestCallReply(thread: ThreadSnapshot | null, replyRunId: strin
     .findLast(
       (message) =>
         message.role === "bot" &&
+        !message.externalChat &&
         !(message.id.startsWith("progress:") && replyFinished(thread, message)) &&
         (!replyRunId || message.runId === replyRunId),
     );

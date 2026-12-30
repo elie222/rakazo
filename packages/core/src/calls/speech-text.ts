@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { feedbackReceiptText } from "../messages/message-text.js";
 import { productTextLines } from "../messages/product-text.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
@@ -343,6 +343,10 @@ export function narrateTool(toolName: string): string | null {
 }
 
 /** What a voice reads from a message, leaving out tool activity. */
+export function speechFromMessage(message: Pick<ThreadMessage, "blocks" | "externalChat">): string {
+  return message.externalChat ? "" : speechFromBlocks(message.blocks);
+}
+
 export function speechFromBlocks(blocks: MessageBlock[]): string {
   return blocks
     .map((block) => {

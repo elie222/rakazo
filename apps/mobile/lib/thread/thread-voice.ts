@@ -5,7 +5,7 @@ import {
   memberName,
   nextAutoSpeakAction,
   resolvePersonaColorDef,
-  speechFromBlocks,
+  speechFromMessage,
 } from "@rakazo/core";
 import { cloudDefaultLabel } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -43,10 +43,6 @@ import {
 import { available as dictationAvailable } from "../voice/dictation";
 import { speakQueue, speakText } from "../voice/voice";
 import { speakerColorFor } from "./thread-message-text";
-
-function speakableMessageText(message: MobileMessage): string {
-  return speechFromBlocks(message.blocks);
-}
 
 /**
  * Reads a bot's finished reply aloud when the bot has auto-speak on and its chat is in front.
@@ -94,6 +90,7 @@ export function useAutoSpeakReply({
     autoSpoken.current = decision.messageId;
     void speakText(decision.text, {
       botId: currentBot.id,
+      messageId: decision.messageId,
       speaker: {
         name: currentBot.name,
         color: resolvePersonaColorDef(currentBot.id, currentBot.color).hex,
@@ -144,12 +141,12 @@ export function useSpeakMessages({
   return useCallback(
     (message: MobileMessage) => {
       // An active call owns the speaker; a manual read must not cut into it.
-      if (getCallSnapshot()) return;
+      if (message.externalChat || getCallSnapshot()) return;
       const startIndex = visibleMessages.findIndex((candidate) => candidate.id === message.id);
       const fromHere = startIndex === -1 ? [message] : visibleMessages.slice(startIndex);
       const items = fromHere.flatMap((candidate) => {
         if (candidate.role !== "bot") return [];
-        const text = speakableMessageText(candidate);
+        const text = speechFromMessage(candidate);
         if (!text) return [];
         const speakerBotId = candidate.botId ?? botId ?? members?.[0]?.botId ?? "";
         return [

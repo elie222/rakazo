@@ -9,7 +9,7 @@ import {
   recognitionLocaleTag,
   reduceThreadSnapshot,
   retryDelayMs,
-  speechFromBlocks,
+  speechFromMessage,
   voiceTiming,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -388,7 +388,7 @@ function watchReplies(
             if (snapshot !== previous) onThread(snapshot, reply);
             if (!reply) return;
             lastSeen = reply.id;
-            onNewReply(reply.id, speechFromBlocks(reply.blocks).trim(), reply.runId);
+            onNewReply(reply.id, speechFromMessage(reply).trim(), reply.runId);
           },
           controller.signal,
           requestContext,

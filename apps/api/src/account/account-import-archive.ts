@@ -234,7 +234,7 @@ export function parseManifest(bytes: Uint8Array): AccountExportManifest {
   if (format !== ACCOUNT_EXPORT_FORMAT) throw unreadable();
   const manifest = AccountExportManifestSchema.safeParse(parsed);
   if (manifest.success) return manifest.data;
-  if (version !== ACCOUNT_EXPORT_VERSION)
+  if (typeof version === "number" && version > ACCOUNT_EXPORT_VERSION)
     throw new AccountImportError("This export is from a newer version of Rakazo.");
   throw unreadable();
 }

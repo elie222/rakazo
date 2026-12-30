@@ -906,20 +906,20 @@ async function finalizeRunOnce(
           : { clientNonce: partialReplyClientNonce(input.runId) }),
       });
       messageId = message.id;
-      if (
-        input.outcome === "completed" &&
-        writableRun?.trigger === "routine" &&
-        writableRun.routineId
-      ) {
-        await pinRoutineReply(tx, writableRun.routineId, writableRun.userId, input, message.id);
+      const routine = writableRun?.trigger === "routine" ? writableRun : undefined;
+      if (input.outcome === "completed" && routine?.routineId) {
+        await pinRoutineReply(tx, routine.routineId, routine.userId, input, message.id);
       }
       const response = await appendEventInTransaction(tx, {
-        spaceId: input.spaceId,
-        threadId: input.threadId,
-        botId: input.botId,
+        ...scope,
         type: "thread.message.created",
         runId: input.runId,
-        payload: { messageId: message.id, role: "bot", blocks: replyBlocks },
+        payload: {
+          messageId: message.id,
+          role: "bot",
+          blocks: replyBlocks,
+          ...(message.externalChat ? { externalChat: true } : {}),
+        },
       });
       firstResponse = response.firstResponse;
     }

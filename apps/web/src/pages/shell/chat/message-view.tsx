@@ -225,7 +225,7 @@ export const MessageView = memo(function MessageView({
     replyRendered(message);
   }, [message]);
   const isLive = message.id.startsWith("progress:");
-  const quoteMessageId = message.id.includes(":") ? undefined : message.id;
+  const quoteMessageId = message.externalChat || message.id.includes(":") ? undefined : message.id;
 
   const pointPanel = use(PointPanelContext);
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
@@ -284,8 +284,11 @@ export const MessageView = memo(function MessageView({
   // Anchored below the speaker and reply line so the rail centers on the bubble itself.
   // A message with text and attachments anchors it on its first text bubble.
   const canReadAloud =
-    firstTextIndex !== -1 ||
-    message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
+    !message.externalChat &&
+    (firstTextIndex !== -1 ||
+      message.blocks.some(
+        (block) => block.kind === "feedback_receipt" || block.kind === "products",
+      ));
   const hoverAnchorIndex =
     firstTextIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : firstTextIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
@@ -297,7 +300,7 @@ export const MessageView = memo(function MessageView({
         message={message}
         side={own ? "start" : "end"}
         speakerName={speakerName ?? author?.name}
-        onReply={onReply}
+        onReply={message.externalChat ? undefined : onReply}
         onMarkUnread={onMarkUnread}
         markedUnread={markedUnread}
         pageTarget={isLive ? undefined : artifactTarget}

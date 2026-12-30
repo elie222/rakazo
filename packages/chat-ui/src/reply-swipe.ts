@@ -6,8 +6,11 @@ const REPLY_DISTANCE = 56;
 export const REPLY_OFFSET = 42;
 
 // Carousels and embedded apps own their drags.
-export function canSwipeToReply(message: Pick<ThreadMessage, "id" | "role" | "blocks">) {
+export function canSwipeToReply(
+  message: Pick<ThreadMessage, "id" | "role" | "blocks" | "externalChat">,
+) {
   return (
+    !message.externalChat &&
     canMarkMessageUnread(message) &&
     message.role !== "system" &&
     !isDeliveryMessage(message.blocks) &&

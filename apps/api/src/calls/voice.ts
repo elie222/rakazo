@@ -23,6 +23,7 @@ import {
 import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
+  Id,
   MIN_VOICE_API_KEY_LENGTH,
   SettingsScopeSchema,
 } from "@rakazo/contracts";
@@ -675,6 +676,17 @@ export async function persistVoiceCredential(
 
 export { disconnectVoiceCredential } from "./disconnect-voice.js";
 
+async function assertVoiceMessageAllowed(prisma: PrismaClient, messageId?: string) {
+  if (!messageId) return;
+  const message = await prisma.message.findUnique({
+    where: { id: messageId },
+    select: { externalChat: true },
+  });
+  if (message?.externalChat) {
+    throw new ClientError("BAD_REQUEST", "Private assistant messages cannot be read aloud.");
+  }
+}
+
 export async function prepareVoice(
   deps: VoiceDeps,
   actor: Actor,
@@ -682,10 +694,12 @@ export async function prepareVoice(
     text: string;
     voiceId?: string;
     botId?: string;
+    messageId?: string;
     scope?: SettingsScope;
     signal?: AbortSignal;
   },
 ) {
+  await assertVoiceMessageAllowed(deps.prisma, input.messageId);
   try {
     const target = await resolveVoiceTarget(deps, actor, input);
     if (voiceCatalogEntry(target.cred.provider)?.realtimeOnly) {
@@ -721,12 +735,14 @@ export async function synthesizeVoice(
     text: string;
     voiceId?: string;
     botId?: string;
+    messageId?: string;
     scope?: SettingsScope;
     callId?: string;
     signal?: AbortSignal;
   },
 ) {
   input.signal?.throwIfAborted();
+  await assertVoiceMessageAllowed(deps.prisma, input.messageId);
   const target = await resolveVoiceTarget(deps, actor, input);
   if (voiceCatalogEntry(target.cred.provider)?.realtimeOnly) {
     throw new ORPCError("BAD_REQUEST", {
@@ -909,6 +925,7 @@ export function mountVoiceHttpRoutes(
           callId: optionalString(body.callId)?.slice(0, 200),
           voiceId: optionalString((body as { voiceId?: unknown }).voiceId),
           botId: optionalString((body as { botId?: unknown }).botId),
+          messageId: Id.safeParse(body.messageId).data,
           scope: SettingsScopeSchema.safeParse((body as { scope?: unknown }).scope).data,
           signal: deadlineSignal(SPEAK_TIMEOUT_MS, c.req.raw.signal),
         }),

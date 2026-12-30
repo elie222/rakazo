@@ -202,6 +202,7 @@ export async function* exportMessagePages(
                 seq: true,
                 role: true,
                 blocks: true,
+                externalChat: true,
                 botId: true,
                 authorUserId: true,
                 runId: true,
@@ -224,7 +225,7 @@ export async function* exportMessagePages(
   }
 }
 
-type ThreadRunKind = "peer" | "background" | "ordinary";
+type ThreadRunKind = "peer" | "background" | "externalChat" | "ordinary";
 
 export function createThreadRunClassifier(prisma: MessageDb) {
   const cache = new Map<string, Promise<ThreadRunKind>>();
@@ -233,8 +234,9 @@ export function createThreadRunClassifier(prisma: MessageDb) {
     let kind = cache.get(runId);
     if (!kind) {
       const lookup: Promise<ThreadRunKind> = prisma.run
-        .findUnique({ where: { id: runId }, select: { trigger: true } })
+        .findUnique({ where: { id: runId }, select: { trigger: true, externalChatId: true } })
         .then((run) => {
+          if (run?.externalChatId != null) return "externalChat";
           if (run?.trigger === "bot_message") return "peer";
           return isBackgroundRunTrigger(run?.trigger) ? "background" : "ordinary";
         })
@@ -316,6 +318,7 @@ type MessageRow = {
   seq: number;
   role: string;
   blocks: Prisma.JsonValue;
+  externalChat: boolean;
   botId: string | null;
   authorUserId?: string | null;
   replyToMessageId?: string | null;
@@ -402,6 +405,7 @@ function toThreadMessage(
     seq: row.seq,
     role: row.role as ThreadMessage["role"],
     blocks: storedMessageBlocks(row).map(visibleTranscriptBlock),
+    ...(row.externalChat ? { externalChat: true as const } : {}),
     botId: row.botId ?? undefined,
     ...(author ? { author } : {}),
     replyToMessageId: row.replyToMessageId ?? undefined,

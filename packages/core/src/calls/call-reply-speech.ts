@@ -12,6 +12,7 @@ type CallMessage = {
   id: string;
   role?: string;
   runId?: string;
+  externalChat?: true;
   blocks: readonly MessageBlock[];
 };
 
@@ -80,6 +81,7 @@ export function createCallReplySpeech() {
    * it replaced. Messages the run posts any other way are not the reply being said.
    */
   const isNarration = (current: Reply, message: CallMessage) =>
+    !message.externalChat &&
     message.runId === current.runId &&
     message.role === "bot" &&
     !current.before.has(message.id) &&
@@ -109,7 +111,7 @@ export function createCallReplySpeech() {
       const current = replyFor(runId, messages);
       const liveIndex = liveMessageIndex(messages, runId);
       const live = messages[liveIndex];
-      if (!live) return "";
+      if (!live || live.externalChat) return "";
       current.shown ||= live.blocks.some((block) => block.kind === "progress" && block.shown);
       if (!current.shown) return "";
       const fresh: string[] = [];
@@ -139,7 +141,7 @@ export function createCallReplySpeech() {
         if (isNarration(current, message)) takeOver(current, message, true);
       }
       const live = messages[liveMessageIndex(messages, runId)];
-      if (live) {
+      if (live && !live.externalChat) {
         current.said = keysOf(liveSentences(live.blocks, false));
         const last = live.blocks.at(-1);
         const tail = last?.kind === "progress" && last.activity ? live.blocks.at(-2) : last;

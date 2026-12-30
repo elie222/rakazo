@@ -1,7 +1,7 @@
 import type { AdapterContext, VoiceProvider, VoiceSynthesizeRequest } from "@rakazo/adapter-kit";
 import { VoiceProviderRefusedError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { withAbort } from "@rakazo/core";
+import { ClientError, withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, safeIsSpaceOwner, visibleBotWhere } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -13,9 +13,12 @@ export async function loadBotVoiceId(prisma: PrismaClient, actor: Actor, botId: 
   const visible = visibleBotWhere(actor.userId, await safeIsSpaceOwner(prisma, actor));
   const bot = await prisma.bot.findFirst({
     where: { id: botId, spaceId: actor.spaceId, AND: [visible] },
-    select: { voiceId: true },
+    select: { voiceId: true, externalChatId: true },
   });
   if (!bot) throw new IsolationError();
+  if (bot.externalChatId) {
+    throw new ClientError("BAD_REQUEST", "Private assistant messages cannot be read aloud.");
+  }
   return bot.voiceId;
 }
 

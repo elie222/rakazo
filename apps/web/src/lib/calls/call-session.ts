@@ -19,7 +19,7 @@ import {
   newClientId,
   pendingCallSecretAsk,
   progressMessageId,
-  speechFromBlocks,
+  speechFromMessage,
   spokenMemory,
   withBotSpeech,
 } from "@rakazo/core";
@@ -867,7 +867,7 @@ function reactToThread() {
   speakAsWritten(replyRunId, thread?.messages ?? []);
   const lastBot = latestCallReply(thread, replyRunId);
   if (lastBot && !spokenMessageIds.has(lastBot.id) && replyFinished(thread, lastBot)) {
-    const text = speechFromBlocks(lastBot.blocks);
+    const text = speechFromMessage(lastBot);
     const ask = lastBot.blocks.find((block) => block.kind === "ask" && block.status !== "answered");
     const secretAsk = ask && isSecretAskBlock(ask);
     const approvalAsk = ask && isApprovalAskBlock(ask);

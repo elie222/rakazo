@@ -108,6 +108,7 @@ export function projectMessages(
         seq: event.seq,
         role,
         blocks,
+        ...(payload.externalChat === true ? { externalChat: true } : {}),
         botId: event.botId ?? undefined,
         ...payloadAuthor(payload),
         runId: event.runId ?? undefined,

@@ -23,7 +23,7 @@ import {
   replyPageBlocks,
   selectableMessageText,
   skippableMessageImages,
-  speechFromBlocks,
+  speechFromMessage,
 } from "@rakazo/core";
 import { imageSkipActionLabel, skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -271,14 +271,14 @@ export const MessageRow = memo(function MessageRow({
           onPress: markdown.toggle,
         }
       : undefined;
+    const includeReply = !readOnly && !message.externalChat;
     const includeQuote =
-      !readOnly &&
+      includeReply &&
       !message.id.startsWith("progress:") &&
       hasQuotableText(message.role, message.blocks);
     const includeReact = !readOnly && canReactToThreadMessage(message);
     // The call already reads replies aloud; a second voice would talk over it.
-    const includeSpeak =
-      message.role === "bot" && !onCall && Boolean(speechFromBlocks(message.blocks));
+    const includeSpeak = message.role === "bot" && !onCall && Boolean(speechFromMessage(message));
     const includeSelect = messageText.trim().length > 0;
     const includeSelectMessages = canSelectMessage(message);
     const includeCopyId = canMarkMessageUnread(message);
@@ -340,7 +340,7 @@ export const MessageRow = memo(function MessageRow({
           }
         : undefined;
     const menuActions = [
-      ...(!readOnly ? [{ name: "reply", text: t`Reply`, onPress: reply }] : []),
+      ...(includeReply ? [{ name: "reply", text: t`Reply`, onPress: reply }] : []),
       ...(includeUnread ? [{ name: "unread", text: t`Mark as unread`, onPress: markUnread }] : []),
       ...(pinAction ? [pinAction] : []),
       ...(includeQuote ? [{ name: "quote", text: t`Cite`, onPress: quote }] : []),
@@ -391,7 +391,7 @@ export const MessageRow = memo(function MessageRow({
       pin: pinAction,
       reactions: MESSAGE_REACTIONS,
       include: {
-        reply: !readOnly,
+        reply: includeReply,
         quote: includeQuote,
         react: includeReact,
         speak: includeSpeak,
@@ -412,7 +412,7 @@ export const MessageRow = memo(function MessageRow({
           : [],
         groups: [
           [
-            ...(!readOnly
+            ...(includeReply
               ? [
                   {
                     name: "reply",

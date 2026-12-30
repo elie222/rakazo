@@ -421,6 +421,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const blocks = (payload.blocks as ThreadMessage["blocks"] | undefined) ?? [];
     const id = String(payload.messageId ?? event.id ?? `msg:${cursor ?? 0}`);
     const known = prev.messages.find((message) => message.id === id);
+    const privacy =
+      payload.externalChat === true || known?.externalChat ? { externalChat: true as const } : {};
     // An attachment edit changes a saved user message in place. An unloaded older message
     // comes back with the edit when the reader pages to it.
     if (event.type === "thread.message.updated" && payload.role === "user") {
@@ -431,7 +433,9 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
         {
           ...prev,
           cursor,
-          messages: known ? upsertMessageById(prev.messages, { ...known, blocks }) : prev.messages,
+          messages: known
+            ? upsertMessageById(prev.messages, { ...known, blocks, ...privacy })
+            : prev.messages,
         },
         id,
         skipped,
@@ -446,6 +450,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       ...(seq === undefined ? {} : { seq }),
       role: (payload.role as ThreadMessage["role"] | undefined) ?? "bot",
       blocks,
+      ...privacy,
       botId: event.botId ?? (typeof payload.botId === "string" ? payload.botId : undefined),
       runId: event.runId,
       // An update can leave the call id out — the `end_call` marker does — so keep the one

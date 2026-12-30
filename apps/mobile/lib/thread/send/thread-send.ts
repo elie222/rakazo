@@ -147,11 +147,13 @@ export function useThreadSend({
   }
   /** A reply to a whole message quotes nothing, so it takes the place of any quotes. */
   function replyToMessage(message: MobileMessage | null) {
+    if (message?.externalChat) return;
     setReplyTarget(message);
     setReplyQuotes(NO_QUOTES);
     if (message) composerRef.current?.focus();
   }
   function addQuote(message: MobileMessage, text: string, comment = "") {
+    if (message.externalChat) return;
     const quotes = replyTarget ? replyQuotes : NO_QUOTES;
     const existing = quotes.findIndex(
       (quote) => quote.message.id === message.id && quote.text === text,
@@ -505,7 +507,7 @@ export function useThreadSend({
   );
 
   async function react(message: MobileMessage, reaction: MessageReaction) {
-    if (readOnly) return false;
+    if (readOnly || message.externalChat) return false;
     const targetBotId = botId;
     const targetGroupId = groupId;
     if (!targetBotId && !targetGroupId) return false;

@@ -377,7 +377,13 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
     if (!isCurrentSpeech(epoch)) return false;
     const prepared = await rpc(
       "voice/prepare",
-      { text, voiceId: opts.voiceId, botId: opts.botId, scope: opts.scope },
+      {
+        text,
+        voiceId: opts.voiceId,
+        botId: opts.botId,
+        messageId: opts.messageId,
+        scope: opts.scope,
+      },
       { requestContext },
     );
     if (!isCurrentSpeech(epoch)) return false;
@@ -537,7 +543,13 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       if (await onDevice) return toUtterances(text);
       const prepared = await rpc(
         "voice/prepare",
-        { text, voiceId: opts.voiceId, botId: opts.botId, scope: opts.scope },
+        {
+          text,
+          voiceId: opts.voiceId,
+          botId: opts.botId,
+          messageId: opts.messageId,
+          scope: opts.scope,
+        },
         { requestContext: await context, signal },
       );
       if (!prepared.ready) throw new NoVoice();
@@ -756,6 +768,7 @@ async function renderUtterance(
             text,
             voiceId: opts.voiceId,
             botId: opts.botId,
+            messageId: opts.messageId,
             callId: opts.callId,
             scope: opts.scope,
           }),

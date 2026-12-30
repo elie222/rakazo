@@ -388,6 +388,7 @@ export function threadsRoutes(ctx: RouterContext) {
                 return shouldForwardPeerThreadEvent(event);
               case "background":
                 return shouldForwardBackgroundThreadEvent(event);
+              case "externalChat":
               case "ordinary":
                 return true;
             }
@@ -408,7 +409,15 @@ export function threadsRoutes(ctx: RouterContext) {
             };
             continue;
           }
-          yield event;
+          if (
+            (event.type === "thread.message.created" || event.type === "thread.message.updated") &&
+            event.payload.externalChat !== true &&
+            (await classifyRun(event.runId)) === "externalChat"
+          ) {
+            yield { ...event, payload: { ...event.payload, externalChat: true } };
+          } else {
+            yield event;
+          }
         }
       }),
       send: authed.threads.send.handler(({ context, input }) =>

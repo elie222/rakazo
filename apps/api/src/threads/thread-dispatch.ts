@@ -487,6 +487,7 @@ export async function sendThreadMessage(
           seq: message.seq,
           role: "user",
           blocks: blocks.map(visibleTranscriptBlock),
+          ...(message.externalChat ? { externalChat: true } : {}),
           author,
           callId,
           alertUserIds,

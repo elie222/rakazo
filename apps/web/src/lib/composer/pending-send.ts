@@ -15,6 +15,7 @@ export type PendingSend = SendState & {
   threadId?: string;
   clientNonce: string;
   text: string;
+  externalChat?: true;
   /** The chat's newest message seq when the send began. */
   afterSeq: number;
   replyToMessageId?: string;
@@ -65,6 +66,7 @@ export function withPendingSends(
       seq: ++seq,
       role: "user" as const,
       blocks: send.text ? [{ kind: "text" as const, text: send.text }] : [],
+      ...(send.externalChat ? { externalChat: true as const } : {}),
       ...(send.replyToMessageId ? { replyToMessageId: send.replyToMessageId } : {}),
       ...(send.replyQuote ? { replyQuote: send.replyQuote } : {}),
       ...(send.replyQuotes?.length ? { replyQuotes: send.replyQuotes } : {}),

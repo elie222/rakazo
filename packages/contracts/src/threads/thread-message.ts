@@ -49,6 +49,7 @@ export const ThreadMessageSchema = z.object({
   seq: z.number().int().nonnegative(),
   role: MessageRole,
   blocks: z.array(MessageBlock),
+  externalChat: z.literal(true).optional(),
   botId: Id.optional(),
   author: MessageAuthorSchema.optional(),
   replyToMessageId: Id.optional(),
@@ -79,8 +80,11 @@ export const CartItemSchema = z.object({
 });
 export type CartItem = z.infer<typeof CartItemSchema>;
 
-export function canReactToThreadMessage(message: Pick<ThreadMessage, "id" | "blocks">): boolean {
+export function canReactToThreadMessage(
+  message: Pick<ThreadMessage, "id" | "blocks" | "externalChat">,
+): boolean {
   return (
+    !message.externalChat &&
     !message.id.startsWith("progress:") &&
     !message.id.startsWith("subagent:") &&
     !message.blocks.some((block) => block.kind === "channel_message")

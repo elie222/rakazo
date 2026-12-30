@@ -1,11 +1,9 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { ThreadMessage } from "@rakazo/contracts";
 import { isRunWorking } from "../runs/run-state.js";
-import { speechFromBlocks } from "./speech-text.js";
+import { speechFromMessage } from "./speech-text.js";
 
-export type AutoSpeakMessage = {
-  id: string;
+export type AutoSpeakMessage = Pick<ThreadMessage, "id" | "blocks" | "externalChat"> & {
   role: string;
-  blocks: MessageBlock[];
 };
 
 export type AutoSpeakDecision =
@@ -51,7 +49,7 @@ export function nextAutoSpeakAction(input: {
     return { action: "wait" };
   }
   if (!lastBot || lastBot.id === input.lastSpokenMessageId) return { action: "wait" };
-  const text = speechFromBlocks(lastBot.blocks).trim();
+  const text = speechFromMessage(lastBot).trim();
   if (!text) return { action: "seed", messageId: lastBot.id };
   return { action: "speak", messageId: lastBot.id, text };
 }

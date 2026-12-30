@@ -248,24 +248,24 @@ export function useComposerActions({
   // Keep the armed reply even when its parent leaves the loaded page: the
   // server resolves a paged-out target and degrades a deleted one to a plain
   // reply instead of failing the send.
-  const activeReplyTarget = replyTarget;
   const activeReplyQuotes = replyTarget ? replyQuotes : NO_QUOTES;
   // The armed reply as one value: any pick or comment since is a newer reply.
-  const armedReply = useRef({ target: activeReplyTarget, quotes: activeReplyQuotes });
-  armedReply.current = { target: activeReplyTarget, quotes: activeReplyQuotes };
+  const armedReply = useRef({ target: replyTarget, quotes: activeReplyQuotes });
+  armedReply.current = { target: replyTarget, quotes: activeReplyQuotes };
   /** Arms these quotes; the first one's message is the reply target. */
   const armQuotes = useCallback((quotes: readonly ArmedQuote[]) => {
     setReplyTarget(quotes[0]?.message ?? null);
     setReplyQuotes(quotes.length ? quotes : NO_QUOTES);
   }, []);
   const clearReply = useCallback(() => armQuotes(NO_QUOTES), [armQuotes]);
-  /** A reply to a whole message quotes nothing, so it takes the place of any quotes. */
   const replyToMessage = useCallback((message: ThreadMessage) => {
+    if (message.externalChat) return;
     setReplyTarget(message);
     setReplyQuotes(NO_QUOTES);
   }, []);
   const addQuote = useCallback(
     (message: ThreadMessage, text: string) => {
+      if (message.externalChat) return;
       // Quotes armed in another chat cannot travel with this one.
       const quotes = armedReply.current.quotes.filter(
         (quote) => quote.message.threadId === message.threadId,
@@ -676,6 +676,7 @@ export function useComposerActions({
             ...(groupTarget ? {} : { threadId: expectedThreadId }),
             clientNonce,
             text: pendingText,
+            ...(expectedAssistant ? { externalChat: true } : {}),
             afterSeq: sendAfterSeq(
               [baseline],
               current.filter(
@@ -957,7 +958,7 @@ export function useComposerActions({
     onAttachmentPick,
     removeAttachment,
     discardThreadAttachments,
-    replyTarget: activeReplyTarget,
+    replyTarget,
     replyQuotes: activeReplyQuotes,
     replyToMessage,
     addQuote,

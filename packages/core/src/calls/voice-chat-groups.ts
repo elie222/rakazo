@@ -10,6 +10,7 @@ export type VoiceChatMessage = {
   role: string;
   runId?: string;
   callId?: string;
+  externalChat?: true;
   createdAt?: string;
   blocks: MessageBlock[];
 };
@@ -56,7 +57,9 @@ function groupMessages<T extends VoiceChatMessage>(
   const segments = new Map<string, number>();
   for (const message of messages) {
     const joinsByRun = message.role === "bot" && message.runId && openRunIds.has(message.runId);
-    const callId = message.callId ?? (joinsByRun ? activeCallId : undefined);
+    const callId = message.externalChat
+      ? undefined
+      : (message.callId ?? (joinsByRun ? activeCallId : undefined));
     if (activeCallId !== callId) {
       activeCallId = callId;
       open = undefined;
