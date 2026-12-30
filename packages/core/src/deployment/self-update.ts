@@ -1,5 +1,7 @@
-/** The repository a stock Rakazo deployment tracks. */
-export const OFFICIAL_REPO_URL = "https://github.com/elie222/rakazo";
+import { OFFICIAL_REPO_URL } from "@rakazo/contracts";
+
+export { OFFICIAL_REPO_URL };
+
 /**
  * The same repository under the organization it is moving to. GitHub redirects the old address, so
  * an install cloned from either one tracks the official repository and pulls its published images.

@@ -8,7 +8,14 @@ import {
   isClientUpdateRequiredError,
   parseClientBuild,
   parseMinimumClientBuilds,
+  repoDocUrl,
 } from "./client-build.js";
+
+it("links to a page in the repository's docs", () => {
+  expect(repoDocUrl("self-host-accounts.md#server-admin-setup")).toBe(
+    "https://github.com/elie222/rakazo/blob/main/docs/self-host-accounts.md#server-admin-setup",
+  );
+});
 
 describe("client builds", () => {
   it("names a build by its UTC build time", () => {

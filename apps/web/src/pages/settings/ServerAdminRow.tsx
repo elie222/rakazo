@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Me } from "@rakazo/contracts";
+import { repoDocUrl } from "@rakazo/contracts";
 import { serverAdminCopy } from "@rakazo/i18n/server-admin";
 import { Button, buttonVariants, useCopyText } from "@rakazo/ui-web";
 import { useState } from "react";
@@ -21,7 +22,7 @@ export function ServerAdminRow({
   const guide = (
     <a
       className="text-body-sm underline underline-offset-2"
-      href="https://github.com/elie222/rakazo/blob/main/docs/self-host-accounts.md#server-admin-setup"
+      href={repoDocUrl("self-host-accounts.md#server-admin-setup")}
       target="_blank"
       rel="noopener noreferrer"
     >

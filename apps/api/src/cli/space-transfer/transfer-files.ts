@@ -5,7 +5,7 @@ import {
   LocalAgentHomeStore,
   MEETING_TRANSCRIPT_STORAGE_PREFIX,
 } from "@rakazo/adapters";
-import { OFFICIAL_REPO_URL } from "@rakazo/core";
+import { repoDocUrl } from "@rakazo/contracts";
 import type { LocalRehearsal } from "./transfer-local.js";
 import type { Row } from "./transfer-selection.js";
 import { TransferError } from "./transfer-selection.js";
@@ -16,7 +16,7 @@ const STORAGE_SETUP =
   "To transfer stored files, configure separate object storage on each server. " +
   "On the source, migrate local artifacts with `shared-storage artifacts` and local bot homes " +
   "with `home-storage migrate`. " +
-  `See ${OFFICIAL_REPO_URL}/blob/main/docs/self-host-space-transfer.md`;
+  `See ${repoDocUrl("self-host-space-transfer.md")}`;
 
 /**
  * The stored files that move with the rows, by object key: chat files and page pictures under

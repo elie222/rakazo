@@ -1,4 +1,5 @@
 import { Trans } from "@lingui/react/macro";
+import { repoDocUrl } from "@rakazo/contracts";
 
 export function PasswordResetUnavailable() {
   return (
@@ -17,7 +18,7 @@ export function PasswordResetUnavailable() {
       </p>
       <p>
         <a
-          href="https://github.com/elie222/rakazo/blob/main/docs/self-host-accounts.md#verification-and-password-recovery-email"
+          href={repoDocUrl("self-host-accounts.md#verification-and-password-recovery-email")}
           target="_blank"
           rel="noreferrer"
           className="font-medium text-foreground underline"

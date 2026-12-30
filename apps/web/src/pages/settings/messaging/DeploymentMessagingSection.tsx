@@ -4,6 +4,7 @@ import type {
   DeploymentMessagingProvider,
   MessagingStatus,
 } from "@rakazo/contracts";
+import { repoDocUrl } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import {
   Button,
@@ -60,7 +61,7 @@ export function DeploymentMessagingSection({
         ) : null}{" "}
         <a
           className="underline underline-offset-2"
-          href="https://github.com/elie222/rakazo/blob/main/docs/self-host-integrations.md#messaging-apps"
+          href={repoDocUrl("self-host-integrations.md#messaging-apps")}
           target="_blank"
           rel="noopener noreferrer"
         >
