@@ -312,7 +312,7 @@ export function byokTrialRenewalOffered(status: BillingStatus): boolean {
  * whose own computer limit is spent this period, or the credits that pay for computer time along
  * with the rest of the plan, which the member may have spent elsewhere.
  */
-export type ComputerHoursOut = "trial" | "cancelled_trial" | "plan" | "credits" | "credits_plan";
+type ComputerHoursOut = "trial" | "cancelled_trial" | "plan" | "credits" | "credits_plan";
 
 export function computerHoursOut(status: BillingStatus): ComputerHoursOut {
   if (status.state === "trialing") return status.cancelAtPeriodEnd ? "cancelled_trial" : "trial";
