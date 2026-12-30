@@ -17,7 +17,6 @@ import {
   computerLeaseTopic,
   computerServesBot,
   expireComputerExecutionLeases,
-  isUniqueViolation,
   lockRows,
   runsOnComputer,
   withTransactionRetry,
@@ -235,27 +234,26 @@ export async function acquireDedicatedScreenLeaseFence(
         select: { leaseFence: true },
       });
       const fence = Math.max(input.runFence, latest?.leaseFence ?? 0) + 1;
-      try {
-        const created = await tx.computerExecutionLease.create({
-          data: {
+      const [created] = await tx.computerExecutionLease.createManyAndReturn({
+        data: [
+          {
             computerId: input.computerId,
             botId: input.botId,
             runId: input.runId,
             fence,
             expiresAt,
           },
-          select: { fence: true },
-        });
-        return {
-          computerId: input.computerId,
-          botId: input.botId,
-          runId: input.runId,
-          fence: created.fence,
-        };
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new ComputerBusyError();
-        throw error;
-      }
+        ],
+        skipDuplicates: true,
+        select: { fence: true },
+      });
+      if (!created) throw new ComputerBusyError();
+      return {
+        computerId: input.computerId,
+        botId: input.botId,
+        runId: input.runId,
+        fence: created.fence,
+      };
     }),
   );
 }
@@ -384,31 +382,30 @@ export async function acquireComputerExecutionLease(
           ownsRun,
         );
       }
-      try {
-        const created = await tx.computerExecutionLease.create({
-          data: {
+      const [created] = await tx.computerExecutionLease.createManyAndReturn({
+        data: [
+          {
             computerId: input.computerId,
             botId: input.botId,
             runId: input.runId,
             fence: 1,
             expiresAt,
           },
-          select: { fence: true },
-        });
-        return validateAcquiredComputerLease(
-          tx,
-          {
-            computerId: input.computerId,
-            botId: input.botId,
-            runId: input.runId,
-            fence: created.fence,
-          },
-          ownsRun,
-        );
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new ComputerBusyError();
-        throw error;
-      }
+        ],
+        skipDuplicates: true,
+        select: { fence: true },
+      });
+      if (!created) throw new ComputerBusyError();
+      return validateAcquiredComputerLease(
+        tx,
+        {
+          computerId: input.computerId,
+          botId: input.botId,
+          runId: input.runId,
+          fence: created.fence,
+        },
+        ownsRun,
+      );
     }),
   );
 }
