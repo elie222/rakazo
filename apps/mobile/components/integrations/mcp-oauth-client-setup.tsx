@@ -17,6 +17,7 @@ import { openExternalUrl } from "../../lib/platform/open-url";
 import { useSave } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ErrorText } from "../ui/error-text";
 import { RowMenu } from "../ui/row-menu";
 import { connectionInputStyle } from "./integrations-styles";
 
@@ -185,9 +186,7 @@ export function McpOAuthClientSetup({
       />
 
       {saveAndSignIn.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {errorText(saveAndSignIn.error, t`Could not sign in`)}
-        </Text>
+        <ErrorText>{errorText(saveAndSignIn.error, t`Could not sign in`)}</ErrorText>
       ) : null}
 
       <View style={styles.actions}>
@@ -250,6 +249,5 @@ function createStyles() {
     linkText: { color: native.label, ...typeScale.secondary, fontWeight: "500", flexShrink: 1 },
     input: connectionInputStyle(tokens),
     actions: { gap: 8, marginTop: 8 },
-    error: { color: tokens.destructive, ...typeScale.secondary },
   });
 }

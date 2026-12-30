@@ -8,10 +8,10 @@ import { useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, taggedQueryKey, useSave } from "../../lib/query/query";
@@ -221,9 +221,7 @@ function MemoryNoteEditor(params: NoteParams) {
       {state === "failed" && error ? (
         <LoadFailure message={error} onRetry={() => void refetch()} />
       ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <ErrorText>{error}</ErrorText>
       ) : null}
       {note && state !== "gone" && !locked && isDeletableMemoryDocument(note.path) ? (
         <SettingsGroup>
@@ -253,6 +251,5 @@ function createStyles() {
       lineHeight: 21,
     },
     secondary: { color: native.secondaryLabel, fontSize: 15 },
-    error: { color: mobileTokens().destructive, fontSize: 13 },
   });
 }

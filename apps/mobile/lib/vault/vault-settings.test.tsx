@@ -56,6 +56,7 @@ vi.mock("../../components/native/native-action-button", () => ({
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: { tertiaryLabel: "tertiary-label" },
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));

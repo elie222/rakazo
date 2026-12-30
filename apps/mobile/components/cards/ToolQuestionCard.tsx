@@ -13,6 +13,7 @@ import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
+import { ErrorText } from "../ui/error-text";
 import { MenuPicker } from "../ui/menu-picker";
 import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
@@ -221,12 +222,7 @@ export function ToolQuestionCard({
             </>
           )}
           {answer.error ? (
-            <Text
-              accessibilityRole="alert"
-              style={[typeScale.caption, { color: tokens.destructive }]}
-            >
-              {errorText(answer.error, t`Could not submit this answer`)}
-            </Text>
+            <ErrorText>{errorText(answer.error, t`Could not submit this answer`)}</ErrorText>
           ) : null}
         </>
       ) : status === "pending" ? null : (
