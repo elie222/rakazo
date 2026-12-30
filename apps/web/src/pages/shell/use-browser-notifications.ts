@@ -18,7 +18,7 @@ import {
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
 import type { RakazoDesktop } from "../../lib/platform/desktop";
-import { desktopBridge } from "../../lib/platform/desktop";
+import { desktopBridge, focusAppWindow } from "../../lib/platform/desktop";
 import { macAppsSignalled } from "../../lib/platform/desktop-mac-apps";
 import { queryClient } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -142,7 +142,7 @@ async function showNotification(
   shown.add(notification);
   notification.onclose = () => shown.delete(notification);
   notification.onclick = () => {
-    window.focus();
+    focusAppWindow();
     openChat();
     notification.close();
   };

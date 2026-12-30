@@ -43,6 +43,7 @@ import {
   registerDesktopAppearance,
   systemUsesDarkColors,
 } from "../system/appearance.js";
+import { keepInTray } from "../system/background.js";
 import { DESKTOP_PUSH_BUILD } from "../system/desktop-push.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { LocalSignup } from "../this-computer/local-signup.js";
@@ -681,6 +682,7 @@ export function createWindow(
     popup.webContents.on("will-redirect", (details) => capture(details));
     popup.webContents.on("will-navigate", (details) => capture(details));
   });
+  if (process.platform === "win32") keepInTray(win);
   win.on("show", () => warmWindows.delete(win));
   win.on("close", (event) => {
     if (

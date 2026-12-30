@@ -289,7 +289,7 @@ describe("desktop deep-link events", () => {
       Pick<App, "on" | "relaunch">;
     const reopen = vi.fn();
     registerDeepLinkHandlers(app, {
-      initialArgv: ["Rakazo.exe", "--point-ask", "rakazo://app/old-bot"],
+      initialArgv: ["Rakazo.exe", "--point-ask", "--opened-at-sign-in", "rakazo://app/old-bot"],
       isOpening: () => false,
       reopen,
       onClosedPageServer: vi.fn(),

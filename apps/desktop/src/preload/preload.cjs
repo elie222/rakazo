@@ -89,6 +89,14 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   appearance: {
     set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
   },
+  ...(process.platform === "win32" && {
+    background: {
+      get: () => ipcRenderer.invoke("desktop.background.get"),
+      set: (setting, on) => ipcRenderer.invoke("desktop.background.set", setting, on),
+      show: () => ipcRenderer.invoke("desktop.background.show"),
+      onHidden: subscribe("desktop.background.hidden"),
+    },
+  }),
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },

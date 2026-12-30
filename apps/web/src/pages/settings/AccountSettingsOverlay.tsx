@@ -75,6 +75,7 @@ import { AvatarPackPicker } from "../shell/bots/avatar-pack-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
+import { BackgroundSettings } from "./BackgroundSettings";
 import { ServerAdminRow } from "./ServerAdminRow";
 
 export type SettingsGeneralProps = {
@@ -443,6 +444,7 @@ export function GeneralSettingsPanels({
             </SettingsRow>
           </div>
         ) : null}
+        <BackgroundSettings />
       </SettingsGroup>
 
       {organizations.length > 1 && me?.chatPreferences?.unifiedInbox !== undefined ? (

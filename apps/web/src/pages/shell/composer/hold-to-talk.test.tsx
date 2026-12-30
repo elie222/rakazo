@@ -99,6 +99,31 @@ describe("hold to talk", () => {
     act(() => emit({ status: "listening", transcript: text }));
   }
 
+  it("drops an unsent recording when the window goes to the tray, not words already sent", () => {
+    let hidden = () => {};
+    vi.stubGlobal("rakazoDesktop", {
+      background: {
+        onHidden: (listener: () => void) => {
+          hidden = listener;
+          return () => {};
+        },
+      },
+    });
+    act(() => root?.render(<Harness key="desktop" onText={onText} />));
+    vi.stubGlobal("rakazoDesktop", undefined);
+    act(() => hidden());
+    expect(dictation.stop).not.toHaveBeenCalled();
+
+    pointer(button("Hold to talk"), "pointerdown");
+    Object.assign(dictation.state, { status: "transcribing" });
+    act(() => hidden());
+    expect(dictation.stop).not.toHaveBeenCalled();
+    Object.assign(dictation.state, { status: "listening" });
+    act(() => hidden());
+    expect(dictation.stop).toHaveBeenCalledWith("cancel");
+    expect(container?.querySelector("[data-testid=hold-to-talk-strip]")).toBeNull();
+  });
+
   it.each(["pointerup", "pointercancel", "pointermove"])(
     "ignores %s from a second finger during a hold",
     (type) => {

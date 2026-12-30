@@ -11,7 +11,7 @@ import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { installMiniChat } from "../mini-chat/install.js";
 import { navigateWindowToDeepLink } from "../windows/deep-link.js";
-import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
+import { revealApp, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
 
 const FOCUS_COMPOSER = `(() => {
@@ -128,8 +128,7 @@ export function registerDesktopTrayQuickAsk(
   ) {
     if (desktop.quitting) return null;
     if (win) {
-      if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
-      revealSecondInstanceWindow(win);
+      revealApp(win);
     } else {
       reopen(focusComposer);
     }
@@ -352,7 +351,7 @@ export function registerDesktopTrayQuickAsk(
   });
 
   function startTray() {
-    if (desktop.quitting) return;
+    if (desktop.quitting || tray) return;
     void bestEffort(
       "create desktop tray",
       (async () => {
@@ -378,6 +377,7 @@ export function registerDesktopTrayQuickAsk(
             if (event.ctrlKey || !mini.toggle()) showMenu();
           });
         }
+        if (platform === "win32") tray.on("click", () => reveal(false));
         const detachLocale = onDesktopLocaleChange(() => {
           void bestEffort("translate desktop tray menu", (async () => refreshMenu())());
         });
@@ -386,10 +386,12 @@ export function registerDesktopTrayQuickAsk(
           detachLocale();
           tray?.destroy();
           tray = undefined;
+          desktop.trayReady = false;
         });
         tray.setToolTip("Rakazo");
         if (isMac) updateUnreadTitle();
         refreshMenu();
+        desktop.trayReady = true;
       })(),
     );
   }

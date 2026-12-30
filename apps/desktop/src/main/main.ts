@@ -565,6 +565,7 @@ async function recoverFromCrashedSave(
 }
 function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
   if (isSetupSaveInProgress()) return;
+  desktop.launchHidden = false;
   const joining = appOpener.pending();
   const url = desktop.currentTargetUrl;
   const opening = joining ?? (url === null ? null : appOpener.open(url));
@@ -941,6 +942,7 @@ app.whenReady().then(async () => {
     applyPendingLinks: () => deepLinks?.applyPending(),
   });
   const openInitialServer = async (url: string) => {
+    tray.beforeFirstWindow();
     if (!(await appOpener.open(url))) return;
     commitPendingAppSwitch();
     destroySetupWindow();

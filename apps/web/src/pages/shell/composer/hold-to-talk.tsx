@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { dictation } from "../../../lib/calls/dictation";
 import { beginDraftDictation } from "../../../lib/composer/composer-draft";
+import { desktopBridge } from "../../../lib/platform/desktop";
 
 /** How far the finger travels up before the recording locks hands-free. */
 export const LOCK_DISTANCE_PX = 64;
@@ -124,6 +125,15 @@ export function useHoldToTalk({
     setLift(0);
     dictation.stop("cancel");
   }, []);
+
+  useEffect(
+    () =>
+      desktopBridge()?.background?.onHidden(() => {
+        // As when leaving the chat: words already being transcribed are kept.
+        if (recordingRef.current && dictation.state.status !== "transcribing") cancel();
+      }),
+    [cancel],
+  );
 
   const lock = useCallback(() => {
     gesture.current = null;

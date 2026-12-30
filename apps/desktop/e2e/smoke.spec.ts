@@ -54,6 +54,32 @@ test.afterEach(async () => {
   }
 });
 
+test("starts hidden at sign-in, but shows unfinished setup", async () => {
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("fixture has no port");
+  const launch = (env: Record<string, string>) =>
+    electron.launch({
+      args: [".", "--opened-at-sign-in"],
+      cwd: path.resolve(import.meta.dirname, ".."),
+      env: { ...process.env, RAKAZO_PERFORMANCE_USER_DATA: userData, ...env },
+    });
+  app = await launch({ RAKAZO_FORCE_SETUP: "1" });
+  await shownWindow(app);
+  await app.close();
+
+  const url = `http://127.0.0.1:${address.port}/`;
+  app = await launch({ RAKAZO_WEB_URL: url });
+  const visible = () =>
+    app!.evaluate(
+      ({ BrowserWindow }, target) =>
+        BrowserWindow.getAllWindows()
+          .filter((win) => win.webContents.getURL() === target && !win.webContents.isLoading())
+          .map((win) => win.isVisible()),
+      url,
+    );
+  await expect.poll(visible).toEqual([false]);
+});
+
 test("launches with a narrow preload bridge and an isolated renderer", async () => {
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("fixture has no port");
@@ -98,6 +124,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
   expect(renderer.bridgeKeys).toEqual([
     "appIcon",
     "appearance",
+    ...(process.platform === "win32" ? ["background"] : []),
     "badge",
     "bots",
     "clipboard",

@@ -6,5 +6,8 @@
   ${ifNot} ${isUpdated}
     RMDir /r "$APPDATA\Microsoft\Windows\Start Menu\Programs\Rakazo Apps"
     RMDir /r "$APPDATA\Rakazo Apps"
+    ; Start with Windows, written by src/main/system/background.ts.
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Rakazo"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Rakazo"
   ${endIf}
 !macroend
