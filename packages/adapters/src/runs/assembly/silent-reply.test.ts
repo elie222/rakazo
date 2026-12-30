@@ -18,11 +18,13 @@ describe("silent reply sentinel", () => {
     expect(isExactNoResponse("\u200B\u200B\u200B")).toBe(true);
     expect(isExactNoResponse("\uFEFF")).toBe(true);
     expect(isExactNoResponse("\u2060")).toBe(true);
-    expect(isExactNoResponse("   ")).toBe(true);
+    expect(isExactNoResponse("   ")).toBe(false);
   });
 
-  it("does not treat empty or visible text as an invisible reply", () => {
+  it("does not treat empty, blank or visible text as an invisible reply", () => {
     expect(isExactNoResponse("")).toBe(false);
+    expect(isExactNoResponse("   ")).toBe(false);
+    expect(isExactNoResponse("  The draft is posted.  ")).toBe(false);
     expect(isInvisibleOnlyText("")).toBe(false);
     expect(isExactNoResponse("\u200Bdone")).toBe(false);
     expect(isInvisibleOnlyText("\u200Bdone")).toBe(false);
