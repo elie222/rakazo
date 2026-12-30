@@ -49,14 +49,15 @@ export async function sendAsUser(
       const started = performance.now();
       const confirmingImages =
         input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
-      // Only read the sender's display name and lesson state here. Resolve access
-      // and validate the selected thread before exposing any admission result.
+      // Bot sends read the author's name with the binding after taking the thread lock.
       const [setup, target, author, teaching] = await Promise.all([
         input.expectedExternalChat
           ? { needsModel: false, hasDeployment: false, creditsAvailable: false }
           : sendModelAccess(deps, actor, confirmingImages),
         resolveThreadTarget(deps.prisma, actor, input),
-        loadMessageAuthor(deps.prisma, actor.userId),
+        input.botId && !input.helperReply
+          ? undefined
+          : loadMessageAuthor(deps.prisma, actor.userId),
         input.botId ? teachingHoldsChat(deps.prisma, actor, input.botId) : false,
       ]);
       const resolved = performance.now();

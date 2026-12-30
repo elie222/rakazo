@@ -8,6 +8,10 @@ import { mcpToolAllowed, mcpToolName } from "./mcp-tool-permissions.js";
 
 const directRoutes = new WeakSet<ConnectorRoute>();
 
+export function modelVisible({ server }: { server: Pick<McpServer, "transport" | "endpoint"> }) {
+  return assistantConnectionMode(server) !== "direct";
+}
+
 type Connection = {
   mode: keyof typeof tools;
   serverId: string;

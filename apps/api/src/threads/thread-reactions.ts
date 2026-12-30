@@ -24,7 +24,7 @@ import {
   enqueueRunsNeedingContinue,
   sendRunClientNonce,
 } from "./send-receipt.js";
-import { lockDirectChatRoute } from "./thread-external-chat.js";
+import { lockBotChat } from "./thread-external-chat.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { lockAndLoadGroupMembers } from "./thread-target.js";
 
@@ -54,7 +54,7 @@ export async function reactToThreadMessage(
     const members =
       target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
     if (target.kind === "bot") {
-      if (await lockDirectChatRoute(tx, actor, target))
+      if ((await lockBotChat(tx, actor, target)).route)
         throw new ClientError("BAD_REQUEST", "This assistant chat accepts plain text messages.");
     } else {
       await lockRows(tx, { threads: target.threadId });

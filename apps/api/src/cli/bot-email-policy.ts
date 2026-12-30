@@ -1,10 +1,11 @@
 // Operator-only: bot-email-policy.js status <email> | limit <email> <0..1000> | replies|approvals <email> on|off | allow|deny <email> <recipient>
+
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters/key-provider";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { createDb, runAsSystem } from "@rakazo/db";
+import { createDb, lockRows, runAsSystem } from "@rakazo/db";
 
 export async function runBotEmailPolicy(
   args: readonly string[],
@@ -47,7 +48,7 @@ export async function runBotEmailPolicy(
         });
         if (matches.length !== 1) throw new Error("No single account has that email");
         const userId = matches[0]!.id;
-        await tx.$queryRaw`SELECT id FROM "user" WHERE id=${userId} FOR NO KEY UPDATE`;
+        await lockRows(tx, { user: userId }, { mode: "noKeyUpdate" });
         const select = {
           botEmailDailyLimit: true,
           botEmailRepliesEnabled: true,

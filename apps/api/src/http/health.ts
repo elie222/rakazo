@@ -1,4 +1,5 @@
 import { isPrivateNetworkAddress } from "@rakazo/contracts/network-host";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
 import { databaseOutage, isPoolCheckoutTimeout } from "@rakazo/db";
 import { logSinkHealth } from "@rakazo/logging";
@@ -90,14 +91,14 @@ function unmapped(address: string): string {
 async function withinDeadline(
   check: Promise<"ok" | "failed">,
 ): Promise<"ok" | "failed" | "timeout"> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), DATABASE_CHECK_TIMEOUT_MS);
-  });
+  const deadline = requestDeadline(DATABASE_CHECK_TIMEOUT_MS, "Database check timed out");
   try {
-    return await Promise.race([check, timeout]);
+    return await withAbort(check, deadline.signal);
+  } catch (error) {
+    if (deadline.signal.aborted) return "timeout";
+    throw error;
   } finally {
-    clearTimeout(timer);
+    deadline.dispose();
   }
 }
 

@@ -11,7 +11,14 @@ import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
-import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
+import {
+  assertLeaseHeld,
+  isSpaceMember,
+  LeaseHeldError,
+  lockRows,
+  runAsSystem,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
   countSpaceMeetingsForDay,
@@ -372,14 +379,7 @@ export class MeetingCalendarService {
           const calendarId = connection.externalCalendarId ?? recovered?.calendarId;
           if (!calendarId) return;
 
-          const member = await prisma.spaceMember.findFirst({
-            where: {
-              spaceId: connection.spaceId,
-              userId: connection.userId,
-              member: { user: { deactivatedAt: null } },
-              space: { deletionClaimId: null },
-            },
-          });
+          const member = await isSpaceMember(prisma, connection, { activeAccount: true });
           const enabled = this.options.enabled(connection.spaceId);
           // An imported calendar can arrive before the destination permits its Space.
           if (!enabled && member && !connection.disconnecting && provider.schedulesPerSession) {
@@ -589,7 +589,7 @@ export class MeetingCalendarService {
               const cancelled = await prisma.$transaction(async (tx) => {
                 await assertLeaseHeld(tx, lease);
                 const connected = await this.lockConnectedCalendar(tx, connectionId);
-                await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
+                await lockRows(tx, { meeting_sessions: sessionId });
                 const session = await tx.meetingSession.findFirst({
                   where: { id: sessionId },
                   select: { externalId: true, closedAt: true, status: true },

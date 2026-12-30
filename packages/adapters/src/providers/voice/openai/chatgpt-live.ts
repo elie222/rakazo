@@ -5,7 +5,7 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { ClientError, deadlineSignal, retry } from "@rakazo/core";
+import { ClientError, cancelResponseBody, deadlineSignal, retry } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   CODEX_RESIDENCY_HEADER,
@@ -232,7 +232,7 @@ async function openSession(
       throw new VoiceProviderUnavailableError(undefined, { cause });
     });
     if (!response.ok) {
-      await bestEffort("cancel ChatGPT live refusal", response.body?.cancel());
+      cancelResponseBody(response);
       log.warn("ChatGPT refused a live call", { status: response.status });
       throw callRefusal(response.status);
     }

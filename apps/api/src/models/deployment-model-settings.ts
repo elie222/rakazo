@@ -22,7 +22,8 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { Prisma, recordSecurityEvent, runAsSystem, withTransactionRetry } from "@rakazo/db";
+import type { Prisma } from "@rakazo/db";
+import { recordSecurityEvent, runAsSystem, transaction } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import { modelConnectionRefusal } from "./model-credentials.js";
@@ -110,61 +111,60 @@ export async function updateDeploymentModelSettings(
       ? deploymentSecret(data.deploymentModelCredentialCipher)
       : undefined;
 
-  const result = await withTransactionRetry(() =>
-    runAsSystem("update the deployment model", () =>
-      deps.prisma.$transaction(
-        async (tx) => {
-          const current = await tx.deploymentSettings.findUnique({
-            where: { id: "default" },
-            select: SAVED,
-          });
-          const before = current?.deploymentModelCredentialCipher;
-          if (input.provider === null && !before) return { saved: current };
-          if (input.provider !== null && !available(deps, current)) {
-            throw new ClientError("BAD_REQUEST", "This server's model is set by its operator");
-          }
-          if (keptSecret && before !== keptSecret) {
-            throw new ClientError("CONFLICT", "The model settings changed. Try again.");
-          }
-          if (
-            keptSecret &&
-            current?.deploymentModelProvider === data.deploymentModelProvider &&
-            current?.deploymentModelId === data.deploymentModelId
-          )
-            return { saved: current };
-          await tx.deploymentSettings.upsert({
-            where: { id: "default" },
-            create: { id: "default", ...data },
-            update: data,
-          });
-          if (newSecret) await savedSecretIn(deps, tx, newSecret.ref);
-          const cleanup =
-            before && before !== data.deploymentModelCredentialCipher
-              ? deploymentSecret(before)
-              : undefined;
-          if (cleanup) await recordSecretCleanup(deps, tx, cleanup);
-          return {
-            saved: { ...data, modelCreditsEnabled: current?.modelCreditsEnabled ?? false },
-            cleanup,
-            event: {
-              type:
-                input.provider === null
-                  ? ("credential.deleted" as const)
-                  : before
-                    ? ("credential.changed" as const)
-                    : ("credential.created" as const),
-              userId: actor.userId,
-              spaceId: actor.spaceId,
-              metadata: {
-                procedure: "models.deployment.update",
-                kind: "deployment_model",
-                provider: data.deploymentModelProvider ?? current?.deploymentModelProvider ?? null,
-              },
+  const result = await runAsSystem("update the deployment model", () =>
+    transaction(
+      deps.prisma,
+      async (tx) => {
+        const current = await tx.deploymentSettings.findUnique({
+          where: { id: "default" },
+          select: SAVED,
+        });
+        const before = current?.deploymentModelCredentialCipher;
+        if (input.provider === null && !before) return { saved: current };
+        if (input.provider !== null && !available(deps, current)) {
+          throw new ClientError("BAD_REQUEST", "This server's model is set by its operator");
+        }
+        if (keptSecret && before !== keptSecret) {
+          throw new ClientError("CONFLICT", "The model settings changed. Try again.");
+        }
+        if (
+          keptSecret &&
+          current?.deploymentModelProvider === data.deploymentModelProvider &&
+          current?.deploymentModelId === data.deploymentModelId
+        )
+          return { saved: current };
+        await tx.deploymentSettings.upsert({
+          where: { id: "default" },
+          create: { id: "default", ...data },
+          update: data,
+        });
+        if (newSecret) await savedSecretIn(deps, tx, newSecret.ref);
+        const cleanup =
+          before && before !== data.deploymentModelCredentialCipher
+            ? deploymentSecret(before)
+            : undefined;
+        if (cleanup) await recordSecretCleanup(deps, tx, cleanup);
+        return {
+          saved: { ...data, modelCreditsEnabled: current?.modelCreditsEnabled ?? false },
+          cleanup,
+          event: {
+            type:
+              input.provider === null
+                ? ("credential.deleted" as const)
+                : before
+                  ? ("credential.changed" as const)
+                  : ("credential.created" as const),
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            metadata: {
+              procedure: "models.deployment.update",
+              kind: "deployment_model",
+              provider: data.deploymentModelProvider ?? current?.deploymentModelProvider ?? null,
             },
-          };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
+          },
+        };
+      },
+      { serializable: true },
     ),
   ).catch(async (error: unknown) => {
     if (newSecret) await cleanUpUnsavedSecret(deps, newSecret);

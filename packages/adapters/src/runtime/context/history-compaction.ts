@@ -2,7 +2,7 @@ import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapte
 import { historyCompactJob } from "@rakazo/adapter-kit";
 import { blocksToAgentHistoryText, botMessageContext, sliceWellFormed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { recordUsage, runAsTenant, storedMessageBlocks } from "@rakazo/db";
+import { isSpaceMember, recordUsage, runAsTenant, storedMessageBlocks } from "@rakazo/db";
 import { getLogger, unwrapJobPayload } from "@rakazo/logging";
 import type {
   ConfiguredMemoryProvider,
@@ -243,10 +243,7 @@ export async function compactHistory(
   if (
     requesterId &&
     requesterId !== thread.userId &&
-    !(await deps.prisma.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: thread.spaceId, userId: requesterId } },
-      select: { id: true },
-    }))
+    !(await isSpaceMember(deps.prisma, { spaceId: thread.spaceId, userId: requesterId }))
   ) {
     return;
   }

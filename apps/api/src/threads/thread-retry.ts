@@ -17,11 +17,7 @@ import * as z from "zod";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { enqueueRunsNeedingContinue } from "./send-receipt.js";
-import {
-  assertLocalAssistantChat,
-  lockDirectChatRoute,
-  sameExternalChat,
-} from "./thread-external-chat.js";
+import { assertLocalAssistantChat, lockBotChat, sameExternalChat } from "./thread-external-chat.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { lockAndLoadGroupMembers } from "./thread-target.js";
 
@@ -108,7 +104,7 @@ export async function retryThreadRun(
       const members =
         target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
       const externalChat =
-        target.kind === "bot" ? await lockDirectChatRoute(tx, actor, target) : undefined;
+        target.kind === "bot" ? (await lockBotChat(tx, actor, target)).route : undefined;
       if (externalChat) assertLocalAssistantChat(deps.env.localAssistantChat);
       if (target.kind === "group") await lockRows(tx, { threads: target.threadId });
       const assertRetryRoute = (run: {

@@ -1,5 +1,5 @@
 import type { Prisma } from "@rakazo/db";
-import { mcpServerIn, serverSecretIn, serverSecretOwner } from "@rakazo/db";
+import { lockRows, mcpServerIn, serverSecretIn, serverSecretOwner } from "@rakazo/db";
 import { advisoryLock } from "../../locks/advisory-lock.js";
 import { McpCredentialRefusedError } from "./mcp-oauth-provider.js";
 
@@ -62,8 +62,7 @@ export async function commitMaterial(
   if (!server) throw new McpCredentialRefusedError("MCP server is unavailable");
   if (server.endpoint !== snapshot.server.endpoint || server.secretId !== snapshot.server.secretId)
     return false;
-  if (server.secretId)
-    await tx.$queryRaw`SELECT id FROM secrets WHERE id = ${server.secretId} FOR UPDATE`;
+  if (server.secretId) await lockRows(tx, { secrets: server.secretId });
   const current = server.secretId
     ? await tx.secret.findFirst({
         where: { id: server.secretId, ...serverSecretIn(context) },

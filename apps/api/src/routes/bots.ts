@@ -499,7 +499,7 @@ export function botsRoutes(ctx: RouterContext) {
             botId: input.botId,
             isPrimary: input.isPrimary,
             proactiveEnabled: input.proactiveEnabled,
-            externalChat: externalChatChange(input, deps.env.localAssistantChat),
+            externalChat: externalChatChange(input, deps.env.localAssistantChat, context.actor),
             emitBotUpdated:
               input.externalChatId !== undefined ||
               input.isPrimary !== undefined ||

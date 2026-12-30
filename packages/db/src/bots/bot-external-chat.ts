@@ -10,6 +10,7 @@ type ChatPin = Pick<Bot, "externalChatId" | "externalChatRevision">;
 export type ExternalChatChange = {
   id: string;
   revision: number;
+  lockAssignments: (tx: Prisma.TransactionClient) => Promise<unknown>;
   verify: (
     tx: Prisma.TransactionClient,
     scope: Pick<Actor, "spaceId" | "userId"> & {

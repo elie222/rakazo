@@ -22,7 +22,8 @@ function setupThreadStore(options: { runStatus?: string; leaseFence?: number } =
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const { sql } = Prisma.sql(strings, ...values);
-      if (sql.includes("FROM threads") && sql.includes("FOR UPDATE")) callOrder.push("lock-thread");
+      if (sql.includes('FROM "threads"') && sql.includes("FOR UPDATE"))
+        callOrder.push("lock-thread");
       return [{ id: "row-1" }];
     }),
     thread: {

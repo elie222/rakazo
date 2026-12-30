@@ -1,6 +1,9 @@
 import { abortableDelay, deadlineSignal, withAbort } from "@rakazo/core/async";
+import { readBoundedJsonResponse } from "@rakazo/core/http-response";
+import { ProviderHttpError, providerHttp } from "../../../network/provider-http.js";
 
 const ORIGIN = "http://127.0.0.1:23373";
+const MAX_RESPONSE_BYTES = 1_000_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 const DISCOVERY_TIMEOUT_MS = 20_000;
 const ASK_TIMEOUT_MS = 120_000;
@@ -119,27 +122,29 @@ export class Beeper {
     url.search = new URLSearchParams(params).toString();
     const requestSignal = deadlineSignal(REQUEST_TIMEOUT_MS, signal);
     requestSignal.throwIfAborted();
-    const headers = { Authorization: `Bearer ${this.#token}`, Accept: "application/json" };
-    if (body) headers["Content-Type"] = "application/json";
     let response;
     try {
-      response = await this.#fetch(url, {
+      response = await providerHttp({
+        url: url.href,
         method: body ? "POST" : "GET",
-        body: body && JSON.stringify(body),
-        headers,
-        redirect: "error",
+        bearerToken: this.#token,
+        headers: { Accept: "application/json" },
+        body,
         signal: requestSignal,
+        fetch: this.#fetch,
       });
-    } catch {
+    } catch (error) {
       requestSignal.throwIfAborted();
+      if (error instanceof ProviderHttpError) {
+        if (allowMissing && error.status === 404) return undefined;
+        throw new Error(`Beeper Desktop returned HTTP ${error.status}.`);
+      }
       throw new Error(
         body ? "Beeper Desktop send status is unknown." : "Could not reach Beeper Desktop.",
       );
     }
-    if (allowMissing && response.status === 404) return undefined;
-    if (!response.ok) throw new Error(`Beeper Desktop returned HTTP ${response.status}.`);
     try {
-      return await response.json();
+      return await readBoundedJsonResponse(response, MAX_RESPONSE_BYTES, requestSignal);
     } catch {
       requestSignal.throwIfAborted();
       throw new Error(

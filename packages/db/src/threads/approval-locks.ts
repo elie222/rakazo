@@ -1,9 +1,6 @@
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { lockRows } from "../database/row-locks.js";
-import {
-  THREAD_LOCK_TRANSACTION_OPTIONS,
-  withTransactionRetry,
-} from "../database/transaction-retry.js";
+import { THREAD_LOCK_TRANSACTION_OPTIONS, transaction } from "../database/transaction-retry.js";
 
 // A chat can advance while cards are scanned. Read the latest committed rows after
 // locking instead of invalidating the transaction for unrelated chat activity.
@@ -12,7 +9,7 @@ export function withMcpApprovalTransaction<T>(
   work: (tx: Prisma.TransactionClient) => Promise<T>,
   options = THREAD_LOCK_TRANSACTION_OPTIONS,
 ) {
-  return withTransactionRetry(() => prisma.$transaction(work, options));
+  return transaction(prisma, work, options);
 }
 
 export async function lockApprovalThreads(tx: Prisma.TransactionClient, ids: string[]) {

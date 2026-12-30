@@ -287,6 +287,7 @@ export * from "./providers/partner-program/dub/dub-partner-program.js";
 export * from "./providers/secret-store/infisical/infisical-secret-store.js";
 export {
   AppTriggerRegistry,
+  type AppTriggerRuntimeEnv,
   configuredAppTriggerRegistry,
 } from "./providers/triggers/configured.js";
 export {

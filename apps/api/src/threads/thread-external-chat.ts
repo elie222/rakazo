@@ -1,7 +1,8 @@
+import { isStopMessage } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError, callIdFromClientNonce } from "@rakazo/core";
+import { ClientError, callIdFromClientNonce, runStatusSources } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { lockRows, personalOrganizationSlug } from "@rakazo/db";
+import { conversationRunsWhere, lockRows, personalOrganizationSlug } from "@rakazo/db";
 import type { sendThreadMessage } from "./thread-dispatch.js";
 import type { ThreadTarget } from "./thread-target.js";
 
@@ -33,33 +34,46 @@ export function assertLocalAssistantChat(enabled: boolean | undefined) {
     );
 }
 
-export async function lockDirectChatRoute(
+export async function lockBotChat(
   tx: Prisma.TransactionClient,
   actor: Actor,
   target: Extract<ThreadTarget, { kind: "bot" }>,
+  { stopping = false } = {},
 ) {
   await lockRows(tx, { threads: target.threadId });
   // Binding changes hold the thread. An archive can also change a bound bot without it.
-  if (!hasExternalChat(await readDirectChatRoute(tx, actor, target))) return;
+  const snapshot = await readBotChat(tx, actor, target);
+  const author =
+    snapshot?.authorName == null ? undefined : { id: actor.userId, name: snapshot.authorName };
+  if (!hasExternalChat(snapshot)) return { author, route: undefined };
+  if (stopping) {
+    const runs = await tx.run.findMany({
+      where: { ...conversationRunsWhere(target.threadId), status: runStatusSources("cancelled") },
+      select: { id: true },
+    });
+    await lockRows(tx, { runs: runs.map(({ id }) => id) }, { mode: "noKeyUpdate" });
+  }
   await lockRows(tx, { bots: target.botId }, { mode: "share" });
-  const row = await readDirectChatRoute(tx, actor, target);
-  if (!row || !hasExternalChat(row)) return;
+  const row = await readBotChat(tx, actor, target);
+  if (!row || !hasExternalChat(row)) return { author, route: undefined };
   const { externalChatId, externalChatRevision, ownerChat } = row;
   if (!ownerChat || !externalChatId || externalChatRevision == null)
     throw new ClientError(
       "FORBIDDEN",
       "This assistant chat is available only in its owner's private chat.",
     );
-  return { externalChatId, externalChatRevision };
+  return { author, route: { externalChatId, externalChatRevision } };
 }
 
-async function readDirectChatRoute(
+async function readBotChat(
   tx: Prisma.TransactionClient,
   actor: Actor,
   target: Extract<ThreadTarget, { kind: "bot" }>,
 ) {
-  const [row] = await tx.$queryRaw<Array<PinnedChat & { ownerChat: boolean }>>`
-    SELECT b."externalChatId", b."externalChatRevision",
+  const [row] = await tx.$queryRaw<
+    Array<PinnedChat & { ownerChat: boolean; authorName: string | null }>
+  >`
+    SELECT b."externalChatId", b."externalChatRevision", u.name AS "authorName",
       CASE WHEN b."externalChatId" IS NOT NULL AND b."externalChatRevision" IS NOT NULL
         THEN b."userId" = ${actor.userId} AND b."archivedAt" IS NULL
           AND b."conversationMode" = 'private'
@@ -75,6 +89,7 @@ async function readDirectChatRoute(
         ELSE false
       END AS "ownerChat"
     FROM threads t JOIN bots b ON b."spaceId" = t."spaceId"
+    LEFT JOIN "user" u ON u.id = ${actor.userId}
     WHERE t.id = ${target.threadId} AND t."spaceId" = ${actor.spaceId} AND b.id = ${target.botId}`;
   return row;
 }
@@ -85,14 +100,14 @@ export function directChatAdmission(
   withRoutines: boolean,
 ) {
   return async (tx: Prisma.TransactionClient, chat: Extract<ThreadTarget, { kind: "bot" }>) => {
-    const route = await lockDirectChatRoute(tx, actor, chat);
-    admitExternalChatSend(route, input, withRoutines);
-    return route;
+    const locked = await lockBotChat(tx, actor, chat, { stopping: isStopMessage(input) });
+    admitExternalChatSend(locked.route, input, withRoutines);
+    return locked;
   };
 }
 
 function admitExternalChatSend(
-  route: Awaited<ReturnType<typeof lockDirectChatRoute>>,
+  route: Awaited<ReturnType<typeof lockBotChat>>["route"],
   input: Parameters<typeof sendThreadMessage>[3],
   withRoutines: boolean,
 ) {

@@ -9,6 +9,7 @@ import {
   cancelRunsInTransaction,
   createPendingSteeringRun,
   databaseOutage,
+  isSpaceMember,
   lockRows,
   RunHistoryWriteError,
   retryWhileDatabaseUnavailable,
@@ -86,15 +87,8 @@ export async function findContinuableRun(
         })
       : null,
     row.trigger === "user" && row.status === "queued" && row.leaseFence === 0
-      ? deps.prisma.spaceMember.findUnique({
-          where: {
-            spaceId_userId: { spaceId: row.spaceId, userId: row.userId },
-            space: { pausedAt: null },
-            member: { user: { deactivatedAt: null } },
-          },
-          select: { id: true },
-        })
-      : null,
+      ? isSpaceMember(deps.prisma, row, { activeAccount: true, notPaused: true })
+      : false,
   ]);
   const run = { ...row, sourceMessage, routine };
   // Logs and security events raised by this run's tools name its account and space.
@@ -117,11 +111,7 @@ export async function findContinuableRun(
   }
   // A miss still needs the individual checks and the cancellation locks below.
   if (eligible) return run;
-  const membership = () =>
-    deps.prisma.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-      select: { id: true },
-    });
+  const membership = () => isSpaceMember(deps.prisma, run);
   const [deactivated, paused, member] = await Promise.all([
     accountDeactivated(deps.prisma, run.userId),
     spacePaused(deps.prisma, run.spaceId),

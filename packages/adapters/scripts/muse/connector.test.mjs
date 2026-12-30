@@ -165,9 +165,10 @@ test("Rakazo discovers only Ask and sends each approved Muse turn once to its pa
   const directChat = chats.find(({ id }) => id === "second");
   const messages = new Map();
   const page = (items) => Response.json({ items, hasMore: false });
-  const fetchBeeper = async (url, { method, headers, body }) => {
+  const fetchBeeper = async (input, { method, headers, body }) => {
+    const url = new URL(input);
     assert.equal(url.origin, "http://127.0.0.1:23373");
-    assert.equal(headers.Authorization, `Bearer ${beeperToken}`);
+    assert.equal(new Headers(headers).get("Authorization"), `Bearer ${beeperToken}`);
     if (url.pathname === "/v1/accounts") {
       return Response.json([
         { accountID, network: "Muse", status: "connected", user: { id: "self" } },

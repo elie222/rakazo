@@ -59,15 +59,17 @@ function fixture(overrides = {}) {
   const receipts = [];
   const before = overrides.before ?? page([]);
   const current = new Map();
-  const request = async (url, options) => {
+  const request = async (input, options) => {
+    const url = new URL(input);
+    const headers = new Headers(options.headers);
     assert.equal(url.origin, "http://127.0.0.1:23373");
     assert.equal(options.redirect, "error");
-    assert.equal(options.headers.Authorization, "Bearer test-token");
+    assert.equal(headers.get("Authorization"), "Bearer test-token");
     options.signal.throwIfAborted();
     requests.push({ method: options.method, path: url.pathname });
     if (options.method === "POST") {
       assert.equal(url.pathname, messagesPath);
-      assert.equal(options.headers["Content-Type"], "application/json");
+      assert.equal(headers.get("Content-Type"), "application/json");
       sends.push(JSON.parse(options.body));
       return overrides.post
         ? overrides.post()

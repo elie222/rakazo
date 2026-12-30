@@ -4,6 +4,7 @@ import {
   expireModelCredits,
   hasFinalModelCost,
   JsonColumnMismatchError,
+  lockRows,
   MICROS_PER_DOLLAR,
   Prisma,
   RECONCILED_ESTIMATE_COST_SOURCE,
@@ -483,7 +484,7 @@ export function createModelCreditReconciler(deps: {
         await Promise.all(
           drifted.slice(offset, offset + 5).map(({ organizationId }) =>
             prisma.$transaction(async (tx) => {
-              await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+              await lockRows(tx, { model_credit_accounts: organizationId });
               const account = await tx.modelCreditAccount.findUnique({ where: { organizationId } });
               if (!account) return;
               const total = await tx.billingAuditEvent.aggregate({

@@ -17,6 +17,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
   isOwnerRole,
+  isSpaceMember,
   runAsSystem,
   runAsTenant,
   SpacePausedError,
@@ -128,11 +129,7 @@ export function createBotAccess(deps: BotAccessDeps) {
 
   /** The member the caller is in a Space, or nothing once they left it or it is being deleted. */
   async function memberActor(caller: BotCaller, spaceId: string): Promise<Actor | null> {
-    const membership = await prisma.spaceMember.findFirst({
-      where: { userId: caller.userId, spaceId, space: { deletingAt: null } },
-      select: { spaceId: true },
-    });
-    return membership
+    return (await isSpaceMember(prisma, { spaceId, userId: caller.userId }))
       ? { userId: caller.userId, spaceId, email: caller.email, isDeploymentOwner: false }
       : null;
   }

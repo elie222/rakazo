@@ -427,6 +427,52 @@ it("keeps commas and spaces while a list without set options is typed", async ()
   view.unmount();
 });
 
+it("keeps a decimal as typed in a number field and saves it", async () => {
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "amount", name: "Amount", type: "number" as const }],
+    },
+  ]);
+  api.collections.records.save.mockResolvedValue(record);
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  act(() => card.click());
+  const edit = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "Edit",
+    ),
+  );
+  act(() => edit.click());
+
+  const input = await waitForElement(() =>
+    document.body.querySelector<HTMLInputElement>("#rec-field-amount"),
+  );
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const type = (value: string) =>
+    act(() => {
+      setValue.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  // A test DOM drops a trailing dot, so typing starts at "1.0".
+  type("1.0");
+  type(`${input.value}5`);
+  expect(input.value).toBe("1.05");
+
+  await act(async () => {
+    input.form!.requestSubmit();
+    await flush();
+  });
+  expect(api.collections.records.save).toHaveBeenCalledWith(
+    expect.objectContaining({ values: { amount: "1.05" } }),
+  );
+  view.unmount();
+});
+
 it("starts a new record empty after another list's record was cancelled", async () => {
   api.collections.list.mockResolvedValue([
     {

@@ -10,7 +10,7 @@ import {
 import { ClientError } from "@rakazo/core";
 import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { Page, PrismaClient } from "@rakazo/db";
-import { IsolationError, requireMembership, runAsSystem } from "@rakazo/db";
+import { IsolationError, lockRows, requireMembership, runAsSystem } from "@rakazo/db";
 import { actorFromMembership } from "../auth/request-session.js";
 
 /** Enough for every device someone keeps; a runaway client stops here. */
@@ -35,7 +35,7 @@ export async function installPageApp(
   const { appId, page } = await runAsSystem("install a page app", () =>
     prisma.$transaction(async (tx) => {
       // Serialize installs without blocking foreign-key references to the user during publication.
-      await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${actor.userId} FOR NO KEY UPDATE`;
+      await lockRows(tx, { user: actor.userId }, { mode: "noKeyUpdate" });
       // Publication and installation must agree on the version at the time of the write.
       const [page] = await tx.$queryRaw<
         Pick<Page, "id" | "title" | "icon" | "iconColor" | "currentVersion">[]

@@ -266,7 +266,7 @@ export async function sendThreadMessage(
         target.kind === "bot"
           ? (runs) =>
               deps.prisma.$transaction(async (tx) => {
-                const route = await directRoute(tx, target);
+                const { route } = await directRoute(tx, target);
                 if (
                   (route && runs.length !== 1) ||
                   runs.some((run) => !sameExternalChat(run, route))
@@ -294,11 +294,10 @@ export async function sendThreadMessage(
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
-      const admittedExternalChat =
+      const admitted =
         target.kind === "bot" && input.expectedExternalChat && !input.helperReply
           ? await directRoute(tx, target)
           : undefined;
-      const author = deps.sender ? deps.sender.author : await loadMessageAuthor(tx, actor.userId);
       let routineRuns: Array<{ id: string; status: string }> = [];
       const picked = input.replyQuotes
         ? await pickReplyQuotes(
@@ -379,7 +378,7 @@ export async function sendThreadMessage(
 
       if (input.helperReply) {
         return sendHelperReply(tx, actor, target, input, {
-          author,
+          author: deps.sender ? deps.sender.author : await loadMessageAuthor(tx, actor.userId),
           replyToMessageId,
           repliedBotId,
           replyQuote,
@@ -424,7 +423,7 @@ export async function sendThreadMessage(
           mentionTargets.connectorMentionIds,
         );
         // Match message counter locking before inspecting runs, without changing counters on rejection.
-        const externalChat = admittedExternalChat ?? (await directRoute(tx, target));
+        const { author, route: externalChat } = admitted ?? (await directRoute(tx, target));
         if (sourceBlocks.length) {
           await assertPointChat(tx, actor, target.botId, target.threadId);
           for (const { imageArtifactId } of sourceBlocks) {
@@ -661,6 +660,7 @@ export async function sendThreadMessage(
         return { message, alertUserIds, runs: [run], routineRuns, eventSeq };
       }
 
+      const author = deps.sender ? deps.sender.author : await loadMessageAuthor(tx, actor.userId);
       const members = await lockAndLoadGroupMembers(tx, actor, target);
       const memberBotIds = members.map((member) => member.botId);
       const mentionTargets = splitMentionTargets(input.mentions);

@@ -13,6 +13,7 @@ import {
   changeMessageBlocks,
   LeaseHeldError,
   lockRows,
+  ownerStillActive,
   Prisma,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
@@ -65,20 +66,14 @@ async function reconcile(
     signal: deadlineSignal(60_000, agent.lease.signal),
   };
   try {
-    const [card, member, bot] = await Promise.all([
+    const [card, active] = await Promise.all([
       deps.prisma.message.findFirst({
         where: { id: agent.messageId ?? "", threadId: agent.threadId },
         select: { id: true },
       }),
-      deps.prisma.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: agent.spaceId, userId: agent.userId } },
-        select: { id: true },
-      }),
-      deps.prisma.bot.findFirst({
-        where: { id: agent.botId, spaceId: agent.spaceId, archivedAt: null },
-      }),
+      ownerStillActive(deps.prisma, agent),
     ]);
-    const abandoned = !card || !member || !bot;
+    const abandoned = !card || !active;
     if (!agent.remoteId) {
       // A refused launch created nothing remote, so a later cancel has nothing to stop.
       if (agent.status !== "running") {
@@ -129,7 +124,7 @@ async function reconcile(
         if (error instanceof CloudAgentPermissionDenied) {
           // A blocked replay cannot tell us whether the first dispatch was accepted.
           // A cleared chat still needs the remote id to cancel the accepted launch.
-          if (agent.launchDispatched && member && bot)
+          if (agent.launchDispatched && active)
             await retryPoll(deps, agent, undefined, {
               cancelRequested: abandoned || agent.cancelRequested,
             });
@@ -352,17 +347,8 @@ async function finishPoll(
           },
         })
       : null;
-    const [member, bot] = await Promise.all([
-      tx.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: agent.spaceId, userId: agent.userId } },
-        select: { id: true },
-      }),
-      tx.bot.findFirst({
-        where: { id: agent.botId, spaceId: agent.spaceId, archivedAt: null },
-        select: { id: true },
-      }),
-    ]);
-    const detached = abandoned || !message || !member || !bot;
+    const active = await ownerStillActive(tx, agent);
+    const detached = abandoned || !message || !active;
     const status = typeof data.status === "string" ? data.status : agent.status;
     const terminal = status !== "running";
     const cancelRequested =

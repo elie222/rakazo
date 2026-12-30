@@ -136,7 +136,11 @@ describe.skipIf(!enabled)("private Muse turns (PostgreSQL)", () => {
           home: new LocalAgentHomeStore(dataDir),
           artifacts: new LocalArtifactStore(dataDir),
           memory: new MarkdownMemoryStore(prisma),
-          memoryProviders: new SpaceMemoryProviderResolver(prisma, secretStore),
+          memoryProviders: new SpaceMemoryProviderResolver(
+            prisma,
+            secretStore,
+            env.mcpAllowPrivateEndpoint,
+          ),
           secretStore,
         },
       );

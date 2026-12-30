@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import { cliEnv, stopProcessTree } from "../../../cli-models/cli-process.js";
 
 /**
@@ -132,11 +133,16 @@ export function startClaudeCode(
     stderrTail() {
       return stderr.trim();
     },
-    exitCode() {
-      return Promise.race([
-        exited,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), EXIT_WAIT_MS).unref()),
-      ]);
+    async exitCode() {
+      const deadline = requestDeadline(EXIT_WAIT_MS, "CLI exit wait timed out");
+      try {
+        return await withAbort(exited, deadline.signal);
+      } catch (error) {
+        if (deadline.signal.aborted) return null;
+        throw error;
+      } finally {
+        deadline.dispose();
+      }
     },
   };
 }

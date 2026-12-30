@@ -4,7 +4,7 @@ import { getLogger } from "@rakazo/logging";
 import { personalOrganizationSlug } from "../account/bootstrap-user.js";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
-import { refuseLockedModelChange } from "../spaces/space-policy.js";
+import { lockSpacePolicy, refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
 import type { ExternalChatChange } from "./bot-external-chat.js";
@@ -164,9 +164,6 @@ export async function commitBotUpdate(
     // other is about to hide.
     await tx.$queryRaw`
       SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(options.botId)}, 0))::text AS "lock"`;
-    if (options.actor && options.externalChat !== undefined) {
-      await lockAssistantChatServers(tx, options.actor, options.botId, options.externalChat);
-    }
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -174,6 +171,11 @@ export async function commitBotUpdate(
       const [owner] = await tx.$queryRaw<Array<{ botAvatarSet: string | null }>>`
         SELECT "botAvatarSet" FROM "user" WHERE id = ${options.expectedUserAvatarSet.userId} FOR SHARE`;
       if (owner?.botAvatarSet !== options.expectedUserAvatarSet.botAvatarSet) return null;
+    }
+    if (options.actor && options.externalChat !== undefined) {
+      if (setsModel || options.externalChat) await lockSpacePolicy(tx, options.spaceId);
+      await options.externalChat?.lockAssignments(tx);
+      await lockAssistantChatServers(tx, options.actor, options.botId, options.externalChat);
     }
     // Event appends also lock the thread; all writers take threads (in stable id order) before
     // the bot row. Locking every chat thread of this bot (its shared chat plus members' private
@@ -188,7 +190,7 @@ export async function commitBotUpdate(
         SELECT id, "nextMessageSeq" FROM threads
         WHERE "spaceId" = ${options.spaceId}
           AND (id = ${options.threadId} OR "botId" = ${options.botId} OR "memberBotId" = ${options.botId})
-        ORDER BY id ASC
+        ORDER BY id COLLATE "C"
         FOR UPDATE`,
     );
     const targetThreadIds =
@@ -216,18 +218,6 @@ export async function commitBotUpdate(
         ? await lockBotForSettings(tx, options, options.botId)
         : undefined;
     if (lockedBot && data.conversationMode === "shared") assertAssistantChatUnshared(lockedBot);
-    const externalChat =
-      options.externalChat !== undefined && lockedBot
-        ? await updateBotExternalChat(tx, {
-            actor: options.actor,
-            spaceId: options.spaceId,
-            botId: options.botId,
-            bot: lockedBot,
-            change: options.externalChat,
-          })
-        : undefined;
-    if (externalChat && data.conversationMode === "shared")
-      assertAssistantChatUnshared(externalChat);
     if (options.isPrimary !== undefined || options.proactiveEnabled !== undefined) {
       const userId = options.actor!.userId;
       const primary = await tx.bot.findFirst({
@@ -283,6 +273,18 @@ export async function commitBotUpdate(
         ...options.instructionRestore,
       });
     }
+    const externalChat =
+      options.externalChat !== undefined && lockedBot
+        ? await updateBotExternalChat(tx, {
+            actor: options.actor,
+            spaceId: options.spaceId,
+            botId: options.botId,
+            bot: lockedBot,
+            change: options.externalChat,
+          })
+        : undefined;
+    if (externalChat && data.conversationMode === "shared")
+      assertAssistantChatUnshared(externalChat);
     const previousMode =
       data.conversationMode !== undefined && options.actor
         ? (

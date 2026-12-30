@@ -7,7 +7,7 @@ import type {
   PaidServiceParam,
   PaidServiceProvider,
 } from "@rakazo/adapter-kit";
-import { deadlineSignal } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { asRecord, readBoundedText } from "../../../integrations/connector-http.js";
@@ -217,11 +217,11 @@ export class TregPaidServiceProvider implements PaidServiceProvider {
       redirect: "error",
     });
     if (response.status === 404) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       return null;
     }
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`Paid service catalog answered ${response.status}`);
     }
     const { text, truncated } = await readBoundedText(response, CATALOG_MAX_BYTES);

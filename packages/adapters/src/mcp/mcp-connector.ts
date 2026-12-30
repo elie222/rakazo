@@ -11,8 +11,7 @@ import type {
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { assistantConnectionMode } from "@rakazo/contracts";
-import { isRecord, mcpApprovalProvider } from "@rakazo/core";
+import { isRecord, mcpApprovalProvider, requestDeadline, withAbort } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { loadUsableBotMcpServers } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -39,7 +38,7 @@ import {
   resolveCatalogCall,
   UnknownCatalogToolError,
 } from "../tools/lazy-tool-catalog.js";
-import { AssistantNotSentError, assistantOperation } from "./assistant-chat.js";
+import { AssistantNotSentError, assistantOperation, modelVisible } from "./assistant-chat.js";
 import type { McpToolOutcome } from "./mcp-action-approval.js";
 import {
   authorizeMcpCall,
@@ -177,13 +176,17 @@ function discoveryErrorMessage(error: unknown, secrets: string[], endpoint?: str
 }
 
 /** Reject after `timeoutMs` without cancelling `promise`, which may finish in the background. */
-function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+async function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   if (timeoutMs <= 0) return promise;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new McpDiscoveryTimeoutError(timeoutMs)), timeoutMs);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+  const deadline = requestDeadline(timeoutMs, "MCP discovery timed out");
+  try {
+    return await withAbort(promise, deadline.signal);
+  } catch (error) {
+    if (deadline.signal.aborted) throw new McpDiscoveryTimeoutError(timeoutMs);
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
 }
 
 /** Whether a catalog id addresses this server. */
@@ -380,9 +383,7 @@ export class McpConnector implements ConnectorProvider {
       userId: context.userId,
       botId: context.botId,
     });
-    const all = [...assigned, ...shared.map(sharedMcpAssignment)].filter(
-      ({ server }) => assistantConnectionMode(server) !== "direct",
-    );
+    const all = [...assigned, ...shared.map(sharedMcpAssignment)].filter(modelVisible);
     // Only a pinned watch can disambiguate same-slug servers by route.
     const ownSlugs = new Set(
       all.filter((item) => !item.server.organizationId).map((item) => item.server.slug),
@@ -715,6 +716,8 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: "This assistant connection is unavailable for this call." };
       return;
     }
+    const authorize = () =>
+      authorizeMcpCall(this.prisma, context, server, toolName, assistant?.mode);
     const { askPerson } = context;
     const requestedBy =
       server.transport === "stdio" ? undefined : mcpApprovalProvider(server.endpoint);
@@ -725,8 +728,7 @@ export class McpConnector implements ConnectorProvider {
         session.callTool(toolName, call.args, {
           signal: context.signal,
           assistantOperationId: assistant?.id,
-          authorize: () =>
-            authorizeMcpCall(this.prisma, context, server, toolName, assistant?.mode),
+          authorize,
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
@@ -744,9 +746,7 @@ export class McpConnector implements ConnectorProvider {
       return;
     }
     const { result, secrets } = outcome;
-    if (assistant?.mode === "ask" && !result.isError) {
-      await authorizeMcpCall(this.prisma, context, server, toolName, assistant.mode);
-    }
+    if (assistant?.mode === "ask" && !result.isError) await authorize();
     const deduplicatedContent = withoutDuplicatedStructuredText(
       result.content,
       result.structuredContent,

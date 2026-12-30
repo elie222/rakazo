@@ -6,7 +6,6 @@ import type {
   ConnectorTool,
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
-import { readResponseWithin } from "@rakazo/core";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { getLogger } from "@rakazo/logging";
 import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
@@ -20,12 +19,12 @@ import {
 } from "../../../integrations/connector-accounts.js";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
 import {
-  combineSignals,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool, listRemoteMcpTools } from "../../../mcp/remote-mcp.js";
+import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -611,26 +610,39 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     signal?: AbortSignal,
   ): Promise<T> {
     const token = await this.token();
-    const requestAbort = combineSignals(signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    const response = await (this.dependencies.fetch ?? globalThis.fetch)(`${API_BASE}${path}`, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        "x-pd-environment": this.config.environment,
-        ...init.headers,
-      },
-      signal: requestAbort,
-    });
-    if (response.status === 401) this.accessToken = undefined;
-    const body = await readPipedreamBody(response, requestAbort);
-    if (!response.ok) {
-      throw new PipedreamHttpError(
-        response.status,
-        sanitizeConnectorError(`Pipedream returned HTTP ${response.status}: ${body}`, [token]),
-      );
+    try {
+      return await providerHttpJson<T>({
+        url: `${API_BASE}${path}`,
+        method: init.method,
+        bearerToken: token,
+        headers: {
+          "content-type": "application/json",
+          "x-pd-environment": this.config.environment,
+          ...init.headers,
+        },
+        rawBody: init.body,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        signal,
+        maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
+        tooLargeMessage: "Pipedream response is too large.",
+        readErrorBody: true,
+        emptyValue: {} as T,
+        onResponse: (response) => {
+          if (response.status === 401) this.accessToken = undefined;
+        },
+        fetch: this.dependencies.fetch,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        throw new PipedreamHttpError(
+          error.status,
+          sanitizeConnectorError(`Pipedream returned HTTP ${error.status}: ${error.bodyText}`, [
+            token,
+          ]),
+        );
+      }
+      throw error;
     }
-    return (body ? JSON.parse(body) : {}) as T;
   }
 
   private async token(): Promise<string> {
@@ -647,29 +659,36 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   }
 
   private async fetchToken(): Promise<string> {
-    const requestAbort = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-    const response = await (this.dependencies.fetch ?? globalThis.fetch)(
-      `${API_BASE}/v1/oauth/token`,
-      {
+    let body: { access_token?: string; expires_in?: number; error?: string };
+    try {
+      body = await providerHttpJson<{
+        access_token?: string;
+        expires_in?: number;
+        error?: string;
+      }>({
+        url: `${API_BASE}/v1/oauth/token`,
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+        body: {
           grant_type: "client_credentials",
           client_id: this.config.clientId,
           client_secret: this.config.clientSecret,
           scope: "connect:*",
-        }),
-        signal: requestAbort,
-      },
-    );
-    const text = await readPipedreamBody(response, requestAbort);
-    const body = (response.ok && text ? JSON.parse(text) : {}) as {
-      access_token?: string;
-      expires_in?: number;
-      error?: string;
-    };
-    if (!response.ok || !body.access_token) {
-      throw new Error(`Pipedream authentication failed: ${body.error ?? response.status}`);
+        },
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
+        tooLargeMessage: "Pipedream response is too large.",
+        readErrorBody: true,
+        emptyValue: {},
+        fetch: this.dependencies.fetch,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        throw new Error(`Pipedream authentication failed: ${error.status}`);
+      }
+      throw error;
+    }
+    if (!body.access_token) {
+      throw new Error(`Pipedream authentication failed: ${body.error ?? "missing access_token"}`);
     }
     this.accessToken = {
       value: body.access_token,
@@ -677,13 +696,4 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     };
     return body.access_token;
   }
-}
-
-async function readPipedreamBody(response: Response, signal: AbortSignal): Promise<string> {
-  const bytes = await readResponseWithin(response, {
-    maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
-    tooLargeMessage: "Pipedream response is too large.",
-    signal,
-  });
-  return new TextDecoder().decode(bytes);
 }

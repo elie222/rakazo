@@ -30,6 +30,7 @@ import {
   isUniqueViolation,
   lockManagedOrganization,
   lockOwner,
+  lockRows,
   lockSpacePolicy,
   managedOrganizationId,
   mcpServerIn,
@@ -373,8 +374,7 @@ export function mcpRoutes(ctx: RouterContext) {
             current.endpoint !== existing.endpoint
           )
             return null;
-          if (current.secretId)
-            await tx.$queryRaw`SELECT id FROM secrets WHERE id = ${current.secretId} FOR UPDATE`;
+          if (current.secretId) await lockRows(tx, { secrets: current.secretId });
           const secret = current.secretId
             ? await tx.secret.findFirst({
                 where: {
@@ -455,7 +455,6 @@ export function mcpRoutes(ctx: RouterContext) {
               ...(stored ? { secretId: stored.id } : clearing ? { secretId: null } : {}),
             },
           });
-          // The server row is locked before the thread, as in account creation and deletion.
           if ("card" in input && input.card)
             await accounts.checkAppAccount(tx, actor, input.card, updated.id, updated.endpoint);
           if ((stored || clearing) && existing.secretId)
