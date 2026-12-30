@@ -60,6 +60,7 @@ import {
   serverWindowClosed,
   showSetupWindow,
 } from "./setup/setup-window.js";
+import { withDeferredThemeSync } from "./system/appearance.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
 import { liveWindowFrames, macControlHelper } from "./point-ask/point-backend.js";
@@ -501,7 +502,7 @@ function commitServerSession(win: BrowserWindow) {
 
 function commitPendingAppSwitch(alongside = false) {
   const win = desktop.mainWindow;
-  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed);
+  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed, withDeferredThemeSync);
   if (win && !isSetupSaveInProgress()) commitServerSession(win);
   syncHostComputerAccess();
   void commitAppAppearance();
