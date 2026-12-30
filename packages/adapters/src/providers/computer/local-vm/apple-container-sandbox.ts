@@ -11,6 +11,7 @@ import type {
   SandboxStopOptions,
 } from "@rakazo/adapter-kit";
 import { SandboxMemoryFullError, SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -450,7 +451,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   ): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((resolve, reject) => {
       const child = spawn(this.cli, args, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+        signal: deadlineSignal(timeoutMs, signal),
         stdio: ["pipe", "pipe", "pipe"],
       });
       child.stdin.on("error", () => {});

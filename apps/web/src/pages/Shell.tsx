@@ -7,7 +7,6 @@ import { Suspense, useCallback, useLayoutEffect, useRef, useState } from "react"
 import { useParams } from "react-router-dom";
 import { LazyCallCard } from "../components/call/LazyCallCard";
 import { LazyIncomingCall } from "../components/call/LazyIncomingCall";
-import { ComputerUpdateProgress } from "../components/computers/ComputerUpdateProgress";
 import { PageLoading } from "../components/PageLoading";
 import { PageViewHost } from "../components/pages/PageViewHost";
 import { authClient } from "../lib/auth/auth";
@@ -33,7 +32,8 @@ import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
 import { ChatHeader } from "./shell/chat/chat-header";
 import { HelperDetailsContext, useHelperDetails } from "./shell/chat/helper-details";
-import { Transcript } from "./shell/chat/transcript";
+import type { Transcript } from "./shell/chat/live-transcript";
+import { LiveTranscript } from "./shell/chat/live-transcript";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
 import { useMessageJump } from "./shell/chat/use-message-jump";
@@ -48,10 +48,10 @@ import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-s
 import { ComputerPanel } from "./shell/computers/computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { useComputerChat, usePanelBehindComputer } from "./shell/computers/use-computer-chat";
-import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
 import { KeyboardShortcuts, ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
 import { AppOverlays, ComputerOverlay, SettingsOverlays } from "./shell/shell-overlays";
+import { ShellPrompts } from "./shell/shell-prompts";
 import { isApplePlatform } from "./shell/shell-shortcuts";
 import { useSideChats } from "./shell/side-chat/use-side-chats";
 import { ShellSidePanel } from "./shell/side-panel";
@@ -74,7 +74,6 @@ import {
   useSpaceRosterSeed,
 } from "./shell/sidebar/use-space-roster";
 import { useSpaceEpoch } from "./shell/space-switch";
-import { TimezonePrompt, withSavedTimezone } from "./shell/timezone-prompt";
 import { useActiveChat } from "./shell/use-active-chat";
 import { useBotCall } from "./shell/use-bot-call";
 import { useBrowserNotifications } from "./shell/use-browser-notifications";
@@ -183,7 +182,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user), {
     loadSkills: overlay?.kind === "skills",
-    loadMessaging: panel === "routines" || overlay !== null,
+    loadMessaging:
+      panel === "settings" || panel === "routines" || panel === "routine" || overlay !== null,
   });
   const { mobileSidebarOpen, setMobileSidebarOpen, swipeHandlers } = useMobileSidebar();
   const search = useSidebarSearch({ rpc, navigate, setMobileSidebarOpen });
@@ -417,18 +417,20 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   useRailSpaceSwitch(openSpaceChat);
   const { activeSnapshot, transcript, composerRunning } = view;
   const sideChats = useSideChats(rpc, userId, view, setPanel);
-  const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
-    activeBot: active ?? undefined,
-    spaceId: openSpaceId,
-    userId,
-    rpc,
-    queries,
-    bots,
-    groups,
-    groupId,
-    integrationsOpen: overlay?.kind === "integrations",
-    initialBotsLoaded,
-  });
+  const { composerMentionTargets, footerLogos, setFooterLogos, onMentionOpen } =
+    useComposerMentions({
+      activeBot: active ?? undefined,
+      spaceId: openSpaceId,
+      userId,
+      rpc,
+      queries,
+      bots,
+      groups,
+      groupId,
+      integrationsOpen: overlay?.kind === "integrations",
+      initialBotsLoaded,
+      mentionsActive: false,
+    });
   // Hide the prompt while navigating to onboarding or reopening a group chat.
   const showNewBotPrompt =
     initialBotsLoaded &&
@@ -678,6 +680,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     mentionTargets: composerMentionTargets,
     agentSkills,
     onSlashOpen: refreshAgentSkills,
+    onMentionOpen,
     openSettings,
     openChatSettings,
     setPanel,
@@ -731,18 +734,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       className="relative flex h-full min-h-0 min-w-0 overflow-hidden bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none"
       {...swipeHandlers}
     >
-      <ComputerUpdateProgress onCompleted={() => active && void refreshThread(active.id)} />
-      {bootstrapMe !== undefined && (
-        <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
-      )}
-      {userId && bootstrapMe && (
-        <TimezonePrompt
-          key={userId}
-          userId={userId}
-          timezone={bootstrapMe.timezone}
-          onSaved={(me, adopted) => setBootstrapMe((prev) => withSavedTimezone(prev, me, adopted))}
-        />
-      )}
+      <ShellPrompts active={active} userId={userId} roster={roster} refreshThread={refreshThread} />
       <ShellSidebar
         scrollRef={inbox.scrollRef}
         isMobile={isMobileSidebar}
@@ -860,7 +852,14 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           <NewBotPrompt onCreate={() => dialogs.setCreateBotOpen(true)} />
         ) : (
           <HelperDetailsContext value={helper.context}>
-            <Transcript key={activeSnapshot?.threadId} {...transcriptProps} floatingHeader />
+            <LiveTranscript
+              key={activeSnapshot?.threadId}
+              thread={thread}
+              coarseSnapshot={activeSnapshot}
+              inChain={Boolean(view.back)}
+              {...transcriptProps}
+              floatingHeader
+            />
           </HelperDetailsContext>
         )}
       </ChatColumn>

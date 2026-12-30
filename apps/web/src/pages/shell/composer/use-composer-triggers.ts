@@ -36,6 +36,7 @@ export function useComposerTriggers({
   pendingCaret,
   markEdited,
   commitComposition,
+  onMentionOpen,
   onSlashOpen,
   onSlashAction,
   hiddenSlashActions,
@@ -50,6 +51,7 @@ export function useComposerTriggers({
   pendingCaret: RefObject<ComposerMentionRange | null>;
   markEdited: () => void;
   commitComposition: (next: Composition) => void;
+  onMentionOpen?: () => void;
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   /** Actions the open chat does not support. */
@@ -77,15 +79,30 @@ export function useComposerTriggers({
     [mentionTargets, selectedMentions],
   );
 
+  const mentionOpenedRef = useRef(false);
+  const onMentionOpenRef = useRef(onMentionOpen);
+  onMentionOpenRef.current = onMentionOpen;
+
+  function notifyMentionOpen() {
+    if (mentionOpenedRef.current) return;
+    mentionOpenedRef.current = true;
+    onMentionOpenRef.current?.();
+  }
+
+  useEffect(() => {
+    if (mentionQuery !== null) notifyMentionOpen();
+  }, [mentionQuery]);
+
   function updatePickers(
     value: string,
     caret: number,
     end: number,
     bindings: ComposerMentionBinding[],
   ) {
-    setMentionQuery(
-      composerMentionQuery(value, caret, end, knownMentions, bindings)?.query ?? null,
-    );
+    const nextMention =
+      composerMentionQuery(value, caret, end, knownMentions, bindings)?.query ?? null;
+    if (nextMention !== null) notifyMentionOpen();
+    setMentionQuery(nextMention);
     updateSlashQuery(value, caret, end, bindings);
   }
 

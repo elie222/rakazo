@@ -741,7 +741,7 @@ test("image and video models are chosen from the connections that make them", as
     "OpenAI: Sora 2OpenRouter",
   );
   await image.click();
-  await page.getByRole("option", { name: "Google: Gemini 2.5 Flash Image" }).click();
+  await page.getByRole("option", { name: "Gemini 2.5 Flash Image", exact: true }).click();
   await expect(image).toHaveText("Google: Gemini 2.5 Flash ImageOpenRouter");
   expect(view.image.selected).toEqual({
     credentialId: "media-key",

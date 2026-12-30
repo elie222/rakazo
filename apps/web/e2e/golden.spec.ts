@@ -440,7 +440,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   page.on("requestfailed", (request) => {
     // Switching bots closes the previous thread stream. Leaving the page also closes
     // notification streams and can cancel a voice status read the shell starts again.
-    // Refetching can replace in-flight account and skill reads.
+    // Refetching can replace in-flight account and skill reads. Resizing across the mobile
+    // breakpoint remounts the sidebar, cancelling its pins, checklist and limits reads.
     const pathname = new URL(request.url()).pathname;
     // A replacement shell read must succeed before we accept a cancelled lookup for the same input.
     if (shellReads.has(pathname) && request.failure()?.errorText === "net::ERR_ABORTED") {
@@ -454,7 +455,10 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
         pathname === "/rpc/skills/list" ||
-        pathname === "/rpc/voice/status") &&
+        pathname === "/rpc/voice/status" ||
+        pathname === "/rpc/pins/list" ||
+        pathname === "/rpc/onboarding/checklist" ||
+        pathname === "/rpc/usage/limits") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
       return;
