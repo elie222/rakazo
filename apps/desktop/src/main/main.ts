@@ -229,6 +229,8 @@ const persistHostChoice = localComputerChoice.persist;
 const revokeLocalComputerAccess = localComputerChoice.revoke;
 const installApplicationMenu = applicationMenuInstaller({
   activatePointAsk: () => deepLinks?.activatePointAsk(),
+  isOpening: () => appOpener.busy(),
+  reopen: reopenAppWindow,
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
@@ -563,12 +565,11 @@ async function recoverFromCrashedSave(
 }
 function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
   if (isSetupSaveInProgress()) return;
-  if (desktop.currentTargetUrl === null) {
-    showSetupWindow(desktop.setupError);
-    return;
-  }
-  const joining = appOpener.busy();
-  void appOpener.open(desktop.currentTargetUrl).then((opened) => {
+  const joining = appOpener.pending();
+  const url = desktop.currentTargetUrl;
+  const opening = joining ?? (url === null ? null : appOpener.open(url));
+  if (opening === null) return showSetupWindow(desktop.setupError);
+  void opening.then((opened) => {
     if (!opened || desktop.quitting) return;
     if (!joining) commitPendingAppSwitch();
     deepLinks?.applyPending();
