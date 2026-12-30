@@ -21,6 +21,7 @@ import {
   holdSession,
   isSpaceMember,
   LeaseHeldError,
+  lockRows,
   minuteKindHourMicros,
   runAsSystem,
   runAsSystemInTransaction,
@@ -785,7 +786,7 @@ export class MeetingService {
     const { prisma, jobs } = this.deps;
     const actions = await runAsSystem("apply meeting provider observation", () =>
       prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${id} FOR UPDATE`;
+        await lockRows(tx, { meeting_sessions: id });
         const row = await tx.meetingSession.findUnique({ where: { id } });
         if (
           !row ||

@@ -1,6 +1,7 @@
 import type { Actor, ConversationMode } from "@rakazo/contracts";
 import { ClientError, WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
 import { isSpaceOwner } from "../spaces/space-members.js";
@@ -271,6 +272,24 @@ export async function lockBotForSettings(
     WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} FOR UPDATE`;
   if (!bot) throw new IsolationError();
   return bot;
+}
+
+/** Locks every chat a bot's deletion cascades to, members' private ones included, then the bot. */
+export async function lockBotForDeletion(
+  tx: Prisma.TransactionClient,
+  bot: { id: string; spaceId: string },
+) {
+  const threads = await runAsSystemInTransaction(tx, "bot deletion chats", () =>
+    tx.thread.findMany({
+      where: { OR: [{ botId: bot.id }, { memberBotId: bot.id }, { helperBotId: bot.id }] },
+      select: { id: true },
+    }),
+  );
+  await lockRows(tx, { threads: threads.map((thread) => thread.id) });
+  return tx.$queryRaw<Array<{ id: string; webhookSecretId: string | null }>>`
+    SELECT id, "webhookSecretId" FROM bots
+    WHERE id = ${bot.id} AND "spaceId" = ${bot.spaceId}
+    FOR UPDATE`;
 }
 
 export async function assertCanChangeLockedBot(

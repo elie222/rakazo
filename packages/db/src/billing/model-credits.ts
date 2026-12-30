@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { lockRows } from "../database/row-locks.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { FREE_BYOK_ACCOUNT_SELECT } from "./billing.js";
 import { kindHasLimit, limitingPlan } from "./billing-configuration.js";
@@ -818,8 +819,8 @@ export async function settleCreditsTx(
   if (!Number.isFinite(costUsd) || costUsd < 0) throw new Error("Invalid model cost");
   const scope = await tx.billingEntry.findUnique({ where: { id: reservationId } });
   if (!scope) return;
-  await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${scope.organizationId} FOR UPDATE`;
-  await tx.$queryRaw`SELECT id FROM model_credit_entries WHERE id=${reservationId} FOR UPDATE`;
+  await lockRows(tx, { model_credit_accounts: scope.organizationId });
+  await lockRows(tx, { model_credit_entries: reservationId });
   const withheldMicros = await prepareCreditLots(tx, scope.organizationId, now);
   await expireCreditLots(tx, scope.organizationId, now);
   const entry = await tx.billingEntry.findUnique({ where: { id: reservationId } });
@@ -942,7 +943,7 @@ export async function expireModelCredits(
   now = new Date(),
 ) {
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { model_credit_accounts: organizationId });
     const account = await tx.modelCreditAccount.findUnique({ where: { organizationId } });
     if (!account) return;
     await prepareCreditLots(tx, organizationId, now);

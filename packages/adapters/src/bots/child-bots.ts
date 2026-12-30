@@ -34,6 +34,7 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
+  lockBotForDeletion,
   pageImageStorageKeys,
   recordComputerRunEnd,
   retireMemberComputers,
@@ -483,12 +484,7 @@ export async function destroyBot(
   // Deleting the bot deletes its thread, so this waits out snapshot reads holding that row.
   const deletion = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ id: string; webhookSecretId: string | null }>>`
-        SELECT id, "webhookSecretId"
-        FROM bots
-        WHERE id = ${bot.id} AND "spaceId" = ${bot.spaceId}
-        FOR UPDATE
-      `;
+      const locked = await lockBotForDeletion(tx, bot);
       // A concurrent removal of the same bot committed while this one waited for the lock;
       // it owns the deletion and the cleanup that follows.
       if (locked.length === 0) return null;
