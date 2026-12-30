@@ -241,6 +241,19 @@ export interface RuntimeModelTarget {
   credentials?: PiRuntimeCredentialStore;
 }
 
+/**
+ * Whether a resolved target takes images. Resolution already applied the rule of
+ * modelAcceptsImageInput to `model.input`: the catalog decides for models it knows, and a model's
+ * setting decides otherwise. An OpenAI-compatible connection's setting also always wins.
+ */
+export function targetAcceptsImages(target: Pick<RuntimeModelTarget, "config" | "model">): boolean {
+  return (
+    target.model.input.includes("image") &&
+    (target.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
+      target.config.acceptsImages !== false)
+  );
+}
+
 /** A provider request ceiling applies only to this run, never to saved connection settings. */
 export function resizeRuntimeTarget(
   target: RuntimeModelTarget,
