@@ -48,6 +48,7 @@ import {
   RunJobPublisher,
   RunStarter,
   resolveDeploymentModel,
+  resumeCreditPausedRoutines,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
   startServerFoundation,
@@ -348,6 +349,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         experiments,
         partnerProgram,
         scheduleLifecycleEmail,
+        onCreditsAdded: (organizationId) =>
+          resumeCreditPausedRoutines({ prisma, events, jobs }, organizationId).then(
+            () => undefined,
+          ),
       })
     : undefined;
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
