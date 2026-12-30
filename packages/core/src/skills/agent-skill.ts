@@ -38,6 +38,21 @@ export type SkillRecord = SkillCatalogEntry & {
   content: string;
 };
 
+export type BotSkillScope = {
+  allSkills?: boolean;
+  allowedSkillIds?: readonly string[];
+};
+
+/** Keeps only the skills a bot's scope allows; `allSkills` true (or unset) returns all of them. */
+export function filterSkillsForBot<T extends { id?: string }>(
+  skills: readonly T[],
+  bot?: BotSkillScope | null,
+): T[] {
+  if (!bot || bot.allSkills !== false) return [...skills];
+  const allowed = new Set(bot.allowedSkillIds ?? []);
+  return skills.filter((skill) => skill.id !== undefined && allowed.has(skill.id));
+}
+
 const FORCE_SKILL_PREFIX = /^(?:\/|use\s+skill:\s*)([^\n]*)/i;
 const ROUTINE_SKILL_STOP = new Set([
   "then",

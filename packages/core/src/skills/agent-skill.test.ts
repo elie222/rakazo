@@ -6,6 +6,7 @@ import {
   expandSkillReferencesInPrompt,
   extractForcedSkillName,
   extractRoutineSkillMentions,
+  filterSkillsForBot,
   findSkillByName,
   mergeBuiltinSkills,
   parseSkillMd,
@@ -865,4 +866,26 @@ describe("renameRoutineSkills", () => {
       expect(renameRoutineSkills(prompt, renames)).toBe(prompt);
     },
   );
+});
+
+describe("filterSkillsForBot", () => {
+  const skills = [
+    { id: "builtin:Rakazo", name: "Rakazo" },
+    { id: "skill-1", name: "Triage" },
+    { id: "skill-2", name: "Digest" },
+  ];
+
+  it("returns all skills when allSkills is true or unset", () => {
+    expect(filterSkillsForBot(skills, undefined)).toEqual(skills);
+    expect(filterSkillsForBot(skills, { allSkills: true, allowedSkillIds: ["skill-1"] })).toEqual(
+      skills,
+    );
+  });
+
+  it("filters to allowedSkillIds when allSkills is false, including empty (none)", () => {
+    expect(filterSkillsForBot(skills, { allSkills: false, allowedSkillIds: ["skill-2"] })).toEqual([
+      skills[2],
+    ]);
+    expect(filterSkillsForBot(skills, { allSkills: false, allowedSkillIds: [] })).toEqual([]);
+  });
 });

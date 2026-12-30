@@ -88,7 +88,12 @@ import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
 import { botUpdateAccess } from "../bots/bot-update-access.js";
-import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
+import {
+  botUpdateData,
+  expectedModelFor,
+  ownMuteWrite,
+  shouldEmitBotUpdated,
+} from "../bots/bot-update-data.js";
 import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
@@ -376,6 +381,7 @@ export function botsRoutes(ctx: RouterContext) {
           computerMode: source.computer?.scope === "dedicated" ? "dedicated" : "team",
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
+          ...{ allSkills: source.allSkills, allowedSkillIds: source.allowedSkillIds },
           replyMode: source.replyMode,
           conversationMode: conversationModeOf(source),
         });
@@ -501,16 +507,11 @@ export function botsRoutes(ctx: RouterContext) {
             botId: input.botId,
             isPrimary: input.isPrimary,
             proactiveEnabled: input.proactiveEnabled,
-            emitBotUpdated:
-              input.isPrimary !== undefined ||
-              input.proactiveEnabled !== undefined ||
-              botProfileLabelsChanged({ ...input, avatarSet }) ||
-              input.expectedSettings !== undefined ||
-              input.dailyCheckIns !== undefined ||
-              input.speakInInternalMeetings !== undefined ||
-              input.speakInExternalMeetings !== undefined ||
-              input.replyMode !== undefined ||
+            emitBotUpdated: shouldEmitBotUpdated(
+              input,
+              botProfileLabelsChanged({ ...input, avatarSet }),
               modeChange,
+            ),
             expectedInstructions: input.expectedInstructions,
             expectedModel,
             expectedSettings: {
