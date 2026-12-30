@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  isInvisibleTextBlock,
   isToolOnlyNarration,
   messageHasVisibleBlocks,
   renderableMessageBlocks,
@@ -89,5 +90,30 @@ describe("a retired import checklist", () => {
     const live: MessageBlock = { kind: "import_setup", items: [item] };
     expect(messageHasVisibleBlocks([live], false)).toBe(true);
     expect(renderableMessageBlocks([retired[0]!, textBlock], false)).toEqual([textBlock]);
+  });
+});
+
+describe("invisible-only replies", () => {
+  const zeroWidthOnly: MessageBlock = { kind: "text", text: "\u200B\u200B" };
+  const bomOnly: MessageBlock = { kind: "text", text: "\uFEFF" };
+  const spacedOnly: MessageBlock = { kind: "text", text: "   " };
+
+  it("flags a text block that carries no visible character", () => {
+    expect(isInvisibleTextBlock(zeroWidthOnly)).toBe(true);
+    expect(isInvisibleTextBlock(bomOnly)).toBe(true);
+    expect(isInvisibleTextBlock(spacedOnly)).toBe(true);
+    expect(isInvisibleTextBlock(textBlock)).toBe(false);
+    expect(isInvisibleTextBlock({ kind: "text", text: "" })).toBe(false);
+  });
+
+  it("leaves such a message with nothing to draw, so no empty bubble appears", () => {
+    for (const showToolActivity of [true, false]) {
+      expect(messageHasVisibleBlocks([zeroWidthOnly], showToolActivity)).toBe(false);
+      expect(renderableMessageBlocks([zeroWidthOnly], showToolActivity)).toEqual([]);
+    }
+  });
+
+  it("still shows the real text beside an invisible one", () => {
+    expect(renderableMessageBlocks([zeroWidthOnly, textBlock], false)).toEqual([textBlock]);
   });
 });
