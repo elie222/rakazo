@@ -17,6 +17,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { cancelBody } from "../http/http-body.js";
+import { requestBodyLimit } from "../http/request-body-limit.js";
 import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { RouterDeps } from "../router.js";
 import { assertPointUpload } from "../threads/point-chat.js";
@@ -25,6 +26,7 @@ import { createOwnedArtifactStream } from "./artifacts.js";
 const UPLOAD_TTL_MS = 2 * 60 * 60 * 1000;
 const UPLOAD_TOKEN_HEADER = "x-rakazo-upload-token";
 const MAX_PARTS = 1_000;
+const MAX_UPLOAD_CONTROL_JSON_BYTES = 256 * 1024;
 
 const InitUploadSchema = z
   .object({
@@ -149,7 +151,9 @@ export function mountChunkedArtifactUploadRoutes(
     return token;
   }
 
-  app.post(uploadsPath, async (c) => {
+  const jsonLimit = requestBodyLimit(MAX_UPLOAD_CONTROL_JSON_BYTES);
+
+  app.post(uploadsPath, jsonLimit, async (c) => {
     try {
       const auth = await requireAuth(c);
       if (auth instanceof Response) return auth;
@@ -277,7 +281,7 @@ export function mountChunkedArtifactUploadRoutes(
     }
   });
 
-  app.post(`${uploadsPath}/:uploadId/complete`, async (c) => {
+  app.post(`${uploadsPath}/:uploadId/complete`, jsonLimit, async (c) => {
     const request = c.req.raw;
     const verifiedParts: Array<{ partNumber: number; storageKey: string; size: number }> = [];
     let cleanupContext: ReturnType<typeof createAdapterContext> | null = null;
@@ -365,7 +369,7 @@ export function mountChunkedArtifactUploadRoutes(
     }
   });
 
-  app.delete(`${uploadsPath}/:uploadId`, async (c) => {
+  app.delete(`${uploadsPath}/:uploadId`, jsonLimit, async (c) => {
     try {
       const auth = await requireAuth(c);
       if (auth instanceof Response) return auth;

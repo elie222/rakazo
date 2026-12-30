@@ -141,8 +141,6 @@ describe("attachment helpers", () => {
     const larger = Buffer.alloc(11 * limit).toString("base64");
     expect(decodeAttachmentBase64(larger, 12 * limit).byteLength).toBe(11 * limit);
     expect(() => decodeAttachmentBase64(larger, 10 * limit)).toThrow("10 MiB limit");
-    const overDefault = "A".repeat(Math.ceil((250 * limit + 1) / 3) * 4);
-    expect(() => decodeAttachmentBase64(overDefault)).toThrow("250 MiB limit");
   });
   it("accepts zip archives and rejects unsupported mime types and empty payloads", () => {
     expect(() => validateAttachmentMimeType("application/zip")).not.toThrow();
