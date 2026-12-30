@@ -22,8 +22,8 @@ import {
   TAKEOVER_COMPUTER_PENDING_STATE,
 } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { SpaceDeletionInProgressError } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { Prisma, SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Adapter } from "chat";
 import { markdownToPlainText } from "chat";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -571,8 +571,8 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         return { count };
       }),
     },
-    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const sql = strings.join("?");
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...parameters: unknown[]) => {
+      const { sql, values } = Prisma.sql(strings, ...parameters);
       // The previous release's relay marker; a run without the key models the dropped column.
       if (sql.includes("teamChatMirroredAt")) {
         const run = world.runs.find((candidate) => candidate.id === values[0]);
@@ -587,7 +587,6 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         });
       }
       if (sql.includes("clock_timestamp()")) return [{ now: world.databaseNow() }];
-      // The conversation's identity or channel row lock.
       if (sql.includes("FOR UPDATE") && !sql.includes("agent_connections")) return [];
       if (sql.includes("agent_connections")) {
         const status = world.connections.get(`${values[0]}:${values[1]}`);

@@ -143,6 +143,7 @@ describe("the owner's earlier messages", () => {
           threadId: "chat",
           role: "user",
           authorUserId: "owner",
+          externalChat: false,
           OR: [
             { clientNonce: null },
             { NOT: { clientNonce: { startsWith: "messaging-unverified:" } } },

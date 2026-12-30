@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { RunHistoryWriteError } from "@rakazo/db";
+import { Prisma, RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { publishOrReplaceRunBlock, redactBlocks } from "./run-messages.js";
@@ -20,9 +20,9 @@ function setupThreadStore(options: { runStatus?: string; leaseFence?: number } =
 
   const tx = {
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
-      const sql = strings.join("?");
-      if (sql.includes("FOR UPDATE")) callOrder.push("lock-thread");
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const { sql } = Prisma.sql(strings, ...values);
+      if (sql.includes("FROM threads") && sql.includes("FOR UPDATE")) callOrder.push("lock-thread");
       return [{ id: "row-1" }];
     }),
     thread: {
