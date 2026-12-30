@@ -6,13 +6,13 @@ import type {
   MessagingInboundMessage,
   MessagingOutbound,
 } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
 import { boundInboundMarkdown } from "../../../messaging/chat-sdk-surface.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import {
-  asRecord,
   defineMessagingPlatform,
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,

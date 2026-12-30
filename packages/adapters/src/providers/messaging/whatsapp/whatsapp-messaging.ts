@@ -3,13 +3,12 @@ import { downloadAttachment, NetworkError } from "@chat-adapter/shared";
 import { WhatsAppAdapter, WhatsAppApiError } from "@chat-adapter/whatsapp";
 import type { MessagingOutbound, MessagingOutboundStatus } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { deadlineSignal, uploadSizeFromEnv } from "@rakazo/core";
+import { asRecord, deadlineSignal, uploadSizeFromEnv } from "@rakazo/core";
 import type { Attachment } from "chat";
 import { ConsoleLogger, convertEmojiPlaceholders } from "chat";
 import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import {
   arrayField,
-  asRecord,
   defineMessagingPlatform,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";

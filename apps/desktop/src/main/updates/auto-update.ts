@@ -1,4 +1,5 @@
 import type { DesktopUpdateState } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import { createListeners } from "@rakazo/core/listeners";
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
@@ -98,7 +99,7 @@ export function classifyUpdaterFailure(error: unknown): UpdaterFailure {
   }
   // The release host failing or rate limiting the feed passes; the next check retries it.
   if (transientHttpStatus(error)) return { kind: "offline", message: null };
-  const text = (error instanceof Error ? error.message : String(error)).trim().toLowerCase();
+  const text = errorMessage(error).trim().toLowerCase();
   if (NO_RELEASES.some((needle) => text.includes(needle))) {
     return {
       kind: "no-releases",

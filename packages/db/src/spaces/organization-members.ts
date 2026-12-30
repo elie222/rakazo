@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { OrganizationMember, OrganizationRole } from "@rakazo/contracts";
 import {
   ClientError,
+  DAY_MS,
   emailMatchesAllowedDomains,
   MAX_ORGANIZATION_ALLOWED_DOMAINS,
   normalizeAllowedDomain,
@@ -41,7 +42,6 @@ export const MAX_PENDING_INVITATIONS = 50;
 export const MAX_INVITATION_EMAILS_PER_RECIPIENT_PER_DAY = 3;
 /** Invitation emails one person sends per day across every organization they manage. */
 export const MAX_INVITATION_EMAILS_PER_INVITER_PER_DAY = 50;
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Each invitation email, kept in the security log: no foreign keys, so deleting an organization
  * or an invitation never resets the counts. The address appears only as a keyed hash. */
 const INVITATION_SENT = "organization.invitation.sent";

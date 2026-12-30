@@ -4,6 +4,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { createApp } from "@rakazo/api/app";
+import { errorMessage } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import type { runAsSystem as RunAsSystem } from "@rakazo/db";
 import { TEST_BILLING_CONFIGURATION } from "../billing-configuration.js";
@@ -422,7 +423,7 @@ async function waitForHealth(url: string, ms: number) {
       if (res.ok) return;
       last = `${res.status}`;
     } catch (error) {
-      last = error instanceof Error ? error.message : String(error);
+      last = errorMessage(error);
     }
     await new Promise((r) => setTimeout(r, 200));
   }

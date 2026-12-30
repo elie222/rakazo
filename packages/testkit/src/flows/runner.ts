@@ -13,7 +13,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { MessageBlock, ThinkingLevel } from "@rakazo/contracts";
 import { RoutineWatchSchema, StoredRoutineWatchStateSchema } from "@rakazo/contracts";
-import { abortableDelay, pollUntil, WORKING_RUN_STATUSES } from "@rakazo/core";
+import { abortableDelay, errorMessage, pollUntil, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import type { EvalJudge, JudgeInput, Judgment } from "../evals/judge.js";
@@ -801,7 +801,7 @@ export async function runFlow<World>(
     result.status = deterministicPass && (result.judgment?.pass ?? true) ? "passed" : "failed";
   } catch (error) {
     result.status = "error";
-    result.error = error instanceof Error ? error.message : String(error);
+    result.error = errorMessage(error);
   } finally {
     if (botId && cookie) await rpc("threads/stop", { botId }).catch(() => undefined);
     clearInterval(recorder);
@@ -863,7 +863,7 @@ export async function judgeFlow(
   } catch (error) {
     return {
       pass: false,
-      reason: `Judge unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `Judge unavailable: ${errorMessage(error)}`,
     };
   }
 }

@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
-import { asRecord, stringField } from "../../../messaging/messaging-platform-descriptor.js";
+import { stringField } from "../../../messaging/messaging-platform-descriptor.js";
 import { normalizeWhatsAppE164 } from "./linq-whatsapp-eligibility.js";
 
 /** Standard Webhooks replay window (5 minutes). */

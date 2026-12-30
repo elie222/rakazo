@@ -3,6 +3,7 @@ import type { DesktopSetup, DesktopStackProbeResponse } from "@rakazo/contracts"
 import { parseServerHeaders } from "@rakazo/contracts";
 import { isLoopbackHost, normalizeServerUrl } from "@rakazo/contracts/network-host";
 import {
+  errorMessage,
   isAbortError,
   isTimeoutError,
   ResponseTooLargeError,
@@ -197,7 +198,7 @@ export function probeFailureMessage(error: unknown): string {
     return t("Timed out reaching that address.");
   }
 
-  const detail = error instanceof Error ? error.message : String(error);
+  const detail = errorMessage(error);
   if (detail.includes("CONNECTION_REFUSED") || detail.includes("ECONNREFUSED")) {
     return t("Nothing is listening at that address yet.");
   }

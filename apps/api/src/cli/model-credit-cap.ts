@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters";
+import { errorMessage } from "@rakazo/core";
 import { createDb, modelCreditCapStatus, runAsSystem, setModelCreditCap } from "@rakazo/db";
 import { loadEnv } from "../env.js";
 
@@ -60,7 +61,7 @@ export async function runModelCreditCap(
     return {
       status: 1,
       stdout: "",
-      stderr: `${error instanceof Error ? error.message : String(error)}\n`,
+      stderr: `${errorMessage(error)}\n`,
     };
   } finally {
     await prisma.$disconnect();

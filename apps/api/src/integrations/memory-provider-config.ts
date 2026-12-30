@@ -151,9 +151,7 @@ export async function readMemoryProviderConfig(
     if (scope === "space" || !isUnreadableAccountMemoryProvider(error)) {
       throw error;
     }
-    getLogger().warn("Account memory provider could not be read", {
-      "error.message": error instanceof Error ? error.message : String(error),
-    });
+    getLogger().warn("Account memory provider could not be read", { error });
     return null;
   });
   return saved ? serializeSpaceMemoryConfig({ ...saved, updatedAt: saved.savedAt }) : null;
@@ -241,7 +239,7 @@ export async function updateMemoryProviderConfig(
       // instead of looking like a missing key.
       if (Object.keys(entered).length === 0) throw stored;
       getLogger().warn("Stored memory provider credentials could not be read", {
-        "error.message": stored instanceof Error ? stored.message : String(stored),
+        error: stored,
       });
       credentials = entered;
     }
@@ -450,7 +448,7 @@ async function deleteStoredSecret(
   await deps.secrets.delete(secret.ciphertext, secret.id).catch((error: unknown) => {
     getLogger().warn("Memory provider secret could not be removed from the secret store", {
       "secret.id": secret.id,
-      "error.message": error instanceof Error ? error.message : String(error),
+      error,
     });
   });
 }
