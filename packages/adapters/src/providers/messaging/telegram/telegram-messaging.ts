@@ -300,6 +300,16 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
       ? telegramFallbackText(message.markdown)
       : super.renderPlainTextMessage(message, card);
   }
+
+  /** The SDK gives a video note, its message's only file, no type. The Bot API says it is MPEG4. */
+  protected override extractAttachments(
+    message: Parameters<TelegramAdapter["extractAttachments"]>[0],
+  ): ReturnType<TelegramAdapter["extractAttachments"]> {
+    const attachments = super.extractAttachments(message);
+    return message.video_note
+      ? attachments.map((file) => ({ ...file, name: "video-note.mp4", mimeType: "video/mp4" }))
+      : attachments;
+  }
 }
 
 /**
