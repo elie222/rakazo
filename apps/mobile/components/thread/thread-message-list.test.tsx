@@ -44,6 +44,9 @@ vi.mock("@rakazo/core", () => ({
   threadWindowMessages: (messages: unknown[]) => messages,
 }));
 
+vi.mock("./archived-reply-bots", () => ({
+  ArchivedReplyBotsProvider: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("./thread-scroll-surface", () => ({
   ThreadScrollSurface: ({ children }: { children: ReactNode }) => children,
 }));
