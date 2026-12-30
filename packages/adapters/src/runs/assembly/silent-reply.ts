@@ -29,11 +29,12 @@ const SENTINEL_ONLY = /^(?:NO_RESPONSE\s*)+$/;
  * bidi marks, BOM. A model that means to say nothing sometimes emits one of these instead
  * of the sentinel, which left an empty chat bubble behind because the reply looked like text.
  */
-const INVISIBLE_ONLY = /^[\s\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]+$/;
+const INVISIBLE_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
+const ONLY_INVISIBLE = /^[\s\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]+$/;
 
-/** True when the text has at least one character and none of them is visible. */
+/** True when the text has at least one character, one of them invisible, and nothing visible at all. Plain spaces do not count. */
 export function isInvisibleOnlyText(text: string): boolean {
-  return text.length > 0 && INVISIBLE_ONLY.test(text);
+  return text.length > 0 && INVISIBLE_CHARS.test(text) && ONLY_INVISIBLE.test(text);
 }
 
 /** True when trimmed text is only the silent-reply sentinel, once or repeated, or only invisible characters. Extra prose does not match. */
