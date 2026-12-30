@@ -1,5 +1,6 @@
 import type { ComputerUpdate } from "@rakazo/contracts";
 import { COMPUTER_UPDATE_STAGES } from "@rakazo/contracts";
+import { createListeners } from "../primitives/listeners.js";
 import { isRetryableError, retryDelayMs } from "../primitives/retry-policy.js";
 
 /** Failed reads retry on this backoff (or the server's Retry-After); nothing else re-reads on a timer. */
@@ -18,7 +19,7 @@ export function createComputerUpdates(client: {
   onSpaceChange?: (listener: () => void) => () => void;
 }) {
   let state: { updates: ComputerUpdate[]; openId: string | null } = { updates: [], openId: null };
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Bumped by every watch and unwatch, so a late response from another watch is dropped.
   let generation = 0;
@@ -30,9 +31,7 @@ export function createComputerUpdates(client: {
   let revision = 0;
   let fetching = false;
   let again = false;
-  const emit = () => {
-    for (const listener of listeners) listener();
-  };
+  const emit = listeners.emit;
   const retry = (failure: unknown) => {
     clearTimeout(timer);
     const delay = retryDelayMs(failure, RETRY_MS);
@@ -108,12 +107,7 @@ export function createComputerUpdates(client: {
   };
   return {
     getSnapshot: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     watch() {
       let stop = begin();
       // Another Space has its own list, and nothing from the old one may land.

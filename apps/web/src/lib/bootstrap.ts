@@ -1,6 +1,6 @@
 import type { AppBootstrap, LabFeature, Me } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, attachmentMaxBytes, parseLabs } from "@rakazo/contracts";
-import { displayIdentityResult } from "@rakazo/core";
+import { createListeners, displayIdentityResult } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { hasSignedInBefore } from "./auth/returning-user";
 import { initialBootstrapTarget } from "./bootstrap-target";
@@ -14,20 +14,17 @@ let maxUploadSizeBytes = ATTACHMENT_MAX_BYTES;
 export function getMaxUploadSizeBytes() {
   return maxUploadSizeBytes;
 }
-const capabilityListeners = new Set<() => void>();
+const capabilityListeners = createListeners();
 export function getLabs() {
   return labs;
 }
 /** Applies a saved Labs list at once, so routes and menus follow without a reload. */
 export function setLabs(next: readonly LabFeature[]) {
   labs = next;
-  for (const listener of capabilityListeners) listener();
+  capabilityListeners.emit();
 }
 export function subscribeLabs(listener: () => void) {
-  capabilityListeners.add(listener);
-  return () => {
-    capabilityListeners.delete(listener);
-  };
+  return capabilityListeners.subscribe(listener);
 }
 
 let primedBootstrap: {
@@ -153,5 +150,5 @@ export function applyAccountCapabilities(me: Me) {
       queryClient.setQueryData(key, me);
     }
   }
-  for (const listener of capabilityListeners) listener();
+  capabilityListeners.emit();
 }
