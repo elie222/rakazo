@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { BillingStatus, Me } from "@rakazo/contracts";
+import type { AppBootstrap, BillingStatus, Me } from "@rakazo/contracts";
 import { Dialog, DialogContent } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import {
@@ -99,6 +99,15 @@ export function SubscriptionGate({
   const [state, setState] = useState<GateState>(() =>
     hasCachedOpenGate(userId) ? { kind: "open" } : { kind: "loading" },
   );
+  // Capture the speculative first-load bootstrap during initial render, before children
+  // (Shell) can consume it via takeInitialBootstrap() in their own render/effects.
+  const initialBootstrap = useRef<{
+    userId: string | null;
+    promise: Promise<AppBootstrap> | undefined;
+  } | null>(null);
+  if (initialBootstrap.current === null) {
+    initialBootstrap.current = { userId, promise: peekInitialBootstrap() };
+  }
   // This tab's organization. Another tab can select another one at any time; only a switch made
   // here (SPACE_SELECTED_EVENT) moves billing with it.
   const tabSpaceId = useRef<string | null>(null);
@@ -122,10 +131,22 @@ export function SubscriptionGate({
   useEffect(() => {
     let active = true;
     const read = latestRead.current;
+    // Overlap the in-flight speculative bootstrap with capabilities; never fire rpc.me()
+    // unless billing is actually enabled.
+    const primed =
+      initialBootstrap.current?.userId === userId
+        ? (initialBootstrap.current.promise ?? peekInitialBootstrap())
+        : peekInitialBootstrap();
+    const primedMe = primed
+      ? primed.then(
+          (bootstrap) => bootstrap.me,
+          () => undefined,
+        )
+      : undefined;
     fetchAuthCapabilities()
       .then(async (capabilities): Promise<GateState | null> => {
         if (!capabilities.billing) return { kind: "open" };
-        const me = await loadMe();
+        const me = (await primedMe) ?? (await loadMe());
         if (!me.billingEnabled) return { kind: "open" };
         if (active && capabilities.crispWebsiteId) {
           setSupportChat({

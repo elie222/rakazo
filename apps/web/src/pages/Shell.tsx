@@ -5,7 +5,7 @@ import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { CallCard } from "../components/call/CallCard";
+import { LazyCallCard } from "../components/call/LazyCallCard";
 import { LazyIncomingCall } from "../components/call/LazyIncomingCall";
 import { ComputerUpdateProgress } from "../components/computers/ComputerUpdateProgress";
 import { PageLoading } from "../components/PageLoading";
@@ -181,7 +181,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     messagingIdentities,
     chatConnections,
     voiceStatus,
-  } = useShellStatus(queries, Boolean(session.data?.user));
+  } = useShellStatus(queries, Boolean(session.data?.user), {
+    loadSkills: overlay?.kind === "skills",
+    loadMessaging: panel === "routines" || overlay !== null,
+  });
   const { mobileSidebarOpen, setMobileSidebarOpen, swipeHandlers } = useMobileSidebar();
   const search = useSidebarSearch({ rpc, navigate, setMobileSidebarOpen });
   const isMobileSidebar = useIsMobile();
@@ -862,7 +865,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         )}
       </ChatColumn>
       <PageViewHost />
-      <CallCard onSettings={() => openSettings("voice")} />
+      <LazyCallCard onSettings={() => openSettings("voice")} />
       <LazyIncomingCall
         {...voice}
         bots={!pointAsk && bootstrapMe?.phoneCallsEnabled ? bots : []}
@@ -936,9 +939,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           onConnectedAppsChange={setFooterLogos}
           onOpenBot={openAndRefreshBot}
         />
-      </Suspense>
-
-      <Suspense fallback={null}>
         <SettingsOverlays
           rpc={rpc}
           queries={queries}
