@@ -13,7 +13,7 @@ import {
   googlePlayPlanForBasePlan,
   googlePlaySubscriptionsUrl,
 } from "@rakazo/contracts";
-import { readBoundedJsonResponse } from "@rakazo/core";
+import { cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { storeSubscriptionSnapshot } from "../../../billing/store-snapshot.js";
 
@@ -119,7 +119,7 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
     );
     // An unknown or malformed token.
     if (response.status === 404 || response.status === 410 || response.status === 400) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       return null;
     }
     const subscription = subscriptionSchema.parse(await this.json(response));
@@ -177,7 +177,7 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
   private async subscriptionAction(purchaseToken: string, action: "acknowledge" | "cancel") {
     const path = `purchases/subscriptions/${GOOGLE_PLAY_OWN_KEY.productId}/tokens/${encodeURIComponent(purchaseToken)}:${action}`;
     const response = await this.api("POST", path, "{}");
-    await response.body?.cancel();
+    cancelResponseBody(response);
   }
 
   private async api(method: "GET" | "POST", path: string, body?: string) {
@@ -195,7 +195,7 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
     );
     if (response.ok || (method === "GET" && [400, 404, 410].includes(response.status)))
       return response;
-    await response.body?.cancel();
+    cancelResponseBody(response);
     throw new Error(`Google Play ${method} ${path.split("/")[0]} failed with ${response.status}`);
   }
 
@@ -228,7 +228,7 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
       signal: AbortSignal.timeout(BILLING_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`Google service account sign-in failed with ${response.status}`);
     }
     const token = tokenSchema.parse(await this.json(response));
@@ -284,7 +284,7 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
       signal: AbortSignal.timeout(BILLING_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`Google signing keys could not be read: ${response.status}`);
     }
     const { keys } = certsSchema.parse(await this.json(response));

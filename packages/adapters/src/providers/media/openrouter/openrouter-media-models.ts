@@ -1,4 +1,4 @@
-import { deadlineSignal } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import { z } from "zod";
 import { isMediaModelId } from "../../../media/images-api.js";
 import type { MediaModelOption } from "../../../media/media-models.js";
@@ -82,7 +82,7 @@ async function readCatalog(kind: "images" | "video", fetcher: typeof fetch) {
     redirect: "error",
   });
   if (!response.ok) {
-    await response.body?.cancel();
+    cancelResponseBody(response);
     throw new Error(`Media model catalog answered ${response.status}`);
   }
   const body = z

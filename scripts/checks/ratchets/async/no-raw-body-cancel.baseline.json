@@ -1,0 +1,8 @@
+{
+  "packages/adapters/src/media/media-generation-provider.ts": 2,
+  "packages/adapters/src/providers/cloud-agent/cursor/cursor-cloud-agent.ts": 2,
+  "packages/adapters/src/providers/media/openrouter/openrouter-media.ts": 2,
+  "packages/adapters/src/providers/triggers/pipedream/pipedream-trigger.ts": 2,
+  "packages/adapters/src/runtime/pi/models/pi-openai-compatible-provider.ts": 4,
+  "packages/adapters/src/web/web-ssrf.ts": 1
+}

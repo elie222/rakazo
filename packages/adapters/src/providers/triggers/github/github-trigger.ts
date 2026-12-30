@@ -7,7 +7,7 @@ import type {
   AppTriggerUnsubscribeInput,
   AppTriggerWebhookOutcome,
 } from "@rakazo/adapter-kit";
-import { ClientError, isRecord } from "@rakazo/core";
+import { ClientError, cancelResponseBody, isRecord } from "@rakazo/core";
 import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import type {
   StoredTriggerAccount,
@@ -274,7 +274,7 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       return { ok: false, reason: "http" };
     }
     const body = (await response.json()) as { access_token?: string; refresh_token?: string };
@@ -335,7 +335,7 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
         },
       );
       if (!response.ok) {
-        await response.body?.cancel();
+        cancelResponseBody(response);
         throw new ClientError("FORBIDDEN", "Could not verify GitHub App installation access.");
       }
       const body = (await response.json()) as {
@@ -362,7 +362,7 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
     );
-    await response.body?.cancel();
+    cancelResponseBody(response);
     if (response.status === 200) return "ok";
     if (response.status === 401) return "unauthorized";
     if (response.status === 403 || response.status === 404) return "denied";
